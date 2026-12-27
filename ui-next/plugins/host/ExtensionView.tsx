@@ -38,6 +38,8 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** Told once the view's Body is drawn. */
   readonly onDrawn?: (() => void) | undefined;
+  /** Told when what drew the Body ends in this place: what it calls of its own goes with it, before the next one is drawn. */
+  readonly onEnded?: (() => void) | undefined;
   /** The view's own code failed here before, in these words: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
   readonly held?: string | undefined;
   /** The view's code did not load, did not draw in time, or threw while it drew. */
@@ -175,7 +177,7 @@ function Attributed({ authority, binding, children }: { readonly authority: Exte
 const withdrawn = (signal: AbortSignal, rests: () => boolean): boolean => signal.aborted && !rests();
 
 /** React checks this snapshot again before a concurrent render commits. A queued parent update alone cannot fence that commit. */
-function LiveBody({ authority, demand, rests, onCommit, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly rests: () => boolean; readonly onCommit: (demand: ExtensionDemand) => void; readonly body: ReactElement }) {
+function LiveBody({ authority, demand, rests, onCommit, onEnd, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly rests: () => boolean; readonly onCommit: (demand: ExtensionDemand) => void; readonly onEnd: () => void; readonly body: ReactElement }) {
   const { signal } = demand;
   const subscribe = useCallback((notify: () => void) => {
     signal.addEventListener('abort', notify, { once: true });
@@ -186,7 +188,13 @@ function LiveBody({ authority, demand, rests, onCommit, body }: { readonly autho
   const isWithdrawn = useSyncExternalStore(subscribe, () => withdrawn(signal, rests));
   useLayoutEffect(() => {
     onCommit(demand);
-  }, [demand, onCommit]);
+    return onEnd;
+  }, [demand, onCommit, onEnd]);
+  useLayoutEffect(() => {
+    if (isWithdrawn) {
+      onEnd();
+    }
+  }, [isWithdrawn, onEnd]);
   // Keep kit presentation. Do not lend the peer the surrounding page's stores, session controls or routes. Its data hooks read the window's query cache, in the partition of its own plugin ID (`extensionRuntime.ts`), and a plugin ID that an ancestor provides never takes the place of that one.
   return isWithdrawn ? null : (
     <ExtensionAuthorityContext.Provider value={null}>
@@ -417,7 +425,7 @@ export class ExtensionView extends Component<Props, State> {
             retryReason={this.props.onReread === undefined && (!this.props.binding || !this.props.placement) ? 'This view is not currently available.' : undefined} />;
         }}>
           <Suspense key={key} fallback={<Loading visit={live} panel={panel} onTimeout={this.expire} onShown={this.rendered} />}>
-            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} body={linked
+            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} onEnd={this.ended} body={linked
               ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} lentRows={this.lentRows} Body={Body} />
               : <LentLinks rows={this.lentRows} around={isolatedLinks}><Body input={live.demand.input} {...given} /></LentLinks>} />
           </Suspense>
@@ -620,6 +628,10 @@ export class ExtensionView extends Component<Props, State> {
       visit.authority.diagnostics.timed(demand.binding, 'render', performance.now() - visit.bodyAt);
       visit.bodyAt = undefined;
     }
+  };
+
+  private readonly ended = () => {
+    this.props.onEnded?.();
   };
 
   private readonly committed = (demand: ExtensionDemand) => {

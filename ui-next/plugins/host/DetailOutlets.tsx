@@ -123,6 +123,13 @@ type Lane = readonly [scope: DetailScope | undefined, point: DetailPoint | undef
 /** A tab of another's as it was drawn: what the strip shows of it, where among them it stood, and whose it is. */
 type Stood = { readonly tab: TabsItem; readonly at: number; readonly scope: DetailScope; readonly point: string; readonly offer: string };
 
+/**
+ * The tab of another's that a person chose, for the page's own plugin being loaded again: that draws the page anew, and nothing of the page survives it. It is kept by window and tab, with the route it was chosen on and the owner's build that drew it: only a
+ * page of the same route that a later build draws takes it back, so a person who went elsewhere and returned chooses anew, as before.
+ */
+type Chosen = { readonly route: DetailHost['route']; readonly generation: string | undefined; readonly point: string; readonly offer: string; readonly tab: TabsItem; readonly at: number };
+const chosenTabs = new WeakMap<DetailHost['tabs'], Map<DetailHost['tabId'], Chosen>>();
+
 /** The tabs of others, after the owner's: the owner's point first and then the host's. */
 /** What a tab of the strip shows, without what it mounts. */
 const heldTab = ({ id, label, note, mark }: Face): TabsItem => ({ id, label, ...(note === undefined ? {} : { note }), ...(mark === undefined ? {} : { mark }) });
@@ -316,7 +323,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   return {
     follower: panelled ? <Suspense fallback={null}><ConnectionPlaces host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind !== 'not-found' && source.state.kind !== 'denied'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} generation={entry.generation} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
@@ -331,7 +338,7 @@ const contributing = (authority: ExtensionAuthority | undefined, binding: Extens
   authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
+function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly generation: string | undefined; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
@@ -377,6 +384,23 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   // A → B → A must not reselect an obsolete choice.
   if (choice && !selected && !coming) {
     choose(undefined);
+  }
+
+  // The tab that was chosen before the page's plugin was loaded again: chosen as soon as it is offered, and drawn as on its way until then.
+  const [returning, setReturning] = useState(() => {
+    const kept = chosenTabs.get(host.tabs)?.get(host.tabId);
+    return kept && kept.route === host.route && kept.generation !== generation ? kept : undefined;
+  });
+  const back = returning && faces.find(face => face.binding.point === returning.point && face.binding.offer === returning.offer);
+  // The page has read all it reads and the points are of what is there now: an offer that is not among them is not coming.
+  const settled = returning !== undefined && !back && !pending && !awaited && host.source.state.kind !== 'loading' && !host.source.refreshing &&
+    (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true)) &&
+    lanes.some(([, point]) => point?.placement.point === returning.point);
+  if (returning && (back !== undefined || settled || choice !== undefined)) {
+    setReturning(undefined);
+    if (back && !choice) {
+      choose({ scope: back.scope, point: returning.point, offer: returning.offer, focusPanel: false });
+    }
   }
 
   const restarting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && authority?.restarting(pluginOf(choice.offer)) === true);
@@ -437,8 +461,23 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     }
   }, [choice, strip.id, peerId, here]);
 
-  const selectedId = selected?.id ?? (coming?.tab.id ?? strip.selected);
+  const away = returning && !selected && !coming ? returning : undefined;
+  const selectedId = selected?.id ?? (coming?.tab.id ?? away?.tab.id ?? strip.selected);
   const others = tabsOfOthers.map(one => faces.find(face => face.id === one.tab.id) ?? one.tab);
+  if (away && !others.some(tab => tab.id === away.tab.id)) {
+    others.splice(away.at, 0, away.tab);
+  }
+
+  const at = faces.findIndex(face => face === selected);
+  useLayoutEffect(() => {
+    const byTab = chosenTabs.get(tabs) ?? new Map<DetailHost['tabId'], Chosen>();
+    chosenTabs.set(tabs, byTab);
+    if (selected) {
+      byTab.set(tabId, { route, generation, point: selected.binding.point, offer: selected.binding.offer, tab: heldTab(selected), at });
+    } else if (!choice && !returning) {
+      byTab.delete(tabId);
+    }
+  }, [tabs, tabId, route, generation, selected, at, choice, returning]);
   const contributor = selected && pluginOf(selected.binding.offer);
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
@@ -448,7 +487,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? hosted?.cardPoints ?? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
-    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} tabs={strip.bare ? undefined : <Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
+    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && !away && strip.fill} resetKey={selectedId} tabs={strip.bare ? undefined : <Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer) {
         const { scope: at, point, binding } = peer;
@@ -456,11 +495,12 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
           choose({ scope: at, point: binding.point, offer: binding.offer, focusPanel: false });
         }
       } else if (strip.tabs.some(tab => tab.id === id)) {
+        setReturning(undefined);
         choose(undefined);
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
+      <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming ?? away) ? undefined : places}>
         {/* The picture's wrappers stand around a contributed view alone: the frame's rules for a filling body count the owner's elements by their depth. */}
         {contributing(authority, selected?.binding, (selected ?? coming) ? (
           <Still authority={authority} plugin={pluginOf(choice!.offer)} shows={`${choice!.point} ${choice!.offer}`}>
@@ -477,7 +517,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
                 : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
                   : <LoadingRegion label={coming!.tab.label} />}
           </Still>
-        ) : strip.panel(strip.overview && (outleted
+        ) : away ? <LoadingRegion label={away.tab.label} /> : strip.panel(strip.overview && (outleted
           ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
           : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>

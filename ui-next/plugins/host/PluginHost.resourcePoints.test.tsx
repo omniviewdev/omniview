@@ -386,7 +386,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, connectionReads: () => reads, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
+  return { authority, plugins, tabs, connectionReads: () => reads, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -1058,18 +1058,18 @@ describe('a row menu that opens before the host has answered', () => {
     const answer = holdAnswers();
     await mount('list');
     openRow('row-3');
-    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
     expect(item('Reading…').getAttribute('aria-disabled')).toBe('true');
     const menu = screen.getByRole('menu');
     act(() => {
-      item('Drain').focus();
+      item('Restart').focus();
     });
     await answer();
     await waitFor(() => {
-      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+      expect(menuNames()).toEqual(['Restart', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Drain']);
     });
     expect(screen.getByRole('menu')).toBe(menu);
-    expect(document.activeElement).toBe(item('Drain'));
+    expect(document.activeElement).toBe(item('Restart'));
   });
 
   it('asks of the row when it opens, and its items are told that row', async () => {
@@ -1114,7 +1114,7 @@ describe('a row menu that opens before the host has answered', () => {
     const answer = holdAnswers();
     await mount('list');
     openRow('row-2');
-    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
     await answer();
     await waitFor(() => {
       expect(menuNames()).toEqual(['Restart', 'Drain']);
@@ -1123,6 +1123,23 @@ describe('a row menu that opens before the host has answered', () => {
 });
 
 describe('a row menu that the host is slow or unable to fill', () => {
+  it('has the contributed items where they will stand from the first opening, before what destroys, which comes with them', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames().at(-1)).toBe('Drain');
+    });
+    const first = menuNames();
+    expect(first.length).toBeGreaterThan(2);
+    await userEvent.keyboard('{Escape}');
+    openRow('row-3');
+    expect(menuNames()).toEqual(first);
+  });
+
   it('draws what comes to a menu that opened upward above the owner\'s actions, so that those do not move', async () => {
     host.actions = ACTIONS;
     const answer = holdAnswers();
@@ -2455,6 +2472,39 @@ function watched() {
     return [...frames];
   };
 }
+
+describe('a reload of the page’s own plugin', () => {
+  it('keeps the chosen tab of another plugin, and shows no other tab of the strip as chosen on the way', async () => {
+    const gears = everywhere();
+    const { authority, plugins } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    const chosen = () => screen.queryAllByRole('tab', { selected: true }).map(tab => tab.textContent).join();
+    const before = chosen();
+    const frames = new Set<string>();
+    const observer = new MutationObserver(() => {
+      frames.add(chosen());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources([gears, bolts]);
+    });
+    await act(async () => {
+      await authority.replaceSources([gears, bolts, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    observer.disconnect();
+    expect(chosen()).toBe(before);
+    // A frame with the window's tab alone is one with no strip yet.
+    expect([...frames].filter(tabs => tabs.includes(',') && tabs !== before)).toEqual([]);
+  });
+});
 
 describe('nothing flickers while a contributor is updated', () => {
   it('draws the same tabs and cards, with the same words, in every frame from the update\'s start to the new build', async () => {

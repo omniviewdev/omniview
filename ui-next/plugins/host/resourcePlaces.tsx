@@ -64,6 +64,18 @@ const isDestructive = (item: MenuItem): boolean => 'destructive' in item && item
 /** The second's items after the first's, `between` them where both have some. */
 const appended = (between: readonly MenuItem[]) => (a: readonly MenuItem[], b: readonly MenuItem[]) => (a.length && b.length ? [...a, ...between, ...b] : a.length ? a : b);
 
+/**
+ * While the host is asked (`READING`), what destroys is held back and comes with what the answer adds, which stands before it: so a destructive item is never pressable at a place it then leaves, and it stands where it stood at every other opening.
+ */
+function whileRead(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
+  if (!b.includes(READING[0])) {
+    return beforeDestructive(a, b);
+  }
+
+  const kept = a.filter((item) => !isDestructive(item));
+  return appended([BEFORE_LATER])(kept.slice(0, kept.findLastIndex((item) => item.kind !== 'separator') + 1), b);
+}
+
 /** The second's items among the first's, before its destructive group, which stays last. No separator where the first's other items end with a contributor's. */
 function beforeDestructive(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
   if (b.length === 0) {
@@ -639,8 +651,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
-      // Items known at the opening stand before the destructive group. Items that arrive in an open menu go after what is there, so that nothing a person is about to press moves.
-      const all = joined(menu, contributed, late ? appended([BEFORE_LATER]) : beforeDestructive);
+      // Items of the contributors stand before the destructive group. In a menu that opened upward, those that arrive go above all that is there, so that nothing a person is about to press moves.
+      const all = joined(menu, contributed, late ? whileRead : beforeDestructive);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update, upward) => {
@@ -650,12 +662,13 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
             return all.subscribe(update);
           }
 
+          const above = joined(menu, contributed, appended([BEFORE_LATER]));
           const draw = (items: readonly MenuItem[] | null) => {
             update(items && upwardOf(items));
           };
 
-          draw(all.items);
-          return all.subscribe(draw);
+          draw(itemsOf(above));
+          return 'subscribe' in above ? above.subscribe(draw) : () => undefined;
         },
       };
     };

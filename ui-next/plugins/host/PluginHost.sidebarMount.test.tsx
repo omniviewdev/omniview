@@ -1678,6 +1678,34 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
     expect(title(tabs)).not.toContain('Spot');
   });
 
+  it('keeps the title while a build in development is replaced in place, with no “starting” between', async () => {
+    const always = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,runtime;return {setters:[function(m){jsx=m.jsx;},function(m){runtime=m;}],execute:function(){
+      ex('manager',function Manager(){runtime.useViewTitle({words:'Spot'});return jsx('p',{children:'Spot Body'});});
+      ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+    }};});`;
+    readRole.mockReturnValue(Object.assign(Promise.resolve(always), { cancel: async () => undefined }));
+    const { tabs, authority } = await workspace({ documents: [saved('T', [list, view()])] });
+    await screen.findByText('Spot Body');
+    await waitFor(() => {
+      expect(title(tabs)).toBe(`Spot · ${peer}`);
+    });
+    const titles = new Set<string>();
+    const stop = tabs.subscribe(() => {
+      titles.add(title(tabs) ?? '');
+    });
+    // The new build is slow to be read, as it is from the disk: the view is away with nothing that says so.
+    readRole.mockReturnValue(Object.assign(new Promise((resolve) => {
+      setTimeout(() => {
+        resolve(always);
+      }, 200);
+    }), { cancel: async () => undefined }));
+    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'saved-again', dev: true }]));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    stop();
+    await screen.findByText('Spot Body');
+    expect([...titles].filter(one => one !== `Spot · ${peer}`)).toEqual([]);
+  });
+
   it('gives up what a part of the view said when the part goes, and what was said before the view was drawn when nothing in it calls', async () => {
     readRole.mockReturnValue(Object.assign(Promise.resolve(parted), { cancel: async () => undefined }));
     const { tabs, authority } = await workspace({ documents: [saved('T', [list, view()])] });
