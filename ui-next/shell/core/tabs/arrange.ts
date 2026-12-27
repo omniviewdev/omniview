@@ -196,7 +196,7 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
 
   const to: Resolved = { route, face: looked.face, key: looked.key };
   // The link between the two entries: the later one says who made it.
-  if (losesDraft(tab, tab.history.own?.[Math.max(index, tab.history.index)] === true) && guard.confirmed !== true) {
+  if (losesDraft(ctx, tab, tab.history.own?.[Math.max(index, tab.history.index)] === true) && guard.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 

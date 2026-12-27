@@ -12,6 +12,8 @@ export type Context = {
   readonly preferences: () => Preferences;
   /** Whether the page that is drawn at `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
   readonly keepsPage?: ((from: Location, to: Resolved) => boolean) | undefined;
+  /** Whether a form in the tab's page holds typed text now. The mark (`Flags.holding`) follows the forms a moment later, so a form that is sent and leads away in one step is not asked about. Without it the mark is taken. */
+  readonly holds?: ((id: TabId) => boolean) | undefined;
 };
 
 export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly key: string };
@@ -20,7 +22,7 @@ export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly
  * Whether a move of the tab asks first (ch16 S27): for what the page says of itself always, and for the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
  * sidebar or `open` may draw the page anew also where it is the same page, for a plugin can key what it draws by its parameters.
  */
-export const losesDraft = (tab: Tab, byPage: boolean): boolean => tab.flags.reported || (tab.flags.holding && !byPage);
+export const losesDraft = (ctx: Context, tab: Tab, byPage: boolean): boolean => tab.flags.reported || (tab.flags.holding && !byPage && ctx.holds?.(tab.id) !== false);
 
 /** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
 export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => flagsOf({ ...tab.flags, preview: false, reported: false, holding: tab.flags.holding && ctx.keepsPage?.(tab.location, to) === true });

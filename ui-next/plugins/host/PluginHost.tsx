@@ -782,7 +782,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // A move that leaves the drawn page drawn leaves its tab marked, also once a person has agreed to it: a form that survives it still holds its text.
   const keepsPage = (from: PageTab['location'], to: { readonly route: TabRoute; readonly key: string }) =>
     pageKeyOf(plugins.getSnapshot(), { location: from }) === pageKeyOf(plugins.getSnapshot(), { location: { ...from, route: to.route, key: to.key } });
-  const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs, keepsPage }), store, windows);
+  const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs, keepsPage, holds: (id) => tabsWithForms().has(id) }), store, windows);
   frames.follow(tabs);
   const navigation = createTabNavigation(tabs, windows === undefined ? undefined : async unsaved => windows.confirmDiscard(await windows.name(), unsaved));
   // A page forwards a port where the window has a networker to ask, from a user action: the Ports tool is shown once a forward has started, and a plugin that stops has no forwards left (the host says nothing of it, the window's own store does).

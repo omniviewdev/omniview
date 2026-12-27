@@ -47,6 +47,8 @@ export type TabsStoreOptions = {
   readonly preferences?: (() => Preferences) | undefined;
   /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
   readonly keepsPage?: Context['keepsPage'];
+  /** `Context.holds`. */
+  readonly holds?: Context['holds'];
   /** Makes a tab id. Default: a random UUID. */
   readonly newId?: (() => TabId) | undefined;
   /** Hears every failure of a plugin's code. Default: the console. */
@@ -143,7 +145,7 @@ function begin(options: TabsStoreOptions, ctx: Context): TabsState {
 
 export function createTabsStore(options: TabsStoreOptions): TabsStore {
   const onError = options.onError ?? logError;
-  const ctx: Context = { plugins: guardContributions(options.contributions, onError), newId: options.newId ?? newUuid, preferences: options.preferences ?? (() => DEFAULT_PREFERENCES), keepsPage: options.keepsPage };
+  const ctx: Context = { plugins: guardContributions(options.contributions, onError), newId: options.newId ?? newUuid, preferences: options.preferences ?? (() => DEFAULT_PREFERENCES), keepsPage: options.keepsPage, holds: options.holds };
   let state = begin(options, ctx);
   const listeners = new Set<() => void>();
   const selectors = createSelectors();

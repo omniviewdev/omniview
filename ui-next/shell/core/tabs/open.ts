@@ -87,7 +87,7 @@ function navigateTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'rep
     return done(next, tab.id, 'activated', next.active === tab.id);
   }
 
-  if (losesDraft(tab, false) && !plan.confirmed) {
+  if (losesDraft(plan.ctx, tab, false) && !plan.confirmed) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -113,7 +113,7 @@ function openExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> 
 
   const background = plan.how === 'background';
   const moves = plan.resolved.route.kind === undefined && tab.location.route.kind === undefined && routeSays(plan.resolved.route, tab.location.route);
-  if (moves && losesDraft(tab, false) && !plan.confirmed) {
+  if (moves && losesDraft(plan.ctx, tab, false) && !plan.confirmed) {
     return background ? done(state, tab.id, 'activated', false) : { state: show(state, tab.id), result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -251,7 +251,7 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
     return { state: show(state, elsewhere.id), result: { status: 'done', id: elsewhere.id } };
   }
 
-  if (losesDraft(tab, options.byPage === true) && options.confirmed !== true) {
+  if (losesDraft(ctx, tab, options.byPage === true) && options.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 

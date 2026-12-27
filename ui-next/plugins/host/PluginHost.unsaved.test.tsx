@@ -22,11 +22,14 @@ const BUNDLE = `System.register(["react", "react/jsx-runtime", "@omniviewdev/run
       var name = React.useState('');
       rt.useUnsaved('New widget', name[0] !== '');
       var context = props.context;
+      var sent = React.useState(false);
+      React.useEffect(function () { if (sent[0]) { context.openPage({ page: 'other' }); } }, [sent[0]]);
       return jsxs('div', { children: [
         jsx('input', { 'aria-label': 'Name', value: name[0], onChange: function (event) { name[1](event.target.value); } }),
         jsx('button', { type: 'button', onClick: function () { context.setParams(Object.assign({}, context.route.params, { step: '2' }), { history: 'push' }); }, children: 'Next step' }),
         jsx('button', { type: 'button', onClick: function () { context.openPage({ page: 'form', params: { chart: 'b' } }); }, children: 'Another chart' }),
         jsx('h1', { children: 'chart ' + (context.route.params.chart || 'a') }),
+        jsx('button', { type: 'button', onClick: function () { name[1](''); sent[1](true); }, children: 'Send' }),
         jsx('button', { type: 'button', onClick: function () { context.openPage({ page: 'other' }); }, children: 'Leave' }),
         jsx('p', { children: 'step ' + (context.route.params.step || '1') })
       ] });
@@ -141,6 +144,15 @@ describe('a tab whose page has a form that holds typed text', () => {
     expect(question()).toBeNull();
     expect(screen.getByText('step 2')).toBeVisible();
     expect(field()).toHaveValue('north');
+  });
+
+  it('asks nothing where the form is sent and the page it leads to is opened in the same commit', async () => {
+    const { user } = await mount();
+    await user.type(field(), 'north');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+    expect(question()).toBeNull();
+    expect(screen.queryByRole('tab', { name: /unsaved changes/ })).toBeNull();
   });
 
   it('is kept when more tabs are shown than the window keeps', async () => {
