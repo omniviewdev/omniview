@@ -41,7 +41,8 @@ export class ExtensionWindow {
   private epoch = 0;
   private live = false;
   private admitted = new Map<string, string>();
-  /** The plugins whose install the host has ended: they are no longer updating once a list read after that is applied. */
+  /** The plugins the host said it began to install, and those of them it has ended: they are no longer updating once a list read after that is applied. */
+  private readonly installing = new Set<string>();
   private readonly installed = new Set<string>();
 
   constructor(private readonly authority: ExtensionAuthority, private readonly pages: PluginStore) {}
@@ -107,6 +108,7 @@ export class ExtensionWindow {
     void this.authority.replaceSources(sources).then(() => {
       for (const id of settled) {
         this.installed.delete(id);
+        this.installing.delete(id);
         this.authority.setUpdating(id, false);
       }
     }, () => {
@@ -166,7 +168,13 @@ export class ExtensionWindow {
     try {
       for (const event of [...inventoryEvents, STATE_CHANGE_EVENT, UNLOADED_EVENT]) {
         stops.push(events.On(event, ({ data }) => {
-          invalidate(data); 
+          // It follows `install_finished`, which already withdrew the old load: withdrawing again would mount the new build's views twice.
+          if (event === 'plugin/update_complete') {
+            this.epoch++;
+            schedule();
+          } else {
+            invalidate(data);
+          }
         }));
       }
 
@@ -175,6 +183,7 @@ export class ExtensionWindow {
         const id = idOf(data);
         if (id !== undefined) {
           this.installed.delete(id);
+          this.installing.add(id);
           this.authority.setUpdating(id, true);
         }
       }));
@@ -193,6 +202,11 @@ export class ExtensionWindow {
       stops.push(transport(connected => {
         this.live = connected;
         if (!initialTransport) {
+          // The end of an install may have been said while nothing listened: the list read now is the word on it.
+          for (const id of this.installing) {
+            this.installed.add(id);
+          }
+
           invalidate();
         }
 

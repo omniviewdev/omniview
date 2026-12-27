@@ -74,8 +74,6 @@ type Source = {
   /** The host's own source: the inventory neither lists it nor withdraws it, and it is withdrawn with the authority and not before. */
   readonly builtin?: true;
   ordinaryReady: boolean;
-  /** It took the place of another load of the plugin: until it is read, the plugin is on its way. */
-  readonly replaced: boolean;
   refused: boolean;
   /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
   refusal?: string;
@@ -390,7 +388,7 @@ export class ExtensionAuthority {
     // The host is a source like any plugin, through the same index. It is ready by construction: it has no pages to draw, so none of its points is ever waiting.
     const prepared = hostSource();
     const host: Source = {
-      row: { id: HOST_OWNER, generation: HOST_GENERATION, ordinaryReady: true, backend: false }, builtin: true, ordinaryReady: true, replaced: false, refused: false, prepared,
+      row: { id: HOST_OWNER, generation: HOST_GENERATION, ordinaryReady: true, backend: false }, builtin: true, ordinaryReady: true, refused: false, prepared,
       life: new AbortController(), calls: { calls: 0, failed: 0 },
     };
     this.#sources.set(HOST_OWNER, host);
@@ -412,7 +410,6 @@ export class ExtensionAuthority {
     }
 
     const dirty = new Set<string>();
-    const replaced = new Set<string>();
     const reads: Array<Promise<void>> = [];
     let changed = false;
     for (const [id, source] of this.#sources) {
@@ -425,7 +422,6 @@ export class ExtensionAuthority {
         // A reload, an update or a rebuild is another load of the plugin: everything bound to the old one goes with it.
         this.#withdraw(source, dirty);
         this.#sources.delete(id);
-        replaced.add(id);
         changed = true;
       } else if (next.manifest !== source.manifest) {
         // Other bytes under the same generation can never become a new authority.
@@ -451,7 +447,7 @@ export class ExtensionAuthority {
         }
       } else {
         const { manifest, ...identity } = row;
-        source = { row: identity, manifest, ordinaryReady: row.ordinaryReady, replaced: replaced.has(row.id), refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
+        source = { row: identity, manifest, ordinaryReady: row.ordinaryReady, refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
         this.#sources.set(row.id, source);
         if (row.error === undefined) {
           source.pending = this.#prepare(source, manifest);
@@ -840,13 +836,12 @@ export class ExtensionAuthority {
   /** Nothing is said of a plugin until the window's list of plugins has been told here, or of one that runs and publishes nothing. */
   standing(id: string): Standing | undefined {
     const source = this.#sources.get(id);
-    // Being updated, or another build of it still being read: on its way, whatever the list says meanwhile.
-    const another = source?.replaced === true || this.#updating.has(id);
+    // A build that is still being read, after an update, a restart or a crash, and a plugin that is being updated: on its way, whatever the list says meanwhile.
     if (source !== undefined) {
-      return another && source.pending !== undefined ? 'starting' : 'ready';
+      return source.pending === undefined ? 'ready' : 'starting';
     }
 
-    if (another) {
+    if (this.#updating.has(id)) {
       return 'starting';
     }
 
@@ -1533,13 +1528,10 @@ export class ExtensionAuthority {
       return;
     }
 
-    if (source.refusal !== undefined) {
-      source.refusal = undefined;
-      this.#changed();
-    }
-
+    source.refusal = undefined;
     source.prepared = prepared;
     this.#refresh(this.#index(source, prepared));
+    this.#changed();
     // What a menu item that fills needs is a chunk of its own, so that the window's entry does not carry it. Nothing of the source waits for it.
     if (prepared.edges.some(edge => (edge.offer as { readonly action?: { readonly fill?: unknown } }).action?.fill)) {
       void import('./actions/filled').then((module) => {

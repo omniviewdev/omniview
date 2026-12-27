@@ -481,7 +481,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a returning source needs a fresh press', async () => {
+  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a source that returns to the view on screen draws it again', async () => {
     const { tabs, expand, authority } = await workspace();
     const extra = peerWith([{ id: 'extra', label: 'Extra' }]);
     const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
@@ -518,8 +518,6 @@ describe('the owner-hosted sidebar location', () => {
     });
     expect(screen.queryByText(managerBody)).toBeNull();
     await act(async () => authority.replaceSources([ownerSource, peerSource]));
-    expect(screen.queryByText(managerBody)).toBeNull();
-    fireEvent.click(await expand());
     expect(await screen.findByText(managerBody)).toBeVisible();
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
   });
