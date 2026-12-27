@@ -2354,16 +2354,17 @@ describe('facts of a type at the host\'s points', () => {
     expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
   });
 
-  it('keeps the chosen tab where the read of its fact fails, until one answers', async () => {
+  it('says at the chosen tab that its fact could not be read, keeps it chosen, and reads it again at Retry', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await updated(gauges, 'Gauge face', () => {
       host.failing = true;
     });
-    await act(async () => undefined);
+    expect(await screen.findByText('Could not be read')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
     host.failing = false;
-    changed();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(/^Face /)).toBeTruthy();
+    expect(screen.queryByText('Could not be read')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
     logged.mockRestore();
   });

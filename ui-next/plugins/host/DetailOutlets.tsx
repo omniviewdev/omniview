@@ -1,5 +1,5 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
-import { LoadingRegion, TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
+import { Button, LoadingRegion, Notice, TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -335,6 +335,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   // A tab of a resource whose answer is not all there is not judged by what is missing of it: a plugin that is back after an update asks what nothing asked while it was away.
   const awaiting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && choice.scope === hosted?.scope && choice.scope.current() &&
     authority?.awaits(choice.point, choice.offer, choice.scope, hosted.pending) === true);
+  // Awaited of a read that failed: nothing is on its way, so the tab says so and does not load.
+  const unread = useSyncExternalStore(subscribeStanding, () => awaiting && choice !== undefined && authority?.readFailed(choice.scope) === true);
   // The chosen tab as it stands in the strip, and where: what holds its place while its plugin is on its way.
   const [kept, keep] = useState<{ readonly tab: TabsItem; readonly at: number }>();
   if (selected && (kept?.tab.id !== selected.id || kept.at !== faces.indexOf(selected))) {
@@ -438,7 +440,9 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
           onDrawn={() => {
             setFailed(undefined);
           }} />
-          : coming ? (restarting ? <Restarting /> : <LoadingRegion label={coming.tab.label} />)
+          : coming ? (restarting ? <Restarting />
+            : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
+              : <LoadingRegion label={coming.tab.label} />)
             : strip.panel(strip.overview && (outleted
               ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
               : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}

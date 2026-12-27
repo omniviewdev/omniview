@@ -318,6 +318,7 @@ export type Asking = readonly [
   wants: ReadonlyMap<string, number>,
   readings: Map<string, ShownReading | null>,
   askedFacts: Map<string, ReadonlySet<string>>,
+  failedReads: Map<string, number>,
 ];
 
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
@@ -354,6 +355,8 @@ export class ExtensionAuthority {
   readonly #readings = new Map<string, ShownReading | null>();
   /** By wanted resource, the facts that the host was asked for when it last answered. */
   readonly #askedFacts = new Map<string, ReadonlySet<string>>();
+  /** The wanted resources whose last read failed, and how often in a row: what the host holds of one is not known, which is not that it holds none of it. */
+  readonly #failedReads = new Map<string, number>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1364,6 +1367,11 @@ export class ExtensionAuthority {
     return pending || this.#untold(row, plugin, key, JSON.stringify([plugin, connection, key])) || !!row.peer.edge.rules?.neededBy(row.rule.when, at).some(need => !this.#served.has(need));
   }
 
+  /** Whether the last read of a page's resource failed: what is awaited of it is not on its way, until a person has it read again (`retryServed`). */
+  readFailed({ connection, resource }: Pick<DetailScope, 'connection' | 'resource'>): boolean {
+    return resource !== undefined && this.#failedReads.has(JSON.stringify([resource.plugin, connection, resource.key]));
+  }
+
   /** The sets of facts that a plugin in development publishes, for what its author is told of them: none of an installed one. */
   developedSets(plugin: string): readonly ExtensionFactSet[] {
     const source = this.#sources.get(plugin);
@@ -1406,7 +1414,7 @@ export class ExtensionAuthority {
   asking(): Asking {
     return [this.#leases, this.#points, [this.#page, ...this.#shells], this.#served, point => this.#snapshot(point), changed => {
       this.#reanswer(changed);
-    }, this.#wants, this.#readings, this.#askedFacts];
+    }, this.#wants, this.#readings, this.#askedFacts, this.#failedReads];
   }
 
   /** Asks the placements that an answer changed for, and tells their readers. */
