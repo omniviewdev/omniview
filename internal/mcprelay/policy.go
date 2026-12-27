@@ -1131,18 +1131,15 @@ func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connect
 	overrides, removed := restrictingOnly(row.ToolOverrides)
 	row.ToolOverrides, row.NoneAnswered = overrides, nil
 	switch global := c.Global.Preset; {
-	case row.Preset == "" || row.Preset == actions.PresetNone || row.Preset == global || global == actions.PresetAll:
-		// It is no more than a connection nothing was said of has.
-	case row.Preset == actions.PresetAll || global == actions.PresetNone:
-		// Every other one is no more than this.
+	case row.Preset == "" || row.Preset == actions.PresetNone:
+		// It refuses, or says nothing.
+	case row.Preset == actions.PresetAll || row.Preset == global || global == actions.PresetNone || gone && global != actions.PresetAll:
+		// It is no less than the default, or would outlive it: the connection follows the default. Of a plugin that is gone only
+		// what is narrower than a default of all can be told, its tools being gone.
 		row.Preset = ""
+	case global == actions.PresetAll:
+		// Less than the default: it stays for what it refuses.
 	case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
-	case gone && row.Preset == actions.PresetReadOnly:
-		// The plugin's tools are gone, so what both give cannot be told. Read goes where the default, a preset of the person's,
-		// gives no more than reads, and stays as what it refuses otherwise.
-		if !c.widerThanReadOnly(global, reads) {
-			row.Preset = ""
-		}
 	default:
 		// Neither holds the other: what both give stays, of which only the reads can be told.
 		both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {

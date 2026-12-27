@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
 // An uninstall takes from the saved rules what they give agents of the plugin: a plugin installed under the id again, which
@@ -58,10 +60,24 @@ func (r *Relay) OnPluginUninstalled(ctx context.Context, pluginID string) error 
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)
 	ready := r.inventoryReady
+	// A change of this uninstall that is owed to the disk fails it until it is saved; one that is owed for something else
+	// is tried with it and fails nothing here.
+	owed := changed || r.unsaved && r.owedUninstalls[pluginID]
 	var err error
 	if changed || r.unsaved {
 		err = r.save(next)
 		r.unsaved = err != nil
+		switch {
+		case err == nil:
+			clear(r.owedUninstalls)
+		case owed:
+			if r.owedUninstalls == nil {
+				r.owedUninstalls = map[string]bool{}
+			}
+			r.owedUninstalls[pluginID] = true
+		default:
+			err = nil
+		}
 	}
 	r.mu.Unlock()
 	// Start reads the inventory and publishes it, after the services that are still to start.
@@ -104,9 +120,9 @@ func (c *Config) forgetPlugin(pluginID string, reads []ToolInfo) bool {
 			changed = c.endRow(pluginID, rows, id, reads, true) || changed
 		}
 	}
-	// A Read under a default that gives changes is a refusal, as Never is.
+	// A Read under a default of all is a refusal, as Never is.
 	if reach, chosen := c.PluginReach[pluginID]; chosen && reach != ReachNever {
-		if reach != ReachRead || c.BlockConnectionsByDefault || !toolPolicyForSettings(c, globalPolicyScope()).enables("", true, false) {
+		if reach != ReachRead || c.BlockConnectionsByDefault || c.Global.Preset != actions.PresetAll {
 			delete(c.PluginReach, pluginID)
 			changed = true
 		}

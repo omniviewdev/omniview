@@ -51,6 +51,7 @@ func newInstallable(t *testing.T) *installable {
 
 func (h *installable) uninstall(t *testing.T, plugin string) {
 	t.Helper()
+	settle(h.relay)
 	h.mu.Lock()
 	h.removed[plugin], h.kept[plugin], h.tools[plugin] = true, h.hub.connections[plugin], h.hub.declared[plugin]
 	h.mu.Unlock()
@@ -63,6 +64,7 @@ func (h *installable) uninstall(t *testing.T, plugin string) {
 }
 
 func (h *installable) install(plugin string) {
+	settle(h.relay)
 	h.mu.Lock()
 	delete(h.removed, plugin)
 	if connections := h.kept[plugin]; connections != nil {
@@ -153,6 +155,7 @@ func TestAnUninstallEndsWhatAPluginsRulesGive(t *testing.T) {
 func TestTheRulesOfAPluginThatIsGoneAreShownAndRemoved(t *testing.T) {
 	h := newInstallable(t)
 	require.NoError(t, h.service.SetAgentReach(h.settingsCtx, alphaOwn(), ReachNever))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "alpha", false))
 	h.uninstall(t, "alpha")
 
 	view, shown := h.policies(t)[alphaOwn()]
@@ -160,9 +163,10 @@ func TestTheRulesOfAPluginThatIsGoneAreShownAndRemoved(t *testing.T) {
 	require.True(t, view.Gone)
 	require.Equal(t, ReachNever, view.Reach)
 
-	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, "alpha", ""))
+	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, alphaOwn()))
 	require.NotContains(t, h.policies(t), alphaOwn())
 	require.Empty(t, relaySettingsConfig(h.relay).PluginReach)
+	require.Empty(t, relaySettingsConfig(h.relay).PluginEnabled)
 }
 
 // A loan is a grant of both plugins: the uninstall of either ends it, and what a row refuses stays.
@@ -254,32 +258,118 @@ func TestAnUninstallBeforeStartReadsNoInventory(t *testing.T) {
 	require.False(t, relay.inventoryReady)
 }
 
-// A Read is not turned into Never by the uninstall of the plugin it is a Read of: the plugin installed again starts at the
-// default, or at Read where the default gives more.
-func TestAnUninstallLeavesNoNeverWhereThereWasARead(t *testing.T) {
-	read := Policy{Preset: actions.PresetReadOnly}
-	inspect := resourceGroupTools("widgets", "Widgets")[0]
-	for name, tc := range map[string]struct {
-		preset []string
-		want   string
-	}{
-		"the default gives no more than reads": {preset: []string{inspect.MCPName, "widgets_read"}, want: ""},
-		"the default gives more":               {preset: []string{"sprockets_remove", "widgets_read"}, want: actions.PresetReadOnly},
+// Nothing that a preset gives is left over an uninstall unless it is less than the default in force: a plugin installed
+// again never gets more than the default has then, also where the default was narrowed in between.
+func TestAnUninstallKeepsNoPresetThatCouldOutgrowTheDefault(t *testing.T) {
+	read, all, none, mine := actions.PresetReadOnly, actions.PresetAll, actions.PresetNone, "mine"
+	for _, tc := range []struct{ def, row, want string }{
+		{def: all, row: all, want: ""},
+		{def: read, row: all, want: ""},
+		{def: none, row: all, want: ""},
+		{def: mine, row: all, want: ""},
+		{def: read, row: read, want: ""},
+		{def: none, row: read, want: ""},
+		{def: mine, row: read, want: ""},
+		{def: mine, row: mine, want: ""},
+		{def: read, row: mine, want: ""},
+		{def: all, row: read, want: read},
+		{def: all, row: mine, want: mine},
+		{def: all, row: none, want: none},
+		{def: none, row: none, want: none},
 	} {
-		t.Run(name, func(t *testing.T) {
-			listed := inspect
-			listed.Status = StatusOK
+		t.Run(tc.row+" under "+tc.def, func(t *testing.T) {
 			cfg := DefaultConfig("token")
-			cfg.UserPresets = map[string]UserPreset{"mine": {Tools: tc.preset, Owners: map[string]string{"widgets_read": "widgets", inspect.MCPName: "widgets", "sprockets_remove": "sprockets"}}}
-			cfg.Global.Preset = "mine"
-			cfg.Connections = map[string]map[string]ConnectionPolicy{"widgets": {"alpha": {Access: actions.AccessAllowed, Policy: read}}}
+			cfg.UserPresets = map[string]UserPreset{mine: {Tools: []string{"widgets_read"}, Owners: map[string]string{"widgets_read": "widgets"}}}
+			cfg.Global.Preset = tc.def
+			row := ConnectionPolicy{Policy: Policy{Preset: tc.row}, NoneAnswered: []string{"earlier"}}
+			cfg.Connections = map[string]map[string]ConnectionPolicy{"widgets": {"alpha": row}}
+			cfg.LegacyConnections = map[string]map[string]ConnectionPolicy{"widgets": {"old": row}}
 
-			require.True(t, cfg.forgetPlugin("widgets", nil))
+			cfg.forgetPlugin("widgets", nil)
 
 			require.Equal(t, tc.want, cfg.Connections["widgets"]["alpha"].Preset)
-			require.Equal(t, actions.AccessInherit, cfg.Connections["widgets"]["alpha"].Access)
+			require.Equal(t, tc.want, cfg.LegacyConnections["widgets"]["old"].Preset)
+			require.Empty(t, cfg.Connections["widgets"]["alpha"].NoneAnswered)
 		})
 	}
+}
+
+// A Read kept under a default of all does not give reads once the default is none when the plugin is installed again.
+func TestAReadKeptOverAnUninstallEndsWhenTheDefaultIsNoneAtTheReinstall(t *testing.T) {
+	r, _, _ := newReach(t)
+	publishPolicy(r.relay, func(c *Config) {
+		c.Global.Preset = actions.PresetAll
+		c.Connections = map[string]map[string]ConnectionPolicy{"widgets": {"alpha": {Policy: Policy{Preset: actions.PresetReadOnly}}}}
+		c.PluginReach = map[string]Reach{"widgets": ReachRead}
+	})
+	require.NoError(t, r.relay.OnPluginUninstalled(t.Context(), "widgets"))
+	kept := relaySettingsConfig(r.relay)
+	require.Equal(t, actions.PresetReadOnly, kept.Connections["widgets"]["alpha"].Preset)
+	require.Equal(t, ReachRead, kept.PluginReach["widgets"])
+
+	publishPolicy(r.relay, func(c *Config) { c.Global.Preset = actions.PresetNone })
+	require.NoError(t, r.relay.OnPluginFirstInstall(t.Context(), "widgets"))
+
+	cfg := relaySettingsConfig(r.relay)
+	require.Empty(t, cfg.Connections["widgets"]["alpha"].Preset)
+	require.NotContains(t, cfg.PluginReach, "widgets")
+}
+
+// The choices of a plugin whose name begins another's are not the other's: kube is not kubernetes.
+func TestForgettingAPluginLeavesThePluginsItsNameBegins(t *testing.T) {
+	cfg := DefaultConfig("token")
+	on := ToolOverride{Enabled: new(true)}
+	cfg.Global.ToolOverrides = map[string]ToolOverride{"kubernetes_delete": on, "kube_delete": on}
+
+	require.True(t, cfg.forgetPlugin("kube", nil))
+
+	require.Equal(t, map[string]ToolOverride{"kubernetes_delete": on}, cfg.Global.ToolOverrides)
+}
+
+// The host's own tools are not a plugin that was removed.
+func TestTheHostsOwnToolsAreNoRemovedPlugin(t *testing.T) {
+	cfg := DefaultConfig("token")
+	cfg.PluginEnabled = map[string]bool{"omniview": false}
+	cfg.PluginReach = map[string]Reach{"omniview": ReachNever}
+
+	require.Empty(t, cfg.goneRules(func(string) bool { return false }))
+}
+
+// A change that is still owed to the disk fails the uninstall it came from, again and again, and no other.
+func TestAnOwedChangeFailsOnlyTheUninstallItCameFrom(t *testing.T) {
+	r, store, _ := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	store.failing.Store(true)
+	require.ErrorIs(t, r.relay.OnPluginUninstalled(t.Context(), "widgets"), errNotSaved)
+
+	require.NoError(t, r.relay.OnPluginUninstalled(t.Context(), "sprockets"))
+	require.ErrorIs(t, r.relay.OnPluginUninstalled(t.Context(), "widgets"), errNotSaved)
+
+	store.failing.Store(false)
+	require.NoError(t, r.relay.OnPluginUninstalled(t.Context(), "widgets"))
+	require.NotEqual(t, actions.AccessAllowed, store.saved(t)["alpha"].Access)
+}
+
+// A kept block of a loan is shown while either plugin is gone, and is removed after a yes.
+func TestABlockedLoanOfAGonePluginIsShownAndRemoved(t *testing.T) {
+	h := newInstallable(t)
+	lent := Scope{PluginID: "gadgets", OwnerID: "alpha", ConnectionID: "main"}
+	publishPolicy(h.relay, func(c *Config) {
+		require.NoError(t, c.SetConnectionAccess(lent, actions.AccessBlocked))
+	})
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "alpha", false))
+	h.uninstall(t, "alpha")
+
+	view, shown := h.policies(t)[lent]
+	require.True(t, shown)
+	require.True(t, view.Gone)
+	require.Equal(t, ReachNever, view.Reach)
+
+	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, lent))
+
+	require.NotContains(t, h.policies(t), lent)
+	cfg := relaySettingsConfig(h.relay)
+	require.False(t, cfg.BorrowAllowed("gadgets", "alpha", "main"))
 }
 
 // A loan that was saved before an uninstall ended loans must not open at a reinstall because the person removed the rule
@@ -293,7 +383,7 @@ func TestRemovingTheRuleOfAGonePluginEndsItsLoans(t *testing.T) {
 		require.NoError(t, c.SetConnectionAccess(lent, actions.AccessAllowed)) // as a document from before holds it
 	})
 
-	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, "alpha", ""))
+	require.NoError(t, h.service.RemoveConnectionRule(h.settingsCtx, alphaOwn()))
 
 	cfg := relaySettingsConfig(h.relay)
 	require.True(t, cfg.PluginOn("alpha"))

@@ -150,7 +150,9 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved              bool
+	unsaved bool
+	// owedUninstalls are the plugins whose uninstall changed the rules and is not saved (OnPluginUninstalled).
+	owedUninstalls       map[string]bool
 	log                  logging.Logger
 	store                ConfigStore
 	connections          resource.Service
@@ -1458,11 +1460,21 @@ func (r *Relay) recheckToolConnection(ctx context.Context, tool ToolInfo, attemp
 	if tool.Group == "" && tool.ConnectionOwner == "" && !slices.Contains(r.readyConnections(ctx, tool.PluginID), id) {
 		return unknownConnection(ctx, tool, id)
 	}
+	if !r.stillListed(ctx, tool, id) {
+		return unknownConnection(ctx, tool, id)
+	}
 	connection, refusal := r.lookupToolConnection(invocation.HostContext(ctx), tool, id)
 	if refusal == "" {
 		attempt.connection = &connection
 	}
 	return refusal
+}
+
+// stillListed says that the host lists the connection that tool works on. The list it stood on can have failed while a person
+// decided: what is behind its id then is not known, and nothing is done on a connection that the host does not list.
+func (r *Relay) stillListed(ctx context.Context, tool ToolInfo, id string) bool {
+	listed, err := r.connections.ListConnections(invocation.HostContext(ctx), cmp.Or(tool.ConnectionOwner, tool.PluginID))
+	return err == nil && slices.ContainsFunc(listed, func(c sdktypes.Connection) bool { return c.ID == id })
 }
 
 func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id string) (sdktypes.Connection, string) {
