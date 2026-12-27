@@ -590,13 +590,13 @@ func TestFixRunCleansConsentTextAtSource(t *testing.T) {
 			_, err := r.hub.Action(WithRunContext(WithOrigin(ctx, fixtureOrigin()), reason), pipelineGuardPlugin, r.request)
 			requirePipelineCode(t, err, "DECLINED")
 			q := person.last.Load()
-			require.Equal(t, "targetname", q.Subject.Name)
+			require.Equal(t, `target\u202e\u200bname`, q.Subject.Name, "a name that differs by what is not seen reads as another")
 			require.Equal(t, r.request.Reference.Address.ID, q.Target.Object, "authorization uses the original identity")
 			require.Equal(t, "Limit check", q.Context.CheckTitle)
 			require.Equal(t, "Low capacity", q.Context.Message)
 			require.Equal(t, "Check limits", q.Context.Verification)
 			require.Equal(t, []access.EvidenceRow{{Label: "Alpha", Value: "Two units"}}, q.Context.Evidence)
-			require.Equal(t, access.Change{Path: "/limit", Op: "replace", Before: `"small"`, After: `"large"`}, q.Context.Changes[0])
+			require.Equal(t, access.Change{Path: `/li\u202emit`, Op: "replace", Before: `"s\u200bmall"`, After: `"la\u202erge"`}, q.Context.Changes[0])
 		})
 	}
 }

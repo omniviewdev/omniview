@@ -80,6 +80,8 @@ type Query struct {
 	groups    map[string][]pred
 	// The terms of causes: every one of linked holds, none of unlinked, and one of by where there is any.
 	linked, unlinked, by []causal
+	// losses says of which sources the records that the list left out are counted: of all where it is nil.
+	losses func(problems.Source) bool
 }
 
 // everything says that the query has no term.

@@ -440,3 +440,32 @@ func TestRunFixSpellsTheSpaceThatAQuestionWouldDrop(t *testing.T) {
 	require.Equal(t, `"a b "`, told[0].After)
 	require.Equal(t, `/spec/a\u00a0b`, told[1].Path)
 }
+
+// What a question would drop from a name or a value is spelled out, so that no change reads as one that changes
+// nothing: every character that is not seen. What is seen stays as it is.
+func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
+	const limit = 256
+	for name, tc := range map[string]struct{ text, want string }{
+		"a zero-width space":        {"a\u200bb", `a\u200bb`},
+		"a right-to-left override":  {"a\u202eb", `a\u202eb`},
+		"a left-to-right override":  {"a\u202db", `a\u202db`},
+		"a byte order mark":         {"a\ufeffb", `a\ufeffb`},
+		"a control":                 {"a\u0007b", `a\u0007b`},
+		"a terminal escape":         {"a\u001b[31mb", `a\u001b[31mb`},
+		"a tag beyond the plane":    {"a\U000e0041b", `a\udb40\udc41b`},
+		"a variation selector":      {"a\u2764\ufe0fb", "a\u2764\ufe0fb"},
+		"a combining mark":          {"cafe\u0301", "cafe\u0301"},
+		"an emoji":                  {"a \U0001f680 b", "a \U0001f680 b"},
+		"Chinese and Japanese text": {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
+	} {
+		require.Equal(t, `"`+tc.want+`"`, consentValue(`"`+tc.text+`"`, limit), name)
+		require.Equal(t, "/spec/"+tc.want, consentPath("/spec/"+tc.text, limit), name)
+	}
+	require.Equal(t, `/spec/\u200b`, consentPath("/spec/\u200b", limit), "a name of nothing that is seen")
+	// Nothing of a value with no letter or digit can be a credential: it is shown as it is.
+	for _, value := range []string{`""`, "{}", "[]", `"-"`, `" "`, ""} {
+		require.NotEqual(t, "[REDACTED]", consentValue(value, limit), value)
+	}
+	require.Equal(t, `""`, consentValue(`""`, limit))
+	require.Equal(t, "{}", consentValue("{}", limit))
+}

@@ -417,6 +417,11 @@ export class SearchAnswer {
      */
     "causesNotRead"?: NotRead[];
 
+    /**
+     * Behind says, of a search narrowed by ChecksOf, that the list may lack what the checks of that connection say now.
+     */
+    "behind"?: boolean;
+
     /** Creates a new SearchAnswer instance. */
     constructor($$source: Partial<SearchAnswer> = {}) {
         if (!("rows" in $$source)) {

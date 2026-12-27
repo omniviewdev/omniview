@@ -67,7 +67,7 @@ func TestTheAnswerWhileTheChecksHaveNotFirstAnswered(t *testing.T) {
 		checking := &reading{}
 		service, err := desktop.New(desktop.Config{
 			Registry: list, Windows: &windows{scope: invocation.NewScope(invocation.KindWindow)}, Host: &host{connected: true, serving: true},
-			Checks: checking.now, FollowChecks: checking.follow, Emit: func(string, string) {},
+			Checks: checking.now, FollowChecks: checking.follow, Behind: source.Behind, Emit: func(string, string) {},
 		})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
