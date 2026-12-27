@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { inNodeModules } from '../paths';
 import { fail, inside, type Watch } from './data';
 
 export type ContractPackage = { root: string; name: string; version: string; types: string; script: string };
@@ -18,7 +19,7 @@ export function localFile(specifier: string, importer: string, base: string, opt
   }
 
   const canonical = realpathSync(file);
-  if (!inside(base, canonical) || path.relative(base, canonical).split(path.sep).includes('node_modules') ||
+  if (!inside(base, canonical) || inNodeModules(path.relative(base, canonical)) ||
       !/\.[cm]?[jt]sx?$/.test(canonical) || /\.d\.[cm]?ts$/.test(canonical) || (packed && !/\.[cm]?js$/.test(canonical))) {
     fail(`expected '${specifier}' to be a local code module inside its own package, not an asset, declaration or dependency`);
   }
@@ -112,7 +113,7 @@ export function contractPackage(name: string, importer: string, consumingRoot: s
         }
 
         const script = realpathSync(path.resolve(dir, target));
-        if (!inside(dir, script) || path.relative(dir, script).split(path.sep).includes('node_modules')) {
+        if (!inside(dir, script) || inNodeModules(path.relative(dir, script))) {
           fail(`${name}: root export leaves its package`);
         }
 
