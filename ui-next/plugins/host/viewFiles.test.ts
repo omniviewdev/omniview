@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createViewFiles } from './viewFiles';
 
-const listing = (revision: number) => ({ revision, views: [], refused: [] });
+const listing = (revision: number) => ({ revision, views: [], refused: [], pending: [] });
 
 it('reads at once, again after a change, and keeps the newer of two answers', async () => {
   const asked: Array<{ answer: (value: ReturnType<typeof listing>) => void; refuse: (reason: Error) => void }> = [];

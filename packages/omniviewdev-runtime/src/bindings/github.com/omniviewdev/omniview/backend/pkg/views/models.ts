@@ -20,6 +20,12 @@ export class Listing {
     "views": View[];
     "refused": Refusal[];
 
+    /**
+     * Pending are the plugins that run and whose view files are not read yet: a window waits for theirs, and does not
+     * take what is not listed for none.
+     */
+    "pending": string[];
+
     /** Creates a new Listing instance. */
     constructor($$source: Partial<Listing> = {}) {
         if (!("revision" in $$source)) {
@@ -31,6 +37,9 @@ export class Listing {
         if (!("refused" in $$source)) {
             this["refused"] = [];
         }
+        if (!("pending" in $$source)) {
+            this["pending"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -41,12 +50,16 @@ export class Listing {
     static createFrom($$source: any = {}): Listing {
         const $$createField1_0 = $$createType1;
         const $$createField2_0 = $$createType3;
+        const $$createField3_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("views" in $$parsedSource) {
             $$parsedSource["views"] = $$createField1_0($$parsedSource["views"]);
         }
         if ("refused" in $$parsedSource) {
             $$parsedSource["refused"] = $$createField2_0($$parsedSource["refused"]);
+        }
+        if ("pending" in $$parsedSource) {
+            $$parsedSource["pending"] = $$createField3_0($$parsedSource["pending"]);
         }
         return new Listing($$parsedSource as Partial<Listing>);
     }

@@ -257,3 +257,42 @@ func TestAViewFolderThatCannotBeOpenedIsSaidOfEachFile(t *testing.T) {
 	require.Equal(t, []string{"views/pump.yaml"}, refused)
 	require.NoError(t, host.pm.UnloadPlugin("pages"))
 }
+
+// A window that is told that a plugin runs has to know that its views are still to come: the reader waits its turn, and
+// for an install that is under way.
+func TestARunningPluginWhoseViewsAreNotReadYetIsNamed(t *testing.T) {
+	host := newViewHost(t)
+	host.install(t)
+	lock := host.pm.installOpsLock("pages")
+	lock.Lock()
+	held := true
+	defer func() {
+		if held {
+			lock.Unlock()
+		}
+	}()
+	_, err := host.pm.LoadPlugin("pages", nil)
+	require.NoError(t, err)
+	listing := host.store.List()
+	require.Equal(t, []string{"pages"}, listing.Pending)
+	require.Empty(t, listing.Views)
+	require.Equal(t, int64(1), host.changes.Load())
+
+	lock.Unlock()
+	held = false
+	host.requireViews(t, "pages pages:pumps Machines")
+	require.Empty(t, host.store.List().Pending)
+
+	// A plugin that stops before its files are read is awaited no more.
+	lock.Lock()
+	held = true
+	_, err = host.pm.ReloadPlugin("pages")
+	require.NoError(t, err)
+	require.Equal(t, []string{"pages"}, host.store.List().Pending)
+	require.NoError(t, host.pm.UnloadPlugin("pages"))
+	require.Empty(t, host.store.List().Pending)
+	lock.Unlock()
+	held = false
+	host.requireViews(t)
+	require.Empty(t, host.store.List().Pending)
+}

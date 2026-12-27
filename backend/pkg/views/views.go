@@ -51,6 +51,9 @@ type Listing struct {
 	Revision uint64    `json:"revision"`
 	Views    []View    `json:"views"`
 	Refused  []Refusal `json:"refused"`
+	// Pending are the plugins that run and whose view files are not read yet: a window waits for theirs, and does not
+	// take what is not listed for none.
+	Pending []string `json:"pending"`
 }
 
 // Set is what one plugin ships.
@@ -134,14 +137,33 @@ func shown(text string) string {
 type Store struct {
 	mu       sync.RWMutex
 	sets     map[string]Set
+	pending  map[string]bool
 	revision uint64
+}
+
+// Await says that a plugin runs and that its files are still to be read, until its set is put or removed. It returns the
+// revision, and whether anything changed.
+func (s *Store) Await(plugin string) (uint64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending[plugin] {
+		return s.revision, false
+	}
+	if s.pending == nil {
+		s.pending = make(map[string]bool)
+	}
+	s.pending[plugin] = true
+	s.revision++
+	return s.revision, true
 }
 
 // Put replaces the set of a plugin. It returns the revision, and whether anything changed.
 func (s *Store) Put(plugin string, set Set) (uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if reflect.DeepEqual(s.sets[plugin], set) {
+	awaited := s.pending[plugin]
+	delete(s.pending, plugin)
+	if !awaited && reflect.DeepEqual(s.sets[plugin], set) {
 		return s.revision, false
 	}
 	if len(set.Views) == 0 && len(set.Refused) == 0 {
@@ -162,11 +184,16 @@ func (s *Store) Remove(plugin string) (uint64, bool) {
 }
 
 // List answers every view and every refusal, the views by provider, type and plugin, the refusals by plugin and, within
-// one, in the order of its check. The views and what they hold are read, never written to.
+// one, in the order of its check, and the plugins that are awaited. The views and what they hold are read, never written
+// to.
 func (s *Store) List() Listing {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	listing := Listing{Revision: s.revision, Views: []View{}, Refused: []Refusal{}}
+	listing := Listing{Revision: s.revision, Views: []View{}, Refused: []Refusal{}, Pending: []string{}}
+	for plugin := range s.pending {
+		listing.Pending = append(listing.Pending, plugin)
+	}
+	slices.Sort(listing.Pending)
 	plugins := make([]string, 0, len(s.sets))
 	for plugin := range s.sets {
 		plugins = append(plugins, plugin)

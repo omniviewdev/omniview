@@ -7,7 +7,7 @@ const refused = [
   { plugin: 'acme', file: 'views/pump.yaml', line: 9, path: '/sections/0/rows/0/label', message: 'A label is at most 3 words.', hint: 'Shorten it.' },
   { plugin: 'other', file: 'views/cog.yaml', message: 'The file could not be read.' },
 ];
-const files = createViewFiles({ list: async () => ({ revision: 1, views: [], refused }), subscribe: () => undefined });
+const files = createViewFiles({ list: async () => ({ revision: 1, views: [], refused, pending: [] }), subscribe: () => undefined });
 
 it('names the file, the line and the place of what is refused of this plugin alone', async () => {
   render(<ViewFilesCard files={() => files} id="acme" />);
