@@ -44,7 +44,7 @@ import { LateSections } from './lateSections';
 import { FailureTrace } from './FailureTrace';
 import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
-import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
@@ -502,9 +502,40 @@ function useReadOnReturn(readAt: number | undefined, read: () => Promise<void>):
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap }: DetailPageProps) {
+/**
+ * A page that showed its object keeps it: a source that fails later and has nothing of the object left to give (a server that stays silent) is drawn with what was last shown, under the same failure, and while it reads again too. `not-found`,
+ * `denied` and another object end it.
+ */
+function useKeptObject(params: DetailPageProps['params'], source: DetailSource): DetailSource {
+  const [kept, setKept] = useState<{ readonly params: DetailPageProps['params']; readonly view: DetailView; readonly failed: DetailSource['state'] | undefined }>();
+  const { state, view } = source;
+  const same = kept?.params === params ? kept : undefined;
+  if (view !== undefined && (state.kind === 'ready' || state.kind === 'failed')) {
+    if (same?.view !== view || (state.kind === 'ready' && same.failed !== undefined)) {
+      setKept({ params, view, failed: state.kind === 'failed' ? state : undefined });
+    }
+  } else if (state.kind === 'not-found' || state.kind === 'denied') {
+    if (kept !== undefined) {
+      setKept(undefined);
+    }
+  } else if (same !== undefined && state.kind === 'failed' && same.failed === undefined) {
+    setKept({ ...same, failed: state });
+  }
+
+  if (view !== undefined || same === undefined) {
+    return source;
+  }
+
+  if (state.kind === 'failed') {
+    return { ...source, view: same.view };
+  }
+
+  return state.kind === 'loading' && same.failed !== undefined ? { ...source, state: same.failed, view: same.view, refreshing: true } : source;
+}
+
+export function DetailPage({ definition, params, source: given, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap }: DetailPageProps) {
+  const source = useKeptObject(params, given);
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
-  const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
@@ -531,27 +562,14 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined, grows: true });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
-  // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
-  // away with Dismiss until the failure is another one or has gone: state adjusted while rendering, as React documents for state that follows what it is given.
+  // A read that failed while the object stays on screen takes no room: the header's mark says it, beside Refresh, which asks again, and nothing below moves. A sign-in alone needs a control of its own, in the header's slot.
   const { failure } = model;
   const said = failure === undefined ? undefined : failure.message === undefined ? failure.title : `${failure.title}: ${failure.message}`;
-  if (dismissed !== undefined && dismissed !== said) {
-    setDismissed(undefined);
-  }
-
   const reported: PageOperation | null =
     signIn?.title !== undefined && model.shown
       ? { title: signIn.title, state: 'running', text: signIn.title }
-      : failure === undefined || said === undefined || dismissed === said ? null
-        : {
-          title: failure.title,
-          state: 'failed',
-          text: said,
-          actions: signIn !== undefined ? [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] : failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
-          onDismiss: () => {
-            setDismissed(said);
-          },
-        };
+      : signIn === undefined || failure === undefined || said === undefined ? null
+        : { title: failure.title, state: 'failed', text: said, actions: [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] };
 
   const commands: PageHeaderCommands = {
     ...(model.shown ? guardedCommands ?? model.commands : undefined),
@@ -582,7 +600,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
-        stale={model.failure === undefined ? undefined : { label: `${model.heading} may be out of date. Showing the last results received. Refresh to update.` }}
+        stale={said === undefined ? undefined : { label: `${said.replace(/\.$/u, '')}. Refresh to try again.` }}
         readAt={model.shown ? source.readAt : undefined}
         unread={model.body.kind === 'loading' ? 'loading' : model.body.kind !== 'tab'}
         menuRevision={menuRevision}
@@ -590,7 +608,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
-      {(source.state.kind === 'failed' || source.state.kind === 'denied') && source.state.traceId !== undefined
+      {(source.state.kind === 'failed' || source.state.kind === 'denied') && !model.shown && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} />
         : null}
     </div>
@@ -609,7 +627,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
           </ViewFrame>
         )}
         <span className={styles.live} role="status">
-          {feedback.announcement}
+          {feedback.announcement || (signIn === undefined ? said : undefined)}
         </span>
         {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
       </div>
