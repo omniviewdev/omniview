@@ -552,7 +552,7 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   it('keeps apart two lent types that differ only past the length a row holds', async () => {
-    const long = `k8s:${'cluster.'.repeat(10)}io/`;
+    const long = `acme:${'cluster.'.repeat(10)}io/`;
     await open([inventoryEntry('alpha', { lends: [{ type: `${long}notes` }, { type: `${long}items`, changes: true }] })]);
     expect(part('card')).toHaveTextContent('for reading; Items can be changed too');
     expect(part('card')).toHaveTextContent('SharesNotes, Items,');
