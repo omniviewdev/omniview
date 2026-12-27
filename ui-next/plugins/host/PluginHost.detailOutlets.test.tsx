@@ -486,7 +486,7 @@ it('keeps the chosen tab of a plugin that is updated while the window is hidden'
     await act(async () => {
       authority.setUpdating(peer.id, true);
       authority.retireSource(peer.id);
-      authority.setListed([owner]);
+      authority.setListed([owner.id]);
     });
     see(true);
     await act(async () => authority.replaceSources([owner, { ...peer, generation: 'peer-updated' }]));
