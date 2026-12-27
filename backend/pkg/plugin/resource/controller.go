@@ -1041,12 +1041,10 @@ func (c *controller) startConnection(
 		held = c.heldClient(pluginID, connectionID)
 	}
 	conn, err := provider.StartConnection(ctx, connectionID)
-	if held != "" && ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
+	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
-		// which client it has. An answer of that very client stands.
-		if running, ok := runningClient(ctx, provider, connectionID); ok && (err != nil || running.ClientID != conn.ClientID) {
-			conn, err = running, nil
-		}
+		// which client it has.
+		conn, err = askWhichClient(ctx, provider, connectionID, conn, err)
 	}
 	if held != "" && conn.ClientID != "" && conn.ClientID != held {
 		endJoin()
@@ -1203,30 +1201,44 @@ func (c *controller) clientReplaced(pluginID, connectionID string, answered type
 	return replaced
 }
 
-// saysNothingOfTheClient says that what a start answered is no word about held, the client that it was to join: no answer
-// of the plugin arrived, the plugin says that the start was overtaken, or the answer names another client. A failure that
-// the plugin answers for the client that runs, as a refused login, is a word about it, and so is all that a plugin that
-// names no client says.
+// saysNothingOfTheClient says that what a start answered is no word about the client that runs: no answer of the plugin
+// arrived, the plugin says that the start was overtaken, or the answer names another client than held, the one that the
+// start was to join. A failure that the plugin answers for the client that runs, as a refused login, is a word about it,
+// and so is an answer of a plugin that names no client.
 func saysNothingOfTheClient(held string, answer types.ConnectionStatus, startErr error) bool {
 	if startErr == nil {
-		return answer.ClientID != "" && answer.ClientID != held
+		return held != "" && answer.ClientID != "" && answer.ClientID != held
 	}
 	var answered *resource.ResourceOperationError
 	return !errors.As(startErr, &answered) || answered.Code == hostGraphCancelledCode
 }
 
-// runningClient is the state of a connection whose client the plugin names as running.
-func runningClient(ctx context.Context, provider resource.ConnectionLifecycle, connectionID string) (types.ConnectionStatus, bool) {
-	var none types.ConnectionStatus
+// askWhichClient is what stands for such an answer once the plugin's state is read, under a time limit of its own. A
+// client that the plugin names as running stands, unless the answer is of that very client. Where the plugin says that
+// none is connected, that stands for an answer that says one is. A read that fails, and a plugin that names no client,
+// leave the answer as it was.
+func askWhichClient(
+	ctx context.Context, provider resource.ConnectionLifecycle, connectionID string, answer types.ConnectionStatus, startErr error,
+) (types.ConnectionStatus, error) {
 	readiness, ok := provider.(resource.ConnectionReadinessProvider)
 	if !ok {
-		return none, false
+		return answer, startErr
 	}
-	running, err := readiness.GetConnectionStatus(ctx, connectionID)
-	if err != nil || running.Status != types.ConnectionStatusConnected || running.ClientID == "" {
-		return none, false
+	reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	defer cancel()
+	running, err := readiness.GetConnectionStatus(reading, connectionID)
+	switch {
+	case err != nil:
+		return answer, startErr
+	case running.Status != types.ConnectionStatusConnected:
+		if startErr == nil {
+			return running, nil
+		}
+		return answer, startErr
+	case running.ClientID == "" || startErr == nil && running.ClientID == answer.ClientID:
+		return answer, startErr
 	}
-	return running, true
+	return running, nil
 }
 
 // heldClient is the ID of the client that the host takes to run for a connection, empty where the plugin named none.
