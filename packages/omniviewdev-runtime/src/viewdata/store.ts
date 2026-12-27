@@ -220,8 +220,6 @@ let pulling = false;
 let pullAgain = false;
 let pullFailures = 0;
 let pullTimer: ReturnType<typeof setTimeout> | undefined;
-/** What waits for the page to have been told every event that the host held for it when it asked. */
-let catchingUp: (() => void)[] = [];
 /** Carry the round across a run's backoff: a busy first chunk must not starve the last. */
 let pullRound: { remaining: IterableIterator<ViewSeat>; more: boolean } | undefined;
 
@@ -361,12 +359,7 @@ async function pullViews() {
   try {
     while (pullAgain && !pageHidden()) {
       pullAgain = false;
-      // Who asked before the run's first pull is told all by a run that ends dry.
-      const asked = catchingUp.splice(0);
       const run = await readHeld();
-      // A page that was hidden meanwhile read no further.
-      if (run !== 'dry' || pageHidden()) catchingUp.push(...asked);
-      else for (const told of asked) told();
       if (run === 'dry') {
         pullFailures = 0;
         continue;
@@ -564,6 +557,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
+  /** How often the window's events were connected again: what a view waited to be told before may be lost. */
+  let reconnects = 0;
   /** What waits for the view to be told something, or to close. */
   const waiting = new Set<() => void>();
   const wake = () => {
@@ -1060,7 +1055,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     return recovery ??= recoverLatest(reason === 'refresh' ? reconnectVersion : undefined).finally(() => { recovery = undefined; });
   }
 
-  async function readAgain() {
+  /** Asks the host to read again. Answers the mark that the verdict of that read carries, or none where the view was opened again instead. */
+  async function readAgain(): Promise<number | void> {
     if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen('refresh');
     const view = opened;
     const wasFailed = failed;
@@ -1072,9 +1068,10 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     refresh.operation = 'refresh';
     pending = refresh;
     try {
-      await refresh.call('Refresh', () => ViewData.Refresh(view.viewId));
+      const mark = await refresh.call('Refresh', () => ViewData.Refresh(view.viewId));
       // A view whose pull the host refused is read again once the host has accepted its refresh.
       resumePulling(view.viewId);
+      return mark;
     } catch (error) {
       if (closed || view !== opened || recovery) return recovery;
       if (parseAppError(error).code === 'NOT_FOUND') return reopen('refresh');
@@ -1094,24 +1091,24 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   }
 
   /**
-   * Waits for the read that the host began for a refresh. The host tells what it held when it took the request first, from then on the read is under way for as long as the status says so. A view that closes is waited for no longer,
-   * and one that fails, or that the host closes, says so in its status.
+   * Waits for the verdict of the read that answers a refresh: a status that carries its mark. The host tells the verdict of the read before once more first, and its word that it reads may never arrive, so nothing else is taken for the
+   * answer. A view that closes or fails, one that is opened again (the read that was asked for went with it) and one whose window connected its events again is waited for no longer.
    */
-  async function answered() {
-    let told = false;
-    catchingUp.push(() => {
-      told = true;
-      wake();
-    });
-    wantPull();
-    while (!closed && (!told || snapshot.status?.state === 'opening' || snapshot.status?.state === 'snapshotting')) {
+  async function answered(mark: number) {
+    const version = reconnectVersion;
+    const connected = reconnects;
+    while (!closed && !failed && version === reconnectVersion && connected === reconnects && snapshot.status?.state !== 'closed' && (snapshot.status?.answers ?? 0) < mark) {
       await new Promise<void>((resolve) => { waiting.add(resolve); });
     }
   }
 
   listen(opened);
   visibility.attach(opened.viewId);
-  const stopReconnect = onEventsReconnect(() => { void reopen('reconnect').catch(() => {}); });
+  const stopReconnect = onEventsReconnect(() => {
+    reconnects++;
+    wake();
+    void reopen('reconnect').catch(() => {});
+  });
   const client: SourceViewClient = {
     get mode() { return opened.mode; },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -1129,8 +1126,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     async refresh() {
       // A view that stands refused or failed shows nothing new while the host reads again, so only the answer says that the read is over.
       const refused = withdraws(snapshot.state);
-      await readAgain();
-      if (refused) await answered();
+      const mark = await readAgain();
+      if (refused && mark) await answered(mark);
     },
     visible: visibility.visible,
     close() {

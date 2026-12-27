@@ -335,11 +335,8 @@ describe('the panel that reads a view', () => {
     await view.visible(true);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocks.open, 'one initial open and one failed replacement').toHaveBeenCalledTimes(2);
-    const read = view.refresh();
-    await vi.advanceTimersByTimeAsync(0);
+    await view.refresh();
     expect(mocks.open, 'only explicit refresh starts a new attempt').toHaveBeenCalledTimes(3);
-    event('new', '1', 'snapshotEnd', { status });
-    await read;
     await view.close();
   });
 
@@ -899,58 +896,71 @@ describe('source views', () => {
     const mode = 'snapshotAndUpdates';
     const count = { kind: 'unknown' } as const;
     const refused = { state: 'failed', mode, count, error: { code: 'FORBIDDEN', title: 'Source session failed', message: 'Source session failed.' } } as const;
-    const reading = { state: 'opening', mode, count } as const;
+    const unread = { ...refused, error: { ...refused.error, code: 'PROVIDER_ERROR' } } as const;
     const reset = (generation: string, sequence: string) => { event(generation, sequence, 'reset', { reset: { reason: 'sourceReset', message: 'Source refreshed.' } }); };
-    /** What waits behind the page's pull and the host's reply is done. */
+    const told = (generation: string, sequence: string, status: ViewDataEvent['status']) => { event(generation, sequence, 'status', { status }); };
+    /** What waits behind the host's reply is done. */
     const settle = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-    /** A refused view, and its refresh: the host takes it and tells the old verdict again first, as it does. */
-    async function refreshRefused() {
+
+    /** A view that failed as `standing`, and its refresh: the host takes it with a mark, and first tells the verdict of the read before once more (`source_refresh_mark_test.go`). */
+    async function refresh(standing: typeof refused | typeof unread = refused) {
       const view = await openSourceView('plugin', request);
-      event('one', '1', 'snapshotEnd', { status: refused });
-      expect(view.getSnapshot().state.phase).toBe('denied');
+      event('one', '1', 'snapshotEnd', { status: standing });
       mocks.refresh.mockImplementationOnce(async () => {
         reset('one', '2');
-        event('two', '1', 'snapshotEnd', { status: refused });
-        // The host wakes the page for what it holds.
-        emit({ data: {} as ViewDataBatch });
+        event('two', '1', 'snapshotEnd', { status: standing });
+        return 1;
       });
       const asked = { view, over: false };
       void view.refresh().then(() => { asked.over = true; });
+      await settle();
       return asked;
     }
 
-    it('is over when the host has answered it, not when it took the request', async () => {
-      // The pull after the reply brings what the host made on taking the request: it reads.
-      mocks.pull.mockResolvedValueOnce({ events: [{ viewId: 'view', viewGeneration: 'two', sequence: '2', kind: 'status', status: reading }], cursors: { view: 'second' } });
-      const asked = await refreshRefused();
-      await vi.waitFor(() => { expect(asked.view.getSnapshot().status?.state).toBe('opening'); });
-      await settle();
+    it('is over at the verdict that carries its mark, not at the one of the read before, when the read fails again', async () => {
+      const asked = await refresh(unread);
       expect(asked.over).toBe(false);
-      expect(asked.view.getSnapshot().state.phase).toBe('denied');
-      reset('two', '3');
-      event('three', '1', 'snapshotEnd', { status: refused });
+      for (const [sequence, state] of [['2', 'opening'], ['3', 'snapshotting']] as const) {
+        told('two', sequence, { state, mode, count });
+        await settle();
+        expect(asked.over).toBe(false);
+      }
+      told('two', '4', { ...unread, answers: 1 });
       await vi.waitFor(() => { expect(asked.over).toBe(true); });
       asked.view.close();
     });
 
-    it('is over when the answer came before the page read that the host reads', async () => {
-      const asked = await refreshRefused();
+    it('waits through a refusal, of which the host never says that it reads', async () => {
+      const asked = await refresh();
+      expect(asked.over).toBe(false);
+      expect(asked.view.getSnapshot().state.phase).toBe('denied');
+      reset('two', '2');
+      reset('two', '3');
+      await settle();
+      expect(asked.over).toBe(false);
+      event('three', '1', 'snapshotEnd', { status: { ...refused, answers: 1 } });
       await vi.waitFor(() => { expect(asked.over).toBe(true); });
       asked.view.close();
     });
 
     it.each([
       ['its view closes', (view: SourceViewClient) => { void view.close(); }],
-      ['the host closes its view', () => { event('two', '3', 'reset', { reset: { reason: 'closed', message: 'The connection ended.' } }); }],
+      ['the host closes its view', () => { event('two', '2', 'reset', { reset: { reason: 'closed', message: 'The connection ended.' } }); }],
+      ['the window connects its events again, after which the word it waits for may never come', () => { reconnect(); }],
     ])('waits for no answer once %s', async (_, end) => {
-      mocks.pull.mockResolvedValueOnce({ events: [{ viewId: 'view', viewGeneration: 'two', sequence: '2', kind: 'status', status: reading }], cursors: { view: 'second' } });
-      const asked = await refreshRefused();
-      await vi.waitFor(() => { expect(asked.view.getSnapshot().status?.state).toBe('opening'); });
-      await settle();
+      const asked = await refresh();
       expect(asked.over).toBe(false);
       end(asked.view);
       await vi.waitFor(() => { expect(asked.over).toBe(true); });
       asked.view.close();
+    });
+
+    it('waits for nothing where the host marks no answer', async () => {
+      const view = await openSourceView('plugin', request);
+      event('one', '1', 'snapshotEnd', { status: refused });
+      mocks.refresh.mockResolvedValueOnce(0);
+      await view.refresh();
+      view.close();
     });
   });
 
@@ -1718,11 +1728,9 @@ describe('a page of a browser, which pulls the events of its own views', () => {
     await notice();
     expect(view.getSnapshot().status?.state).toBe('failed');
     mocks.pull.mockResolvedValueOnce({ events: snapshotOf('first', 'a'), cursors: { first: 'first-1' } }).mockResolvedValueOnce({});
-    const read = view.refresh();
+    await view.refresh();
     await vi.advanceTimersByTimeAsync(20);
-    await read;
-    // The last pull is the refresh's own, which finds nothing more: the read is over.
-    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-0' }, { first: 'first-1' }, { first: 'first-1' }]);
+    expect(presented()).toEqual([{ first: 'first-0' }, { first: 'first-0' }, { first: 'first-1' }]);
     expect(view.getSnapshot().status?.state).toBe('following');
   });
 

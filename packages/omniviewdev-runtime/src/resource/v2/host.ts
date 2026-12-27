@@ -106,6 +106,8 @@ export interface HostSourceStatus {
    * state of a session never does.
    */
   degraded?: boolean;
+  /** The mark of the last refresh of the view's reader that this verdict (following, finished, failed) answers. A status told before the host took that refresh carries an earlier mark, or none. */
+  answers?: number;
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
 export interface HostSourceViewReset {
