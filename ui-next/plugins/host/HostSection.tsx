@@ -1,5 +1,6 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SectionPlace } from '../../page/lateSections';
 import { PlacementBoundary } from '../../page/PlacementBoundary';
 import { afterFrames } from './afterFrames';
 
@@ -14,6 +15,8 @@ type HostSectionProps = {
   readonly title: string;
   /** What the section is for: another is another section, which reads once when it is drawn and carries no failure over. */
   readonly identity: string;
+  /** A section that answers at once and stands above what else comes late, which the page waits for (`page/lateSections`). */
+  readonly awaited?: boolean | undefined;
   /** The section's lazy component. */
   readonly children: ReactNode;
 };
@@ -26,20 +29,23 @@ function AfterDetailPaint({ children }: { readonly children: ReactNode }) {
   return ready ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
-export function HostSection({ id, title, identity, children }: HostSectionProps) {
+export function HostSection({ id, title, identity, awaited, children }: HostSectionProps) {
   'use no memo';
 
+  const place = useRef<HTMLDivElement>(null);
   return (
-    <PlacementBoundary
-      placement={id}
-      resetKey={identity}
-      fallback={(retry) => (
-        <SectionCard title={title} data-detail-section={id}>
-          <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
-        </SectionCard>
-      )}
-    >
-      <AfterDetailPaint key={identity}>{children}</AfterDetailPaint>
-    </PlacementBoundary>
+    <div ref={place} data-late="" data-awaited={awaited ? '' : undefined}>
+      <PlacementBoundary
+        placement={id}
+        resetKey={identity}
+        fallback={(retry) => (
+          <SectionCard title={title} data-detail-section={id}>
+            <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
+          </SectionCard>
+        )}
+      >
+        <SectionPlace value={place}><AfterDetailPaint key={identity}>{children}</AfterDetailPaint></SectionPlace>
+      </PlacementBoundary>
+    </div>
   );
 }
