@@ -816,13 +816,14 @@ func (c *sourceCovers) of(body *resourcev2.Value) []string {
 }
 
 // coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
-// read has every text of it covered: what the host has not judged is not shown.
+// read has every text of it covered: what the host has not judged is not shown. A plugin that resolves no schema marks
+// nothing, so that names and shapes judge its values, as on the page of one object (ConcealedValues).
 func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
 	if !item.projection.Conceal {
 		return nil
 	}
 	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
-	if !known {
+	if !known && ctrl.resolvesSchemas(context.Background(), pluginID) {
 		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
 	}
 	covers := &sourceCovers{fields: make([][]string, 0, len(item.projection.Fields)), places: places}
