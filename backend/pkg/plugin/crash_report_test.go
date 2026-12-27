@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -87,9 +88,9 @@ func (*managedSource) NotifyPluginLifecycle(string, string, string, bool, bool, 
 	return true
 }
 
-// A reload takes the place of a recovery that waits out its backoff, so the crash of the reload's own process is
-// recovered, one that fails the reload's start included.
-func TestAReloadEndsARecoveryThatIsWaiting(t *testing.T) {
+// The process of a reload that is made while a recovery waits out its backoff can crash too, and fail the reload's start: the
+// plugin is recovered, once.
+func TestACrashOfAReloadThatFailsIsRecovered(t *testing.T) {
 	for name, reload := range map[string]func(pm *pluginManager, source string) error{
 		"a reload": func(pm *pluginManager, _ string) error {
 			_, err := pm.ReloadPlugin("fixture-plugin")
@@ -140,6 +141,50 @@ func personReloads() map[string]func(*pluginManager, string) (plugintypes.Plugin
 	return map[string]func(*pluginManager, string) (plugintypes.PluginInfo, error){
 		"a reload": (*pluginManager).ReloadPlugin,
 		"a retry":  (*pluginManager).RetryFailedPlugin,
+	}
+}
+
+// A person who presses during the backoff is not worse off than one who waits: a press that fails leaves the recovery and what it
+// counted as they were, and one that works ends it.
+func TestAPressEndsAWaitingRecoveryOnlyIfItWorks(t *testing.T) {
+	for name, reload := range personReloads() {
+		for _, works := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, works: %t", name, works), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					pm, controller := signalsManager(t)
+					pm.ctx = t.Context()
+					pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+					first, _ := newSignalsProcess()
+					pressed, provider := newSignalsProcess()
+					next, recovered := newSignalsProcess()
+					servedBy(pm, first, pressed, next)
+					_, err := pm.LoadPlugin("fixture-plugin", nil)
+					require.NoError(t, err)
+
+					over := make(chan struct{})
+					go func() {
+						defer close(over)
+						pm.HandlePluginCrash("fixture-plugin", first)
+					}()
+					synctest.Wait() // The recovery is in its backoff.
+					if !works {
+						pressed.fails, provider = errors.New("it does not start"), recovered
+					}
+					_, err = reload(pm, "fixture-plugin")
+					require.Equal(t, works, err == nil)
+					if !works {
+						require.Contains(t, pm.healthChecker.crashBudgets, "fixture-plugin")
+						require.Equal(t, 1, pm.healthChecker.crashBudgets["fixture-plugin"].count, "the press gives no new tries")
+					}
+					<-over
+
+					found, ok := controller.Provider("fixture-plugin")
+					require.True(t, ok, "the plugin runs")
+					assert.Same(t, provider, found)
+					assert.False(t, pm.healthChecker.recovering("fixture-plugin"))
+				})
+			})
+		}
 	}
 }
 
