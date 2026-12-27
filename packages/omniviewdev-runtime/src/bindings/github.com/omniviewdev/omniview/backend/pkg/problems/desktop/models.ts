@@ -389,7 +389,7 @@ export class SearchAnswer {
     "worst": string;
 
     /**
-     * Notes counts the open notes of the whole list, which are none of Open.
+     * Notes counts the rows that a search of the notes lists, the stale ones among them.
      */
     "notes": number;
     "leftOut": number;

@@ -1,8 +1,10 @@
 package query
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +17,7 @@ import (
 // What the number of the tab says is the number of rows of the list, and what the chip says the number of rows that it
 // lists, whatever is linked to what.
 func TestTheNumbersAreTheRowsOfTheirSearches(t *testing.T) {
-	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // The same lists in every run.
+	random := rand.New(rand.NewPCG(1, 2))
 	source := problems.Source{Name: "checks"}
 	steps := []severity.Severity{severity.Info, severity.Info, severity.Warning, severity.Error}
 	search := func(r *problems.Registry, text string) Answer {
@@ -63,32 +65,31 @@ func TestTheNumbersAreTheRowsOfTheirSearches(t *testing.T) {
 		}
 		r.Link(source, links, nil)
 		listed, notes := search(r, "-is:snoozed -is:suppressed -is:note"), search(r, "-is:snoozed -is:suppressed is:note")
-		described := func() string {
-			out := "list " + strconv.Itoa(list) + " links " + strconv.Quote(strconv.Itoa(len(said)))
-			for _, one := range records {
-				out += "\n" + one.Key + " " + string(one.Severity) + " " + string(one.State) + " stale=" +
-					strconv.FormatBool(one.Stale) + " unknown=" + strconv.FormatBool(one.Unknown)
-			}
-			for _, one := range said {
-				out += "\n" + one
-			}
-			return out
-		}
+		described := fmt.Sprintf("list %d: links %q, records %s", list, said, describe(records))
 		for _, answer := range []Answer{listed, notes} {
-			require.Equal(t, listed.Total-listed.Unsure, answer.Open, "the tab: %s", described())
-			require.Equal(t, notes.Total, answer.Notes, "the chip: %s", described())
-			require.Len(t, answer.Rows, answer.Total, described())
+			require.Equal(t, listed.Total-listed.Unsure, answer.Open, "the tab: %s", described)
+			require.Equal(t, notes.Total, answer.Notes, "the chip: %s", described)
+			require.Len(t, answer.Rows, answer.Total, described)
 		}
-		infos := func(answer Answer) int {
-			for _, one := range answer.Facets.Severity {
-				if one.Value == string(severity.Info) {
-					return one.Count
-				}
-			}
-			return 0
-		}
-		require.Zero(t, infos(listed), "no note among the problems: %s", described())
-		require.Equal(t, notes.Total-notes.Unsure, infos(notes), "the foot counts rows: %s", described())
+		require.Zero(t, infoFacet(listed), "no note among the problems: %s", described)
+		require.Equal(t, notes.Total-notes.Unsure, infoFacet(notes), "the foot counts rows: %s", described)
 		r.Close()
 	}
+}
+
+func describe(records []problems.Record) string {
+	var out strings.Builder
+	for _, one := range records {
+		fmt.Fprintf(&out, "\n%s %s %s stale=%t unknown=%t", one.Key, one.Severity, one.State, one.Stale, one.Unknown)
+	}
+	return out.String()
+}
+
+func infoFacet(answer Answer) int {
+	for _, one := range answer.Facets.Severity {
+		if one.Value == string(severity.Info) {
+			return one.Count
+		}
+	}
+	return 0
 }

@@ -234,18 +234,20 @@ func (s *search) join() {
 			if group.Thing == nil {
 				s.raise(reached, group.Head, member.Severity)
 			}
-			for r := member; s.whole.Under(r) != nil; {
-				cause, ok := s.causes.Of(r)
-				if !ok || cause.Thing != nil || cause.Weak {
-					break
-				}
-				// One that was reached with as much already has had its own causes raised: no circle goes round twice.
-				if !s.raise(reached, cause.Head, member.Severity) {
-					break
-				}
-				r = cause.Head
-			}
+			s.raiseCauses(reached, member)
 		}
+	}
+}
+
+// raiseCauses raises every cause between a problem and the head of its group.
+func (s *search) raiseCauses(reached map[*problems.Record]severity.Severity, member *problems.Record) {
+	for r := member; s.whole.Under(r) != nil; {
+		cause, ok := s.causes.Of(r)
+		// One that was reached with as much already has had its own causes raised: no circle goes round twice.
+		if !ok || cause.Thing != nil || cause.Weak || !s.raise(reached, cause.Head, member.Severity) {
+			return
+		}
+		r = cause.Head
 	}
 }
 
@@ -277,40 +279,47 @@ func (s *search) raise(reached map[*problems.Record]severity.Severity, r *proble
 // countSearches counts the tab and the chip of a list with causes as the rows of the two searches that they stand for:
 // what is listed while nothing is searched, and what the chip lists.
 func (s *search) countSearches() {
-	note := func(r *problems.Record) bool { return s.joined[r] == nil && r.Note() }
-	rows := func(notes bool) (evaluated, unsure int) {
-		asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && note(r) == notes }
-		arranged := s.whole.Search(s.snapshot, asked, 0)
-		count := func(in bool) {
-			if in {
-				unsure++
-			} else {
-				evaluated++
-			}
-		}
-		for _, record := range s.snapshot.Records {
-			if !asked(record) || arranged.Under(record) != nil {
-				continue
-			}
-			if heading := arranged.Heading(record); heading != nil {
-				count(heading.Unsure)
-			} else {
-				count(isUnsure(record))
-			}
-		}
-		for _, group := range arranged.Groups {
-			if group.Thing != nil {
-				count(group.Unsure)
-			}
-		}
-		return evaluated, unsure
-	}
-	s.out.Open, _ = rows(false)
+	s.out.Open, _ = s.rowsOfList(false)
 	// Most lists have no note, and are not arranged for their number.
-	if slices.ContainsFunc(s.snapshot.Records, func(r *problems.Record) bool { return note(r) && !isPutAway(r) && s.access.Record(r) }) {
-		evaluated, unsure := rows(true)
+	if slices.ContainsFunc(s.snapshot.Records, func(r *problems.Record) bool {
+		return s.isNote(r) && !isPutAway(r) && s.access.Record(r)
+	}) {
+		evaluated, unsure := s.rowsOfList(true)
 		s.out.Notes = evaluated + unsure
 	}
+}
+
+// isNote says that a record is a note that no problem stands under.
+func (s *search) isNote(r *problems.Record) bool { return s.joined[r] == nil && r.Note() }
+
+// rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others.
+func (s *search) rowsOfList(notes bool) (int, int) {
+	asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && s.isNote(r) == notes }
+	arranged := s.whole.Search(s.snapshot, asked, 0)
+	var evaluated, unsure int
+	count := func(in bool) {
+		if in {
+			unsure++
+		} else {
+			evaluated++
+		}
+	}
+	for _, record := range s.snapshot.Records {
+		if !asked(record) || arranged.Under(record) != nil {
+			continue
+		}
+		if heading := arranged.Heading(record); heading != nil {
+			count(heading.Unsure)
+		} else {
+			count(isUnsure(record))
+		}
+	}
+	for _, group := range arranged.Groups {
+		if group.Thing != nil {
+			count(group.Unsure)
+		}
+	}
+	return evaluated, unsure
 }
 
 // read takes one record, which follows in the order every one taken before.
