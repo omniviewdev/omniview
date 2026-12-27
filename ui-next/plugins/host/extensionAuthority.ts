@@ -971,11 +971,6 @@ export class ExtensionAuthority {
     return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
   }
 
-  /** The tests of a label that a column makes: a list is at no one resource, so each is asked of each row of it (`contributedColumns.tsx`). */
-  rowTests(point: string, offer: string): ReadonlyArray<{ readonly label: string; readonly equals?: string }> {
-    return this.#snapshot(point).rows.get(offer)?.rule.when?.flatMap(test => (test.label === undefined ? [] : [test])) ?? [];
-  }
-
   /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
   read(): boolean {
     return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending !== undefined);
@@ -1378,7 +1373,7 @@ export class ExtensionAuthority {
 
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
     return (test) => {
-      // A list is at no one resource: its rows are asked one by one (`rowTests`).
+      // A list is at no one resource: its rows are asked one by one (`contributedColumns.tsx`).
       if (test.label !== undefined && lease.outlet.placement === 'list-column') {
         return true;
       }

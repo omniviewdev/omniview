@@ -1,15 +1,15 @@
 import { MiddleEllipsis, MissingValue, PendingValue, Text, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
 import { HOST_OWNER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { useSyncExternalStore, type RefObject } from 'react';
+import { Fragment, useSyncExternalStore, type RefObject } from 'react';
 import * as resources from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import type { WindowGraph } from './graphHost';
 import { LinkedReads, linkedRows, signal, subjectOf, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
 import { contributorMark, contributorName } from './notices';
-import type { PluginEntry } from './pluginStore';
+import type { ContributedList } from './useContributedColumns';
 
 // The columns that plugins add to a list of a type (`host/list-column`): which there are, what their cells show, and the reads behind them. It comes with the first list where a person ticked one, or opened the Columns command.
 //
@@ -53,27 +53,14 @@ type Held = {
 };
 
 export type ContributedColumns<TRow> = LinkedColumns<TRow> & {
-  /** Whether the values of the ticked columns were read once, so that a list sorted by one of them has its order. */
-  readonly ready: boolean;
-  /** Whether the window has read what every plugin offers: a ticked column that is not there now is not on its way. */
-  readonly known: boolean;
+  /** Whether a list sorted by one of these columns holds its rows: its values are on their way, and not yet for longer than the layout is waited for. */
+  readonly holds: (rows: readonly TRow[] | undefined) => boolean;
 };
 
-export type ColumnsFollower<TRow> = {
-  /** The rows of the list now: the whole of it, not the drawn ones. */
-  readonly setRows: (rows: readonly TRow[]) => void;
+export type ColumnsFollower = {
+  /** The rows of the list, or the person's linked columns, are others now. */
+  readonly update: () => void;
   readonly stop: () => void;
-};
-
-export type ContributedSource<TRow> = {
-  readonly authority: ExtensionAuthority;
-  readonly window: WindowGraph | undefined;
-  readonly pluginID: string;
-  readonly connection: string;
-  /** `type:<provider>/<type>`, as the list page says it. */
-  readonly resourceType: string;
-  readonly recordOf: RefObject<ListPageViewV1<TRow>['record']>;
-  readonly entries: RefObject<readonly PluginEntry[]>;
 };
 
 const offerId = (binding: ExtensionBinding, declared: CellOffer): string => `${OFFERED_COLUMN}${binding.offer}@${declared.value.label === undefined ? 'linked' : 'label'}`;
@@ -145,11 +132,15 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
   }
 }
 
-/** Makes the contributed columns of one list and tells them to `publish`: at once, and again when which there are, or the order their values give, may have changed. */
-export function followContributed<TRow>(source: ContributedSource<TRow>, publish: (columns: ContributedColumns<TRow>) => void): ColumnsFollower<TRow> {
-  const { authority, window, pluginID, connection, resourceType, entries } = source;
+/**
+ * Makes the contributed columns of one list, and tells them and the person's linked columns to `publish`: once the window has read what plugins offer, and again when which there are, or the order their values give, may have changed. `latest` is the
+ * list as it was last drawn; its connection and its type are the same for as long as the returned follower is followed.
+ */
+export function followContributed<TRow>(authority: ExtensionAuthority, latest: RefObject<ContributedList<TRow>>, publish: (columns: ContributedColumns<TRow>) => void): ColumnsFollower {
+  const { window, pluginID, readIn, resourceType = '', columnLayout, memory } = latest.current;
+  const connection = readIn ?? '';
   // A page may give a new function on every render: a cell reads the latest.
-  const recordOf = (row: TRow) => source.recordOf.current?.(row);
+  const recordOf = (row: TRow) => latest.current.recordOf?.(row);
   const type = resourceType.slice(resourceType.indexOf('/') + 1);
   const names = new WeakMap<WeakKey, Named>();
   const answers = new Map<string, Held>();
@@ -163,7 +154,14 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
   const versions = new Map<string, number>();
   const changed = new Set<string>();
   let rows: readonly TRow[] = [];
-  let ticked: readonly string[] = [];
+  const chosen = columnLayout?.store.snapshot(columnLayout.scope).layout;
+  let ticked: readonly string[] = chosen?.order?.filter(id => id.startsWith(OFFERED_COLUMN) && chosen.hidden?.includes(id) !== true) ?? [];
+  let linked = latest.current.linked;
+  // A list that opens sorted by a ticked column waits for its values, for as long as the layout is waited for (`FIRST_READ_MS`) from its first rows.
+  const sorted = (memory?.read() as { readonly sort?: { readonly column?: unknown } } | null | undefined)?.sort?.column;
+  const sortsOne = typeof sorted === 'string' && ticked.includes(sorted);
+  let waited = false;
+  let wait: ReturnType<typeof setTimeout> | undefined;
   let calls = 0;
   let running = false;
   let scheduled = false;
@@ -203,7 +201,13 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
 
   const offerOf = (binding: ExtensionBinding): Offer | undefined => {
     const declared = binding.declaration;
-    return declared.kind === 'cell' ? { id: offerId(binding, declared), binding, declared, header: cleanText(declared.label, 48), tests: authority.rowTests(POINT, binding.offer) } : undefined;
+    if (declared.kind !== 'cell') {
+      return undefined;
+    }
+
+    // A list is at no one resource, so a test of a label is asked of each of its rows.
+    const tests = authority.asking()[4](POINT).rows.get(binding.offer)?.rule.when?.flatMap(test => (test.label === undefined ? [] : [test])) ?? [];
+    return { id: offerId(binding, declared), binding, declared, header: cleanText(declared.label, 48), tests };
   };
 
   /** What applies to this list now, in the host's order and within its limits. */
@@ -465,9 +469,9 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
     }
 
     const contributor = contributorOf(binding);
-    const name = contributorName(entries.current, authority, contributor);
+    const name = contributorName(latest.current.entries, authority, contributor);
     const next = {
-      id, header, group: cleanText(name, 80), mark: contributorMark(entries.current, authority, contributor), note: `from ${cleanText(name, 80)}`,
+      id, header, group: cleanText(name, 80), mark: contributorMark(latest.current.entries, authority, contributor), note: `from ${cleanText(name, 80)}`,
       defaultHidden: true as const, fit: 'fixed' as const, width: WIDTHS[declared.width ?? 'normal'], align: declared.align,
       cell: (row: TRow) => <OfferedCell store={store} row={row} offer={offer} links={links} recordOf={recordOf} />,
       ...(label === undefined ? {} : {
@@ -504,56 +508,93 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
   }
 
   const follower = window === undefined || links === undefined ? null : <LinkedReads rows={links} refreshes={refreshes} pluginID={pluginID} window={window} />;
+  let published = false;
+
+  const holds = (shownRows: readonly TRow[] | undefined) => sortsOne && !ready && !waited && shownRows !== undefined && shownRows.length > 0;
 
   function tell() {
+    // Until the window has read what plugins offer, a column that is not there may be on its way.
+    if (!authority.read()) {
+      return;
+    }
+
+    published = true;
+    const mine = linked;
     publish({
-      follower,
-      ready,
-      known: authority.read(),
-      columns,
-      offered: () => [...eligible().values()].map((offer) => {
+      follower: <><Fragment key="linked">{mine?.follower}</Fragment>{follower}</>,
+      holds,
+      columns: layout => [...mine?.columns(layout) ?? [], ...columns(layout)],
+      offered: () => [...mine?.offered() ?? [], ...[...eligible().values()].map((offer) => {
         const { id, header, group, mark } = column(offer);
         return { id, header, group, mark, defaultHidden: true as const };
-      }),
-      refreshing: (readRows) => async () => {
-        for (const held of answers.values()) {
-          held.asked.clear();
-        }
+      })],
+      refreshing: (readRows) => {
+        const read = mine?.refreshing(readRows) ?? readRows;
+        return async () => {
+          for (const held of answers.values()) {
+            held.asked.clear();
+          }
 
-        refreshes.tell();
-        schedule();
-        await readRows();
+          refreshes.tell();
+          schedule();
+          await read();
+        };
       },
     });
   }
 
+  function setRows(next: readonly TRow[]) {
+    rows = next;
+    if (rows.length > 0 && ticked.length > 0) {
+      const now = eligible();
+      for (const id of ticked) {
+        decide(id, now);
+      }
+    }
+
+    if (sortsOne && rows.length > 0 && wait === undefined) {
+      wait = setTimeout(() => {
+        waited = true;
+        tell();
+      }, FIRST_READ_MS);
+    }
+
+    // What is kept of rows that have gone is let go once it is as much as what is there.
+    if (answers.size > 2 * rows.length + CALL_ROWS) {
+      const kept = new Set(rows.map(row => named(row)?.key));
+      for (const key of answers.keys()) {
+        if (!kept.has(key)) {
+          answers.delete(key);
+        }
+      }
+    }
+
+    schedule();
+  }
+
   const stopPoint = authority.subscribePoint(POINT, tell);
+  // What the window reads may offer nothing here, and then the point says nothing of it.
+  const stopSlots = authority.subscribeSlots(() => {
+    if (!published) {
+      tell();
+    }
+  });
   tell();
+  setRows(latest.current.rows ?? []);
   return {
-    setRows(next: readonly TRow[]) {
-      rows = next;
-      if (rows.length > 0 && ticked.length > 0) {
-        const now = eligible();
-        for (const id of ticked) {
-          decide(id, now);
-        }
+    update() {
+      if (linked !== latest.current.linked) {
+        linked = latest.current.linked;
+        tell();
       }
 
-      // What is kept of rows that have gone is let go once it is as much as what is there.
-      if (answers.size > 2 * rows.length + CALL_ROWS) {
-        const kept = new Set(rows.map(row => named(row)?.key));
-        for (const key of answers.keys()) {
-          if (!kept.has(key)) {
-            answers.delete(key);
-          }
-        }
-      }
-
-      schedule();
+      setRows(latest.current.rows ?? []);
     },
     stop() {
       live = false;
+      clearTimeout(wait);
       stopPoint();
+      stopSlots();
       if (token !== undefined) {
         authority.endPlacement(token);
       }

@@ -13,6 +13,7 @@ import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
 import type { ContributedColumns } from './contributedColumns';
 import type { GraphSource } from './graphHost';
+import type { ContributedList } from './useContributedColumns';
 import { unusedVerbs } from './homeTesting';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -462,24 +463,30 @@ describe('with the module of the columns', () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([gears()]);
     let made: ContributedColumns<Row> | undefined;
-    const follower = followContributed<Row>({
-      authority, window: undefined, pluginID: 'acme', connection: 'north', resourceType: 'type:acme/res:/widgets', entries: { current: [] },
-      recordOf: { current: (row) => recordOf(row) },
-    }, (next) => {
+    const list: { current: ContributedList<Row> } = {
+      current: {
+        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, choosing: false, linked: undefined,
+      },
+    };
+    const follower = followContributed<Row>(authority, list, (next) => {
       made = next;
     });
+    const change = (next: readonly Row[]) => {
+      list.current = { ...list.current, rows: next };
+      follower.update();
+    };
+
     const layout = { order: ['name', POOL] };
     made!.columns(layout);
-    follower.setRows(rows);
     await settle();
     const before = made!.columns(layout)[0];
 
-    follower.setRows([{ name: 'alpha', revision: '2' }, ...rows.slice(1)]);
+    change([{ name: 'alpha', revision: '2' }, ...rows.slice(1)]);
     await settle();
     expect(made!.columns(layout)[0]).toBe(before);
 
     wire.held.set('alpha', { pool: 'spot' });
-    follower.setRows([{ name: 'alpha', revision: '3' }, ...rows.slice(1)]);
+    change([{ name: 'alpha', revision: '3' }, ...rows.slice(1)]);
     await settle();
     expect(made!.columns(layout)[0]).not.toBe(before);
     follower.stop();
