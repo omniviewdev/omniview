@@ -1,7 +1,9 @@
 package problemsource_test
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -122,6 +124,62 @@ func TestSecurityIsNamedFirstAndTheRowHoldsTheWholeList(t *testing.T) {
 		defer r.host.mu.Unlock()
 		assert.LessOrEqual(t, r.host.named, 100, "only the names that are shown are looked up")
 	})
+}
+
+// The names of the security checks take what room the sentence has, and where that is not enough it says how many of
+// the hidden ones are of security.
+func TestNoSecurityCheckIsHiddenUncounted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		count  int
+		letter string
+		all    bool
+	}{
+		"ten":                  {count: 10, letter: "x", all: true},
+		"ten in a long script": {count: 10, letter: "\u6f22"},
+		"thirty":               {count: 30, letter: "x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				var packed []check.Check
+				var reads []checks.Target
+				title := func(i int) string { return fmt.Sprintf("Security %02d %s", i, strings.Repeat(tc.letter, 33)) }
+				for i := range tc.count {
+					id := fmt.Sprintf("demo/s%02d", i)
+					packed = append(packed, check.Check{
+						ID: id, Version: "1.0.0", Title: title(i), Category: check.CategorySecurity, Severity: severity.Info,
+						Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "binding"}, When: "true", Message: "it is so",
+					})
+					reads = append(reads, checks.Target{Check: checks.CheckInfo{ID: id}, Type: "*", Provider: plugin})
+				}
+				require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: packed}}))
+				types := make([]string, 20)
+				for i := range types {
+					types[i] = fmt.Sprintf("a-rather-long-type-name-%02d", i)
+				}
+				r.host.set(func() {
+					r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
+				})
+				r.changed()
+				said := r.rows()["types:denied"].Title
+				assert.LessOrEqual(t, len(said), 768)
+				shown := 0
+				for i := range tc.count {
+					if strings.Contains(said, title(i)) {
+						shown++
+					}
+				}
+				if tc.all {
+					assert.Equal(t, tc.count, shown, said)
+					assert.True(t, strings.HasSuffix(said, title(tc.count-1)+"."), said)
+					return
+				}
+				hidden := tc.count - shown
+				assert.Positive(t, shown, said)
+				assert.True(t, strings.HasSuffix(said, fmt.Sprintf(" and %d more, %d of security.", hidden, hidden)), said)
+			})
+		})
+	}
 }
 
 func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
