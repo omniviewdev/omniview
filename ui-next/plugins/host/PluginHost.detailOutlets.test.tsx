@@ -832,6 +832,44 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('keeps a contributed tab chosen over an update of its plugin, and draws the new build in it by itself', async () => {
+  const { authority } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  act(() => {
+    authority.setUpdating('peer', true);
+    authority.retireSource('peer');
+  });
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByText(/^Inspect /)).toBeNull();
+  expect(screen.queryByText('View unavailable')).toBeNull();
+  await act(async () => authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]));
+  act(() => {
+    authority.setUpdating('peer', false);
+  });
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a chosen tab chosen over a restart of a plugin whose conditions make its manifest take more steps to read', async () => {
+  // One more offer of the same plugin, at a point of the host's own, under a condition on the resource's type.
+  const conditional: ExtensionSource = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
+    offers: [...offers, { id: 'describe-item', label: 'Describe the item', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+    bindings: [...edges, { target: 'host/resource-item', offer: 'describe-item', when: [{ type: [{ provider: 'acme', type: 'items' }] }] }] }) };
+  const { authority } = await mount(view(), 'detail', conditional);
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  // The host's word of the restart comes first, and then a list with the new load: nothing said that an update was under way.
+  act(() => {
+    // The window's list as it stood: the plugin is enabled and ran with something to read.
+    authority.setListed(['owner', 'peer']);
+    authority.retireSource('peer');
+  });
+  await act(async () => authority.replaceSources([{ ...conditional, generation: 'peer-restarted' }, owner]));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
   const { authority } = await mount();
   const rival: ExtensionSource = { id: 'rival', generation: 'r', ordinaryReady: false,

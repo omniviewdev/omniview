@@ -481,7 +481,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a returning source needs a fresh press', async () => {
+  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a source that returns to the view on screen draws it again', async () => {
     const { tabs, expand, authority } = await workspace();
     const extra = peerWith([{ id: 'extra', label: 'Extra' }]);
     const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
@@ -518,8 +518,6 @@ describe('the owner-hosted sidebar location', () => {
     });
     expect(screen.queryByText(managerBody)).toBeNull();
     await act(async () => authority.replaceSources([ownerSource, peerSource]));
-    expect(screen.queryByText(managerBody)).toBeNull();
-    fireEvent.click(await expand());
     expect(await screen.findByText(managerBody)).toBeVisible();
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
   });
@@ -1216,6 +1214,45 @@ describe('a sidebar entry that asks what its connection serves', () => {
       authority.setNotRunning([]);
     });
     await act(async () => authority.replaceSources([capableOwner, servingPeer]));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  /** The contributor is replaced by another build, as the host does it: for a while its list has none of it. */
+  const update = async (authority: ExtensionAuthority, generation: string, dev = false) => {
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(busy()).not.toBeNull();
+    expect(seen()).toBe(false);
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation, dev }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+  };
+
+  it('holds the place over an update, says nothing of the view being gone, and draws the new build by itself', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('runs no other build by itself where the view\u2019s own code failed, until a person presses Retry', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const broken = Object.assign(Promise.reject(new Error('broken build')), { cancel: async () => undefined });
+    broken.catch(() => undefined);
+    readRole.mockReturnValueOnce(broken);
+    await update(authority, 'peer-broken');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    readRole.mockClear();
+    await update(authority, 'peer-again');
+    expect(await screen.findByText(/Retry runs it with the plugin as it is now/)).toBeVisible();
+    expect(readRole).not.toHaveBeenCalled();
+    // A linked plugin's build is a person's save: it runs without a Retry.
+    await update(authority, 'peer-saved', true);
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 

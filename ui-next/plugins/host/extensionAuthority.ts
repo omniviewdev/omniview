@@ -371,6 +371,8 @@ export class ExtensionAuthority {
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
   #listed: ReadonlyMap<string, boolean> | undefined;
+  /** The plugins the host is replacing with another build: for a while it lists none of them. */
+  readonly #updating = new Set<string>();
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -491,6 +493,21 @@ export class ExtensionAuthority {
 
   clearSources(): void {
     this.#clear(false);
+  }
+
+  /** The host began to install another build of a plugin, or the window has read the list that says how that ended. */
+  setUpdating(id: string, updating: boolean): void {
+    if (this.#updating.has(id) === updating) {
+      return;
+    }
+
+    if (updating) {
+      this.#updating.add(id);
+    } else {
+      this.#updating.delete(id);
+    }
+
+    this.#changed();
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -820,8 +837,14 @@ export class ExtensionAuthority {
 
   /** Nothing is said of a plugin until the window's list of plugins has been told here, or of one that runs and publishes nothing. */
   standing(id: string): Standing | undefined {
-    if (this.#sources.has(id)) {
-      return 'ready';
+    const source = this.#sources.get(id);
+    // A build that is still being read, after an update, a restart or a crash, and a plugin that is being updated: on its way, whatever the list says meanwhile.
+    if (source !== undefined) {
+      return source.pending === undefined ? 'ready' : 'starting';
+    }
+
+    if (this.#updating.has(id)) {
+      return 'starting';
     }
 
     const absent = this.#notRunning.find((plugin) => plugin.id === id);
@@ -1497,7 +1520,13 @@ export class ExtensionAuthority {
     }
 
     source.pending = undefined;
-    if (source.refused || this.#sources.get(source.row.id) !== source) {
+    if (this.#sources.get(source.row.id) !== source) {
+      return;
+    }
+
+    // Refused while it was being read: the reading has ended all the same.
+    if (source.refused) {
+      this.#changed();
       return;
     }
 
@@ -1507,13 +1536,10 @@ export class ExtensionAuthority {
       return;
     }
 
-    if (source.refusal !== undefined) {
-      source.refusal = undefined;
-      this.#changed();
-    }
-
+    source.refusal = undefined;
     source.prepared = prepared;
     this.#refresh(this.#index(source, prepared));
+    this.#changed();
     // What a menu item that fills needs is a chunk of its own, so that the window's entry does not carry it. Nothing of the source waits for it.
     if (prepared.edges.some(edge => (edge.offer as { readonly action?: { readonly fill?: unknown } }).action?.fill)) {
       void import('./actions/filled').then((module) => {

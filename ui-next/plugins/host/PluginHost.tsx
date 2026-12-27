@@ -2168,6 +2168,15 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const { placement, group, scope, pending, provide, clear } = useSidebarMount(authority, owner, route, known, published, visit);
   const useFacts = owner?.contribution.sidebar.useOutletContext;
   const binding = group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.binding;
+  // The view's own code failed in this place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
+  const [failed, setFailed] = useState<string>();
+  // Of a plugin in development a new build is a person's save: it runs.
+  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
+
+  const viewDrawn = (): void => {
+    setFailed(undefined);
+  };
+
   useLayoutEffect(() => {
     if (!authority || !placement || !owner || !binding) {
       return;
@@ -2244,7 +2253,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
               tabs.back(tabId, { origin: visit });
-            } : undefined} />
+            } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
           )}
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
