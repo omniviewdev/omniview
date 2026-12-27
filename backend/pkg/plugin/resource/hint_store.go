@@ -99,6 +99,7 @@ func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, ro
 	if order == 0 || admission.generation == nil {
 		return
 	}
+	c.keepKnownWords(ctx, pluginID, catalog)
 	connection := resourcecatalog.ConnectionKey{PluginID: pluginID, Generation: admission.generation.generationID, Connection: route.Connection, Epoch: admission.epoch.Epoch}
 	at := schemaRoute{pluginID: pluginID, connection: route.Connection}
 	// A later step of this read may replace a type of its own slice.

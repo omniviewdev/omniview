@@ -389,7 +389,8 @@ type controller struct {
 	lastKnown *lastKnownMetadata
 	// names is the names a person gave connections, which windows are told in place of the source's (connection_names.go). Its locks are
 	// its own, and none of them is held across a call into the controller.
-	names *connectionNames
+	names     *connectionNames
+	redaction connectionRedaction
 	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
 	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
 	syncMu sync.Mutex
