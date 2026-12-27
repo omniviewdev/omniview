@@ -188,7 +188,7 @@ func (c *checkConnection) judgeLoans(catalog *resourcev2.Catalog) ([]string, map
 	h := c.host
 	owner := access.Key{Plugin: c.key.pluginID, Connection: c.key.connection}
 	var lenders []string
-	var refused map[checkLoanKey]access.LendingReason
+	refused := make(map[checkLoanKey]access.LendingReason)
 	loans := make(map[checkLoanKey]*checks.Loan)
 	for _, plugin := range h.engine.Plugins(catalog.Provider) {
 		if plugin == owner.Plugin || plugin == userChecks {
@@ -217,9 +217,6 @@ func (c *checkConnection) judgeLoans(catalog *resourcev2.Catalog) ([]string, map
 			}
 			if unsaid(judged, targets, descriptor.Type) {
 				continue
-			}
-			if refused == nil {
-				refused = make(map[checkLoanKey]access.LendingReason)
 			}
 			refused[key] = judged.Reason
 		}
