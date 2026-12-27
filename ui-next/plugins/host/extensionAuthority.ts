@@ -320,6 +320,7 @@ export type Asking = readonly [
   readings: Map<string, ShownReading | null>,
   askedFacts: Map<string, ReadonlySet<string>>,
   failedReads: Map<string, number>,
+  readingAgain: Set<string>,
 ];
 
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
@@ -360,6 +361,8 @@ export class ExtensionAuthority {
   readonly #leaving = new Set<(plugin: string) => void>();
   /** The wanted resources whose last read failed, and how often in a row: what the host holds of one is not known, which is not that it holds none of it. */
   readonly #failedReads = new Map<string, number>();
+  /** The resources of which a read that a person asked for is under way. */
+  readonly #readingAgain = new Set<string>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1429,9 +1432,9 @@ export class ExtensionAuthority {
     return resource !== undefined && this.#failedReads.has(JSON.stringify([resource.plugin, connection, resource.key]));
   }
 
-  /** How often in a row the read of a page's resource failed: it grows when a read that a person asked for has failed too. */
-  readFailures({ connection, resource }: Pick<DetailScope, 'connection' | 'resource'>): number {
-    return resource === undefined ? 0 : this.#failedReads.get(JSON.stringify([resource.plugin, connection, resource.key])) ?? 0;
+  /** Whether a read of a page's resource that a person asked for is under way. */
+  readingAgain({ connection, resource }: Pick<DetailScope, 'connection' | 'resource'>): boolean {
+    return resource !== undefined && this.#readingAgain.has(JSON.stringify([resource.plugin, connection, resource.key]));
   }
 
   /** The sets of facts that a plugin in development publishes, for what its author is told of them: none of an installed one. */
@@ -1476,7 +1479,7 @@ export class ExtensionAuthority {
   asking(): Asking {
     return [this.#leases, this.#points, [this.#page, ...this.#shells], this.#served, point => this.#snapshot(point), changed => {
       this.#reanswer(changed);
-    }, this.#wants, this.#readings, this.#askedFacts, this.#failedReads];
+    }, this.#wants, this.#readings, this.#askedFacts, this.#failedReads, this.#readingAgain];
   }
 
   /** Asks the placements that an answer changed for, and tells their readers. */

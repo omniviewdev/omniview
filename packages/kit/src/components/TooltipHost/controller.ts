@@ -127,11 +127,12 @@ function isCut(element: Element): boolean {
 
 /** A covering row's own tip and then what is cut under it that the tip does not already say. */
 function coveredText(element: Element): string {
-  const lines = [element.getAttribute(TIP_ATTRIBUTE)?.trim() ?? ''];
+  // A part is said once: only a whole line that is the same is a repeat, never a word that stands inside another.
+  const lines = element.getAttribute(TIP_ATTRIBUTE)?.split('\n').map((line) => line.trim()) ?? [];
   for (const part of element.querySelectorAll('*')) {
     if (isCut(part)) {
       const text = clipText(part);
-      if (text !== '' && !lines.some((line) => line.includes(text))) {
+      if (text !== '' && !lines.includes(text)) {
         lines.push(text);
       }
     }
@@ -409,13 +410,20 @@ export function attachTooltips(host: HTMLElement): () => void {
   const elementOf = (event: Event) => (event.target instanceof Element ? event.target : null);
   const nodeOf = (target: EventTarget | null) => (target instanceof Node ? target : null);
 
+  /** The trigger a target stands in. Under a covering row, a part that only clips is not one of its own: the row says it with the rest, wherever the pointer rests on it. */
+  const triggerOf = (target: Element): Element | null => {
+    const near = target.closest(TRIGGER);
+    const cover = near === null || near.hasAttribute(TIP_ATTRIBUTE) || near.matches('a[href], button, [tabindex]') ? null : near.closest(`[${COVERS_ATTRIBUTE}]`);
+    return cover ?? near;
+  };
+
   const onPointerOver = (event: PointerEvent) => {
     const target = elementOf(event);
     if (event.pointerType === 'touch' || target === null || host.contains(target)) {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
+    const owner = triggerOf(target);
     if (owner !== null) {
       schedule(owner);
     }
@@ -440,7 +448,7 @@ export function attachTooltips(host: HTMLElement): () => void {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
+    const owner = triggerOf(target);
     if (owner === null || (next !== null && (owner.contains(next) || (owner === shown && host.contains(next))))) {
       return;
     }
@@ -470,7 +478,7 @@ export function attachTooltips(host: HTMLElement): () => void {
         return;
       }
 
-      const owner = target.closest(TRIGGER);
+      const owner = triggerOf(target);
       if (owner !== null) {
         show(owner);
       }
@@ -479,7 +487,7 @@ export function attachTooltips(host: HTMLElement): () => void {
 
   const onFocusOut = (event: FocusEvent) => {
     const target = elementOf(event);
-    const owner = target?.closest(TRIGGER) ?? null;
+    const owner = target === null ? null : triggerOf(target);
     const next = nodeOf(event.relatedTarget);
     if (owner === null || (next !== null && owner.contains(next))) {
       return;

@@ -1,5 +1,5 @@
 import { CELL_INSET, FIT_FLOOR } from '../TableFit/fitColumns';
-import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { useLayoutEffect, useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -117,6 +117,13 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
 const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
+
+/** Which way a region is scrolled: 1 sideways, 2 down, and 4 where the far side is reached, so no column is behind that edge. */
+function scrolledOf({ scrollLeft, scrollTop, scrollWidth, clientWidth }: HTMLElement): number {
+  // A region that reads right to left counts its sideways scroll downwards from 0.
+  const across = Math.abs(scrollLeft);
+  return (across > 0 ? 1 : 0) | (scrollTop > 0 ? 2 : 0) | (across > 0 && across >= scrollWidth - clientWidth - 1 ? 4 : 0);
+}
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
@@ -237,6 +244,16 @@ export function DataTable<TRow>({
   const drawsWidths = useMemo(() => (visible.some((column) => !!column.head) ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0])) : undefined), [visible, fitted, plan.widths]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
+  // Another width of the table or of its columns moves the far side with no scroll: at the end of a table that then narrows, columns are behind that edge again.
+  useLayoutEffect(() => {
+    const region = regionRef.current;
+    const next = region === null ? 0 : scrolledOf(region);
+    if (region !== null && next !== scrolledRef.current) {
+      scrolledRef.current = next;
+      setScrolled(next);
+    }
+  }, [width, plan.total]);
+
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
@@ -425,9 +442,7 @@ export function DataTable<TRow>({
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
         scrollTopRef.current = event.currentTarget.scrollTop;
-        const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
-        // Bit 4: the far side is reached, so no column is behind that edge.
-        const next = (scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0) | (scrollLeft > 0 && scrollLeft >= scrollWidth - clientWidth - 1 ? 4 : 0);
+        const next = scrolledOf(event.currentTarget);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
@@ -456,9 +471,12 @@ export function DataTable<TRow>({
       {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
       {/* A soft shade at each edge that has columns behind it. It is of no height, so it takes no room. */}
       {plan.scroll && viewHeight > 0 ? (
-        <div className={styles.shades} aria-hidden="true" style={{ '--_view-width': `${width}px`, '--_view-height': `${viewHeight}px` }}>
-          {(scrolled & 1) === 0 ? null : <span className={styles.shade} data-ov-shade="start" />}
-          {(scrolled & 4) !== 0 ? null : <span className={styles.shade} data-ov-shade="end" />}
+        <div className={styles.shades} aria-hidden="true" style={{ '--_table-width': `${plan.total}px`, '--_view-width': `${width}px`, '--_view-height': `${viewHeight}px` }}>
+          {/* A box as wide as the table, and in it one as wide as the region that stays put: WebKit holds a box in a region that reads right to left only within what holds it. */}
+          <div className={styles.held}>
+            {(scrolled & 1) === 0 ? null : <span className={styles.shade} data-ov-shade="start" />}
+            {(scrolled & 4) !== 0 ? null : <span className={styles.shade} data-ov-shade="end" />}
+          </div>
         </div>
       ) : null}
       <table

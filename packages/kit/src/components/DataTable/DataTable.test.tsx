@@ -152,11 +152,12 @@ describe('windowing', () => {
 
   it('shades each edge that has columns behind it, and no other', () => {
     const wide = columns.map((column) => ({ ...column, width: 900 }));
-    render(<DataTable label="Items" rows={items(5)} getRowKey={getRowKey} columns={wide} />);
+    let past = 100;
+    const { rerender } = render(<DataTable label="Items" rows={items(5)} getRowKey={getRowKey} columns={wide} />);
     const region = screen.getByRole('region');
     let left = 0;
     Object.defineProperty(region, 'scrollLeft', { configurable: true, get: () => left });
-    Object.defineProperty(region, 'scrollWidth', { configurable: true, get: () => VIEWPORT.width + 100 });
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, get: () => VIEWPORT.width + past });
     const edges = (x: number) => {
       act(() => {
         left = x;
@@ -168,6 +169,10 @@ describe('windowing', () => {
     expect(edges(0)).toEqual(['end']);
     expect(edges(50)).toEqual(['start', 'end']);
     expect(edges(100)).toEqual(['start']);
+    // The columns take another width with no scroll: there is more behind the far edge again.
+    past = 300;
+    rerender(<DataTable label="Items" rows={items(5)} getRowKey={getRowKey} columns={columns.map((column) => ({ ...column, width: 1000 }))} />);
+    expect([...region.querySelectorAll('[data-ov-shade]')].map((shade) => shade.getAttribute('data-ov-shade'))).toEqual(['start', 'end']);
   });
 
   it('names the axes it is scrolled on, so a sticky cell covers what passes under it only then', () => {

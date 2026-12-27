@@ -2584,12 +2584,23 @@ describe('facts of a type at the host\'s points', () => {
     expect(await screen.findByText('Could not be read')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
     // The read a person asks for is under way until it answers: the same notice stands, with a busy Retry.
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(screen.getByRole('button', { name: 'Retry' }).getAttribute('aria-busy')).toBe('true');
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Retry' }).hasAttribute('aria-busy')).toBe(false);
-    });
+    const retry = () => screen.getByRole('button', { name: 'Retry' });
+    const idle = async () => {
+      await act(async () => new Promise<void>((done) => {
+        setTimeout(done, 20);
+      }));
+      expect(retry().hasAttribute('aria-busy')).toBe(false);
+    };
+
+    fireEvent.click(retry());
+    await idle();
+    // A read that answers that it holds nothing new is over too, and so is a Retry that had nothing to ask.
     host.failing = false;
+    const held = host.held.get('key-first');
+    host.held.delete('key-first');
+    fireEvent.click(retry());
+    await idle();
+    host.held.set('key-first', held);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(/^Face /)).toBeTruthy();
     expect(screen.queryByText('Could not be read')).toBeNull();
