@@ -41,7 +41,7 @@ func (p *ClosedPlaces) Lists(text string) bool {
 	return p != nil && slices.Contains(p.Values, text)
 }
 
-// ClosedPlaces is the closed lists of the members that named says, of a record of this type. A list counts where it
+// ClosedPlaces is the closed lists of a record of this type at and beneath the members that named says. A list counts where it
 // holds for every value of the place: its own, and those of its references and of its allOf, each of which a listed
 // text is one of. A list of one branch of an anyOf or a oneOf is none.
 func (s *Schema) ClosedPlaces(ctx context.Context, named func(name string) bool) *ClosedPlaces {
@@ -66,7 +66,7 @@ type listedPosition struct {
 }
 
 // at is the places at and beneath the position that the schemas of ids describe, all of which hold there. listed says
-// that the position's own list is asked for.
+// that the lists here and beneath are asked for.
 func (w *closedWalk) at(ids []NodeID, listed bool, depth int) *ClosedPlaces {
 	found, ok := w.read(ids)
 	defer func() {
@@ -83,9 +83,9 @@ func (w *closedWalk) at(ids []NodeID, listed bool, depth int) *ClosedPlaces {
 		here.Values = found.values
 	}
 	if depth < maxClosedDepth {
-		here.Members = w.beneath(found.members, depth+1)
+		here.Members = w.beneath(found.members, listed, depth+1)
 		if len(found.items) > 0 {
-			here.Items = w.at(found.items, false, depth+1)
+			here.Items = w.at(found.items, listed, depth+1)
 		}
 	}
 	if here.Values == nil && here.Members == nil && here.Items == nil {
@@ -95,7 +95,7 @@ func (w *closedWalk) at(ids []NodeID, listed bool, depth int) *ClosedPlaces {
 }
 
 // beneath is the places of the members that have any.
-func (w *closedWalk) beneath(members map[string][]NodeID, depth int) map[string]*ClosedPlaces {
+func (w *closedWalk) beneath(members map[string][]NodeID, listed bool, depth int) map[string]*ClosedPlaces {
 	// In the order of the names, so that the bounds cut alike at every reading.
 	names := make([]string, 0, len(members))
 	for name := range members {
@@ -104,7 +104,7 @@ func (w *closedWalk) beneath(members map[string][]NodeID, depth int) map[string]
 	slices.Sort(names)
 	var places map[string]*ClosedPlaces
 	for _, name := range names {
-		if child := w.at(members[name], w.named(name), depth); child != nil {
+		if child := w.at(members[name], listed || w.named(name), depth); child != nil {
 			if places == nil {
 				places = map[string]*ClosedPlaces{}
 			}

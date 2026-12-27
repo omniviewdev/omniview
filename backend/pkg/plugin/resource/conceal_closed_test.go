@@ -31,8 +31,21 @@ const closedDocument = `{"type":"object","$defs":{"mode":{"type":"string","enum"
 	"tokenShaped":{"type":"string","enum":["ghp_0123456789abcdefghij0123456789abcdef"]},
 	"labels":{"type":"object","additionalProperties":{"type":"string","enum":["required"]}},
 	"byName":{"type":"object","additionalProperties":{"type":"object","properties":{"tokenMode":{"type":"string","enum":["required"]}}}},
-	"credentials":{"type":"object","properties":{"mode":{"type":"string","enum":["required"]}}}
-}}}}`
+	"credentials":{"type":"object","properties":{"mode":{"type":"string","enum":["required"]}}},
+	"privateKey":{"type":"object","properties":{
+		"algorithm":{"type":"string","enum":["required"]},
+		"outside":{"type":"string","enum":["required"]},
+		"plain":{"type":"string"},
+		"marked":{"type":"string","x-sensitive":true,"enum":["required"]},
+		"env":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"value":{"type":"string","enum":["required"]}}}},
+		"args":{"type":"array","items":{"type":"string","enum":["--password","required"]}},
+		"manifest":{"type":"object","properties":{"data":{"type":"object","properties":{"mode":{"type":"string","enum":["required"]}}}}},
+		"labels":{"type":"object","additionalProperties":{"type":"string","enum":["required"]}},
+		"secretRef":{"type":"object","properties":{"kind":{"type":"string","enum":["required"]}}}
+	}},
+	"tokenStore":{"type":"object","x-sensitive":true,"properties":{"mode":{"type":"string","enum":["required"]}}},
+	"tokenKinds":{"type":"array","items":{"type":"string","enum":["required"]}}
+}},"data":{"type":"object","properties":{"tokenMode":{"type":"string","enum":["required"]}}}}}`
 
 func closedBody() resource.Value {
 	required := coveredText("required")
@@ -55,15 +68,33 @@ func closedBody() resource.Value {
 		"labels":           coveredObject(map[string]resource.Value{"apiToken": required}),
 		"byName":           coveredObject(map[string]resource.Value{"one": coveredObject(map[string]resource.Value{"tokenMode": required})}),
 		"credentials":      coveredObject(map[string]resource.Value{"mode": required}),
-	})})
+		"privateKey": coveredObject(map[string]resource.Value{
+			"algorithm": required,
+			"outside":   coveredText("hunter2"),
+			"plain":     required,
+			"marked":    required,
+			"env":       coveredList(coveredObject(map[string]resource.Value{"name": coveredText("API_PASSWORD"), "value": required})),
+			"args":      coveredList(coveredText("--password"), required),
+			"manifest":  coveredObject(map[string]resource.Value{"data": coveredObject(map[string]resource.Value{"mode": required})}),
+			"labels":    coveredObject(map[string]resource.Value{"one": required}),
+			"secretRef": coveredObject(map[string]resource.Value{"kind": required}),
+		}),
+		"tokenStore": coveredObject(map[string]resource.Value{"mode": required}),
+		"tokenKinds": coveredList(required, coveredText("hunter2")),
+	}), "data": coveredObject(map[string]resource.Value{"tokenMode": required})})
 }
 
 // What a name alone would cover of closedBody, which its schema does not free.
 func closedCovered() []string {
 	return []string{
-		"/spec/byName/one/tokenMode", "/spec/credentials/mode", "/spec/labels/apiToken", "/spec/passwordFormat", "/spec/tokenEither",
+		"/data/tokenMode", "/spec/byName/one/tokenMode", "/spec/labels/apiToken", "/spec/passwordFormat", "/spec/tokenEither",
 		"/spec/tokenFree", "/spec/tokenMarked", "/spec/tokenNarrowed", "/spec/tokenNumber", "/spec/tokenOneOf", "/spec/tokenOutside",
 		"/spec/tokenShaped", "/spec/tokenUndeclared", "/spec/tokenWrittenOnly",
+		// Beneath a member that is covered for its name, a closed list shows its texts and nothing else: not one the schema
+		// marks, the value of a pair that names a secret, the argument after a flag, a payload, a map's or a reference's.
+		"/spec/privateKey/args/1", "/spec/privateKey/env/0/name", "/spec/privateKey/env/0/value", "/spec/privateKey/labels/one",
+		"/spec/privateKey/manifest/data/mode", "/spec/privateKey/marked", "/spec/privateKey/outside", "/spec/privateKey/plain",
+		"/spec/privateKey/secretRef/kind", "/spec/tokenKinds/1", "/spec/tokenStore/mode",
 	}
 }
 
