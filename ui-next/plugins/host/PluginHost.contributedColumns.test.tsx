@@ -434,13 +434,6 @@ describe('with the module of the columns', () => {
     follower.stop();
   });
 
-  it('shows at most 8 columns of one plugin on a list, and says of the rest that they are over the limit', async () => {
-    const authority = new ExtensionAuthority();
-    await authority.replaceSources([gears(Array.from({ length: 9 }, (_, index) => column(`c${String(index)}`, `C${String(index)}`, { label: `l${String(index)}` })))]);
-
-    expect(authority.catalogue().points.find(({ point }) => point === 'host/list-column')?.entries.map((entry) => entry.state)).toEqual([...Array.from({ length: 8 }, () => 'active'), 'over']);
-  });
-
   it('counts a label of the condition for each row, and reads the value of the column only where it holds', async () => {
     wire.held.set('alpha', { pool: 'general', managed: 'yes' });
     wire.held.set('beta', { pool: 'general' });

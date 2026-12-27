@@ -21,7 +21,7 @@ import (
 
 // The relationships of the links plan that the estate uses. Graph G5 closes the vocabulary, and G5b renames them in the data in the same change.
 func estateRelationships() []string {
-	return []string{"runs_on", "backed_by", "authenticates_with", "uses", "same_resource"}
+	return []string{"runs_on", "backed_by", "authenticates_with", "uses", "same_resource", "member_of"}
 }
 
 // estateIngressTypes maps the type names of the fixture of the Ingress proof to the ids of the real plugins that the estate uses.
@@ -112,6 +112,12 @@ func bodyKeyValue(kind, raw string) (string, bool) {
 	case "oci.digest":
 		_, digest, found := strings.Cut(raw, "@")
 		return digest, found && regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(digest)
+	case "aws.account":
+		// The account is written as it is, or is the fifth part of an ARN.
+		if parts := strings.Split(raw, ":"); len(parts) > 4 && parts[0] == "arn" {
+			raw = parts[4]
+		}
+		return raw, regexp.MustCompile(`^[0-9]{12}$`).MatchString(raw)
 	case "x509.spki":
 		decoded, err := base64.StdEncoding.DecodeString(raw)
 		if err != nil {
@@ -182,8 +188,8 @@ func TestEstateLinksNameAPlanRowAKindAndTheValueThatEachEndHolds(t *testing.T) {
 		assert.NotEqual(t, link.From, link.To, "a resource never links to itself")
 		phases[link.Phase]++
 	}
-	// The Ingress proof is graph G5b's, the declarations of the types are L3's, and the connection of the cluster is L5's.
-	assert.Equal(t, map[string]int{"G5b": 20, "L3": 7, "L5": 1}, phases)
+	// The Ingress proof is graph G5b's, the declarations of the types are L3's, and the connections of the cluster and the account are L5's.
+	assert.Equal(t, map[string]int{"G5b": 20, "L3": 7, "L5": 4}, phases)
 }
 
 // ingressHalf is the fixture of the Ingress proof run over the resources of the estate: its own engine, given the types of the real plugins.
@@ -404,6 +410,37 @@ func TestEstateConnectionAndClusterHoldTheSameServerAndAuthority(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, certificate.IsCA)
 	assert.Equal(t, "estate-eks-small-ca", certificate.Subject.CommonName)
+}
+
+// The second connection is another context on the very cluster entry of the first, with another user, and the connection of the account says the
+// account of the estate.
+func TestEstateConnectionsAreTwoContextsOfOneClusterAndItsAccount(t *testing.T) {
+	t.Parallel()
+	estate := loadEstate(t)
+	type kubeconfig struct {
+		Kubeconfig struct {
+			Clusters []any `json:"clusters"`
+			Users    []any `json:"users"`
+		} `json:"kubeconfig"`
+	}
+	var first, second kubeconfig
+	require.NoError(t, json.Unmarshal(estate.Connection.Body, &first))
+	require.NoError(t, json.Unmarshal(estate.SecondConnection.Body, &second))
+	require.Len(t, second.Kubeconfig.Clusters, 1)
+	assert.Equal(t, first.Kubeconfig.Clusters, second.Kubeconfig.Clusters, "one cluster entry")
+	assert.NotEqual(t, first.Kubeconfig.Users, second.Kubeconfig.Users, "another user")
+	assert.NotEqual(t, estate.Connection.ID, estate.SecondConnection.ID)
+
+	var cloud struct {
+		Account string `json:"account"`
+	}
+	require.NoError(t, json.Unmarshal(estate.CloudConnection.Body, &cloud))
+	assert.Equal(t, estate.Account, cloud.Account)
+	for _, connection := range estate.Connections() {
+		node, found := estate.Resource(connection.ResourceID())
+		require.True(t, found, connection.ResourceID())
+		assert.Equal(t, connection.Plugin+"/"+connection.ID, node.Name)
+	}
 }
 
 func TestEstateNamesTheReferencesThatNothingHoldsAndTheLinksThatAreUndecided(t *testing.T) {

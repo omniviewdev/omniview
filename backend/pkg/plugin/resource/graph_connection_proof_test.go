@@ -528,8 +528,8 @@ func TestTheClusterConnectionReachesTheAccountConnectionOnlyThroughTheVerifiedAc
 	require.Len(t, account, 1)
 	credentials, signedIn := data.connectionOfType(t, "credentials"), data.connectionOfType(t, "sso")
 	require.Equal(t, account[0], signedIn.Labels["account_id"], "the profile of the capture says the account of the estate, as text")
-	require.Empty(t, signedIn.Keys, "and the plugin lists no key of it: the text of a profile is not evidence")
-	require.Empty(t, credentials.Keys)
+	require.Empty(t, valuesOf(signedIn.Keys, link.KindAWSAccount), "and the plugin lists no account of it: the text of a profile is not evidence")
+	require.Empty(t, valuesOf(credentials.Keys, link.KindAWSAccount))
 
 	world := newProofWorld(t, data)
 	connection, cluster := world.connectionRef(data.cluster, data.context), world.clusterRef()
