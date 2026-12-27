@@ -112,6 +112,32 @@ type wailsWindowHost struct {
 	app      *application.App
 	template application.WebviewWindowOptions
 	paint    *nativeFirstPaint
+	// ownMenu makes the menu of a window, where windows cannot show the application's; ownMenus lets each go. The map
+	// is used on the main thread alone.
+	ownMenu  func() (*application.Menu, func())
+	ownMenus map[application.Window]func()
+}
+
+// SetWindowMenus has each window that s creates shown with a menu of its own, which add makes; what add answers beside
+// it lets the menu go once the window is closed. Call it before the application runs.
+func SetWindowMenus(s *Service, add func() (*application.Menu, func())) {
+	if host, ok := s.host.(*wailsWindowHost); ok && runsNativeWindows {
+		host.ownMenu, host.ownMenus = add, map[application.Window]func(){}
+	}
+}
+
+// releaseClosed lets go of the menu of each window that is not open.
+func releaseClosed[W comparable](menus map[W]func(), open []W) {
+	live := make(map[W]bool, len(open))
+	for _, window := range open {
+		live[window] = true
+	}
+	for window, release := range menus {
+		if !live[window] {
+			release()
+			delete(menus, window)
+		}
+	}
 }
 
 func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) nativeWindow {
@@ -155,7 +181,18 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 		options.InitialPosition = application.WindowXY
 		options.X, options.Y = spec.Position.X, spec.Position.Y
 	}
+	var release func()
+	if h.ownMenu != nil {
+		// A change of bindings writes the menus on the main thread.
+		application.InvokeSync(func() {
+			releaseClosed(h.ownMenus, h.app.Window.GetAll())
+			options.Linux.Menu, release = h.ownMenu()
+		})
+	}
 	window := NewWebviewWindow(h.app, options)
+	if release != nil {
+		application.InvokeSync(func() { h.ownMenus[window] = release })
+	}
 	if !runsNativeWindows {
 		return newRegistryWindow(h.app, window, spec, sink)
 	}
