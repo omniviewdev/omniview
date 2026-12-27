@@ -1100,7 +1100,7 @@ describe('an open that failed for want of its server', () => {
 
   const reads: Array<[string, () => BindingResult<unknown>, typeof wrapper]> = [
     ['a page reads of its own plugin', () => useBinding(binding), wrapper],
-    ['a contributed view is lent', () => useBinding({ of: 'plugin', source: 'resources', type: 'items' } as LentBinding), contributed],
+    ['a contributed view is lent', () => useRead({ of: 'plugin', source: 'resources', type: 'items' }, undefined, true), contributed],
   ];
   it.each(reads)('is asked again with no word of a return, with nobody asking: what %s', async (_name, read, within) => {
     mocks.open.mockRejectedValue(unanswered);

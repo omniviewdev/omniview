@@ -163,16 +163,16 @@ export const podFacts = defineProtocol('kubernetes/pod-facts@1', {
 definePlugin({ id: 'kubernetes', facts: [podFacts] });
 
 // A contributor
-const logs = defineViewOffer(hostPoints.resourceTab, {
+const logs = defineOffer(hostPoints.resourceTab, {
   label: 'Logs', facts: podFacts,
   requests: ['name', 'phase'],
-  when: [{ field: 'phase', equals: 'Running' }],
+  when: { facts: { phase: 'Running' } },
 });
 ```
 
 - **A field is a fact that the owner's catalog declares** for the type (`ResourceType.Facts`): a string, a list of strings or a number. Flags and maps are not told. A name of a fact of the host's points (`id`, `name`, `type` and the others) or `labels` is refused when it is built.
 - **The set says where the offer is:** on the resources of its types, of the plugin that publishes it (a set about another plugin's types is never matched). The offer writes no `type` test. It counts as one of no four: a condition keeps its four tests.
-- **A fact is requested like any other** (`requests`), and a condition tests a requested field, as at an owner's point. Every one is optional: an object may have none.
+- **A fact is requested like any other** (`requests`), and `when.facts` tests a requested field, as at an owner's point. Every one is optional: an object may have none.
 - **Not read yet is not "no".** A page has no points until the host has said what it holds of the object, so an offer that tests a fact comes with the others and nothing moves to make room for it later. A chosen tab keeps its place while the host has yet to answer of a fact or a label that it asks, as after an update of its plugin. While the host has nothing current to say, what is drawn stays as it was last read. A row's menu says "Reading…" until the host has answered of the row. An object that the host has read and that has no such fact, or one of another kind, does not match.
 - **Only what the owner publishes is told.** An offer carries the fields it requests, of the set it names, and its types. It fits where those fields are in the owner's set with the same kinds, and those types are among the set's: a field that was added to the set and that the offer does not request is nothing it needs of an older owner. So an owner adds fields and types under the same id, and every offer built before stands. An offer whose set the owner does not publish is listed as waiting. One that asks what the set does not have, or names another major, is refused with a sentence. To remove a field, a type or to change a kind, publish a new major.
 - **A change of a requested value draws the offer again.** A view is mounted anew, so what a person scrolled or typed in it is lost, and a card's feature runs again. Test and request facts that hold still (`phase`), and request a count that moves (`restarts`) only where the offer shows it.
@@ -203,7 +203,8 @@ Draw the body with the kit's `PanelBody`, which keeps the frame's height through
 
 ```tsx
 import { PanelBody } from '@omniviewdev/kit';
-import { linkedRead, readField, usePageObject, type PanelProps } from '@omniviewdev/runtime/ui/v2';
+import { linkedRead, readField, usePageObject } from '@omniviewdev/runtime/ui/v2';
+import type { PanelProps } from '@omniviewdev/runtime/ui/extensions/v2';
 
 export function limits({ input }: PanelProps<Offers['limits']>) {
   const pool = usePageObject();

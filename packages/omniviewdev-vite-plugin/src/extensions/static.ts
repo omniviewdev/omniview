@@ -8,8 +8,6 @@ import { contractPackage, localFile, packageName, publishedTypes, type ContractP
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
   defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types };
-// The builders of before: an author who has not moved is told what to write.
-const GONE = new Set(['defineViewOffer', 'defineMenuOffer', 'defineItemOffer', 'defineCellOffer']);
 const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1 };
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema', 'types'],
@@ -360,10 +358,6 @@ class DataModule {
 
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken && !node.typeArguments?.length) {
       const name = this.sdkNames.get(node.expression.text);
-      if (name && GONE.has(name)) {
-        fail(`${name} is gone: use defineOffer(point, …)`);
-      }
-
       if (!name || !Object.hasOwn(builders, name)) {
         fail('only named SDK builders can initialize metadata');
       }

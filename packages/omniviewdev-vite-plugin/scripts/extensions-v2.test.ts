@@ -508,13 +508,6 @@ test('a build says which offer is left out of definePlugin, and that a value dec
   await assert.rejects(compile(root), /a value declared apart from the offer that takes it needs `as const`/);
 });
 
-test('an author who has not moved is told what to write', async () => {
-  const root = peerProject(base), descriptor = path.join(root, 'src/extension.ts');
-  write(descriptor, `import {definePlugin, defineViewOffer} from '${SDK}';import {sidebar} from '${POINTS}';
-    export default definePlugin({id:'${PEER}', offers:{ tools: defineViewOffer(sidebar.protocol,{label:'Tools',requests:[],targets:[sidebar]}) }});`);
-  await assert.rejects(compile(root), /defineViewOffer is gone: use defineOffer\(point, …\)/);
-});
-
 test('a column is data alone: it is lowered with no role module, and a type of another plugin that it names is one that requires asks get for', async () => {
   const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), yaml = path.join(root, '../plugin.yaml');
   const type = `{type:{provider:'${OWNER}',type:'widgets:/cogs'}}`;
@@ -624,8 +617,8 @@ test('the guide\'s own sample of a panel builds, with the count of the person\'s
   const guide = read(path.resolve(import.meta.dirname, '../../../docs/ui-next/slices/extension-api-v1.md'));
   const sample = /### Panels[\s\S]*?```tsx\n([\s\S]*?)```/.exec(guide)?.[1];
   assert.ok(sample, 'the guide has a tsx sample under Panels');
-  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
-    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:{type:{provider:'${PEER}',type:'widgets:/cogs'}}}) }});`);
   rmSync(path.join(src, 'features.ts'));
   write(path.join(src, 'parts.tsx'), `import type {ReactElement} from 'react';
     export function PanelBody<Read extends {readonly data: unknown}, Answer>(props: {read: Read; select: (data: NonNullable<Read['data']>) => Answer; empty: string; children: (answer: Answer) => ReactElement}): ReactElement { return props.children(props.select(props.read.data as NonNullable<Read['data']>)); }
@@ -638,14 +631,14 @@ test('the guide\'s own sample of a panel builds, with the count of the person\'s
   views(sample.replace("import { PanelBody } from '@omniviewdev/kit';\n", ''));
   await compile(root);
   // The count is the panel's alone: the same component is no body of a view that is not given it.
-  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {sidebar} from '${POINTS}';
-    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(sidebar.protocol,{label:'Limits',requests:[],targets:[sidebar]}) }});`);
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineOffer(sidebar,{label:'Limits'}) }});`);
   views(`import type {PanelProps} from '${SDK}';
     export function limits({refreshes}: PanelProps<Offers['limits']>) { return <p>{refreshes}</p>; }`);
   await assert.rejects(compile(root), /not assignable|does not satisfy/);
   // A panel of a connection is given the count too.
-  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
-    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',when:[{serves:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',when:{serves:{provider:'${PEER}',type:'widgets:/cogs'}}}) }});`);
   await compile(root);
 });
 
@@ -885,8 +878,8 @@ test('a set of facts that the owner publishes from its contract package is writt
   await compile(published);
   assert.deepEqual(JSON.parse(read(path.join(assets(published), 'extensions.v2.json'))), { schemaVersion: 2, id: OWNER, points: [], offers: [], bindings: [], facts: [set] });
 
-  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
-    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['name','restarts'],when:[{field:'restarts',equals:0}]}) }});`);
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['name','restarts'],when:{facts:{restarts:0}}}) }});`);
   write(path.join(peer, 'src/features.ts'), 'export {};');
   write(path.join(peer, 'src/views.tsx'), `import type plugin from './extension.js'; import type {ViewProps} from '${SDK}';
     export const tab = (props: ViewProps<typeof plugin.offers.tab>) => { const restarts: number | undefined = props.input.restarts; void restarts; return null; };`);
@@ -902,11 +895,11 @@ test('a set of facts that the owner publishes from its contract package is writt
 
 test('an author is told where a requested fact of a set can restart a view or refuse a command', async () => {
   const peer = peerProject(base), warnings: string[] = [];
-  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineMenuOffer, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
     export default definePlugin({id:'${PEER}', offers:{
-      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['phase','restarts']}),
-      steady: defineViewOffer(hostPoints.resourceTab,{label:'Steady',facts:things,requests:['phase']}),
-      purge: defineMenuOffer(hostPoints.resourceItem,{label:'Purge',facts:things,requests:['phase'],action:{kind:'command'}}),
+      tab: defineOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['phase','restarts']}),
+      steady: defineOffer(hostPoints.resourceTab,{label:'Steady',facts:things,requests:['phase']}),
+      purge: defineOffer(hostPoints.resourceItem,{label:'Purge',facts:things,requests:['phase'],action:{kind:'command'}}),
     }});`);
   write(path.join(peer, 'src/features.ts'), 'export const purge = async () => ({ok: true as const});');
   write(path.join(peer, 'src/views.tsx'), 'export const tab = () => null; export const steady = () => null;');
