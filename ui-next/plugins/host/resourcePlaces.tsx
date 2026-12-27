@@ -26,7 +26,6 @@ import { contributorName, contributorSignature } from './notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
-import { INTENT_DWELL_MS } from './prefetch';
 import { answered } from './servedNeeds';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
@@ -49,6 +48,10 @@ const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' 
 const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
 const READING_LIMIT_MS = 10_000;
+/** How long the table rests before the rows it draws are asked about, so that the rows a scroll passes are not. */
+const ROWS_REST_MS = 80;
+/** The most rows of one list that are asked about: the host keeps 256 asks of a window, for every list on screen. */
+const READ_ROWS = 100;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
 const READING: readonly MenuItem[] = [{ id: READING_ID, kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
@@ -343,8 +346,8 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
 type RowOpening = { readonly menu: Contributed; readonly need: string; readonly incarnation: string; readonly key: string; readonly release: () => void; readonly answered: () => boolean; shown: boolean };
 
 /**
- * The host's points of a list's rows. The host is asked about ONE row, when a person shows intent: the pointer rests on it, the focus is in it or its menu opens. A menu that opens before the answer has one row that says so, and takes the items in when the answer comes.
- * The rows are the table's own (`data-ov-menu-key` is what its menu is opened by).
+ * The host's points of a list's rows. The host is asked about the rows the table draws, where something offered at a row's menu could hold for their type, so that a press on any of them finds its items. A menu that opens before the answer has one row that says so,
+ * and takes the items in when the answer comes. The rows are the table's own (`data-ov-menu-key` is what its menu is opened by).
  */
 export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish }: RowPlacesProps<TRow>) {
   const authority = useContext(ExtensionAuthorityContext)!;
@@ -362,9 +365,43 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     /** What is asked about for a row of this list in the connection it is read in: nothing for a row whose record names no object of it. */
     const rowNeed = (row: TRow) => {
       const place = placeNow({ entry, route, tabs, tabId, connections }, false);
-      const named = namedBy(() => latest.current.recordOf(row));
+      let resourceType: string | undefined;
+      const named = namedBy(() => {
+        const record = latest.current.recordOf(row);
+        const address = record?.record.reference.address;
+        resourceType = address && typeVisualKey(address.provider, address.type);
+        return record;
+      });
       return place?.connection !== undefined && named?.connection === place.connection
-        ? { place, connection: place.connection, named, need: needOf(entry.id, place.connection, named.key) } : undefined;
+        ? { place, connection: place.connection, named, resourceType, need: needOf(entry.id, place.connection, named.key) } : undefined;
+    };
+
+    /** What is asked about for the rows of these keys: nothing for a row that nothing offered could hold for. */
+    const needsOf = (keys: Set<string>): Set<string> => {
+      const needs = new Set<string>();
+      const offered = new Map<string | undefined, boolean>();
+      for (const row of latest.current.rows ?? []) {
+        if (keys.size === 0 || needs.size === READ_ROWS) {
+          break;
+        }
+
+        const at = keys.delete(getRowKey(row)) ? rowNeed(row) : undefined;
+        if (!at) {
+          continue;
+        }
+
+        let may = offered.get(at.resourceType);
+        if (may === undefined) {
+          may = authority.mayHold('host/resource-item', { owner: HOST_OWNER, connection: at.connection, context: { plugin: entry.id, connection: at.connection, resourceType: at.resourceType } });
+          offered.set(at.resourceType, may);
+        }
+
+        if (may) {
+          needs.add(at.need);
+        }
+      }
+
+      return needs;
     };
 
     const sweep = (every: boolean) => {
@@ -444,69 +481,71 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       };
     };
 
-    return { extend, rowNeed, sweep, getRowKey };
+    return { extend, needsOf, sweep, getRowKey };
   }, [authority, notices, actions, definition, entry, route, tabs, tabId, connections, openings]);
 
   useLayoutEffect(() => {
     publish(extension);
   }, [publish, extension]);
 
-  // Heard from the first frame that shows the rows' menu: a person's intent may come before anything else does.
+  // The drawn rows are followed: what is asked of one is held while it is drawn, and read a moment after the table draws other rows, or comes to rest after a scroll.
+  const later = useRef<() => void>(undefined);
   useLayoutEffect(() => {
     const page = [...document.querySelectorAll('[data-page-slot]')].find((slot) => slot.getAttribute('data-tab-id') === tabId);
-    let intent: { readonly need: string; readonly release: () => void } | undefined;
-    // A row the pointer only crosses is not asked about: it has to rest on it. The focus is put on a row and means it.
-    let resting: { readonly need: string; readonly timer: ReturnType<typeof setTimeout> } | undefined;
-    const rest = () => {
-      clearTimeout(resting?.timer);
-      resting = undefined;
-    };
-
-    const ask = (need: string) => {
-      if (need !== intent?.need) {
-        intent?.release();
-        intent = { need, release: authority.want(need) };
+    const held = new Map<string, () => void>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      timer = undefined;
+      const needs = extension.needsOf(new Set([...page?.querySelectorAll('tr[data-ov-menu-key]') ?? []].map((row) => row.getAttribute('data-ov-menu-key')!)));
+      for (const need of needs) {
+        if (!held.has(need)) {
+          held.set(need, authority.want(need));
+        }
       }
-    };
 
-    const needAt = (target: EventTarget | null) => {
-      const key = target instanceof Element ? target.closest('tr[data-ov-menu-key]')?.getAttribute('data-ov-menu-key') : undefined;
-      const row = key === undefined ? undefined : latest.current.rows?.find((candidate) => extension.getRowKey(candidate) === key);
-      return row === undefined ? undefined : extension.rowNeed(row)?.need;
-    };
-
-    const focused = ({ target }: Event) => {
-      const need = needAt(target);
-      if (need !== undefined) {
-        ask(need);
-      }
-    };
-
-    const pointed = ({ target }: Event) => {
-      const need = needAt(target);
-      if (need !== resting?.need) {
-        rest();
-        if (need !== undefined && need !== intent?.need) {
-          resting = { need, timer: setTimeout(() => {
-            resting = undefined;
-            ask(need);
-          }, INTENT_DWELL_MS) };
+      for (const [need, release] of held) {
+        if (!needs.has(need)) {
+          held.delete(need);
+          release();
         }
       }
     };
 
-    page?.addEventListener('pointerover', pointed);
-    page?.addEventListener('pointerleave', rest);
-    page?.addEventListener('focusin', focused);
+    const soon = () => {
+      timer ??= setTimeout(read, ROWS_REST_MS);
+    };
+
+    const scrolled = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      soon();
+    };
+
+    const drawn = new MutationObserver(soon);
+    if (page) {
+      drawn.observe(page, { childList: true, subtree: true, attributeFilter: ['data-ov-menu-key'] });
+      page.addEventListener('scroll', scrolled, true);
+    }
+
+    const stop = authority.subscribePoint('host/resource-item', soon);
+    later.current = soon;
+    soon();
     return () => {
-      page?.removeEventListener('pointerover', pointed);
-      page?.removeEventListener('pointerleave', rest);
-      page?.removeEventListener('focusin', focused);
-      rest();
-      intent?.release();
+      later.current = undefined;
+      clearTimeout(timer);
+      drawn.disconnect();
+      page?.removeEventListener('scroll', scrolled, true);
+      stop();
+      for (const release of held.values()) {
+        release();
+      }
+
       extension.sweep(true);
     };
   }, [authority, extension, tabId, menuScope]);
+
+  // A row's record can come, or name another object, with no row drawn anew.
+  useEffect(() => later.current?.(), [rows, recordOf]);
 
   // An open menu goes with what it is of: its row, or what the host holds of the row's object.
   useEffect(() => {
