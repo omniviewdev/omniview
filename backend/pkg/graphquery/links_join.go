@@ -134,8 +134,8 @@ func (j *joiner) recordedKeys(root *Resource) linkedRootKeys {
 	address := &root.Reference.Address
 	connection := access.Key{Plugin: root.PluginID, Connection: root.Route.Connection}
 	read := linkedRootKeys{walked: false, keys: nil, read: nil}
-	if j.l.current(connection, address.Type) {
-		read.read, _ = j.l.src.Keys(links.Resource{
+	if connection == access.HostKey() || j.l.current(connection, address.Type) {
+		read.read = j.keysHeld(links.Resource{
 			Plugin: root.PluginID, Connection: root.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID,
 		}, nil)
 	}
@@ -237,7 +237,11 @@ type joiner struct {
 	read   []links.Key
 
 	// All groups reuse the same scratch space. A resource can be a candidate for many near nodes.
-	ends       map[links.Resource]endAdmission
+	ends map[links.Resource]endAdmission
+	// host are the host's own nodes, read when the first is needed.
+	host map[links.Resource][]links.Key
+	// hostHits are the host's own nodes by the keys they carry.
+	hostHits   map[links.Digest][]links.Hit
 	candidates map[links.Resource]links.Key
 	visible    []farEnd
 	hidden     []links.Resource
@@ -255,7 +259,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
-		ends: nil, candidates: nil, visible: nil, hidden: nil, values: nil, capped: nil, read: nil,
+		ends: nil, host: nil, hostHits: nil, candidates: nil, visible: nil, hidden: nil, values: nil, capped: nil, read: nil,
 	}
 }
 
@@ -371,8 +375,8 @@ func (j *joiner) node(ctx context.Context, node int) error {
 		}
 	} else if j.values != nil {
 		j.keys = append(j.keys, j.read...)
-	} else if j.l.current(connection, self.Type) {
-		j.keys, _ = j.l.src.Keys(self, j.keys)
+	} else if connection == access.HostKey() || j.l.current(connection, self.Type) {
+		j.keys = j.keysHeld(self, j.keys)
 	}
 	slices.SortFunc(j.keys, compareKeys)
 	for i, key := range j.keys {
@@ -552,7 +556,7 @@ func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRu
 		return none, false
 	}
 	if rule.Join == graphhistory.JoinPair {
-		j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
+		j.farKeys = j.keysHeld(far, j.farKeys[:0])
 		if !sharesHeld(j.keys, j.farKeys, rule.With) {
 			return none, false
 		}
@@ -565,13 +569,13 @@ func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRu
 func (j *joiner) candidate(ctx context.Context, far links.Resource, rule *graphhistory.KeyLinkRule) (endAdmission, bool) {
 	var none endAdmission
 	if rule.Join == graphhistory.JoinPair {
-		j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
+		j.farKeys = j.keysHeld(far, j.farKeys[:0])
 		if !sharesHeld(j.keys, j.farKeys, rule.With) {
 			return none, false
 		}
 	}
 	connection := access.Key{Plugin: far.Plugin, Connection: far.Connection}
-	if !j.l.current(connection, far.Type) {
+	if connection != access.HostKey() && !j.l.current(connection, far.Type) {
 		return none, false
 	}
 	end, known := j.ends[far]
@@ -604,7 +608,7 @@ func (j *joiner) collect(self links.Resource, key links.Key, rule *graphhistory.
 		if primary.Kind != key.Kind || primary.Relationship != key.Relationship {
 			continue
 		}
-		j.hits = j.l.src.Lookup(primary.Digest, j.hits[:0])
+		j.hits = j.lookup(primary.Digest, j.hits[:0])
 		for _, hit := range j.hits {
 			if hit.Relationship != want || hit.Resource == self {
 				continue
@@ -617,6 +621,56 @@ func (j *joiner) collect(self links.Resource, key links.Key, rule *graphhistory.
 			}
 		}
 	}
+}
+
+// hostNodes are the host's own nodes that carry keys and that the caller reads, with their keys as the index says keys. No index holds them.
+func (j *joiner) hostNodes() map[links.Resource][]links.Key {
+	if j.host != nil {
+		return j.host
+	}
+	j.host, j.hostHits = make(map[links.Resource][]links.Key), make(map[links.Digest][]links.Hit)
+	host := access.HostKey()
+	if !slices.ContainsFunc(j.c.reach.Connections(), func(one access.Connection) bool { return one.Key == host && one.Reason == access.Reads }) {
+		return j.host
+	}
+	for _, node := range j.l.src.HostNodes() {
+		res := links.Resource{Plugin: host.Plugin, Connection: host.Connection, Type: node.Type, Scope: node.Scope, Name: node.Name}
+		route, reference, ok := holderReference(res)
+		if !ok {
+			continue
+		}
+		reference.Address.Provider, reference.Address.Authority = access.HostPlugin, access.HostAuthority
+		if _, why := j.c.reach.Ref(host.Plugin, route, reference); why != access.Reads {
+			continue
+		}
+		keys := make([]links.Key, len(node.Keys))
+		for i, key := range node.Keys {
+			digest := links.DigestOf(key.Kind, key.Value)
+			keys[i] = links.Key{Kind: key.Kind, Digest: digest, Relationship: key.Relationship}
+			j.hostHits[digest] = append(j.hostHits[digest], links.Hit{Resource: res, Relationship: key.Relationship})
+		}
+		j.host[res] = keys
+	}
+	return j.host
+}
+
+// keysHeld is [links.Reader.Keys] of the index and of the host's own nodes.
+func (j *joiner) keysHeld(resource links.Resource, into []links.Key) []links.Key {
+	if resource.Plugin == access.HostPlugin && resource.Connection == access.HostConnection {
+		return append(into, j.hostNodes()[resource]...)
+	}
+	keys, _ := j.l.src.Keys(resource, into)
+	return keys
+}
+
+// lookup is [links.Reader.Lookup] of the index and, for a node that no history holds, of the host's own nodes: the history joins those with what it holds.
+func (j *joiner) lookup(digest links.Digest, into []links.Hit) []links.Hit {
+	into = j.l.src.Lookup(digest, into)
+	if j.seam {
+		return into
+	}
+	j.hostNodes()
+	return append(into, j.hostHits[digest]...)
 }
 
 // sharesHeld says whether two sets of keys hold one value of a kind.
@@ -770,7 +824,7 @@ func (j *joiner) pairValues(node int, far links.Resource, rule *graphhistory.Key
 	if len(held) == 0 {
 		return "", "", false
 	}
-	j.farKeys, _ = j.l.src.Keys(far, j.farKeys[:0])
+	j.farKeys = j.keysHeld(far, j.farKeys[:0])
 	primary, foundPrimary := leastShared(held, j.farKeys, rule.Kind)
 	secondary, foundSecondary := leastShared(held, j.farKeys, rule.With)
 	return primary, secondary, foundPrimary && foundSecondary
@@ -846,8 +900,8 @@ func (j *joiner) disagree(self, far links.Resource, rule *graphhistory.KeyLinkRu
 	if rule.Join != graphhistory.JoinHolders || len(rule.Agree) == 0 {
 		return false
 	}
-	own, _ := j.l.src.Keys(self, nil)
-	other, _ := j.l.src.Keys(far, nil)
+	own := j.keysHeld(self, nil)
+	other := j.keysHeld(far, nil)
 	for _, kind := range rule.Agree {
 		if holdsKind(own, kind) && holdsKind(other, kind) && !sharesHeld(own, other, kind) {
 			return true

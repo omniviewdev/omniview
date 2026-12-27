@@ -26,13 +26,6 @@ type previewRPCProvider struct {
 	rejected atomic.Bool
 }
 
-// Features states that a dry run names the revision it was made of, which the host is told of no other provider.
-func (p *previewRPCProvider) Features(ctx context.Context) (sdkresource.FeatureSet, error) {
-	features, err := sdkresource.DetectFeatures(ctx, p.mockProvider)
-	features.Traits = append(features.Traits, sdkresource.FeatureActionPreview, sdkresource.FeatureActionRevision)
-	return features, err
-}
-
 func (p *previewRPCProvider) PreviewAction(context.Context, sdkresource.ActionRequest) (sdkaction.Preview, error) {
 	p.previews.Add(1)
 	if p.rejected.Load() {
@@ -40,8 +33,6 @@ func (p *previewRPCProvider) PreviewAction(context.Context, sdkresource.ActionRe
 	}
 	return sdkaction.Preview{
 		Changes: []sdkaction.Change{{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}},
-		// The version of the object that the dry run was made of, which a read of it says.
-		Revision: "r1",
 	}, nil
 }
 
@@ -71,13 +62,6 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 		}
 		return []sdkaction.Descriptor{d}, nil
 	}
-	// The object that a dry run is of, which the host reads to judge the values of the dry run.
-	p.GetFunc = func(_ context.Context, request sdkresource.GetRequest) (sdkresource.Record, error) {
-		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
-		record.Reference, record.SourceRevision = request.Reference, new("r1")
-		record.Body = sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"limit": {Kind: "int64", Int: "1"}}}
-		return record, nil
-	}
 	p.ActionFunc = func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
 		p.writes.Add(1)
 		return actionBaselineResult(), nil
@@ -105,13 +89,6 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 	return previewRPCFixture{ctrl, wire, p, request}
 }
 
-// withoutObjectRead is the counts without what the read of the object asks. It runs beside a dry run, and of one that
-// fails it may or may not have left when the answer is in.
-func withoutObjectRead(counts actionBaselineCounts) actionBaselineCounts {
-	counts[actionBaselineCatalog], counts[actionBaselineOtherUnary] = 0, 0
-	return counts
-}
-
 func TestPreviewRPCDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
@@ -130,17 +107,7 @@ func TestPreviewRPCDispatch(t *testing.T) {
 			f.provider.changed.Store(tc.changed)
 			mark := f.wire.since(actionBaselineCounts{})
 			got, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
-			want := actionBaselineCounts{actionBaselineUnary: tc.calls}
-			if tc.code == "" {
-				// The first preview of a type also reads its schema, once, and every one the object, for the values that are
-				// never told.
-				want[actionBaselineCatalog], want[actionBaselineOtherUnary] = 2, 2
-			}
-			sent := f.wire.since(mark)
-			if tc.code != "" {
-				sent = withoutObjectRead(sent)
-			}
-			require.Equal(t, want, sent)
+			require.Equal(t, actionBaselineCounts{actionBaselineUnary: tc.calls}, f.wire.since(mark))
 			require.Zero(t, f.provider.writes.Load())
 			if tc.code == "" {
 				require.NoError(t, err)
@@ -184,7 +151,7 @@ func TestPreviewValueReplyMeansOutcomeUnknown(t *testing.T) {
 	var unknown interface{ ActionOutcomeUnknown() bool }
 	require.ErrorAs(t, err, &unknown)
 	require.True(t, unknown.ActionOutcomeUnknown())
-	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 1}, withoutObjectRead(f.wire.since(mark)))
+	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 1}, f.wire.since(mark))
 	records := sink.Records()
 	require.Len(t, records, 1)
 	require.Equal(t, logging.LevelWarn, records[0].Level)

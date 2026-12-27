@@ -84,6 +84,8 @@ type entry struct {
 	revision string
 	// stayed are the paths that a fix wrote and of which the preview of this rollback of it showed no change back.
 	stayed []string
+	// partial says that the preview of the fix was shortened: nothing shows that a rollback put all of it back.
+	partial bool
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
 	// undoes, empty for a fix.
 	undo *undo

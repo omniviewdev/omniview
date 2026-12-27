@@ -419,3 +419,24 @@ func TestRunFixCleansAPointerNameByName(t *testing.T) {
 	require.Equal(t, "Changed since the fix wrote it: "+long+", /spec/keys/[REDACTED] and 2 more", told.Notes[0].Text)
 	require.NotContains(t, told.Notes[1].Text, secret)
 }
+
+// White space is of a name and of a value: a question that drops or folds it would name another.
+func TestRunFixSpellsTheSpaceThatAQuestionWouldDrop(t *testing.T) {
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/ a", Op: sdkaction.ChangeReplace, Before: `"a  b"`, After: `"a b "`},
+			{Path: "/spec/a\u00a0b", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	told := r.asked[0].Context.Changes
+	require.Equal(t, `/spec/\u0020a`, told[0].Path)
+	require.Equal(t, `"a \u0020b"`, told[0].Before)
+	require.Equal(t, `"a b "`, told[0].After)
+	require.Equal(t, `/spec/a\u00a0b`, told[1].Path)
+}

@@ -216,6 +216,14 @@ func TestAPluginDryRunJudgesAValueAsTheObjectWouldBe(t *testing.T) {
 		"a list that loses one item":                  {[]sdkaction.Change{remove("/spec/list/2", `"c"`)}, []bool{false}},
 		"a before that the object does not hold":      {[]sdkaction.Change{replace("/option/value", `"other"`, `"d"`)}, []bool{true}},
 		"a replace at a place that is not there":      {[]sdkaction.Change{replace("/spec/missing/value", "", `"d"`)}, []bool{true}},
+		// What the new name is, is not told: nothing that stands beside it can be judged.
+		"a new name that is not told": {[]sdkaction.Change{replace("/option/name", `"mode"`, ""), replace("/option/value", `"c"`, `"d"`)}, []bool{true, true}},
+		"a new name that is marked": {[]sdkaction.Change{
+			replace("/option/name", `"mode"`, `"[withheld]"`), replace("/option/value", `"c"`, `"d"`),
+		}, []bool{true, true}},
+		"an item added among others": {[]sdkaction.Change{
+			{Path: "/spec/list/1", Op: sdkaction.ChangeAdd, Before: "", After: `"new"`}, replace("/spec/list/2", "", `"d"`),
+		}, []bool{true, true}},
 		"all-digit names of a new group": {[]sdkaction.Change{
 			{Path: "/commits/0084193", Op: sdkaction.ChangeAdd, Before: "", After: `"mend the list"`},
 			{Path: "/reviews/8412345", Op: sdkaction.ChangeAdd, Before: "", After: `"approved"`},
@@ -223,4 +231,25 @@ func TestAPluginDryRunJudgesAValueAsTheObjectWouldBe(t *testing.T) {
 	} {
 		assert.Equal(t, tc.withheld, withheldChanges(object, resourcecatalog.WriteOnly{Everything: false, Paths: nil}, tc.changes), name)
 	}
+}
+
+// The dry run that a page asks of an action is told as its plugin says it, whatever its paths are of: only the payload
+// at an object's root is kept, and nothing is read to judge it.
+func TestAPagesPreviewOfAnActionTellsWhatItsPluginSays(t *testing.T) {
+	var request resourcev2.ActionRequest
+	var descriptor resourcev2.ResourceType
+	withholds, err := actionHost{ctrl: nil}.PreviewWithholds(t.Context(), "p1", request, descriptor)
+	require.NoError(t, err)
+	change := func(op sdkaction.ChangeOp, path, before, after string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: op, Before: before, After: after}
+	}
+
+	assert.Equal(t, []bool{false, false, false, true, true, true}, withholds(sdkaction.Preview{Changes: []sdkaction.Change{
+		change(sdkaction.ChangeReplace, "/jobs/build", `"failed"`, `"queued"`),
+		change(sdkaction.ChangeReplace, "/environments/prod", `"1a2b3c4"`, `"5d6e7f8"`),
+		change(sdkaction.ChangeAdd, "/commits/0084193", "", `"mend the list"`),
+		change(sdkaction.ChangeReplace, "/data/app.conf", `"a"`, `"b"`),
+		change(sdkaction.ChangeReplace, "/stringData", `{"k":"a"}`, `{"k":"b"}`),
+		change(sdkaction.ChangeRemove, "", `{"binaryData":{"k":"YQ=="}}`, ""),
+	}}))
 }

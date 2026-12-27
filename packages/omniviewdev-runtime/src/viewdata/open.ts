@@ -95,9 +95,9 @@ export function isComplete(binding: Binding): boolean {
  * What the store is asked to open for a binding. A reader of a binding holds no resolved target, so it gives the host no label for its records and no provider and authority to check the host's resolution against:
  * the host resolves the target itself, and answers the one it resolved (`ViewDataOpened.target`). The version of the format is written last, so that a value that came from elsewhere cannot name another.
  */
-export function bindingOpenOf(binding: Binding, projection?: BindingProjection): ViewOpen {
+export function bindingOpenOf(binding: Binding, projection?: BindingProjection, contributor?: string): ViewOpen {
   const text = JSON.stringify({ ...binding, binding: BINDING_VERSION });
-  const request: OpenRequest = projection === undefined ? { binding: text } : { binding: text, projection: JSON.stringify(projection) };
+  const request: OpenRequest = { binding: text, ...(projection === undefined ? {} : { projection: JSON.stringify(projection) }), ...(contributor === undefined ? {} : { contributor }) };
   switch (binding.source) {
     case 'resources':
     case 'schema':

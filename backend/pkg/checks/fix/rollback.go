@@ -92,7 +92,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
 			left := stayed(&of, changes)
 			c.mu.Lock()
-			run.revision, run.stayed = revision, left
+			run.revision, run.stayed, run.partial = revision, left, of.short
 			c.mu.Unlock()
 			notes := sinceTheFix(&of, changes)
 			if len(left) != 0 {

@@ -207,7 +207,7 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 		}
 	}
 	// A rollback that left some of what the fix wrote has not rolled it back.
-	if len(e.stayed) != 0 {
+	if len(e.stayed) != 0 || e.partial {
 		c.decideLocked(e, StateUnproven)
 		return
 	}

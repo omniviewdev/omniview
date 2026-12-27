@@ -76,7 +76,7 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 	if call == nil {
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // Nothing was previewed.
 	}
-	preview, _, err := c.actions.Preview(ctx, f.Plugin, call.request)
+	preview, _, err := c.actions.Preview(actions.ForFix(ctx), f.Plugin, call.request)
 	if err != nil {
 		return Previewed{}, err
 	}
