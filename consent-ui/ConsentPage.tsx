@@ -20,7 +20,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings', 'suggestedBy'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 5;
@@ -104,6 +104,8 @@ export type RunContext = {
   readonly unchecked?: true;
   /** What else the person is told of the run. */
   readonly notes?: readonly Note[];
+  /** The plugin whose check suggests a run of another plugin's action. */
+  readonly suggestedBy?: { readonly id: string; readonly name: string };
   /** What the preview of a fix said beside its changes: the plugin's text and the host's notices of what it left out. */
   readonly warnings?: readonly string[];
 };
@@ -359,6 +361,10 @@ function isNotes(value: unknown): value is readonly Note[] {
     isJsonObject(note) && hasOnly(note, noteFields) && isShortText(note.text) && (note.source === 'host' || note.source === 'check'));
 }
 
+function isSuggester(value: unknown): value is NonNullable<RunContext['suggestedBy']> {
+  return isJsonObject(value) && hasOnly(value, ['id', 'name']) && isShortText(value.id) && isShortText(value.name);
+}
+
 function isWarnings(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= MAX_WARNINGS && value.every(isShortText);
 }
@@ -372,7 +378,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings, suggestedBy } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
@@ -383,6 +389,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     || (value.previewedAt !== undefined && previewedAt === undefined)
     || (notes !== undefined && !isNotes(notes))
     || (warnings !== undefined && !isWarnings(warnings))
+    || (suggestedBy !== undefined && !isSuggester(suggestedBy))
     // The host sends the mark only when it is true, and only with the time it computed the changes.
     || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
     // What the server would store is known only from its dry run.
@@ -396,7 +403,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings, suggestedBy };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

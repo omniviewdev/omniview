@@ -68,7 +68,9 @@ func running(t *testing.T, prepare ...func(*rig)) verified {
 		change(g.rig)
 	}
 	clock, published := &timers{Clock: checks.SystemClock()}, new(atomic.Int32)
-	c := fix.New(&judging{g}, g.rig, fix.Options{Clock: clock, Published: func() { published.Add(1) }})
+	c := fix.New(&judging{g}, g.rig, fix.Options{Clock: clock, Published: func() { published.Add(1) }, PluginName: func(plugin string) string {
+		return map[string]string{"acme": "Acme tools"}[plugin]
+	}})
 	t.Cleanup(c.Close)
 	answer, err := c.Offers(window(t), finding)
 	require.NoError(t, err)

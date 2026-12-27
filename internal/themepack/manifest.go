@@ -102,7 +102,7 @@ type Manifest struct {
 // record no telemetry of their own, as for a plugin that declares none. Any
 // other manifest error fails the decode, as before.
 func DecodeManifest(raw []byte) (Manifest, error) {
-	raw, minimum, err := takeMinimum(raw)
+	minimum, err := statedMinimum(raw)
 	if err != nil {
 		return Manifest{}, err
 	}

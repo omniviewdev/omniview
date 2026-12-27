@@ -1,4 +1,5 @@
 import {
+  CellView,
   BarChart,
   Button,
   DataTable,
@@ -49,13 +50,13 @@ import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, UNSHOWN_TAGS } from './sectionClip';
+import { clipText, COLUMN_ROOM, ONE_LINE_ROWS, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
-import { keyValueRows, listRows, tableColumns } from './sectionCells';
+import { keyValueRows, listRows, tableColumns, ofTheHost } from './sectionCells';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { useScrollMemory } from './useScrollMemory';
 
@@ -116,10 +117,41 @@ type InitialFit = DataTableProps<unknown>['initialFit'];
 type SectionProps = { readonly section: DetailSection; readonly cut: Cut | undefined; readonly initialFit: InitialFit };
 
 /** The table of a table section. The kit's columns are built once for the columns the plugin gave: a table keeps the identity of its columns across renders. */
+/** The rows of a table of a view that stand before the rest are asked for: a long list would put what comes after its card out of sight. */
+const FIRST_ROWS = 20;
+
 function SectionTable({ section, initialFit }: { readonly section: Extract<DetailSection, { readonly kind: 'table' }>; readonly initialFit: InitialFit }) {
   const given: readonly unknown[] = section.columns;
   const columns = useMemo(() => tableColumns(given), [given]);
-  return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+  const [all, setAll] = useState(false);
+  // Only the tables of a view say what room their columns keep.
+  const long = section.rows.length > FIRST_ROWS && typeof given[0] === 'object' && given[0] !== null && COLUMN_ROOM.has(given[0]);
+  const folded = long && !all;
+  const rows = useMemo(() => (folded ? section.rows.slice(0, FIRST_ROWS) : section.rows), [folded, section.rows]);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A row's index counts the header and starts at 1.
+    const first = all ? card.current?.querySelector<HTMLElement>(`tr[aria-rowindex="${String(FIRST_ROWS + 2)}"]`) : null;
+    if (first) {
+      first.tabIndex = -1;
+      first.focus();
+    }
+  }, [all]);
+  const table = <DataTable label={section.title} initialFit={initialFit} rows={rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+  // The button goes when it is pressed: the keyboard goes on at the first of the rows it brought.
+  const more = section.rows.length - FIRST_ROWS;
+  return !long ? table : (
+    <div ref={card}>
+      {table}
+      {folded ? (
+        <div className={styles.more}>
+          <Button variant="ghost" size="row" onClick={() => {
+            setAll(true);
+          }}>{`Show ${String(more)} more ${more === 1 ? 'row' : 'rows'}`}</Button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
@@ -208,10 +240,22 @@ function More({ cut }: { readonly cut: Cut | undefined }) {
   );
 }
 
-/** What a host's own list of tags left out, under it. */
-function UnshownTags({ items }: { readonly items: readonly unknown[] }) {
-  const unshown = typeof items === 'object' && items !== null ? UNSHOWN_TAGS.get(items) : undefined;
-  return unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>;
+/** The tags of a section; for a host's own list, what stands in their place where it has none, and what it left out under them. */
+function Tags({ section }: { readonly section: Extract<DetailSection, { readonly kind: 'tags' }> }) {
+  const { items } = section;
+  const held = typeof items === 'object' && items !== null;
+  const state = held ? TAGS_STATE.get(items) : undefined;
+  if (state !== undefined) {
+    return <div className={styles.tagLine} role="group" aria-label={section.title}>{ofTheHost(state) ?? <CellView cell={state} />}</div>;
+  }
+
+  const unshown = held ? UNSHOWN_TAGS.get(items) : undefined;
+  return (
+    <>
+      <TagList label={section.title} items={items} visible={section.visible} />
+      {unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>}
+    </>
+  );
 }
 
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
@@ -225,13 +269,18 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
     );
   const { count } = section;
   switch (section.kind) {
-    case 'kv':
+    case 'kv': {
+      const list = <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />;
+      const standing = typeof section.rows[0] === 'object' && section.rows[0] !== null && ONE_LINE_ROWS.has(section.rows[0]);
+
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />
+          {standing ? <div className={styles.standing}>{list}</div> : list}
           <More cut={cut} />
         </SectionCard>
       );
+    }
+
     case 'table':
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
@@ -242,8 +291,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
     case 'tags':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <TagList label={section.title} items={section.items} visible={section.visible} />
-          <UnshownTags items={section.items} />
+          <Tags section={section} />
         </SectionCard>
       );
     case 'list':

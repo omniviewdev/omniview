@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +45,8 @@ type FixOffer struct {
 	Detail string `json:"detail,omitempty"`
 	// VerifySeconds is how long the check has to clear after the fix ran.
 	VerifySeconds int `json:"verifySeconds,omitempty"`
+	// Steps is the Markdown of what a person does, of a manual fix.
+	Steps string `json:"steps,omitempty"`
 }
 
 // OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
@@ -156,7 +160,26 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 	if err != nil {
 		return nil, fixError(err)
 	}
-	return offersAnswer(&answer), nil
+	out := offersAnswer(&answer)
+	s.stepsOf(in, out)
+	return out, nil
+}
+
+// stepsOf puts on each manual fix what its check's pack says a person does.
+func (s *Service) stepsOf(in findingRequest, out *OffersAnswer) {
+	if !slices.ContainsFunc(out.Fixes, func(one FixOffer) bool { return one.Kind == string(fix.KindManual) }) {
+		return
+	}
+	_, f, _, err := s.detail(in)
+	if err != nil {
+		return
+	}
+	steps := s.config.Packs.CheckPackReport(f.Plugin).Steps[f.Check]
+	for i := range out.Fixes {
+		if out.Fixes[i].Kind == string(fix.KindManual) {
+			out.Fixes[i].Steps = steps[out.Fixes[i].ID]
+		}
+	}
 }
 
 // PreviewFix answers what one fix of a finding would change.
@@ -255,7 +278,8 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 		}
 	}
 	for _, f := range findings {
-		if f.Fixes = ids[named{f.Plugin, f.Check}]; f.Fixes == nil {
+		// A check is its own plugin's, which on a lent type is not the connection's.
+		if f.Fixes = ids[named{cmp.Or(f.By, f.Plugin), f.Check}]; f.Fixes == nil {
 			continue
 		}
 		// One that may not be told of the runs is told of none.
@@ -323,6 +347,9 @@ func blockedSentence(blockers []string) string {
 func fixError(err error) *apperror.AppError {
 	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
+	}
+	if errors.Is(err, fix.ErrNotLent) {
+		return refusal("CONFLICT", "No write was sent. The other plugin may not suggest this change any more.")
 	}
 	if actions.FixUncompared(err) {
 		return refusal("CONFLICT", "No write was sent. The preview could not be compared with the one you approved. Preview it again.")

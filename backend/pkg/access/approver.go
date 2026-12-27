@@ -106,6 +106,12 @@ type Note struct {
 	Source string `json:"source"`
 }
 
+// Suggester is a plugin that suggests a run, as the question names it.
+type Suggester struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // RunContext explains a fix or rollback. The host supplies the finding. Only
 // the hub supplies the changes, omitted count and time of its own preview.
 // A nil PreviewedAt means no preview, not a preview with no changes.
@@ -125,6 +131,8 @@ type RunContext struct {
 	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
 	ServerChanges        []Change `json:"serverChanges,omitempty"`
 	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
+	// SuggestedBy is the plugin whose check suggests a fix that runs another plugin's action, on a type that is lent to it.
+	SuggestedBy *Suggester `json:"suggestedBy,omitempty"`
 	// Notes is what else the person is told of a fix or a rollback.
 	Notes []Note `json:"notes,omitempty"`
 	// Warnings is what the dry run of a fix said beside its changes: the plugin's text and the host's notices of what it left out.

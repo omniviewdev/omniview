@@ -76,6 +76,8 @@ type Draft struct {
 	Key, Title, Plugin, Owner string
 	// Kept is text that a window keeps for a plugin. It outlasts an end of the plugin's process that is followed by a start.
 	Kept bool
+	// Stays is text that a window holds for a plugin's load: an end of its page's plugin that is followed by a start takes nothing of it.
+	Stays bool
 }
 
 // RunningOperation is an operation that an end would cut off.
@@ -617,7 +619,7 @@ func discards(named []Draft, wholesale bool) string {
 }
 
 // drafts is what an end of the scope would lose, read now: the end of the host takes every window's, and the end of a plugin's process those
-// that its pages hold, without the text that a window keeps for a plugin that runs again. An end of one connection drops no page.
+// that its pages hold, without the text that a window keeps for a plugin that runs again, or holds for another plugin on such a page. An end of one connection drops no page.
 func (e *Endings) drafts(scope EndScope) []Draft {
 	if e.Unsaved == nil || scope.ConnectionID != "" {
 		return nil
@@ -627,7 +629,10 @@ func (e *Endings) drafts(scope EndScope) []Draft {
 		return drafts
 	}
 	return slices.DeleteFunc(drafts, func(d Draft) bool {
-		return d.Kept && !scope.Removes || d.Plugin != scope.PluginID && d.Owner != scope.PluginID
+		if !scope.Removes && (d.Kept || d.Stays && d.Plugin != scope.PluginID) {
+			return true
+		}
+		return d.Plugin != scope.PluginID && d.Owner != scope.PluginID
 	})
 }
 

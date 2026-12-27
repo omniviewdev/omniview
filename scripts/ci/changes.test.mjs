@@ -103,7 +103,6 @@ const OTHER = [
   'CLAUDE.md',
   'AGENTS.md',
   'CONTRIBUTING.md',
-  '.changeset/some-change.md',
   '.agents/skills/omniview-ui-mocks/SKILL.md',
   'docs/new.mdx',
   'docs/guide.markdown',

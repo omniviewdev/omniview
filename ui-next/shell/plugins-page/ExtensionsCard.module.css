@@ -1,4 +1,4 @@
-/* Static extension facts in the Overview's collapsed Extensions panel. */
+/* The rows of the Extensions and View files panels of the Overview. */
 @layer ov.shell {
   .group {
     display: flex;

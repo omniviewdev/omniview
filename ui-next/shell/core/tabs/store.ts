@@ -1,4 +1,4 @@
-import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setDraft, step } from './arrange';
+import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setDraft, setViewTitle, step } from './arrange';
 import { adopt, canReopen, close, closeMany, closePlugin, detach, duplicate, reopen } from './close';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, navigate, open, replace } from './open';
@@ -27,10 +27,12 @@ import type {
   ReopenOptions,
   RouteInput,
   Selectors,
+  ExtensionViewRoute,
   TabId,
   TabResult,
   TabsState,
   TabWindows,
+  ViewWords,
 } from './types';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows
@@ -67,8 +69,8 @@ export type TabsStore = {
   readonly open: (destination: TabDestination, options?: OpenOptions) => OpenResult;
   /** Moves a tab to a destination: pushes history (or replaces the current entry), clears the page. */
   readonly navigate: (id: TabId, destination: TabDestination, options?: NavigateOptions) => TabResult;
-  /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. */
-  readonly replace: (id: TabId, route: RouteInput) => TabResult;
+  /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. A mounted view changes its parameters alone. */
+  readonly replace: (id: TabId, route: RouteInput | ExtensionViewRoute) => TabResult;
 
   readonly activate: (id: TabId) => TabResult;
   readonly next: () => TabResult;
@@ -107,6 +109,8 @@ export type TabsStore = {
   /** What a page reports about its tab. Each answers whether anything changed. */
   readonly setPageState: (id: TabId, state: unknown) => boolean;
   readonly setUnsaved: (id: TabId, unsaved: boolean) => boolean;
+  /** What the view of a sidebar on the tab says its title shows (`undefined`: its own entry's label). Nothing changes when the view is not the one on the tab. */
+  readonly setViewTitle: (id: TabId, view: ExtensionViewRoute, words: ViewWords | undefined) => boolean;
   /** Whether a form in the tab's page holds typed text (`Flags.holding`). */
   readonly setHolding: (id: TabId, holding: boolean) => boolean;
   /** Whether the window keeps typed text for the tab (`Flags.keeping`). */
@@ -242,6 +246,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     apply: (operation) => run(operation(state, ctx)),
     setPageState: (id, value) => run(setPageState(state, id, value)),
     setUnsaved: (id, unsaved) => run(setDraft(state, id, 'reported', unsaved)),
+    setViewTitle: (id, view, words) => run(setViewTitle(state, ctx, id, view, words)),
     setHolding: (id, holding) => run(setDraft(state, id, 'holding', holding)),
     setKeeping: (id, keeping) => run(setDraft(state, id, 'keeping', keeping)),
     markAttention: (id, attention) => run(markAttention(state, id, attention)),

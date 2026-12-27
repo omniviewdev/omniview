@@ -45,6 +45,10 @@ export type PlannedActionRequest = Pick<ActionRequest, 'route' | 'action' | 'inp
 export const PlanAction = (pluginID: string, request: PlannedActionRequest, token: string) =>
   observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON({ ...request, token } as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
 
+/** What stands in the chosen objects for the fields of such an action's form, in the shape of a form state (`SchemaProperty.path`). It runs nothing, and no code of the plugin that declares the action. */
+export const PlannedForm = (pluginID: string, request: PlannedActionRequest) =>
+  observeResourceCall('action', pluginID, runAction(pluginID, 'plan-form', encodeActionRequestJSON(request as unknown as HostActionRequest, [pluginID, 'plan-form'])), request.chosen[0]?.address.type);
+
 /** Told each write of the run of `PlanAction` that `token` names as it begins, counted from 1; both numbers are zero where the person is asked again, about what is left. */
 export const onPlanProgress = (token: string, told: (writing: number, of: number) => void) => Events.On('action/plan-progress', ({ data }) => {
   const said = data as { readonly token: string; readonly writing: number; readonly of: number } | undefined;

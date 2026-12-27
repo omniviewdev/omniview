@@ -147,15 +147,20 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 	entries, revision := s.registry.Resolved(since)
 	type placed struct {
 		place
-		entry *problems.Resolved
+		line problems.ResolvedGroup
 	}
 	// What the open list would not serve now is not served here: the rows come back when it does.
 	access := desktop.AccessOf(s.host)
-	ordered := make([]placed, 0, len(entries))
-	for _, entry := range entries {
-		if access.Record(entry.Record) {
-			ordered = append(ordered, placed{place{entry.At.UnixNano(), desktop.RowOf(entry.Record).ID}, entry})
+	served := slices.DeleteFunc(entries, func(entry *problems.Resolved) bool { return !access.Record(entry.Record) })
+	lines := problems.Grouped(served, access.Record)
+	ordered := make([]placed, len(lines))
+	for i, line := range lines {
+		id := desktop.RowOf(line.Record).ID
+		if line.Thing != nil {
+			// A thing can have resolved more than once: each time is a row. No id of a problem holds a colon.
+			id = "thing:" + id + ":" + strconv.FormatInt(line.At.UnixNano(), 10)
 		}
+		ordered[i] = placed{place{line.At.UnixNano(), id}, line}
 	}
 	slices.SortFunc(ordered, func(a, b placed) int { return a.compare(b.place) })
 	answer := &ResolvedAnswer{
@@ -170,9 +175,12 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 			answer.Cursor = last.cursor()
 			break
 		}
-		row := desktop.RowOf(one.entry.Record)
-		row.State = ""
-		answer.Rows = append(answer.Rows, Resolved{Row: row, At: one.entry.At, After: one.entry.After, Times: one.entry.Times})
+		row := desktop.RowOf(one.line.Record)
+		row.State, row.Under = "", one.line.Under
+		if thing := one.line.Thing; thing != nil {
+			row.ID, row.Thing = one.id, &desktop.RowThing{TypeName: thing.TypeName, State: thing.State}
+		}
+		answer.Rows = append(answer.Rows, Resolved{Row: row, At: one.line.At, After: one.line.After, Times: one.line.Times})
 		last = one.place
 	}
 	return answer, nil

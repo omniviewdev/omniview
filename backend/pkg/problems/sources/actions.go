@@ -210,8 +210,12 @@ func (a *Actions) about(out *problems.Record, run *activity.Record, labels map[s
 	if resource != nil {
 		out.TargetName = clean(resource.Reference.Address.ID)
 	}
+	if connection == "" {
+		return
+	}
 	name, known := a.config.ConnectionName(plugin, connection)
-	if !known || connection == "" {
+	if !known {
+		out.Unlisted = connection
 		return
 	}
 	out.ConnectionName = name

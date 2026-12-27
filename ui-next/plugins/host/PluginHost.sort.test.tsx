@@ -114,7 +114,7 @@ function sessionOf(specs: readonly TabSpec[], active: string): LoadedSession | u
   const text = JSON.stringify({
     version: SESSION_VERSION,
     tabs: {
-      version: 1,
+      version: 2,
       active,
       tabs: specs.map(({ id, page, connection }) => ({
         id,

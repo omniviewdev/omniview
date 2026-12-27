@@ -34,6 +34,9 @@ type Judged struct {
 	// before the judgement, and zero when that is not known.
 	Signals  bool
 	DataFrom time.Time
+	// LentTo is the plugin of the check where the type of the subject is lent to it, and empty for a check of the
+	// connection's own plugin or a person's.
+	LentTo string
 }
 
 // Rounds is a Bindings that says how old what it holds of the signals of a check is.
@@ -132,7 +135,7 @@ func (e *Engine) JudgeCheck(ctx context.Context, subject Subject, check string, 
 	if len(p.out) == 0 {
 		return none, ErrNotJudged
 	}
-	judged.Offer = eval.Offer{Evaluation: p.out[0], Calls: p.calls}
+	judged.Offer, judged.LentTo = eval.Offer{Evaluation: p.out[0], Calls: p.calls}, p.lentTo
 	return judged, nil
 }
 

@@ -1,13 +1,14 @@
 import { Icon, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useContext, useEffect } from 'react';
 import { platformOf } from '../core/chords';
 import { isNativeWindow } from '../core/native';
 import type { TabId } from '../core/tabs';
 import { useMaybeNotices } from '../notices/context';
+import { copyToClipboard } from '../panel/logs/clipboard';
 import { stripReceiver } from '../stripDrag';
 import { useTablist } from '../tablist';
 import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
-import { useTabs } from './context';
+import { TabAddressContext, useTabs } from './context';
 import { useActiveId, useTabIds } from './hooks';
 import { Tab } from './Tab';
 import styles from './TabStrip.module.css';
@@ -32,7 +33,9 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
   const store = useTabs();
   const ids = useTabIds(store);
   const active = useActiveId(store);
-  const say = useMaybeNotices()?.announcer.polite.announce;
+  const notices = useMaybeNotices();
+  const say = notices?.announcer.polite.announce;
+  const addressOfTab = useContext(TabAddressContext);
   // The model's own reorder decides where the tab lands and whether it crosses the pinned boundary; a drop beside the separator of the pinned tabs says which side it is on. The strip says where the tab went (ch16 S45).
   const onMove = (id: TabId, to: number, pinned?: boolean): boolean => {
     const before = store.getSnapshot().tabs[id];
@@ -58,12 +61,25 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
   // The menu gives the focus back to the tab it opened on before a row runs. A row that moves that tab in the strip (Pin) or takes it out of it (a close, a move to a window) would leave the focus on the page's body: after a close it goes to the tab the model shows next,
   // after a move to a window, which takes the tab out a moment later, to the tab on screen once it has gone, and after any other row to the tab the row was for.
   const menu = useMenu((key) => {
-    if (key === undefined || store.getSnapshot().tabs[key] === undefined) {
+    const tab = key === undefined ? undefined : store.getSnapshot().tabs[key];
+    if (key === undefined || tab === undefined) {
       return null;
     }
 
     const commands = tabCommands({ tabs: store, platform: platformOf(navigator), native: isNativeWindow(), onNewTab }, key);
     const groups = store.windows === undefined ? TAB_MENU_GROUPS.filter((group) => group !== WINDOW_GROUP) : TAB_MENU_GROUPS;
+    // A link that the view draws does not say where it goes (its plugin is not told the connection), so the window hands out the address itself. Not in the app's own window, where nothing can open one.
+    const address = isNativeWindow() ? undefined : addressOfTab?.(tab.location.route);
+    const copy: MenuItem[] = address === undefined ? [] : [{ kind: 'action', id: 'copy-link', label: 'Copy link', onSelect: () => {
+      // A copy that worked is said; one that did not is a notice, or the person pastes something old.
+      void copyToClipboard(new URL(address, window.location.href).href).then((copied) => {
+        if (copied) {
+          say?.('Link copied');
+        } else {
+          notices?.store.notify({ severity: 'warning', title: 'Couldn’t copy. The clipboard isn’t available here.', initiator: 'user' });
+        }
+      });
+    } }];
     return groups.flatMap((group, at): MenuItem[] => [
       ...(at === 0 ? [] : [{ kind: 'separator' as const, id: `group-${String(at)}` }]),
       ...group.map((id): MenuItem => {
@@ -87,6 +103,7 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           ? { kind: 'action', id, label: title, shortcut, disabled: unavailable ?? false, onSelect: select() }
           : { kind: 'submenu', id, label: title, disabled: unavailable ?? false, items: choices.map((choice) => ({ kind: 'action', id: choice.id, label: choice.title, onSelect: select(choice.id) })) };
       }),
+      ...(at === 0 ? copy : []),
     ]);
   }, ids);
 

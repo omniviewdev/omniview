@@ -2,7 +2,7 @@ import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, StopPlan, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, PlannedForm, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
@@ -118,6 +118,8 @@ export type ActionDialog = DialogBase & (
   | {
     readonly kind: 'planning';
     readonly stopping?: boolean | undefined;
+    /** The host's question is open: the run waits for the person's yes. */
+    readonly asked?: boolean | undefined;
     /** The write that is under way, counted from 1, where the host has said the person's yes was followed by one. */
     readonly writing?: { readonly at: number; readonly of: number } | undefined;
     readonly dismiss: () => void;
@@ -145,6 +147,8 @@ export type FormStateSource = {
   readonly version: string | undefined;
   /** The lines the read says it answers about what the action would hit (`declaredFacts`). */
   readonly facts?: readonly DeclaredFact[] | undefined;
+  /** Whether the host reads it from the chosen objects, and not the plugin: it then says why it shows no value (`parseFormState`). */
+  readonly host?: boolean | undefined;
   readonly read: (signal: AbortSignal) => Promise<Value>;
 };
 
@@ -405,6 +409,45 @@ function formStateOf(item: ActionItemV1): FormStateSource | undefined {
     version: versionOf(item),
     facts: declaredFacts(descriptor.outputSchema),
     read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
+  };
+}
+
+/**
+ * What stands in the chosen objects of a run that accepts them, for the parameters that name a path: the host's own read, which runs no code of the plugin that
+ * declares the action. A read that fails says of each such field that it is not known.
+ */
+function plannedFormOf(item: ActionItemV1, items: readonly ActionItemV1[]): FormStateSource | undefined {
+  const { descriptor, ref: { target: { pluginID, route } } } = item;
+  const named = Object.entries(descriptor.paramsSchema?.properties ?? {}).filter(([, property]) => property.path !== undefined).map(([name]) => name);
+  if (named.length === 0) {
+    return undefined;
+  }
+
+  const chosen = items.flatMap(({ ref: { target: { reference } } }) => (reference === undefined ? [] : [reference]));
+  const unknown = (): Value => ({
+    kind: 'map',
+    value: { fields: { kind: 'map', value: Object.fromEntries(named.map(name => [name, { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } }])) } },
+  });
+  return {
+    version: undefined,
+    host: true,
+    read: async (signal) => {
+      signal.throwIfAborted();
+      const call = PlannedForm(pluginID, { route, action: item.ref.action, input: emptyParameters(descriptor), expectedDescriptor: descriptor, chosen });
+      const stop = () => {
+        void call.cancel();
+      };
+
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        return (await call).value;
+      } catch {
+        signal.throwIfAborted();
+        return unknown();
+      } finally {
+        signal.removeEventListener('abort', stop);
+      }
+    },
   };
 }
 
@@ -969,7 +1012,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel, draft: typed,
-        state: about.items.length === 1 ? formStateOf(item) : undefined,
+        state: item.descriptor.accepts !== undefined ? plannedFormOf(item, about.items) : about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -1378,6 +1421,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       return true;
     };
 
+    const planned = options?.planned;
+    // What every dialog of the run is about. A run on chosen objects is about them, each on the connection the action runs on, and not about the action alone.
+    const about: About = {
+      items: planned === undefined ? [item]
+        : planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]],
+      subject: planned === undefined || planned.length === 1 ? options?.subject : undefined,
+    };
     return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
@@ -1484,10 +1534,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         active?.changed();
       };
 
-      const planned = options?.planned;
-      // What a dialog of the run is about. Several chosen objects are named by how many, and each is on the connection the action runs on.
-      const about: About = planned === undefined || planned.length === 1 ? { items: [item], subject: options?.subject }
-        : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
       let failure: string | undefined;
       // What was typed for a run that comes back to its form after the status of it took the form's place.
       let kept: Refused['draft'] | undefined;
@@ -1524,6 +1570,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           // of each write as it begins, and at the end the call's own answer says what was written.
           let stopping = false;
           let writing: { readonly at: number; readonly of: number } | undefined;
+          let asked = false;
           let overdue: ReturnType<typeof setTimeout> | undefined;
           const { promise: unanswered, reject: giveUp } = Promise.withResolvers<never>();
           const cancelPlan = () => {
@@ -1545,7 +1592,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           };
 
           const planningNow = () => {
-            show({ id, about, kind: 'planning', stopping, writing, dismiss: cancelPlan });
+            show({ id, about, kind: 'planning', stopping, asked, writing, dismiss: cancelPlan });
           };
 
           // A form stays with what was typed until the host asks: a field the plugin refuses is marked in it.
@@ -1565,7 +1612,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
           signal.addEventListener('abort', drop, { once: true });
           const deaf = onPlanProgress(token, (at, of) => {
-            writing = of === 0 ? undefined : { at, of };
+            asked = of === 0;
+            writing = asked ? undefined : { at, of };
             // A dialog of something else that took this one's place stays.
             if (runShown(id)) {
               planningNow();
@@ -1709,7 +1757,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
     }, {
       catalogItem: item,
-      about: { items: [item], subject: options?.subject },
+      about,
       revise: follow === undefined ? undefined : revise,
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,

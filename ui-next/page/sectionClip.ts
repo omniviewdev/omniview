@@ -24,6 +24,12 @@ export const HIDDEN_CELL: Cell = Object.freeze({ kind: 'text', text: HIDDEN_DOTS
  */
 export const COLUMN_ROOM = new WeakMap<WeakKey, string>();
 
+/** The rows of a host's section that stay one line each, so that a value that changes moves nothing: a long text is cut in the middle, its whole in the tip. */
+export const ONE_LINE_ROWS = new WeakSet();
+
+/** A set of tags of a host's section that has no tags to draw, by its list: what the card says in their place, in the room of one line of tags. */
+export const TAGS_STATE = new WeakMap<WeakKey, Cell>();
+
 /** How many tags the host left out of the tags it gives a section, by that list: the card says it under them, where no tag can be taken for it. */
 export const UNSHOWN_TAGS = new WeakMap<WeakKey, number>();
 

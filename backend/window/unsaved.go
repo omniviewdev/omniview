@@ -24,6 +24,8 @@ type UnsavedTab struct {
 	Owner string `json:"owner,omitempty"`
 	// Kept is text that the window keeps for a plugin: an end after which the plugin runs again does not lose it.
 	Kept bool `json:"kept,omitempty"`
+	// Stays is text that the window holds for a plugin's load, so that a new load of the page's plugin, another, does not lose it.
+	Stays bool `json:"stays,omitempty"`
 }
 
 // A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
