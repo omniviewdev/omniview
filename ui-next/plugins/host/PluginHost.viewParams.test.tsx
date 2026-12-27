@@ -417,6 +417,15 @@ describe('the parameters of a contributed view of the sidebar', () => {
     }
   });
 
+  it('tells the person, in a notice, of a link that could not be copied', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) } });
+    await workspace(view({ at: 'saved' }));
+    await screen.findByText('Manager at saved');
+    fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
+    expect(await screen.findAllByText('Couldn’t copy. The clipboard isn’t available here.')).not.toHaveLength(0);
+  });
+
   it('copies the tab’s real address from the tab menu', async () => {
     const write = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } });

@@ -33,7 +33,8 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
   const store = useTabs();
   const ids = useTabIds(store);
   const active = useActiveId(store);
-  const say = useMaybeNotices()?.announcer.polite.announce;
+  const notices = useMaybeNotices();
+  const say = notices?.announcer.polite.announce;
   const addressOfTab = useContext(TabAddressContext);
   // The model's own reorder decides where the tab lands and whether it crosses the pinned boundary; a drop beside the separator of the pinned tabs says which side it is on. The strip says where the tab went (ch16 S45).
   const onMove = (id: TabId, to: number, pinned?: boolean): boolean => {
@@ -70,8 +71,13 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
     // A link that the view draws does not say where it goes (its plugin is not told the connection), so the window hands out the address itself. Not in the app's own window, where nothing can open one.
     const address = isNativeWindow() ? undefined : addressOfTab?.(tab.location.route);
     const copy: MenuItem[] = address === undefined ? [] : [{ kind: 'action', id: 'copy-link', label: 'Copy link', onSelect: () => {
+      // A copy that worked is said; one that did not is a notice, or the person pastes something old.
       void copyToClipboard(new URL(address, window.location.href).href).then((copied) => {
-        say?.(copied ? 'Link copied' : 'The link could not be copied');
+        if (copied) {
+          say?.('Link copied');
+        } else {
+          notices?.store.notify({ severity: 'warning', title: 'Couldn’t copy. The clipboard isn’t available here.', initiator: 'user' });
+        }
       });
     } }];
     return groups.flatMap((group, at): MenuItem[] => [
