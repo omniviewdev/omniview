@@ -534,7 +534,9 @@ func main() {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
 	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, environment: os.Environ(), replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
-	sayNotStarted := func(failed error) { fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed)) }
+	sayNotStarted := func(failed error) {
+		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
+	}
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
@@ -609,11 +611,7 @@ func main() {
 		os.Exit(1)
 	}
 	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.launchAgain(func() {
-		launchSelf(func(failed error) {
-			fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
-		})
-	})
+	defer second.launchAgain(func() { launchSelf(second.environment, sayNotStarted) })
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -1775,7 +1773,11 @@ func main() {
 				if failed := hostCrash.Close(); failed != nil {
 					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
 				}
-			}, pluginManager.KillProcesses, func() { os.Exit(1) })
+			}, pluginManager.KillProcesses, func() {
+				// A start that came during this quit is not lost with it.
+				second.launchAgain(func() { becomeSelf(second.environment, sayNotStarted) })
+				os.Exit(1)
+			})
 		}
 		desktopQuit.resume = app.Quit
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.running() })
