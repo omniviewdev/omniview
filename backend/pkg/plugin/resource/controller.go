@@ -954,7 +954,9 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	if isAgentCall(ctx) && insideConnectionCall(ctx) == nil {
+	if !isAgents(ctx) {
+		defer c.agentStarts.waits(connectionCallKey{plugin: pluginID, connection: connectionID})()
+	} else if agentStartOf(ctx) == nil && insideConnectionCall(ctx) == nil {
 		return c.startForAgent(ctx, pluginID, connectionID)
 	}
 	// An agent does not sign in for a person: each try can run a login program.
@@ -998,14 +1000,17 @@ func (c *controller) startConnection(
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
 	}
-	if startsByItself(ctx) {
+	switch {
+	case startsByItself(ctx):
 		if refused := c.mayStartByItself(pluginID, connectionID); refused != nil {
 			return types.ConnectionStatus{}, refused
 		}
-	} else if !isAgents(ctx) {
+	case isAgents(ctx):
+		if refused := c.mayStartForAgent(ctx, pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	default:
 		c.endStartPause(pluginID, connectionID)
-	} else if open := c.loginUnfinished(pluginID, connectionID); open != nil && !c.connectionStarted(pluginID, connectionID) {
-		return types.ConnectionStatus{}, open // An agent that asks in a loop opens no browser each time.
 	}
 	isUnderWay = true
 	reached := c.listedTarget(pluginID, connectionID)

@@ -83,7 +83,7 @@ func TestAnIdentifierThatCannotBeShownAsItIsIsNotOffered(t *testing.T) {
 	)
 
 	// Every metric of the type has an id that cannot be shown, so there is no metrics entry to say it: the catalog does.
-	relay := &Relay{connections: ctrl, metrics: &listMetricReader{metrics: []sdkmetric.MetricDescriptor{
+	relay := &Relay{connections: ctrl, authority: openAuthority(), metrics: &listMetricReader{metrics: []sdkmetric.MetricDescriptor{
 		currentMetric("hid\u200bden", "Hidden"), currentMetric("two\nlines", "Lines"),
 	}}}
 	tool := actionBaselineDiscoverTool(t, resourceGroupTools("fixture", "fixture"))
