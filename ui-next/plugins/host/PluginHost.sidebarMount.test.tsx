@@ -1112,7 +1112,7 @@ describe('a sidebar entry that asks what its connection serves', () => {
 
   it('says that a start that hangs is under way, and offers Cancel, as the owner’s pages do', async () => {
     const { start } = await closed();
-    start.mockImplementation(() => new Promise<never>(() => undefined));
+    start.mockImplementation(async () => new Promise<never>(() => undefined));
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
 
     expect(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 4000 })).toBeVisible();
