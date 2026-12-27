@@ -4,7 +4,7 @@ import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v
 import type { GraphLinkedRequest, HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
@@ -37,6 +37,8 @@ const wire = vi.hoisted(() => ({
   failingLabel: '',
   /** The id of what alpha is linked to. */
   linked: 'gadget-1',
+  /** The next read of links is thrown away as one that changes overtook. */
+  overtaken: false,
 }));
 
 vi.mock('./contributedColumns', async (original) => {
@@ -47,9 +49,21 @@ vi.mock('./contributedColumns', async (original) => {
 vi.mock('@omniviewdev/runtime/api', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GraphQueryClient: { Catalog: vi.fn(async () => ({})) },
-  useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => (binding?.read !== 'linked'
-    ? { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined }
-    : {
+  useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => {
+    const [, again] = useState(0);
+    if (binding?.read === 'linked' && wire.overtaken) {
+      return {
+        data: undefined, state: { phase: 'unavailable', error: { reason: 'population_changed', message: 'Resources changed while the graph was being read.' } },
+        refresh: async () => {
+          wire.overtaken = false;
+          again((n) => n + 1);
+        },
+      };
+    }
+
+    return binding?.read !== 'linked'
+      ? { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined }
+      : {
       state: { phase: 'ready' }, refresh: async () => undefined,
       data: {
         // alpha is linked to three gadgets, and every other row to none.
@@ -58,7 +72,8 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
           : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
         coverage: { partial: false, unobserved: [] }, truncation: {},
       },
-    }),
+    };
+  },
 }));
 
 vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', async (original) => ({
@@ -264,6 +279,7 @@ beforeEach(() => {
   wire.failing = false;
   wire.failingLabel = '';
   wire.linked = 'gadget-1';
+  wire.overtaken = false;
   wire.held.clear();
   wire.held.set('alpha', { pool: 'general' });
   wire.held.set('beta', {});
@@ -685,4 +701,33 @@ describe('with the module of the columns', () => {
     expect(names()).toEqual(['beta', 'alpha', 'gamma', 'delta']);
     expect(cellOf('beta')).toHaveTextContent('general');
   });
+
+  it('reads links again, unasked, after changes overtook the read', async () => {
+    wire.overtaken = true;
+    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
+    await waitFor(() => {
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName('Claim: Resources changed while the graph was being read.');
+    });
+
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('gadget-1 +2');
+    }, { timeout: 4000 });
+  }, 15_000);
+
+  it('still calls a column by its name once its plugin is gone, and one with no name kept by its own word and plugin', async () => {
+    const { user, authority, visitAgain } = await mount({ ticked: [POOL, 'offer:gone/old@label'] });
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('general');
+    });
+    await settle();
+
+    await act(async () => authority.replaceSources([]));
+    visitAgain();
+    await screen.findByRole('cell', { name: 'alpha' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+
+    expect(await screen.findByRole('checkbox', { name: 'Pool, from Gears' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'old, from gone' })).toBeChecked();
+  }, 15_000);
 });

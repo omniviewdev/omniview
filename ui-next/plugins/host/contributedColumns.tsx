@@ -104,8 +104,13 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
 
   const more = answer.n - 1;
   const text = `${cleanText(answer.first, 256)}${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
-  return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  // What was read before changes overtook the next read is shown as old, as a label is.
+  return answer.stale
+    ? <Text tone="muted" data-ov-tip={`Read ${clock(answer.readAt)}`}>{text}</Text>
+    : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
+
+const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 type Store<TRow> = {
   readonly subscribe: (listener: () => void) => () => void;
@@ -136,7 +141,7 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
     default: {
       // A label with an empty value is a value, and a cell is never blank.
       const value = words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
-      return staleSince === 0 ? value : <Text tone="muted" data-ov-tip={`Read ${new Date(staleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}>{words === '' ? '(empty)' : words}</Text>;
+      return staleSince === 0 ? value : <Text tone="muted" data-ov-tip={`Read ${clock(staleSince)}`}>{words === '' ? '(empty)' : words}</Text>;
     }
   }
 }
@@ -153,6 +158,8 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   const recordOf = (row: TRow) => vouched?.(row);
   const type = resourceType.slice(resourceType.indexOf('/') + 1);
   const names = new WeakMap<WeakKey, Named>();
+  /** Rows whose record another object's row stands for. */
+  const others = new WeakSet();
   const answers = new Map<string, Held>();
   const told = signal();
   const links = window === undefined ? undefined : linkedRows();
@@ -232,6 +239,11 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     return offer === undefined ? [] : [[offer.id, offer] as const];
   }));
 
+  const inHostOrder = (offers: Offer[]) => {
+    const order = authority.point(POINT).map(binding => binding.offer);
+    return offers.sort((a, b) => order.indexOf(a.binding.offer) - order.indexOf(b.binding.offer));
+  };
+
   /** An offer whose connection has yet to say what it serves: its column's place is held. */
   function awaited(id: string): Offer | undefined {
     for (const binding of authority.point(POINT)) {
@@ -271,6 +283,10 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     const name = named(row);
     if (name === undefined || name.connection !== connection) {
       return shownAs('unknown', 'This row was not read in this connection.');
+    }
+
+    if (others.has(row as object)) {
+      return shownAs('unknown', 'The object was replaced.');
     }
 
     const held = answers.get(name.key);
@@ -400,7 +416,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       });
     };
 
-    const missing = (why: string) => {
+    const missing = (why: string, failed: boolean) => {
       each((held, _name, label) => {
         const before = held.values.get(label);
         if (before?.state === 'value' || before?.state === 'none') {
@@ -409,14 +425,17 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
           note(held, label, { state: 'unknown', why }, 0);
         }
 
-        again.push([held, label]);
+        // While the call is still out, its answer is waited for and the label is not asked anew.
+        if (failed) {
+          again.push([held, label]);
+        }
       });
       told.tell();
     };
 
     const late = Promise.withResolvers<void>();
     const timer = setTimeout(() => {
-      missing('No answer yet.');
+      missing('No answer yet.', false);
       late.resolve();
     }, LATE_MS);
     await Promise.race([
@@ -442,7 +461,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
         }
       }, () => {
         if (live) {
-          missing('Could not be read.');
+          missing('Could not be read.', true);
         }
       }),
       late.promise,
@@ -453,15 +472,26 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   /** The next rows that have something to be asked: new ones, changed ones, and all when a label is ticked. */
   function nextBatch(labels: readonly string[]): Array<readonly [TRow, Named]> {
     const batch: Array<readonly [TRow, Named]> = [];
-    const taken = new Set<string>();
+    const taken = new Map<string, string>();
     for (const row of targets()) {
       const name = named(row);
-      if (name === undefined || name.connection !== connection || taken.has(name.key)) {
+      if (name === undefined || name.connection !== connection) {
+        continue;
+      }
+
+      const first = taken.get(name.key);
+      if (first !== undefined) {
+        // Another object under one record is not the one that is read.
+        if (first !== name.incarnation) {
+          others.add(row as object);
+        }
+
         continue;
       }
 
       // The first row of a record stands for it: another row of it, with another revision, would have it asked for ever.
-      taken.add(name.key);
+      taken.set(name.key, name.incarnation);
+      others.delete(row as object);
       const held = answers.get(name.key);
       const current = held !== undefined && held.incarnation === name.incarnation && (name.revision === undefined ? held.row === row : held.revision === name.revision);
       if (!current || labels.some(label => !held.asked.has(label))) {
@@ -476,8 +506,30 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   }
 
   /** One call at a time, for as long as rows wait to be asked. */
+  /** A list waits for the layout's time from its first rows with a ticked column: for the order, and for a connection to say what it serves. */
+  function startWait() {
+    if (rows.length > 0 && ticked.length > 0 && wait === undefined) {
+      wait = setTimeout(() => {
+        waited = true;
+        tell();
+      }, FIRST_READ_MS);
+    }
+  }
+
+  /** What the ticked columns are called is kept with the layout, for when their plugin is gone. */
+  function remember() {
+    // Of what is offered now alone: a column that stays on screen after its plugin went keeps the name it had.
+    const now = eligible();
+    columnLayout?.store.name(columnLayout.scope, new Map(shownOffers().filter(({ id }) => now.has(id)).map(({ id, header, binding }) => [id, `${header}, from ${cleanText(contributorName(latest.current.entries, authority, contributorOf(binding)), 80)}`])));
+  }
+
   async function run() {
     scheduled = false;
+    if (live && ticked.length > 0) {
+      startWait();
+      remember();
+    }
+
     if (running || !live || rows.length === 0 || ticked.length === 0) {
       return;
     }
@@ -516,11 +568,12 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   function finish() {
     const first = !ready;
     ready = true;
-    for (const label of changed) {
+    // A list with no order by these columns has nothing to sort again: its cells hear of values on their own.
+    const moved = changed.size > 0 && !long();
+    for (const label of moved ? changed : []) {
       versions.set(label, (versions.get(label) ?? 0) + 1);
     }
 
-    const moved = changed.size > 0;
     changed.clear();
     if (live && (first || moved)) {
       tell();
@@ -604,7 +657,8 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       follower: <><Fragment key="linked">{mine?.follower}</Fragment>{follower}</>,
       holds,
       columns: (layout, now) => [...mine?.columns(layout) ?? [], ...columns(layout, now)],
-      offered: () => [...mine?.offered() ?? [], ...[...eligible().values()].map((offer) => {
+      // In the host's order, so that a tick moves no row of the chooser.
+      offered: () => [...mine?.offered() ?? [], ...inHostOrder([...eligible().values()]).map((offer) => {
         const { id, header, group, mark } = column(offer);
         return { id, header, group, mark, defaultHidden: true as const };
       })],
@@ -637,12 +691,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       }
     }
 
-    if (rows.length > 0 && ticked.length > 0 && wait === undefined) {
-      wait = setTimeout(() => {
-        waited = true;
-        tell();
-      }, FIRST_READ_MS);
-    }
+    startWait();
 
     // What is kept of rows that have gone is let go once it is as much as what is there.
     if (answers.size > Math.min(2 * rows.length + CALL_ROWS, KEPT_ROWS)) {

@@ -14,7 +14,11 @@ import type { WindowGraph } from './graphHost';
 /** A row as its page vouches for it: what a read of its links is made with. */
 export type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
 
-type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean };
+/** How long after a read that changes overtook it is made again, and the longest it waits as that goes on. */
+const REREAD_MS = 2000;
+const REREAD_MOST_MS = 30_000;
+
+type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
 /** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
 type Answer = Count | { readonly missing: string };
 type Shown = { readonly key: string; readonly subject: LinkedSubject };
@@ -52,7 +56,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
   }
 
   return {
-    n: root.count.n, atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
+    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
     // A type that is polled is known as of its last listing; the others named are not known yet.
     indexing: answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') === true,
   };
@@ -169,6 +173,8 @@ export function linkedRows() {
         } else if (missing !== undefined && (missing.final || before === undefined || 'missing' in before)) {
           // Lost access, a connection that is gone and one that is not recorded take the count away; another failure says nothing of a count that was read.
           next = { missing: missing.missing };
+        } else if (missing !== undefined && before !== undefined && 'n' in before) {
+          next = { ...before, stale: true };
         }
 
         if (next !== undefined) {
@@ -209,6 +215,27 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
   useEffect(() => {
     rows.hear(batch.type, asked.rows, data, state);
   }, [rows, batch.type, asked, data, state]);
+  // A read that the graph threw away because resources changed under it is made again, calmly: in a busy connection something always changes, and nothing else would ask.
+  const overtaken = state.phase !== 'ready' && state.error?.reason === 'population_changed';
+  useEffect(() => {
+    if (!overtaken) {
+      return undefined;
+    }
+
+    let wait = REREAD_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const later = () => {
+      timer = setTimeout(() => {
+        wait = Math.min(2 * wait, REREAD_MOST_MS);
+        void refresh();
+        later();
+      }, wait);
+    };
+    later();
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [overtaken, refresh]);
   useEffect(() => refreshes.subscribe(() => {
     void refresh();
   }), [refreshes, refresh]);

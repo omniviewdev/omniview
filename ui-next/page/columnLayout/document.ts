@@ -33,7 +33,8 @@ export type StoredItem = {
   readonly hidden?: true | undefined;
 };
 
-export type StoredColumn = StoredItem & { readonly width?: number | undefined };
+/** `name`: what a column that another owner declares was called, so that it can still be said once it is not declared. */
+export type StoredColumn = StoredItem & { readonly width?: number | undefined; readonly name?: string | undefined };
 
 /** An item as a person arranged it: an id, and whether it is hidden. */
 export type ArrangedItem = { readonly id: string; readonly hidden?: boolean | undefined };
@@ -114,7 +115,8 @@ function readItems(entries: readonly unknown[], sized: boolean): { readonly item
 
     seen.add(entry.id);
     const width = sized ? widthOf(entry.width) : undefined;
-    items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }) });
+    const name = sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID ? entry.name : undefined;
+    items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }), ...(name ? { name } : {}) });
   }
 
   return { items, dropped };
@@ -245,6 +247,21 @@ export function layoutOf(list: StoredEntry | undefined): DataTableLayout | undef
   return { order, ...(hidden.length === 0 ? {} : { hidden }), ...(sized ? { widths } : {}), ...(rowButtons === undefined ? {} : { rowButtons }) };
 }
 
+/** The names kept for the columns of a list, by id. */
+export function namesOf(list: StoredEntry | undefined): Readonly<Record<string, string>> | undefined {
+  const named = list?.columns?.flatMap(({ id, name }) => (name === undefined ? [] : [[id, name] as const]));
+  return named?.length ? Object.fromEntries(named) : undefined;
+}
+
+/** `list` with the names that `names` says, and else those that `before` kept. */
+export function namedList(list: StoredList | undefined, before: StoredEntry | undefined, names: ReadonlyMap<string, string> = new Map()): StoredList | undefined {
+  const kept = namesOf(before);
+  return list && { ...list, columns: list.columns.map((column) => {
+    const name = names.get(column.id) ?? kept?.[column.id];
+    return name ? { ...column, name } : column;
+  }) };
+}
+
 /**
  * What a layout of the kit's table is stored as. The order is the columns the person has seen, in their order; a column that is only hidden or only sized is seen as well and follows them. Anything that is not an id is dropped,
  * a width is made a positive whole number, and a layout that says nothing is no list (`undefined`), which takes the scope out of the document. A list may hold `MAX_COLUMNS` columns: the caller refuses what has more.
@@ -334,7 +351,7 @@ function sameItems(a: readonly StoredColumn[] | undefined, b: readonly StoredCol
 
   return left.every((item, index) => {
     const other = right[index];
-    return other?.id === item.id && (item.hidden === true) === (other.hidden === true) && item.width === other.width;
+    return other?.id === item.id && (item.hidden === true) === (other.hidden === true) && item.width === other.width && item.name === other.name;
   });
 }
 

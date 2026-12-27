@@ -632,7 +632,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const { settled, actionRows, ...collection }: typeof given = skeleton && given.state.kind !== 'loading'
     ? { ...given, state: LOADING, settled: false, actionRows: undefined } : given;
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
-  const { layout, onLayoutChange } = useColumnLayout(columnLayout);
+  const { layout, onLayoutChange, names } = useColumnLayout(columnLayout);
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
   // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
   const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
@@ -645,8 +645,8 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   // The chooser lists an offered column once, however many times it is declared or offered.
   const available = useCallback(() => [...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), ...(linked?.offered() ?? [])], [offered, linked]);
   const seat = useMemo<ColumnsSeatState | undefined>(
-    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
-    [columnLayout, listed, layout, onLayoutChange, available, unreadable],
+    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, names, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
+    [columnLayout, listed, layout, onLayoutChange, available, names, unreadable],
   );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
