@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -355,6 +356,10 @@ func TestAPluginThatKeepsStoppingIsGivenLongerPausesAndThenLeftToAPerson(t *test
 		require.True(t, state.Held, "a page starts none that is held")
 		require.Equal(t, types.ConnectionStatusFailed, state.Readiness)
 		require.Equal(t, pluginKeepsStopping, state.ReadinessError.Detail)
+		m.agents()
+		_, err := m.ctrl.StartConnection(invocation.ForAgent("session").Context(t.Context()), comebackPlugin, "on")
+		require.ErrorIs(t, err, ErrPluginKeepsStopping, "it is no disconnect of a person")
+		require.ErrorIs(t, m.ctrl.AgentStartRefused(t.Context(), comebackPlugin, "on"), ErrPluginKeepsStopping)
 
 		m.connect("on")
 		require.Equal(t, types.ConnectionStatusConnected, m.state("on").Readiness)

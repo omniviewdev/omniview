@@ -142,6 +142,10 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
 			return refusal, toolResultError{code: codeInvalidRequest}
 		}
+		if refused := r.needsPerson(ctx, tool, attempt); refused != nil {
+			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+			return nil, refused
+		}
 		confirm = !r.goesOn(ctx, tool, attempt, args)
 	}
 	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
