@@ -117,6 +117,8 @@ export type Description = {
   readonly icon?: string | undefined;
   /** The host's word on an extension view (`describeView`), read for no other route: the tab draws it in place of `icon`, which stays its fallback. */
   readonly mark?: TabMark | undefined;
+  /** The host's word on an extension view as well: whose it is ("From Acme"), where the title does not say it. */
+  readonly note?: string | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
@@ -197,8 +199,9 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
-  /** Whose the view is, where another plugin added it (`Description.mark`). */
+  /** Whose the view is, where another plugin added it (`Description.mark`, `Description.note`). */
   readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -502,6 +505,7 @@ export type StripItem = {
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
   readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
   /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
   readonly context: TabContext;
   /** The scope's label, for the face's muted text. */
