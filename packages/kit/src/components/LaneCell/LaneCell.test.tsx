@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { laneRuns } from './aggregate';
+import type { TimelineMark } from '../Timeline';
 import { LaneCell, SpanCell } from './LaneCell';
 
 const boxes = (path: string) => path.split('M').slice(1);
@@ -94,7 +95,7 @@ describe('LaneCell', () => {
 
 describe('a lane with a mark on a bar', () => {
   const spans = [{ from: 0, to: 100, label: 'Live', text: 'abc123', tone: 'success' as const }];
-  const at = (clientX: number, marks = [{ at: 40, label: 'Release failed', id: 'r1', tone: 'error' as const }]) => {
+  const at = (clientX: number, marks: readonly TimelineMark[] = [{ at: 40, label: 'Release failed', id: 'r1', tone: 'error' as const }]) => {
     const picked = vi.fn();
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
     const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} marks={marks} onSelect={picked} />);
@@ -114,14 +115,14 @@ describe('a lane with a mark on a bar', () => {
 
   it('takes the span beside the mark, and under a mark with no id', () => {
     expect(at(100)).toHaveBeenCalledWith(span(spans[0]!));
-    expect(at(80, [{ at: 40, label: 'Release failed' } as never])).toHaveBeenCalledWith(span(spans[0]!));
+    expect(at(80, [{ at: 40, label: 'Release failed' } ])).toHaveBeenCalledWith(span(spans[0]!));
   });
 
   it('takes the mark that is pressed, not a worse one beside it', () => {
     const pressed = { at: 40, label: 'Warned', id: 'w', tone: 'warning' as const };
     const worse = { at: 42.5, label: 'Failed', id: 'e', tone: 'error' as const };
     expect(at(80, [pressed, worse])).toHaveBeenCalledWith(mark(pressed));
-    expect(at(80, [{ at: 40, label: 'No id', tone: 'error' } as never, { at: 42.5, label: 'Muted', id: 'm', tone: 'muted' as const }])).toHaveBeenCalledWith(span(spans[0]!));
+    expect(at(80, [{ at: 40, label: 'No id', tone: 'error' }, { at: 42.5, label: 'Muted', id: 'm', tone: 'muted' as const }])).toHaveBeenCalledWith(span(spans[0]!));
   });
 
   it('takes no mark that the domain leaves undrawn', () => {

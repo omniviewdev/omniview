@@ -47,8 +47,8 @@ export const Release = () => {
         width={420}
         spans={DAYS}
         marks={[{ at: 40, id: 'd1', label: 'Release of 77d0 failed', tone: 'error' }]}
-        onSelect={(span) => {
-          setTaken(span.label);
+        onSelect={(target) => {
+          setTaken(target.kind === 'mark' ? target.mark.label : target.span.label);
         }}
       />
       <Text variant="caption" tone="muted">{taken}</Text>

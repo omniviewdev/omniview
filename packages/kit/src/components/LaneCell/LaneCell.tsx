@@ -22,6 +22,11 @@ export type LaneSpan = TimelineSpan & {
   readonly text?: string | undefined;
 };
 
+/** What a click on a lane, or Enter on its column's axis, takes: the span or the mark, as the caller gave it. */
+export type LaneTarget =
+  | { readonly kind: 'span'; readonly span: LaneSpan }
+  | { readonly kind: 'mark'; readonly mark: TimelineMark };
+
 export type LaneCellProps = {
   /** What the lane is of ("parse"): the start of its accessible name. */
   readonly label: string;
@@ -36,16 +41,19 @@ export type LaneCellProps = {
    */
   readonly width?: number | undefined;
   /**
-   * Takes a span, by a click or by Enter on the column's axis at its time. A mark with an `id` is taken too, over the span under it: `mark` is
-   * then that mark, and `span` is its moment (`from` and `to` are its `at`) with its `id`, `label` and `tone`.
+   * Takes what is drawn, by a click or by Enter on the column's axis at its time: a mark with an `id`, over the span under it, or a span. Of
+   * several marks the nearest is meant, then the worst; where that one has no `id`, the span is taken. A span narrower than a mark is taken where
+   * the click is nearer its middle than the mark's.
    */
-  readonly onSelect?: ((span: LaneSpan, mark?: TimelineMark) => void) | undefined;
+  readonly onSelect?: ((target: LaneTarget) => void) | undefined;
 } & DataAttributes;
 
 /** A lane with this many spans or marks, or fewer, names each; with more it says how many. */
 const NAMED = 6;
 /** Half a mark, in px: a click or the axis this near it is on it. */
 const MARK_REACH = 6;
+/** A span narrower than this, a mark's width, is aimed at by its middle, as a mark is. */
+const NARROW = 12;
 /** Marks nearer than this are drawn as one. */
 const MARK_ROOM = 8;
 /** What a cell's padding takes of its column, in px. */
@@ -73,10 +81,13 @@ function words(spans: readonly LaneSpan[], marks: readonly TimelineMark[]): stri
   return `${plural(spans.length, 'span')}, ${plural(marks.length, 'mark')}${states === '' ? '' : `: ${states}`}`;
 }
 
+/** A mark as a lane draws it: `of` is the caller's, which the label of a drawn one may say more than. */
+type DrawnMark = TimelineMark & { readonly of: TimelineMark };
+
 /** One mark for each room of `MARK_ROOM` px, the worst of those in it, so that a lane holds no more marks than it has room for. */
-function thinned(marks: readonly TimelineMark[], [start, end]: readonly [number, number], width: number): readonly TimelineMark[] {
+function thinned(marks: readonly TimelineMark[], [start, end]: readonly [number, number], width: number): readonly DrawnMark[] {
   if (marks.length <= width / MARK_ROOM) {
-    return marks;
+    return marks.map((mark) => ({ ...mark, of: mark }));
   }
 
   const rooms = new Map<number, { mark: TimelineMark; more: number }>();
@@ -93,54 +104,56 @@ function thinned(marks: readonly TimelineMark[], [start, end]: readonly [number,
     }
   }
 
-  return Array.from(rooms.values(), ({ mark, more }) => (more === 0 ? mark : { ...mark, label: `${mark.label} and ${String(more)} more` }));
+  return Array.from(rooms.values(), ({ mark, more }) => ({ ...mark, of: mark, label: more === 0 ? mark.label : `${mark.label} and ${String(more)} more` }));
 }
 
 const scaleOf = ([start, end]: readonly [number, number]) =>
   end > start ? (value: number) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / (end - start)) * 100))) : () => 0;
 
-/** What stands at a time of a lane, `near` to either side: the spans and marks there, the worst first. */
-function standing(spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number) {
-  const here = spans.filter((span) => time >= Math.min(span.from, span.to) - near && (span.open === true || time <= Math.max(span.from, span.to) + near));
-  return {
-    spans: here.sort((a, b) => spanRank(a) - spanRank(b)),
-    marks: marks.filter((mark) => Math.abs(mark.at - time) <= near).sort((a, b) => markRank(a) - markRank(b)),
-  };
-}
+/** How far from a time a span, a mark and a narrow span's middle are still meant, in the unit of the domain. */
+type Reach = { readonly near: number; readonly mark: number; readonly narrow: number };
+
+const widthOf = (span: LaneSpan) => (span.open === true ? Infinity : Math.abs(span.to - span.from));
+/** How far a time is outside a span: 0 on it. */
+const outside = (span: LaneSpan, time: number) => Math.max(0, Math.min(span.from, span.to) - time, span.open === true ? 0 : time - Math.max(span.from, span.to));
 
 /**
- * What a click or a key takes: a mark with an `id` within `reach` of the time; else the worst span at the time itself, else of those near it.
+ * What is meant at a time of a lane, of what is drawn: the one a click or Enter takes, and the words of all that stands there with it first.
+ * The click and the keys ask this one function, so that what is said is what is taken. A mark with an `id` is over the span under it; of
+ * several marks the nearest, then the worst, and where that one has no `id` the span is meant.
  */
-function take(spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number, reach: number, onSelect: NonNullable<LaneCellProps['onSelect']>): boolean {
-  const mark = standing(spans, marks, time, reach).marks.find(({ id }) => id !== undefined);
-  if (mark !== undefined) {
-    onSelect({ from: mark.at, to: mark.at, label: mark.label, id: mark.id, tone: mark.tone }, mark);
-    return true;
+function aim(spans: readonly LaneSpan[], marks: readonly DrawnMark[], time: number, reach: Reach): { readonly target: LaneTarget | undefined; readonly said: readonly string[] } {
+  const here = spans.filter((span) => outside(span, time) <= reach.near).sort((a, b) => outside(a, time) - outside(b, time) || spanRank(a) - spanRank(b) || widthOf(a) - widthOf(b));
+  const pins = marks.filter((mark) => Math.abs(mark.at - time) <= reach.mark).sort((a, b) => Math.abs(a.at - time) - Math.abs(b.at - time) || markRank(a) - markRank(b));
+  const [span] = here;
+  const [pin] = pins;
+  const thin = span !== undefined && widthOf(span) < reach.narrow && (pin === undefined || Math.abs((span.from + span.to) / 2 - time) < Math.abs(pin.at - time));
+  if (pin?.of.id !== undefined && !thin) {
+    return { target: { kind: 'mark', mark: pin.of }, said: [pin, ...here, ...pins.slice(1)].map((item) => item.label) };
   }
 
-  const span = standing(spans, marks, time, 0).spans[0] ?? standing(spans, marks, time, near).spans[0];
-  if (span !== undefined) {
-    onSelect(span);
-  }
-
-  return span !== undefined;
+  return { target: span === undefined ? undefined : { kind: 'span', span }, said: [...here, ...pins].map((item) => item.label) };
 }
 
 /** What the axis of a column asks of the lanes under it: half a step of its keys reaches the shortest span, and so do 2 px. */
-function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly TimelineMark[], [start, end]: readonly [number, number], onSelect: LaneCellProps['onSelect']): LaneReader {
-  const within = (px: number) => Math.max(0.005, px / (element.getBoundingClientRect().width || UNMEASURED)) * (end - start);
-  const near = () => within(2);
+function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly DrawnMark[], [start, end]: readonly [number, number], onSelect: LaneCellProps['onSelect']): LaneReader {
+  const meant = (time: number) => {
+    const px = (end - start) / (element.getBoundingClientRect().width || UNMEASURED);
+    const step = 0.005 * (end - start);
+    return aim(spans, marks, time, { near: Math.max(step, 2 * px), mark: Math.max(step, MARK_REACH * px), narrow: NARROW * px });
+  };
+
   return {
     label,
     row,
     at(time) {
-      const here = standing(spans, marks, time, near());
-      const said = [...here.spans, ...here.marks].map((item) => item.label);
+      const { said } = meant(time);
       return said.length === 0 ? 'nothing here' : said.length > 3 ? `${said.slice(0, 3).join('; ')} and ${String(said.length - 3)} more` : said.join('; ');
     },
     select(time) {
-      if (onSelect !== undefined) {
-        take(spans, marks, time, near(), within(MARK_REACH), onSelect);
+      const { target } = meant(time);
+      if (target !== undefined) {
+        onSelect?.(target);
       }
     },
   };
@@ -250,16 +263,18 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
   const drawn = column === undefined ? undefined : widths?.get(column);
   const pixels = Math.max(1, Math.floor(drawn === undefined ? (width ?? UNMEASURED) : drawn - CELL_INSETS));
   const fills = drawn !== undefined || width === undefined;
+  // What the domain reaches: all that is drawn, and all that can be said or taken at a time.
+  const within = spans.filter((span) => inside(domain, Math.min(span.from, span.to), Math.max(span.from, span.to), span.open));
   const shownMarks = worstLast(thinned(marks.filter((mark) => inside(domain, mark.at, mark.at)), domain, pixels), markRank);
   const scale = scaleOf(domain);
   const dense = spans.length > pixels;
   const runs = dense ? laneRuns(spans, domain, pixels) : undefined;
   const counted = (at: number) => (runs === undefined || runs.counts[at] === 0 ? undefined : `${plural(runs.counts[at]!, 'span')} here`);
   const hit = slotStyles.hit ?? '';
-  const shown = runs === undefined ? worstLast(readable(spans.filter((span) => inside(domain, Math.min(span.from, span.to), Math.max(span.from, span.to), span.open))), spanRank) : undefined;
+  const shown = runs === undefined ? worstLast(readable(within), spanRank) : undefined;
   const ref = (element: HTMLSpanElement | null) => {
     if (element !== null) {
-      lanes.set(element, readerOf(label, row, element, spans, marks, domain, onSelect));
+      lanes.set(element, readerOf(label, row, element, within, shownMarks, domain, onSelect));
       refreshSlot(element, pixels, counted, undefined, hit);
     }
   };
@@ -270,9 +285,11 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
       const box = event.currentTarget.getBoundingClientRect();
       const time = domain[0] + ((event.clientX - box.left) / box.width) * (domain[1] - domain[0]);
       const px = (domain[1] - domain[0]) / box.width;
-      if (take(spans, marks, time, 2 * px, MARK_REACH * px, onSelect)) {
+      const { target } = aim(within, shownMarks, time, { near: 2 * px, mark: MARK_REACH * px, narrow: NARROW * px });
+      if (target !== undefined) {
         // Not also the row's click.
         event.preventDefault();
+        onSelect(target);
       }
     };
 
@@ -303,7 +320,7 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
           {runs.waits === '' ? null : <path className={styles.waits} data-ov-part="waits" d={runs.waits} />}
         </svg>
       )}
-      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} high={spans.some((span) => span.text !== undefined)} />
+      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} high={shown?.some((span) => span.text !== undefined && span.shape !== 'bracket') ?? false} />
     </span>
   );
 }
@@ -347,7 +364,9 @@ export function SpanCell({ label, domain, span, value, width, onSelect, ...rest 
       <span
         ref={(element) => {
           if (element !== null) {
-            lanes.set(element.parentElement!, readerOf(label, row, element, shown === undefined ? [] : [shown], [], domain, onSelect));
+            lanes.set(element.parentElement!, readerOf(label, row, element, shown === undefined ? [] : [shown], [], domain, onSelect && (() => {
+              onSelect(shown!);
+            })));
           }
         }}
         className={styles.root}
