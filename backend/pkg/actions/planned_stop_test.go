@@ -196,7 +196,7 @@ func TestAStopWhileWritingSendsNoMoreAndSaysWhatWasWritten(t *testing.T) {
 	end := r.answered(t, done)
 	require.NoError(t, end.err)
 	require.Len(t, r.store.writes(), 1)
-	require.Equal(t, []string{"Node a: /spec/unschedulable: false -> true"}, end.result.Sent)
+	require.Equal(t, []string{"Node a: spec.unschedulable: false -> true"}, end.result.Sent)
 }
 
 func TestAStopSaysAWriteWhoseAnswerWasLostAsNotKnown(t *testing.T) {
@@ -328,7 +328,7 @@ func TestAWriteThatWasMadeIsSaidThoughItsRecordKeptNoText(t *testing.T) {
 	end := r.answered(t, done)
 	require.NoError(t, end.err)
 	require.Len(t, r.store.writes(), 1)
-	require.Equal(t, []string{"Node a: /spec/unschedulable: false -> true"}, end.result.Sent)
+	require.Equal(t, []string{"Node a: spec.unschedulable: false -> true"}, end.result.Sent)
 }
 
 // A window whose stops meet no press fills no more than its own places.
