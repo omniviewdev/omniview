@@ -596,7 +596,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
       'PluginOffers.schema', 'PluginOffers.targets', 'Target',
     ],
     pr: 2397,
-    reason: 'Alpha, with no outside consumers: the SDK may break where the better shape is the point and every caller moves with it, so one builder and `when` replace the four builders in place (XT7 PR 4). Decided by the orchestrator on 27 Dec 2026; the owner is told.',
+    reason: 'One builder and `when` replace the four builders in place, with no new major (XT7 PR 4). Waits for the owner\'s decision.',
     revision: 15,
   },
 ];
