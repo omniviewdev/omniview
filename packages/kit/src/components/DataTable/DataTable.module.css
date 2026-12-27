@@ -89,12 +89,15 @@
   }
 
   /* A state is a box that never shrinks, which no ellipsis cuts: in a cell that clips another's value its glyph and word stand in the cell's line itself. */
+  /* It stays a box of its own, an inline one: a tip of its own is placed by it, which an element with no box cannot do. */
   .cell[data-ov-clip] > [data-ov-role] {
-    display: contents;
+    display: inline;
+    line-height: var(--ov-lh-16);
   }
 
-  /* The glyph is as tall as the line, as one placed straight in a cell is: it fills it, and the row keeps its height. */
+  /* The glyph is 16 px, in the middle of a line that is taller (a larger text size), and the row keeps its height. */
   .cell[data-ov-clip] > [data-ov-role] > svg {
+    margin-block: max(0px, calc((var(--ov-lh-16) - 16px) / 2));
     margin-inline-end: var(--ov-spacing-4);
     vertical-align: top;
   }
