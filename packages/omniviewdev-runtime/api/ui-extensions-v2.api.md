@@ -1930,9 +1930,11 @@ type OwnerProtocol = Extract<Protocol, {
     readonly published: false;
 }>;
 
+// Warning: (ae-forgotten-export) The symbol "TabFor" needs to be exported by the entry point v2.d.ts
+//
 // @public (undocumented)
-type OwnViewKeys<R extends Offers> = {
-    [K in keyof R]: R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never;
+type OwnViewKeys<R extends Offers, Opener> = {
+    [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never;
 }[keyof R];
 
 // @public (undocumented)
@@ -1940,6 +1942,11 @@ type PanelOptions = {
     readonly linked?: OfferLinkedV2;
     readonly size: PanelSizeV1;
     readonly opens?: string;
+};
+
+// @public
+export type PanelProps<O extends Offer> = ViewProps<O> & {
+    readonly refreshes: number;
 };
 
 // @public
@@ -2396,7 +2403,7 @@ type PluginOffers<R extends Offers> = ClosedMap<R> & {
     } : unknown) & (R[K] extends {
         readonly opens: string;
     } ? {
-        readonly opens: OwnViewKeys<R>;
+        readonly opens: OwnViewKeys<R, R[K]['protocol']>;
     } : unknown);
 };
 
@@ -2748,6 +2755,13 @@ type Signal = typeof globalThis extends {
 } ? S : never;
 
 // @public (undocumented)
+type TabFor<Opener, Opened> = Opener extends {
+    readonly id: 'host/resource-panel@1';
+} ? Opened extends {
+    readonly id: 'host/resource-tab@1';
+} ? true : false : false;
+
+// @public (undocumented)
 export const tabOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
     readonly kind: 'view';
 }>> & {
@@ -2903,14 +2917,14 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/ui/extensions/v2.d.ts:372:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:376:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:571:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:668:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:673:9 - (ae-forgotten-export) The symbol "OwnViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:682:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:686:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:688:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:690:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:733:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:783:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:673:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:678:9 - (ae-forgotten-export) The symbol "OwnViewKeys" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:687:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:691:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:693:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:695:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:738:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:788:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts

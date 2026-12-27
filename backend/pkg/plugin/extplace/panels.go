@@ -50,15 +50,16 @@ func checkPanelBinding(name string, point *Entry, when []extmanifest.Comparison)
 }
 
 // checkOpens applies the rule of what the heading of a panel opens: a view offer of the same plugin at a point of a plugin,
-// which can be opened with no resource.
+// which can be opened with no resource, or, for a panel of a resource, a tab the plugin adds to that page.
 func checkOpens(held keptOffer, offers map[string]keptOffer) error {
 	opens := held.offer.Opens
 	if opens == nil {
 		return nil
 	}
 	opened, known := offers[*opens]
-	if !known || opened.found.kind != KindView || opened.found.point != nil {
-		return refuse("opens of "+held.found.name, "a view offer of this plugin at a point of a plugin")
+	tab := known && opened.found.point != nil && opened.found.point.Placement == PlacementResourceTab && held.found.point != nil && held.found.point.Placement == PlacementResourcePanel
+	if !known || opened.found.kind != KindView || (opened.found.point != nil && !tab) {
+		return refuse("opens of "+held.found.name, "a view offer of this plugin at a point of a plugin, or its tab for a panel of a resource")
 	}
 	return nil
 }
