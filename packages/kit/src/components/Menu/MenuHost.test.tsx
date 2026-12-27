@@ -894,6 +894,28 @@ describe('delegated MenuHost', () => {
       expect(document.activeElement).toBe(panel());
     });
 
+    it('guards a click that a key made, however the key reached the row, and not one of the pointer', () => {
+      const { run } = live((run) => [action('delete', 'Delete', run), dimmed('drain', 'Drain')]);
+      rest('Delete');
+      under('Drain');
+      fireEvent.click(item('Delete'), { detail: 0 });
+      expect(run).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(item('Drain'));
+      fireEvent.click(item('Delete'), { detail: 1 });
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it('moves the highlight with the pointer as soon as rows move under it, by a scroll or a change', () => {
+      const { publish } = live(() => [action('delete', 'Delete'), dimmed('drain', 'Drain'), action('copy', 'Copy')]);
+      rest('Delete');
+      under('Drain');
+      fireEvent.scroll(panel().firstElementChild!);
+      expect(document.activeElement).toBe(item('Drain'));
+      under('Copy');
+      publish([action('copy', 'Copy'), action('delete', 'Delete'), dimmed('drain', 'Drain')]);
+      expect(document.activeElement).toBe(item('Copy'));
+    });
+
     it('runs a row a key moved to, wherever the pointer rests', () => {
       const { run } = live((run) => [action('delete', 'Delete'), action('copy', 'Copy', run)]);
       rest('Delete');

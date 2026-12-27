@@ -351,7 +351,8 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
 
         const row = rowAt(level, event.target);
         if (row !== undefined) {
-          controller.select(level, row);
+          // A click with no count was made by a key, or by what stands in for one.
+          controller.select(level, row, event.detail === 0);
         }
       }}
       onKeyDown={(event) => {

@@ -71,7 +71,7 @@ export type MenuController = {
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
   readonly pointerLeave: (level: MenuLevel) => void;
-  readonly select: (level: MenuLevel, row: MenuRow) => void;
+  readonly select: (level: MenuLevel, row: MenuRow, byKey: boolean) => void;
 };
 
 type Session = {
@@ -408,6 +408,8 @@ export function createMenuController(rootId: string): MenuController {
             closeBranch(open, child);
           }
 
+          clearHover();
+          follow(open);
           return;
         }
 
@@ -694,28 +696,37 @@ export function createMenuController(rootId: string): MenuController {
     pointed = panels.get(level)?.buttons.item(index);
   }
 
+  /** What the hit test answers where the pointer last was: null for nothing, as after it left the menus; undefined in an environment that lays nothing out, where nothing moves either. */
+  function underPointer(doc: Document): Element | null | undefined {
+    return lastAt === undefined ? null : doc.elementFromPoint?.(lastAt.x, lastAt.y);
+  }
+
   /**
-   * One rule for a highlight the pointer gave: Enter or Space runs its row only while the pointer is still on that row. Else nothing runs, and the highlight goes to what is under the pointer now,
-   * or nowhere. It answers whether it was so. An environment that lays nothing out has no hit test, and nothing moves in it.
+   * One rule for a highlight the pointer gave: it is good only while the pointer is still on its row. Else the highlight goes to the row under the pointer now, or to none, and this answers that it did.
+   * It is asked whenever rows may have moved under a resting pointer, and at every activation that a key made, before the row runs.
    */
-  function heldElsewhere(open: Session, level: MenuLevel, target: EventTarget | null): boolean {
-    if (pointed === undefined || target !== pointed) {
+  function follow(open: Session): boolean {
+    const row = pointed;
+    if (row === undefined || row.ownerDocument.activeElement !== row) {
       return false;
     }
 
-    const doc = pointed.ownerDocument;
-    const hit = lastAt === undefined ? null : doc.elementFromPoint?.(lastAt.x, lastAt.y);
-    if (hit === undefined || (hit !== null && pointed.contains(hit))) {
+    const hit = underPointer(row.ownerDocument);
+    if (hit === undefined || (hit !== null && row.contains(hit))) {
       return false;
     }
 
-    const over = open.view.levels.find((candidate) => panels.get(candidate)?.element.contains(hit) === true);
-    const row = over === undefined ? undefined : rowAt(over, hit);
-    if (over !== undefined && row !== undefined) {
-      point(open, over, row.index);
+    const panelOf = (element: Element | null) => open.view.levels.find((level) => panels.get(level)?.element.contains(element) === true);
+    const over = panelOf(hit);
+    const next = over === undefined ? undefined : rowAt(over, hit);
+    if (over !== undefined && next !== undefined) {
+      point(open, over, next.index);
     } else {
       pointed = undefined;
-      panels.get(level)?.element.focus({ preventScroll: true });
+      const held = panelOf(row);
+      if (held !== undefined) {
+        panels.get(held)?.element.focus({ preventScroll: true });
+      }
     }
 
     return true;
@@ -757,6 +768,11 @@ export function createMenuController(rootId: string): MenuController {
       }
     }
 
+    // A crossing to a submenu that is still being timed is answered by its timer.
+    if (hoverTimer === undefined) {
+      follow(open);
+    }
+
     const source = open.pendingSource;
     if (source !== undefined && level.depth === 0 && session === open) {
       open.pendingSource = undefined;
@@ -780,9 +796,13 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  function select(level: MenuLevel, row: MenuRow) {
+  function select(level: MenuLevel, row: MenuRow, byKey: boolean) {
     const open = live(level);
     if (open === undefined || panels.get(level)?.level !== level || row.disabled || level.model.rows[row.index] !== row) {
+      return;
+    }
+
+    if (byKey && panels.get(level)?.buttons.item(row.index) === pointed && follow(open)) {
       return;
     }
 
@@ -931,7 +951,10 @@ export function createMenuController(rootId: string): MenuController {
       // A source can publish during the delay. Follow the same committed button, never the row now at its old index.
       const panel = panels.get(latest);
       const target = latest === level ? row : rowAt(latest, button);
-      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button) {
+      const hit = underPointer(button.ownerDocument);
+      // A row that went, or moved from under the pointer while the delay ran, is not acted on: the highlight goes to what came under the pointer.
+      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button || (hit !== undefined && (hit === null || !button.contains(hit)))) {
+        follow(open);
         return;
       }
 
@@ -1013,8 +1036,8 @@ export function createMenuController(rootId: string): MenuController {
 
     const searchInProgress = key === ' ' && panel.prefix !== '' && Date.now() - panel.typedAt <= TYPE_TIMEOUT;
     if (key === 'Enter' || (key === ' ' && !searchInProgress)) {
-      if (row !== undefined && !event.repeat && !heldElsewhere(open, level, event.target)) {
-        select(level, row);
+      if (row !== undefined && !event.repeat) {
+        select(level, row, true);
       }
 
       return true;
