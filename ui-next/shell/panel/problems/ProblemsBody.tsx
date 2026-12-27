@@ -455,7 +455,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
 
     // Not known is never none: the sentence claims what was looked at, and says how much that was.
     if (coverage?.pending === true) {
-      return null;
+      return coverage.retry === undefined ? null : say(PROBLEMS_EMPTY_ICON, READ_FAILED, <Button size="compact" variant="secondary" onClick={coverage.retry}>{RETRY_LABEL}</Button>);
     }
 
     if (coverage !== undefined && (coverage.failed || (coverage.read === 0 && coverage.total > 0))) {

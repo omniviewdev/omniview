@@ -13,7 +13,7 @@ const PAGE = 500;
 /** The most lines of connections that were not read before one line that opens the rest. */
 const GAPS = 5;
 
-const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false };
+const NOTHING: ResolvedSnapshot = { rows: [], total: 0, gaps: [], since: '', unseen: '', listed: [], reveal: false, failed: false };
 /** The key of the head of the group. */
 const HEAD = 'resolved';
 
@@ -185,7 +185,7 @@ export function createResolved(host: HostProblems): Resolved {
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;
     const same = rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index]);
-    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal });
+    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal, failed: false });
   }
 
   const read = reading(
@@ -205,6 +205,7 @@ export function createResolved(host: HostProblems): Resolved {
     },
     (error) => {
       console.error('[problems] could not read what resolved', error);
+      tell({ ...snapshot, failed: true });
     },
   );
 
@@ -259,6 +260,10 @@ export function createResolved(host: HostProblems): Resolved {
     showAll: () => {
       open.add(HEAD);
       relist({ ...snapshot, reveal: true });
+    },
+    retry: () => {
+      tell({ ...snapshot, failed: false });
+      changed();
     },
     revealed: () => {
       tell({ ...snapshot, reveal: false });

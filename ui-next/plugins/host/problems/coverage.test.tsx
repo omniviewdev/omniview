@@ -118,4 +118,19 @@ describe('the empty list of problems', () => {
     service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
     expect(await screen.findByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
   });
+
+  it('says that it could not read where the gaps cannot be read, and reads them at a Retry', async () => {
+    const user = userEvent.setup();
+    const { service } = draw([['a', 'connected'], ['b', 'connected']]);
+    const answer = service.api.resolved!;
+    const silent = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    Object.assign(service.api, { resolved: async () => Promise.reject(new Error('gone')) });
+    service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
+    expect(await screen.findByText('Couldn\'t read the list of problems')).toBeDefined();
+    expect(screen.queryByText('No problems found')).toBeNull();
+    Object.assign(service.api, { resolved: answer });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
+    silent.mockRestore();
+  });
 });

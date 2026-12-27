@@ -53,14 +53,17 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
     return entries === true || unread === true;
   });
   const [resolved, setResolved] = useState<Resolved>();
+  // Its code did not arrive: it is asked for again at a Retry, or when the tool is drawn again.
+  const [missing, setMissing] = useState(false);
   useEffect(() => {
-    if (some) {
-      // One that does not arrive leaves the open list as it is, and is asked for again when the tool is drawn again.
+    if (some && !missing) {
       import('./resolved').then(({ resolvedOf }) => {
         setResolved(resolvedOf(problems));
-      }).catch(() => undefined);
+      }).catch(() => {
+        setMissing(true);
+      });
     }
-  }, [problems, some]);
+  }, [problems, some, missing]);
 
   let list = LISTS.get(problems);
   if (list === undefined) {
@@ -74,7 +77,20 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
   const lost = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().unread === true);
   // Undefined while the host says it has gaps that were not read yet.
   const unseen = useMemo(() => (!lost ? new Set<string>() : answered ? new Set(gaps?.filter((gap) => gap.lasts).map((gap) => gap.key)) : undefined), [lost, answered, gaps]);
-  const coverage = useMemo(() => (connections === undefined ? undefined : coverageOf(connections, known, off, unseen)), [connections, known, off, unseen]);
+  const unreadable = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().failed === true) || missing;
+  const coverage = useMemo(() => {
+    if (connections === undefined) {
+      return undefined;
+    }
+
+    const found = coverageOf(connections, known, off, unseen);
+    const retry = (): void => {
+      setMissing(false);
+      resolved?.retry();
+    };
+
+    return unseen === undefined && unreadable ? { ...found, retry } : found;
+  }, [connections, known, off, unseen, unreadable, resolved]);
 
   return (
     <ProblemsBody

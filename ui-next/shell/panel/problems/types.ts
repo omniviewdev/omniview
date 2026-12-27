@@ -115,6 +115,8 @@ export type ResolvedSnapshot = {
   readonly listed: readonly Condition[];
   /** The head is to be brought into view. */
   readonly reveal: boolean;
+  /** The last read failed: what is here may be old, or nothing. */
+  readonly failed: boolean;
 };
 
 /** What resolved, as the host keeps it. Each member keeps its identity while it says the same. */
@@ -126,6 +128,8 @@ export type Resolved = {
   /** Opens the group and asks for it to be brought into view. */
   readonly showAll: () => void;
   readonly revealed: () => void;
+  /** Reads again after a read that failed. */
+  readonly retry: () => void;
 };
 
 export type Problems = {
@@ -152,4 +156,6 @@ export type Coverage = {
   readonly failed: boolean;
   /** The connections were not listed yet: nothing is claimed. */
   readonly pending: boolean;
+  /** With `pending`: what the host has of them could not be read, and this asks again. */
+  readonly retry?: (() => void) | undefined;
 };
