@@ -7,6 +7,14 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 )
 
+// awake lets a machine that is not asleep run for a while: its timers fire on time.
+func awake(r *rig, d time.Duration) {
+	for ; d > 0; d -= 30 * time.Second {
+		r.clock.Advance(30 * time.Second)
+		r.settle()
+	}
+}
+
 // A machine that sleeps wakes hours later with what it held before. Nothing says yet what became of the objects, so no check judges their age until their source has spoken again.
 func TestAfterTheMachineSleptNoAgeIsJudgedOfWhatWasHeldBefore(t *testing.T) {
 	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
@@ -33,12 +41,10 @@ func TestAfterTheMachineSleptAQuietTypeIsJudgedAgainLater(t *testing.T) {
 		r.clock.Advance(0)
 		r.settle()
 
-		r.clock.Advance(90 * time.Second)
-		r.settle()
+		awake(r, 90*time.Second)
 		wantLive(t, r, "conn-a")
 
-		r.clock.Advance(time.Minute)
-		r.settle()
+		awake(r, time.Minute)
 		wantLive(t, r, "conn-a", demo+"/widget.late|w1")
 	})
 }
@@ -55,8 +61,7 @@ func TestAfterTheMachineSleptATypeThatRelistsIsJudgedOnlyFromItsList(t *testing.
 
 		r.inputs.Reset(connA(), widgetType)
 		r.settle()
-		r.clock.Advance(time.Hour)
-		r.settle()
+		awake(r, time.Hour)
 		// The source lost its place and has not listed again: however long ago the machine woke, nothing is judged of it.
 		wantLive(t, r, "conn-a")
 
@@ -72,7 +77,7 @@ func TestAfterTheMachineSleptATypeThatRelistsIsJudgedOnlyFromItsList(t *testing.
 // A step that the sleep held back is not lost: the type is judged when the hold ends, and not only at the next step of the check, a day later.
 func TestAfterTheMachineSleptACheckOfADailyStepJudgesWhenTheHoldEnds(t *testing.T) {
 	for name, end := range map[string]func(r *rig){
-		"by time":   func(r *rig) { r.clock.Advance(3 * time.Minute) },
+		"by time":   func(r *rig) { awake(r, 3*time.Minute) },
 		"by a list": func(r *rig) { r.inputs.Replace(connA(), widgetType, deadlineObject("w1", 5*time.Minute)) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,8 +118,7 @@ func TestAfterTheMachineSleptACheckTurnedOnJudgesNoAgeWhileHeld(t *testing.T) {
 		r.settle()
 		wantLive(t, r, "conn-a")
 
-		r.clock.Advance(3 * time.Minute)
-		r.settle()
+		awake(r, 3*time.Minute)
 		wantLive(t, r, "conn-a", demo+"/widget.late|w1")
 	})
 }

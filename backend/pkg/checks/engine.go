@@ -774,9 +774,8 @@ func (p *pass) complete() {
 			delete(ts.table, key)
 		}
 	}
-	// A type that is held was judged in part, and waits for its list as before.
-	settle := ts.relisting && ts.heldUntil.IsZero()
-	ts.relisting = ts.relisting && !settle
+	settle := ts.relisting
+	ts.relisting = false
 	ts.mu.Unlock()
 	if settle {
 		p.e.store.Settle(p.c.conn.ID, ts.typ)
@@ -1485,12 +1484,7 @@ func (e *Engine) armLocked() {
 func (e *Engine) wait(fire <-chan time.Time, deadline time.Time) {
 	defer e.timers.Done()
 	select {
-	case fired := <-fire:
-		// By the wall clock: a timer does not count the time the machine slept, so one that fires that much after its time slept through it. The time it fired at
-		// says so, and not the time now, which a goroutine that was kept waiting reads late.
-		if fired.Round(0).Sub(deadline.Round(0)) > sleepGap {
-			e.sleptThrough(e.ports.Clock.Now(), deadline)
-		}
+	case <-fire:
 		e.due(deadline)
 	case <-e.ctx.Done():
 	}
@@ -1499,6 +1493,11 @@ func (e *Engine) wait(fire <-chan time.Time, deadline time.Time) {
 // due does what the time that a timer was armed for asks: it lifts the suppressions that ended, judges the checks whose
 // clock stepped again, and arms the timer for what is next.
 func (e *Engine) due(deadline time.Time) {
+	// By the wall clock, and by the time now: a timer whose time has long passed slept through it. What the channel sends does not say so everywhere: it is the time
+	// now less how late the timer is by its own clock, which on Windows counts the sleep.
+	if now := e.ports.Clock.Now(); now.Round(0).Sub(deadline.Round(0)) > sleepGap {
+		e.sleptThrough(now, deadline)
+	}
 	e.mu.Lock()
 	if at := slices.IndexFunc(e.armed, deadline.Equal); at >= 0 {
 		e.armed = slices.Delete(e.armed, at, at+1)

@@ -72,7 +72,8 @@ func (c *Clock) Advance(delay time.Duration) {
 		if due.at.After(c.now) {
 			c.now = due.at
 		}
-		due.fire <- c.now
+		// The timer's own time, and not the time now: after a sleep Go says just that on Windows, where the clock of its timers counts the sleep.
+		due.fire <- due.at
 	}
 	if target.After(c.now) {
 		c.now = target
