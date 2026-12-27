@@ -19,6 +19,35 @@ const parts = (name: string, within: ParentNode = root()) => [...within.querySel
 const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`)!;
 const custom = (node: HTMLElement | undefined, name: string) => node?.style.getPropertyValue(name);
 
+describe('a week of the Timeline', () => {
+  const rows: TimelineRow[] = [{ id: 'a', label: 'Mon', spans: [{ from: 0, to: 12, label: 'Four at once', text: '4' }, { from: 12, to: 24, label: 'A window', shape: 'bracket' }], marks: [{ at: 6, label: 'On the bar', icon: 'clock' }, { at: 18, label: 'On the window', icon: 'clock' }] }];
+  const draw = () => render(<Timeline label="Week" domain={[0, 24]} tickEvery={6} format={String} rows={rows} />).container;
+
+  it('labels a tick at the distance given', () => {
+    expect([...draw().querySelectorAll('[data-ov-part="tick"]')].map((tick) => tick.textContent)).toEqual(['0', '6', '12', '18', '24']);
+  });
+
+  it('writes the words of a span for the eye alone: the name of the row has its label', () => {
+    const root = draw(), words = root.querySelector('[data-ov-part="words"]')!;
+    expect([words.textContent, words.getAttribute('aria-hidden')]).toEqual(['4', 'true']);
+    expect(root.querySelector('[data-ov-part="row"]')?.getAttribute('aria-label')).toContain('Four at once');
+  });
+
+  it('gives the words the room up to the first mark, and a window or an open span none', () => {
+    const root = render(<Timeline label="Week" domain={[0, 24]} format={String} rows={[
+      { id: 'a', label: 'Mon', spans: [{ from: 0, to: 12, label: 'Four', text: '4' }], marks: [{ at: 9, label: 'Later', icon: 'clock' }, { at: 3, label: 'Early', icon: 'clock' }, { at: 20, label: 'Off the span' }] },
+      { id: 'b', label: 'Tue', spans: [{ from: 0, to: 12, label: 'Four', text: '4', shape: 'bracket' }, { from: 12, to: 20, label: 'Runs', text: '2', open: true }] },
+    ]} />).container;
+    const words = root.querySelectorAll<HTMLElement>('[data-ov-part="words"]');
+    expect(words).toHaveLength(1);
+    expect(words[0]!.style.getPropertyValue('--_room')).toBe('25');
+  });
+
+  it('puts a plate under a glyph that stands on a bar, and none on the line of a window', () => {
+    expect([...draw().querySelectorAll('[data-ov-part="mark"]')].map((mark) => mark.hasAttribute('data-ov-plate'))).toEqual([true, false]);
+  });
+});
+
 describe('Timeline axis', () => {
   it('draws at most five ticks on 1, 2 and 5, the number of each from the caller and the unit once, after the last', () => {
     const format = vi.fn(seconds);

@@ -397,6 +397,7 @@ type Row struct {
 	Stale          bool              `json:"stale,omitempty"`
 	Unknown        bool              `json:"unknown,omitempty"`
 	Flapping       bool              `json:"flapping,omitempty"`
+	Fixable        bool              `json:"fixable,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
 	// Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
 	// members are asked for by, and TypeName what one of them is.
@@ -489,7 +490,7 @@ func rowOf(r *problems.Record) Row {
 		Severity: string(r.Severity), Category: r.Category, Class: r.Class, Label: r.Label, Title: r.Title,
 		SourceName: r.SourceName, TargetName: r.TargetName, ConnectionName: r.ConnectionName, Labels: r.Labels,
 		FirstSeen: r.FirstSeen, LastSeen: r.LastSeen, Count: r.Count, State: string(r.State), Stale: r.Stale,
-		Unknown: r.Unknown, Flapping: r.Flapping, Reason: r.Reason,
+		Unknown: r.Unknown, Flapping: r.Flapping, Fixable: r.Fixable, Reason: r.Reason,
 	}
 }
 
@@ -571,12 +572,14 @@ type SearchAnswer struct {
 	Total  int    `json:"total"`
 	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
 	Unsure int `json:"unsure"`
-	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out.
 	PutAway int `json:"putAway"`
 	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
 	Open int `json:"open"`
 	// Worst is the worst severity of the open ones, and is empty when there is none.
-	Worst    string `json:"worst"`
+	Worst string `json:"worst"`
+	// Notes counts the rows that a search of the notes lists, the stale ones among them.
+	Notes    int    `json:"notes"`
 	LeftOut  int    `json:"leftOut"`
 	Revision uint64 `json:"revision"`
 	// Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
@@ -657,6 +660,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
 		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
+		Notes:    found.Notes,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
 		Reads:    reads,

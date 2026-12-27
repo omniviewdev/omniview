@@ -40,6 +40,8 @@ type Offer struct {
 	Value    *ValueSource      `json:"value"`
 	Width    *string           `json:"width"`
 	Align    *string           `json:"align"`
+	Size     *string           `json:"size"`
+	Opens    *string           `json:"opens"`
 	Order    jsontext.Value    `json:"order"`
 }
 
@@ -154,6 +156,8 @@ var offerShape = objectShape(map[string]*shape{
 	"value":    valueSourceShape,
 	"width":    stringShape(kindString, 32),
 	"align":    stringShape(kindString, 32),
+	"size":     stringShape(kindString, 32),
+	"opens":    stringShape(kindString, 128),
 	"order":    plainShape(kindAny),
 })
 

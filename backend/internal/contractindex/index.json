@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 57,
+      "revision": 59,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:335f8e3285b2838ce56815407c8f00af39c4ceaae7474bd70c40877c228e7a76",
+      "digest": "sha256:c0f9ca754a62784445f2a16d990aafe62f032380e76f020f0fae473c62d14018",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -881,6 +881,10 @@
           "since": 0
         },
         {
+          "key": "export:MutedTargetV1",
+          "since": 59
+        },
+        {
           "key": "export:NamedResource",
           "since": 0
         },
@@ -1701,12 +1705,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 21,
+      "revision": 23,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
+      "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2321,13 +2325,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 11,
+      "revision": 13,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:eb8a2fd64d109252d40f9ed45dada10fc59530cb309070a3c92ce0a52a0fcf62",
+      "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2412,6 +2416,10 @@
         {
           "key": "export:OfferResult",
           "since": 0
+        },
+        {
+          "key": "export:PanelSizeV1",
+          "since": 13
         },
         {
           "key": "export:PointContext",
@@ -2544,19 +2552,23 @@
         {
           "key": "export:types",
           "since": 2
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 12
         }
       ]
     },
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 59,
+      "revision": 63,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+      "digest": "sha256:f347d80c4e15ce203d176f62f17abd9e589196eeab9fc2dc59171a2a1c05eef0",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2705,6 +2717,30 @@
         {
           "key": "export:CanvasNode",
           "since": 0
+        },
+        {
+          "key": "export:CapacityMap",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapGroup",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapPart",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapProps",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapState",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapUnit",
+          "since": 61
         },
         {
           "key": "export:CardGrid",
@@ -4739,6 +4775,26 @@
           "since": 7
         },
         {
+          "key": "export:PanelBodiesProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBody",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBodyProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelRead",
+          "since": 60
+        },
+        {
+          "key": "export:PanelReadState",
+          "since": 60
+        },
+        {
           "key": "export:PathTree",
           "since": 0
         },
@@ -5241,6 +5297,10 @@
         {
           "key": "export:SelectWidth",
           "since": 0
+        },
+        {
+          "key": "export:Selected",
+          "since": 60
         },
         {
           "key": "export:SensitiveValue",
@@ -6031,6 +6091,10 @@
           "since": 0
         },
         {
+          "key": "export:absent",
+          "since": 60
+        },
+        {
           "key": "export:adjacentChange",
           "since": 0
         },
@@ -6225,6 +6289,10 @@
         {
           "key": "export:menuTrigger",
           "since": 0
+        },
+        {
+          "key": "export:notKnown",
+          "since": 60
         },
         {
           "key": "export:observedBandsOf",
@@ -6756,12 +6824,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 4,
+      "revision": 6,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:0d0be49821dde761ff684f95999a7c1597eeb79c3b5d2eb7143cf91fc977b540",
+      "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
       "items": [
         {
           "key": "key:bindings",
@@ -6920,6 +6988,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].opens",
+          "since": 6
+        },
+        {
           "key": "key:offers[].optional",
           "since": 0
         },
@@ -6946,6 +7018,10 @@
         {
           "key": "key:offers[].schema.value",
           "since": 0
+        },
+        {
+          "key": "key:offers[].size",
+          "since": 6
         },
         {
           "key": "key:offers[].value",
@@ -7034,6 +7110,10 @@
         {
           "key": "key:schemaVersion",
           "since": 0
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 5
         }
       ]
     },

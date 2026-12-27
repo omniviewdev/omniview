@@ -54,13 +54,27 @@ func (w *liveWalk) traverse(ctx context.Context, root liveNode, incarnation *str
 
 // answer ends the walk: the sweeps over the edges that were read give the nodes and the edges of the answer.
 func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNeighbourhood, error) {
-	walked, err := w.traverse(ctx, root, w.root.Incarnation)
-	if err != nil {
-		return graphquery.LiveNeighbourhood{}, err
-	}
-	if w.request.Counts || len(w.request.Attributes) > 0 {
-		if err = w.loadFacts(ctx, root.ref, walked.refs); err != nil {
+	var walked liveWalked
+	var err error
+	for {
+		// The facts of what it found can take a further round. When a listing changed by then, it chooses again from what that round read, as a linked read does. It ends: a round follows only a list
+		// that no round has read.
+		before := len(w.targets)
+		w.moved = false
+		if walked, err = w.traverse(ctx, root, w.root.Incarnation); err != nil {
 			return graphquery.LiveNeighbourhood{}, err
+		}
+		if w.request.Counts || len(w.request.Attributes) > 0 {
+			// The root was listed first, and can be gone by a later round.
+			if w.observed[root.ref] == nil {
+				return graphquery.LiveNeighbourhood{}, liveNotFound()
+			}
+			if err = w.loadFacts(ctx, root.ref, walked.refs); err != nil {
+				return graphquery.LiveNeighbourhood{}, err
+			}
+		}
+		if !w.moved || before == len(w.targets) {
+			break
 		}
 	}
 	index := make(map[graphhistory.Ref]int, len(walked.refs))

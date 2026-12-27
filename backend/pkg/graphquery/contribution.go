@@ -82,7 +82,7 @@ type AskAnswer struct {
 
 // Contribution is the answer to a [ContributionRequest], one entry for each ask, in the order of the request.
 type Contribution struct {
-	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or the person records no resource history and nothing declared links it. No ask is then known to
+	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or no resource history is recorded (the person's choice, or a build that has none) and nothing declared links it. No ask is then known to
 	// be linked.
 	Unrecorded bool        `json:"unrecorded,omitempty"`
 	Asks       []AskAnswer `json:"asks"`
@@ -653,7 +653,7 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 		out.catalog[state.Type] = true
 	}
 	for _, one := range out.bearing {
-		for _, typ := range one.Types {
+		for _, typ := range slices.Concat(one.Types, one.LeftOut) {
 			out.catalog[typ] = true
 		}
 	}

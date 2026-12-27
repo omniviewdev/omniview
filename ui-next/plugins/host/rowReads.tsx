@@ -1,13 +1,15 @@
-import { MiddleEllipsis, MissingValue, type DataTableColumn, Text } from '@omniviewdev/kit';
+import { Link, type LinkedResource, MiddleEllipsis, MissingValue, PendingValue, ResourceGlyph, Stack, type DataTableColumn, Text } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { AccessRoute, DataState, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { typeVisualKey, type AccessRoute, type DataState, type GraphLinked, type GraphNode, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createKindsPort } from '../../graph/kinds';
+import type { DrawnRows } from '../../page/drawnRows';
+import { cleanText } from '../../shell/core/fields/text';
 import { LINKED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import type { WindowGraph } from './graphHost';
 
-// The cells of the linked columns of a list, and the reads behind them. A cell says which row it shows while it is drawn; for each column the rows that are drawn are read together, at most fifty of them, by one view of the host's
+// The reads of what drawn rows are linked to, and the person's linked columns that show it (contributed columns of links read through here too). The table says which rows are drawn (`page/drawnRows.ts`); for each column those rows are read together, at most fifty of them, by one view of the host's
 // (the `linked` graph binding). The host reads the view again when the links, or what it knows of them, changed, so a cell is never left at what was last read of it. One read of a column is in flight at a time, and the next one asks
 // for the rows that are drawn by then. The list's Refresh reads again.
 
@@ -24,10 +26,15 @@ export function OldValue({ text, said = text, readAt }: { readonly text: string;
 const REREAD_MS = 2000;
 const REREAD_MOST_MS = 30_000;
 
-type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
+/** The first resource a row is linked to: its name, the mark of its type and how it is reached. */
+export type Linked = { readonly name: string; readonly type: string; readonly target: LinkedResource };
+
+type Count = { readonly n: number; readonly atLeast: boolean; readonly first: Linked | 'withheld' | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
 /** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
 type Answer = Count | { readonly missing: string };
 type Shown = { readonly key: string; readonly subject: LinkedSubject };
+/** A row's answers are kept by the object it stands for. */
+const keyOf = ({ route, reference }: LinkedSubject): string => JSON.stringify([route, reference.address, reference.incarnation]);
 type Batch = { readonly id: string; readonly type: string; readonly route: AccessRoute; readonly rows: readonly Shown[] };
 
 const BATCH = 50;
@@ -55,6 +62,25 @@ function missingBy({ phase, error }: DataState): { readonly missing: string; rea
   return { missing: error?.message ?? 'The read failed.', final: false };
 }
 
+/** Nothing of a resource that the person may not read: the host is told its plugin and its type, and there is nothing to name or to open. */
+function linkedOf(node: GraphNode | undefined): Linked | 'withheld' | undefined {
+  if (node?.stub !== undefined) {
+    return 'withheld';
+  }
+
+  const reference = node?.resource.reference;
+  if (node === undefined || reference === undefined) {
+    return undefined;
+  }
+
+  const { address, incarnation } = reference;
+  return {
+    name: cleanText(address.id, 256),
+    type: typeVisualKey(address.provider, address.type),
+    target: { plugin: node.resource.pluginID, connection: node.resource.route.connection, reference: { address, incarnation } },
+  };
+}
+
 function countOf(answered: GraphLinked, index: number, type: string): Answer {
   const root = answered.roots[index];
   if (root === undefined || !root.found) {
@@ -62,7 +88,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
   }
 
   return {
-    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
+    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: linkedOf(root.nodes[0]),
     // A type that is polled is known as of its last listing; the others named are not known yet.
     indexing: answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') === true,
   };
@@ -85,16 +111,17 @@ export function signal() {
   };
 }
 
-/** The rows that are drawn, by column, and what is known of each. */
+/** The reads of the links of drawn rows: which types are wanted as columns, which rows are drawn, and what is known of each. */
 export function linkedRows() {
-  const drawn = new Map<string, Map<string, { readonly subject: LinkedSubject; cells: number }>>();
+  let drawn = new Map<string, LinkedSubject>();
+  let types: readonly string[] = [];
   const answers = new Map<string, Answer>();
   const membership = signal();
   const answered = signal();
   let version = 0;
   let told = false;
 
-  // The cells of one commit come and go one by one: the reads are told of them once.
+  // Said while a list is drawn too: the reads are told after it, once.
   function changed() {
     if (!told) {
       told = true;
@@ -111,38 +138,29 @@ export function linkedRows() {
     version: () => version,
     answered: answered.subscribe,
     get: (type: string, key: string) => answers.get(`${type}\n${key}`),
-    show(type: string, key: string, subject: LinkedSubject) {
-      let rows = drawn.get(type);
-      if (rows === undefined) {
-        rows = new Map();
-        drawn.set(type, rows);
-      }
-
-      const row = rows.get(key);
-      if (row === undefined) {
-        rows.set(key, { subject, cells: 1 });
+    /** The types that are columns of the list now. */
+    want(next: readonly string[]) {
+      const wanted = [...new Set(next)];
+      if (wanted.join('\n') !== types.join('\n')) {
+        types = wanted;
         changed();
-      } else {
-        row.cells += 1;
       }
-
-      return () => {
-        const held = rows.get(key);
-        if (held !== undefined) {
-          held.cells -= 1;
-          if (held.cells === 0) {
-            rows.delete(key);
-            changed();
-          }
-        }
-      };
+    },
+    wants: () => types.length > 0,
+    /** The rows that are drawn now. */
+    draw(subjects: readonly LinkedSubject[]) {
+      const next = new Map(subjects.map((subject) => [keyOf(subject), subject]));
+      if (next.size !== drawn.size || [...next.keys()].some((key) => !drawn.has(key))) {
+        drawn = next;
+        changed();
+      }
     },
     /** The reads that the rows drawn now make. */
     batches(): readonly Batch[] {
       const batches: Batch[] = [];
-      for (const [type, rows] of drawn) {
+      for (const type of types) {
         const routes = new Map<string, { readonly chunks: Shown[][]; size: number }>();
-        for (const [key, { subject }] of rows) {
+        for (const [key, subject] of drawn) {
           const route = JSON.stringify(subject.route);
           const own = routes.get(route) ?? { chunks: [], size: 0 };
           routes.set(route, own);
@@ -253,23 +271,43 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
   return null;
 }
 
-export function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
+type ReadsProps<TRow> = {
+  readonly rows: Rows;
+  readonly drawn: DrawnRows<TRow>;
+  readonly recordOf: (row: TRow) => ReturnType<NonNullable<ListPageViewV1<TRow>['record']>>;
+  readonly refreshes: Refreshes;
+  readonly pluginID: string;
+  readonly window: WindowGraph;
+};
+
+export function LinkedReads<TRow>({ rows, drawn, recordOf, refreshes, pluginID, window }: ReadsProps<TRow>) {
   const version = useSyncExternalStore(rows.membership, rows.version);
+  const wants = useSyncExternalStore(rows.membership, rows.wants);
   const { weakLinks } = window.relationships;
   const weak = useSyncExternalStore(weakLinks.subscribe, weakLinks.getSnapshot);
+  // A list with no linked column follows no row.
+  useEffect(() => {
+    if (!wants) {
+      return undefined;
+    }
+
+    const read = () => {
+      rows.draw(drawn.rows().flatMap((row) => subjectOf(recordOf, row) ?? []));
+    };
+
+    const stop = drawn.subscribe(read);
+    read();
+    return stop;
+  }, [wants, rows, drawn, recordOf]);
   // The batches are those of the rows drawn now, which `version` counts the changes of.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const batches = useMemo(() => rows.batches(), [rows, version]);
   return batches.map((batch) => <LinkedRead key={batch.id} rows={rows} refreshes={refreshes} pluginID={pluginID} weak={weak} batch={batch} />);
 }
 
-/** What is known of the links of a drawn row to a type: the row is read with the others that are drawn for as long as the caller is mounted. Nothing until it is answered. */
+/** What is known of the links of a row to a type: nothing until it is answered. The row is read where it is drawn (`LinkedReads`). */
 export function useLinked(rows: Rows, subject: LinkedSubject, type: string) {
-  const { address, incarnation } = subject.reference;
-  const key = JSON.stringify([subject.route, address, incarnation]);
-  // The key says all of the subject.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => rows.show(type, key, subject), [rows, type, key]);
+  const key = keyOf(subject);
   return useSyncExternalStore(rows.answered, () => rows.get(type, key));
 }
 
@@ -277,31 +315,46 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
   const answer = useLinked(rows, subject, type);
 
   if (answer === undefined) {
-    return '…';
+    return <PendingValue />;
   }
 
   // What was read before changes overtook the next read is shown as old.
   const oldSince = 'stale' in answer && answer.stale ? answer.readAt : undefined;
-
-  if (!('missing' in answer) && answer.n === 0) {
+  if (!('missing' in answer) && answer.n === 0 && !answer.indexing && !answer.atLeast) {
     // Zero is told only where the read says that there is none: a lower bound of nothing is no count.
-    if (answer.indexing) {
-      return 'Indexing…';
-    }
-
-    if (!answer.atLeast) {
-      return oldSince === undefined ? '0' : <OldValue text="0" readAt={oldSince} />;
-    }
+    return oldSince === undefined ? '0' : <OldValue text="0" readAt={oldSince} />;
   }
 
   if ('missing' in answer || answer.n === 0) {
-    const why = 'missing' in answer ? answer.missing : 'Not known.';
-    return <MissingValue name={header} reason={why} data-ov-tip={why} />;
+    const why = 'missing' in answer ? answer.missing : answer.indexing ? 'Still listing.' : 'Not known.';
+    return <MissingValue state={why === 'Not permitted.' ? 'refused' : 'unknown'} name={header} reason={why} data-ov-tip={why} />;
   }
 
   const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
-  const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
-  return oldSince === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <OldValue text={text} readAt={oldSince} />;
+  // What may not be named is counted and no more.
+  const first = answer.first === 'withheld' ? undefined : answer.first;
+  if (oldSince !== undefined) {
+    return <OldValue text={first === undefined ? count : `${count} · ${first.name}`} readAt={oldSince} />;
+  }
+
+  return first === undefined ? <MiddleEllipsis data-ov-tip={count}>{count}</MiddleEllipsis> : <LinkedName first={first} before={`${count} · `} />;
+}
+
+/** The first a row is linked to: the mark of its type and its name, which opens it where a page shows it, with what is said of the others before or after. */
+export function LinkedName({ first, before = '', after = '' }: { readonly first: Linked; readonly before?: string; readonly after?: string }) {
+  return (
+    // What Copy reads of the cell (`rowCells`): one line, as it is drawn, where its parts would come apart.
+    <Stack direction="row" gap={4} align="center" data-ov-words={`${before}${first.name}${after}`}>
+      {before !== '' && <span>{before}</span>}
+      <ResourceGlyph type={first.type} fallback="box" size={16} label={first.name} />
+      <Stack>
+        <Link to={{ resource: first.target }}>
+          <MiddleEllipsis tail={6}>{first.name}</MiddleEllipsis>
+        </Link>
+      </Stack>
+      {after !== '' && <Text tone="muted">{after}</Text>}
+    </Stack>
+  );
 }
 
 export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
@@ -321,7 +374,7 @@ type Offered = { readonly type: string; readonly pluginID: string; readonly conn
  * Makes the linked columns of a list of which `first` is a row, and tells them to `publish`: at once, and again when what they offer, or what it is called, has changed. The returned function ends it.
  */
 export function followLinked<TRow>(
-  window: WindowGraph, pluginID: string, latest: { readonly current: ListPageViewV1<TRow>['record'] }, first: TRow, publish: (columns: LinkedColumns<TRow>) => void,
+  window: WindowGraph, pluginID: string, latest: { readonly current: ListPageViewV1<TRow>['record'] }, first: TRow, drawn: DrawnRows<TRow>, publish: (columns: LinkedColumns<TRow>) => void,
 ): () => void {
   // A page may give a new function on every render: a cell reads the latest.
   const recordOf = (row: TRow) => latest.current?.(row);
@@ -394,12 +447,16 @@ export function followLinked<TRow>(
     };
   }
 
-  const follower = <LinkedReads rows={rows} refreshes={refreshes} pluginID={pluginID} window={window} />;
+  const follower = <LinkedReads rows={rows} drawn={drawn} recordOf={recordOf} refreshes={refreshes} pluginID={pluginID} window={window} />;
 
   function tell() {
     publish({
       follower,
-      columns: (layout) => layout?.order?.filter((id) => id.startsWith(LINKED_COLUMN)).map((id) => column(id.slice(LINKED_COLUMN.length))) ?? [],
+      columns: (layout) => {
+        const types = layout?.order?.filter((id) => id.startsWith(LINKED_COLUMN) && layout.hidden?.includes(id) !== true).map((id) => id.slice(LINKED_COLUMN.length)) ?? [];
+        rows.want(types);
+        return layout?.order?.filter((id) => id.startsWith(LINKED_COLUMN)).map((id) => column(id.slice(LINKED_COLUMN.length))) ?? [];
+      },
       offered: () => {
         // What can link to the type may have changed since it was asked: a connection that opened, a catalog that was read.
         ask();

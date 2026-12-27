@@ -185,3 +185,23 @@ export const Empty = () => (
     <Timeline label="Nothing yet" domain={[0, 90]} format={number} unit="s" rows={[]} />
   </div>
 );
+
+const DAYS = ['Mon 28', 'Tue 29', 'Wed 30', 'Thu 31'];
+const WEEK: readonly TimelineRow[] = DAYS.map((label, index) => ({
+  id: label, label,
+  spans: index === 3
+    ? [{ from: 0, to: 24, label: 'All day: no backup may run', text: '0', tone: 'gray', shape: 'hatch' }]
+    : [
+      { from: 0, to: 6, label: '00:00 to 06:00: 4 backups at once', text: '4 at once', tone: 'green' },
+      { from: 6, to: 20, label: '06:00 to 20:00: no backup may run', text: '0', tone: 'gray', shape: 'hatch' },
+      { from: 20, to: 24, label: '20:00 to 24:00: 2 backups at once', text: '2 at once', tone: 'blue' },
+    ],
+  marks: index === 1 ? [{ at: 4, label: 'Two copies expire, 04:00', icon: 'clock', tone: 'warning' }] : [],
+}));
+
+/** A week by days: a tick every 6 hours, the number of each span written in it, and a mark that stands on a bar. */
+export const Week = () => (
+  <div className={styles.frame}>
+    <Timeline label="When backups may run" domain={[0, 24]} tickEvery={6} format={(hour) => String(hour).padStart(2, '0')} unit="h" labelWidth={96} rows={WEEK} />
+  </div>
+);

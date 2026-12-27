@@ -44,7 +44,7 @@ func (e *ValueError) Error() string {
 	const comparisons = ", after >=, >, <=, < or nothing"
 	switch e.Key {
 	case "is":
-		return "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root or symptom"
+		return "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root, symptom or note"
 	case keySeverity:
 		return "severity takes trace, debug, info, warning, error or fatal" + comparisons
 	case keyCount:

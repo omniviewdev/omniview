@@ -37,7 +37,7 @@ export function createProblemsList(host: HostProblems): Problems {
     const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = !member && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection,
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable,
     ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const id = member ? `member:${row.id}` : row.id;
@@ -114,6 +114,7 @@ export function createProblemsList(host: HostProblems): Problems {
       checking: checkingNow(),
       putAway: answer?.putAway ?? 0,
       open: answer?.open ?? 0,
+      notes: answer?.notes ?? 0,
       off: unchanged(snapshot.off, (answer?.reads ?? []).filter((one) => one.off === true).map((one) => `${one.plugin}\n${one.connection}`), (a, b) => a === b),
     };
     if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {

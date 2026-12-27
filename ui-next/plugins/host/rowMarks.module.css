@@ -1,0 +1,17 @@
+@layer ov.shell {
+  /* The box is the glyph's: a row is as high with a mark as without one. */
+  .mark {
+    display: flex;
+    align-items: center;
+    block-size: 16px;
+  }
+
+  /* An outline: the filled discs are a failure's, and without colour the two would look alike. */
+  .info {
+    color: var(--ov-status-info);
+  }
+
+  .old {
+    opacity: 0.55;
+  }
+}

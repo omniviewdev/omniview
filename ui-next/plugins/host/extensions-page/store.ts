@@ -1,10 +1,10 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../../shell/core/notices/text';
 import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
+import type { ExtensionAuthority, Selector } from '../extensionAuthority';
 import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
 import { contributorName } from '../notices';
-import { buildExtensionsView, NO_FILTER, type EntryRow, type ExtensionsFilter, type ExtensionsView } from './model';
+import { buildExtensionsView, developed, NO_FILTER, selectorKey, type EntryRow, type ExtensionsFilter, type ExtensionsView, type ServedTypes } from './model';
 
 // What the Extensions page holds (EX5b): the view it draws, what the person chose to see, and what came of their last switch. A framework-free store over the authority, its diagnostics, the window's switches and its plugins, so that the page costs nothing while it is not on screen:
 // it listens to those four only while somebody listens to it (a page that is hidden holds no subscription: React releases its effects), builds nothing until it is read, and builds again, once, when one of them changes or the person chooses.
@@ -22,6 +22,8 @@ export type ExtensionsSnapshot = {
   /** Whether this window can change the switches at all. */
   readonly switchable: boolean;
   readonly feedback: Feedback | undefined;
+  /** The types that the plugins in development name. The same array while they are the same. */
+  readonly asks: readonly Selector[];
 };
 
 export type ExtensionsStore = {
@@ -33,6 +35,8 @@ export type ExtensionsStore = {
   /** Turns every extension on or off. */
   readonly setEnabled: (on: boolean) => Promise<void>;
   readonly dismiss: () => void;
+  /** Takes what the open connections say of `asks`. */
+  readonly setServed: (served: ServedTypes) => void;
 };
 
 export type ExtensionsStoreDeps = {
@@ -57,6 +61,8 @@ export function createExtensionsStore({ authority, settings, plugins }: Extensio
   const listeners = new Set<() => void>();
   let filter = NO_FILTER;
   let feedback: Feedback | undefined;
+  let served: ServedTypes = new Map();
+  let asks: readonly Selector[] = [];
   let revision = 0;
   let cached: { readonly revision: number; readonly value: ExtensionsSnapshot } | undefined;
   let stops: Array<() => void> = [];
@@ -70,11 +76,17 @@ export function createExtensionsStore({ authority, settings, plugins }: Extensio
 
   const build = (): ExtensionsSnapshot => {
     const switches = settings?.getSnapshot() ?? NOTHING_OFF;
+    const catalogue = authority.catalogue();
+    const named = developed(catalogue, id => authority.sourceInfo(id));
+    if (named.map(selectorKey).join() !== asks.map(selectorKey).join()) {
+      asks = named;
+    }
+
     const view = buildExtensionsView({
-      catalogue: authority.catalogue(), records: authority.diagnostics.getSnapshot().records, name: (id) => line(contributorName(plugins.getSnapshot(), authority, id), 256),
+      catalogue, served, records: authority.diagnostics.getSnapshot().records, name: (id) => line(contributorName(plugins.getSnapshot(), authority, id), 256),
       source: (id) => authority.sourceInfo(id), calls: (id) => authority.backendCalls(id), declared: (point) => authority.declaredPoint(point), switches, ...(settings === null ? { unswitchable: NO_SWITCHES } : {}),
     }, filter);
-    return { view, filter, enabled: switches.enabled, startupOff: authority.startupOverride(), switchable: settings !== null, feedback };
+    return { view, filter, enabled: switches.enabled, startupOff: authority.startupOverride(), switchable: settings !== null, feedback, asks };
   };
 
   const write = async (done: Promise<SwitchWrite>, what: string, wanted: string): Promise<void> => {
@@ -129,6 +141,12 @@ export function createExtensionsStore({ authority, settings, plugins }: Extensio
     setEnabled: async (on) => {
       if (settings !== null) {
         await write(settings.setEnabled(on), 'Extensions', on ? 'on' : 'off');
+      }
+    },
+    setServed: (next) => {
+      if (next.size !== served.size || [...next].some(([key, { words }]) => served.get(key)?.words !== words)) {
+        served = next;
+        changed();
       }
     },
     dismiss: () => {

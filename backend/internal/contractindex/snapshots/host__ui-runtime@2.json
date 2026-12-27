@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 57,
+  "revision": 59,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:335f8e3285b2838ce56815407c8f00af39c4ceaae7474bd70c40877c228e7a76",
+  "digest": "sha256:c0f9ca754a62784445f2a16d990aafe62f032380e76f020f0fae473c62d14018",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -872,6 +872,10 @@
     {
       "key": "export:MetricTargetReference",
       "since": 0
+    },
+    {
+      "key": "export:MutedTargetV1",
+      "since": 59
     },
     {
       "key": "export:NamedResource",
@@ -2634,6 +2638,10 @@
       "since": 57
     },
     {
+      "key": "member:ConnectionFindingsV1.mutedTargets",
+      "since": 59
+    },
+    {
       "key": "member:ConnectionFindingsV1.notChecked",
       "since": 57
     },
@@ -2788,6 +2796,10 @@
     {
       "key": "member:ConnectionReadiness.retry",
       "since": 0
+    },
+    {
+      "key": "member:ConnectionReadiness.retryByPress",
+      "since": 58
     },
     {
       "key": "member:Count.kind",
@@ -6912,6 +6924,14 @@
     {
       "key": "member:MetricTargetReference.incarnation",
       "since": 0
+    },
+    {
+      "key": "member:MutedTargetV1.count",
+      "since": 59
+    },
+    {
+      "key": "member:MutedTargetV1.target",
+      "since": 59
     },
     {
       "key": "member:NamedResource.addressKey",

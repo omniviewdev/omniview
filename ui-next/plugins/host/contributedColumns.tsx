@@ -1,20 +1,20 @@
 import { MiddleEllipsis, MissingValue, PendingValue, Text, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
 import { HOST_OWNER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { Fragment, useEffect, useSyncExternalStore, type RefObject } from 'react';
+import { Fragment, useSyncExternalStore, type RefObject } from 'react';
 import { columnLabels } from '../../../packages/omniviewdev-runtime/src/resource/v2/column-labels';
 import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
+import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, LinkedName, type LinkedRows, type LinkedSubject } from './rowReads';
 import { contributorMark, contributorName } from './notices';
 import type { ContributedList } from './useContributedColumns';
 
 // The columns that plugins add to a list of a type (`host/list-column`): which there are, what their cells show, and the reads behind them. It comes with the first list where a person ticked one, or opened the Columns command.
 //
 // A value is the host's: a label of the row's own resource (`ColumnLabels`, asked for the whole list, again only for rows that changed), or the names of what the row is linked to (the host's `linked` graph read, for the rows that are drawn, as
-// `linkedCells.tsx` reads the person's linked columns). No code of a contributor runs for a column, and its backend is told nothing.
+// `rowReads.tsx` reads the person's linked columns). No code of a contributor runs for a column, and its backend is told nothing.
 //
 // A column does not join or leave a list that is on screen unless the person does it there: which offer a ticked column is, or that there is none, is decided when the list first has rows, and holds for as long as the list is up.
 
@@ -98,6 +98,10 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
     return <OldValue text="—" said={`No ${header}`} readAt={answer.readAt} />;
   }
 
+  if (answer.first === 'withheld') {
+    return <Missing header={header} state="refused" why="Not shared." />;
+  }
+
   if (answer.n === 0 || answer.first === undefined) {
     if (answer.indexing) {
       return <Missing header={header} state="unknown" why="Still listing." />;
@@ -107,16 +111,14 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
   }
 
   const more = answer.n - 1;
-  const text = `${cleanText(answer.first, 256)}${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
+  const others = `${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
   // What was read before changes overtook the next read is shown as old, as a label is.
-  return answer.stale ? <OldValue text={text} readAt={answer.readAt} /> : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  return answer.stale ? <OldValue text={`${answer.first.name}${others}`} readAt={answer.readAt} /> : <LinkedName first={answer.first} after={others} />;
 }
 
 type Store<TRow> = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly shown: (row: TRow, offer: Offer) => string;
-  /** A cell of the row is on screen until the returned function is called. */
-  readonly draws: (row: TRow) => () => void;
 };
 
 function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
@@ -124,7 +126,6 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
 }) {
   const [state, staleSince, words] = partsOf(useSyncExternalStore(store.subscribe, () => store.shown(row, offer)));
   const { header } = offer;
-  useEffect(() => store.draws(row), [store, row]);
   switch (state) {
     case 'pending': return <PendingValue />;
     case 'none': return <Missing header={header} state="none" why="" />;
@@ -154,7 +155,7 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
  * list as it was last drawn; its connection and its type are the same for as long as the returned follower is followed.
  */
 export function followContributed<TRow>(authority: ExtensionAuthority, latest: RefObject<ContributedList<TRow>>, publish: (columns: ContributedColumns<TRow>) => void): ColumnsFollower {
-  const { window, pluginID, readIn, resourceType = '', columnLayout, memory } = latest.current;
+  const { window, pluginID, readIn, resourceType = '', columnLayout, memory, drawn } = latest.current;
   const connection = readIn ?? '';
   // A page may give a new function on every render: the latest is read.
   let vouched = latest.current.recordOf;
@@ -176,8 +177,6 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   let rows: readonly TRow[] = [];
   let seen: readonly TRow[] | undefined;
   let vouches = false;
-  /** By row, how many of its cells are on screen. */
-  const drawn = new Map<TRow, number>();
   /** Labels whose read failed, or of rows the host did not hold yet: they are asked again when the rows next change. */
   const again: Array<readonly [Held, string]> = [];
   const chosen = columnLayout?.store.snapshot(columnLayout.scope).layout;
@@ -336,29 +335,13 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       return;
     }
 
-    yield* drawn.keys();
+    yield* drawn.rows();
     for (let at = 0; at < KEPT_ROWS - DRAWN_ROWS; at++) {
       yield rows[at];
     }
   }
 
-  function draws(row: TRow) {
-    drawn.set(row, (drawn.get(row) ?? 0) + 1);
-    if (long()) {
-      schedule();
-    }
-
-    return () => {
-      const cells = drawn.get(row) ?? 0;
-      if (cells > 1) {
-        drawn.set(row, cells - 1);
-      } else {
-        drawn.delete(row);
-      }
-    };
-  }
-
-  const store: Store<TRow> = { subscribe: told.subscribe, shown, draws };
+  const store: Store<TRow> = { subscribe: told.subscribe, shown };
 
   /** Lets go of what is kept of rows that are neither read for the whole list nor on screen. */
   function trim() {
@@ -631,11 +614,13 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       const offer = hidden.has(id) ? now.get(id) : decide(id, now);
       return offer === undefined ? [] : [column(offer)];
     });
+    // The links of the drawn rows are read for the columns that are made of them.
+    links?.want(shownOffers().flatMap(({ declared }) => (declared.value.linked === undefined ? [] : [declared.value.linked.kind])));
     schedule();
     return made;
   }
 
-  const follower = window === undefined || links === undefined ? null : <LinkedReads rows={links} refreshes={refreshes} pluginID={pluginID} window={window} />;
+  const follower = window === undefined || links === undefined ? null : <LinkedReads rows={links} drawn={drawn} recordOf={recordOf} refreshes={refreshes} pluginID={pluginID} window={window} />;
   let published = false;
 
   /** Whether the connection has yet to say what it serves for a ticked column. */
@@ -706,6 +691,12 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     schedule();
   }
 
+  // A list longer than what is kept reads the rows that come on screen.
+  const stopDrawn = drawn.subscribe(() => {
+    if (long()) {
+      schedule();
+    }
+  });
   const stopPoint = authority.subscribePoint(POINT, tell);
   // What the window reads may offer nothing here, and then the point says nothing of it.
   const stopSlots = authority.subscribeSlots(() => {
@@ -736,6 +727,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     stop() {
       live = false;
       clearTimeout(wait);
+      stopDrawn();
       stopPoint();
       stopSlots();
       if (token !== undefined) {

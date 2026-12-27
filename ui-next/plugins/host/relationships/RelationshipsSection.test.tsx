@@ -175,6 +175,44 @@ describe('what is drawn', () => {
     expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
   });
 
+  it('says how many there are of each kind that a bound cut, a kind with none listed too, and asks for the count of a cut answer alone', async () => {
+    const count = (type: string, n: number, relationship = 'uses', atLeast = false) => ({ relationship, sense: 'forward', direction: 'down', type, count: { n, atLeast } }) as const;
+    const whole = await open(neighbourhood([alpha, ...gadgets(2)], uses(2)));
+    expect(whole.binding.asked.filter(({ counts }) => counts)).toEqual([]);
+    expect(screen.queryByRole('region', { name: 'Not all shown' })).toBeNull();
+    whole.view.unmount();
+
+    // Two relationships hold the gadgets, and each gadget is counted under one of them. The section lists the only widget.
+    const nodes = [alpha, ...gadgets(2), node('widgets', 'beta', 1)];
+    const edges = [...uses(3), link(0, 1, 'owns')];
+    const byRelationship = [count('gadgets', 500), count('gadgets', 12, 'owns'), count('sprockets', 40, 'uses', true), count('widgets', 1)];
+    const { binding } = await open({ ...neighbourhood(nodes, edges, {}, ['nodes']), counts: { total: { n: 553, atLeast: true }, byRelationship } });
+
+    const rows = within(screen.getByRole('region', { name: 'Not all shown' })).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual(['Gadget512 in all, 2 shown', 'Sprocket40+ in all, none shown']);
+    expect(binding.asked.filter(({ counts }) => counts)).toEqual([expect.objectContaining({ counts: true, maxNodes: 1, links: 'off', up: 1, down: 1 })]);
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('The count is not complete, so there can be more.');
+
+    // The view is read again, as it is when the window comes back: what was counted stands.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'loading', freshness: 'stale' }));
+    });
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('512 in all, 2 shown');
+  });
+
+  it('says that it is not known how many there are when the host counts nothing, and when the count does not explain the cut', async () => {
+    const cut = neighbourhood([alpha, ...gadgets(2)], uses(2), {}, ['nodes']);
+    const { binding } = await open(cut);
+    const block = () => screen.getByRole('region', { name: 'Not all shown' });
+    expect(block()).toHaveTextContent('How many there are is not known.');
+
+    // A link that a key makes is in no count: the count of what is declared is whole.
+    act(() => {
+      binding.say({ ...cut, counts: { total: { n: 2, atLeast: false }, byRelationship: [{ relationship: 'uses', sense: 'forward', direction: 'down', type: 'gadgets', count: { n: 2, atLeast: false } }] } });
+    });
+    expect(block()).toHaveTextContent('How many there are is not known.');
+  });
+
   it('does not say it was cut for the depth it was asked for', async () => {
     await open(neighbourhood([alpha, ...gadgets(1)], uses(1), {}, ['depth']));
 

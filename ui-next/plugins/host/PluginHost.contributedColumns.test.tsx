@@ -2,12 +2,14 @@ import { type Cancellable } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphLinkedRequest, HostRecord } from '@omniviewdev/runtime/ui/v2';
+import { rowCells } from '@omniviewdev/kit';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
+import { createDrawnRows } from '../../page/drawnRows';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
@@ -37,6 +39,8 @@ const wire = vi.hoisted(() => ({
   failingLabel: '',
   /** The id of what alpha is linked to. */
   linked: 'gadget-1',
+  /** What alpha is linked to is of a type that the person may not read. */
+  withheld: false,
   /** The next read of links is thrown away as one that changes overtook. */
   overtaken: false,
   again: (): void => undefined,
@@ -75,7 +79,7 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
         data: {
         // alpha is linked to three gadgets, and every other row to none.
           roots: (binding.request.roots ?? []).map(({ address }) => (address.id === 'alpha'
-            ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [{ resource: { reference: { address: { id: wire.linked } } } }] }
+            ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [wire.withheld ? { resource: { pluginID: 'acme' }, stub: { plugin: 'acme', type: 'res:/gadgets' } } : { resource: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', type: 'res:/gadgets', scope: [], id: wire.linked } } } }] }
             : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
           coverage: { partial: false, unobserved: [] }, truncation: {},
         },
@@ -285,6 +289,7 @@ beforeEach(() => {
   wire.failing = false;
   wire.failingLabel = '';
   wire.linked = 'gadget-1';
+  wire.withheld = false;
   wire.overtaken = false;
   wire.held.clear();
   wire.held.set('alpha', { pool: 'general' });
@@ -499,6 +504,17 @@ describe('with the module of the columns', () => {
     expect(await found()).toBeInTheDocument();
   });
 
+  it('says that what a row is linked to is not shared, where the person may not read it', async () => {
+    wire.withheld = true;
+    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+
+    await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
+    await waitFor(() => {
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName(/Not shared/);
+    });
+    expect(cellOf('alpha')).not.toHaveTextContent('gadget');
+  });
+
   it('draws the names of what a row is linked to, the first and how many more, and asks the host for no label', async () => {
     await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
 
@@ -506,6 +522,8 @@ describe('with the module of the columns', () => {
     await waitFor(() => {
       expect(cellOf('alpha')).toHaveTextContent('gadget-1 +2');
     });
+    // Copy says it on one line, as the cell reads.
+    expect(rowCells(cellOf('alpha'))).toContainEqual({ header: 'Claim', text: 'gadget-1 +2' });
     expect(within(cellOf('beta')).getByRole('img')).toHaveAccessibleName('No Claim');
     expect(wire.calls).toEqual([]);
   });
@@ -517,7 +535,7 @@ describe('with the module of the columns', () => {
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
       current: {
-        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined,
+        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined, drawn: createDrawnRows((row: Row) => row.name),
       },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
@@ -661,9 +679,11 @@ describe('with the module of the columns', () => {
     await authority.replaceSources([gears()]);
     const many = rowsOf(...Array.from({ length: 25_000 }, (_, i) => `n${String(i)}`));
     wire.held.set('n24999', { pool: 'far' });
+    const drawn = createDrawnRows((row: Row) => row.name);
+    drawn.list(many, recordOf);
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
-      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined },
+      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined, drawn },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
       made = next;
@@ -676,9 +696,10 @@ describe('with the module of the columns', () => {
     const column = made!.columns(layout)[0];
     expect(column.sortKey).toBeUndefined();
     wire.calls.length = 0;
-    const drawn = render(<>{column.cell(many[24_999])}</>);
+    const cell = render(<>{column.cell(many[24_999])}</>);
+    drawn.report(['n24999']);
     await waitFor(() => {
-      expect(drawn.container).toHaveTextContent('far');
+      expect(cell.container).toHaveTextContent('far');
     });
     expect(wire.calls.map((call) => call.keys)).toEqual([['n24999']]);
     follower.stop();

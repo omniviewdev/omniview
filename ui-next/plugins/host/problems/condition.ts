@@ -90,5 +90,6 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
     ...(finding === undefined ? {} : { finding }),
+    ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
   };
 }

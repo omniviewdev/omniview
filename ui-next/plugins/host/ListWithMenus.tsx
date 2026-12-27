@@ -23,6 +23,7 @@ import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
+import type { DrawnRows } from '../../page/drawnRows';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
 
 /** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */
@@ -81,6 +82,8 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
+  /** Which rows are on screen. */
+  readonly drawn: DrawnRows<TRow>;
   readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
@@ -134,7 +137,7 @@ const NOTHING_TO_HEAR = () => () => undefined;
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
  * below the plugin's data hook. Outlets see no rows or header view while blocked.
  */
-export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, children }: Props<TRow>) {
+export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, drawn, children }: Props<TRow>) {
   const { entry, route, tabs, tabId, connections } = host;
   const actions = useActionHost();
   const { record: recordOf, typeTarget, source } = view;
@@ -502,6 +505,6 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
     {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
-    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

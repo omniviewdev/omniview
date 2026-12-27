@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,8 @@ type Host interface {
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	TypeNames(pluginID, connection, typ string) [3]string
+	// TypeNamed is the one type of a connected connection that has a display name, or "".
+	TypeNamed(pluginID, connection, name string) string
 }
 
 // Registry is the list the source publishes into.
@@ -47,6 +50,7 @@ type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
 	Proofs(source problems.Source, proofs map[string]problems.Proof)
+	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
 // Config is what the source stands on. Every member is required.
@@ -66,10 +70,11 @@ type Config struct {
 
 type connection struct{ plugin, id string }
 
-// held is what was last said of one key. finding is nil for what is not a finding.
+// held is what was last said of one key. finding is nil for what is not a finding, and cause the thing its evidence names.
 type held struct {
 	finding *checks.Finding
 	record  problems.Record
+	cause   cause
 }
 
 // Source publishes what the checks say.
@@ -82,6 +87,8 @@ type Source struct {
 	closed bool
 	// rebuilding are the connections of the rebuild that runs, nil while none does, and followers are told when it has ended.
 	rebuilding map[connection]bool
+	// linked says of which connections something was linked. flushing is held.
+	linked map[connection]bool
 	// withheld are the connections whose last rebuild left a finding out for a while.
 	withheld  map[connection]bool
 	followers []*func()
@@ -241,6 +248,10 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 		s.config.Registry.Publish(source, records, gone)
 	}
 	s.prove(of, source, next, kept, cleared, resolved)
+	// The links are of the findings: with each what it was, they are what they were.
+	if !maps.EqualFunc(before, next, func(a, b held) bool { return a.finding == b.finding }) {
+		s.link(of, source, next)
+	}
 }
 
 // prove tells the list what the clears stand on: those of now, and those before that nothing was read for.
@@ -364,7 +375,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 			s.withhold(of, true)
 			continue
 		}
-		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check))}
+		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check)), cause: causeOf(f)}
 	}
 	s.gaps(of, coverage, unsure, check, next)
 	return true
@@ -378,21 +389,20 @@ func (s *Source) gaps(
 	if coverage.Unread != "" {
 		unsure("unread", "Not checked: what the connection holds is not read ("+string(coverage.Unread)+").", string(coverage.Unread))
 	}
-	types := map[resource.CheckCoverageReason]int{} //nolint:exhaustive // Counts the reasons that there are.
+	types := map[resource.CheckCoverageReason][]string{} //nolint:exhaustive // Holds the reasons that there are.
 	for _, one := range coverage.Types {
-		types[one.Reason]++
+		types[one.Reason] = append(types[one.Reason], one.Type)
 	}
-	for reason, count := range types {
-		noun := "types"
-		if count == 1 {
-			noun = "type"
-		}
-		title := fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason)
-		if reason == resource.CheckCoverageIncomplete {
-			// What such a type listed was checked.
-			title = fmt.Sprintf("Only partly checked: %d %s.", count, noun)
-		}
-		unsure("types:"+string(reason), title, string(reason))
+	for reason, ids := range types {
+		key := "types:" + string(reason)
+		title, held, notes := s.notChecked(of, &coverage, reason, ids, check)
+		unsure(key, title, string(reason))
+		one := next[key]
+		// What only note checks would have said is a note itself, and stands with the notes.
+		one.record.Unknown = !notes
+		// A snooze holds while the same is not checked, however its types and checks come to be called.
+		one.record.Tie = &problems.Tie{Timed: held, Open: held, Shown: held}
+		next[key] = one
 	}
 	stopped := map[string]bool{}
 	for _, one := range coverage.Engine.Quarantines {
@@ -418,9 +428,105 @@ func (s *Source) gaps(
 	}
 }
 
+// The bounds of what a record names of what was not checked: how many names of types and of checks, how many bytes of
+// each list, so that the sentence of a record holds both, and how long one name is. A row draws the start of the
+// sentence, and holds the whole of it where a reader opens it.
+const (
+	maxNamed     = 100
+	maxListBytes = 320
+	maxNameRunes = 48
+)
+
+// notChecked words the types of a connection that are not read for one reason, with the checks that read them, the
+// ones of security first. held is what stays the same while the same is not checked, and notes says that checks are
+// known to read them and that each one is of notes.
+func (s *Source) notChecked(
+	of connection, coverage *resource.CheckConnectionCoverage, reason resource.CheckCoverageReason, types []string,
+	loaded func(pluginID, id string) checks.LoadedCheck,
+) (string, string, bool) {
+	read := map[string]severity.Severity{}
+	notes := true
+	for _, typ := range types {
+		readers := coverage.Readers(typ)
+		// What nobody is known to read is not said to matter to notes alone.
+		notes = notes && len(readers) != 0
+		for i := range readers {
+			id := readers[i].Check.ID
+			step := cmp.Or(readers[i].Severity, loaded(of.plugin, id).Data.Severity)
+			notes = notes && step == severity.Info
+			read[id] = step
+		}
+	}
+	ids := slices.Sorted(maps.Keys(read))
+	// Security first, by what a check declares of itself, and then what is counted.
+	security := func(id string) int {
+		if loaded(of.plugin, id).Data.Category == check.CategorySecurity {
+			return 0
+		}
+		return 1
+	}
+	first := slices.Clone(ids)
+	slices.SortStableFunc(first, func(a, b string) int {
+		return cmp.Or(cmp.Compare(security(a), security(b)), cmp.Compare(read[b].Rank(), read[a].Rank()))
+	})
+	var titles []string
+	seen := map[string]bool{}
+	for _, id := range first {
+		if one := cut(clean(cmp.Or(loaded(of.plugin, id).Data.Title, id))); !seen[one] {
+			seen[one] = true
+			titles = append(titles, one)
+		}
+	}
+	noun := "types"
+	if len(types) == 1 {
+		noun = "type"
+	}
+	// A name is looked up in the catalog only where it is shown.
+	names := listed(len(types), func(i int) string {
+		return cut(clean(cmp.Or(s.config.Host.TypeNames(of.plugin, of.id, types[i])[0], types[i])))
+	})
+	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reason, names)
+	if reason == resource.CheckCoverageIncomplete {
+		// What such a type listed was checked.
+		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, names)
+	}
+	if len(titles) != 0 {
+		title += " Checks: " + listed(len(titles), func(i int) string { return titles[i] }) + "."
+	}
+	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes
+}
+
+// listed is the first of count names, as many as the bounds hold, and how many more there are.
+func listed(count int, name func(int) string) string {
+	var out strings.Builder
+	for i := range count {
+		one := name(i)
+		if i == maxNamed || i != 0 && out.Len()+len(", ")+len(one) > maxListBytes {
+			fmt.Fprintf(&out, " and %d more", count-i)
+			break
+		}
+		if i != 0 {
+			out.WriteString(", ")
+		}
+		out.WriteString(one)
+	}
+	return out.String()
+}
+
+// cut bounds a name that a plugin gave.
+func cut(name string) string {
+	count := 0
+	for i := range name {
+		if count++; count > maxNameRunes {
+			return name[:i] + "\u2026"
+		}
+	}
+	return name
+}
+
 func say(next map[string]held, key string, record problems.Record) {
 	record.Key = key
-	next[key] = held{finding: nil, record: record}
+	next[key] = held{finding: nil, record: record, cause: cause{}} //nolint:exhaustruct // Nothing is named.
 }
 
 // uncertain is a record that says what was not checked: it never counts as healthy, and never raises the badge.
@@ -433,12 +539,17 @@ func uncertain(title, reason string) problems.Record {
 // finding is the record of a finding.
 // evidenceText is the text that the evidence of a name holds, or "" where it holds none.
 func evidenceText(items []check.EvidenceItem, name string) string {
+	return clean(evidenceRaw(items, name))
+}
+
+// evidenceRaw is the text as the evidence holds it.
+func evidenceRaw(items []check.EvidenceItem, name string) string {
 	at := slices.IndexFunc(items, func(item check.EvidenceItem) bool { return item.Name == name })
 	var text string
 	if at < 0 || json.Unmarshal(items[at].Value, &text) != nil {
 		return ""
 	}
-	return clean(text)
+	return text
 }
 
 func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedCheck) problems.Record {
@@ -478,6 +589,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		SourceName: of.plugin, TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
 		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: int(f.Count), State: state, Stale: f.Stale != nil,
+		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
 	}
 }
 

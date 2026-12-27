@@ -1,4 +1,6 @@
 import type { VisualRef } from '../../shared/visualRef';
+import type { FacetVisual } from '../FacetLabel';
+import type { StatusIndicator } from '../Status/roles';
 import type { IconName } from '../Icon';
 
 export type MenuMetadata = {
@@ -23,6 +25,8 @@ export type MenuEntry = {
   readonly visual?: VisualRef | undefined;
   /** The id of the brand the item stands for (`BRAND_MARK_IDS`): its mark is drawn in place of `icon` and `visual`. An id the kit has no mark for is no brand. */
   readonly brand?: string | undefined;
+  /** Whose the item is, where it is another's than the menu's: that owner's mark, in place of `icon`, `visual` and `brand`. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
   /** Display text for a shortcut already owned by the application. */
   readonly shortcut?: string | undefined;
   readonly metadata?: string | MenuMetadata | undefined;
@@ -171,7 +175,7 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     }
 
     mark ||= checked !== undefined;
-    icon ||= entry.icon !== undefined || entry.visual !== undefined || entry.brand !== undefined;
+    icon ||= entry.icon !== undefined || entry.visual !== undefined || entry.brand !== undefined || entry.mark !== undefined;
     arrow ||= typeof action !== 'function';
     metadataIcon ||= typeof entry.metadata === 'object' && entry.metadata.icon !== undefined;
     return { kind: 'row', row: item };

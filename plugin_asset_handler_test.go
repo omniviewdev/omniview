@@ -120,6 +120,18 @@ func TestPluginIconIsServedAsTheTypeThePluginManagerSays(t *testing.T) {
 	require.Empty(t, head.Body.String())
 }
 
+// The scheme the address asks for is the one the file answers, and each address of the same bytes may be kept for good.
+func TestPluginIconIsServedForTheSchemeAskedFor(t *testing.T) {
+	root := appstate.NewTestService(t).RootDir()
+	image := plugin.IconImage{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><style media="(prefers-color-scheme: dark)"/></svg>`), ContentType: "image/svg+xml", Version: "0123456789abcdef"}
+	handler := NewPluginAssetHandler(logging.NewNop(), root, fakePluginIcons{"flux": image})
+
+	dark := iconRequest(handler, http.MethodGet, plugin.IconAddress("flux", image.Version)+"&scheme=dark")
+	require.Contains(t, dark.Body.String(), `media="(min-width:0px)"`)
+	require.Equal(t, "private, max-age=31536000, immutable", dark.Header().Get("Cache-Control"))
+	require.Contains(t, iconRequest(handler, http.MethodGet, plugin.IconAddress("flux", image.Version)+"&scheme=light").Body.String(), `media="(max-width:0px)"`)
+}
+
 func TestPluginIconRouteAnswersOnlyTheIconOfAPluginThatHasOne(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	require.NoError(t, root.MkdirAll("plugins/flux/assets", 0755))

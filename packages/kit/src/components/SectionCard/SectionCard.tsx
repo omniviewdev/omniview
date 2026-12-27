@@ -1,10 +1,14 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
+import { PanelFrameContext } from '../../shared/panelFrame';
 import { Count } from '../Count';
+import type { FacetVisual } from '../FacetLabel';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon } from '../Icon';
 import { Line } from '../Line';
+import { PluginIcon } from '../PluginIcon';
+import type { StatusIndicator } from '../Status/roles';
 import styles from './SectionCard.module.css';
 
 export type SectionCardProps = {
@@ -24,6 +28,13 @@ export type SectionCardProps = {
    * title, the meta and the actions stay. Controlled (`open` and `onOpenChange`) or uncontrolled (`defaultOpen`, closed when absent).
    */
   readonly collapse?: ExpandState | undefined;
+  /** Whose the section is, where it is another's than the page's: that owner's mark before the title, in a box of 16 px from the start, so that an image that arrives or fails moves nothing. Decoration: `meta` says the name, and the toggle's name ends with it. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /**
+   * The body is this many rows of the density (`--ov-row-height`), three at the least, high whatever is in it, also before anything is, so that what comes late moves nothing. A body that holds more scrolls inside, and is then a region and a Tab stop named
+   * by the title. The heading of such a section keeps to one line: the title gives way to the commands, and the owner's name to the title.
+   */
+  readonly rows?: number | undefined;
   readonly children?: ReactNode;
 } & DataAttributes;
 
@@ -31,8 +42,43 @@ const ALWAYS_OPEN = { open: true } as const;
 
 const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 
+/** The fewest rows a body of a fixed height has: a state and its command do not fit in less. */
+const LEAST_ROWS = 3;
+
 /** A node that draws something: not absent, null, false or an empty string. */
 const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+
+/** A body of a fixed height: it scrolls what it holds beyond its rows, and is a Tab stop while it does. */
+function RowsBody({ id, title, rows, pad, children }: { readonly id: string | undefined; readonly title: string; readonly rows: number; readonly pad: boolean | undefined; readonly children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  // What it holds changes of itself (a read that answers inside it), so what is in it is watched for size, and not the props alone.
+  useLayoutEffect(() => {
+    const element = body.current!;
+    const measure = () => {
+      setScrolls(element.scrollHeight > element.clientHeight);
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(content.current!);
+    return () => {
+      observer.disconnect();
+    };
+  }, [children, rows]);
+  return (
+    <div ref={body} id={id} className={styles.body} data-ov-part="body" data-ov-rows="" data-ov-pad={pad === true ? 'true' : undefined} style={{ '--_rows': rows }}
+      role={scrolls ? 'region' : undefined} aria-label={scrolls ? title : undefined} data-ov-scroll-region={scrolls ? '' : undefined} tabIndex={scrolls ? 0 : undefined}>
+      <div ref={content}>{children}</div>
+    </div>
+  );
+}
 
 /**
  * A section of a page as a bounded panel: a 1 px edge and the content fill, a heading lane (28 px, the inline fill, a 1 px rule under it) and a body. Never put one inside another.
@@ -41,18 +87,27 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * the end: ghost, compact buttons, or a search field and a filter of the section, which are row size so that the lane keeps its height. When the
  * lane has no room for the title and the commands, the commands go under the title. A body with `pad` sits
  * on the 12 px inset; a table sits flush. A command in the lane keeps the lane at its height when it is a `row` size button (24 px): the lane
- * takes the button's padding back. With `collapse` the body unmounts while closed. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * takes the button's padding back. With `collapse` the body unmounts while closed. A section that another than the page's owner fills says whose with `mark`, and one whose content comes late keeps its height with `rows`. Props are closed: no `className`,
+ * no `style`; `data-*` passes through.
  * @category Layout
  * @icon container
  */
-export function SectionCard({ title, level = 2, count, meta, actions, pad, collapse, children, ...rest }: SectionCardProps) {
+export function SectionCard({ title, level = 2, count, meta, actions, pad, collapse, mark, rows, children, ...rest }: SectionCardProps) {
   const Heading = HEADINGS[level];
   const { open, toggle, bodyId } = useExpanded(collapse ?? ALWAYS_OPEN);
-  const hasBody = drawn(children) && open;
+  const hasBody = (rows !== undefined || drawn(children)) && open;
+  const by = mark !== undefined && meta !== undefined && meta !== '' ? meta : undefined;
+  const whose = by === undefined ? '' : `, from ${by}`;
+  const frame = useMemo(() => ({ title, by }), [title, by]);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card">
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card" data-ov-framed={rows === undefined ? undefined : ''}>
       <div className={styles.lane} data-ov-part="lane">
         <Line as="div" gap={8} data-ov-part="group">
+          {mark === undefined ? null : (
+            <span className={styles.mark} data-ov-part="mark" aria-hidden="true">
+              <PluginIcon src={mark.image} fallback={mark.icon} brand={mark.brand} tone={mark.tone} size={16} />
+            </span>
+          )}
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
             {title}
           </Heading>
@@ -62,6 +117,7 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
               {meta}
             </span>
           ) : null}
+
         </Line>
         {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
@@ -76,7 +132,7 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
                 data-ov-tone="neutral"
                 data-ov-size="row"
                 data-ov-part="toggle"
-                aria-label={`${open ? 'Collapse' : 'Expand'} ${title}`}
+                aria-label={`${open ? 'Collapse' : 'Expand'} ${title}${whose}`}
                 aria-expanded={open}
                 aria-controls={hasBody ? bodyId : undefined}
                 onClick={toggle}
@@ -88,9 +144,15 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
         ) : null}
       </div>
       {hasBody ? (
-        <div id={collapse === undefined ? undefined : bodyId} className={styles.body} data-ov-part="body" data-ov-pad={pad === true ? 'true' : undefined}>
-          {children}
-        </div>
+        rows === undefined ? (
+          <div id={collapse === undefined ? undefined : bodyId} className={styles.body} data-ov-part="body" data-ov-pad={pad === true ? 'true' : undefined}>
+            {children}
+          </div>
+        ) : (
+          <RowsBody id={collapse === undefined ? undefined : bodyId} title={title} rows={Math.max(LEAST_ROWS, rows)} pad={pad}>
+            <PanelFrameContext value={frame}>{children}</PanelFrameContext>
+          </RowsBody>
+        )
       ) : null}
     </div>
   );

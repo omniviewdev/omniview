@@ -42,6 +42,11 @@ export interface ConnectionReadiness {
   connection?: Connection;
   connect: () => Promise<void>;
   retry: () => Promise<void>;
+  /**
+   * What a person's press of Retry does: it starts a connection that is not there, where `retry` only checks. A page gives it as the `retry` of
+   * its source, and a read without a press as `reread`. Absent on a host that calls the Retry of a page by itself: a plugin tests for it.
+   */
+  retryByPress?: () => Promise<void>;
 }
 
 /** `silent`: the connection's server stopped answering. An entry that was connected stays so (`published`): what its pages read stays, and nothing is sent to it. */
@@ -436,6 +441,12 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
  * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
  */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
+  const connect = async () => {
+    const entry = getEntry(pluginID, connectionID);
+    const release = retain(entry);
+    try { await run(entry, 'start'); } catch { /* Failure is exposed through the snapshot. */ }
+    finally { release(); }
+  };
   return {
     getSnapshot: () => getEntry(pluginID, connectionID).snapshot,
     subscribe: (listener: () => void) => {
@@ -453,12 +464,8 @@ export function connectionReadinessStore(pluginID: string, connectionID: string)
         release();
       };
     },
-    connect: async () => {
-      const entry = getEntry(pluginID, connectionID);
-      const release = retain(entry);
-      try { await run(entry, 'start'); } catch { /* Failure is exposed through the snapshot. */ }
-      finally { release(); }
-    },
+    connect,
+    retryByPress: connect,
     retry: async () => {
       const entry = getEntry(pluginID, connectionID);
       const release = retain(entry);

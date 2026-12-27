@@ -39,6 +39,9 @@ const ACTIONS = ['info', 'openView', 'openLinked', 'command', 'action'];
 const CARRIES_ACTION = ['menu', 'item'];
 /** The tags of a fact a point supplies. */
 const FACT_TAGS = ['string', 'number', 'list'];
+/** The rules of the offers of a panel: the longest word of its heading, and the heights of its body that an offer may ask for. */
+const PANEL_MEMBERS = ['label', 'sizes'];
+
 /** What a member of a result may be: a bounded value (`type`), or a word of a vocabulary the host owns (`vocabulary`). The catalogue names a vocabulary and does not copy its words: the window checks a value against the kit's own set. */
 const RESULT_TYPES = { text: ['max'], whole: ['min', 'max'], flag: [] };
 const VOCABULARIES = { icon: 'A kit `IconName`.', tone: 'One of the kit\'s visual tones or a status role.' };
@@ -148,6 +151,18 @@ function readCell(cell, at) {
   }
 }
 
+function readPanel(panel, at) {
+  closed(panel, at, PANEL_MEMBERS);
+  if (!whole(panel.label, 1)) {
+    fail(`${at}.label`, 'a whole number of at least 1');
+  }
+
+  distinctWords(panel.sizes, `${at}.sizes`, 'sizes');
+  if (panel.sizes.length === 0) {
+    fail(`${at}.sizes`, 'at least one size');
+  }
+}
+
 function readHostPoint(entry, at, hosts) {
   closed(entry.hostPoint, `${at}.hostPoint`, ['id', 'protocol']);
   const { id, protocol } = entry.hostPoint;
@@ -212,10 +227,11 @@ export function readCatalogue(document) {
   const results = new Set();
   const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
-    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result', 'cell'].some((key) => Object.hasOwn(entry, key));
+    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result', 'cell', 'panel'].some((key) => Object.hasOwn(entry, key));
     const answers = host && entry.kind === 'item';
     const drawn = host && entry.kind === 'cell';
-    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : []), ...(drawn ? ['cell'] : [])], OUTLET_MEMBERS);
+    const framed = host && entry.kind === 'view' && Object.hasOwn(entry, 'panel');
+    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : []), ...(drawn ? ['cell'] : []), ...(framed ? ['panel'] : [])], OUTLET_MEMBERS);
     if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
@@ -248,6 +264,10 @@ export function readCatalogue(document) {
 
     if (drawn) {
       readCell(entry.cell, `${at}.cell`);
+    }
+
+    if (framed) {
+      readPanel(entry.panel, `${at}.panel`);
     }
 
     if (!Array.isArray(entry.actions) || entry.actions.some((action) => !ACTIONS.includes(action)) || new Set(entry.actions).size !== entry.actions.length) {
@@ -526,6 +546,7 @@ const renderOutlets = ({ placements: entries }) => {
   const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
   const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
   const cells = entries.filter((entry) => entry.cell !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.cell, 1)},`).join('\n');
+  const panels = entries.filter((entry) => entry.panel !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.panel, 1)},`).join('\n');
   return `// ${HEADER}
 
 import type { Placement } from './placements.js';
@@ -542,6 +563,11 @@ export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${connected}] as c
 /** What an offer of a cell may be, by the protocol of its point: the longest header, where its value may come from and the widths it may ask for (\`cell\` of the catalogue). */
 export const CELLS = Object.freeze({
 ${cells}
+} as const);
+
+/** What an offer of a panel may be, by the protocol of its point: the longest word of its heading and the sizes it may ask for (\`panel\` of the catalogue). */
+export const PANELS = Object.freeze({
+${panels}
 } as const);
 `;
 };
@@ -568,6 +594,7 @@ export function renderGo(catalogue) {
       `Optional: []string{${goStrings(entry.optional)}}`,
       ...(entry.result === undefined ? [] : [`Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`]),
       ...(entry.cell === undefined ? [] : [`Cell: &Cell{Label: ${entry.cell.label}, Sources: []string{${goStrings(entry.cell.sources)}}, Widths: []string{${goStrings(entry.cell.widths)}}}`]),
+      ...(entry.panel === undefined ? [] : [`Panel: &Panel{Label: ${entry.panel.label}, Sizes: []string{${goStrings(entry.panel.sizes)}}}`]),
     ]
     : []);
   const rows = entries.map((entry) => `\t{${[
@@ -651,11 +678,16 @@ type Cell struct {
 ${fields([['Label', 'int'], ['Sources', '[]string'], ['Widths', '[]string']])}
 }
 
+// Panel is what an offer of a panel may be at a host point: the longest word of its heading, and the heights of its body it may ask for.
+type Panel struct {
+${fields([['Label', 'int'], ['Sizes', '[]string']])}
+}
+
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
-// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, and for a cell what its offers may name (Cell). All are nil on an owner's placement.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, for a cell what its offers may name (Cell), and for a panel its frame (Panel). All are nil on an owner's placement.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Cell', '*Cell'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Cell', '*Cell'], ['Panel', '*Panel'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.
@@ -682,6 +714,11 @@ func (e Entry) clone() Entry {
 		cell.Sources = slices.Clone(cell.Sources)
 		cell.Widths = slices.Clone(cell.Widths)
 		e.Cell = &cell
+	}
+	if e.Panel != nil {
+		panel := *e.Panel
+		panel.Sizes = slices.Clone(panel.Sizes)
+		e.Panel = &panel
 	}
 	return e
 }

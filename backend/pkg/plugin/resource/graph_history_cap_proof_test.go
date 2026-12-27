@@ -23,6 +23,10 @@ import (
 // to it by itself, and what the history says of its environments is what the hub tells a window of a connection. It is written over any provider of the seam
 // ([proveTheCapPath]), so that the provider that a build links runs the same proof as the in-memory reference that this package runs it over.
 
+// capPathGuard is how long a step of the proof may take before it is taken for a hang: a guard, not a bound that is tested. A step that writes to a history on disk takes
+// a fraction of a second, and many times that on a loaded disk, where the build that links a provider runs this proof.
+const capPathGuard = 2 * time.Minute
+
 // capPathHistory is a history that the proof runs over: the provider, and the way to move the time that it stamps what it records with.
 type capPathHistory struct {
 	graphhistory.Backend
@@ -158,7 +162,7 @@ func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 	rig.ingest = newGraphIngest(ctrl, rig.sink, rig.settings, logging.NewNop(), &ingestFakeClock{})
 	ctrl.graphIngest.Store(rig.ingest)
 	t.Cleanup(func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), capPathGuard)
 		defer cancel()
 		assert.NoError(t, rig.ingest.Shutdown(shutdown))
 	})
@@ -168,7 +172,7 @@ func newCapPathRig(t testing.TB, history graphhistory.Backend) *capPathRig {
 // session waits for the host to open the session of a type of a connection, and returns it.
 func (r *capPathRig) session(t testing.TB, connection, typ string) scriptedSourceOpen {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(capPathGuard)
 	for {
 		if open, found := r.sessions[connection+"/"+typ]; found {
 			return open
@@ -231,7 +235,7 @@ func proveTheCapPath(t *testing.T, open func(t *testing.T) capPathHistory) {
 	require.NotEmpty(t, quiet)
 	require.NotEqual(t, busy, quiet, "the two connections read two environments")
 	for _, environment := range []graphhistory.Environment{busy, quiet} {
-		require.Eventually(t, func() bool { return rig.sink.listed(environment) >= 2 }, 10*time.Second, time.Millisecond, "the history takes the listings of the nodes and of the pods (it refused %v)", rig.sink.refused)
+		require.Eventually(t, func() bool { return rig.sink.listed(environment) >= 2 }, capPathGuard, time.Millisecond, "the history takes the listings of the nodes and of the pods (it refused %v)", rig.sink.refused)
 	}
 
 	// The busy connection changes its pod again and again: each change is a version, and all but the last are history that the cap may expire.
@@ -240,7 +244,7 @@ func proveTheCapPath(t *testing.T, open func(t *testing.T) capPathHistory) {
 		history.advance(time.Minute)
 		next := rig.pod("busy", string(rune('a'+revision%26))+string(rune('a'+revision/26)))
 		sourceSend(rig.sessions["busy/pods"].stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &next}}}})
-		require.Eventually(t, func() bool { return rig.sink.recorded(busy) >= revision }, 10*time.Second, time.Millisecond, "the history takes change %d of the busy connection (it refused %v)", revision, rig.sink.refused)
+		require.Eventually(t, func() bool { return rig.sink.recorded(busy) >= revision }, capPathGuard, time.Millisecond, "the history takes change %d of the busy connection (it refused %v)", revision, rig.sink.refused)
 	}
 	require.NoError(t, rig.sink.Flush(ctx))
 
@@ -261,7 +265,7 @@ func proveTheCapPath(t *testing.T, open func(t *testing.T) capPathHistory) {
 	require.Eventually(t, func() bool {
 		usage, _ := capPathUsage(t, history, busy)
 		return usage.UsedBytes <= lowered
-	}, 10*time.Second, time.Millisecond, "the history holds the busy environment to the new cap by expiring its oldest history")
+	}, capPathGuard, time.Millisecond, "the history holds the busy environment to the new cap by expiring its oldest history")
 	busyAfter, busyStartAfter := capPathUsage(t, history, busy)
 	assert.Equal(t, lowered, busyAfter.CapBytes)
 	assert.False(t, busyAfter.OverCap, "what is left of the busy environment is live state, and it is within the cap")
@@ -295,7 +299,7 @@ func TestTheCapPathOverTheReferenceHistory(t *testing.T) {
 	proveTheCapPath(t, func(t *testing.T) capPathHistory {
 		reference := graphhistorytest.NewReference()
 		t.Cleanup(func() {
-			closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			closing, cancel := context.WithTimeout(context.Background(), capPathGuard)
 			defer cancel()
 			assert.NoError(t, reference.Close(closing))
 		})

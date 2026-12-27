@@ -39,6 +39,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/causes"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	checkfix "github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
@@ -1195,6 +1196,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
 		os.Exit(1)
 	}
+	// Fixes judge with the checks and run through the hub, which asks a person before each. Only the window service asks
+	// for one.
+	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
+	checkHost.SetFixes(checkFixes)
+	app.OnShutdown(checkFixes.Close)
 	// Links findings to their causes, which the source of the checks waits for a moment.
 	var checkProblems *problemsource.Source
 	checkCauses := causes.New(context.Background(), causes.Config{
@@ -1228,6 +1234,7 @@ func main() {
 	}
 	pageHealth := healthsource.New(healthsource.Config{
 		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+		Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return problemsdesktop.AccessOf(checkHost).Record }),
 	})
 	pageSignals := contextsource.New(contextsource.Config{
 		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
@@ -1309,7 +1316,7 @@ func main() {
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
-		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager},
+		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)

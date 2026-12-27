@@ -40,6 +40,7 @@ import { StagedPageContext } from '../shell/tabs/settle';
 import { CoveredChecks } from './coveredChecks';
 import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
+import { LateSections } from './lateSections';
 import { FailureTrace } from './FailureTrace';
 import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
@@ -311,8 +312,9 @@ type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
   readonly slots: Slots | undefined;
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
-  /** The host's own sections and then its Relationships section: after the main column's sections, before `afterMainSections`. */
+  /** The host's own sections: after the main column's sections, before `afterMainSections`. */
   readonly hostSections?: ReactNode;
+  /** The host's Relationships section: the last card of the page, under both columns, as it comes late and takes the height it needs. */
   readonly relationships?: ReactNode;
   readonly afterMainSections?: ReactNode;
   /** The order and hiding of the sections the person arranged, inside their columns. */
@@ -350,20 +352,20 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
         content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
       }))} />
       <CoveredChecks value={covered}>{hostSections}</CoveredChecks>
-      {relationships}
-      {afterMainSections}
+      <div data-late="">{afterMainSections}</div>
+      {aside.length === 0 ? relationships : null}
     </Stack>
   );
   if (aside.length === 0) {
     return (
       <div ref={root} className={styles.single} data-detail-part="overview">
-        {column}
+        <LateSections>{column}</LateSections>
       </div>
     );
   }
 
   return (
-    <div className={styles.pair} data-detail-part="overview">
+    <LateSections><div className={styles.pair} data-detail-part="overview">
       <div ref={root} className={styles.main} data-detail-part="main">
         {column}
       </div>
@@ -374,7 +376,8 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
           ))}
         </Stack>
       </div>
-    </div>
+      <div className={styles.last}>{relationships}</div>
+    </div></LateSections>
   );
 }
 
@@ -519,13 +522,13 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
-  useReadAfterLogin(signIn, source.state.kind, (source.state.kind === 'failed' ? source.state.retry : undefined) ?? source.refresh);
+  useReadAfterLogin(signIn, source.state, source.refresh);
   useReadOnReturn(source.readAt, async () => {
     setRefreshes((asked) => asked + 1);
     return source.refresh();
   });
   const regionLabel = `${definition.kind} content`;
-  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined });
+  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined, grows: true });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put

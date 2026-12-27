@@ -61,6 +61,8 @@ type walkSpec struct {
 	// peek is set while a sweep looks at the resources at the last level of the walk to see whether the depth cut it: what it finds there is no part of the answer, so that the links
 	// it finds are not told, and nor are the holders that the cap leaves out of them.
 	peek bool
+	// window is set for the members of a window of changes or of a diff.
+	window bool
 }
 
 func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
@@ -75,7 +77,7 @@ func checkNeighbourhood(q *graphhistory.NeighbourhoodQuery) (walkSpec, error) {
 	}
 	return walkSpec{
 		root: q.Root, at: at, up: q.Up, down: q.Down, relationships: q.Relationships, links: q.Links, beyond: q.Links && q.Beyond, cache: newLinkCache(q.Weak), report: newLinkReport(),
-		capNodes: capNodes, allow: q.Allow, peek: false,
+		capNodes: capNodes, allow: q.Allow, peek: false, window: false,
 	}, nil
 }
 
@@ -86,14 +88,33 @@ func checkScope(up, down int, relationships []string) error {
 
 // hood is what the sweeps of a walk found, merged: the resources with their distance from the root, and the edges between them.
 type hood struct {
-	nodes  map[graphhistory.Ref]int
-	links  map[*edge]struct{}
+	nodes map[graphhistory.Ref]int
+	// links are the links, each with whether it is the first to a resource in a sweep.
+	links  map[*edge]bool
 	causes causeSet
 	// beyond are the resources that a sweep did not reach for its depth: the depth cut the answer when one of them is not among the nodes that the sweeps
 	// reached together.
 	beyond []graphhistory.Ref
 	// reverse is set for a reference that is broken to list edges that differ in their attributes alone in the reverse of the order of their bytes.
 	reverse bool
+	// firstCome is set for a reference that is broken to cut the answer in its order, without sharing the room.
+	firstCome bool
+	// linksInOrder is set for a reference that is broken to cut the links in their order.
+	linksInOrder bool
+}
+
+func (h *hood) sharedSteps(steps []step, room int) []step {
+	if h.firstCome {
+		return steps[:min(room, len(steps))]
+	}
+	return graphhistory.ShareFarEnds(steps, room, func(taken step) graphhistory.Ref { return taken.far })
+}
+
+func (h *hood) sharedRefs(refs []graphhistory.Ref, room int) []graphhistory.Ref {
+	if h.firstCome {
+		return refs[:room]
+	}
+	return graphhistory.ShareFarEnds(refs, room, func(ref graphhistory.Ref) graphhistory.Ref { return ref })
 }
 
 // step is a relationship that a sweep follows from a resource: the edge, and the resource at the far end of it.
@@ -108,16 +129,15 @@ type sweep struct {
 	sign, depth int
 	level       map[graphhistory.Ref]int
 	front       []graphhistory.Ref
-	links       int
 }
 
 // walkLocked reads the resources around the root, up and down, as of an instant. The two directions are separate sweeps from the root, and
 // a walk never goes up and then down.
 func (r *Reference) walkLocked(spec *walkSpec) *hood {
-	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]struct{}), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered)}
+	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]bool), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered), firstCome: r.is(mutNeighbourhoodCutInOrder) || spec.window && r.is(mutChangesCutInOrder), linksInOrder: r.is(mutNeighbourhoodLinksCutInOrder)}
 	for _, s := range [...]*sweep{
-		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
-		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}, links: 0},
+		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}},
+		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}},
 	} {
 		if s.depth > 0 {
 			r.sweepLocked(spec, s, found)
@@ -139,10 +159,11 @@ func (r *Reference) sweepLocked(spec *walkSpec, s *sweep, found *hood) {
 		spec.peek = round >= s.depth
 		for _, here := range s.front {
 			steps := r.stepsLocked(spec, here, s.sign)
-			if len(steps) > spec.capNodes {
-				steps, found.causes = steps[:spec.capNodes], found.causes|causeFanOut
+			shared := found.sharedSteps(steps, spec.capNodes)
+			if len(shared) < len(steps) {
+				found.causes |= causeFanOut
 			}
-			chosen = append(chosen, steps...)
+			chosen = append(chosen, shared...)
 		}
 		spec.peek = false
 		fresh := freshRefs(chosen, s.level)
@@ -156,36 +177,31 @@ func (r *Reference) sweepLocked(spec *walkSpec, s *sweep, found *hood) {
 			found.beyond = append(found.beyond, fresh...)
 			fresh = nil
 		case len(fresh) > room:
-			fresh, found.causes, cut = fresh[:room], found.causes|causeNodes, true
+			fresh, found.causes, cut = found.sharedRefs(fresh, room), found.causes|causeNodes, true
 		}
 		for _, ref := range fresh {
 			s.level[ref] = round + 1
 			found.add(ref, s.sign*(round+1))
 		}
 		s.front = fresh
-		s.keep(chosen, found)
+		s.keep(chosen, fresh, found)
 		if cut {
 			s.front = nil
 		}
 	}
 }
 
-// keep adds the links of the steps whose far end the sweep has, up to the bound on links.
-func (s *sweep) keep(chosen []step, found *hood) {
+// keep adds the links of the steps whose far end the sweep has, and marks the first to each resource that the level brought: the bound on links spares those.
+func (s *sweep) keep(chosen []step, fresh []graphhistory.Ref, found *hood) {
+	brought := make(map[graphhistory.Ref]bool, len(fresh))
+	for _, ref := range fresh {
+		brought[ref] = true
+	}
 	for _, taken := range chosen {
-		if _, has := s.level[taken.far]; !has {
-			continue
+		if _, has := s.level[taken.far]; has {
+			found.links[taken.edge] = found.links[taken.edge] || brought[taken.far]
+			brought[taken.far] = false
 		}
-		if _, known := found.links[taken.edge]; known {
-			continue
-		}
-		if s.links == maxLinks {
-			found.causes |= causeEdges
-			s.front = nil
-			return
-		}
-		s.links++
-		found.links[taken.edge] = struct{}{}
 	}
 }
 
@@ -351,7 +367,12 @@ func (h *hood) finish(root graphhistory.Ref, capNodes int) ([]graphhistory.Ref, 
 		)
 	})
 	if len(refs) > capNodes {
-		refs, cut = refs[:capNodes], cut|causeNodes
+		cut |= causeNodes
+		if h.firstCome {
+			refs = refs[:capNodes]
+		} else {
+			refs = graphhistory.ShareNodes(refs, capNodes, func(ref graphhistory.Ref) (graphhistory.Ref, int) { return ref, h.nodes[ref] })
+		}
 	}
 	kept := make(map[graphhistory.Ref]int, len(refs))
 	for _, ref := range refs {
@@ -373,7 +394,7 @@ func (h *hood) finish(root graphhistory.Ref, capNodes int) ([]graphhistory.Ref, 
 		)
 	})
 	if len(links) > maxLinks {
-		links, cut = links[:maxLinks], cut|causeEdges
+		links, cut = graphhistory.CutExtra(links, maxLinks, func(e *edge) bool { return h.links[e] && !h.linksInOrder }), cut|causeEdges
 	}
 	return refs, links, cut
 }

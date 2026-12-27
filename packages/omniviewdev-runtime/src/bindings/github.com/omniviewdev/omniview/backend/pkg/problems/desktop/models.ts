@@ -210,6 +210,7 @@ export class Row {
     "stale"?: boolean;
     "unknown"?: boolean;
     "flapping"?: boolean;
+    "fixable"?: boolean;
     "reason"?: string;
 
     /**
@@ -275,8 +276,8 @@ export class Row {
     static createFrom($$source: any = {}): Row {
         const $$createField3_0 = $$createType2;
         const $$createField12_0 = $$createType3;
-        const $$createField24_0 = $$createType5;
-        const $$createField26_0 = $$createType7;
+        const $$createField25_0 = $$createType5;
+        const $$createField27_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
@@ -285,10 +286,10 @@ export class Row {
             $$parsedSource["labels"] = $$createField12_0($$parsedSource["labels"]);
         }
         if ("cause" in $$parsedSource) {
-            $$parsedSource["cause"] = $$createField24_0($$parsedSource["cause"]);
+            $$parsedSource["cause"] = $$createField25_0($$parsedSource["cause"]);
         }
         if ("thing" in $$parsedSource) {
-            $$parsedSource["thing"] = $$createField26_0($$parsedSource["thing"]);
+            $$parsedSource["thing"] = $$createField27_0($$parsedSource["thing"]);
         }
         return new Row($$parsedSource as Partial<Row>);
     }
@@ -374,7 +375,7 @@ export class SearchAnswer {
     "unsure": number;
 
     /**
-     * PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+     * PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out.
      */
     "putAway": number;
 
@@ -387,6 +388,11 @@ export class SearchAnswer {
      * Worst is the worst severity of the open ones, and is empty when there is none.
      */
     "worst": string;
+
+    /**
+     * Notes counts the rows that a search of the notes lists, the stale ones among them.
+     */
+    "notes": number;
     "leftOut": number;
     "revision": number;
 
@@ -447,6 +453,9 @@ export class SearchAnswer {
         if (!("worst" in $$source)) {
             this["worst"] = "";
         }
+        if (!("notes" in $$source)) {
+            this["notes"] = 0;
+        }
         if (!("leftOut" in $$source)) {
             this["leftOut"] = 0;
         }
@@ -469,8 +478,8 @@ export class SearchAnswer {
     static createFrom($$source: any = {}): SearchAnswer {
         const $$createField0_0 = $$createType9;
         const $$createField2_0 = $$createType10;
-        const $$createField10_0 = $$createType12;
-        const $$createField15_0 = $$createType14;
+        const $$createField11_0 = $$createType12;
+        const $$createField16_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -479,10 +488,10 @@ export class SearchAnswer {
             $$parsedSource["facets"] = $$createField2_0($$parsedSource["facets"]);
         }
         if ("reads" in $$parsedSource) {
-            $$parsedSource["reads"] = $$createField10_0($$parsedSource["reads"]);
+            $$parsedSource["reads"] = $$createField11_0($$parsedSource["reads"]);
         }
         if ("causesNotRead" in $$parsedSource) {
-            $$parsedSource["causesNotRead"] = $$createField15_0($$parsedSource["causesNotRead"]);
+            $$parsedSource["causesNotRead"] = $$createField16_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }

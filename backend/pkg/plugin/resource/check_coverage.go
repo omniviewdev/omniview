@@ -212,6 +212,15 @@ func (h *CheckHost) Findings(pluginID, connection string, query checks.Query) ch
 	return h.engine.Findings(query)
 }
 
+// Undecided counts the checks of a served connection that could not decide of the subject of key.
+func (h *CheckHost) Undecided(pluginID, connection, typ, key string) int {
+	id, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	if !served {
+		return 0
+	}
+	return h.engine.Undecided(id, typ, key)
+}
+
 // TypeNames are the names the catalog of a connected connection has for a type: the display name, then the first short
 // names. They are empty for what is not known.
 func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
@@ -234,6 +243,30 @@ func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
 		}
 	}
 	return names
+}
+
+// TypeNamed is the one type of a connected connection that has a display name, or "" where none or several have it.
+func (h *CheckHost) TypeNamed(pluginID, connection, name string) string {
+	var catalog *resourcev2.Catalog
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		// A catalog that is held is never written to.
+		catalog = c.state.catalog
+	}
+	h.mu.Unlock()
+	if catalog == nil || name == "" {
+		return ""
+	}
+	found := ""
+	for i := range catalog.Types {
+		if descriptor := &catalog.Types[i]; descriptor.DisplayName == name {
+			if found != "" && found != descriptor.Type {
+				return ""
+			}
+			found = descriptor.Type
+		}
+	}
+	return found
 }
 
 // CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
@@ -418,9 +451,11 @@ func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection
 	var on, off []checks.Target
 	document := h.store.For(key.pluginID, key.connection)
 	for _, target := range h.engine.Targets(key.pluginID) {
+		chosen := document.Check(target.Check, h.development)
+		target.Severity = chosen.Severity
 		switch {
 		case observed != nil && target.Provider != observed.Provider:
-		case document.Check(target.Check, h.development).Enabled:
+		case chosen.Enabled:
 			on = append(on, target)
 		default:
 			off = append(off, target)
@@ -507,6 +542,18 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 	}
 	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
 	return skips
+}
+
+// Readers are the checks that are on and read a type: a check's target that matches it. The type of an unread
+// connection is a target as a check writes it.
+func (c *CheckConnectionCoverage) Readers(typ string) []checks.Target {
+	var out []checks.Target
+	for i := range c.Reads {
+		if checkPatternMatches(c.Reads[i].Type, typ) {
+			out = append(out, c.Reads[i])
+		}
+	}
+	return out
 }
 
 // Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no

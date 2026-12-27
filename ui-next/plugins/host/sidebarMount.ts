@@ -1,3 +1,4 @@
+import type { TabsItem } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Description, TabsStore } from '../../shell';
 import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
@@ -5,6 +6,8 @@ import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import { pluginOf } from './extensionDeclarations';
+import { contributorSignature, ownMark } from './notices';
 import type { PluginEntry } from './pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -77,7 +80,12 @@ export function connectionComing(route: ExtensionViewRoute, known: ConnectionsSt
 }
 
 export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding };
-export type SidebarGroup = { readonly node: ShellTreeNode; readonly leaves: readonly SidebarLeaf[] };
+export type SidebarGroup = {
+  readonly node: ShellTreeNode;
+  readonly leaves: readonly SidebarLeaf[];
+  /** Whose the entries are that other plugins added, by the entry's node id: who, and the plugin's mark where it has one. */
+  readonly theirs: ReadonlyMap<string, { readonly note: string; readonly mark?: TabsItem['mark'] }>;
+};
 export type SidebarMount = {
   readonly group: SidebarGroup | undefined;
   readonly scope: string | null | undefined;
@@ -151,7 +159,16 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     id: `${groupId}/${binding.offer}`, icon: 'box',
     label: duplicates.has(binding.declaration.label) ? `${binding.declaration.label} (${binding.offer})` : binding.declaration.label,
   } }));
-  return { leaves, node: { id: groupId, label: info.declaration.label, icon: 'layers', children: leaves.map(leaf => leaf.node) } };
+  const theirs = new Map<string, { note: string; mark?: TabsItem['mark'] }>();
+  for (const { binding, node } of leaves) {
+    const contributor = pluginOf(binding.offer);
+    if (contributor !== entry.id) {
+      // The inventory's name, as the contributor's tabs and cards say it: nothing of one plugin signs itself as another.
+      theirs.set(node.id, { note: `From ${contributorSignature([], authority, contributor)}`, mark: ownMark(authority, contributor, node.icon) });
+    }
+  }
+
+  return { leaves, theirs, node: { id: groupId, label: info.declaration.label, icon: 'layers', children: leaves.map(leaf => leaf.node) } };
 }
 
 export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null): ExtensionViewRoute {
@@ -178,7 +195,10 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
   const leaf = entry?.phase === 'ready' && (listed || connectionComing(route, known) || sidebarScope(entry, route, known) !== undefined) ? viewLeaf(authority, entry, route, dynamic) : undefined;
   const connectionName = known?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name;
   const title = leaf?.node.label ?? 'View unavailable';
-  return { title, icon: 'box', pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],
+  // The tab of another plugin's view carries that plugin's mark, as its entry does.
+  const contributor = leaf && pluginOf(route.offer);
+  const mark = contributor === undefined || contributor === route.plugin ? undefined : authority?.sourceMark(contributor);
+  return { title, icon: 'box', ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],
     scope: route.connection === undefined ? undefined : { id: route.connection, label: connectionName ?? '' }, facets: connectionName ? [connectionName] : [] };
 }
 

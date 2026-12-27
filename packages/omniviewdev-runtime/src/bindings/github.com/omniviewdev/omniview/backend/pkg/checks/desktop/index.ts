@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    ApplyAnswer,
     Check,
     ChecksAnswer,
     CoverageAnswer,
@@ -16,8 +17,15 @@ export {
     Explanation,
     ExportAnswer,
     Finding,
+    FixOffer,
+    FixRun,
+    FixesAnswer,
     ListAnswer,
+    Mark,
+    MarksAnswer,
     NotLoaded,
+    OffersAnswer,
+    PreviewAnswer,
     Quarantine,
     SkippedType,
     SourceCoverage,

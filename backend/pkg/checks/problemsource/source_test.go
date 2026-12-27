@@ -76,10 +76,15 @@ func (h *host) Coverage(string, string) resource.CheckConnectionCoverage {
 	return h.coverage
 }
 
-func (h *host) TypeNames(string, string, string) [3]string {
+func (h *host) TypeNamed(string, string, string) string { return "" }
+
+func (h *host) TypeNames(_, _, typ string) [3]string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.named++
+	if typ != "widget" {
+		return [3]string{}
+	}
 	return [3]string{"Widget"}
 }
 
@@ -391,7 +396,7 @@ func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 			}
 		})
 		r.changed()
-		require.Equal(t, "Only partly checked: 1 type.", r.rows()["types:incomplete"].Title)
+		require.Equal(t, "Only partly checked: 1 type: a.", r.rows()["types:incomplete"].Title)
 
 		r.host.set(func() { r.host.damaged, r.host.coverage = true, resource.CheckConnectionCoverage{Off: true} })
 		r.changed()

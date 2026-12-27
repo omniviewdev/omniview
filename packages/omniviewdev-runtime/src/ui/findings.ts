@@ -82,7 +82,7 @@ export type ConnectionFindingV1 = {
 export type NotCheckedV1 = { readonly type: string; readonly why: string };
 
 /**
- * What is known of the open findings of the plugin's own checks on a connection. Notes (`info` and below), snoozed and suppressed findings are not among them.
+ * What is known of the open findings of the plugin's own checks on a connection. Notes (`info` and below), snoozed and suppressed findings are not among them: of those `muted` and `mutedTargets` speak.
  *
  * - `loading`, `unavailable`: as in `FindingsV1`.
  * - `ready` with `checked: true`: every check of the plugin that is on judged all it was to, and they had something to look at, so with no finding and `muted` at 0 nothing is wrong. A check that is off, shipped so or switched off, is not a gap,
@@ -93,12 +93,18 @@ export type NotCheckedV1 = { readonly type: string; readonly why: string };
  *
  * `findings` are at most 200 rows, and `total` counts the findings, those of rows that are left out among them. `muted` counts the findings that somebody snoozed or suppressed: they are in neither, and with any, an empty list is not "nothing is
  * wrong".
+ *
+ * `mutedTargets` are the objects that those are on, so that a page that says by its own lists what fails leaves them out. They are read for at most 5,000 muted findings: where `muted` is more than their counts together, not every object is
+ * told. Absent on a host that predates it.
  */
 export type ConnectionFindingsV1 =
   | { readonly state: 'loading' }
   | { readonly state: 'unavailable' }
-  | { readonly state: 'ready'; readonly checked: true; readonly total: number; readonly muted: number; readonly findings: readonly ConnectionFindingV1[] }
-  | { readonly state: 'ready'; readonly checked: false; readonly why?: string | undefined; readonly notChecked: readonly NotCheckedV1[]; readonly total: number; readonly muted: number; readonly findings: readonly ConnectionFindingV1[] };
+  | { readonly state: 'ready'; readonly checked: true; readonly total: number; readonly muted: number; readonly mutedTargets?: readonly MutedTargetV1[] | undefined; readonly findings: readonly ConnectionFindingV1[] }
+  | { readonly state: 'ready'; readonly checked: false; readonly why?: string | undefined; readonly notChecked: readonly NotCheckedV1[]; readonly total: number; readonly muted: number; readonly mutedTargets?: readonly MutedTargetV1[] | undefined; readonly findings: readonly ConnectionFindingV1[] };
+
+/** An object with muted findings, and how many it has. Nothing else is said of them: not what they say, nor which checks made them. */
+export type MutedTargetV1 = { readonly target: GraphResourceTarget; readonly count: number };
 
 const LOADING: { readonly state: 'loading' } = { state: 'loading' };
 const UNAVAILABLE: { readonly state: 'unavailable' } = { state: 'unavailable' };

@@ -6,11 +6,11 @@ import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
 import { ConditionCell, LineContext } from './ConditionCell';
-import { sameFixes, UNSEARCHED } from './model';
+import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { NOTHING_READ, PROBLEMS_EMPTY, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved, Coverage } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
+import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -71,7 +71,11 @@ function DetailsButton({ condition }: { readonly condition: Condition }) {
     return null;
   }
 
-  return <IconButton icon={DETAILS_ICON} label={detailsLabel(condition)} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} onClick={() => details?.(condition)} />;
+  // A finding with a fix has one button all the same, which says that there is one.
+  const label = condition.fixable === true ? fixLabel(condition) : detailsLabel(condition);
+  return (
+    <IconButton icon={condition.fixable === true ? FIX_ICON : DETAILS_ICON} label={label} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} {...tip(label)} onClick={() => details?.(condition)} />
+  );
 }
 
 /** The button of a folded row, in the place of the Open of a row of one. */
@@ -152,9 +156,31 @@ function Facet({ problems, name, facet, query }: { readonly problems: Problems; 
   );
 }
 
+/** The search that the notes of a list took the place of, which outlives the tool's body. */
+const BEFORE_NOTES = new WeakMap<Problems, string>();
+
+/** The one chip of the notes, with how many are open: it lists them in the place of the search, and a second press goes back to that. */
+function NotesFacet({ problems, notes, query }: { readonly problems: Problems; readonly notes: number; readonly query: string }) {
+  const pressed = ` ${query} `.includes(' is:note ');
+  return (
+    <button type="button" tabIndex={0} className={styles.facet} aria-pressed={pressed} onClick={() => {
+      if (pressed) {
+        problems.search(BEFORE_NOTES.get(problems) ?? '');
+      } else {
+        BEFORE_NOTES.set(problems, query);
+        problems.search(NOTES);
+      }
+    }}>
+      <Chip size="small" tone="muted">{`${NOTES_CHIP} ${String(notes)}`}</Chip>
+    </button>
+  );
+}
+
 /** The search and what its matches can be narrowed by, and why the host would not run the text as it is. */
 function Search({ problems, snapshot }: { readonly problems: Problems; readonly snapshot: ProblemsSnapshot }) {
-  const { query, refusal, severities, categories, failed, rows, unsure } = snapshot;
+  const { query, refusal, severities, categories, failed, rows, unsure, notes } = snapshot;
+  // Also while it is pressed, so that there is a way back when the last note goes.
+  const noted = notes > 0 || ` ${query} `.includes(' is:note ');
   // Of an empty list that could not be read, the empty state says so.
   const stale = failed && (rows.length > 0 || unsure.length > 0);
   const [draft, setDraft] = useState(query);
@@ -170,7 +196,8 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
       <SearchField label={SEARCH_LABEL} value={draft} invalid={refusal !== undefined} onValueChange={(value) => {
         setDraft(value); setAsked(value); problems.search(value); 
       }} />
-      {severities.map((facet) => <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />)}
+      {severities.map((facet) => (noted && facet.value === 'info' ? null : <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />))}
+      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
       <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
       {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
@@ -299,7 +326,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     run?.();
   } })));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
   // One that is open again, while what resolved was read before that, stands once: as open.
@@ -412,8 +439,12 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     }
   }, [asked, query, problems]);
 
-  // The foot counts out of all that is open, as the tab does. A search can also find what somebody put away, which is none of those: then it counts what it found.
-  const among = putAway > 0 ? total - unsureTotal : openTotal;
+  // The foot counts out of all that is open, as the tab does. A search can also find what somebody put away, or notes, which are none of those: then it counts what it found, and says of notes that they are.
+  const found = total - unsureTotal;
+  // Of the evaluated matches, those of severity `info` are the notes.
+  const notesFound = severities.find((facet) => facet.value === 'info')?.count ?? 0;
+  const among = putAway > 0 || notesFound > 0 ? found : openTotal;
+  const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -503,7 +534,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: nouns.one, plural: nouns.other }}
                     />
                   )}
                   <Unsure rows={unsure} total={unsureTotal} />

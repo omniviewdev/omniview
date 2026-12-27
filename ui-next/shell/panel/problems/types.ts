@@ -3,7 +3,7 @@ import type { Subject } from '../subject';
 // What the Problems tool lists (ch16 S74, S121): what is wrong now. The host keeps the list (its registry, which the window reads page by page through its problems service) and the tool only draws what it answered:
 // the window merges, orders and counts nothing. The tool knows no plugin and no product.
 
-/** How bad it is, in the host's scale. Each that is open counts on the tab, whose number has the tone of the worst. */
+/** How bad it is, in the host's scale. Each that is open counts on the tab, whose number has the tone of the worst; an `info` one that could be evaluated is a note, which does not count. */
 export type Severity = 'fatal' | 'error' | 'warning' | 'info';
 
 /** A finding of a check, by what the host names it with: what a row of one opens. */
@@ -31,6 +31,8 @@ export type Condition = {
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** The finding's check declares a fix that runs: its sheet says what it offers. */
+  readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
   readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
   /** A row listed under its group. */
@@ -84,6 +86,8 @@ export type ProblemsSnapshot = {
   readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
+  /** How many rows the search of the notes lists, the stale ones among them, whatever is searched for. A note says what may break later or is weakly secured: it is no problem and is none of `open`. */
+  readonly notes: number;
 };
 
 /** A problem that resolved: the row it was. `resolved` says when (`02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known), and `times` how often where that was more than once. */

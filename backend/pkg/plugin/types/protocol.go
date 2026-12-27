@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // The plugin protocols this host runs, declared once. Everything that depends on the answer is derived from these two numbers and never repeated: the protocols the loader offers go-plugin and the clients it
@@ -58,6 +60,12 @@ type Incompatibility struct {
 	WaitsFor string `json:"waitsFor,omitempty"`
 	// MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
 	MinOmniview *HostVersion `json:"minOmniview,omitempty"`
+	// Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
+	// fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
+	Contract bool `json:"contract,omitempty"`
+	// Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+	// thing before it has read the inventory again.
+	Fit string `json:"fit,omitempty"`
 }
 
 // HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
@@ -86,16 +94,48 @@ func (i Incompatibility) String() string {
 	if i.MinOmniview != nil {
 		return "Needs Omniview " + i.MinOmniview.String() + " or newer. Update Omniview, or install an earlier version of this plugin."
 	}
-	if i.Wire {
+	if i.Wire || i.Contract {
 		return IncompatibleSentence
 	}
 	return fmt.Sprintf("%s It uses plugin protocol %d; this Omniview accepts %s.", IncompatibleSentence, i.PluginProtocol, i.Accepted)
 }
 
-// IncompatibleError is the loader's typed decision that a plugin speaks a protocol this host does not run. It is found by type (IncompatibilityOf) and never by its text; its own text is the host's sentence.
-type IncompatibleError struct{ Incompatibility }
+// Unfit is why a plugin's contract.json does not fit this build. It is apart from Incompatibility because it holds names,
+// and the facts that travel with `plugin/unloaded` hold none.
+type Unfit struct {
+	// Fit is the check's word (contract.Fit: too-new, too-old, missing).
+	Fit string `json:"fit"`
+	// Lacks are the first of what this build does not offer, and More the number of the rest.
+	Lacks []Lack `json:"lacks,omitempty"`
+	More  int    `json:"more,omitempty"`
+}
 
-func (e *IncompatibleError) Error() string { return e.String() }
+// Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+// revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+type Lack struct {
+	Surface string `json:"surface"`
+	Item    string `json:"item,omitempty"`
+	Needs   int    `json:"needs,omitempty"`
+	Has     int    `json:"has,omitempty"`
+}
+
+// IncompatibleError is the loader's typed decision that a plugin speaks a protocol this host does not run. It is found by type (IncompatibilityOf) and never by its text; its own text is the host's sentence.
+type IncompatibleError struct {
+	Incompatibility
+	// Unfit is set where the refusal is by the plugin's contract.json; the protocol numbers then say nothing.
+	Unfit *Unfit
+}
+
+func (e *IncompatibleError) Error() string {
+	if e.Unfit != nil {
+		words := contract.Fit(e.Unfit.Fit).Words()
+		if e.WaitsFor != "" {
+			return "Waits for " + e.WaitsFor + ", which " + words + "."
+		}
+		return "This plugin " + words + "."
+	}
+	return e.String()
+}
 
 // IncompatibilityOf returns the facts of a refusal by protocol number anywhere in err's chain.
 func IncompatibilityOf(err error) (Incompatibility, bool) {

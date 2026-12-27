@@ -37,7 +37,8 @@ const (
 
 // host is what the checks host answers of the one connection that it has.
 type host struct {
-	engine *checks.Engine
+	undecided int
+	engine    *checks.Engine
 
 	mu       sync.Mutex
 	serving  bool
@@ -74,6 +75,14 @@ func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
 	query.Connection = engineID
 	return h.engine.Findings(query)
 }
+
+func (h *host) Undecided(string, string, string, string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.undecided
+}
+
+func (h *host) TypeNamed(string, string, string) string { return "" }
 
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
@@ -749,5 +758,102 @@ func TestTheFindingsOfAnotherObjectUnderTheNameAreNotSaid(t *testing.T) {
 			assert.Len(t, got.Listed, open, "listed for %q", incarnation)
 			assert.Empty(t, got.Uncovered, "for %q: what the checks hold of another object waits for no list", incarnation)
 		}
+	})
+}
+
+func TestTheRowsOfAListSayWhatWasFoundAndKeepNotKnownFromNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		rows := []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}, {Key: addressKey(t, "other"), Incarnation: ""}}
+
+		why, got := r.source.Rows(plugin, connection, "widget", rows)
+		require.Empty(t, why)
+		require.Len(t, got, 2)
+		assert.Equal(t, severity.Error, got[0].Worst)
+		assert.Equal(t, "Widget has failed", got[0].Listed[0].Title)
+		assert.Zero(t, got[1].Open)
+
+		until := time.Now().Add(time.Hour)
+		require.NoError(t, r.registry.Snooze(checksOf(plugin, connection), "f:open", until))
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Zero(t, got[0].Open)
+		assert.Equal(t, 1, got[0].Snoozed, "a snoozed finding is not an empty place")
+		assert.True(t, got[0].SnoozedUntil.Equal(until))
+
+		_, got = r.source.Rows(plugin, "another", "widget", rows)
+		assert.Zero(t, got[0].Open, "a finding of another connection marks no row")
+
+		r.host.set(func() {
+			r.host.coverage = covered(func(rows []checks.CoverageRow) { rows[0].First, rows[1].First = true, true })
+		})
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Equal(t, "not-yet", got[1].Uncovered, "checks that have not run are not an empty place")
+
+		r.host.set(func() { r.host.coverage, r.host.undecided = covered(), 1 })
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Equal(t, 1, got[1].CouldNotJudge, "an object that one check could not judge is not an empty place")
+
+		why, _ = r.source.Rows(plugin, connection, "gadget", nil)
+		assert.Equal(t, "no-check", why)
+	})
+}
+
+func TestAResolvingFindingOfARowStandsUntilItIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		// It is no longer said, and cools down.
+		r.registry.Publish(checksOf(plugin, connection), nil, nil)
+
+		_, got := r.source.Rows(plugin, connection, "widget", []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}})
+		assert.Equal(t, 1, got[0].Open)
+		assert.Equal(t, severity.Error, got[0].Worst)
+		require.Len(t, got[0].Listed, 1)
+		assert.Equal(t, "Widget has failed (resolving)", got[0].Listed[0].Title)
+	})
+}
+
+func TestARowIsNotEmptyWhereACheckSkippedObjects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.host.set(func() {
+			r.host.coverage = covered(func(rows []checks.CoverageRow) { rows[0].Skipped = 3 })
+		})
+
+		why, got := r.source.Rows(plugin, connection, "widget", []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}})
+		require.Empty(t, why)
+		assert.Equal(t, 1, got[0].CouldNotJudge)
+	})
+}
+
+func TestARowNamesItsCauseAndNotItsOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		named := func(key, id, name string) problems.Record {
+			out := record(t, key, plugin+"/failed", id, severity.Error)
+			out.TargetName = name
+			return out
+		}
+		source := checksOf(plugin, connection)
+		r.registry.Publish(source, []problems.Record{
+			named("f:caused", "one-caused", "a"), named("f:owned", "one-owned", "b"),
+			named("f:cause", "node", "node-1"), named("f:owner", "set", "web"),
+		}, nil)
+		ref := func(key string) problems.Ref { return problems.Ref{Source: source, Key: key} }
+		r.registry.Link(source, []problems.Link{
+			{To: ref("f:caused"), From: ref("f:cause"), Thing: nil, Kind: problems.LinkCauses, Weak: false, Reason: ""},
+			{To: ref("f:owned"), From: ref("f:owner"), Thing: nil, Kind: problems.LinkPartOf, Weak: false, Reason: ""},
+		}, nil)
+		view := healthsource.New(healthsource.Config{
+			Host: r.host, Registry: r.registry, Published: r.host, Checks: r.engine.Checks,
+			Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return func(*problems.Record) bool { return true } }),
+		})
+
+		_, got := view.Rows(plugin, connection, "widget", []healthsource.Row{
+			{Key: addressKey(t, "one-caused"), Incarnation: ""}, {Key: addressKey(t, "one-owned"), Incarnation: ""},
+		})
+		assert.Equal(t, []healthsource.Cause{{Name: "node-1", Probable: false}}, got[0].Causes)
+		assert.Empty(t, got[1].Causes, "an owner is no cause")
 	})
 }

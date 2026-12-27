@@ -31,7 +31,7 @@ describe('the contract in the runtime package', () => {
     expect(readdirSync(path.join(to, 'sdk/pkg/contract/snapshots')).length).toBeGreaterThan(0);
     // Written anew, not copied with the module cache's read-only mode, so that the next build can write over it.
     expect(statSync(path.join(to, 'sdk/pkg/contract/index.json')).mode & 0o200).not.toBe(0);
-    expect(copyContract(to, '0.37.0')?.comparesAs).toBe('0.37.0');
+    expect(copyContract(to, '0.99.0')?.comparesAs).toBe('0.99.0');
   });
 
   it('is copied without Go, with no word of an app', () => {

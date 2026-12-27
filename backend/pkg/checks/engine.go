@@ -174,6 +174,8 @@ type Target struct {
 	// Type is the type pattern of the check's target, and Provider the provider it targets.
 	Type     string
 	Provider string
+	// Severity is what a person set for the check on a connection, in the coverage of one: empty for the declared one.
+	Severity severity.Severity
 }
 
 // Targets lists what the loaded checks of an owner read, whether or not a connection is watched.
@@ -401,6 +403,11 @@ func (e *Engine) Coverage(connection string) Coverage { return e.store.Coverage(
 // growing says the sink is slower than the engine: the queue is not bounded, because dropping a transition would lose a
 // record of what happened.
 func (e *Engine) Stats() Stats { return e.store.Stats() }
+
+// Undecided counts the checks that could not decide of one subject; see [Store.Undecided].
+func (e *Engine) Undecided(connection, typ, key string) int {
+	return e.store.Undecided(connection, typ, key)
+}
 
 // Evaluations returns how many evaluations of a check on a subject the engine has made. It does not move while nothing
 // changes.
