@@ -135,7 +135,7 @@ func (j *joiner) recordedKeys(root *Resource) linkedRootKeys {
 	connection := access.Key{Plugin: root.PluginID, Connection: root.Route.Connection}
 	read := linkedRootKeys{walked: false, keys: nil, read: nil}
 	if connection == access.HostKey() || j.l.current(connection, address.Type) {
-		read.read, _ = j.keysHeld(links.Resource{
+		read.read = j.keysHeld(links.Resource{
 			Plugin: root.PluginID, Connection: root.Route.Connection, Type: address.Type, Scope: access.ScopeKey(address.Scope), Name: address.ID,
 		}, nil)
 	}
@@ -376,7 +376,7 @@ func (j *joiner) node(ctx context.Context, node int) error {
 	} else if j.values != nil {
 		j.keys = append(j.keys, j.read...)
 	} else if connection == access.HostKey() || j.l.current(connection, self.Type) {
-		j.keys, _ = j.keysHeld(self, j.keys)
+		j.keys = j.keysHeld(self, j.keys)
 	}
 	slices.SortFunc(j.keys, compareKeys)
 	for i, key := range j.keys {
@@ -556,7 +556,7 @@ func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRu
 		return none, false
 	}
 	if rule.Join == graphhistory.JoinPair {
-		j.farKeys, _ = j.keysHeld(far, j.farKeys[:0])
+		j.farKeys = j.keysHeld(far, j.farKeys[:0])
 		if !sharesHeld(j.keys, j.farKeys, rule.With) {
 			return none, false
 		}
@@ -569,7 +569,7 @@ func (j *joiner) recordedHolder(far links.Resource, rule *graphhistory.KeyLinkRu
 func (j *joiner) candidate(ctx context.Context, far links.Resource, rule *graphhistory.KeyLinkRule) (endAdmission, bool) {
 	var none endAdmission
 	if rule.Join == graphhistory.JoinPair {
-		j.farKeys, _ = j.keysHeld(far, j.farKeys[:0])
+		j.farKeys = j.keysHeld(far, j.farKeys[:0])
 		if !sharesHeld(j.keys, j.farKeys, rule.With) {
 			return none, false
 		}
@@ -655,12 +655,12 @@ func (j *joiner) hostNodes() map[links.Resource][]links.Key {
 }
 
 // keysHeld is [links.Reader.Keys] of the index and of the host's own nodes.
-func (j *joiner) keysHeld(resource links.Resource, into []links.Key) ([]links.Key, bool) {
+func (j *joiner) keysHeld(resource links.Resource, into []links.Key) []links.Key {
 	if resource.Plugin == access.HostPlugin && resource.Connection == access.HostConnection {
-		keys, held := j.hostNodes()[resource]
-		return append(into, keys...), held
+		return append(into, j.hostNodes()[resource]...)
 	}
-	return j.l.src.Keys(resource, into)
+	keys, _ := j.l.src.Keys(resource, into)
+	return keys
 }
 
 // lookup is [links.Reader.Lookup] of the index and, for a node that no history holds, of the host's own nodes: the history joins those with what it holds.
@@ -824,7 +824,7 @@ func (j *joiner) pairValues(node int, far links.Resource, rule *graphhistory.Key
 	if len(held) == 0 {
 		return "", "", false
 	}
-	j.farKeys, _ = j.keysHeld(far, j.farKeys[:0])
+	j.farKeys = j.keysHeld(far, j.farKeys[:0])
 	primary, foundPrimary := leastShared(held, j.farKeys, rule.Kind)
 	secondary, foundSecondary := leastShared(held, j.farKeys, rule.With)
 	return primary, secondary, foundPrimary && foundSecondary

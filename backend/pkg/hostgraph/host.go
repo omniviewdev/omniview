@@ -870,7 +870,8 @@ func digestOfKeys(nodes []Node) [sha256.Size]byte {
 	encoder := json.NewEncoder(hash)
 	for i := range nodes {
 		// A node is plain data, which encodes.
-		_ = encoder.Encode(&nodes[i])
+		_ = encoder.Encode([]string{nodes[i].Type, nodes[i].Scope, nodes[i].Name})
+		_ = encoder.Encode(nodes[i].Keys)
 	}
 	var sum [sha256.Size]byte
 	hash.Sum(sum[:0])
