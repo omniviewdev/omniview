@@ -2,6 +2,7 @@ package resource_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -206,12 +207,25 @@ func TestAFixSaidNoToIsNotAskedForAWhile(t *testing.T) {
 	})
 }
 
-// What a fix changes under root data is neither answered, nor asked, nor written to the activity file.
-func TestAFixOfARootPayloadWritesNoValueToTheActivityFile(t *testing.T) {
-	const before, after = "listen-before-7", "listen-after-9"
+// What a fix changes under root data, and a credential that only a decoding shows, are neither answered, nor asked, nor
+// written to the activity file.
+func TestAFixOfAWithheldValueWritesNoneToTheActivityFile(t *testing.T) {
+	encoded := func(secret string) string {
+		return base64.StdEncoding.EncodeToString([]byte(`{"password":"` + secret + `"}`))
+	}
+	for name, tc := range map[string]struct{ path, before, after string }{
+		"under root data":                  {"/data/app.conf", "listen-before-7", "listen-after-9"},
+		"a credential that base64 carries": {"/spec/blob", encoded("c4n4ry-before"), encoded("c4n4ry-after")},
+	} {
+		t.Run(name, func(t *testing.T) { requireUnwritten(t, tc.path, tc.before, tc.after) })
+	}
+}
+
+func requireUnwritten(t *testing.T, changed, before, after string) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		r := newRepairWindow(t, sdkaction.Change{
-			Path: "/data/app.conf", Op: sdkaction.ChangeReplace, Before: `"` + before + `"`, After: `"` + after + `"`,
+			Path: changed, Op: sdkaction.ChangeReplace, Before: `"` + before + `"`, After: `"` + after + `"`,
 		})
 		offer := r.offer(t)
 		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
@@ -234,7 +248,7 @@ func TestAFixOfARootPayloadWritesNoValueToTheActivityFile(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			written = written || bytes.Contains(held, []byte("/data/app.conf"))
+			written = written || bytes.Contains(held, []byte(changed))
 			assert.NotContains(t, string(held), before, path)
 			assert.NotContains(t, string(held), after, path)
 			return nil

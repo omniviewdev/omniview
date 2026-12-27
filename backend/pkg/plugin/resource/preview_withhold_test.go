@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -66,7 +67,6 @@ func TestAPluginDryRunHidesWhatAPageHides(t *testing.T) {
 		"/spec/other":                        `{"replicas":3}`,
 		"/spec/url":                          `"https://registry.example/v2?token=abc123"`,
 		"/spec/key":                          `"-----BEGIN PRIVATE KEY-----"`,
-		"/spec/blob":                         `"eyJwYXNzd29yZCI6ImEifQ=="`,
 		"/spec/copy":                         `"{\"a\":1}"`,
 		"/data":                              `"north"`,
 		"/data/app.conf":                     `"listen 80"`,
@@ -90,4 +90,39 @@ func TestAPluginDryRunHidesWhatAPageHides(t *testing.T) {
 
 		assert.Equal(t, len(covered) != 0, withholds(path, value), "%s %s", path, value)
 	}
+}
+
+// A credential that only a decoding shows is not told, though a page shows the string: the dry run reads it as the params
+// of a fix are read. What is secret by its name alone is judged as a page judges it.
+func TestAPluginDryRunTellsNoEncodedCredential(t *testing.T) {
+	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	encoded := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+	document, line := encoded(`{"password":"c4n4ry-value"}`), encoded("token=c4n4ry-value-0123456789")
+
+	for path, value := range map[string]string{
+		"/spec/blob":   `"` + document + `"`,
+		"/spec/copy":   `"` + line + `"`,
+		"/spec/nested": `{"a":{"b":"` + document + `"}}`,
+		"/spec/items":  `[{"note":"` + line + `"}]`,
+	} {
+		assert.True(t, withholds(path, value), path)
+	}
+	for path, value := range map[string]string{
+		"/spec/blob":                         `"` + encoded("listen on port eighty") + `"`,
+		"/spec/automountServiceAccountToken": `true`,
+		"/spec":                              `{"automountServiceAccountToken":true}`,
+	} {
+		assert.False(t, withholds(path, value), path)
+	}
+}
+
+// A segment of digits is an item of a list or a member of a map, and the path alone does not say which.
+func TestAPluginDryRunReadsADigitSegmentBothWays(t *testing.T) {
+	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: [][]resourcecatalog.WriteOnlyStep{
+		{{Kind: resourcecatalog.SegmentField, Name: "limits"}, {Kind: resourcecatalog.SegmentMapValue}},
+		{{Kind: resourcecatalog.SegmentField, Name: "keys"}, {Kind: resourcecatalog.SegmentItem}},
+	}})
+
+	assert.True(t, withholds("/limits/8080", `3`), "a member of a map")
+	assert.True(t, withholds("/keys/0", `3`), "an item of a list")
 }

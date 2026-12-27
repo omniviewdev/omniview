@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -224,23 +225,31 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 	var differs, other, unsure []string
 	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
 		now, then := see(change.Before, change.Op != sdkaction.ChangeAdd), see(change.After, change.Op != sdkaction.ChangeRemove)
-		if before, at := of.was[change.Path]; at && !before.unknown && !then.unknown && before != then {
+		before, read := of.was[change.Path]
+		if read && !before.unknown && !then.unknown && before != then {
 			other = append(other, change.Path)
 		}
 		was, at := of.wrote[change.Path]
 		switch {
 		case !at:
-			for path := range of.wrote {
-				if under(path, change.Path) || under(change.Path, path) {
-					unsure = append(unsure, change.Path)
-					break
-				}
+			switch {
+			case slices.ContainsFunc(slices.Collect(maps.Keys(of.wrote)), func(path string) bool {
+				return under(path, change.Path) || under(change.Path, path)
+			}):
+				unsure = append(unsure, change.Path)
+			// The fix did not write here, so what the rollback puts is not what the fix found. A shortened preview of the
+			// fix does not say where it wrote.
+			case !of.short && len(of.wrote) != 0 && (now.unknown || now != then):
+				other = append(other, change.Path)
 			}
 		// Where nobody knows whether the fix wrote, what differs from it is not known to be a change since.
 		case was.unknown || now.unknown || of.unanswered && was != now:
 			unsure = append(unsure, change.Path)
 		case was != now:
 			differs = append(differs, change.Path)
+		// What was there before the fix was not told, so what is put there now cannot be held against it.
+		case before.unknown && !then.unknown:
+			unsure = append(unsure, change.Path)
 		}
 	}
 	var notes []access.Note

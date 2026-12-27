@@ -12,7 +12,8 @@ import (
 )
 
 // PreviewWithholds says which values of a dry run are never told (see [actions.Host]): those that a page of the object
-// would cover ([coveredOf]), and those of which only the object beside them could say.
+// would cover ([coveredOf]), those whose strings the decoding of a fix's params finds a secret in, and those of which
+// only the object beside them could say.
 func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(path, value string) bool, error) {
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
@@ -34,27 +35,27 @@ func withholdsDryRun(places resourcecatalog.WriteOnly) func(path, value string) 
 			return true
 		}
 		decoded, read := readDocument(value)
-		return !read || covers(places, path, decoded)
+		walk := readWalk{looked: 0, read: 0, own: ""}
+		return !read || covers(places, path, decoded) || walk.secretString(decoded)
 	}
 }
 
-// covers says that the pages' rule covers something of a value where it stands in an object. The object is not at hand:
-// what is built around the value is the way to it alone, a list for a segment of digits and a group for any other.
-func covers(places resourcecatalog.WriteOnly, path string, value resourcev2.Value) bool {
-	if path != "" {
-		segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
-		for _, segment := range slices.Backward(segments) {
-			var around resourcev2.Value
-			if isIndex(segment) {
-				around.Kind, around.List = packedSourceListKind, []resourcev2.Value{value}
-			} else {
-				around.Kind, around.Map = packedSourceMapKind, map[string]resourcev2.Value{unescapeSegment(segment): value}
-			}
-			value = around
+// secretString says that a string of a value may hold a secret by the reading of the params of a fix (see
+// [readWalk.secretText]), which decodes what a page's rule takes as it is: a credential that base64 carries stays
+// untold under any name. It reads no name of the value itself, which [covers] judges as a page does.
+func (w *readWalk) secretString(value resourcev2.Value) bool {
+	if w.looked++; w.looked > maxReadNodes {
+		return true
+	}
+	if value.Kind == valueKindString {
+		return w.secretText(value.String, 0)
+	}
+	for _, member := range value.Map {
+		if w.secretString(member) {
+			return true
 		}
 	}
-	found, err := coveredOf(value, places)
-	return err != nil || len(found) != 0
+	return slices.ContainsFunc(value.List, w.secretString)
 }
 
 func liesInAList(path, value string) bool {
@@ -72,6 +73,42 @@ func liesInAList(path, value string) bool {
 // isIndex says a segment of a pointer may be an item of a list.
 func isIndex(segment string) bool {
 	return segment == "-" || segment != "" && strings.Trim(segment, "0123456789") == ""
+}
+
+// covers says that the pages' rule covers something of a value where it stands in an object. The object is not at hand:
+// what is built around the value is the way to it alone, a list for a segment of digits and a group for any other. A
+// segment of digits may be a member of a group too, which the path does not say: a mark of the type that is reached by
+// reading it so covers the value as well.
+func covers(places resourcecatalog.WriteOnly, path string, value resourcev2.Value) bool {
+	var segments []string
+	if path != "" {
+		segments = strings.Split(strings.TrimPrefix(path, "/"), "/")
+	}
+	if slices.ContainsFunc(segments, isIndex) && marksAMember(places.Paths, segments) {
+		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
+	}
+	for _, segment := range slices.Backward(segments) {
+		var around resourcev2.Value
+		if isIndex(segment) {
+			around.Kind, around.List = packedSourceListKind, []resourcev2.Value{value}
+		} else {
+			around.Kind, around.Map = packedSourceMapKind, map[string]resourcev2.Value{unescapeSegment(segment): value}
+		}
+		value = around
+	}
+	found, err := coveredOf(value, places)
+	return err != nil || len(found) != 0
+}
+
+// marksAMember says that a place of the type is at or above the end of the segments, each read as a member's name.
+func marksAMember(paths [][]resourcecatalog.WriteOnlyStep, segments []string) bool {
+	for depth, segment := range segments {
+		var marked bool
+		if paths, marked = resourcecatalog.Under(paths, depth, unescapeSegment(segment), false); marked {
+			return true
+		}
+	}
+	return false
 }
 
 func unescapeSegment(segment string) string {
