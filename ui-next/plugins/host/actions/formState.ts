@@ -242,9 +242,8 @@ export function liveOf(state: FormState, old: boolean): Readonly<Record<string, 
   }));
 }
 
-/** The parameters that show what stands in the chosen objects, and that may be left alone. */
-const leftable = (schema: Schema): readonly string[] =>
-  Object.entries(schema.properties ?? {}).filter(([name, property]) => property.path !== undefined && schema.required?.includes(name) !== true).map(([name]) => name);
+/** The parameters that show what stands in the chosen objects. Each may be left alone: the SDK refuses a required one that names a path. */
+const leftable = (schema: Schema): readonly string[] => Object.entries(schema.properties ?? {}).filter(([, property]) => property.path !== undefined).map(([name]) => name);
 
 /** What an empty field is called, by JSON Pointer, beside what the form says of each field. */
 export function liveLeft(schema: Schema, live: Readonly<Record<string, SchemaFormLive>> | undefined): Readonly<Record<string, SchemaFormLive>> | undefined {
