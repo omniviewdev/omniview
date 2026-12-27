@@ -2003,6 +2003,10 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
+        } else if (declaration.placement === 'resource-panel' || declaration.placement === 'connection-panel') {
+          state = 'waiting';
+          sentence = `${who} is waiting: Omniview does not draw panels yet.`;
+          brief = { problem: 'Omniview does not draw panels yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;

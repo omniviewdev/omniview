@@ -459,6 +459,9 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	if !slices.Contains(targets[*action.Offer], *action.Point) {
 		return refuse(where+".action.point", "an explicit binding of the destination view offer to this exact point")
 	}
+	if point, ok := LookupHostPoint(*action.Point); ok && point.Panel != nil {
+		return refuse("action of "+named("offer", held.index, held.offer.ID), "a point whose view is opened, which a panel is not")
+	}
 	return checkOpener(named("offer", held.index, held.offer.ID), *action.Point, targets[held.offer.ID])
 }
 

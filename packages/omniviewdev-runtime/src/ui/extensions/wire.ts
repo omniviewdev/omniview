@@ -1,6 +1,7 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
+import { PANELS } from './outlets.gen.js';
 import type { Answered, Connected, Outlet, Served } from './outletTests.js';
 import type { Selector } from './typeselect.js';
 import type { ColumnValueV1, ColumnWidthV1, MenuActionItemV1 } from './v2.js';
@@ -582,6 +583,9 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
   const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
   const opened = action?.kind === 'openView' ? hostPointOf(action.point) : undefined;
+  if (opened && PANELS[opened.protocol.id as keyof typeof PANELS]) {
+    fail(`action of offer "${offer.id}"`, 'a point whose view is opened, which a panel is not');
+  }
   if (opened && !(offer.kind === 'menu' && placed)) {
     fail(`target of the binding of offer "${offer.id}"`, 'host/resource-item, the menu of the resource whose tab it opens');
   }
@@ -644,6 +648,9 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
         if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
         if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
       }
+      // A view that lost its bindings is not loaded, and a heading that opened it would open nothing.
+      const { opens } = offer as { readonly opens?: string };
+      if (opens !== undefined && !offers.get(opens)?.targets.size) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin');
     });
   }
 }

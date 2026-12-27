@@ -459,6 +459,21 @@ test('a type of another plugin that any offer links to, by its link or by a cond
     await assert.rejects(compile(root), reason);
   }
 
+  // `requires` may be written as grants, where an operation of one grant never reaches a type of another.
+  const grants = (...written: string[]) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - plugin: ${OWNER}\n      grants: [${written.join(', ')}]\n`;
+  write(descriptor, tab(linked));
+  write(yaml, grants(`{operations: [enumerate], resource_types: ['widgets:/cogs']}`, `{operations: [get], resource_types: ['widgets:acme.io/*']}`));
+  await compile(root);
+  for (const [requires, change, reason] of [
+    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /linked of offer "tab": expected types/],
+    [`${grants(`{operations: [get], resource_types: ['widgets:acme.io/*']}`)}      operations: [get]\n`, tab(linked), /operations and resource_types, or grants/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /linked of offer "tab": expected types/],
+  ] as const) {
+    write(yaml, requires);
+    write(descriptor, change);
+    await assert.rejects(compile(root), reason);
+  }
+
   // A panel is lowered with its size and what its heading opens.
   write(yaml, asks('get', 'widgets:acme.io/*'));
   write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
@@ -466,6 +481,16 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   await compile(root);
   const panel = JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))).offers.find((offer: { id: string }) => offer.id === 'limits');
   assert.deepEqual([panel.size, panel.requests, panel.protocol], ['small', [], 'host/resource-panel@1']);
+
+  // A heading is pressed where no resource is chosen: what it opens is a view of the plugin's at a sidebar, not a tab of a resource.
+  const opening = (point: string) => `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {${point}} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ about: defineViewOffer(${point}.protocol,{label:'About',requests:[],targets:[${point}]}),
+      limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',opens:'about'}) }});`;
+  write(path.join(src, 'views.tsx'), 'export function about() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, opening('sidebar'));
+  await compile(root);
+  write(descriptor, opening('details'));
+  await assert.rejects(compile(root), /opens of offer "limits": expected a view offer of this plugin at a sidebar/);
 
   // Types of one's own need no requires.
   write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');

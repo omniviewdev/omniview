@@ -82,6 +82,14 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
+  it('says of a panel that it waits, because nothing draws one yet', async () => {
+    const offers = [{ id: 'limits', label: 'Limits', kind: 'view', protocol: 'host/connection-panel@1', requests: [], size: 'small' }] as const satisfies readonly ExtensionOffer[];
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel' }], { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['waiting', 'Peer › Limits is waiting: Omniview does not draw panels yet.']]);
+    a.dispose();
+  });
+
   it('lists at most 8 columns of one plugin on a list, and says of the rest that they are over the limit', async () => {
     const offers = Array.from({ length: 9 }, (_, index) => ({ id: `c${String(index)}`, label: `C${String(index)}`, kind: 'cell' as const, protocol: 'host/column@1' as const, requests: [] as const, value: { label: `l${String(index)}` } }));
     const when = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }];
