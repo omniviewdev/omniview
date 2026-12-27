@@ -4,7 +4,7 @@ package window
 
 /*
 #cgo pkg-config: gtk4 webkitgtk-6.0
-void omniviewEndPageWithWindow(void *window);
+#include "release_linux.h"
 */
 import "C"
 

@@ -3,6 +3,8 @@
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
 
+#include "release_linux.h"
+
 static GtkWidget *findWebView(GtkWidget *widget) {
     if (WEBKIT_IS_WEB_VIEW(widget)) return widget;
     for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL; child = gtk_widget_get_next_sibling(child)) {
