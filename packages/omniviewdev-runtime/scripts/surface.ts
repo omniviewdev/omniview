@@ -594,7 +594,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     ],
     pr: 2501,
     reason: 'The owner approved on 27 December 2026 that the finite metric hooks and their types leave the plugin entry before 0.37, with no new major. No plugin calls them.',
-    revision: 67,
+    revision: 66,
   },
   {
     surface: 'host/ui-contribution@1',
