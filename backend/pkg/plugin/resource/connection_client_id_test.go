@@ -69,7 +69,7 @@ func refusedTo(id string) types.ConnectionStatus {
 func toldOff(emitter *recordingEmitter) int {
 	off := 0
 	for _, event := range emitter.EventsWithKey(EventConnectionStatus) {
-		if payload, ok := event.Data[0].(ConnectionStatusPayload); ok && payload.Status != "CONNECTED" && (payload.Status != "PENDING" || payload.Name != "") {
+		if payload, ok := event.Data[0].(ConnectionStatusPayload); ok && payload.Status != "CONNECTED" && payload.Status != "PENDING" {
 			off++
 		}
 	}

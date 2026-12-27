@@ -361,6 +361,31 @@ export class Lack {
 }
 
 /**
+ * LentType is one type pattern of an export, and whether any grant lends changing it.
+ */
+export class LentType {
+    "type": string;
+    "changes"?: boolean;
+
+    /** Creates a new LentType instance. */
+    constructor($$source: Partial<LentType> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LentType instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LentType {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LentType($$parsedSource as Partial<LentType>);
+    }
+}
+
+/**
  * PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
  */
 export class PluginInfo {
@@ -405,6 +430,12 @@ export class PluginInfo {
      * Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
      */
     "unfit"?: Unfit | null;
+
+    /**
+     * Lends are the types of its connections that the plugin lends to others, each once, as the SDK reads its exports
+     * (config.ConnectionExport.Pairs): the window shows these and reads no grant of the manifest itself.
+     */
+    "lends"?: LentType[];
 
     /**
      * Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
@@ -501,11 +532,12 @@ export class PluginInfo {
         const $$createField17_0 = $$createType10;
         const $$createField18_0 = $$createType12;
         const $$createField19_0 = $$createType14;
-        const $$createField21_0 = $$createType7;
-        const $$createField22_0 = $$createType16;
+        const $$createField20_0 = $$createType16;
+        const $$createField22_0 = $$createType7;
         const $$createField23_0 = $$createType18;
         const $$createField24_0 = $$createType20;
-        const $$createField26_0 = $$createType22;
+        const $$createField25_0 = $$createType22;
+        const $$createField27_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -525,20 +557,23 @@ export class PluginInfo {
         if ("unfit" in $$parsedSource) {
             $$parsedSource["unfit"] = $$createField19_0($$parsedSource["unfit"]);
         }
+        if ("lends" in $$parsedSource) {
+            $$parsedSource["lends"] = $$createField20_0($$parsedSource["lends"]);
+        }
         if ("undeclaredCapabilities" in $$parsedSource) {
-            $$parsedSource["undeclaredCapabilities"] = $$createField21_0($$parsedSource["undeclaredCapabilities"]);
+            $$parsedSource["undeclaredCapabilities"] = $$createField22_0($$parsedSource["undeclaredCapabilities"]);
         }
         if ("refusedRequirements" in $$parsedSource) {
-            $$parsedSource["refusedRequirements"] = $$createField22_0($$parsedSource["refusedRequirements"]);
+            $$parsedSource["refusedRequirements"] = $$createField23_0($$parsedSource["refusedRequirements"]);
         }
         if ("connectionAccess" in $$parsedSource) {
-            $$parsedSource["connectionAccess"] = $$createField23_0($$parsedSource["connectionAccess"]);
+            $$parsedSource["connectionAccess"] = $$createField24_0($$parsedSource["connectionAccess"]);
         }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField24_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField25_0($$parsedSource["idRefused"]);
         }
         if ("interruptedProcess" in $$parsedSource) {
-            $$parsedSource["interruptedProcess"] = $$createField26_0($$parsedSource["interruptedProcess"]);
+            $$parsedSource["interruptedProcess"] = $$createField27_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -639,7 +674,7 @@ export class Unfit {
      * Creates a new Unfit instance from a string or object.
      */
     static createFrom($$source: any = {}): Unfit {
-        const $$createField1_0 = $$createType24;
+        const $$createField1_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lacks" in $$parsedSource) {
             $$parsedSource["lacks"] = $$createField1_0($$parsedSource["lacks"]);
@@ -664,13 +699,15 @@ const $$createType11 = Incompatibility.createFrom;
 const $$createType12 = $Create.Nullable($$createType11);
 const $$createType13 = Unfit.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = RefusedRequirement.createFrom;
+const $$createType15 = LentType.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = ConnectionAccess.createFrom;
+const $$createType17 = RefusedRequirement.createFrom;
 const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = IDRefusal.createFrom;
-const $$createType20 = $Create.Nullable($$createType19);
-const $$createType21 = InterruptedProcess.createFrom;
+const $$createType19 = ConnectionAccess.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = IDRefusal.createFrom;
 const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = Lack.createFrom;
-const $$createType24 = $Create.Array($$createType23);
+const $$createType23 = InterruptedProcess.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Lack.createFrom;
+const $$createType26 = $Create.Array($$createType25);

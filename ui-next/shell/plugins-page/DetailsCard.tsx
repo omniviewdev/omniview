@@ -73,9 +73,10 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Reads', value: installed?.reads ?? '' },
     { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{installed.shares}</span> },
-    { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
+    { label: 'Source', value: installed !== undefined ? sourceOf(installed) : published?.shared === true ? `Shared by ${published.publisher_name}` : 'Registry' },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
-    { label: 'Channel', value: channel },
+    // Shared builds have no channels, and a prerelease is not a stable release.
+    { label: 'Channel', value: published?.shared === true ? '' : channel },
     { label: 'Provides', value: installed === undefined ? '' : capabilityList(installed.capabilities) },
     { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
   ];

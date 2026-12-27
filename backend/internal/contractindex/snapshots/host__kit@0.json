@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 65,
+  "revision": 66,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9c3459d2259f0297c31249266447c1e3f5c22c76514a749576065c871b3dba18",
+  "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4460,6 +4460,10 @@
     {
       "key": "member:CapacityMapGroup.note",
       "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.to",
+      "since": 66
     },
     {
       "key": "member:CapacityMapGroup.units",
@@ -12798,8 +12802,16 @@
       "since": 60
     },
     {
+      "key": "member:PanelReadState.error.code",
+      "since": 66
+    },
+    {
       "key": "member:PanelReadState.error.message",
       "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.reason",
+      "since": 66
     },
     {
       "key": "member:PanelReadState.freshness",

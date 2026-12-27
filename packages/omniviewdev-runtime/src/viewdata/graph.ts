@@ -7,7 +7,7 @@ import * as ViewData from './client';
 import { openSourceDenial } from './failure';
 import { freshAnswers } from './freshness';
 import { busyWait, retryWait } from './retry';
-import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { failedState, loadingState, ownState, refusedState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility } from './store';
 
 /** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
@@ -259,7 +259,7 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           if (closed || denied) return;
           const refusal = openSourceDenial(error);
           if (refusal) {
-            deny(failedState(refusal.cause.code, hostState));
+            deny(refusal.notLent ? refusedState(parseAppError(error), refusal) : failedState(refusal.cause.code, hostState));
             return;
           }
           // Release this listener and its window slot before attempting another open, even on the last failure.

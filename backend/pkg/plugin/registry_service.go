@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/keycustody"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -38,6 +39,15 @@ func NewRegistryService(manager Manager, authorize func(context.Context) bool) *
 type RegistryList struct {
 	Registries     []Registry `json:"registries"`
 	CanStoreTokens bool       `json:"canStoreTokens"`
+	// Shared is the registry of plugins shared with the person. It is not one that Settings lists.
+	Shared SharedRegistry `json:"shared"`
+}
+
+// SharedCatalog is the plugins shared with the person.
+type SharedCatalog struct {
+	Plugins []registry.AvailablePlugin `json:"plugins"`
+	// SignInRequired means that a member of a publisher sees more after signing in again.
+	SignInRequired bool `json:"signInRequired"`
 }
 
 func (s *RegistryService) permitted(ctx context.Context) error {
@@ -56,7 +66,7 @@ func (s *RegistryService) ListRegistries(ctx context.Context) (RegistryList, err
 	}
 	entries := s.set.snapshot()
 	list := RegistryList{
-		Registries: make([]Registry, 1, len(entries)+1), CanStoreTokens: s.set.tokens.Available(),
+		Registries: make([]Registry, 1, len(entries)+1), CanStoreTokens: s.set.tokens.Available(), Shared: s.set.shared.state(),
 	}
 	list.Registries[0] = s.set.pm.primaryRegistry()
 	for _, entry := range entries {
@@ -106,6 +116,59 @@ func (s *RegistryService) RemoveRegistry(ctx context.Context, source string) err
 	return nil
 }
 
+// StartSharedSignIn begins the sign-in to the plugins shared with the person, or returns the one under way. The person approves
+// it in a browser. EventRegistriesChanged says that it ended.
+func (s *RegistryService) StartSharedSignIn(ctx context.Context) (SharedSignIn, error) {
+	if err := s.permitted(ctx); err != nil {
+		return SharedSignIn{}, err
+	}
+	return s.set.shared.start(keycustody.ByAPerson().Context(ctx))
+}
+
+// CancelSharedSignIn gives up the sign-in under way.
+func (s *RegistryService) CancelSharedSignIn(ctx context.Context) error {
+	if err := s.permitted(ctx); err != nil {
+		return err
+	}
+	s.set.shared.cancel()
+	return nil
+}
+
+// SignOutShared ends the sign-in on this computer, and on the marketplace if it can be reached. Installed plugins stay.
+func (s *RegistryService) SignOutShared(ctx context.Context) error {
+	if err := s.permitted(ctx); err != nil {
+		return err
+	}
+	prompt, cancel := registryPromptContext(keycustody.ByAPerson().Context(ctx))
+	defer cancel()
+	s.set.shared.signOut(prompt)
+	return nil
+}
+
+// ListSharedPlugins lists the plugins shared with the person.
+func (s *RegistryService) ListSharedPlugins(ctx context.Context, source string) (SharedCatalog, error) {
+	client, ctx, err := s.client(ctx, source)
+	if err != nil {
+		return SharedCatalog{}, err
+	}
+	plugins, signInRequired, err := client.ListSharedPlugins(ctx)
+	for i := range plugins {
+		plugins[i].Official = false
+	}
+	if regclient.IsNotFound(err) {
+		err = errSharedFailed // The route is missing, which says nothing about a plugin.
+	}
+	return SharedCatalog{Plugins: plugins, SignInRequired: signInRequired}, s.readError(source, err)
+}
+
+// readError is registryReadError in the words of the registry of shared plugins, where the source is that.
+func (s *RegistryService) readError(source string, err error) error {
+	if _, shared, _ := s.set.shared.open(); shared.Source != source {
+		return registryReadError(err)
+	}
+	return sharedReadError(err)
+}
+
 func (s *RegistryService) changed() {
 	s.set.pm.emitter.Emit(EventRegistriesChanged, nil)
 }
@@ -124,7 +187,7 @@ func (s *RegistryService) client(ctx context.Context, source string) (*registry.
 	}
 	person := keycustody.ByAPerson().Context(ctx)
 	if err = s.set.pm.askForToken(person, client); err != nil {
-		return nil, ctx, registryReadError(err)
+		return nil, ctx, s.readError(source, err)
 	}
 	return client, person, nil
 }
@@ -158,7 +221,7 @@ func registryReadError(err error) error {
 			return errors.New("The registry did not find this package.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
 		}
 	}
-	return errors.New("The registry request failed. Check the registry URL and try again.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
+	return errRegistryRequest
 }
 
 func (s *RegistryService) ListRegistryPlugins(ctx context.Context, source string) ([]registry.AvailablePlugin, error) {
@@ -181,6 +244,13 @@ func (s *RegistryService) GetRegistryReleaseHistory(ctx context.Context, source,
 	if err != nil {
 		return RegistryReleaseHistory{}, err
 	}
+	if _, shared, _ := s.set.shared.open(); shared.Source == source {
+		// Shared builds have no channels, whatever channel this host follows.
+		versions, more, sharedErr := client.GetPluginVersionsPage(ctx, pluginID, releasechannel.Stable, max(page, 0))
+		return RegistryReleaseHistory{
+			Versions: s.set.pm.markUnfit(pluginID, versions), EffectiveChannel: releasechannel.Stable, ShowFeatureChannels: false, More: more,
+		}, sharedReadError(sharedErr)
+	}
 	history, err := s.set.pm.registryReleaseHistory(ctx, client, pluginID, channel, page)
 	return history, registryReadError(err)
 }
@@ -192,7 +262,7 @@ func (s *RegistryService) ListRegistryChannels(ctx context.Context, source, plug
 	}
 	channels, err := client.ListChannels(ctx, pluginID)
 	if err != nil {
-		return nil, registryReadError(err)
+		return nil, s.readError(source, err)
 	}
 	active := make([]string, 0, len(channels))
 	for _, channel := range channels {
@@ -209,7 +279,7 @@ func (s *RegistryService) GetRegistryReadme(ctx context.Context, source, pluginI
 		return "", err
 	}
 	readme, err := client.GetPluginReadme(ctx, pluginID)
-	return readme, registryReadError(err)
+	return readme, s.readError(source, err)
 }
 
 func (s *RegistryService) GetRegistryReviews(ctx context.Context, source, pluginID string, page int) ([]registry.Review, error) {
@@ -218,5 +288,5 @@ func (s *RegistryService) GetRegistryReviews(ctx context.Context, source, plugin
 		return nil, err
 	}
 	reviews, err := client.GetPluginReviews(ctx, pluginID, page)
-	return reviews, registryReadError(err)
+	return reviews, s.readError(source, err)
 }

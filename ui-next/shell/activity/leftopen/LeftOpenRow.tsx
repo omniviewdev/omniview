@@ -5,7 +5,7 @@ import type { LeftOpenEntry } from './types';
 
 // One row of what was left open, the same in Activity and on Home. Its own module with no store and no binding: Home loads it when it has a row to draw.
 
-const GLYPHS: Readonly<Record<LeftOpenEntry['state'], IconName>> = { open: 'pause', not_read: 'circle-help', not_known: 'triangle-alert' };
+const GLYPHS: Readonly<Record<LeftOpenEntry['state'], IconName>> = { open: 'pause', not_read: 'circle-help', not_known: 'circle-help' };
 const HOUR = 3_600_000;
 const KINDS: Readonly<Record<LeftOpenEntry['who']['kind'], string>> = { person: 'You', agent: 'Agent', automation: 'Automation' };
 

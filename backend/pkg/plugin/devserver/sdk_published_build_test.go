@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
@@ -285,7 +286,7 @@ func TestPublishedManagedBuildRefusesAnSDKChangedDuringTheBuild(t *testing.T) {
 	// window between the before and after verifications.
 	wrapper := filepath.Join(sdktest.TempDir(t), "go")
 	script := fmt.Sprintf("#!/bin/sh\n%q \"$@\"\nstatus=$?\nif [ \"$1\" = build ]; then cp %q go.mod; fi\nexit $status\n", build.goPath, alternate)
-	require.NoError(t, os.WriteFile(wrapper, []byte(script), 0o700))
+	require.NoError(t, testexec.WriteFile(wrapper, []byte(script), 0o700))
 
 	watcher := build.watcher(t, wrapper, build.world.Policy(build.sdk, second))
 	err = watcher.buildPlugin(true, "", time.Now())

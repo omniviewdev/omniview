@@ -161,12 +161,13 @@ func (r *Relay) reaches(pluginID, connectionID string) reach {
 }
 
 // offeredAgain finds the change that a person was asked about in the catalog of its connection as it is now. The host looks, for no agent.
-func (r *Relay) offeredAgain(ctx context.Context, asked ToolInfo, route ResourceRoute, selection resourceActionSelection, reached reach) (ToolInfo, error) {
+// called is the tool of the agent's call, which its access is of.
+func (r *Relay) offeredAgain(ctx context.Context, called, asked ToolInfo, route ResourceRoute, selection resourceActionSelection, reached reach) (ToolInfo, error) {
 	host := invocation.HostContext(ctx)
 	if _, lifetime := asked.Resource.Observation.Generation(); retiredLifetime(lifetime) {
 		// A plugin that was started anew has none of its connections. This one ran when the person was asked, and a Disconnect since would
 		// have ended the question.
-		_, err := r.connections.StartConnection(host, route.PluginID, route.Route.Connection)
+		_, err := r.startFor(host, route.PluginID, route.Route.Connection, called) // A yes to the action is no press on Connect.
 		switch {
 		case resourcev2.ErrorCode(err) == codeConflict: // The host starts no connection that moved.
 			return ToolInfo{}, errConsentMoved

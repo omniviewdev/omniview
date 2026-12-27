@@ -670,7 +670,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
   readonly kind: 'overview';
   readonly definition: OverviewPageDefinition;
-  readonly usePage: (context: ContextV1) => DetailPageViewV1;
+  readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
@@ -823,6 +823,14 @@ export type ColumnLayoutsHostV1 = {
   readonly unreadable: () => boolean;
   /** The function a table calls with the whole layout the person chose (`DataTable.onLayoutChange`, `ColumnChooser.onLayoutChange`): one for each scope, the same function every time. The choice is applied before it returns, and it does nothing while the scope is not `writable`. */
   readonly writer: (scope: string) => (next: DataTableLayout) => void;
+};
+
+/**
+ * What an overview page's hook is told beyond `ContextV1`: the plugin's connections, as a custom page has them, for what the page says of its own (`context.route.connection`): the state and the host's word for it, the labels. A host that predates the member gives none:
+ * a page says nothing of the connection then, and never "not connected".
+ */
+export type OverviewContextV1 = ContextV1 & {
+  readonly connections?: ConnectionsHostV1 | undefined;
 };
 
 /**

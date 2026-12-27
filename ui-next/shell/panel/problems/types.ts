@@ -171,6 +171,8 @@ export type Coverage = {
   readonly read: number;
   /** The ones that are not, each with what a person can do about it; with no `run` there is nothing to do now. */
   readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
+  /** The ones that are lost now: not those a person left off, nor those that were never read. */
+  readonly lost?: Coverage['unread'] | undefined;
   /** The list of connections is not known. */
   readonly failed: boolean;
   /** The connections were not listed yet: nothing is claimed. */

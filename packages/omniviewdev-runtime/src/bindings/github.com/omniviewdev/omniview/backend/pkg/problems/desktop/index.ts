@@ -9,6 +9,7 @@ export {
 export {
     Count,
     Facets,
+    LostConnection,
     NotRead,
     PublishAnswer,
     Read,

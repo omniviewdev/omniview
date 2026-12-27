@@ -7,7 +7,7 @@ import * as ViewData from './client';
 import { openSourceDenial, sourceSyncFailure } from './failure';
 import { lostOpens, retryWait } from './retry';
 import { freshAnswers } from './freshness';
-import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { failedState, loadingState, ownState, refusedState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
 
 /** The sources whose answer is told whole. */
@@ -211,7 +211,7 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
         if (closed || denied) return;
         const refusal = openSourceDenial(error);
         if (refusal) {
-          deny(failedState(refusal.cause.code, hostState));
+          deny(refusal.notLent ? refusedState(parseAppError(error), refusal) : failedState(refusal.cause.code, hostState));
           return;
         }
         void stop();

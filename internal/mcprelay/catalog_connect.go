@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -58,6 +59,11 @@ func notUp(status sdktypes.ConnectionStatus, err error) string {
 	return noteStartFailed
 }
 
+// startFor starts a connection for an agent, for as long as tools stay on for it: the start can outlive the call.
+func (r *Relay) startFor(ctx context.Context, plugin, connection string, tools ...ToolInfo) (sdktypes.ConnectionStatus, error) {
+	return r.connections.StartConnection(resource.ForAgent(ctx, r.authority.standing(plugin, connection, tools)), plugin, connection)
+}
+
 // pluginOf is the plugin that the id of an entry is of.
 func pluginOf(entryID string) string {
 	plugin, _, _ := strings.Cut(entryID, "/")
@@ -91,10 +97,10 @@ func (r *Relay) connect(
 	if err != nil {
 		return "", "" // The person's choice moved.
 	}
-	// As long as a direct call may take: a login that is left open ends with it.
+	// As long as a direct call may take. The start goes on after it, and the next call joins it.
 	limited, end := context.WithTimeout(bound, toolCallTimeout)
 	defer end()
-	status, err := r.connections.StartConnection(limited, plugin, connection)
+	status, err := r.startFor(limited, plugin, connection, *discover)
 	if resourcev2.ErrorCode(err) == codeUnsupported {
 		status, err = sdktypes.ConnectionStatus{}, nil //nolint:exhaustruct // A plugin of no start says nothing of one.
 	}

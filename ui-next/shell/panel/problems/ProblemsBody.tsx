@@ -8,7 +8,7 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell, LineContext } from './ConditionCell';
 import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { NOTHING_READ, PROBLEMS_EMPTY, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
+import { NOTHING_READ, PROBLEMS_EMPTY, connectionsLost, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
 import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, headLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
@@ -203,8 +203,9 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
         setDraft(value); setAsked(value); problems.search(value); 
       }} />
       {severities.map((facet) => (noted && facet.value === 'info' ? null : <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />))}
-      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
+      {/* Last: the chips are at the end of the row, and those before it change with its press. */}
+      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
       {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
     </div>
@@ -376,10 +377,14 @@ type ProblemsBodyProps = {
   readonly coverage?: Coverage | undefined;
 };
 
+/** The connections of a menu, each with what a person can do about it. */
+const itemsOf = (connections: Coverage['unread'] | undefined) => (connections ?? []).map(({ id, label, state, run }) => ({ kind: 'action' as const, id, label, metadata: state, disabled: run === undefined, onSelect: () => {
+  run?.();
+} }));
+
 export function ProblemsBody({ problems, open, details, resolved, coverage }: ProblemsBodyProps): ReactElement {
-  const unreadMenu = useMenu(() => (coverage?.unread ?? []).map(({ id, label, state, run }) => ({ kind: 'action' as const, id, label, metadata: state, disabled: run === undefined, onSelect: () => {
-    run?.();
-  } })));
+  const unreadMenu = useMenu(() => itemsOf(coverage?.unread));
+  const lostMenu = useMenu(() => itemsOf(coverage?.lost));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, putAway, under: underHeads, open: openTotal, openUnder, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
@@ -514,6 +519,27 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     return frame(null);
   }
 
+  const partly = coverage && coverage.read < coverage.total
+    ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
+    : undefined;
+
+  // Under rows, said whatever is listed: a list of some rows is not all there is either. It counts only what was lost, so that connections which nobody uses are not said for ever.
+  const lost = coverage?.lost?.length ?? 0;
+  const belowRows = (): ReactNode => {
+    // Exactly while the tab has its dot: a loss that has lasted.
+    if (lost === 0) {
+      return null;
+    }
+
+    if (coverage?.retry !== undefined) {
+      return <>{READ_FAILED}<Button size="compact" variant="secondary" onClick={coverage.retry}>{RETRY_LABEL}</Button></>;
+    }
+
+    return <Button size="compact" variant="ghost" {...menuTrigger(lostMenu)}>{connectionsLost(lost)}</Button>;
+  };
+
+  const lostLine = rows.length === 0 && unsureTotal === 0 ? null : belowRows();
+
   // What an empty table stands for: said only of an answer to the search that is shown now.
   const nothing = (): ReactNode => {
     if (rows.length > 0 || answered !== query) {
@@ -536,9 +562,6 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       return null;
     }
 
-    const partly = coverage && coverage.read < coverage.total
-      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
-      : undefined;
     if (query !== '') {
       return say(PROBLEMS_EMPTY_ICON, NO_MATCH, partly);
     }
@@ -611,6 +634,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                       footer={{ shown: drawn, total: { kind: 'exact', value: among + late }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
+                  {lostLine === null ? null : <p className={styles.unread}>{lostLine}</p>}
                   <Unsure rows={unsure} total={unsureTotal} notRead={snapshot.notRead} />
                   {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
                 </div>,

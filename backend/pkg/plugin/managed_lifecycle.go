@@ -155,6 +155,7 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	if pm.healthChecker != nil {
 		pm.healthChecker.CancelRecovery(id)
 	}
+	pm.noteTurnedOff(id)
 	var stopErr error
 	if record.Phase == lifecycle.PhaseRunning {
 		stopErr = pm.stopPlugin(record)
