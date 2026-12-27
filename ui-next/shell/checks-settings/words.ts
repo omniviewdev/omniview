@@ -89,8 +89,8 @@ export function leftOut({ types, turnedOff, skipped, rows, sources, stale, passe
     const unknown = Object.entries(row.unknown).filter(([, count]) => (count ?? 0) > 0);
     if (unknown.length > 0) {
       const total = unknown.reduce((sum, [, count]) => sum + (count ?? 0), 0);
-      // The host counts evaluations since the last full check, not objects: an object that changes is counted again.
-      add(`unknown:${key}`, `${row.check} could not decide ${String(total)} ${total === 1 ? 'time' : 'times'} on ${row.type} since the last full check: ${unknown.map(([cause, count]) => `${causeWords(cause)} (${String(count)})`).join(', ')}`);
+      // The host counts the objects that the check cannot decide of now.
+      add(`unknown:${key}`, `${row.check} cannot decide for ${String(total)} of ${row.type}: ${unknown.map(([cause, count]) => `${causeWords(cause)} (${String(count)})`).join(', ')}`);
     }
 
     if (row.skipped > 0) {

@@ -185,8 +185,7 @@ describe('why nothing is checked', () => {
     const text = said('Not checked');
     expect(text).toContain('off-type: Not checked: every check of this type is turned off.');
     expect(text).toContain('secret-type is sensitive. These checks do not judge it: fixture/a, fixture/b');
-    // Evaluations since the last full check, not objects: one object that changes is counted again.
-    expect(text).toContain('fixture/a could not decide 3 times on w since the last full check: a value it reads is missing (2), reading it is not allowed (1)');
+    expect(text).toContain('fixture/a cannot decide for 3 of w: a value it reads is missing (2), reading it is not allowed (1)');
     expect(text).toContain('fixture/a did not reach 4 of w in the last full check: it took too much');
     expect(text).toContain('fixture/a cannot read load (metric): the plugin of the connection serves no signals');
     expect(text).toContain('A saved source is not connected: other p-1');

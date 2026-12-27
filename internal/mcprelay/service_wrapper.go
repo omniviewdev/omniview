@@ -1369,10 +1369,24 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		}
 	}
 	if person {
-		for _, scope := range cfg.goneRules() {
-			add(scope, boundedID(scope.ConnectionID), true)
+		for _, scope := range cfg.goneRules(r.isInstalled) {
+			if !scope.pluginWide() {
+				add(scope, boundedID(scope.ConnectionID), true)
+				continue
+			}
+			seen[scope] = true
+			view := cfg.pluginWideView(scope, name)
+			view.Gone, view.ReasonsTold = true, true
+			view.Reach, view.ChangingTools = cfg.reachOf(scope, nil)
+			if !cfg.PluginOn(scope.PluginID) {
+				view.Access, view.Reach = actions.AccessBlocked, ReachNever
+			}
+			out = append(out, view)
 		}
 		for _, scope := range pluginWideScopes(catalog) {
+			if seen[scope] {
+				continue
+			}
 			view := cfg.pluginWideView(scope, name)
 			view.ReasonsTold = true
 			view.Reach, view.ChangingTools = cfg.reachOf(scope, catalog)

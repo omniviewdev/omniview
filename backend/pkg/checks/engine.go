@@ -809,14 +809,16 @@ func connectionQuery(connection string) Query {
 	return Query{Connection: connection, Check: "", Subject: "", ID: "", State: "", MinSeverity: ""}
 }
 
-// gone resolves the findings on the subjects of the type that the list does not name. ts.mu is held.
+// gone resolves the findings on the subjects of the type that the list does not name, and forgets that a check could not
+// decide of them. ts.mu is held.
 func (p *pass) gone() {
-	var keys []string
+	listed := func(key string) bool {
+		held, ok := p.ts.table[p.e.seeds.key(key)]
+		return ok && held.gen == p.gen
+	}
+	keys := p.e.store.undecidedUnlisted(p.c.conn.ID, p.ts.typ, listed)
 	for f := range p.e.store.Findings(connectionQuery(p.c.conn.ID)).All() {
-		if f.Type != p.ts.typ {
-			continue
-		}
-		if held, ok := p.ts.table[p.e.seeds.key(f.Key)]; !ok || held.gen != p.gen {
+		if f.Type == p.ts.typ && !listed(f.Key) {
 			keys = append(keys, f.Key)
 		}
 	}
