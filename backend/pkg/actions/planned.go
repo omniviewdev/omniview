@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -28,7 +29,8 @@ import (
 type PreparePlanned func(ctx context.Context, owner string, request resourcev2.MutationRequest) (ApplyPlan, error)
 
 const (
-	// maxPlanRounds is how many questions one press asks at most: the plan, and the plans of what is left after writing.
+	// maxPlanRounds is how many questions one press asks at most: the plan, the plans that took its place because it
+	// changed while the person was asked, and the plans of what is left after writing.
 	maxPlanRounds = 3
 	// maxPlanAttempts is how often an object may move on under a plan, or under its write, before the run gives it up.
 	maxPlanAttempts = 3
@@ -65,6 +67,8 @@ func planned(ctx context.Context) bool {
 type PlannedOutcome struct {
 	Record  *sdkactivity.Record
 	Message string
+	// Sent says of each object a write was sent for what became of it, a line for each change that was made.
+	Sent []string
 }
 
 type plannedRun struct {
@@ -92,6 +96,8 @@ type plannedPass struct {
 	targets []plannedTarget
 	left    []access.PlannedLeft
 	dangers []string
+	// again says that the person was asked about a plan before, which no longer held at the yes.
+	again bool
 }
 
 func (p *plannedPass) release() {
@@ -141,11 +147,10 @@ func (h *Hub) RunPlanned(
 	}
 	defer h.host.Finish(ctx, &retErr)
 	request, _ := invocation.FromContext(ctx)
-	sent := false
 	defer func() {
 		if retErr != nil {
 			problem := apperror.ForResource(retErr, request.ID())
-			problem.NotDispatched = !sent
+			problem.NotDispatched = len(outcome.Sent) == 0
 			retErr = problem
 		}
 	}()
@@ -167,7 +172,7 @@ func (h *Hub) RunPlanned(
 	if err != nil {
 		return outcome, err
 	}
-	outcome, sent, err = h.planRounds(action.Context, run)
+	outcome, err = h.planRounds(action.Context, run)
 	return outcome, err
 }
 
@@ -197,45 +202,64 @@ func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare Prep
 	}, nil
 }
 
-// planRounds plans, asks and writes, and plans again for what is left. sent says whether anything was written.
-func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, bool, error) {
+// planRounds plans, asks and writes, and plans again for what is left.
+func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, error) {
 	var outcome PlannedOutcome
-	sent := false
+	// What only plans and asks ends with the window's call, or at the person's stop, also after a yes, from which the
+	// run itself goes on: nothing is planned or asked for a person who left.
+	asking, left := context.WithCancel(ctx)
+	defer left()
+	defer context.AfterFunc(windowOf(ctx), left)()
+	// wrote says that the press has written something, and moved that the plan asked about last no longer held at its yes.
+	wrote, moved := false, false
 	for round := range maxPlanRounds {
-		pass, err := h.planPass(ctx, run)
+		pass, err := h.planPass(asking, run)
 		if err != nil {
 			// What was written stands, and a later plan that cannot be used says nothing against it.
-			if round != 0 {
+			if wrote {
 				outcome.Message = planMoreToDo
-				return outcome, sent, nil
+				return outcome, nil
 			}
-			return outcome, sent, err
+			return outcome, err
 		}
 		if !pass.writes() {
 			pass.release()
-			if round == 0 {
+			if !wrote {
 				outcome.Message = nothingToWrite(run.lent.plugins.Asks, pass.plan, pass.left)
 			}
-			return outcome, sent, nil
+			return outcome, nil
 		}
-		record, written, err := h.askAndWrite(ctx, run, pass)
+		// The window stops saying what it said of the run before: a question of the host's is open.
+		planProgress(ctx, 0, 0)
+		pass.again = moved
+		another := round != maxPlanRounds-1
+		record, written, sent, err := h.askAndWrite(ctx, asking, run, pass, another)
 		pass.release()
 		if record != nil {
 			outcome.Record = record
 		}
-		sent = sent || written > 0
+		outcome.Sent = append(outcome.Sent, sent...)
+		wrote = wrote || written > 0 || len(sent) > 0
+		moved = errors.Is(err, errPlanMoved)
 		switch {
-		case err != nil && round != 0:
-			return outcome, sent, nil
+		// The yes was to another plan than the one that holds now: nothing of it was written, and that one is asked about.
+		case moved && another && windowOf(ctx).Err() == nil:
+			continue
+		case err != nil && wrote:
+			// The last yes came too late: without this only the record would say that it wrote nothing.
+			if moved {
+				outcome.Message = planMoreToDo
+			}
+			return outcome, nil
 		case err != nil:
-			return outcome, sent, err
+			return outcome, err
 		// A person who cancelled is asked nothing more.
 		case written < len(pass.targets), windowOf(ctx).Err() != nil:
-			return outcome, sent, nil //nolint:nilerr // A call that ended is no failure of what was written.
+			return outcome, nil
 		}
 	}
 	outcome.Message = planMoreToDo
-	return outcome, sent, nil
+	return outcome, nil
 }
 
 // planPass asks the plugin for its plan and holds it to what the host itself reads. An object that moved on between the
@@ -268,7 +292,7 @@ func (h *Hub) planOnce(ctx context.Context, run *plannedRun) (*plannedPass, erro
 			Suggestions: blockers, Err: nil, Fields: nil,
 		}
 	}
-	pass := &plannedPass{plan: plan, targets: nil, left: nil, dangers: nil}
+	pass := &plannedPass{plan: plan, targets: nil, left: nil, dangers: nil, again: false}
 	if err = h.holdPlan(ctx, run, pass, kinds); err != nil {
 		pass.release()
 		return nil, err
@@ -390,7 +414,8 @@ func (h *Hub) readPlanned(
 		DryRun: false, Patch: nil,
 	}
 	// Before anything is read: the plugin is lent this type for what the action does, now.
-	if _, err := run.lent.object(reference.Address); err != nil {
+	kind, err := run.lent.object(reference.Address)
+	if err != nil {
 		return request, none, err
 	}
 	admitted, err := h.admitActionPolicy(ctx, applyAdmission, applyTarget(owner, request).Invocation(applyMutation))
@@ -400,7 +425,7 @@ func (h *Hub) readPlanned(
 	apply, err := run.prepare(admitted, owner, request)
 	if err != nil {
 		if code := resourcev2.ErrorCode(err); code == "NOT_FOUND" || code == "RESET_REQUIRED" {
-			err = resourcev2.NewError("CONFLICT", "An object is gone, or another one is in its place. Choose it again.")
+			err = resourcev2.NewError("CONFLICT", goneSays(run, kind, reference.Address))
 		}
 		return request, none, err
 	}
@@ -448,7 +473,7 @@ func (h *Hub) planTarget(ctx context.Context, run *plannedRun, pass *plannedPass
 	kind := consentText(apply.DisplayName, subjectLabelRunes)
 	// The question's page shows what is hidden in a text of a plugin or an object, so each is handed over as it is.
 	shown := access.PlannedTarget{Kind: kind, ID: address.ID, Scope: plannedScope(address), Chosen: false, Changes: rows}
-	pass.dangers = planDangers(pass.dangers, address, kind, rows, target.Changes)
+	pass.dangers = planDangers(pass.dangers, address, kind, rows, target.Changes, before)
 	return plannedTarget{target: *target, request: request, write: write, apply: apply, before: before, shown: shown}, nil
 }
 
@@ -484,6 +509,7 @@ func plannedRows(apply ApplyPlan, draft resourcev2.Value, changes []resourcev2.P
 		}
 		rows = append(rows, row)
 	}
+	namePlanned(rows)
 	return rows, nil
 }
 
@@ -513,9 +539,11 @@ func plannedLeft(kind string, reference resourcev2.ResourceReference, reason str
 	}
 }
 
-// planDangers adds what the host says before the list: something removed, a value that is not shown, a right of access,
+// planDangers adds what the host says before the list: a value that is not shown, a right of access,
 // or no replicas. rows are what the question shows of the changes.
-func planDangers(dangers []string, address resourcev2.ResourceAddress, kind string, rows []access.Change, changes []resourcev2.PlanChange) []string {
+func planDangers(dangers []string, address resourcev2.ResourceAddress, kind string, rows []access.Change, changes []resourcev2.PlanChange,
+	before []resourcev2.Value,
+) []string {
 	named := kind + " " + address.ID
 	add := func(line string) {
 		if !slices.Contains(dangers, line) {
@@ -529,11 +557,12 @@ func planDangers(dangers []string, address resourcev2.ResourceAddress, kind stri
 	if strings.Contains(address.Type, "rbac.authorization.k8s.io") {
 		add("Changes a right of access: " + named)
 	}
+	// A removal of one value has its own line in the list, and no second one here. A whole block that goes is said first.
 	for i := range changes {
 		change := &changes[i]
 		switch {
-		case change.Op == resourcev2.PlanRemove:
-			add("Removes " + change.Path + " from " + named)
+		case change.Op == resourcev2.PlanRemove && (before[i].Kind == mcpMapKind || before[i].Kind == applyListKind):
+			add("Removes all of " + dotted(planSteps(change.Path)) + " from " + named)
 		case change.Path == "/spec/replicas" && change.Value != nil && (change.Value.Int == "0" || change.Value.Uint == "0"):
 			add("Sets the replicas of " + named + " to 0")
 		}
@@ -545,28 +574,32 @@ func plannedEvent(kind sdkaction.EventType) ActionEventDTO {
 	return ActionEventDTO{Type: kind, Data: nil, Error: nil, Activity: nil, Run: nil, refused: false, wroteNothing: false}
 }
 
-// askAndWrite asks the person about one plan and writes it. written counts the targets that are now as the plan said.
-func (h *Hub) askAndWrite(ctx context.Context, run *plannedRun, pass *plannedPass) (*sdkactivity.Record, int, error) {
+// askAndWrite asks the person about one plan and writes it. asking ends what is done before the writes; ctx is the run's,
+// and the writes go on from it. more says that another question may follow this one. written counts the targets that are now as the plan said; sent says what became of those
+// a write was sent for.
+func (h *Hub) askAndWrite(
+	ctx, asking context.Context, run *plannedRun, pass *plannedPass, more bool,
+) (*sdkactivity.Record, int, []string, error) {
 	action := run.action
-	stamp, err := sourceStamp(ctx, action.source)
+	stamp, err := sourceStamp(asking, action.source)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	confirmation, requests, err := h.plannedQuestion(ctx, run, pass, stamp)
+	confirmation, requests, err := h.plannedQuestion(asking, run, pass, stamp)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	// The question ends with the plugin's process and with the lent connection, as with the window.
 	lifetime, ended := context.WithCancel(action.source.Lifetime)
 	defer ended()
 	defer context.AfterFunc(ctx, ended)()
-	parent, children, approval, err := h.confirmBatch(ctx, lifetime, confirmation, requests, nil)
+	parent, children, approval, err := h.confirmBatch(asking, lifetime, confirmation, requests, nil)
 	if parent == nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	record := func() *sdkactivity.Record { return new(parent.Current()) }
 	if err != nil {
-		return record(), 0, err
+		return record(), 0, nil, err
 	}
 	defer approval.end()
 	// The yes was to what was shown: the plan is made again, and the writes are those of the second.
@@ -580,8 +613,12 @@ func (h *Hub) askAndWrite(ctx context.Context, run *plannedRun, pass *plannedPas
 	}
 	if err != nil {
 		now.release()
-		finishBatchRefusal(approval.ctx, parent, children, err)
-		return record(), 0, err
+		if more && errors.Is(err, errPlanMoved) {
+			takenOver(parent, children)
+		} else {
+			finishBatchRefusal(approval.ctx, parent, children, err)
+		}
+		return record(), 0, nil, err
 	}
 	defer now.release()
 	writeCtx, cancel := context.WithCancel(writeCtx)
@@ -591,8 +628,8 @@ func (h *Hub) askAndWrite(ctx context.Context, run *plannedRun, pass *plannedPas
 		Sequence: 1, Event: plannedEvent(sdkaction.EventReady),
 		Terminal: false, ResultUnavailable: false,
 	})
-	written := h.writePlanned(writeCtx, windowOf(ctx), run, approval, now, parent, children)
-	return record(), written, nil
+	written, sent := h.writePlanned(writeCtx, windowOf(ctx), run, approval, now, parent, children)
+	return record(), written, sent, nil
 }
 
 // plannedQuestion is the host's question about a plan, and the runs it would record, one for each object.
@@ -608,6 +645,7 @@ func (h *Hub) plannedQuestion(
 	planned := &access.Planned{
 		Dangers: pass.dangers, Targets: nil, Left: pass.left,
 		Stops: descriptor.Accepts.Selection == sdkaction.SelectOne, Warnings: pass.plan.Warnings, OwnAccess: run.ownAccess,
+		Again: pass.again,
 	}
 	requests := make([]resourcev2.ActionRequest, len(pass.targets))
 	for i := range pass.targets {
@@ -636,13 +674,26 @@ func (h *Hub) plannedQuestion(
 	return confirmation, requests, nil
 }
 
+// takenOver ends the run of a question that another about the same press takes the place of: nothing is said against it.
+func takenOver(parent Recording, children []Recording) {
+	for _, child := range children {
+		markBatchSkipped(child)
+	}
+	presentation := parent.Current().Presentation
+	presentation.Message = "The plan changed. It was asked again."
+	event := cancelledActionEvent()
+	event.Activity = &presentation
+	recordPredispatchSnapshot(parent, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
+}
+
 // writePlanned writes the targets in the plan's order, each once, and records what became of each. It answers how many
-// are now as the plan said. window is the call that pressed: once it is over, by Cancel or a window that went, what is
-// being written runs to its end and nothing more is sent.
+// are now as the plan said, and what became of those a write was sent for. window is the call that pressed: once it is
+// over, by Cancel or a window that went, what is being written runs to its end and nothing more is sent.
 func (h *Hub) writePlanned(
 	ctx, window context.Context, run *plannedRun, approval *batchApproval, now *plannedPass, parent Recording, children []Recording,
-) int {
+) (int, []string) {
 	var tally batchTally
+	var wrote []string
 	written, stop := 0, false
 	one := run.action.Request.ExpectedDescriptor.Accepts.Selection == sdkaction.SelectOne
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
@@ -655,6 +706,7 @@ func (h *Hub) writePlanned(
 		}
 		target := &now.targets[i]
 		lines := plannedLines(target.shown.Changes)
+		planProgress(ctx, i+1, len(children))
 		sent, err := h.writeUnmoved(ctx, window, run, approval, now.plan.Warnings, target, child)
 		event := plannedEvent(sdkaction.EventComplete)
 		if err != nil {
@@ -686,6 +738,9 @@ func (h *Hub) writePlanned(
 		ended.Event = event
 		recordActionSnapshot(child, ended)
 		tally.add(snapshotOutcome(ended))
+		if sent {
+			wrote = append(wrote, sentLines(target, event.Type)...)
+		}
 		if err == nil {
 			written++
 			continue
@@ -695,8 +750,53 @@ func (h *Hub) writePlanned(
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
+	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	tally.finish(parent, parent.Current().Presentation.Title)
-	return written
+	return written, wrote
+}
+
+// sentLines say what became of a target that a write was sent for, always in a line at least: the changes made, cleaned
+// as its record's are, or in the host's words that it was not written or that this is not known. Nothing is read back
+// from the record: a store that is full, or cannot save, keeps no text of it.
+func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
+	object := plannedObject(target.shown.Kind, target.shown.ID, target.shown.Scope)
+	switch ended {
+	case sdkaction.EventComplete:
+		var lines []string
+		for line := range strings.Lines(agentout.Redact(plannedLines(target.shown.Changes))) {
+			lines = append(lines, object+": "+strings.TrimSuffix(line, "\n"))
+		}
+		if len(lines) == 0 {
+			return []string{object + ": written."}
+		}
+		return lines
+	case sdkaction.EventUnknown:
+		return []string{object + ": not known whether it was written."}
+	case sdkaction.EventError, sdkaction.EventCancelled, sdkaction.EventReady, sdkaction.EventProgress, sdkaction.EventAffected:
+	}
+	return []string{object + ": not written."}
+}
+
+// goneSays is the sentence for an object that is not the one that was named. One that the person did not choose is the
+// plan's, and its name is the plugin's own text.
+func goneSays(run *plannedRun, kind string, address resourcev2.ResourceAddress) string {
+	chosen := slices.ContainsFunc(run.chosen, func(reference resourcev2.ResourceReference) bool {
+		return reflect.DeepEqual(reference.Address, address)
+	})
+	if !chosen {
+		return "An object that the plan changes is gone, or another one is in its place."
+	}
+	return plannedObject(consentText(kind, subjectLabelRunes), address.ID, plannedScope(address)) +
+		" is gone, or another one is in its place. Choose it again."
+}
+
+// plannedObject names one object of a plan in a sentence of the host's.
+func plannedObject(kind, id string, scope []string) string {
+	object := kind + " " + visibleText(id)
+	if len(scope) != 0 {
+		object += " (" + visibleText(strings.Join(scope, ", ")) + ")"
+	}
+	return object
 }
 
 // nothingToWrite is what the window is told of a plan that writes nothing: that all is already so, only where the plan
@@ -752,7 +852,8 @@ func planFailed(plugin string, err error) error {
 	}
 	return &resourcev2.ResourceOperationError{
 		Code: own.Code, Title: "It could not be planned", Message: pluginSaid(plugin, own.Message),
-		Suggestions: suggestions, Err: own, Fields: nil,
+		// What it refused of the input, by its place: shown at the form's own fields, under the plugin's name.
+		Suggestions: suggestions, Err: own, Fields: own.Fields,
 	}
 }
 
@@ -791,7 +892,7 @@ func plannedLines(rows []access.Change) string {
 		if before == "" {
 			before = "not shown"
 		}
-		lines.WriteString(visibleText(row.Path) + ": " + before + " -> " + after + "\n")
+		lines.WriteString(row.Name + ": " + before + " -> " + after + "\n")
 	}
 	// The record's own redaction takes out what looks secret, as of every run's words.
 	text := lines.String()
@@ -812,7 +913,10 @@ func (h *Hub) writeUnmoved(
 			return sent, err
 		}
 		// A conflict is the owner's refusal: nothing was written.
-		again, planErr := h.planPass(ctx, run)
+		replan, left := context.WithCancel(ctx)
+		defer left()
+		defer context.AfterFunc(window, left)()
+		again, planErr := h.planPass(replan, run)
 		if planErr != nil {
 			return sent, err
 		}

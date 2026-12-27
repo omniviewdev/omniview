@@ -14,7 +14,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const maxActionBatchChildren = 50
+// maxActionBatchChildren is the most runs one batch records: a plan writes one for each of its objects, and the batch is
+// recorded before its question is asked. A bulk run and a delete take fewer, by their own bounds.
+const maxActionBatchChildren = resourcev2.MaxPlanTargets
 
 // ErrActionRetryUnavailable does not distinguish missing, foreign, changed or
 // ineligible attempts. A retry must resolve and authorize the target afresh.

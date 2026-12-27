@@ -11,7 +11,8 @@
     "id": { "type": "string", "maxLength": 128 },
     "points": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Point" } },
     "offers": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Offer" } },
-    "bindings": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Binding" } }
+    "bindings": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/Binding" } },
+    "facts": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/FactSet" } }
   },
   "$defs": {
     "Point": {
@@ -46,11 +47,22 @@
         "action": { "$ref": "#/$defs/Action" },
         "linked": { "$ref": "#/$defs/Linked" },
         "value": { "$ref": "#/$defs/ValueSource" },
+        "facts": { "$ref": "#/$defs/FactSet" },
         "width": { "type": "string", "maxLength": 32 },
         "align": { "type": "string", "maxLength": 32 },
         "size": { "type": "string", "maxLength": 32 },
         "opens": { "type": "string", "maxLength": 128 },
         "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
+      }
+    },
+    "FactSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "types", "fields"],
+      "properties": {
+        "protocol": { "type": "string", "maxLength": 267 },
+        "types": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/Selector" } },
+        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } }
       }
     },
     "Binding": {

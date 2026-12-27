@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { factSetFits } from '../../omniviewdev-runtime/src/ui/extensions/outletTests';
 import { prepareExtensions } from '../src/extensions/build';
 import { omniviewBundleV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
@@ -799,4 +800,45 @@ test('the feature of a section that reads links is given what was read as its se
     [written('linked: LinkedV2', 'signal: AbortSignal', 'signal: AbortSignal'), 'a signal where what was read is given, for a lent type'],
     [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
   ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
+});
+
+test('a set of facts that the owner publishes from its contract package is written whole where it is published and on each offer that names it', async () => {
+  const published = ownerProject(base), peer = peerProject(base);
+  const set = { protocol: `${OWNER}/thing-facts@1`, types: [{ provider: OWNER, type: 'things' }], fields: { phase: 'string', restarts: 'number' } };
+  write(path.join(published, 'src/extension.ts'), `import { definePlugin } from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${OWNER}', facts:[things]});`);
+  write(path.join(published, 'src/entry.ts'), `export const contributionV1 = { schemaVersion: 1 };`);
+  await compile(published);
+  assert.deepEqual(JSON.parse(read(path.join(assets(published), 'extensions.v2.json'))), { schemaVersion: 2, id: OWNER, points: [], offers: [], bindings: [], facts: [set] });
+
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['name','restarts'],when:[{field:'restarts',equals:0}]}) }});`);
+  write(path.join(peer, 'src/features.ts'), 'export {};');
+  write(path.join(peer, 'src/views.tsx'), `import type plugin from './extension.js'; import type {ViewProps} from '${SDK}';
+    export const tab = (props: ViewProps<typeof plugin.offers.tab>) => { const restarts: number | undefined = props.input.restarts; void restarts; return null; };`);
+  await compile(peer);
+  const manifest = JSON.parse(read(path.join(assets(peer), 'extensions.v2.json')));
+  // The offer has what it requests of the set, so that an owner of an older set that has it gives it.
+  assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: { ...set, fields: { restarts: 'number' } } }]);
+  assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
+  // An owner that takes away a fact nothing of the offer asks still gives it what it asks.
+  assert.equal(factSetFits(manifest.offers[0].facts, { types: set.types, fields: { restarts: 'number' } }), true);
+  assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
+});
+
+test('an author is told where a requested fact of a set can restart a view or refuse a command', async () => {
+  const peer = peerProject(base), warnings: string[] = [];
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineMenuOffer, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{
+      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['phase','restarts']}),
+      steady: defineViewOffer(hostPoints.resourceTab,{label:'Steady',facts:things,requests:['phase']}),
+      purge: defineMenuOffer(hostPoints.resourceItem,{label:'Purge',facts:things,requests:['phase'],action:{kind:'command'}}),
+    }});`);
+  write(path.join(peer, 'src/features.ts'), 'export const purge = async () => ({ok: true as const});');
+  write(path.join(peer, 'src/views.tsx'), 'export const tab = () => null; export const steady = () => null;');
+  const at = realpathSync(peer);
+  await prepareExtensions(at, path.join(at, 'src/extension.ts'), false, () => {}, undefined, message => warnings.push(message));
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /offer "tab": a change of restarts, a number/);
+  assert.match(warnings[1], /offer "purge": a command that requests phase/);
 });

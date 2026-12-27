@@ -154,7 +154,7 @@ func (redactor) Redact(_ context.Context, subject *checks.Subject, _ string, val
 
 func observed() checks.Connection { return checks.Connection{ID: engineID, Provider: plugin} }
 
-func newRig(t *testing.T) *rig {
+func newRig(t testing.TB) *rig {
 	t.Helper()
 	r := &rig{engine: nil, inputs: memports.NewInputs(), host: nil, registry: nil, source: nil}
 	r.engine = checks.New(context.Background(), checks.Ports{
@@ -499,6 +499,41 @@ func TestWhatIsNotListedIsKnownGoneOnlyWhereItWasRead(t *testing.T) {
 		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) {
 			r.host.during = func() { r.host.gone = true }
 		}), "one that stopped while it was read")
+	})
+}
+
+// A check of a plugin that the connection lends to says nothing of its findings once it counts no more: its grant was
+// taken, or it is not there.
+func TestALentChecksCauseIsKnownGoneOnlyWhileItsCheckCounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		require.Empty(t, r.engine.LoadPacks("lent", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{{
+			ID: "lent/widget.old", Version: "1.0.0", Title: "Widget is old", Category: check.CategoryReliability,
+			Severity: severity.Error, Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
+			When: `self.facts.status == "old"`, Message: "the widget is old",
+		}}}}))
+		lent := "lent/widget.old"
+		full := resource.CheckConnectionCoverage{
+			Reads:  []checks.Target{{Check: checks.CheckInfo{ID: lent}, Type: "widget"}},
+			Engine: checks.Coverage{Rows: []checks.CoverageRow{{Type: "widget", Check: lent}}},
+		}
+		var taken bool
+		full.CountingWhere(func(id, typ string) bool { return !taken && id == lent && typ == "widget" })
+		gone := func() bool {
+			r.host.set(func() { r.host.coverage = full })
+			r.put(failed("a", "failed"))
+			r.changed()
+			r.registry.mu.Lock()
+			defer r.registry.mu.Unlock()
+			return r.registry.knows != nil && r.registry.knows("widget", lent)
+		}
+
+		assert.True(t, gone())
+		taken = true
+		assert.False(t, gone(), "the grant was taken")
+		taken = false
+		require.Empty(t, r.engine.LoadPacks("lent", nil))
+		assert.False(t, gone(), "the plugin that lends the check stopped")
 	})
 }
 

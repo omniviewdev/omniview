@@ -194,14 +194,15 @@ func (s *Source) flush() {
 	s.rebuilding = dirty
 	s.mu.Unlock()
 	var loaded map[string]checks.LoadedCheck
-	check := func(pluginID, id string) checks.LoadedCheck {
+	// An id begins with its plugin's, which is not the connection's for a check of a plugin it lends to.
+	check := func(id string) checks.LoadedCheck {
 		if loaded == nil {
 			loaded = map[string]checks.LoadedCheck{}
 			for _, one := range s.config.Checks() {
-				loaded[one.Owner+"\x00"+one.Data.ID] = one
+				loaded[one.Data.ID] = one
 			}
 		}
-		return loaded[pluginID+"\x00"+id]
+		return loaded[id]
 	}
 	for of := range dirty {
 		s.rebuild(of, check)
@@ -216,7 +217,7 @@ func (s *Source) flush() {
 }
 
 // rebuild publishes all that is said of one connection. flushing is held.
-func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.LoadedCheck) {
+func (s *Source) rebuild(of connection, check func(id string) checks.LoadedCheck) {
 	s.withhold(of, false)
 	before := s.said[of]
 	next := map[string]held{}
@@ -343,10 +344,14 @@ func (s *Source) resolvedOf(of connection) func(id string) *checks.Finding {
 	}
 }
 
+// userChecks owns the checks that a person wrote, which run on any connection without a loan.
+const userChecks = "user"
+
 // partly are the reasons of a type that was not read, or not all of it.
 var partly = []resource.CheckCoverageReason{ //nolint:gochecknoglobals // Read alone.
 	resource.CheckCoverageWaiting, resource.CheckCoverageDenied, resource.CheckCoverageUnavailable,
-	resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete,
+	resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete, resource.CheckCoverageNotLent,
+	resource.CheckCoverageNotFollowed,
 }
 
 // knows says what the publication of a connection knows of a cause that it does not hold, as [problems.Registry.Answered]
@@ -355,26 +360,21 @@ var partly = []resource.CheckCoverageReason{ //nolint:gochecknoglobals // Read a
 // are held back, and before the checks that were loaded before the coverage was read.
 //
 // A cause is gone where its check is loaded, for a plugin that stops or crashes takes its checks first, its type was read
-// in full, and the check is off or has ended its first pass over the type. A connection that checks are turned off for has
-// no findings.
+// in full, and the check is off or has ended its first pass over the type. A check of a plugin that the connection lends
+// to is to count for the type too: once the grant is taken it judges nothing, which says nothing of what it found. A
+// connection that checks are turned off for has no findings.
 func (s *Source) knows(of connection, before []checks.LoadedCheck, coverage resource.CheckConnectionCoverage, waiting []string) func(typ, check string) bool {
 	if coverage.Unread != "" || len(coverage.Reads) != 0 && len(coverage.Engine.Rows) == 0 {
 		return nil
 	}
-	// One that loaded or left while the connection was read may be among neither what is on nor what was found.
-	was := make(map[string]bool, len(before))
-	for _, one := range before {
-		was[one.Data.ID] = true
-	}
-	loaded, own := map[string]bool{}, false
-	for _, one := range s.config.Checks() {
-		if was[one.Data.ID] {
-			loaded[one.Data.ID], own = true, own || one.Owner == of.plugin
-		}
-	}
+	loaded, own := s.loadedSince(of.plugin, before)
 	types, judged := judgedOf(&coverage, waiting)
 	return func(typ, check string) bool {
-		if check == "" && !own || check != "" && !loaded[check] {
+		owner, known := loaded[check]
+		if check == "" && !own || check != "" && !known {
+			return false
+		}
+		if lent := check != "" && owner != of.plugin && owner != userChecks; lent && !coverage.Counts(check, typ) {
 			return false
 		}
 		if typ == "" {
@@ -384,6 +384,22 @@ func (s *Source) knows(of connection, before []checks.LoadedCheck, coverage reso
 		on := slices.ContainsFunc(coverage.Readers(typ), func(one checks.Target) bool { return one.Check.ID == check })
 		return !slices.Contains(types, typ) && (!on || judged[[2]string{typ, check}])
 	}
+}
+
+// loadedSince are the plugins of the checks that are loaded now and were loaded before, by their ids, and whether one is of
+// plugin. One that loaded or left while a connection was read may be among neither what is on nor what was found.
+func (s *Source) loadedSince(plugin string, before []checks.LoadedCheck) (map[string]string, bool) {
+	was := make(map[string]bool, len(before))
+	for _, one := range before {
+		was[one.Data.ID] = true
+	}
+	loaded, own := map[string]string{}, false
+	for _, one := range s.config.Checks() {
+		if was[one.Data.ID] {
+			loaded[one.Data.ID], own = one.Owner, own || one.Owner == plugin
+		}
+	}
+	return loaded, own
 }
 
 // judgedOf are the types of a connection that are not read in full, those of waiting among them, and the types and
@@ -407,7 +423,7 @@ func judgedOf(coverage *resource.CheckConnectionCoverage, waiting []string) ([]s
 
 // connectionRows puts what is said of a connected connection, and says whether it is checked and what is known of what it
 // does not say.
-func (s *Source) connectionRows(of connection, before, next map[string]held, check func(pluginID, id string) checks.LoadedCheck) (bool, func(typ, check string) bool) {
+func (s *Source) connectionRows(of connection, before, next map[string]held, check func(id string) checks.LoadedCheck) (bool, func(typ, check string) bool) {
 	unsure := func(key, title, reason string) {
 		record := uncertain(title, reason)
 		record.Subject = problems.Subject{ //nolint:exhaustruct // Of the connection.
@@ -449,7 +465,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 			waiting = append(waiting, f.Type)
 			continue
 		}
-		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check)), cause: causeOf(f)}
+		next[key] = held{finding: f, record: s.finding(of, f, check(f.Check)), cause: causeOf(f)}
 	}
 	s.gaps(of, coverage, unsure, check, next)
 	// Asked again: a connection that stopped since its coverage was read has no findings to read.
@@ -462,7 +478,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 // gaps says what of a checked connection was not checked, and why.
 func (s *Source) gaps(
 	of connection, coverage resource.CheckConnectionCoverage, unsure func(key, title, reason string),
-	check func(pluginID, id string) checks.LoadedCheck, next map[string]held,
+	check func(id string) checks.LoadedCheck, next map[string]held,
 ) {
 	if coverage.Unread != "" {
 		unsure("unread", "Not checked: what the connection holds is not read ("+string(coverage.Unread)+").", string(coverage.Unread))
@@ -500,9 +516,22 @@ func (s *Source) gaps(
 	// What a row is about is read under its check.
 	for key, one := range next {
 		if _, id, ok := strings.Cut(key, ":"); ok && one.finding == nil && (stopped[id] || undecided[id]) {
-			one.record.Label, one.record.Labels = clean(cmp.Or(check(of.plugin, id).Data.Title, id)), map[string]string{"check": id}
+			one.record.Label, one.record.Labels = clean(cmp.Or(check(id).Data.Title, id)), map[string]string{"check": id}
 			next[key] = one
 		}
+	}
+}
+
+// reasonWords says why types are not checked: for the two reasons of a loan in the words that the window says it in
+// (ui-next/plugins/host/checks/words.ts), and else by the code of the reason.
+func reasonWords(reason resource.CheckCoverageReason) string {
+	switch reason { //nolint:exhaustive // Every other reason is its code.
+	case resource.CheckCoverageNotLent:
+		return "not shared with the plugin of the check"
+	case resource.CheckCoverageNotFollowed:
+		return "nothing else reads what the check needs"
+	default:
+		return string(reason)
 	}
 }
 
@@ -526,7 +555,7 @@ const (
 // known to read them and that each one is of notes.
 func (s *Source) notChecked(
 	of connection, coverage *resource.CheckConnectionCoverage, reason resource.CheckCoverageReason, types []string,
-	loaded func(pluginID, id string) checks.LoadedCheck,
+	loaded func(id string) checks.LoadedCheck,
 ) (string, string, bool) {
 	read := map[string]severity.Severity{}
 	notes := true
@@ -536,7 +565,7 @@ func (s *Source) notChecked(
 		notes = notes && len(readers) != 0
 		for i := range readers {
 			id := readers[i].Check.ID
-			step := cmp.Or(readers[i].Severity, loaded(of.plugin, id).Data.Severity)
+			step := cmp.Or(readers[i].Severity, loaded(id).Data.Severity)
 			notes = notes && step == severity.Info
 			read[id] = step
 		}
@@ -544,7 +573,7 @@ func (s *Source) notChecked(
 	ids := slices.Sorted(maps.Keys(read))
 	// Security first, by what a check declares of itself, and then what is counted.
 	security := func(id string) int {
-		if loaded(of.plugin, id).Data.Category == check.CategorySecurity {
+		if loaded(id).Data.Category == check.CategorySecurity {
 			return 0
 		}
 		return 1
@@ -558,7 +587,7 @@ func (s *Source) notChecked(
 	secure, securityBytes := 0, 0
 	seen := map[string]bool{}
 	for _, id := range first {
-		if one := cut(clean(cmp.Or(loaded(of.plugin, id).Data.Title, id))); !seen[one] {
+		if one := cut(clean(cmp.Or(loaded(id).Data.Title, id))); !seen[one] {
 			seen[one] = true
 			titles = append(titles, one)
 			if security(id) == 0 {
@@ -574,7 +603,7 @@ func (s *Source) notChecked(
 	names := listed(len(types), 0, min(maxListBytes, titleBytes-aroundBytes-securityBytes), 0, func(i int) string {
 		return cut(clean(cmp.Or(s.config.Host.TypeNames(of.plugin, of.id, types[i])[0], types[i])))
 	})
-	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reason, names)
+	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reasonWords(reason), names)
 	if reason == resource.CheckCoverageIncomplete {
 		// What such a type listed was checked.
 		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, names)
@@ -685,7 +714,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		},
 		Severity: f.Severity, Category: string(loaded.Data.Category), Class: loaded.Data.Class,
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),
-		SourceName: of.plugin, TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
+		SourceName: sourceOf(of.plugin, f.Plugin), TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
 		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: int(f.Count), State: state, Stale: f.Stale != nil,
 		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
@@ -700,4 +729,13 @@ func clean(text string) string {
 		}
 		return r
 	}, text)
+}
+
+// sourceOf is the plugin that a finding's row is from: the plugin of its check where that is a plugin lent the type, and
+// otherwise the connection's.
+func sourceOf(owner, plugin string) string {
+	if plugin == "" || plugin == userChecks {
+		return owner
+	}
+	return plugin
 }

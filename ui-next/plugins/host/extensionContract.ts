@@ -1,9 +1,9 @@
 import type { IconName } from '@omniviewdev/kit';
-import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
+import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionFactSet, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
 import type { RequiredConnection } from './requirement';
 
-export type { ExtensionEdge, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+export type { ExtensionEdge, ExtensionFactSet, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 
 /** What a plugin's manifest says it is drawn by: the image the host serves for it, the brand it is the product of and the glyph its category stands for. It is there for a plugin with no page, which the window holds no other entry of. */
@@ -50,6 +50,8 @@ export type PreparedSource = {
   /** The offers whose code is in the features module and in the views module. One frozen array of each per prepared source: it is the key of the code loaded for it, so a reload never shares it. */
   readonly features: readonly string[];
   readonly views: readonly string[];
+  /** The sets of facts of its types that it publishes, by the protocol of each. */
+  readonly facts: ReadonlyMap<string, ExtensionFactSet>;
   /** What was left out of a manifest made for a later Omniview: the places, and the points among them. */
   readonly newer?: Pick<ReadExtensionManifest, 'left' | 'points'>;
 };
@@ -79,6 +81,15 @@ const PUBLISHED: Readonly<Record<string, PublishedProtocol>> = PUBLISHED_PROTOCO
 export function publishedProtocolOf(published: PublishedProtocol): Protocol {
   const optional = [...published.optional].sort();
   return { key: JSON.stringify([published.id, published.kind, pairs(published.fields), optional, null, null]), fields: published.fields, optional };
+}
+
+/** The offer's set of facts, where it names one. */
+export const factsOf = (offer: ExtensionOffer): ExtensionFactSet | undefined => ('facts' in offer ? offer.facts : undefined);
+
+/** The conditions of a binding, after the one that an offer naming a set of facts always has: it is at resources of the set's types. */
+export function conditionsOf(offer: ExtensionOffer, when: ExtensionEdge['when']): ExtensionEdge['when'] {
+  const set = factsOf(offer);
+  return set ? [{ type: set.types }, ...when ?? []] : when;
 }
 
 function protocolOf(definition: ExtensionPoint | ExtensionOffer): Protocol {
@@ -135,8 +146,9 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
   const edges = manifest.bindings.map(edge => {
     const offer = offers.get(edge.offer)!; // The canonical decoder resolved every local offer.
     // The rules go with a condition that tests its outlet and is answered: a later manifest is read with them whether or not it has one.
-    const rules = edge.when?.some(test => test.type !== undefined || test.label !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
-    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(edge.when, newer?.rules), rules };
+    const conditions = conditionsOf(offer, edge.when);
+    const rules = conditions?.some(test => test.type !== undefined || test.label !== undefined || test.serves !== undefined) ? newer?.rules : undefined;
+    return { name: `${source.id}/${offer.id}`, offer, edge, protocol: protocol(offer), when: whenOf(conditions, newer?.rules), rules };
   });
   const points = manifest.points.map(declaration => {
     const info = Object.freeze({ point: `${source.id}/${declaration.id}`, declaration, sourceGeneration: source.generation });
@@ -149,5 +161,6 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
     inPart.add(features).add(views);
   }
 
-  return { points, edges, features, views, newer: part };
+  const facts = new Map(manifest.facts?.map(set => [set.protocol, set]));
+  return { points, edges, features, views, facts, newer: part };
 }

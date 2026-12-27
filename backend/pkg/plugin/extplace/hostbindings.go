@@ -109,10 +109,18 @@ func ownerKind(kind string) bool {
 // factString is the tag of a fact that is a text, the one a section draws.
 const factString = "string"
 
+// factList is the tag of a fact that is a list of texts.
+const factList = "list"
+
+// factTag reports whether tag is one of a fact this host knows.
+func factTag(tag string) bool {
+	return tag == factString || tag == "number" || tag == factList
+}
+
 // checkFacts applies the rules of the facts that a plugin declares of its own: the tags this host knows, and for a section the schema of what it shows.
 func checkFacts(name, kind string, fields map[string]string, schema *extmanifest.Schema) error {
 	for key, tag := range fields {
-		if !segment(key) || tag != factString && tag != "number" && tag != "list" {
+		if !segment(key) || !factTag(tag) {
 			return refuse("fields of "+name, "safe field names with string, number or list type tags")
 		}
 	}
@@ -168,6 +176,9 @@ func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error)
 	if value := offer.Value; value != nil && value.Linked != nil && value.Linked.Of != nil {
 		found.lender = *value.Linked.Of
 	}
+	if err := checkOfferFacts(name, offer); err != nil {
+		return found, err
+	}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
@@ -208,7 +219,12 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 		}
 	}
 	for i, fact := range offer.Requests {
-		if _, known := entry.Facts[fact]; !known || slices.Contains(offer.Requests[:i], fact) {
+		_, known := entry.Facts[fact]
+		if offer.Facts != nil {
+			_, named := offer.Facts.Fields[fact]
+			known = known || named
+		}
+		if !known || slices.Contains(offer.Requests[:i], fact) {
 			return refuse("requests of "+name, "distinct keys declared in fields")
 		}
 	}

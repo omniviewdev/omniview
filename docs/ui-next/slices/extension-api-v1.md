@@ -153,6 +153,39 @@ export { Detail as detail };
 | `view` | `resource-panel`, `connection-panel`, the host's points for a panel (`hostPoints.resourcePanel`, `.connectionPanel`) | A Body in a frame of the host's, built with `defineViewOffer` at the point | See [Panels](#panels). |
 | `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
 
+### Facts of a type
+
+An owner states facts of types of its own once, and any offer at a point of the host that is at a resource (tab, item, card, panel) may name the set, request its fields and test them. The owner writes nothing for each page or row, and no outlet: the host reads the values from what it holds of the object.
+
+```ts
+// The owner, in its contract package
+export const podFacts = defineProtocol('kubernetes/pod-facts@1', {
+  kind: 'facts',
+  types: types({ provider: 'kubernetes', type: 'k8s:/pods' }),
+  fields: { phase: 'string', restarts: 'number' },
+});
+definePlugin({ id: 'kubernetes', facts: [podFacts] });
+
+// A contributor
+const logs = defineViewOffer(hostPoints.resourceTab, {
+  label: 'Logs', facts: podFacts,
+  requests: ['name', 'phase'],
+  when: [{ field: 'phase', equals: 'Running' }],
+});
+```
+
+- **A field is a fact that the owner's catalog declares** for the type (`ResourceType.Facts`): a string, a list of strings or a number. Flags and maps are not told. A name of a fact of the host's points (`id`, `name`, `type` and the others) or `labels` is refused when it is built.
+- **The set says where the offer is:** on the resources of its types, of the plugin that publishes it (a set about another plugin's types is never matched). The offer writes no `type` test. It counts as one of no four: a condition keeps its four tests.
+- **A fact is requested like any other** (`requests`), and a condition tests a requested field, as at an owner's point. Every one is optional: an object may have none.
+- **Not read yet is not "no".** A page has no points until the host has said what it holds of the object, so an offer that tests a fact comes with the others and nothing moves to make room for it later. A chosen tab keeps its place while the host has yet to answer of a fact or a label that it asks, as after an update of its plugin. While the host has nothing current to say, what is drawn stays as it was last read. A row's menu says "Reading…" until the host has answered of the row. An object that the host has read and that has no such fact, or one of another kind, does not match.
+- **Only what the owner publishes is told.** An offer carries the fields it requests, of the set it names, and its types. It fits where those fields are in the owner's set with the same kinds, and those types are among the set's: a field that was added to the set and that the offer does not request is nothing it needs of an older owner. So an owner adds fields and types under the same id, and every offer built before stands. An offer whose set the owner does not publish is listed as waiting. One that asks what the set does not have, or names another major, is refused with a sentence. To remove a field, a type or to change a kind, publish a new major.
+- **A change of a requested value draws the offer again.** A view is mounted anew, so what a person scrolled or typed in it is lost, and a card's feature runs again. Test and request facts that hold still (`phase`), and request a count that moves (`restarts`) only where the offer shows it.
+- **A command can be refused because a fact moved.** The host holds every value a command is sent against its own reading, and a menu keeps the values it was opened with. A command requests facts that hold still, or none. The build warns of both.
+- **A set must say what the catalog says.** A field whose name or kind the type does not declare, or a type that the catalog does not have, never matches. In a plugin in development the window's console says so, and the Extensions page counts the connections that serve a set's types.
+- **A fact is not masked.** The values of fields that are marked write-only are withheld from records, not from facts: an owner that copies such a value into a fact publishes it. Any plugin reads any published set, and nothing asks the person; the Plugins page names the sets a plugin shares and reads.
+- **No fact of a sensitive type or of one hidden from agents is told**, whatever the owner publishes.
+- An older Omniview leaves out the offers that name a set, and the rest of the plugin loads.
+
 ### Panels
 
 A panel on the page of a resource, or on the Overview of a connection, of a plugin that need not be yours. On the page of a resource it is a closed heading after the cards, above Relationships: a person opens it, and it stays open on every resource of that type. Closed, no code of yours runs and you are told nothing. A panel of a connection stands on a page of kind `overview`, as closed headings after the page's own content. A connection whose first page is of kind `custom` has no place for one, and the Extensions page says "No overview page". Such a panel is told the plugin and the connection and no object: it reads types with `source: 'resources'`, and `source: 'object'` without a handle is refused.
@@ -227,7 +260,7 @@ A card is in the Overview of the same pages, after everything of the page's own:
 
 A page or a row has these points when it gives a `record` (`DetailPageViewV1.record`, `ListPageViewV1.record`) of the connection it is read in, with an incarnation; it needs no `extensionScopeKey` and no outlet. The record names the object and nothing else is taken from it: every fact is the host's own reading of the object at that address, so a record the host holds nothing of has no points until it does. The record is read from a source the window holds: what no source holds any more, also after a read was refused, has no points. A page keeps its points, and the chosen tab, while it has nothing current to give: `record()` answers nothing while the page takes in a change of its object, and a page may leave `record` out while it reads again. They go at once when the page says there is nothing to read (denied, not found, failed), shows another object, or the host no longer holds it. A list's row is asked about when a person shows intent (the pointer resting on the row, or the focus in it), so a menu opened before the answer has the host's items the next time. An item that stops applying while its menu is open stays in its place, disabled; a menu that also holds actions of the owner closes when those change. A row's menu has the host's points after the owner's actions. A menu item that opens the tab selects it on the page, or opens the row's own page (`rowDetail`) with it selected. A command's question names the resource by the host's name for it, and the host tests `type` and `label` again before it asks. An item of the status bar or the top bar cannot open a tab of a resource: the build refuses it.
 
-The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in the bars), `provider` and `type` (the resource's own, plain: what a selector names), `id`, `name`, `scope` (a list of `<dimension>=<value>`) and `version`. All but `plugin` and `connection` are optional, and no fact is added to them. An offer may give an `order` (0 to 100, 50 where there is none); a tab and a card may declare `linked`. A menu item that opens a view names one of its own plugin's: a tab, bound to `hostPoints.resourceTab`, or a sidebar page, bound to a sidebar point (`action: { kind: 'openView', point: sidebar, offer: 'tools' }`). A sidebar page opens as [a view from an item](#a-view-from-an-item) does, so the menu item is there only where the window has that sidebar mounted, in the connection of the resource. Each point counts its own limits: 4 tabs, 12 items and 6 cards on a page, and 3, 3 and 2 of one plugin.
+The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in the bars), `provider` and `type` (the resource's own, plain: what a selector names), `id`, `name`, `scope` (a list of `<dimension>=<value>`) and `version`. All but `plugin` and `connection` are optional, and no fact is added to them but those of a [set of facts](#facts-of-a-type) that the offer names. An offer may give an `order` (0 to 100, 50 where there is none); a tab and a card may declare `linked`. A menu item that opens a view names one of its own plugin's: a tab, bound to `hostPoints.resourceTab`, or a sidebar page, bound to a sidebar point (`action: { kind: 'openView', point: sidebar, offer: 'tools' }`). A sidebar page opens as [a view from an item](#a-view-from-an-item) does, so the menu item is there only where the window has that sidebar mounted, in the connection of the resource. Each point counts its own limits: 4 tabs, 12 items and 6 cards on a page, and 3, 3 and 2 of one plugin.
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 

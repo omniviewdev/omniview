@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 6,
+  "revision": 7,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
+  "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
   "items": [
     {
       "key": "key:bindings",
@@ -73,6 +73,30 @@
       "since": 1
     },
     {
+      "key": "key:facts",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].fields",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].protocol",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types[].provider",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types[].type",
+      "since": 7
+    },
+    {
       "key": "key:id",
       "since": 0
     },
@@ -127,6 +151,30 @@
     {
       "key": "key:offers[].align",
       "since": 4
+    },
+    {
+      "key": "key:offers[].facts",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.fields",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.protocol",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types[].provider",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types[].type",
+      "since": 7
     },
     {
       "key": "key:offers[].fields",

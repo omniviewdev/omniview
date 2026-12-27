@@ -1,6 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 import { boundCalls } from '../boundCalls';
+import { draftHook } from '../draftHook';
 import { unsavedHook } from '../unsavedHook';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
@@ -121,6 +122,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   const bound = {
     // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
     useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true, scope.name),
+    useDraft: draftHook(contributor, scope.signal, scope.dev === true, scope.name),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
       return fence(own.useConnectionReadiness(options), 'useConnectionReadiness');

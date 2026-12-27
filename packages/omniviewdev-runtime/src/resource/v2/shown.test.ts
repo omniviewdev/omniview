@@ -17,13 +17,13 @@ describe('what a window asks about the resources it shows', () => {
     call.mockImplementation(((_method: string, _plugin: string, connection: string, _page: string, asks: ReadonlyArray<{ readonly key: string }>) =>
       Promise.resolve(asks.map(({ key }) => answer(`${connection}/${key}`)))) as unknown as typeof Call.ByName);
     const rows = Array.from({ length: 35 }, (_, at) => askShown('owner', 'west', `key-${String(at)}`, at + 1, []));
-    const other = askShown('owner', 'east', 'key-0', 36, [{ label: 'app' }]);
+    const other = askShown('owner', 'east', 'key-0', 36, [{ label: 'app' }], ['phase']);
 
     await expect(Promise.all(rows)).resolves.toEqual(Array.from({ length: 35 }, (_, at) => answer(`west/key-${String(at)}`)));
     await expect(other).resolves.toEqual(answer('east/key-0'));
     expect(call.mock.calls.map(([method, plugin, connection, , asks]) => [method, plugin, connection, (asks as readonly unknown[]).length]))
       .toEqual([[`${service}.ShownResource`, 'owner', 'west', 35], [`${service}.ShownResource`, 'owner', 'east', 1]]);
-    expect(call.mock.calls[1]?.[4]).toEqual([{ key: 'key-0', number: 36, tests: [{ label: 'app' }] }]);
+    expect(call.mock.calls[1]?.[4]).toEqual([{ key: 'key-0', number: 36, tests: [{ label: 'app' }], facts: ['phase'] }]);
   });
 
   it('fails the ask the host did not answer, and every ask of a call that failed', async () => {

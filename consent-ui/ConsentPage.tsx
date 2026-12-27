@@ -29,7 +29,7 @@ const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
 const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
-const changeFields = ['path', 'op', 'before', 'after'] as const;
+const changeFields = ['path', 'name', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
@@ -78,6 +78,8 @@ export type EvidenceRow = Readonly<Record<typeof evidenceFields[number], string>
 export type Change = {
   readonly path: string;
   readonly op: typeof changeOps[number];
+  /** The host's reading of `path`, on the lines of a plan. */
+  readonly name?: string;
   readonly before?: string;
   readonly after?: string;
 };
@@ -171,6 +173,8 @@ export type Planned = {
   readonly warnings?: readonly string[];
   /** The plugin that acts serves connections of its own, which the list does not cover. */
   readonly ownAccess?: boolean;
+  /** It takes the place of a question whose plan had changed by its yes. */
+  readonly again?: boolean;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -301,8 +305,8 @@ function decodeObject(value: unknown, more: readonly string[]): value is JsonObj
 
 /** A plan that cannot be drawn whole is no question: nothing of it is left out. */
 function decodePlanned(value: unknown): Planned | undefined {
-  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess']) || !Array.isArray(value.targets) || value.targets.length === 0
-    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true)
+  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess', 'again']) || !Array.isArray(value.targets) || value.targets.length === 0
+    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true) || (value.again !== undefined && value.again !== true)
     || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
     || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
     return undefined;
@@ -332,16 +336,16 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
 
   const changes: Change[] = [];
   for (const change of value as unknown[]) {
-    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
+    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.name) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
       return undefined;
     }
 
-    const { path, op, before, after } = change;
+    const { path, name, op, before, after } = change;
     if (op !== 'add' && op !== 'replace' && op !== 'remove') {
       return undefined;
     }
 
-    changes.push({ path, op, before, after });
+    changes.push({ path, name, op, before, after });
   }
 
   return changes;

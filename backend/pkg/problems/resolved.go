@@ -382,7 +382,7 @@ func (r *Registry) forgetResolved(of removal) {
 		}
 	}
 	for id, it := range r.held {
-		plugin, connection := ownerOf(&it.said, id.source)
+		plugin, connection := ownerOf(it.said, id.source)
 		if plugin == of.plugin && (of.connection == "" || connection == of.connection) {
 			delete(r.held, id)
 		}

@@ -26,8 +26,10 @@ type identity struct {
 
 // item is what is held of one record.
 type item struct {
-	// said is what the source last published, within its bounds, and saidAt when that changed.
-	said   Record
+	// said is what the source last published, within its bounds, with when it was first and last seen and how often it
+	// has opened as the list counts them, and saidAt when that changed. It is never changed, so that what the list shows
+	// is it where nothing but the source says what is shown.
+	said   *Record
 	saidAt time.Time
 	// first is when the record was first seen, and count how often it has opened. Neither ever goes back.
 	first time.Time
@@ -80,12 +82,7 @@ func flapping(clears []time.Time, now time.Time) bool {
 // present is what the list says of a record at now. snoozed is its snooze, or nil, and hidden says that the snooze of
 // its cause hides it. What is put away stays so while it clears.
 func present(it *item, clears []time.Time, snoozed *snooze, hidden bool, now time.Time) Record {
-	out := it.said
-	out.FirstSeen = it.first
-	if out.LastSeen.IsZero() {
-		out.LastSeen = it.saidAt
-	}
-	out.Count = it.count
+	out := *it.said
 	out.Flapping = flapping(clears, now)
 	switch {
 	case out.State == StateOpen && (hidden || snoozed != nil && snoozed.holds(it.marks, now)):

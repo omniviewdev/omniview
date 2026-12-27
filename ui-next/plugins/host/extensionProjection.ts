@@ -12,7 +12,17 @@ export type ProjectionRule = {
   readonly optional: readonly string[];
   readonly effective: readonly string[];
   readonly when: ExtensionEdge['when'];
+  /** The set of facts that the offer names: it is at resources of that plugin alone, and one of its fields whose value is of another kind is absent. */
+  readonly facts?: { readonly owner: string; readonly fields: ExtensionFields; readonly types: ReadonlyArray<{ readonly provider: string; readonly type: string }> } | undefined;
 };
+
+const NO_NAMES: readonly string[] = Object.freeze([]);
+
+/** The facts of its set that a rule asks of one resource of `plugin`: none of another plugin's, nor of a type that the set is not of. `address` is nothing where the resource's key says no type. */
+export function asksOf({ effective, facts }: ProjectionRule, plugin: string, address: { readonly provider: string; readonly type: string } | undefined, matches: (selector: string, type: string) => boolean): readonly string[] {
+  return facts?.owner === plugin && (!address || facts.types.some(one => one.provider === address.provider && matches(one.type, address.type)))
+    ? effective.filter(name => Object.hasOwn(facts.fields, name)) : NO_NAMES;
+}
 
 const MISSING = Symbol('missing');
 const INVALID = Symbol('invalid');
@@ -88,6 +98,10 @@ function passes(test: FieldTest, value: Fact | typeof MISSING | typeof INVALID):
 }
 
 function comparisons(rule: ProjectionRule, context: unknown, current: () => boolean, tested?: Record<string, Fact>, holds?: Holds): boolean {
+  if (rule.facts && own(context, 'plugin', 'string', current) !== rule.facts.owner) {
+    return false;
+  }
+
   if (rule.when) {
     // Establish the whole effective set before the first descriptor: even testing one fact can disclose a value through membership.
     if (!rule.when.every(test => !onField(test) || rule.effective.includes(test.field))) {
@@ -162,6 +176,11 @@ export function projectExtension(rule: ProjectionRule, context: unknown, current
       }
 
       if (value === INVALID) {
+        // A wrong value of a fact of a set is no fact.
+        if (rule.facts && Object.hasOwn(rule.facts.fields, field) && current()) {
+          continue;
+        }
+
         return undefined;
       }
 

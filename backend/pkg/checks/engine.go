@@ -171,6 +171,8 @@ func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
 // Target is a loaded check and the type it reads.
 type Target struct {
 	Check CheckInfo
+	// Body says the check reads the body of its objects.
+	Body bool
 	// Type is the type pattern of the check's target, and Provider the provider it targets.
 	Type     string
 	Provider string
@@ -185,6 +187,7 @@ func (e *Engine) Targets(owner string) []Target {
 		if data := ck.Data(); ck.Owner() == owner {
 			targets = append(targets, Target{
 				Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type, Provider: data.Target.Provider,
+				Body: ck.NeedsBody(),
 			})
 		}
 	}
@@ -218,6 +221,7 @@ func (e *Engine) Observe(connection Connection) error {
 		return ErrObserved
 	}
 	c := newConnState(connection)
+	c.lender, _ = e.ports.Inputs.(Lender)
 	e.conns[connection.ID] = c
 	e.mu.Unlock()
 	err := e.startWatch()
@@ -288,6 +292,7 @@ func (e *Engine) WithdrawType(connection, typ string, stands func() bool) bool {
 		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
+		e.dropLent(ts)
 		ts.env = eval.Env{Facts: nil, Body: nil}
 		ts.mu.Unlock()
 	}
@@ -318,6 +323,7 @@ func (e *Engine) forget(c *connState) {
 	for _, ts := range c.typeStates() {
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
+		e.dropLent(ts)
 		ts.mu.Unlock()
 	}
 	now := e.ports.Clock.Now()
@@ -744,7 +750,7 @@ func (p *pass) prepare(runs []*checkRun) {
 		if !ts.envRead {
 			p.e.readSchema(p.e.ctx, p.c, ts)
 		}
-		p.refuse(runs, p.e.programs(ts, runs, nil))
+		p.refuse(runs, p.e.programs(p.c, ts, runs, nil))
 	})
 }
 
@@ -910,15 +916,29 @@ func (e *Engine) dropEnv(key string) {
 // typeProgram is what a check has for one type: its program, or why the facts of the type refuse it.
 type typeProgram struct {
 	program *eval.Program
+	// loan is how the run reads the type where it is lent to its plugin, and nil where it reads it as it is. unread says
+	// the run does not run on the type: it judges none of it and nothing is said of it here.
+	loan   *Loan
+	unread bool
 	// refused says which facts the check reads that the type does not declare.
 	refused []check.Issue
 }
 
 // programs returns the program of each run for the type: none where the check has none, because the schema of the type is not
-// available to a check that reads the body, or the check does not compile against it.
-func (e *Engine) programs(ts *typeState, runs []*checkRun, dst []typeProgram) []typeProgram {
+// available to a check that reads the body, or the check does not compile against it. ts.mu is held.
+func (e *Engine) programs(c *connState, ts *typeState, runs []*checkRun, dst []typeProgram) []typeProgram {
 	for _, run := range runs {
 		var p typeProgram
+		loan, runs := c.loanOf(run, ts.typ)
+		// A run that does not run on the type any more judges nothing: what takes the loan back tells the engine next.
+		if !runs {
+			dst = append(dst, typeProgram{program: nil, loan: nil, unread: true, refused: nil})
+			continue
+		}
+		if loan != nil {
+			dst = append(dst, e.lentProgram(ts, run, loan))
+			continue
+		}
 		if !run.c.NeedsBody() || ts.envErr == nil {
 			p.program, _ = run.c.Program(ts.env)
 		}
@@ -1009,7 +1029,7 @@ func (e *Engine) reconcile(c *connState) error {
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
-			if run.c.Matches(c.conn.Provider, ts.typ) {
+			if c.judges(run, ts.typ) {
 				e.request(c, ts.typ, true, run.fc.ID)
 			}
 		}
@@ -1056,7 +1076,7 @@ func (e *Engine) publish(c *connState, desired map[string]*checkRun) (plan, []*t
 	e.withdraw(c, pl)
 	for _, run := range pl.scan {
 		for _, ts := range known {
-			if run.c.Matches(c.conn.Provider, ts.typ) {
+			if c.judges(run, ts.typ) {
 				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 			}
 		}
@@ -1269,6 +1289,7 @@ func (e *Engine) dropTypes(c *connState) {
 		c.detach(ts)
 		ts.mu.Lock()
 		e.dropEnvs(ts.env)
+		e.dropLent(ts)
 		ts.env = eval.Env{Facts: nil, Body: nil}
 		ts.mu.Unlock()
 	}
@@ -1283,7 +1304,7 @@ func (e *Engine) scanRuns(c *connState, runs ...*checkRun) {
 	for _, ts := range c.typeStates() {
 		var ids []string
 		for _, run := range runs {
-			if run.c.Matches(c.conn.Provider, ts.typ) {
+			if c.judges(run, ts.typ) {
 				ids = append(ids, run.fc.ID)
 			}
 		}
@@ -1370,7 +1391,7 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
 			// The check may have been loaded again, for another type, since it was asked to wait.
-			if run := c.runs[id]; run != nil && !run.retired.Load() && run.c.Matches(c.conn.Provider, ts.typ) {
+			if run := c.runs[id]; run != nil && !run.retired.Load() && c.judges(run, ts.typ) {
 				runs = append(runs, run)
 				join[run] = ts.pending[id]
 			}
@@ -1403,7 +1424,8 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	ts.mu.Unlock()
 	p.standing(func() {
 		for _, run := range runs {
-			if !run.retired.Load() && !join[run] {
+			// Which checks run on the type may have changed since they were taken.
+			if !run.retired.Load() && !join[run] && c.judges(run, ts.typ) {
 				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 			}
 		}

@@ -28,6 +28,8 @@ const native = vi.hoisted(() => ({
   withHostActionConnectionReady: vi.fn(),
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
+  PlanAction: vi.fn(),
+  StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 /** The generation of the connection a run is read in: `undefined` while nothing has seen it ready. */
@@ -40,9 +42,19 @@ vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadi
   },
 }));
 const byName = vi.hoisted(() => vi.fn());
+/** Who listens for what the host tells the window, by the event's name. */
+const listening = vi.hoisted(() => new Map<string, Set<(event: { readonly data: unknown }) => void>>());
 vi.mock('@wailsio/runtime', async original => {
-  const actual = await original<{ Call: Record<string, unknown> }>();
-  return { ...actual, Call: { ...actual.Call, ByName: byName } };
+  const actual = await original<{ Call: Record<string, unknown>; Events: Record<string, unknown> }>();
+  const On = (name: string, told: (event: { readonly data: unknown }) => void) => {
+    const listeners = listening.get(name) ?? new Set();
+    listening.set(name, listeners.add(told));
+    return () => {
+      listeners.delete(told);
+    };
+  };
+
+  return { ...actual, Call: { ...actual.Call, ByName: byName }, Events: { ...actual.Events, On } };
 });
 
 const empty: Value = { kind: 'null' };
@@ -2152,6 +2164,253 @@ describe('a form whose write can be refused', () => {
         expect(cancel).not.toHaveBeenCalled();
         expect(feed.listeners.size).toBe(0);
         runner.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a Cancel of a run on chosen objects', () => {
+  const replace = item({ id: 'replace', scope: 'connection', effect: 'destructive', connectionOwner: 'owner', accepts: { types: ['fixture/item'], selection: 'many' } });
+  const stopped = 'Cancelled. Nothing more is written.';
+  const untold = 'Cancelled, but Omniview did not answer: it is not known what was written. Look in Activity.';
+  type Answer = { readonly message?: string; readonly sent?: readonly string[] };
+
+  /** A press whose call the test answers, as the host does. */
+  async function pressed() {
+    const call = Promise.withResolvers<Answer>();
+    const cancel = vi.fn(() => {
+      call.reject(new Error('context canceled'));
+    });
+    native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
+    const { runner } = setup(true);
+    const run = runner.runAction(replace, { planned: [reference], current: () => true }).catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    const dismiss = () => {
+      runner.getSnapshot()?.dismiss();
+    };
+
+    return { runner, run, call, cancel, dismiss };
+  }
+
+  beforeEach(() => {
+    native.StopPlan.mockResolvedValue({ value: { kind: 'bool', value: true } });
+  });
+
+  it('asks the host to stop, keeps the call, and closes quietly where nothing was sent', async () => {
+    for (const end of ['answered', 'refused'] as const) {
+      native.PlanAction.mockReset();
+      native.StopPlan.mockClear();
+      const { runner, run, call, cancel, dismiss } = await pressed();
+      dismiss();
+      expect(native.StopPlan.mock.calls).toEqual([['fixture', native.PlanAction.mock.calls[0]?.[2]]]);
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', stopping: true });
+      expect(cancel).not.toHaveBeenCalled();
+      if (end === 'answered') {
+        call.resolve({});
+      } else {
+        call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', title: 'It changed', detail: 'It changed.', recovery: 'none', notDispatched: true })));
+      }
+
+      await run;
+      expect(runner.getSnapshot()).toBeNull();
+      runner.dispose();
+    }
+  });
+
+  it('shows what was written where something was sent', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    call.resolve({ sent: ['Item a: /spec/off: false -> true', 'Item b: not known whether it was written.'] });
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', message: stopped, text: 'Item a: /spec/off: false -> true\nItem b: not known whether it was written.' });
+    runner.dispose();
+  });
+
+  it('says which write is under way, as the host tells the window that pressed, and listens no longer once the run ended', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    const token = native.PlanAction.mock.calls[0]?.[2] as string;
+    const tell = (data: unknown) => {
+      for (const told of listening.get('action/plan-progress') ?? []) {
+        told({ data });
+      }
+    };
+
+    tell({ token: 'another', writing: 9, of: 9 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: undefined });
+    tell({ token, writing: 4, of: 10 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: { at: 4, of: 10 } });
+    // Asked again about what is left.
+    tell({ token, writing: 0, of: 0 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', writing: undefined });
+    dismiss();
+    tell({ token, writing: 5, of: 10 });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', stopping: true });
+    call.resolve({});
+    await run;
+    expect(listening.get('action/plan-progress')?.size).toBe(0);
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('keeps the form of a run on chosen objects while it is planned, takes a refused field back into it, and gives way once the host asks', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const calls = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()];
+    for (const call of calls) {
+      native.PlanAction.mockReturnValueOnce(Object.assign(call.promise, { cancel: vi.fn() }));
+    }
+
+    const { runner } = setup(true);
+    const run = runner.runAction(limit, { planned: [reference, { ...reference, address: { ...reference.address, id: 'other' } }], current: () => true });
+    const typed = { mode: 'lots' };
+    const send = async () => {
+      await vi.waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+        expect(runner.getSnapshot()).not.toHaveProperty('sending', true);
+      });
+      const form = runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('no form');
+      }
+
+      // The title says how many, as the status of the run does.
+      expect(form.about.items).toHaveLength(2);
+      form.keep(typed);
+      form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
+    };
+
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', sending: true, stops: true });
+    calls[0].reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_CONFLICT, status: 400, code: 'INVALID_REQUEST', title: 'It could not be planned', detail: 'No.', recovery: 'none', fields: { '/mode': 'Write a number.' } })));
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', refused: { draft: typed, fields: { '/mode': 'Write a number.' } } });
+    });
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledTimes(2);
+    });
+    for (const told of listening.get('action/plan-progress') ?? []) {
+      told({ data: { token: native.PlanAction.mock.calls[1]?.[2] as string, writing: 0, of: 0 } });
+    }
+
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', stopping: false });
+    calls[1].resolve({});
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('goes back to the form, with what was typed and the sentence, where the plan would not hold however often it was asked', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const calls = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()];
+    for (const call of calls) {
+      native.PlanAction.mockReturnValueOnce(Object.assign(call.promise, { cancel: vi.fn() }));
+    }
+
+    const { runner } = setup(true);
+    const run = runner.runAction(limit, { planned: [reference], current: () => true });
+    const typed = { mode: 'lots' };
+    const send = async () => {
+      await vi.waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      });
+      const form = runner.getSnapshot();
+      if (form?.kind === 'parameters') {
+        form.keep(typed);
+        form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
+      }
+    };
+
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    for (const told of listening.get('action/plan-progress') ?? []) {
+      told({ data: { token: native.PlanAction.mock.calls[0]?.[2] as string, writing: 0, of: 0 } });
+    }
+
+    calls[0].reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', title: 'It changed', detail: 'It changed while you were asked. Nothing was written.', recovery: 'none', notDispatched: true })));
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', draft: typed, failure: expect.stringContaining('It changed while you were asked.') as string });
+    });
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledTimes(2);
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', sending: true, failure: undefined });
+    calls[1].resolve({});
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('takes a second press for the first', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    dismiss();
+    expect(native.StopPlan).toHaveBeenCalledOnce();
+    call.resolve({});
+    await run;
+    runner.dispose();
+  });
+
+  it('says that the outcome is not known where the connection to the host is lost', async () => {
+    const { runner, run, call, dismiss } = await pressed();
+    dismiss();
+    call.reject(new Error('the connection was lost'));
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+    runner.dispose();
+  });
+
+  it('withdraws the call at once where the stop is refused or lost, so that nothing more is written', async () => {
+    native.StopPlan.mockRejectedValue(new Error('refused'));
+    const { runner, run, cancel, dismiss } = await pressed();
+    dismiss();
+    await run;
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+    runner.dispose();
+  });
+
+  it('waits a few seconds for the host and no longer, and then withdraws the call', async () => {
+    vi.useFakeTimers();
+    try {
+      const { runner, run, cancel, dismiss } = await pressed();
+      dismiss();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(runner.getSnapshot()?.kind).toBe('planning');
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+      runner.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('withdraws the call of a window that closes, before and after a Cancel, and says nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const cancelled of [false, true]) {
+        native.PlanAction.mockReset();
+        const { runner, run, cancel, dismiss } = await pressed();
+        if (cancelled) {
+          dismiss();
+        }
+
+        runner.dispose();
+        await run;
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(runner.getSnapshot()).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
       }
     } finally {
       vi.useRealTimers();

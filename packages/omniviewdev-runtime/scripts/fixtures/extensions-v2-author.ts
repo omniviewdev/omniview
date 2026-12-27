@@ -1,7 +1,7 @@
 // Type-check only. These local values exercise the SDK's declarations, not the packager's package-provenance checks.
 import {
   defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineViewOffer, hostPoints,
-  menuOutlet, outlet, tabOutlet,
+  menuOutlet, outlet, tabOutlet, types,
   type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type LinkedRowV2, type LinkedV2, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
 } from '../../src/ui/extensions/v2.js';
 
@@ -401,3 +401,34 @@ const bounded = { label: 'Bounded', requests: ['a', 'b', 'c', 'd', 'e'], action:
 defineMenuOffer(many.protocol, { ...bounded, targets: [{ point: many, when: comparisons }] });
 // @ts-expect-error Even distinct requested comparisons cannot exceed the conjunction bound.
 defineMenuOffer(many.protocol, { ...bounded, targets: [{ point: many, when: [...comparisons, { field: 'e', equals: 'five' }] }] });
+
+// Facts of types: an owner states them once, and an offer at a point of the host that is at a resource names the set, requests its fields and tests them.
+const rowTypes = types({ provider: 'owner', type: 'rows' });
+const rowFacts = defineProtocol('owner/row-facts@1', { kind: 'facts', types: rowTypes, fields: { phase: 'string', restarts: 'number', tags: 'list' } });
+definePlugin({ id: 'owner', facts: [rowFacts] });
+// @ts-expect-error A plugin states facts of its own alone.
+definePlugin({ id: 'other', facts: [rowFacts] });
+// @ts-expect-error A set of facts is not the protocol of a point.
+definePoint('owner', 'rows', rowFacts, { placement: 'detail-tab', label: 'Rows' });
+const rowTab = defineViewOffer(hostPoints.resourceTab, {
+  label: 'Debug', facts: rowFacts, requests: ['name', 'phase', 'restarts'], when: [{ field: 'phase', equals: 'Running' }],
+});
+const rowInput: OfferInput<typeof rowTab> = { name: 'a', phase: 'Running', restarts: 1 };
+// @ts-expect-error A fact keeps its type.
+const badInput: OfferInput<typeof rowTab> = { restarts: '1' };
+// @ts-expect-error A fact that was not requested is not given.
+const unasked: OfferInput<typeof rowTab> = { tags: [] };
+defineMenuOffer(hostPoints.resourceItem, { label: 'Item', facts: rowFacts, requests: ['tags'], when: [{ field: 'tags', includes: 'a' }], action: { kind: 'info' } });
+defineOffer(hostPoints.resourceSection, { label: 'Card', facts: rowFacts, requests: ['restarts'], when: [{ field: 'restarts', equals: 0 }] });
+// @ts-expect-error A key that neither the point nor the set has.
+defineViewOffer(hostPoints.resourceTab, { label: 'Debug', facts: rowFacts, requests: ['bogus'] });
+// @ts-expect-error A condition tests a requested field.
+defineViewOffer(hostPoints.resourceTab, { label: 'Debug', facts: rowFacts, requests: ['name'], when: [{ field: 'phase', equals: 'Running' }] });
+// @ts-expect-error A number is not tested against text.
+defineViewOffer(hostPoints.resourceTab, { label: 'Debug', facts: rowFacts, requests: ['restarts'], when: [{ field: 'restarts', equals: '0' }] });
+// @ts-expect-error Without the set, the field is not one of the point.
+defineViewOffer(hostPoints.resourceTab, { label: 'Debug', requests: ['phase'] });
+// @ts-expect-error A bar is at no reading of a resource.
+defineItemOffer(hostPoints.statusBar, { label: 'Status', facts: rowFacts, requests: [] });
+definePlugin({ id: 'other', offers: { rowTab } });
+void [rowInput, badInput, unasked];

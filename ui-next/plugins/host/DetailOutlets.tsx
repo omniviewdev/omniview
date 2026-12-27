@@ -1,5 +1,5 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
-import { LoadingRegion, TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
+import { Button, LoadingRegion, Notice, TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -10,6 +10,7 @@ import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
 import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
+import { Still } from './Still';
 import { Staying } from '../../page/Staying';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
@@ -76,6 +77,8 @@ export type Hosted = {
   readonly pending: boolean;
   /** Which object of the page's record the answer is for (`recordShown`). */
   readonly at?: string | undefined;
+  /** What the point was placed at (`ExtensionAuthority.revision`). */
+  readonly revision?: number;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
   /** The host's points that `cards` draws, where they are not those of an object's page. */
   readonly cardPoints?: readonly string[];
@@ -116,10 +119,25 @@ type Face = TabsItem & { readonly binding: ExtensionBinding; readonly scope: Det
 /** The page (its scope is another for another object, and for the same one opened again), the point and the offer: not the build of the plugin that serves it. */
 type Selection = { readonly scope: DetailScope; readonly point: string; readonly offer: string; readonly focusPanel: boolean };
 type Lane = readonly [scope: DetailScope | undefined, point: DetailPoint | undefined, subject: string | undefined];
+/** A tab of another's as it was drawn: what the strip shows of it, where among them it stood, and whose it is. */
+type Stood = { readonly tab: TabsItem; readonly at: number; readonly scope: DetailScope; readonly point: string; readonly offer: string };
 
 /** The tabs of others, after the owner's: the owner's point first and then the host's. */
 /** What a tab of the strip shows, without what it mounts. */
 const heldTab = ({ id, label, note, mark }: Face): TabsItem => ({ id, label, ...(note === undefined ? {} : { note }), ...(mark === undefined ? {} : { mark }) });
+
+/** The tabs of others as the strip shows them: those there are, and in their places those that stay while they are on their way. */
+function standingTabs(faces: readonly Face[], stood: readonly Stood[], staying: string): readonly Stood[] {
+  const kept = staying === '' ? [] : staying.split('\n');
+  const tabs: Stood[] = faces.map((face, at) => ({ tab: heldTab(face), at, scope: face.scope, point: face.binding.point, offer: face.binding.offer }));
+  for (const one of stood) {
+    if (kept.includes(one.tab.id) && !tabs.some(tab => tab.tab.id === one.tab.id)) {
+      tabs.splice(one.at, 0, one);
+    }
+  }
+
+  return tabs.map((one, at) => (one.at === at ? one : { ...one, at }));
+}
 
 function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: string, entries: readonly PluginEntry[]): readonly Face[] {
   const ids = new Set(owner.map(t => t.id));
@@ -155,6 +173,8 @@ function useSameObject(object: LinkedObject | undefined): LinkedObject | undefin
   );
 }
 
+const COMING: MenuItem = { id: '~coming', kind: 'action', label: 'Loading…', disabled: true, onSelect: () => undefined };
+
 /**
  * A page's header menu, extended with what contributors offer for the point the owner placed there (`adapter` is the owner's outlet member: a detail view's, an overview's or a list's `headerMenuOutlet`). The kit's overflow takes `present` while it renders, so that a header with no
  * item of its own still draws its trigger for these alone, and `items` each time the menu opens: one registration for the page and nothing registered for an item. `present` follows the point (a contributor that comes or goes, a fact that changes, a destination that can or
@@ -168,7 +188,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const linked = useSameObject(object);
-  const away = useMemo(() => (linked === undefined ? undefined : awayOf(linked.plugin, linked.connection)), [linked]);
+  const unreached = useMemo(() => (linked === undefined ? undefined : awayOf(linked.plugin, linked.connection)), [linked]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;
@@ -182,7 +202,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     return {
       ...sidebar,
       linked,
-      away,
+      away: unreached,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), tabPlacementOf(binding)) : undefined;
@@ -202,7 +222,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries, actions, linked, away]);
+  }, [scope, navigation, notices, entries, actions, linked, unreached]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
     ? [{ ...outlet, accept: menuScreen(acts, undefined, lentTo(scope.resource, scope.owner, scope.connection)), watch: (rescan: () => void) => {
@@ -214,6 +234,15 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
       };
     } }] : [], [scope, outlet, acts]);
   const { displayed } = useDetailPoints(scope, requests);
+  // The header keeps the button of its menu while a plugin whose items it has is updated or started again: it is not taken away and put back.
+  const [givers, setGivers] = useState<readonly string[]>([]);
+  const now = [...new Set(displayed.flatMap(point => point.bindings.map(binding => pluginOf(binding.offer))))];
+  const subscribe = useCallback((notify: () => void) => scope?.authority.subscribeCatalogue(notify) ?? (() => undefined), [scope]);
+  const away = useSyncExternalStore(subscribe, () => givers.some(plugin => scope?.authority.standing(plugin) === 'starting'));
+  if (!away && (now.length !== givers.length || now.some((plugin, at) => plugin !== givers[at]))) {
+    setGivers(now);
+  }
+
   const items = useCallback((own: readonly MenuItem[]) => {
     supersedeOthers(openings);
 
@@ -229,8 +258,8 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
       openings.add({ menu, point: outlet.point });
     }
 
-    return menu ?? [];
-  }, [openings, scope, outlet, acts, about]);
+    return menu ?? (away && now.length === 0 ? [COMING] : []);
+  }, [openings, scope, outlet, acts, about, away, now.length]);
   useLayoutEffect(() => () => {
     for (const open of openings) {
       open.menu.retire();
@@ -249,7 +278,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
       }
     }
   }, [openings, outlet]);
-  return scope && outlet && acts ? { present: displayed.length > 0, items, 'data-extension-slot': outlet.point } : undefined;
+  return scope && outlet && acts ? { present: displayed.length > 0 || away, items, 'data-extension-slot': outlet.point } : undefined;
 }
 
 /**
@@ -261,14 +290,13 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
   const offered = useResourceOffers(...PAGE_POINTS);
-  // A page that had a panel keeps the host's points until it is left, so that the heading of a plugin that is turned off stands where it was.
-  const paneled = useResourceOffers('host/resource-panel');
-  const [hadPanels, setHadPanels] = useState<typeof route>();
-  if (paneled && hadPanels !== route) {
-    setHadPanels(route);
+  // A page that had an offer keeps the host's points until it is left: a plugin that is updated or reloaded is away for a moment, and a chosen tab is of the scope those points were made in. So too the heading of a panel of a plugin that is turned off stands where it was.
+  const [hadOffers, setHadOffers] = useState<typeof route>();
+  if (offered && hadOffers !== route) {
+    setHadOffers(route);
   }
 
-  const wanted = (offered || hadPanels === route) && places !== undefined;
+  const wanted = (offered || hadOffers === route) && places !== undefined;
   // The page of a connection has the host's point for panels, and keeps it as a page of an object keeps its own.
   const spread = useResourceOffers('host/connection-panel');
   const [hadSpread, setHadSpread] = useState<typeof route>();
@@ -323,15 +351,27 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const around = (content: ReactNode): ReactNode => contributing(authority, undefined, content);
   // The chosen tab is the offer's at that point, whichever build of its plugin serves it: an update, a restart or a reload keeps it chosen, and the new build is drawn by itself.
   const selected = choice && faces.find(face => face.scope === choice.scope && face.binding.point === choice.point && face.binding.offer === choice.offer);
-  const subscribeStanding = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
-  const standing = useSyncExternalStore(subscribeStanding, () => choice && authority?.standing(pluginOf(choice.offer)));
-  // The chosen tab as it stands in the strip, and where: what holds its place while its plugin is on its way.
-  const [kept, keep] = useState<{ readonly tab: TabsItem; readonly at: number }>();
-  if (selected && (kept?.tab.id !== selected.id || kept.at !== faces.indexOf(selected))) {
-    keep({ tab: heldTab(selected), at: faces.indexOf(selected) });
+  const subscribeStanding = useCallback((notify: () => void) => {
+    const stops = [authority?.subscribeCatalogue(notify), authority?.subscribeSlots(notify)];
+    return () => {
+      for (const stop of stops) {
+        stop?.();
+      }
+    };
+  }, [authority]);
+  // A tab that was drawn stays in its place while its plugin is on its way, and until the page knows what is there now: the host's points are taken a draw after they are placed, so that they may be of before a new build was read, and a plugin
+  // that is back after an update asks what nothing asked while it was away.
+  const [stood, setStood] = useState<readonly Stood[]>([]);
+  const staying = useSyncExternalStore(subscribeStanding, () => (authority === undefined ? '' : stood.filter(one => one.scope.current() && (authority.standing(pluginOf(one.offer)) === 'starting' ||
+    one.scope === hosted?.scope && (hosted.revision !== authority.revision() || authority.awaits(one.point, one.offer, one.scope, hosted.pending)))).map(one => one.tab.id).join('\n')));
+  const tabsOfOthers = standingTabs(faces, stood, staying);
+  if (tabsOfOthers.length !== stood.length || tabsOfOthers.some((one, at) => one.tab.id !== stood[at].tab.id || one.tab.label !== stood[at].tab.label || one.at !== stood[at].at || one.scope !== stood[at].scope)) {
+    setStood(tabsOfOthers);
   }
 
-  const coming = choice !== undefined && kept !== undefined && !selected && standing === 'starting' ? kept : undefined;
+  // Awaited of a read that failed: nothing is on its way, so the tab says so and does not load.
+  const unread = useSyncExternalStore(subscribeStanding, () => choice !== undefined && choice.scope === hosted?.scope && authority?.awaits(choice.point, choice.offer, choice.scope, hosted.pending) === true && authority.readFailed(choice.scope));
+  const coming = choice !== undefined && !selected ? tabsOfOthers.find(one => one.scope === choice.scope && one.point === choice.point && one.offer === choice.offer) : undefined;
   // A → B → A must not reselect an obsolete choice.
   if (choice && !selected && !coming) {
     choose(undefined);
@@ -394,9 +434,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   }, [choice, strip.id, peerId, here]);
 
   const selectedId = selected?.id ?? (coming?.tab.id ?? strip.selected);
-  // While its plugin is on its way, the chosen tab keeps its place in the strip.
-  const listed: readonly TabsItem[] = faces;
-  const others = coming ? listed.toSpliced(coming.at, 0, coming.tab) : listed;
+  const others = tabsOfOthers.map(one => faces.find(face => face.id === one.tab.id) ?? one.tab);
   const contributor = selected && pluginOf(selected.binding.offer);
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
@@ -419,19 +457,25 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
-        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
-          // Of a plugin in development a new build is a person's save: it runs.
-          held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
-          onFailed={(why) => {
-            setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
-          }}
-          onDrawn={() => {
-            setFailed(undefined);
-          }} />
-          : coming ? (restarting ? <Restarting /> : <LoadingRegion label={coming.tab.label} />)
-            : strip.panel(strip.overview && (outleted
-              ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
-              : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
+        {/* The picture's wrappers stand around a contributed view alone: the frame's rules for a filling body count the owner's elements by their depth. */}
+        {contributing(authority, selected?.binding, (selected ?? coming) ? (
+          <Still authority={authority} plugin={pluginOf(choice!.offer)} shows={`${choice!.point} ${choice!.offer}`}>
+            {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
+              // Of a plugin in development a new build is a person's save: it runs.
+              held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
+              onFailed={(why) => {
+                setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
+              }}
+              onDrawn={() => {
+                setFailed(undefined);
+              }} />
+              : restarting ? <Restarting />
+                : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
+                  : <LoadingRegion label={coming!.tab.label} />}
+          </Still>
+        ) : strip.panel(strip.overview && (outleted
+          ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
+          : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

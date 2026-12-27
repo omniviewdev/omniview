@@ -49,7 +49,7 @@ import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText } from './sectionClip';
+import { clipText, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -208,6 +208,12 @@ function More({ cut }: { readonly cut: Cut | undefined }) {
   );
 }
 
+/** What a host's own list of tags left out, under it. */
+function UnshownTags({ items }: { readonly items: readonly unknown[] }) {
+  const unshown = typeof items === 'object' && items !== null ? UNSHOWN_TAGS.get(items) : undefined;
+  return unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>;
+}
+
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
 function SectionView({ section, cut, initialFit }: SectionProps) {
   const { action } = section;
@@ -237,6 +243,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <TagList label={section.title} items={section.items} visible={section.visible} />
+          <UnshownTags items={section.items} />
         </SectionCard>
       );
     case 'list':

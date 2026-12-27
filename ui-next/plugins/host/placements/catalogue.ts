@@ -15,5 +15,5 @@ function declare(point: HostPoint): PreparedPoint {
 
 /** The host's own source: every point the catalogue declares for the host, and no offer of its own yet. One authority builds it once, and its generation is the build of the catalogue (`HOST_GENERATION`), which is fixed for as long as the window runs. */
 export function hostSource(): PreparedSource {
-  return Object.freeze({ points: Object.freeze(Object.values(HOST_POINTS).map(declare)), edges: Object.freeze([]), features: NONE, views: NONE });
+  return Object.freeze({ points: Object.freeze(Object.values(HOST_POINTS).map(declare)), edges: Object.freeze([]), features: NONE, views: NONE, facts: new Map() });
 }

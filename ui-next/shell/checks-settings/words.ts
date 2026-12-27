@@ -36,9 +36,18 @@ export function stateWords(check: Check, { quarantines, rows }: CoverageAnswer):
   return rows.some((row) => row.check === check.id && row.refused.length > 0) ? 'Judges nothing of some types' : 'On';
 }
 
-export const readsWords = ({ type, needs, clock }: Check): string => [type, needs?.join(', '), clock === undefined || clock === '' ? undefined : `every ${clock}`]
+export const readsWords = ({ type, needs, clock, by }: Check): string => [type, needs?.join(', '), clock === undefined || clock === '' ? undefined : `every ${clock}`, by === undefined || by === '' ? undefined : `from ${by}`]
   .filter((one) => one !== undefined && one !== '')
   .join(' · ');
+
+/** Why a check of another plugin does not run on a type. */
+const UNLENT = {
+  'not-lent': 'the type is not shared',
+  'not-followed': 'nothing else reads what it needs',
+  'not-asked': 'the plugin does not ask to read the type',
+  'reads-signals': 'it reads signals, which are not shared',
+  'reads-facts': 'it reads a fact that is not shared',
+};
 
 const SOURCES = {
   'no-provider': 'the plugin of the connection serves no signals',
@@ -54,7 +63,7 @@ const SOURCES = {
 export type Line = { readonly key: string; readonly text: string };
 
 /** Everything the host says was not checked or not judged on a connection that is read. */
-export function leftOut({ types, turnedOff, skipped, rows, sources, stale, passes, off, unread = '' }: CoverageAnswer): readonly Line[] {
+export function leftOut({ types, turnedOff, skipped, rows, sources, notRun, stale, passes, off, unread = '' }: CoverageAnswer): readonly Line[] {
   const lines: Line[] = [];
   const add = (key: string, text: string): void => {
     lines.push({ key, text });
@@ -74,6 +83,10 @@ export function leftOut({ types, turnedOff, skipped, rows, sources, stale, passe
 
   for (const type of turnedOff) {
     add(`off:${type}`, `${type}: ${notCheckedWords({ of: 'type', reason: 'turned-off' })}`);
+  }
+
+  for (const { type, check, reason } of notRun) {
+    add(`unlent:${type}\n${check}`, `${check} did not run on ${type}: ${said(UNLENT, reason)}`);
   }
 
   for (const { type, checks } of skipped) {

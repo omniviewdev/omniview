@@ -1,3 +1,4 @@
+import type { Cell } from '@omniviewdev/kit';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 
 // How a detail page treats the LENGTH of what a plugin sends. Real data is longer than any limit (a scheduler's message, an image reference, a list of peers), and a plugin that is refused for it draws a dash for a value that was fine. The page does not refuse
@@ -6,6 +7,25 @@ import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/
 
 /** The mark at the end of a text that was cut. It takes the last place of the limit, so a clipped text is exactly as long as the limit. */
 export const CLIP_MARK = '…';
+
+/**
+ * A value that is on its way, in a row of the host's own section: the row draws the still bar. A row holds it by itself, which no plugin's data can: one that reads like it is the dash it is.
+ */
+export const PENDING_CELL: Cell = Object.freeze({ kind: 'none', reason: 'Loading' });
+
+/** The dots of a value that is not shown: as many whatever it is. */
+export const HIDDEN_DOTS = '••••••••';
+
+/** A value that is not shown, in a cell of the host's own section: it is drawn as the lists draw one, and reads as its dots wherever else it is read. */
+export const HIDDEN_CELL: Cell = Object.freeze({ kind: 'text', text: HIDDEN_DOTS, tip: 'Hidden' });
+
+/**
+ * For a column of a host's table whose width is not to follow what its rows say: the words it is sized for, in their place. A table whose columns all have them keeps them where they are while its values arrive and change.
+ */
+export const COLUMN_ROOM = new WeakMap<WeakKey, string>();
+
+/** How many tags the host left out of the tags it gives a section, by that list: the card says it under them, where no tag can be taken for it. */
+export const UNSHOWN_TAGS = new WeakMap<WeakKey, number>();
 
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
 const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;

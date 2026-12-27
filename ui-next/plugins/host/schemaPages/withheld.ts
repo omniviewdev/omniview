@@ -6,6 +6,9 @@ import type { Edit } from './editDraft';
 /** What a page draws where a write-only value is. */
 export const WITHHELD = '(write-only, not shown)';
 
+/** The value that stands where a write-only one is in a body: what draws the body knows it by itself, not by its words. */
+export const HIDDEN = { kind: 'string', value: WITHHELD } as const;
+
 /** The places as a tree of steps: what is here, and what lies under a field, any item and any member a schema does not name. */
 type Place = { marked: boolean; readonly fields: Map<string, Place>; item?: Place; readonly members: Map<string, { readonly except: ReadonlySet<string>; readonly place: Place }> };
 
