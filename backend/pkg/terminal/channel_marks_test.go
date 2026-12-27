@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // THE MARKS ON THE STREAM (issue #694 step 4; docs/ui-next/terminal-channel-protocol.md section 4a).
@@ -59,7 +61,7 @@ func newMarkedWith(t *testing.T, prep func(*Manager), env ...string) *marked {
 	t.Helper()
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShellScript), 0o700))
+	require.NoError(t, testexec.WriteFile(shell, []byte(marksShellScript), 0o700))
 	f := newIntegrationFixture(t, "zsh", shell, append([]string{"MARKS_DIR=" + dir}, env...)...)
 	if prep != nil {
 		prep(f.m)

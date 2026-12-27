@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // THE TRACKED DIRECTORY (issue #694 step 6). "New terminal here" and the card's directory follow the directory the shell said it is in with the
@@ -145,7 +147,7 @@ func physicalPath(t *testing.T, path string) string {
 func TestTheEventsLanesDirectoryFollowsTheSameRule(t *testing.T) {
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShellScript), 0o700))
+	require.NoError(t, testexec.WriteFile(shell, []byte(marksShellScript), 0o700))
 	f := newIntegrationFixture(t, "zsh", shell, "MARKS_DIR="+dir)
 	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30}, nil)
 	require.NoError(t, err)

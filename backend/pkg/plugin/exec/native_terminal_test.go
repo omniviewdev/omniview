@@ -10,9 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
-	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 func TestNativeLaunchScriptLiteralFieldsAndSelfDeletion(t *testing.T) {
@@ -25,7 +28,7 @@ func TestNativeLaunchScriptLiteralFieldsAndSelfDeletion(t *testing.T) {
 	cwd := filepath.Join(root, "working directory '\n$literal")
 	require.NoError(t, os.Mkdir(cwd, 0700))
 	executable := filepath.Join(root, "CLI name '\nwith spaces")
-	require.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\0' \"$@\" \"$LITERAL\" \"$EMPTY\" \"$PWD\"\n"), 0700))
+	require.NoError(t, testexec.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\0' \"$@\" \"$LITERAL\" \"$EMPTY\" \"$PWD\"\n"), 0700))
 	command := &execsdk.NativeCommand{
 		Executable: executable,
 		Args:       []string{"", "a b", "single'quote", "\"double\"", "line\nnext\r\tend", "$(touch NEVER_CREATED); `touch NEVER_CREATED`", "--flag=value"},
