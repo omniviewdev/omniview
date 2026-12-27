@@ -24,6 +24,8 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './windows';
+import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
+import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 
 // Only the native role read is replaced. Admission, System.register linking, host page rendering and tab history are real.
 const readRole = vi.hoisted(() => vi.fn());
@@ -660,6 +662,32 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByText('Choose cluster standalone')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a view of the sidebar reads with `of`', () => {
+  const reading = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,rt;return {setters:[function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
+    function Reads(){return jsx('p',{children:'Read is '+rt.useBinding({of:'inventory',source:'resources',type:'acme:cogs/Cog'}).state.phase});}
+    ex('manager',Reads); ex('audit',Reads);
+  }};});`;
+  const asked = async (connection: string | null, owned: ContributionV1 = contribution) => {
+    await import('../../../packages/omniviewdev-runtime/src/viewdata/lent');
+    const select = vi.spyOn(lentLoaded, 'select').mockReturnValue({ refused: failedState('UNSUPPORTED') });
+    readRole.mockReturnValue(Object.assign(Promise.resolve(reading), { cancel: async () => undefined }));
+    await workspace({ routeLess: true, noConnections: connection === null, owner: owned, documents: [saved('T', [view('manager', connection)])] });
+    await screen.findByText('Read is failed');
+    const readers = select.mock.calls.map(([, reader]) => ({ contributor: reader.contributor, page: reader.page === undefined ? undefined : JSON.parse(reader.page) as unknown }));
+    select.mockRestore();
+    return readers.at(-1);
+  };
+
+  it('is of the connection that the tab is in, and of no resource', async () => {
+    expect(await asked('east')).toEqual({ contributor: peer, page: { plugin: owner, connection: 'east' } });
+  });
+
+  it('is of nothing where the workspace has no connection', async () => {
+    const unscoped = acme({ ...contribution, home: 'help', pages: { help: custom('Help', 'plugin') }, sidebar: { label: 'Guide', title: 'Guide', nodes: [], outlet: point } });
+    expect(await asked(null, unscoped)).toEqual({ contributor: peer, page: undefined });
   });
 });
 

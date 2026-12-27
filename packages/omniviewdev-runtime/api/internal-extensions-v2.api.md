@@ -174,6 +174,8 @@ export type ExtensionOffer = Named & {
     readonly kind: 'section' | 'view';
     readonly linked?: Linked;
     readonly order?: number;
+    readonly size?: 'small' | 'medium' | 'large';
+    readonly opens?: string;
 }) | (Published & {
     readonly kind: 'menu';
     readonly action: Action;
@@ -1160,7 +1162,7 @@ type View = {
 // dist/ui-v2/ui/extensions/wire.d.ts:96:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:105:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:106:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:169:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:171:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

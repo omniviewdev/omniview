@@ -51,7 +51,8 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | (View & { readonly linked?: Linked; readonly order?: never })
   | (Item & { readonly action?: Action; readonly order?: number })
   | (Cell & { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end'; readonly order?: number })
-  | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number })
+  // `size` and `opens` are a panel's alone, a view at one of the host's points for them.
+  | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number; readonly size?: 'small' | 'medium' | 'large'; readonly opens?: string })
   | (Published & { readonly kind: 'menu'; readonly action: Action; readonly order?: number })
 );
 /** A point the host declares: the catalogue is its contract, so it has no locator. */
