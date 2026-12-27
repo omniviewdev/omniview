@@ -76,6 +76,7 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
+import { draftLost, outlivesPlugin, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -778,7 +779,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
   const logs = createLogStreams(store, { keep: { ...sessionLogKeep(window), open: openLogSession } });
-  const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
+  // A move that leaves the drawn page drawn leaves its tab marked, also once a person has agreed to it: a form that survives it still holds its text.
+  const keepsPage = (from: PageTab['location'], to: { readonly route: TabRoute; readonly key: string }) =>
+    pageKeyOf(plugins.getSnapshot(), { location: from }) === pageKeyOf(plugins.getSnapshot(), { location: { ...from, route: to.route, key: to.key } });
+  const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs, keepsPage, holds: (id) => tabsWithForms().has(id) }), store, windows);
   frames.follow(tabs);
   const navigation = createTabNavigation(tabs, windows === undefined ? undefined : async unsaved => windows.confirmDiscard(await windows.name(), unsaved));
   // A page forwards a port where the window has a networker to ask, from a user action: the Ports tool is shown once a forward has started, and a plugin that stops has no forwards left (the host says nothing of it, the window's own store does).
@@ -1086,7 +1090,7 @@ type FrameInputs = {
  * page, Back and Forward). It is another page when its plugin, its page or the connection it is read in changes, and the same page, given the new parameters, when they alone do; a reload and another tab draw it again as they always did (the tab's generation and its slot are not here). Keep-alive is by
  * tab (`state.mounted`), and a tab's page memory (`pageState`) by tab and history entry, so neither depends on the parameters: two tabs of one page with different parameters keep a Body each. A tab whose plugin is not ready draws a state and not a page, and its place stands.
  */
-function pageKeyOf(entries: readonly PluginEntry[], { location }: PageTab): string {
+function pageKeyOf(entries: readonly PluginEntry[], { location }: Pick<PageTab, 'location'>): string {
   const { route, key } = location;
   if (route.kind === 'extension-view') {
     return key;
@@ -1664,7 +1668,7 @@ function useConnectionName(lane: unknown, names: ConnectionNames, plugin: string
   return listed ?? connectionNameOf(lane, names, plugin, connection);
 }
 
-/** Owner loss discards its drafts, including the ones in hidden Activity slots. A move of the owner on the rail gives the store another entry for the same load, and is not a loss. */
+/** Owner loss discards its drafts, including the ones in hidden Activity slots. A move of the owner on the rail gives the store another entry for the same load, and is not a loss. A plugin in development is told of: no one was asked. */
 function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   let entries = plugins.getSnapshot();
   return plugins.subscribe(() => {
@@ -1673,14 +1677,40 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
     entries = next;
     for (const id of tabs.getSnapshot().order) {
       const tab = tabs.getSnapshot().tabs[id];
-      if (!tab?.flags.unsaved) {
+      // What a form holds goes with its view (`watchForms`).
+      if (!tab?.flags.reported) {
         continue;
       }
 
       const owner = before.find(entry => entry.id === tab.location.route.plugin);
       if (owner?.phase === 'ready' && !sameLoad(next.find(entry => entry.id === owner.id), owner)) {
         tabs.setUnsaved(id, false);
+        // The schema editor's draft is the host's, and stays.
+        if (!takeAgreed(id) && owner.dev === true && !outlivesPlugin(id)) {
+          draftLost(owner.id);
+        }
       }
+    }
+  });
+}
+
+/** A plugin's form in a tab's page that holds typed text marks the tab, as a page that says it is unsaved does: closing, leaving and moving it ask, and the cap keeps its page. */
+function watchForms(tabs: TabsStore): () => void {
+  let due = false;
+  const mark = () => {
+    due = false;
+    const holding = tabsWithForms();
+    for (const id of tabs.getSnapshot().order) {
+      tabs.setHolding(id, holding.has(id));
+    }
+  };
+
+  mark();
+  // A draft is held while React commits, where no store is written.
+  return watchDrafts(() => {
+    if (!due) {
+      due = true;
+      queueMicrotask(mark);
     }
   });
 }
@@ -1994,7 +2024,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
       }
 
       if (options?.history === 'push') {
-        tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page' });
+        tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
       } else {
         tabs.replace(tabId, asked.route);
       }
@@ -2327,7 +2357,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
   // A hidden fallback commits without layout effects. Notify the tab store after the commit, not inside the insertion effect.
   useInsertionEffect(() => {
     const tab = tabs.getSnapshot().tabs[tabId];
-    if (tab?.location !== location || !tab.flags.unsaved) {
+    if (tab?.location !== location || !tab.flags.reported) {
       return;
     }
 
@@ -2798,6 +2828,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const resourceLinks = useMemo(() => createResourceLinks({ tabs: userTabs, plugins: { ...plugins, getSnapshot: () => entries }, platform }), [userTabs, entries, plugins, platform]);
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
+  useLayoutEffect(() => watchForms(tabs), [tabs]);
+  useLayoutEffect(() => watchLostDrafts((id, name) => {
+    host.notices.store.notify({ severity: 'warning', title: 'Typed text was lost', detail: name ?? plugins.getSnapshot().find((entry) => entry.id === id)?.name ?? authority?.sourceName(id) ?? id, initiator: 'user' });
+  }), [host, plugins, authority]);
   useLayoutEffect(() => followRunNames(host.operations, tabs), [host, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
   // A page applies an edit only to the record the window shows it with: the window's facts and the action host's verified record, read when the page runs it and again on every change until it is answered.

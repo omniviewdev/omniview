@@ -19,6 +19,8 @@ const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+/** What the copy holds in the window for the contributor: it reads nothing, so it is neither counted nor refused. */
+const HELD = ['useUnsaved'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useConnectionFindings', 'useFindings'];
 
@@ -168,10 +170,10 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {
     // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v2.test.ts`).
-    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
+    expect(Object.keys(real).sort()).toEqual([...BOUND, ...HELD, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
     const { copy: seen, runtime } = copy();
-    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes'].sort());
-    for (const name of BOUND) {
+    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...HELD, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes'].sort());
+    for (const name of [...BOUND, ...HELD]) {
       expect(seen[name], name).not.toBe((runtime as unknown as Record<string, unknown>)[name]);
     }
 
