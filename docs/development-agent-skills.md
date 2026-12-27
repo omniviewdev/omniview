@@ -71,5 +71,5 @@ pnpm test:ui-policy
 
 Locally, the default baseline is HEAD, with staged, unstaged, and untracked files included. In GitHub PR CI, `GITHUB_BASE_REF` selects the merge-base against the fetched remote base; an unavailable base fails closed. `--base` permits an explicit baseline. New duplicate violations cannot hide behind legacy debt. Existing lint CI gains these static checks; there is no automatic model or pixel audit.
 
-Review [evaluation provenance and raw results](../.agents/skills/omniview-ui-implementation-workspace/README.md) and the [skill-creator viewer](../.agents/skills/omniview-ui-implementation-workspace/iteration-1/review.html). Text-model decision improvements do not establish runtime or visual correctness.
+Text-model decision improvements do not establish runtime or visual correctness.
 
