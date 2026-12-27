@@ -191,6 +191,22 @@ describe('a change that comes late', () => {
   });
 });
 
+describe('a kept text and what it is asked about with', () => {
+  it('is no draft once the form opens with it', async () => {
+    typed('', 'north');
+    const useDraft = load();
+    renderHook(() => useDraft('New view', 'north'));
+    await act(async () => undefined);
+    expect(heldDrafts()).toEqual([]);
+  });
+
+  it('keeps the plugin of the page it was typed on, whatever its tab shows by now', () => {
+    typedAt('a', 'north', 'peer');
+    const [draft] = heldDrafts([{ id: 'tab', title: 'Another', plugin: 'peer' }], () => 'another');
+    expect(draft).toMatchObject({ plugin: 'peer', owner: 'acme', kept: true });
+  });
+});
+
 describe('Discard what was typed', () => {
   it('drops what was typed at the place of the notice, and nothing of another page in the tab', () => {
     typedAt('a', 'first');
@@ -201,8 +217,8 @@ describe('Discard what was typed', () => {
   });
 });
 
-function typedAt(page: string, value: string): void {
-  const useDraft = load();
+function typedAt(page: string, value: string, plugin?: string): void {
+  const useDraft = load(plugin);
   const view = renderHook(() => useDraft('New view', ''), placed(page));
   act(() => {
     view.result.current[1](value);
