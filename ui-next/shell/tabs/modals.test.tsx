@@ -243,3 +243,38 @@ it('keeps a dialog that opens beside the content of a held page waiting', async 
   hold(false);
   expect(names()).toEqual(['Own']);
 });
+
+// The observer of a surface goes with the last part that used it: one left behind for every page that was shown would pile up.
+it('stops watching a surface when the last part that used it is gone', () => {
+  const live = new Set<MutationObserver>();
+  const { observe, disconnect } = MutationObserver.prototype;
+  vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function seen(this: MutationObserver, target, options) {
+    if (options?.attributeFilter?.[0] === 'open') {
+      live.add(this);
+    }
+
+    observe.call(this, target, options);
+  });
+  vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function gone(this: MutationObserver) {
+    live.delete(this);
+    disconnect.call(this);
+  });
+  function Part() {
+    useSuspendedModals(use(PageSurfaceContext), true);
+    return null;
+  }
+
+  function Surface({ inner }: { readonly inner: boolean }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useSuspendedModals(ref, true);
+    return <div ref={ref}><PageSurfaceContext value={ref}>{inner ? <Part /> : null}</PageSurfaceContext></div>;
+  }
+
+  const drawn = render(<Surface inner />);
+  expect(live.size).toBe(1);
+  drawn.rerender(<Surface inner={false} />);
+  expect(live.size).toBe(1);
+  drawn.unmount();
+
+  expect(live.size).toBe(0);
+});
