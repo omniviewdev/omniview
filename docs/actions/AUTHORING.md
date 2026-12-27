@@ -114,6 +114,17 @@ The host takes the values from its own reading of the object. It refuses an obje
 
 **A borrowed action takes no secret:** the question shows every parameter as it was given, and a parameter cannot be marked as one to hide. Your plugin learns the id of a page's connection before anyone presses: while a page of the owner is on screen, Omniview asks a plugin that has the grant for its actions on that connection, so that the menu has them when it opens.
 
+### Act on what a person chose, on the lent connection
+
+An action on a borrowed connection that changes objects declares `Accepts` (the types it takes, and `one` or `many`) and implements `ActionPlanner` instead of being run. Its menu item is `action: { kind: 'action', id }`, with no `fill`.
+
+| | Rule |
+|---|---|
+| Where it is offered | Only on an object of an accepted type on the lent connection, with an incarnation, where `requires` asks `update` for that type. Today one object per press. |
+| Who does what | The plugin plans: the changes to make, what it skips and why, warnings and blockers. The host reads each object itself, asks the person in its own window and writes. The plugin writes nothing. |
+| A plan that cannot run | A blocker is shown to the person as the plugin's words. If an object or the plan changes while the question is open, nothing is written and the person presses again. |
+| Agents | Are not offered these actions. |
+
 ## Run the example
 
 From the Kubernetes plugin checkout containing the [runnable cordon example][sample], run:

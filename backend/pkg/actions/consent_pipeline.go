@@ -883,6 +883,10 @@ type batchApproval struct {
 
 // batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
 func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
+	// A plan's subject is its connection: its record is named by the objects it writes.
+	if p := confirmation.Planned; p != nil && len(p.Targets) == count {
+		return plannedRecordTitle(actionRecordTitle(first), p.Targets)
+	}
 	if count == 1 {
 		return strings.TrimSuffix(confirmation.Title, "?")
 	}
@@ -895,6 +899,17 @@ func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.Action
 		return verb + " " + counted(strconv.Itoa(count), s.Kind)
 	}
 	return fmt.Sprintf("%s %d objects", verb, count)
+}
+
+func plannedRecordTitle(verb string, targets []access.PlannedTarget) string {
+	kind := targets[0].Kind
+	if len(targets) == 1 {
+		return verb + " " + kind + " " + visibleText(targets[0].ID)
+	}
+	if slices.ContainsFunc(targets, func(t access.PlannedTarget) bool { return t.Kind != kind }) {
+		return fmt.Sprintf("%s %d objects", verb, len(targets))
+	}
+	return verb + " " + counted(strconv.Itoa(len(targets)), kind)
 }
 
 // confirmBatch atomically records the parent and its immutable membership

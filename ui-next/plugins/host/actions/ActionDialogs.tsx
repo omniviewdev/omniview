@@ -23,7 +23,7 @@ function Unshown({ dialog, names, retry }: PartProps) {
   const object = items.length > 1 ? `${String(items.length)} resources` : (dialog.about.subject ?? target.reference?.address.id ?? '');
   const said = <><bdi>{descriptor.label || descriptor.id}</bdi> <bdi>{object}</bdi></>;
   // A form or a question: nothing has run.
-  const asks = dialog.kind === 'parameters' || dialog.kind === 'question';
+  const asks = dialog.kind === 'parameters' || dialog.kind === 'question' || dialog.kind === 'planning';
   const close = () => {
     // The next dialog loads the part again.
     retry();

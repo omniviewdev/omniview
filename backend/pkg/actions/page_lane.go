@@ -198,7 +198,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 		}
 		return RunResult{}, err
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: activityID}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: activityID, Question: nil, Message: ""}, nil
 }
 
 // runPageWithdraw withdraws the window's page apply of one resource that the person has not approved yet: the window asks it when the page that asked is no
@@ -234,7 +234,7 @@ func (s *Service) runPageApply(ctx context.Context, principal invocation.Princip
 	if _, err := s.controller.RunApply(ctx, pluginID, ApplyRequest{Route: request.Route, Reference: request.Reference, Input: request.Input}); err != nil {
 		return RunResult{}, classifyRunError(err, false)
 	}
-	return RunResult{Value: new(nullValue()), Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
+	return RunResult{Value: new(nullValue()), Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: ""}, nil
 }
 
 func nullValue() resourcev2.Value {

@@ -1,4 +1,4 @@
-import type { AccessRoute } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
 import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
 import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
@@ -33,6 +33,15 @@ export const AnsweredAction = (pluginID: string, request: HostActionRequest, res
   beforeSend?.();
   return observeResourceCall('action', pluginID, runAction(pluginID, chosen ? 'chosen' : lane, encoded, approval), resourceType);
 };
+
+/** What a run on chosen objects takes: the owner's connection, the action as it was offered with its input, and what was chosen. */
+export type PlannedActionRequest = Pick<ActionRequest, 'route' | 'action' | 'input' | 'expectedDescriptor'> & { readonly chosen: readonly ResourceReference[] };
+
+/**
+ * The run of an action that accepts chosen objects. The host has the plugin plan it, asks in its own window and writes; this call carries no yes. Cancelling it withdraws what was not yet written.
+ */
+export const PlanAction = (pluginID: string, request: PlannedActionRequest) =>
+  observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON(request as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
 
 /** One finite action of the window, and its value. */
 export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean) =>

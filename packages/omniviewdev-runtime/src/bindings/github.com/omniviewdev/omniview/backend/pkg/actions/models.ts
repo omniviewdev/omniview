@@ -320,6 +320,11 @@ export class RunResult {
      */
     "question"?: Question | null;
 
+    /**
+     * Message is what the host says of a run on chosen objects beside its record, or where it made none.
+     */
+    "message"?: string;
+
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
 

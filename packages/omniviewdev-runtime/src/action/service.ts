@@ -18,6 +18,7 @@ export function invokeAction<T>(
 type RunResults = {
   unary: { value: Value };
   chosen: { value: Value };
+  plan: { record?: ActivityRecord; message?: string };
   read: { value: Value };
   run: ActionAnswer;
   front: ActionAnswer;

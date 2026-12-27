@@ -45,6 +45,7 @@ type sharingState struct {
 // What a window's run borrows it takes through SetBorrowing, before it asks.
 type delegating interface {
 	SetDelegator(actions.Delegator)
+	SetPlanDelegator(actions.Delegator)
 	SetBorrowing(actions.Borrowing)
 }
 
@@ -57,6 +58,7 @@ func (pm *pluginManager) configureConnectionSharing(resources resource.Controlle
 	pm.sharing = &sharingState{mu: sync.Mutex{}, resources: resources, boundary: boundary, processes: make(map[string]*sharingProcess)}
 	if hub, delegates := resources.(delegating); delegates {
 		hub.SetDelegator(pm.beginPinnedDelegation)
+		hub.SetPlanDelegator(pm.beginPlanDelegation)
 		hub.SetBorrowing(pm)
 	}
 	if source, ok := resources.(interface{ AddConnectionChangeHook(func(string, string)) }); ok {
@@ -831,6 +833,17 @@ func (pm *pluginManager) Borrow(
 			return gone
 		}
 	}
+	loan.Object = func(address v2.ResourceAddress) (string, error) {
+		now, denied := pm.loanOf(consumer, descriptor)
+		if denied != nil {
+			return "", denied
+		}
+		kind, isLent := lentKind(now.grant, catalog, address, descriptor.Effect)
+		if !isLent {
+			return "", grantDenied()
+		}
+		return kind, nil
+	}
 	loan.Context = connshare.WithOwnerPin(lent, observed)
 	loan.PluginName, loan.OwnerName = parties.asks, parties.owner
 	// The grant for the call is made on the catalog and the plugins read here, or not at all, so it reaches no more than this says.
@@ -869,6 +882,13 @@ func (pm *pluginManager) beginPinnedDelegation(ctx context.Context, consumer str
 		return nil, nil, v2.DelegationNotActive()
 	}
 	return pm.delegate(ctx, consumer, desc, connection, pinned)
+}
+
+// beginPlanDelegation is the hub's delegation for a plan: on the pinned instance as beginPinnedDelegation, and read only
+// whatever the action's effect, so that the planner's call writes nothing.
+func (pm *pluginManager) beginPlanDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+	desc.Effect = sdkaction.EffectRead
+	return pm.beginPinnedDelegation(ctx, consumer, desc, connection)
 }
 
 // WatchBorrowedRoute answers a context that ends with ctx, or when consumer can no longer borrow connection of owner: the
