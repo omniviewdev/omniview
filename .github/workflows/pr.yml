@@ -40,7 +40,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: Test released-SDK connection profiles and private credentials
-        run: go test ./backend/pkg/plugin/resource -count=1
+        run: go test -tags ui_next ./backend/pkg/plugin/resource -count=1
         env:
           GOWORK: "off"
           GOFLAGS: ""
@@ -64,7 +64,7 @@ jobs:
           GOFLAGS: ""
       - name: Test Windows channel profile deletion
         if: ${{ !cancelled() }}
-        run: go test . -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
+        run: go test -tags ui_next . -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
         env:
           GOWORK: "off"
           GOFLAGS: ""
@@ -73,7 +73,7 @@ jobs:
       - name: Test cached plugin roots, the settings file and plugin settings on Windows
         if: ${{ !cancelled() }}
         shell: bash
-        run: go test -v -count=1 ./internal/appstate ./internal/settings/store ./backend/pkg/plugin/settings 2>&1 | tee "$RUNNER_TEMP/windows-packages.log"
+        run: go test -tags ui_next -v -count=1 ./internal/appstate ./internal/settings/store ./backend/pkg/plugin/settings 2>&1 | tee "$RUNNER_TEMP/windows-packages.log"
         env:
           GOWORK: "off"
           GOFLAGS: ""
@@ -81,7 +81,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          go test -v -count=1 ./backend/pkg/plugin \
+          go test -tags ui_next -v -count=1 ./backend/pkg/plugin \
             -run 'TestPluginFixture|Uninstall|Reinstall|TestInstallPluginFromPath_ConcurrentStateLookups|TestFailedFirstInstall|TestFailedUpdate|TestSuccessfulUpdate|TestHostChannelSyncInstallsSignedFeatureArchive|TestChannelInstallsAndHostSyncSerialize|TestCreateBackend|TestChannel|TestInstalledNative|TestAProcessThat|TestPinnedSDKLoader' \
             2>&1 | tee "$RUNNER_TEMP/windows-plugin-lifecycle.log"
         env:

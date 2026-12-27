@@ -22,7 +22,7 @@ on:
         type: string
         required: true
       ui:
-        description: "Frontend to build: next (ui-next/) or current (the old ui/, until 0.37.1)."
+        description: "Frontend to build: next (ui-next/) or current (the old ui/, until it is deleted)."
         type: string
         default: next
       ui_sha:
@@ -395,8 +395,8 @@ jobs:
           names="$(echo "$files" | xargs grep -ohE '^func Test[A-Za-z0-9_]+' | sed 's/func //' | paste -sd'|' -)"
           packages="$(echo "$files" | xargs -n1 dirname | sort -u | sed 's|^|./|')"
           status=0
-          GOWORK=off GOFLAGS= go test -count=1 -modfile="$modfile" -run "^($names)\$" $packages || status=1
-          GOWORK=off GOFLAGS= go test -count=1 -modfile="$modfile" ./internal/consent || status=1
+          GOWORK=off GOFLAGS= go test -tags ui_next -count=1 -modfile="$modfile" -run "^($names)\$" $packages || status=1
+          GOWORK=off GOFLAGS= go test -tags ui_next -count=1 -modfile="$modfile" ./internal/consent || status=1
           exit $status
 
   # ─────────────────────────────────────────────────────────────────────────────
