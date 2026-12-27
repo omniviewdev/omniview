@@ -127,7 +127,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -175,7 +175,7 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED' }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED', ...(options.held ? { held: true } : {}), ...(options.refused === undefined ? {} : { readinessError: { status: options.refused, code: options.refused === 401 ? 'UNAUTHORIZED' : 'CONFLICT' } }) }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
   const client = new QueryClient();
   // As the window's screen has them: what placements ask of connections is read beside the pages.
@@ -1088,14 +1088,156 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('says that the connection of a saved view is not connected under the entry’s name, and connects and reads nothing', async () => {
+  it('offers Connect where a saved view’s connection is not connected, as the owner’s pages do, and draws the view by itself once it is up', async () => {
     catalog.closed = true;
-    const { start, tabs } = await serving({ west: 'DISCONNECTED' });
-    await told('West cluster is not connected.');
+    // What the host says of the connection, which is read again after the start.
+    const options: Options = { capable: true, contributor: servingPeer, documents: [saved('T', [list, view()])], west: 'DISCONNECTED' };
+    const { start, tabs } = await workspace(options);
+    const connect = await screen.findByRole('button', { name: 'Connect' });
+    expect(screen.getByText('Disconnected')).toBeVisible();
+    expect(seen()).toBe(false);
     expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
     expect(start).not.toHaveBeenCalled();
     expect(catalog.reads).toBe(0);
     expect(readRole).not.toHaveBeenCalled();
+
+    // Nothing of the way there says that the view is not available.
+    let said = false;
+    const watch = new MutationObserver(() => {
+      said ||= seen();
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    Object.assign(catalog, { closed: false });
+    Object.assign(options, { west: 'CONNECTED' });
+    await userEvent.click(connect);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    watch.disconnect();
+    expect(said).toBe(false);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  /** Whether "View unavailable" can be seen: the view waits where it cannot, so that what was typed in it stays. */
+  const shown = (element: Element) => element.closest('[hidden], [style*="display: none"]') === null;
+  const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && shown(title));
+
+  /** The saved view of a connection that is not connected, at its Connect. */
+  const closed = async () => {
+    catalog.closed = true;
+    const made = await serving({ west: 'DISCONNECTED' });
+    await screen.findByRole('button', { name: 'Connect' });
+    return made;
+  };
+
+  it('says that a start that hangs is under way, and offers Cancel, as the owner’s pages do', async () => {
+    const { start } = await closed();
+    start.mockImplementation(async () => new Promise<never>(() => undefined));
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByText('Connecting')).toBeVisible();
+    expect(seen()).toBe(false);
+  }, 10_000);
+
+  it.each([['Sign in', 401], ['Start over', 409]] as const)('offers %s where the login asks for it, as the owner’s pages do', async (label, refused) => {
+    catalog.closed = true;
+    await serving({ west: 'FAILED', refused });
+
+    expect(await screen.findByRole('button', { name: label })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(seen()).toBe(false);
+  });
+
+  it.each(['turned off', 'not loaded'] as const)('says that the owner’s interface is %s in place of Connect, also of a connection a person disconnected', async (how) => {
+    catalog.closed = true;
+    const { setOwner, entry } = await serving({ west: 'DISCONNECTED', held: true });
+    await screen.findByRole('button', { name: 'Connect' });
+    setOwner(how === 'turned off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'failed', failure: { kind: 'bundle', message: 'Its interface did not load.' } } as unknown as PluginEntry);
+
+    expect(await screen.findByText(how === 'turned off' ? /not installed, or is turned off/ : 'Its interface did not load.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+  });
+
+  // Contributor × owner × connection: what stands in the view's place. A plugin on its way is loading, never a failure; one that is off says so and offers no Connect.
+  const states = (['starting', 'off', 'ready'] as const).flatMap(contributor => (['loading', 'off', 'ready'] as const).flatMap(of => (['DISCONNECTED', 'CONNECTED'] as const).map(west => ({ contributor, of, west }))));
+  it.each(states)('a contributor $contributor, an owner $of, a connection $west', async ({ contributor, of, west }) => {
+    const { authority, setOwner, entry } = await serving({ west });
+    if (contributor !== 'ready') {
+      await act(async () => authority.replaceSources([capableOwner]));
+      act(() => {
+        if (contributor === 'starting') {
+          authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+        } else {
+          authority.setListed([owner]);
+        }
+      });
+    }
+
+    if (of !== 'ready') {
+      setOwner(of === 'off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'loading' });
+    }
+
+    const connect = () => screen.queryByRole('button', { name: 'Connect' });
+    await waitFor(() => {
+      if (of === 'off') {
+        expect(screen.getAllByText(/not installed, or is turned off/).filter(shown)).toHaveLength(1);
+        expect(connect()).toBeNull();
+      } else if (of === 'loading') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'off') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(true);
+        expect(screen.getAllByRole('status').map(status => status.textContent).join(' ')).toContain('This plugin is not installed, or is turned off.');
+      } else if (west === 'DISCONNECTED') {
+        expect(connect()).toBeVisible();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'ready') {
+        expect(screen.getByText(managerBody)).toBeVisible();
+      } else {
+        expect(busy()).not.toBeNull();
+        expect(seen()).toBe(false);
+      }
+    });
+  });
+
+  it('draws an open view again by itself once its contributor is back', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+    expect(seen()).toBe(false);
+
+    act(() => {
+      authority.setNotRunning([]);
+    });
+    await act(async () => authority.replaceSources([capableOwner, servingPeer]));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('stops waiting, with the window open, once the contributor turns out to run and publish nothing', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setListed([owner, peer]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+
+    // The same list of installed plugins: only which of them publish nothing is another.
+    act(() => {
+      authority.setListed([owner, peer], [peer]);
+    });
+    await waitFor(() => {
+      expect(seen()).toBe(true);
+    });
+    expect(busy()).toBeNull();
   });
 
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {
