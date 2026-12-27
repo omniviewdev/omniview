@@ -69,7 +69,7 @@ export type DraftOptions<T> = {
  *
  * The value stays for as long as this load of the plugin does, whatever its size and shape. Those decide only whether a new load (an update, a reload, a dev save, a restart) gets it: without `parse` it does while it has the shape of `initial` (the same
  * types and keys). One of another shape, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values over 8,388,608 goes when the load ends: an automatic update waits for it and a person's Update or Reload asks, as
- * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost.
+ * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost. What one load alone holds has no limit of its own: it is the plugin's memory, as state is.
  *
  * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
  */

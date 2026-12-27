@@ -2,7 +2,7 @@ import { ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore, TabsStore } from '../../shell';
 import { keptNames } from '../../shell/core/keptDrafts';
-import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow } from '../../shell/core/tabs';
+import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow, type Tab } from '../../shell/core/tabs';
 
 export type OpenView = (route: TabRoute, how: OpenHow, source: 'sidebar' | 'link' | 'menu',
   allowed?: () => boolean, origin?: NavigationOrigin, arrived?: () => void) => void;
@@ -23,6 +23,12 @@ export type TabNavigation = {
 
 /** The app's own question about these tabs, in its question window: whether their changes may be lost. */
 export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
+
+/** Whether a tab is asked about only for text that the window keeps: it may show another page by now. */
+const keptAlone = (tab: Tab): boolean => !tab.flags.reported && !tab.flags.holding && keptNames(tab.id).length > 0;
+
+/** What a question about closing calls a tab: its title, or for one that may show another page by now the text and what it was typed about. */
+const calledInQuestion = (tab: Tab): string => (keptAlone(tab) ? keptNames(tab.id).join(', ') : tab.face.title);
 
 /**
  * All user entry points share one question and the exact affected visits. A close asks in the app's question window where it has one, as a close of the window does; every other question, and every one where there
@@ -114,15 +120,9 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
     if (askApp !== undefined && result.action === 'close' && !question.saving) {
       publish(null);
       elsewhere = currentQuestion = question;
-      // A tab that is asked about only for text the window keeps may show another page by now: the question names the text and what it was typed about.
       shown = result.tabs.flatMap((id) => {
         const tab = before.tabs[id];
-        if (!tab) {
-          return [];
-        }
-
-        const names = tab.flags.reported || tab.flags.holding ? [] : keptNames(id);
-        return [{ id, title: names.length > 0 ? names.join(', ') : tab.face.title }];
+        return tab ? [{ id, title: calledInQuestion(tab) }] : [];
       });
       askApp(shown).then(yes => {
         (yes ? question.accept : question.cancel)();
@@ -262,7 +262,11 @@ export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, naviga
   if (confirm?.saving === true) {
     message = 'A change is on its way and may still be written. Unsaved edits are lost.';
   } else if (action === 'close') {
-    message = 'Closing discards the changes in the selected tabs.';
+    const asked = (confirm?.tabs ?? []).flatMap((id) => {
+      const tab = tabs.getSnapshot().tabs[id];
+      return tab ? [tab] : [];
+    });
+    message = `Closing discards the changes in ${asked.some(keptAlone) ? asked.map(calledInQuestion).join(', ') : 'the selected tabs'}.`;
   } else if (action === 'reload') {
     message = 'Reloading this tab discards its changes.';
   }
