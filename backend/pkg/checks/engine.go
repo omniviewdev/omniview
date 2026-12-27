@@ -174,6 +174,8 @@ type Target struct {
 	// Type is the type pattern of the check's target, and Provider the provider it targets.
 	Type     string
 	Provider string
+	// Severity is what a person set for the check on a connection, in the coverage of one: empty for the declared one.
+	Severity severity.Severity
 }
 
 // Targets lists what the loaded checks of an owner read, whether or not a connection is watched.

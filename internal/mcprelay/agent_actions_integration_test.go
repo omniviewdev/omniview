@@ -130,6 +130,11 @@ func (h *itHost) Acquire(ctx context.Context, plugin string, route resourcev2.Ac
 	return actions.Source{Context: ctx, Lifetime: lifetime, Provider: h.client}, func() {}, nil
 }
 
+// PreviewWithholds tells no value of a dry run: this host reads no object that could judge one.
+func (*itHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
+	return func(sdkaction.Preview) []bool { return nil }, nil
+}
+
 func (h *itHost) Log(_ context.Context, level logging.Level, message string, fields ...logging.Field) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

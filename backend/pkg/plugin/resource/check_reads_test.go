@@ -576,3 +576,29 @@ func TestAnOrdinaryFixCostsTheValuesOnItsPath(t *testing.T) {
 	assert.False(t, secret)
 	assert.Equal(t, 3, looked)
 }
+
+// A param is not bound from a value that a page of the object covers.
+func TestAParamReadsNothingThatAPageCovers(t *testing.T) {
+	var root any
+	require.NoError(t, json.Unmarshal([]byte(`{"spec":{"note":"web","client_key":"c4n4ry","env":[{"name":"DB_PASSWORD","value":"c4n4ry"}],
+		"option":{"name":"DB_PASSWORD","value":"c4n4ry"},"replicas":3}}`), &root))
+	object, err := resourcev2.ValueFromNative(root)
+	require.NoError(t, err)
+	body := func() (resourcev2.Value, error) { return object, nil }
+
+	for name, tc := range map[string]struct {
+		path   []string
+		secret bool
+	}{
+		"a member that a page covers by its name": {[]string{"spec", "client_key"}, true},
+		"the value of a pair":                     {[]string{"spec", "option", "value"}, true},
+		"of every item of a list":                 {[]string{"spec", "env", eval.EveryElement, "value"}, true},
+		"above what is covered":                   {[]string{"spec"}, true},
+		"an ordinary text":                        {[]string{"spec", "note"}, false},
+		"a number":                                {[]string{"spec", "replicas"}, false},
+	} {
+		secret, _ := mayReadSecret(eval.ParamReads{Known: true, Body: [][]string{tc.path}}, nil, body, nil)
+
+		assert.Equal(t, tc.secret, secret, name)
+	}
+}
