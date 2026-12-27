@@ -371,8 +371,8 @@ export class ExtensionAuthority {
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
   #listed: ReadonlyMap<string, boolean> | undefined;
-  /** The plugins the host is replacing with another build: for a while it lists none of them. */
-  readonly #updating = new Set<string>();
+  /** The plugins the host is replacing with another build, or starting again after a crash: for a while it lists none of them as running. */
+  readonly #updating = new Map<string, 'updating' | 'restarting'>();
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -495,19 +495,25 @@ export class ExtensionAuthority {
     this.#clear(false);
   }
 
-  /** The host began to install another build of a plugin, or the window has read the list that says how that ended. */
-  setUpdating(id: string, updating: boolean): void {
-    if (this.#updating.has(id) === updating) {
+  /** The host began to install another build of a plugin or to start a crashed one again, or the window has read the list that says how that ended. */
+  setUpdating(id: string, updating: boolean | 'restarting'): void {
+    const next = updating === false ? undefined : updating === 'restarting' ? updating : 'updating';
+    if (this.#updating.get(id) === next) {
       return;
     }
 
-    if (updating) {
-      this.#updating.add(id);
-    } else {
+    if (next === undefined) {
       this.#updating.delete(id);
+    } else {
+      this.#updating.set(id, next);
     }
 
     this.#changed();
+  }
+
+  /** Whether the host is starting a plugin again that stopped by itself. */
+  restarting(id: string): boolean {
+    return this.#updating.get(id) === 'restarting';
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -645,7 +651,7 @@ export class ExtensionAuthority {
   }
 
   /** The named backend action comes from the installed contributor, never the owner placement. */
-  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string; readonly fill?: ChosenObject['fill']; readonly filler: Source['filler'] } | undefined {
+  backendActionOf(binding: ExtensionBinding): { readonly pluginID: string; readonly id: string; readonly fill?: ChosenObject['fill']; readonly filler: Source['filler']; readonly requires: ExtensionSource['requires'] } | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
     if (row?.binding !== binding) {
       return undefined;
@@ -657,7 +663,7 @@ export class ExtensionAuthority {
     }
 
     const { row: source, life, filler } = row.peer.source;
-    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, ...declaration.action, filler };
+    return source.backend === false || life.signal.aborted ? undefined : { pluginID: source.id, ...declaration.action, filler, requires: source.requires };
   }
 
   /** What one plugin's code has asked of its runtime since this load of it began (`RuntimeCalls`): a live count that tells nobody when it moves, so the Extensions page shows it as of the last time it built its rows (it builds them again for every change it is told of), in the details of an extension's row. Nothing for a plugin that has no source. */

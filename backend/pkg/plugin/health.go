@@ -257,17 +257,19 @@ type CrashRecoveryState struct {
 
 // CancelRecovery cancels any in-progress crash recovery goroutine for the given plugin.
 // This should be called when a plugin is uninstalled to prevent recovery loops.
-func (hc *HealthChecker) CancelRecovery(pluginID string) {
+func (hc *HealthChecker) CancelRecovery(pluginID string) bool {
 	hc.mu.Lock()
 	defer hc.mu.Unlock()
 
-	if cancel, ok := hc.recoveryCancels[pluginID]; ok {
+	cancel, running := hc.recoveryCancels[pluginID]
+	if running {
 		cancel()
 		delete(hc.recoveryCancels, pluginID)
 	}
 	delete(hc.recoveryStates, pluginID)
 	delete(hc.crashBudgets, pluginID)
 	delete(hc.probeFailures, pluginID)
+	return running
 }
 
 // ResetBudget clears the crash budget and recovery state for a plugin.

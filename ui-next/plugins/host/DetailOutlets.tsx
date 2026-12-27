@@ -8,7 +8,7 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
-import { ExtensionView } from './ExtensionView';
+import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
 import { Staying } from '../../page/Staying';
 import { pluginOf } from './extensionDeclarations';
@@ -337,6 +337,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     choose(undefined);
   }
 
+  const restarting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && authority?.restarting(pluginOf(choice.offer)) === true);
+
   // A view that comes back does not take the focus again.
   if (coming && choice?.focusPanel) {
     choose({ ...choice, focusPanel: false });
@@ -426,7 +428,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
           onDrawn={() => {
             setFailed(undefined);
           }} />
-          : coming ? <LoadingRegion label={coming.tab.label} />
+          : coming ? (restarting ? <Restarting /> : <LoadingRegion label={coming.tab.label} />)
             : strip.panel(strip.overview && (outleted
               ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
               : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}

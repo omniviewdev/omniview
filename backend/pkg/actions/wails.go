@@ -34,6 +34,10 @@ const (
 	laneApply          = "apply"
 	laneCommand        = "command"
 	laneHost           = "host"
+	// lanePlan is the run of an action that accepts chosen objects ([Hub.RunPlanned]).
+	lanePlan = "plan"
+	// planActionField is the plan lane's name of the action.
+	planActionField = "action"
 	// laneChosen is a unary run whose input the host completes from the object the person chose ([Chosen]).
 	laneChosen = "chosen"
 	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
@@ -62,6 +66,8 @@ type wailsController interface {
 	RetryAction(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	// RunPlanned runs an action that accepts chosen objects: see [Hub.RunPlanned].
+	RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
 	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
@@ -104,6 +110,8 @@ type RunResult struct {
 	ActivityID string `json:"activityId,omitempty"`
 	// Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
 	Question *Question `json:"question,omitempty"`
+	// Message is what the host says of a run on chosen objects beside its record, or where it made none.
+	Message string `json:"message,omitempty"`
 }
 
 // Question is what the window asks the person in its own dialog before a change that needs their yes.
@@ -365,13 +373,15 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 			slot.question.Warning = strings.TrimSuffix(whyAskedAgain(before.digest == slot.digest, before.stamp, slot.stamp)+". "+slot.question.Warning, ". ")
 		}
 		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
-		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question}, nil
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question, Message: ""}, nil
 	}
 	return result, err
 }
 
 func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginID, lane, encoded string) (RunResult, error) {
 	switch lane {
+	case lanePlan:
+		return s.runPlanned(ctx, scope.Principal(), pluginID, encoded)
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneFront, laneRun, laneRead:
@@ -519,13 +529,13 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 	}
 	if lane == laneStream {
 		handle, err := s.controller.StreamAction(ctx, pluginID, request)
-		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: ""}, err
+		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: ""}, err
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
 		return RunResult{}, withPluginFields(request.Action, err)
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: ""}, nil
 }
 
 const (
@@ -634,7 +644,7 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	if result.Record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: ""}, err
+	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: "", Question: nil, Message: ""}, err
 }
 
 // runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
@@ -662,6 +672,36 @@ func (s *Service) requireHostWindow(ctx context.Context, caller invocation.Princ
 	}
 	err := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, applyWindowOnly), uuid.NewString())
 	return classifyRunError(finishRunDecode(ctx, applyOperation, "", err), true)
+}
+
+// runPlanned takes the owner's connection, the action as it was offered with its input, and what was chosen. The yes is
+// the host's own question about the plan: a form's button or a window's dialog is none.
+func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
+	var request resourcev2.ActionRequest
+	if err := decodeRunObject(ctx, planOperation, pluginID, lanePlan, encoded, runObject{
+		{name: "route", destination: &request.Route, optional: false},
+		{name: planActionField, destination: &request.Action, optional: false},
+		{name: "input", destination: &request.Input, optional: false},
+		{name: "chosen", destination: &request.Chosen, optional: false},
+		{name: "expectedDescriptor", destination: &request.ExpectedDescriptor, optional: false},
+	}); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	outcome, err := s.controller.RunPlanned(ctx, pluginID, request)
+	if err != nil {
+		return RunResult{}, err
+	}
+	var result RunResult
+	if outcome.Record != nil {
+		if result, err = recordRun(*outcome.Record, nil); err != nil {
+			return RunResult{}, err
+		}
+	}
+	result.Message = outcome.Message
+	return result, nil
 }
 
 func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -725,7 +765,7 @@ func boolRunResult(flag bool) RunResult {
 	value := resourcev2.Value{
 		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: ""}
 }
 
 // admittedRun is the answer to a write that is answered at its admission, before anything is sent: a failure it returns is of a run that sent nothing,
@@ -739,7 +779,7 @@ func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
 	if record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: ""}, err
+	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: "", Question: nil, Message: ""}, err
 }
 
 func classifyRunError(err error, notDispatched bool) error {

@@ -62,6 +62,15 @@ func (c *followed) heed(keep bool) error {
 	return nil
 }
 
+// windowOf is the call of the window that asked for the run of ctx, which says when that call is over also for a run that
+// no longer ends with it.
+func windowOf(ctx context.Context) context.Context {
+	if caller, ok := ctx.Value(callKey{}).(*followed); ok {
+		return caller.call
+	}
+	return ctx
+}
+
 // heedCall is asked at a yes: the call of a window that has ended by then has withdrawn what it asked for.
 func heedCall(ctx context.Context) error {
 	if caller, ok := ctx.Value(callKey{}).(*followed); ok {

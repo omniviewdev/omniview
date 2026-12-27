@@ -85,6 +85,10 @@ export interface ActionConfirmation {
 
 // @public (undocumented)
 export interface ActionDescriptor {
+    accepts?: {
+        types: string[];
+        selection: 'one' | 'many';
+    };
     // (undocumented)
     availability?: ActionAvailability;
     // (undocumented)

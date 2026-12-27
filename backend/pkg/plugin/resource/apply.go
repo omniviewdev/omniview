@@ -22,6 +22,12 @@ func (c *controller) RunApply(ctx context.Context, pluginID string, input action
 	})
 }
 
+// RunPlanned writes what a plugin planned on a connection it borrows: each object is read and written as the host's own
+// apply does, on the owner's plugin, after the person's yes to the host's question.
+func (c *controller) RunPlanned(ctx context.Context, consumer string, input resourcev2.ActionRequest) (actions.PlannedOutcome, error) {
+	return c.Hub.RunPlanned(ctx, consumer, input, c.prepareApply)
+}
+
 // PreviewApply is the host's own preview of its apply: it reads the stored object and answers what the write would change.
 func (c *controller) PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error) {
 	return c.PreviewNativeApply(ctx, pluginID, request, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {

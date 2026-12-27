@@ -1,5 +1,6 @@
 // Host source entry. Never export this file from a shared runtime module or package subpath.
-export { StreamAction } from './native';
+export { PlanAction, StreamAction } from './native';
+export type { PlannedActionRequest } from './native';
 export { actionDescriptorDigestOf, GetActions, GetHostActions } from './pinnedCatalog';
 export type { HostActionCatalog } from './pinnedCatalog';
 export { startResourceAction } from './tracked';
