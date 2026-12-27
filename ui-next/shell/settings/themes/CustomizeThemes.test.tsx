@@ -123,8 +123,12 @@ describe('Customize theme', () => {
     await customize(catalog, installedID);
     const held = () => heldDrafts().map((draft) => draft.title);
     expect(held()).toEqual([]);
+    const opened = (screen.getByRole('textbox', { name: 'Theme name' }) as HTMLInputElement).value;
     input('Theme name', 'Evening');
     expect(held()).toEqual(['Theme Evening']);
+    input('Theme name', opened);
+    expect(held()).toEqual([]);
+    input('Theme name', 'Evening');
     cleanup();
     expect(held()).toEqual([]);
   });

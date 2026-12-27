@@ -914,3 +914,19 @@ it('does not hold what the action’s own read filled in', async () => {
   expect(heldDrafts()).toHaveLength(1);
 });
 
+it.each(['true', 'false'])('does not hold a required switch that starts at %s and was pressed and pressed back', (stated) => {
+  mount({ type: 'object', required: ['force'], properties: { force: { type: 'boolean', default: stated } }, additionalProperties: false });
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toHaveLength(1);
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toEqual([]);
+});
+
+it('does not hold a value that was typed as the default states it', () => {
+  mount({ type: 'object', properties: { note: { type: 'string', default: '"as usual"' } }, additionalProperties: false });
+  text(/^Note/, 'as usual');
+  expect(heldDrafts()).toEqual([]);
+  text(/^Note/, 'as usual, and more');
+  expect(heldDrafts()).toHaveLength(1);
+});
+

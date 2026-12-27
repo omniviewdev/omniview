@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { draftHold } from '../../shell/core/drafts';
+import { draftHold, lastingTabDraft } from '../../shell/core/drafts';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
@@ -225,6 +225,19 @@ describe('how: window in a native window', () => {
     h.store.setUnsaved(settings, false);
     await settled();
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+  });
+
+  it('names no plugin for a tab whose draft outlives its plugin, so that a restart of the plugin does not ask about it', async () => {
+    const { h, service } = world('window-2');
+    const settings = h.open(hostPage('settings'), { how: 'new' });
+    h.store.setUnsaved(settings, true);
+    await settled();
+    const outlives = lastingTabDraft(settings);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings, plugin: '' })]);
+    outlives();
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: settings, plugin: h.store.getSnapshot().tabs[settings].location.route.plugin })]);
   });
 
   it('tells the host again what it did not take, one word at a time and in order', async () => {

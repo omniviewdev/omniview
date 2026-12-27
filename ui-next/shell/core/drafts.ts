@@ -45,6 +45,21 @@ export function draftHold(): (title: string | undefined) => void {
   };
 }
 
+/** The tabs whose draft outlives their plugin: an end of the plugin's process does not drop it, so the host is not told the plugin with it. */
+const lasting = new Set<string>();
+
+export function lastingTabDraft(tabId: string): () => void {
+  lasting.add(tabId);
+  changed();
+  return () => {
+    if (lasting.delete(tabId)) {
+      changed();
+    }
+  };
+}
+
+export const outlivesPlugin = (tabId: string): boolean => lasting.has(tabId);
+
 export const heldDrafts = (): readonly UnsavedDraft[] => [...held].map(([id, title]) => ({ id, title, plugin: '' }));
 
 /**

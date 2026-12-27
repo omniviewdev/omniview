@@ -13,6 +13,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
+import { outlivesPlugin } from '../../shell/core/drafts';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { TabsStore } from '../../shell/core/tabs';
 import { PluginManager } from '@omniviewdev/runtime/api';
@@ -983,6 +984,28 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Cancel');
     await discardIt(user);
     expect(marked()).toBeNull();
+  });
+
+  // The mark has to be set again while the tab is behind another one, where `Activity` runs no layout effect.
+  it('keeps the mark of a tab behind another one over a plugin that loads again, and says that the draft outlives its plugin', async () => {
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, undefined, { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    await object(valve(VALVE));
+    const tab = tabs!.getSnapshot().active!;
+    await typedLabel(user);
+    fireEvent.click(screen.getByRole('button', { name: 'New tab', hidden: true }));
+    await waitFor(() => {
+      expect(tabs!.getSnapshot().active).not.toBe(tab);
+    });
+    await pluginIs('loading');
+    await pluginIs('ready');
+    expect(tabs!.getSnapshot().tabs[tab]?.flags.unsaved).toBe(true);
+    // A restart of the plugin does not take the draft with it, so it is not asked about for that.
+    expect(outlivesPlugin(tab)).toBe(true);
   });
 
   it('says a save of an object that changed in the host\'s words', async () => {

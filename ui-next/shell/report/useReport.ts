@@ -63,7 +63,7 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   const newest = useRef(0);
   const current = useRef(draft);
   const attempt = useRef(0);
-  const frozen = useRef<{ readonly form: Form; readonly extra: Support; readonly draft: Draft | undefined; readonly prepared: Prepared } | undefined>(undefined);
+  const frozen = useRef<{ readonly form: Form; readonly extra: Support; readonly draft: Draft | undefined; readonly content: readonly unknown[]; readonly prepared: Prepared } | undefined>(undefined);
   const extra = useMemo<Support>(
     () => ({
       expected: details.expected.trim(),
@@ -76,15 +76,18 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     }),
     [details, attachments.pictures],
   );
-  // What a person typed or added that is in no bundle and was not sent: it is asked about before the window goes.
-  const [bundled, setBundled] = useState<{ readonly form: Form; readonly extra: Support }>();
-  const written = [form.title, form.description, form.steps, extra.expected, extra.email, extra.priorReport].some((text) => text.trim() !== '') || extra.images.length > 0;
-  useHeldDraft(written && send.phase !== 'sent' && !(bundled?.form === form && bundled.extra === extra) ? 'Report a problem' : undefined);
-  const latest = useRef({ form, extra, draft });
+  // What a person typed or added that is in no bundle and was not sent: it is asked about before the window goes. A launch of the window starts the draft over and keeps the text, so what left
+  // is remembered by its words and pictures, not by the state of the send.
+  const texts = [form.title, form.description, form.steps, extra.expected, extra.email, extra.priorReport];
+  const content: readonly unknown[] = [...texts, attachments.pictures];
+  const [left, setLeft] = useState<readonly unknown[]>();
+  const written = texts.some((text) => text.trim() !== '') || attachments.pictures.length > 0;
+  useHeldDraft(written && !(left !== undefined && content.every((part, index) => part === left[index])) ? 'Report a problem' : undefined);
+  const latest = useRef({ form, extra, draft, content });
   useLayoutEffect(() => {
     current.current = draft;
-    latest.current = { form, extra, draft };
-  }, [draft, form, extra]);
+    latest.current = { form, extra, draft, content };
+  });
 
   const settle = useCallback((next: Draft): void => {
     setDraft(next);
@@ -351,7 +354,7 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
           return;
         }
 
-        frozen.current = { form: now.form, extra: now.extra, draft: now.draft, prepared };
+        frozen.current = { ...now, prepared };
         setSend({ phase: 'review', prepared });
       } catch (cause: unknown) {
         if (mine === attempt.current) {
@@ -374,6 +377,7 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
         if (mine === attempt.current) {
           frozen.current = undefined;
           setSend({ phase: 'sent', receipt, bytes: held.prepared.bytes });
+          setLeft(held.content);
           setError(undefined);
         }
       } catch (cause: unknown) {
@@ -402,9 +406,10 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     save: async (): Promise<void> => {
       setBusy('save');
       try {
+        const { content: bundled } = latest.current;
         const result = await client.saveBundle(form, extra);
         if (result.saved) {
-          setBundled({ form, extra });
+          setLeft(bundled);
         }
 
         setOutcome(result.saved ? { kind: 'saved', result } : undefined);

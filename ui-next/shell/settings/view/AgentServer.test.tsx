@@ -165,6 +165,12 @@ describe('the agent server on the Agent access page', () => {
     expect(held()).toEqual([]);
     fireEvent.change(port, { target: { value: '96' } });
     expect(held()).toEqual(['Agent server port']);
+    for (const nothing of ['', String(OFF.port)]) {
+      fireEvent.change(port, { target: { value: nothing } });
+      expect(held()).toEqual([]);
+      fireEvent.change(port, { target: { value: '96' } });
+    }
+
     view.rerender(page(false));
     expect(held()).toEqual(['Agent server port']);
     view.rerender(page(true));

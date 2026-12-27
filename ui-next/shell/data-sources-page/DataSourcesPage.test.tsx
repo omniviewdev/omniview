@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
 import { heldDrafts } from '../core/drafts';
+import { NEW_DRAFT, typedIn } from './state';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
 import type { Datasource, Form, Health, TestResult } from './types';
@@ -221,6 +222,26 @@ describe('the Data sources page', () => {
     // The tab may go: what was typed stays with the window.
     view.unmount();
     expect(added()).toEqual(['Metrics server']);
+  });
+
+  // Compared with what the draft started with: what was typed and removed again, or switched on and off, is nothing to ask about.
+  it('holds no draft of a new source once everything typed was removed again, tested meanwhile or not', async () => {
+    const { client } = world();
+    await open(client);
+    const added = heldSince();
+    await click('Metrics server');
+    type(/^Address|^URL/, 'https://metrics.example');
+    type(/^User name/, 'ada');
+    await click('Test');
+    await click('Back');
+    expect(added()).toEqual(['Metrics server']);
+    type(/^Address|^URL/, '');
+    type(/^User name/, '');
+    expect(added()).toEqual([]);
+    type(/^Name/, '');
+    expect(added()).toEqual([]);
+    // A switch that was turned on and off again holds what one nobody touched does.
+    expect(typedIn({ ...NEW_DRAFT, values: new Map([['allow_insecure_http', 'false']]) })).toBe(typedIn(NEW_DRAFT));
   });
 
   it('lets a dropped draft of a source go', async () => {

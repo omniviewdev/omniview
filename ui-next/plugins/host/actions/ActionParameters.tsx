@@ -1,5 +1,5 @@
 import { Field, FormActions, KeyValue, MiddleEllipsis, Notice, SchemaForm, Stack, Status, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
-import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type SchemaProperty, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { FormStateSource } from './run';
@@ -13,7 +13,7 @@ import { createHeld } from './held';
 import { ActionSheet } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
 import { actionTitle, actionVerb } from './title';
-import { schemaAdditional, schemaFields } from './schemaModel';
+import { defaultOf, schemaAdditional, schemaFields } from './schemaModel';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { worded } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
@@ -129,13 +129,18 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
   );
 }
 
-/** Whether a person put something into the form: a field left at its default is not in the draft, and one that still holds what the action's own read put there is not theirs. */
-function typedInto(value: unknown, fill: Readonly<Record<string, string | boolean>> | undefined, path: ReadonlyArray<string | number> = []): boolean {
+/**
+ * Whether a person put something into the form: a value that is not what its field starts with. A field starts with what the action's own read put there (`fill`), else with the default its
+ * schema states, so that a switch pressed and pressed back is no change.
+ */
+function typedInto(value: unknown, schema: SchemaProperty | undefined, fill: Readonly<Record<string, string | boolean>> | undefined, path: ReadonlyArray<string | number> = []): boolean {
   if (typeof value === 'object' && value !== null) {
-    return Object.entries(value).some(([key, member]) => typedInto(member, fill, [...path, Array.isArray(value) ? Number(key) : key]));
+    return Object.entries(value).some(([key, member]) => (Array.isArray(value)
+      ? typedInto(member, schema?.type === 'array' ? schema.items : undefined, fill, [...path, Number(key)])
+      : typedInto(member, schema?.type === 'object' ? schema.properties?.[key] : undefined, fill, [...path, key])));
   }
 
-  return value !== undefined && value !== '' && fill?.[pointerOf(path)] !== value;
+  return value !== undefined && value !== '' && value !== (fill?.[pointerOf(path)] ?? defaultOf(schema?.default));
 }
 
 /** What a press of Continue or Preview asks of the one draft the form reports. */
@@ -418,7 +423,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   const block = previewBlock(step);
   // What was sent waits for its answer; what was typed and not sent is asked about before the window goes.
-  useHeldDraft(!sending && typedInto(draft, fill) ? actionTitle(item, targets, subject) : undefined);
+  useHeldDraft(!sending && typedInto(draft, schema, fill) ? actionTitle(item, targets, subject) : undefined);
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {

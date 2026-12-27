@@ -403,6 +403,22 @@ describe('a report that is not sent', () => {
     });
   });
 
+  it('is not asked about again when the menu opens the window it was sent from', async () => {
+    const { harness, unsaved } = await told();
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), 'it broke');
+    await sendReviewed();
+    await screen.findByText('ovr_abc123');
+    await act(async () => {
+      harness.launch({ requestId: 2, category: 'slow', plugin: '', crashId: '' });
+    });
+    await screen.findByRole('button', { name: 'Review' });
+    expect(titles(unsaved)).toEqual([]);
+    await userEvent.type(screen.getByRole('textbox', { name: /What went wrong/ }), ' again');
+    await waitFor(() => {
+      expect(titles(unsaved)).toEqual(['Report a problem']);
+    });
+  });
+
   it.each([
     ['sent', async () => {
       await sendReviewed();

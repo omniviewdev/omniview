@@ -1,4 +1,4 @@
-import { reportDrafts } from '../../shell/core/drafts';
+import { outlivesPlugin, reportDrafts } from '../../shell/core/drafts';
 import type { PanelStore } from '../../shell/core/panel';
 import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
 import { SESSION_VERSION } from '../../shell/session';
@@ -102,7 +102,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
   }, () => {
     const { order, tabs: open } = tabs.getSnapshot();
-    return order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: open[id].location.route.plugin }] : []));
+    return order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: outlivesPlugin(id) ? '' : open[id].location.route.plugin }] : []));
   });
   tabs.subscribe(drafts.report);
 

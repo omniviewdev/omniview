@@ -164,7 +164,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
 
   const problems = problemsOf(withFields ? type : undefined, { label, values: held }, ready?.maxLabel ?? LABEL_BYTES, labelled);
   const started = creating ? new Map(startOf(type)) : filled;
-  const typedInto = label !== (mode.kind === 'rename' ? mode.row.label : '') || [...values].some(([name, value]) => value !== (started.get(name) ?? ''));
+  const typedInto = (label !== '' && label !== (mode.kind === 'rename' ? mode.row.label : '')) || [...values].some(([name, value]) => value !== (started.get(name) ?? ''));
   useHeldDraft(typedInto ? (label.trim() === '' ? (row?.label ?? ENTRY[mode.kind].title) : label.trim()) : undefined);
   // What the kind says of how each value that has rested begins, and what its format says it looks like: asked once for each value that rests (a check may read 64 KiB), and not at every render, which a key in another field causes as well.
   const warnings = useMemo(

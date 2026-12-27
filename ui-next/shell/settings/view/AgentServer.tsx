@@ -54,7 +54,7 @@ export default function AgentServer({ level, client = hostAgentServer, children 
   const shown = useContext(SettingsWindowShown);
   // What is typed for the port and not applied yet: it stays while the window is hidden.
   const [port, setPort] = useState<string>();
-  useHeldDraft(port === undefined ? undefined : 'Agent server port');
+  useHeldDraft(port === undefined || port === '' ? undefined : 'Agent server port');
   return shown ? <Server level={level} client={client} port={port} setPort={setPort}>{children}</Server> : null;
 }
 
@@ -219,7 +219,8 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
             max={MAX_PORT}
             dirty={port !== undefined}
             onValueChange={(text) => {
-              setPort(text);
+              // The port it has, typed again, is no draft.
+              setPort(text === String(state.port) ? undefined : text);
               say('port', undefined);
             }}
             onCommit={commitPort}

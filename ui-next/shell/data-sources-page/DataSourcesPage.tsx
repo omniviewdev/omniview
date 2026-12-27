@@ -232,7 +232,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
       ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
       share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true,
     };
-    store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
+    store.set(() => ({ view: { kind: 'wizard' }, draft: startOfDraft(made) }));
   };
 
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);

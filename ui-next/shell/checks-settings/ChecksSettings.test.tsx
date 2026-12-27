@@ -292,6 +292,11 @@ describe('a change', () => {
     await user.clear(limit);
     await user.type(limit, '5');
     expect(held()).toEqual(['Widget has failed']);
+    await user.clear(limit);
+    await user.type(limit, '3');
+    expect(held()).toEqual([]);
+    await user.clear(limit);
+    await user.type(limit, '5');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(held()).toEqual([]);
   });
