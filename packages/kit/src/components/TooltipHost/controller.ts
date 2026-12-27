@@ -1,5 +1,5 @@
 import { place, type Side } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
+import { CLIP_ATTRIBUTE, COVERS_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
 import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
 
 /**
@@ -49,7 +49,7 @@ function preferredSide(owner: Element, box: Where, viewportWidth: number): Side 
   return owner.closest('[role="toolbar"]')?.getAttribute('aria-orientation') !== 'vertical' ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
 }
 
-const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
+const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}], [${COVERS_ATTRIBUTE}]`;
 const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
 const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-expanded', 'popovertarget'];
 
@@ -125,8 +125,28 @@ function isCut(element: Element): boolean {
   return /hidden|clip|scroll|auto/.test(overflow) && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
 }
 
+/** A covering row's own tip and then what is cut under it that the tip does not already say. */
+function coveredText(element: Element): string {
+  const lines = [element.getAttribute(TIP_ATTRIBUTE)?.trim() ?? ''];
+  for (const part of element.querySelectorAll('*')) {
+    if (isCut(part)) {
+      const text = clipText(part);
+      if (text !== '' && !lines.some((line) => line.includes(text))) {
+        lines.push(text);
+      }
+    }
+  }
+
+  return lines.filter(Boolean).join('\n');
+}
+
 /** What a trigger says, before asking whether it is cut: its own tip wins, else the full text of a clipping element. */
 function candidate(element: Element): Described | null {
+  if (element.hasAttribute(COVERS_ATTRIBUTE)) {
+    const text = coveredText(element);
+    return text === '' ? null : { text, clip: false };
+  }
+
   const own = element.getAttribute(TIP_ATTRIBUTE);
   if (own !== null && own.trim() !== '') {
     const chord = element.getAttribute(TIP_SHORTCUT_ATTRIBUTE)?.trim() ?? '';

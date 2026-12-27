@@ -11,7 +11,7 @@ import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
-import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { heightOf, useMeasure, viewHeightOf, widthOf } from './useMeasure';
 import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';
@@ -177,6 +177,7 @@ export function DataTable<TRow>({
   const chosen = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
+  const viewHeight = useMeasure(regionRef, viewHeightOf, 0);
   const beside = (selection === undefined ? 0 : SELECTION_WIDTH) + (rowMenu === undefined || rowMenuLabel === undefined ? 0 : MENU_ROOM + buttonsRoom(rowButtons?.items.length ?? 0));
   const tight = width > 0 && beside + leastWidth(chosen) > width;
   const visible = useMemo(() => (tight && chosen.some((column) => column.givesWay) ? chosen.filter((column) => !column.givesWay) : chosen), [tight, chosen]);
@@ -419,12 +420,14 @@ export function DataTable<TRow>({
       data-ov-glyph={rowGlyph}
       data-ov-nest={nest === undefined ? undefined : ''}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
-      data-ov-scrolled={SCROLLED_AXES[scrolled]}
+      data-ov-scrolled={SCROLLED_AXES[scrolled & 3]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
         scrollTopRef.current = event.currentTarget.scrollTop;
-        const next = (event.currentTarget.scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0);
+        const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+        // Bit 4: the far side is reached, so no column is behind that edge.
+        const next = (scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0) | (scrollLeft > 0 && scrollLeft >= scrollWidth - clientWidth - 1 ? 4 : 0);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
@@ -451,6 +454,13 @@ export function DataTable<TRow>({
         </span>
       )}
       {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
+      {/* A soft shade at each edge that has columns behind it. It is of no height, so it takes no room. */}
+      {plan.scroll && viewHeight > 0 ? (
+        <div className={styles.shades} aria-hidden="true" style={{ '--_view-width': `${width}px`, '--_view-height': `${viewHeight}px` }}>
+          {(scrolled & 1) === 0 ? null : <span className={styles.shade} data-ov-shade="start" />}
+          {(scrolled & 4) !== 0 ? null : <span className={styles.shade} data-ov-shade="end" />}
+        </div>
+      ) : null}
       <table
         ref={resizeRef}
         className={styles.table}

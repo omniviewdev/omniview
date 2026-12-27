@@ -5616,6 +5616,8 @@ export function Stat(input: StatProps): JSX.Element;
 export type StatItem = {
     readonly label: string;
     readonly value?: string | number | null | undefined;
+    readonly state?: Exclude<MissingValueState, 'none'> | undefined;
+    readonly reason?: string | undefined;
     readonly unit?: string | undefined;
     readonly note?: string | undefined;
     readonly tone?: StatTone | undefined;

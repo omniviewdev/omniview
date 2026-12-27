@@ -2583,6 +2583,12 @@ describe('facts of a type at the host\'s points', () => {
     });
     expect(await screen.findByText('Could not be read')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
+    // The read a person asks for is under way until it answers: the same notice stands, with a busy Retry.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('button', { name: 'Retry' }).getAttribute('aria-busy')).toBe('true');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' }).hasAttribute('aria-busy')).toBe(false);
+    });
     host.failing = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(/^Face /)).toBeTruthy();

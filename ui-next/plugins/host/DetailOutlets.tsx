@@ -371,6 +371,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
 
   // Awaited of a read that failed: nothing is on its way, so the tab says so and does not load.
   const unread = useSyncExternalStore(subscribeStanding, () => choice !== undefined && choice.scope === hosted?.scope && authority?.awaits(choice.point, choice.offer, choice.scope, hosted.pending) === true && authority.readFailed(choice.scope));
+  // Retry is busy until the read it asked for has answered: the view comes, or it has failed once more.
+  const failures = useSyncExternalStore(subscribeStanding, () => choice === undefined ? 0 : authority?.readFailures(choice.scope) ?? 0);
+  const [retried, setRetried] = useState<{ readonly scope: DetailScope; readonly failures: number }>();
+  const retrying = retried !== undefined && retried.scope === choice?.scope && retried.failures === failures;
   const coming = choice !== undefined && !selected ? tabsOfOthers.find(one => one.scope === choice.scope && one.point === choice.point && one.offer === choice.offer) : undefined;
   // A → B → A must not reselect an obsolete choice.
   if (choice && !selected && !coming) {
@@ -470,7 +474,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
                 setFailed(undefined);
               }} />
               : restarting ? <Restarting />
-                : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
+                : unread ? <Notice tone="error" live="status" actions={<Button size="compact" busy={retrying} onClick={() => {
+                  setRetried({ scope: choice!.scope, failures });
+                  authority?.retryServed();
+                }}>Retry</Button>}>Could not be read</Notice>
                   : <LoadingRegion label={coming!.tab.label} />}
           </Still>
         ) : strip.panel(strip.overview && (outleted

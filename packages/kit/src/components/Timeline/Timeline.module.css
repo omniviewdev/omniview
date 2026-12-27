@@ -689,7 +689,8 @@
     display: flex;
     justify-content: center;
     inline-size: 2px;
-    background-color: var(--_tone);
+    /* Painted from under the ticks' line: a moment at the start of the axis would else run through its "0". */
+    background: linear-gradient(to bottom, transparent calc(var(--ov-row-height) - var(--ov-spacing-8)), var(--_tone) 0);
     color: var(--_tone);
     pointer-events: auto;
   }

@@ -1429,6 +1429,11 @@ export class ExtensionAuthority {
     return resource !== undefined && this.#failedReads.has(JSON.stringify([resource.plugin, connection, resource.key]));
   }
 
+  /** How often in a row the read of a page's resource failed: it grows when a read that a person asked for has failed too. */
+  readFailures({ connection, resource }: Pick<DetailScope, 'connection' | 'resource'>): number {
+    return resource === undefined ? 0 : this.#failedReads.get(JSON.stringify([resource.plugin, connection, resource.key])) ?? 0;
+  }
+
   /** The sets of facts that a plugin in development publishes, for what its author is told of them: none of an installed one. */
   developedSets(plugin: string): readonly ExtensionFactSet[] {
     const source = this.#sources.get(plugin);
