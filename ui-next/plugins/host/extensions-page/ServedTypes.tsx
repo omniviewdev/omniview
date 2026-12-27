@@ -41,7 +41,11 @@ export default function ServedTypes({ store, connections, tabs, tabId }: { reado
         if (current) {
           setCounts({ of: labelAsks, values: next });
         }
-      }, () => undefined);
+      }, () => {
+        if (current) {
+          setCounts(undefined);
+        }
+      });
     }
 
     return () => {

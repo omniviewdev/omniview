@@ -20,8 +20,11 @@ const show = (active: string): void => {
     }
   });
 };
-const host = vi.hoisted((): { counts: Array<{ seen: number; with: number }>; reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ counts: [], reads: [], coverage: 'complete', catalogs: {} }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals', () => ({ LabelUse: async () => Promise.resolve(host.counts) }));
+const host = vi.hoisted((): { asked: unknown[]; fails: boolean; counts: Array<{ seen: number; with: number; withheld?: boolean }>; reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ asked: [], fails: false, counts: [], reads: [], coverage: 'complete', catalogs: {} }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals', () => ({ LabelUse: async (asks: unknown) => {
+  host.asked.push(asks);
+  return host.fails ? Promise.reject(new Error('gone')) : Promise.resolve(host.counts);
+} }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', async () => {
   const { useMemo } = await import('react');
   return {
@@ -44,6 +47,8 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 beforeEach(() => {
   host.counts = [];
+  host.asked = [];
+  host.fails = false;
   tabbed.active = 't1';
   host.reads.length = 0;
   host.coverage = 'complete';
@@ -103,6 +108,28 @@ it('counts again when the page is shown again, after more was listed', async () 
   host.counts = [{ seen: 5, with: 0 }];
   show('t1');
   expect(await screen.findByText('No label on 5 objects seen: acme.io/tema')).toBeInTheDocument();
+});
+
+it('asks a label of the types that the type test names, not of what the connection serves', async () => {
+  await drawn(true, undefined, { offer: 'gears', target: 'host/resource-tab', when: [{ type: [{ provider: 'acme', type: 'acme:cogs/cogs' }] }, { serves: [{ provider: 'acme', type: 'acme:cogs/gears' }] }, { label: 'team' }] });
+  expect(host.asked.at(-1)).toEqual([{ label: 'team', types: [{ provider: 'acme', type: 'acme:cogs/cogs' }] }]);
+});
+
+it('says that a label may not be told, never that no object has it', async () => {
+  host.counts = [{ seen: 3, with: 0, withheld: true }];
+  await drawn(true, undefined, labelled);
+  expect(await screen.findByText('May not be told: acme.io/tema')).toBeInTheDocument();
+  expect(screen.queryByText(/^No label on/u)).not.toBeInTheDocument();
+});
+
+it('drops the count of before when a later one fails', async () => {
+  host.counts = [{ seen: 3, with: 0 }];
+  await drawn(true, undefined, labelled);
+  expect(await screen.findByText('No label on 3 objects seen: acme.io/tema')).toBeInTheDocument();
+  show('t2');
+  host.fails = true;
+  show('t1');
+  await waitFor(() => expect(screen.queryByText(/^No label on/u)).not.toBeInTheDocument());
 });
 
 it('keeps a label key not known while no object was seen', async () => {

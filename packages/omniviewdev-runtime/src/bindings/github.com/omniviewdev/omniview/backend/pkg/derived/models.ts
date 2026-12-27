@@ -314,11 +314,13 @@ export class LabelAsk {
 
 /**
  * LabelCount is how many objects were looked at for one ask, and how many of them have the label. None looked at says
- * nothing of the key.
+ * nothing of the key. Withheld says that of some object the label may not be told, not even whether it has it: the
+ * condition that names it does not hold there.
  */
 export class LabelCount {
     "seen": number;
     "with": number;
+    "withheld": boolean;
 
     /** Creates a new LabelCount instance. */
     constructor($$source: Partial<LabelCount> = {}) {
@@ -327,6 +329,9 @@ export class LabelCount {
         }
         if (!("with" in $$source)) {
             this["with"] = 0;
+        }
+        if (!("withheld" in $$source)) {
+            this["withheld"] = false;
         }
 
         Object.assign(this, $$source);

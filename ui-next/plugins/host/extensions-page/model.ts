@@ -25,7 +25,8 @@ export type LabelAsk = { readonly label: string; readonly types: readonly Select
 
 export const labelKey = ({ label, types }: LabelAsk): string => JSON.stringify([label, types.map(selectorKey)]);
 
-const labelsOf = ({ labels = [], selectors = [] }: Pick<CatalogueEntry, 'labels' | 'selectors'>): LabelAsk[] => labels.map(label => ({ label, types: selectors.flat() }));
+// The label is of the object in view: what its connection serves (`serves`) says nothing of that object's type.
+const labelsOf = ({ labels = [], objectTypes = [] }: Pick<CatalogueEntry, 'labels' | 'objectTypes'>): LabelAsk[] => labels.map(label => ({ label, types: objectTypes }));
 
 /** The label keys that the plugins in development name in their conditions, each once: what the page asks the host about. */
 export function developedLabels(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly LabelAsk[] {
