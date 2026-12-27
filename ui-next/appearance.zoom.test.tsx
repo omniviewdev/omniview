@@ -45,7 +45,8 @@ beforeEach(() => {
   saved = '100';
   revision = 1;
   runtime.listeners.clear();
-  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  // The menu bar holds the keyboard while an item is chosen in it, so the page says it has no focus.
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   vi.spyOn(SettingsService, 'GetAppearance').mockImplementation((async () => answer()) as unknown as typeof SettingsService.GetAppearance);
   vi.spyOn(SettingsService, 'Commit').mockImplementation((async (_scope: unknown, values: Record<string, unknown>) => {
     saved = String(values['appearance.textSize']);

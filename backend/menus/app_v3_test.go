@@ -135,7 +135,7 @@ func submenuRows(t *testing.T, wantLabel string, build func(*application.Menu)) 
 func viewRows(t *testing.T, reload bool) []menuRow {
 	t.Helper()
 	return submenuRows(t, "View", func(menu *application.Menu) {
-		addViewMenu(menu, &application.App{}, nil, reload, newFollower(keymap.New(nil)))
+		addViewMenu(menu, &recordedEvents{}, nil, reload, newFollower(keymap.New(nil)))
 	})
 }
 
@@ -151,7 +151,10 @@ func hasAccelerator(rows []menuRow, accelerator string) bool {
 // recordedEvents records what a click emits.
 type recordedEvents struct {
 	emitted [][]any
+	window  commandTarget
 }
+
+func (r *recordedEvents) front() commandTarget { return r.window }
 
 func (r *recordedEvents) Emit(name string, data ...any) bool {
 	r.emitted = append(r.emitted, append([]any{name}, data...))
@@ -218,7 +221,7 @@ func TestCommandItemsOnEachOS(t *testing.T) {
 	}
 }
 
-func TestCommandClickTellsEveryWindowTheCommand(t *testing.T) {
+func TestACommandGoesToTheWindowItWasChosenInAlone(t *testing.T) {
 	// New Terminal and Toggle Panel also send the event the old shell listens to for the same action.
 	old := map[string]string{
 		"host.terminal.new": EventTerminalCreate, "host.panel.toggle": EventBottomDrawerMinimize,
@@ -228,15 +231,34 @@ func TestCommandClickTellsEveryWindowTheCommand(t *testing.T) {
 	rows := slices.Concat(fileCommands(), viewCommands(), zoomCommands())
 	require.Len(t, rows, len(fileCommands())+len(viewCommands())+3)
 	for _, row := range rows {
-		events := &recordedEvents{}
+		first, second := &commandedWindow{}, &commandedWindow{}
+		events := &recordedEvents{window: second}
 		commandClick(row, events)(nil)
 
-		want := [][]any{{EventCommand, row.id}}
+		assert.Empty(t, first.heard, row.id)
+		assert.Equal(t, [][2]any{{EventCommand, row.id}}, second.heard, row.id)
+		var want [][]any
 		if legacy, ok := old[row.id]; ok {
-			want = append(want, []any{legacy})
+			want = [][]any{{legacy}}
 		}
-		assert.Equal(t, want, events.emitted, row.id)
+		assert.Equal(t, want, events.emitted, "only the old shell's event is every window's: %s", row.id)
 	}
+}
+
+// With no window in front, as when every window is hidden, a command runs nowhere.
+func TestACommandWithNoWindowInFrontRunsNowhere(t *testing.T) {
+	assert.NotPanics(t, func() {
+		commandClick(viewCommands()[0], &recordedEvents{})(nil)
+	})
+}
+
+// commandedWindow records the events sent to it alone.
+type commandedWindow struct {
+	heard [][2]any
+}
+
+func (w *commandedWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.heard = append(w.heard, [2]any{event.Name, event.Data})
 }
 
 func TestFileMenu(t *testing.T) {
