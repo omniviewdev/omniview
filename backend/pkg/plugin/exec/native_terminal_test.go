@@ -12,10 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
-
-	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 func TestNativeLaunchScriptLiteralFieldsAndSelfDeletion(t *testing.T) {
