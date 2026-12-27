@@ -28,8 +28,13 @@ func unseen(r rune) bool {
 	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
-// escapeLetters are the letters that, after a backslash, write a control or a character in JSON.
-const escapeLetters = "nrtbfu"
+// escapeLetters are the letters that, after a backslash, write a control or a character in JSON or in Go's %q, and
+// shortEscapes what the ones that stand alone write.
+const (
+	escapeLetters = shortLetters + "uxU"
+	shortLetters  = "nrtbfva"
+	shortEscapes  = "\n\r\t\b\f\v\a"
+)
 
 // misread says whether the patterns can read text otherwise than a person does.
 func misread(text string) bool { return holdsUnseen(text) || holdsEscape(text) }
@@ -68,9 +73,9 @@ func holdsEscape(text string) bool {
 	}
 }
 
-// jsonEscape is the character that the escape at the start of text writes and the bytes of the escape, or no bytes where
-// text starts with none. A run of backslashes counts as one: text that was written as JSON twice reads the same.
-func jsonEscape(text string) (rune, int) {
+// writtenEscape is the character that the escape at the start of text writes and the bytes of the escape, or no bytes
+// where text starts with none. A run of backslashes counts as one: text that was written as JSON twice reads the same.
+func writtenEscape(text string) (rune, int) {
 	i := 0
 	for i < len(text) && text[i] == '\\' {
 		i++
@@ -78,16 +83,16 @@ func jsonEscape(text string) (rune, int) {
 	if i == 0 || i == len(text) {
 		return 0, 0
 	}
-	if at := strings.IndexByte("nrtbf", text[i]); at >= 0 {
-		return rune("\n\r\t\b\f"[at]), i + 1
+	if at := strings.IndexByte(shortLetters, text[i]); at >= 0 {
+		return rune(shortEscapes[at]), i + 1
 	}
-	code, n := codeUnit(text[i:])
+	code, n := hexEscape(text[i:])
 	if n == 0 {
 		return 0, 0
 	}
-	// Two escapes of a surrogate pair are one character, as a tag character is written.
+	// Two escapes of a surrogate pair are one character, as JSON writes a tag character.
 	if rest := text[i+n:]; utf16.IsSurrogate(code) && strings.HasPrefix(rest, `\`) {
-		low, m := codeUnit(rest[1:])
+		low, m := hexEscape(rest[1:])
 		if pair := utf16.DecodeRune(code, low); m > 0 && pair != utf8.RuneError {
 			return pair, i + n + 1 + m
 		}
@@ -95,17 +100,30 @@ func jsonEscape(text string) (rune, int) {
 	return code, i + n
 }
 
-// codeUnit is jsonEscape for what stands after the backslash of an escape of a code unit, u0020.
-func codeUnit(text string) (rune, int) {
-	const long = 5
-	if len(text) < long || text[0] != 'u' {
+// hexEscape is writtenEscape for what stands after the backslash of an escape of a number: u0020, x20 or U00000020.
+func hexEscape(text string) (rune, int) {
+	if text == "" {
 		return 0, 0
 	}
-	code, err := strconv.ParseUint(text[1:long], 16, 16)
-	if err != nil {
+	var digits int
+	switch text[0] {
+	case 'x':
+		digits = 2
+	case 'u':
+		digits = 4
+	case 'U':
+		digits = 8
+	default:
 		return 0, 0
 	}
-	return rune(code), long
+	if len(text) <= digits {
+		return 0, 0
+	}
+	code, err := strconv.ParseUint(text[1:1+digits], 16, 32)
+	if err != nil || code > unicode.MaxRune {
+		return 0, 0
+	}
+	return rune(code), 1 + digits
 }
 
 const bearerWord = "bearer"
@@ -158,7 +176,7 @@ func (v *view) put(c byte, from, to int) {
 	}
 }
 
-// shownText is text as a person reads it: without what is not seen, with every space as a space and every escape of JSON as
+// shownText is text as a person reads it: without what is not seen, with every space as a space and every written escape as
 // its character. What is not seen beside the word "bearer" parts it from what stands there, and is a space. With offsets
 // the view says where its bytes stand in text, and at ends with len(text): they are sixteen bytes for each, so only a text
 // that holds something is asked.
@@ -180,8 +198,13 @@ func shownText(text string, offsets bool) *view {
 			v.write(r, i, i+size, text[i:])
 		default:
 			if r == '\\' {
-				if escaped, n := jsonEscape(text[i:]); n > 0 {
+				if escaped, n := writtenEscape(text[i:]); n > 0 {
 					r, size = escaped, n
+				}
+				if r == esc {
+					// The sequence of a terminal that the escape begins goes with it. EscapeEnd reads only what is behind
+					// the place of the ESC it is given.
+					size = EscapeEnd(text, i+size-1) - i
 				}
 			}
 			v.write(r, i, i+size, text[i:])

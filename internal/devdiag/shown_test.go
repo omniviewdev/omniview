@@ -2,6 +2,7 @@ package devdiag
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -120,6 +121,8 @@ func TestAnEscapeOfJSONIsReadAsTheCharacterItStandsFor(t *testing.T) {
 		"Bearer\n" + token, "Bearer\r\n" + token, "Bearer\t" + token, "Be\x01arer " + token, "Bearer\x03" + token,
 		"Bea\brer " + token, "Bea\frer " + token, "Bea\x00rer\n\x1b[31m" + token, "Bea\u200brer " + token,
 		"Bearer \U000E0041" + token, `{"h":"Be` + "\x01" + `arer ` + token + `"}`, "Authorization: Bearer \"" + token + "\"",
+		// A colour code written as an escape is left out whole.
+		"\x1b[32mBearer\x1b[0m " + token, "authorization: \x1b[33mBearer " + token, "Bea\x1b[31mrer " + token,
 	} {
 		data, err := json.Marshal(map[string]string{"level": "warn", "error": value})
 		require.NoError(t, err)
@@ -129,6 +132,18 @@ func TestAnEscapeOfJSONIsReadAsTheCharacterItStandsFor(t *testing.T) {
 	}
 	// As an encoder writes it that escapes what is not ASCII.
 	for _, line := range []string{`{"error":"Bea\u200brer ` + token + `"}`, `{"error":"Bearer\u00a0` + token + `"}`, `{"error":"Bea\udb40\udc41rer ` + token + `"}`} {
+		require.NotContains(t, RedactLines(line), token, "%s", line)
+	}
+	for _, value := range []string{"\x1b[32mghp_" + token + "\x1b[0m"} {
+		data, err := json.Marshal(map[string]string{"@message": value})
+		require.NoError(t, err)
+		require.NotContains(t, RedactLines(string(data)), token, "%s", data)
+	}
+	// As Go's %q writes them in a log of text.
+	for _, value := range []string{
+		"Bea\x00rer " + token, "Bea\vrer " + token, "Bea\arer " + token, "\x1b[32mBearer\x1b[0m " + token, "Bea\U000E0041rer " + token,
+	} {
+		line := fmt.Sprintf("header=%q", value)
 		require.NotContains(t, RedactLines(line), token, "%s", line)
 	}
 	require.Equal(t, `cannot open C:\new\table: no such file`, Redact(`cannot open C:\new\table: no such file`))
