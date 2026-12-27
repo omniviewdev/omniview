@@ -539,10 +539,10 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   const nodesAndClaims = { plugin: 'gadgets', grants: [
-    { operations: ['catalog', 'get', 'update'], resource_types: ['k8s:/nodes', 'k8s:acme.example/claims'] },
-    { operations: ['catalog', 'get'], resource_types: ['k8s:acme.example/pools'] },
+    { operations: ['catalog', 'get', 'update'], resource_types: ['acme:/nodes', 'acme:acme.example/claims'] },
+    { operations: ['catalog', 'get'], resource_types: ['acme:acme.example/pools'] },
   ] };
-  const pools = [{ operation: 'catalog', type: 'k8s:acme.example/pools' }, { operation: 'get', type: 'k8s:acme.example/pools' }];
+  const pools = [{ operation: 'catalog', type: 'acme:acme.example/pools' }, { operation: 'get', type: 'acme:acme.example/pools' }];
 
   it('says what is read and what is changed apart, each of its own grant', async () => {
     await open([borrower({ metadata: { requires: { connections: [nodesAndClaims] } } }), owner]);
