@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { uniqueKeys } from '../../shared/uniqueKeys';
-import { Link, type LinkTarget } from '../Link';
+import { Link, useShut, type LinkedRowLinkTarget, type LinkTarget } from '../Link/Link';
 import { PopoverPanel } from '../Popover/Popover';
 import { RovingGroup } from '../RovingGroup';
 import { tip } from '../TooltipHost';
@@ -59,8 +59,8 @@ export type ListRow = ListRowCells &
       readonly disabledReason?: string | undefined;
     }
     | {
-      /** The row is a link to a destination in the host: a native anchor (needs a `LinkProvider`). */
-      readonly to: LinkTarget;
+      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
+      readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
       readonly onActivate?: undefined;
       readonly panel?: undefined;
     }
@@ -117,6 +117,7 @@ function Item({ row }: { readonly row: ListRow }) {
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const shut = useShut(row.to);
   const cells = (
     <>
       {drawn(row.icon) ? (
@@ -126,7 +127,7 @@ function Item({ row }: { readonly row: ListRow }) {
       ) : null}
       <div className={styles.text} data-ov-part="text">
         <div className={styles.title} data-ov-part="title" data-ov-clip="">
-          {row.title}
+          {shut && row.to !== undefined ? <Link to={row.to}>{row.title}</Link> : row.title}
         </div>
         {drawn(row.detail) ? (
           <div className={styles.detail} data-ov-part="detail" data-ov-clip="">
@@ -143,7 +144,7 @@ function Item({ row }: { readonly row: ListRow }) {
   );
 
   let body: ReactNode = cells;
-  if (row.to !== undefined) {
+  if (row.to !== undefined && !shut) {
     body = (
       <Link to={row.to} data-ov-action="link">
         {cells}

@@ -575,3 +575,31 @@ describe('a state whose word is longer than its track', () => {
     expect(cut?.declarations).toMatchObject({ overflow: 'hidden', 'text-overflow': 'ellipsis' });
   });
 });
+
+describe('a row that the host named by a handle', () => {
+  const opened = vi.fn();
+  const handler = {
+    hrefOf: () => '#/page', onOpen: () => undefined, trusts: () => true,
+    linked: (handle: string) => (handle === 'known' ? { href: '#/known', open: opened } : handle === 'shut' ? 'No page' : undefined),
+  };
+  const row = (linked: string) => <LinkProvider handler={handler}><ListRows label="Disks" rows={[{ id: '1', title: 'disk-07', detail: 'Shelf A', meta: '3 d', to: { linked }, aside: <button type="button">Find</button> }]} /></LinkProvider>;
+
+  it('is one link as a whole, with its controls beside it', () => {
+    render(row('known'));
+    const link = screen.getByRole('link');
+    expect(link.textContent).toBe('disk-07Shelf A3 d');
+    expect(link.contains(screen.getByRole('button', { name: 'Find' }))).toBe(false);
+    fireEvent.click(link);
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('is text where the host does not know the handle, and marks its title where nothing shows it', () => {
+    const { rerender } = render(row('unknown'));
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    rerender(row('shut'));
+    expect(screen.queryByRole('link')).toBeNull();
+    // The cells share the columns of the list: a mark that is a cell of its own would move them.
+    expect(screen.getByRole('img', { name: 'Link: No page' }).closest('[data-ov-part="title"]')?.textContent).toContain('disk-07');
+  });
+});

@@ -197,6 +197,12 @@
     cursor: default;
   }
 
+  /* Before the controls the row ends where its value does: it takes half of the column gap, so that its ring and its fill leave the value free. The cells stay where they are. */
+  .root[data-ov-aside='true'] > .row > [data-ov-action] {
+    margin-inline-end: calc(-1 * var(--ov-spacing-4));
+    padding-inline-end: var(--ov-spacing-4);
+  }
+
   .row > [data-ov-action]:hover {
     background-color: var(--ov-hover-row);
     text-decoration: none;

@@ -143,7 +143,7 @@ export function useLinkHandler(): LinkHandler | null {
 }
 
 export type LinkProps = {
-  /** Where it goes. A row is named only by a link of its own, never by a part that takes a [LinkTarget] from data. */
+  /** Where it goes. A row that the host named by a handle opens from a person's press alone. */
   readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
   /** The text is an identifier or a selector: the code face. */
@@ -214,6 +214,12 @@ function openingOf(handler: LinkHandler, to: LinkTarget | LinkedRowLinkTarget): 
 export function useOpens(to: LinkTarget | undefined): boolean {
   const handler = useContext(LinkContext);
   return to !== undefined && handler !== null && openingOf(handler, to) !== undefined;
+}
+
+/** Whether the host says why `to` opens nothing: the link is then its text and a mark. Kit-internal: a part whose whole is the link puts the mark beside its title. */
+export function useShut(to: LinkTarget | LinkedRowLinkTarget | undefined): boolean {
+  const handler = useContext(LinkContext);
+  return to !== undefined && handler !== null && typeof openingOf(handler, to) === 'string';
 }
 
 /**
