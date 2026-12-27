@@ -447,6 +447,11 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     return frame(null);
   }
 
+  // Said whatever is listed: a list of some rows is not all there is either.
+  const partly = coverage && coverage.read < coverage.total
+    ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
+    : undefined;
+
   // What an empty table stands for: said only of an answer to the search that is shown now.
   const nothing = (): ReactNode => {
     if (rows.length > 0 || answered !== query) {
@@ -469,9 +474,6 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       return null;
     }
 
-    const partly = coverage && coverage.read < coverage.total
-      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
-      : undefined;
     if (query !== '') {
       return say(PROBLEMS_EMPTY_ICON, NO_MATCH, partly);
     }
@@ -533,6 +535,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                       footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: nouns.one, plural: nouns.other }}
                     />
                   )}
+                  {rows.length === 0 || partly === undefined ? null : <p className={styles.unread}>{partly}</p>}
                   <Unsure rows={unsure} total={unsureTotal} />
                   {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
                 </div>,

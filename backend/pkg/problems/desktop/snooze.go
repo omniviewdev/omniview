@@ -190,12 +190,16 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	if connection != "" {
 		what += " on connection " + connection
 	}
-	title := "Snooze this " + string(r.Severity) + " problem?"
+	noun := string(r.Severity) + " problem"
+	if r.Note() {
+		noun = "note"
+	}
+	title := "Snooze this " + noun + "?"
 	tied := author != "" || failedConnection(r)
 	message := what + ": this one problem is hidden " + ends(r, time.Time{}, tied) + "."
 	switch {
 	case in.Clear:
-		title = "Show this " + string(r.Severity) + " problem again?"
+		title = "Show this " + noun + " again?"
 		message = what + ": the snooze of this one problem ends now."
 	case !until.IsZero():
 		arguments.Until = until.Format(time.RFC3339)

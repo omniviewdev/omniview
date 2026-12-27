@@ -433,3 +433,15 @@ func TestNoEventFollowsAShutdown(t *testing.T) {
 		require.Zero(t, r.sent())
 	})
 }
+
+// A note is no problem, and is not asked about as one.
+func TestTheQuestionOfANoteCallsItANote(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksSource, []problems.Record{finding(severity.Info, "the widget may break", "a")}, nil)
+		call, _ := r.ask(t, "is:note", "")
+		require.Equal(t, "Snooze this note?", call.Title)
+		cleared, _ := r.ask(t, "is:note", `,"clear":true`)
+		require.Equal(t, "Show this note again?", cleared.Title)
+	})
+}

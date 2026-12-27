@@ -908,3 +908,18 @@ describe('the notes', () => {
     expect(screen.getByText(/2 problems and notes/)).toBeDefined();
   });
 });
+
+describe('what is not read, beside rows', () => {
+  const coverage = (read: number) => ({ total: 1, read, unread: read === 1 ? [] : [{ id: 'c', label: 'north', state: 'Not seen' }], failed: false, pending: false });
+  const said = () => screen.queryByRole('button', { name: '0 of 1 connections read' });
+
+  it('is said under the rows while not all is read, and no longer once it is', () => {
+    const problems = createProblems();
+    problems.say('p', [ERROR]);
+    const body = (read: number) => <ProblemsBody details={() => null} problems={problems} open={vi.fn()} coverage={coverage(read)} />;
+    const view = render(body(0));
+    expect(said()?.getAttribute('aria-haspopup')).toBe('menu');
+    view.rerender(body(1));
+    expect(screen.queryByRole('button', { name: /connections read/ })).toBeNull();
+  });
+});
