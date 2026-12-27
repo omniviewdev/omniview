@@ -26,7 +26,7 @@ import { contributorName, contributorSignature } from './notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
-import { answered } from './servedNeeds';
+import { answered, failuresOf } from './servedNeeds';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
@@ -54,6 +54,8 @@ const ROWS_REST_MS = 80;
 const READ_ROWS = 100;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
 const READING: readonly MenuItem[] = [{ id: READING_ID, kind: 'action', label: 'Reading…', disabled: true, onSelect: () => undefined }];
+/** What it has where the read failed: not known is not none. */
+const UNREAD: readonly MenuItem[] = [{ id: READING_ID, kind: 'action', label: 'Could not be read', disabled: true, onSelect: () => undefined }];
 type Menu = readonly MenuItem[] | MenuSource;
 const itemsOf = (menu: Menu): readonly MenuItem[] => ('subscribe' in menu ? menu.items : menu);
 
@@ -256,10 +258,10 @@ export type RowPlacesProps<TRow> = {
 };
 
 /**
- * The items of an opening that is made before the host has answered: the one row that says so, and then what `make` answers, in the same menu, once `answered` does. With nothing to add the row goes, and a menu that had nothing else (`alone`) goes with it.
- * So it does when the host has not answered in `READING_LIMIT_MS`: what it says later is not taken into this menu.
+ * The items of an opening that is made before the host has answered: the one row that says so, and then what `make` answers, in the same menu, once `answered` does. With nothing to add the row goes, and a menu that had nothing else (`alone`) goes with it,
+ * unless the read failed (`failed`), which the row says. It goes too when the host has not answered in `READING_LIMIT_MS`: what it says later is not taken into this menu.
  */
-function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => boolean, make: () => Contributed | undefined): Contributed {
+function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => boolean, make: () => Contributed | undefined, failed: () => boolean): Contributed {
   let made: Contributed | undefined;
   let ended = false;
   let update: ((items: readonly MenuItem[] | null) => void) | undefined;
@@ -319,7 +321,13 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
         settle();
         made = make();
         if (!made) {
-          nothing();
+          if (failed()) {
+            end();
+            notify(UNREAD);
+          } else {
+            nothing();
+          }
+
           return;
         }
 
@@ -423,7 +431,9 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       const { place, connection, named, need } = at;
       const key = getRowKey(row);
-      const known = () => readingOf(authority, need) !== undefined && answered(authority, need);
+      // A row whose read failed is read again now that a person looks: what stands until then is not an answer.
+      const failed = failuresOf(authority, need);
+      const known = () => readingOf(authority, need) !== undefined && answered(authority, need) && (failed === 0 || failuresOf(authority, need) !== failed);
       /** The items of the contributors, from what the host has answered of the row: none where it holds another object at the row's key, or nothing. */
       const contribute = (): Contributed | undefined => {
         const reading = readingOf(authority, need);
@@ -445,14 +455,18 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
         }, { ...acts, linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
       };
 
-      // Asked for here too: a menu may open before the pointer has rested on its row.
+      // Asked for here too: a menu may open before the row was read with the list.
       const release = authority.want(need);
       let filled = known();
       const late = !filled;
+      if (failed > 0) {
+        authority.retryServed();
+      }
+
       const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
         filled = true;
         return contribute();
-      });
+      }, () => failuresOf(authority, need) > 0);
       if (!contributed) {
         release();
         return menu;

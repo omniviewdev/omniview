@@ -53,6 +53,8 @@ const host = vi.hoisted(() => ({
   actions: [] as unknown[],
   /** While it is set, what the host answers waits for it. */
   gate: undefined as Promise<void> | undefined,
+  /** While it is set, every ask of the host fails. */
+  failing: false,
 }));
 vi.mock('@wailsio/runtime', async (original) => {
   const actual = await original<typeof Wails>();
@@ -77,6 +79,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     host.asks.push(args);
     await host.gate;
+    if (host.failing) {
+      throw new Error('discovery failed');
+    }
+
     const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
     // A label that starts with `no-` is one the resource does not have.
     return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: host.held.get(key) ?? null };
@@ -355,6 +361,7 @@ afterAll(() => {
 beforeEach(async () => {
   provideKeymapBindings(window, (await memoryBindings()).bindings);
   host.held.clear();
+  host.failing = false;
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -679,6 +686,43 @@ describe('the host\'s points on the rows of a list', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps a row whose read failed apart from one the host holds nothing of: its menu reads it again', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.failing = true;
+    await mount('list');
+    // Asked, and once more: then the row is left as not read.
+    await waitFor(() => {
+      expect(host.asks.filter((ask) => ask[2] === 'key-row-3')).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    host.failing = false;
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Reading\u2026']);
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+    expect(logged).toHaveBeenCalledWith('Failed to ask the labels of a resource', expect.any(Error));
+    logged.mockRestore();
+  });
+
+  it('says that a row could not be read where the read its menu asks for fails too', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.failing = true;
+    await mount('list');
+    await waitFor(() => {
+      expect(host.asks.filter((ask) => ask[2] === 'key-row-3')).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    openRow('row-3');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Could not be read']);
+    });
+    expect(screen.getByRole('menuitem', { name: 'Could not be read' }).getAttribute('aria-disabled')).toBe('true');
+    expect(host.asks.filter((ask) => ask[2] === 'key-row-3').length).toBeGreaterThan(2);
+    expect(logged).toHaveBeenCalledWith('Failed to ask the labels of a resource', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('takes the open menu with what the host holds no more', async () => {
