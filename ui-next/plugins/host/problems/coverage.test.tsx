@@ -1,5 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionState, ConnectionsState, HostConnection, HostConnections } from '../connections';
@@ -148,5 +148,26 @@ describe('the empty list of problems', () => {
     const { service } = draw([]);
     service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
     expect(await screen.findByText('Nothing is read')).toBeDefined();
+  });
+
+  it('claims nothing after a read that failed, also where an earlier one was good, and focus does not undo that', async () => {
+    const user = userEvent.setup();
+    const { service } = draw([['a', 'connected']]);
+    const answer = service.api.resolved!;
+    const silent = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const gap = (to?: string) => ({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date(Date.now() - 3_600_000).toISOString(), to, why: 'not readable' }] }] });
+    service.resolves(gap(new Date().toISOString()));
+    expect(await screen.findByText('No problems found')).toBeDefined();
+    await screen.findByText('b');
+    Object.assign(service.api, { resolved: async () => Promise.reject(new Error('gone')) });
+    service.resolves(gap());
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeDefined();
+    fireEvent.focus(window);
+    expect(screen.queryByText('No problems found')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
+    Object.assign(service.api, { resolved: answer });
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
+    silent.mockRestore();
   });
 });

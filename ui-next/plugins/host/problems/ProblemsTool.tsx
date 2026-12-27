@@ -79,9 +79,9 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
   const gaps = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().gaps);
   const answered = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => (resolved?.getSnapshot().since ?? '') !== '');
   const lost = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().unread === true);
-  // Undefined while the host says it has gaps that were not read yet.
-  const unseen = useMemo(() => (!lost ? new Map<string, string>() : answered ? new Map(gaps?.filter((gap) => gap.lasts).map((gap) => [gap.key, gap.connection])) : undefined), [lost, answered, gaps]);
   const unreadable = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().failed === true) || missing;
+  // Undefined while the host says it has gaps that were not read yet, or could not be read the last time.
+  const unseen = useMemo(() => (!lost ? new Map<string, string>() : answered && !unreadable ? new Map(gaps?.filter((gap) => gap.lasts).map((gap) => [gap.key, gap.connection])) : undefined), [lost, answered, unreadable, gaps]);
   const coverage = useMemo(() => {
     if (connections === undefined) {
       return undefined;

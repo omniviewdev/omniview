@@ -185,7 +185,7 @@ export function createResolved(host: HostProblems): Resolved {
     const gaps = linesSaid === gapsSaid ? snapshot.gaps : lines;
     gapsSaid = linesSaid;
     const same = rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index]);
-    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal, failed: false });
+    relist({ rows: same ? snapshot.rows : rows, total: answer.total, gaps, since: clock(new Date(answer.since), now), unseen: unseenOf((answer.gaps ?? []).flatMap((one) => one.gaps ?? []), now), reveal: snapshot.reveal, failed: snapshot.failed });
   }
 
   const read = reading(
@@ -201,6 +201,8 @@ export function createResolved(host: HostProblems): Resolved {
       }
 
       answer = found;
+      // Only a read that succeeds says that nothing failed: a new wording of the old answer does not.
+      tell({ ...snapshot, failed: false });
       show();
     },
     (error) => {
@@ -262,7 +264,6 @@ export function createResolved(host: HostProblems): Resolved {
       relist({ ...snapshot, reveal: true });
     },
     retry: () => {
-      tell({ ...snapshot, failed: false });
       changed();
     },
     revealed: () => {
