@@ -291,7 +291,8 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 	for _, cause := range []UnloadCause{UnloadCrashed, UnloadReloaded, UnloadUninstalled, UnloadDisabled, UnloadFailed, UnloadTimedOut, UnloadIncompatible, UnloadIDRefused} {
 		assert.Regexp(t, `^[a-z]+$`, string(cause), "a cause is one lower-case word")
 	}
-	// The one member beside them is numbers and a mark all the way down: not one string, so no word of a plugin or of go-plugin can travel in it.
+	// The one member beside them is numbers and a mark all the way down, so no sentence of a plugin or of go-plugin can travel in it. The exceptions are
+	// named: an owner's id, the host's word for a fit, and the names of surfaces and items in the form that facts hold them (no space, no control character).
 	var numbersOnly func(reflect.Type) bool
 	numbersOnly = func(kind reflect.Type) bool {
 		if kind.Kind() == reflect.Pointer {
@@ -305,9 +306,18 @@ func TestTheEventIsAPluginIDAndACauseCodeAndNothingElse(t *testing.T) {
 			return false
 		}
 		for i := range kind.NumField() {
-			// WaitsFor is a plugin id, which the host judges before it loads anything by it.
-			if kind.Field(i).Name != "WaitsFor" && !numbersOnly(kind.Field(i).Type) {
-				return false
+			// WaitsFor is a plugin id, which the host judges before it loads anything by it. Fit is one of the check's words.
+			// Surface and Item passed the format of facts before the check named them.
+			switch field := kind.Field(i); field.Name {
+			case "WaitsFor", "Fit", "Surface", "Item":
+			case "Lacks":
+				if !numbersOnly(field.Type.Elem()) {
+					return false
+				}
+			default:
+				if !numbersOnly(field.Type) {
+					return false
+				}
 			}
 		}
 		return true

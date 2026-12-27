@@ -46,7 +46,7 @@ func (r ProtocolRange) String() string {
 // has to change, and the window offers neither today.
 const IncompatibleSentence = "This plugin was built for a different version of Omniview."
 
-// Incompatibility is why the host refused a plugin by protocol number, or for the Omniview its manifest needs, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
+// Incompatibility is why the host refused a plugin by protocol number, or for the Omniview its manifest needs, as numbers, and for a contract.json that does not fit the names that it lacks: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
 // entry, where the window words them. Nothing of go-plugin's, the plugin's or an error's text is in it.
 type Incompatibility struct {
 	// PluginProtocol is the plugin protocol the plugin's process negotiated: the number it said in the handshake.
