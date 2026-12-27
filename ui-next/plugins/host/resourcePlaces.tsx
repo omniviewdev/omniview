@@ -2,7 +2,7 @@ import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { HOST_GENERATION, HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import { ROWS_REST_MS, type DrawnRows } from '../../page/drawnRows';
@@ -16,6 +16,7 @@ import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './D
 import { cardMark, DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
+import { needOf, resourceFacts } from './resourceFacts';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -37,16 +38,6 @@ import { ResourcePanels, type PanelsHeld, type PanelVisit, type ResourcePanelsPr
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
 
-/** The facts of a point of the host at a resource: the catalogue's (`facts` of `resource-tab`, `resource-item` and `resource-section`), each absent where the host has none of it. */
-export function resourceFacts(plugin: string, connection: string, key: string, { reference, name, scope, version }: ShownReading) {
-  const { provider, type, id } = reference.address;
-  return Object.freeze({
-    plugin, connection, resourceType: typeVisualKey(provider, type), resourceKey: key, provider, type, id,
-    ...(name ? { name } : {}), ...(scope ? { scope: Object.freeze([...scope]) } : {}), ...(version ? { version } : {}),
-  });
-}
-
-const needOf = (plugin: string, connection: string, key: string): string => JSON.stringify([plugin, connection, key]);
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
@@ -211,6 +202,8 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const reading = useSyncExternalStore(subscribe, () => readingOf(authority, need));
+  // Published with the point, which the page takes a draw after it is placed.
+  const revision = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]), () => authority.revision());
   // Read as the reading is: what it says changes while what it is asked with stays the same.
   const tested = useSyncExternalStore(subscribe, () => need !== undefined && answered(authority, need));
   const matches = reading?.reference.incarnation === named?.incarnation;
@@ -271,9 +264,9 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject: subjectText, pending, at, menu, cards });
+      publish({ scope, point, subject: subjectText, pending, at, revision, menu, cards });
     }
-  }, [publish, scope, point, subjectText, pending, at, menu, cards, snapshot, displayed]);
+  }, [publish, scope, point, subjectText, pending, at, revision, menu, cards, snapshot, displayed]);
   if (!made) {
     return null;
   }
@@ -476,7 +469,17 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
       };
 
       const fill = () => {
-        if (ended || made !== undefined || !answered()) {
+        if (ended || made !== undefined) {
+          return;
+        }
+
+        if (!answered()) {
+          // The read asked for failed, and what is held of the row does not answer.
+          if (failed()) {
+            end();
+            notify(UNREAD);
+          }
+
           return;
         }
 
@@ -628,7 +631,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnectio
       const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
         filled = true;
         return contribute();
-      }, () => failuresOf(authority, need) > 0);
+      }, () => failuresOf(authority, need) > failed);
       if (!contributed) {
         release();
         return menu;

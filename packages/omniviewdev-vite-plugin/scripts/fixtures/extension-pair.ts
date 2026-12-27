@@ -47,7 +47,7 @@ function pack(base: string, root: string, name: string): void {
   execFileSync('tar', ['-xzf', path.join(base, packed[0].filename), '-C', target, '--strip-components=1']);
 }
 
-const declarations = (legacy: Legacy) => `import { defineProtocol, definePoint } from '${SDK}';
+const declarations = (legacy: Legacy) => `import { defineProtocol, definePoint, types } from '${SDK}';
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
 export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
@@ -64,7 +64,9 @@ export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}
 // A section whose fact zone the owner does not always know: it leaves it out for a thing whose zone is not known, and its contributors are given it only when it is there.
 export const where = definePoint('${OWNER}', 'where', defineProtocol('${OWNER}/where@1', { kind: 'section',
   fields: { name: 'string', zone: 'string' }, optional: ['zone'], schema: { label: 'string', value: 'string' } }), {
-  label: 'Where', placement: 'overview-section' });`;
+  label: 'Where', placement: 'overview-section' });
+// Facts of the owner's own types, which a contributor names and the owner publishes.
+export const things = defineProtocol('${OWNER}/thing-facts@1', { kind: 'facts', types: types({ provider: '${OWNER}', type: 'things' }), fields: { phase: 'string', restarts: 'number' } });`;
 
 /**
  * Packs `@fixture/owner-points` at `version` into `<base>/node_modules`, with the packed runtime and React that the projects of `base` resolve, as an owner publishes its contract and an author installs it. A contributor and an
@@ -85,7 +87,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
     peerDependencies: { '@omniviewdev/runtime': JSON.parse(read(path.join(runtime, 'package.json'))).version },
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } });
   write(path.join(publisher, 'src/points.ts'), declarations(legacy));
-  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy, where } from './points.js';`);
+  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy, where, things } from './points.js';`);
   const program = ts.createProgram([path.join(publisher, 'src/index.ts')], { module: ts.ModuleKind.ESNext,
     rootDir: path.join(publisher, 'src'),
     moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022, declaration: true,

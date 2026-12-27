@@ -135,11 +135,9 @@ func (r *Registry) Link(source Source, links []Link, unread map[string]int) {
 		return
 	}
 	given, counted := boundedLinks(links, unread)
-	// Nothing of a link is kept over a restart, so no write can fail.
-	_ = r.mutate(func(time.Time) bool {
-		r.relink(source, given, counted)
-		return false
-	})
+	// Nothing of a link is kept over a restart. A link can end what a snooze hides: a write that fails leaves it ended
+	// here.
+	_ = r.mutate(func(time.Time) bool { return r.relink(source, given, counted) })
 }
 
 // boundedLinks are the links of a publication within their bounds, in the order of compareLinks and with no pair
@@ -303,8 +301,8 @@ func named(ref Ref) bool { return ref.Key != "" && len(ref.Key) <= maxKeyBytes &
 
 // relink takes what source links now. A link that was held keeps its revision. One whose ends one is cooling down
 // stays though the source says it no longer: it links what is open, and the group of a cause that went holds for as
-// long as the cause is shown. mu is held.
-func (r *Registry) relink(source Source, given []heldLink, unread map[string]int) {
+// long as the cause is shown. It says whether a link ended what a snooze hides. mu is held.
+func (r *Registry) relink(source Source, given []heldLink, unread map[string]int) bool {
 	before := r.links[source]
 	var was []heldLink
 	var counted map[string]int
@@ -346,10 +344,11 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 	}
 	r.share(was, merged)
 	if slices.EqualFunc(was, merged, sameLinks) && maps.Equal(counted, unread) {
-		return
+		return false
 	}
 	r.hold(source, merged, unread)
 	r.relinked()
+	return r.causedAnew(merged, at)
 }
 
 // naming is what names one thing: whether two rows of the list do, whether one of them cools down, and whether two did

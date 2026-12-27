@@ -78,6 +78,48 @@ function written(test: Data): Data {
   return out;
 }
 
+/**
+ * A set of facts of types as the manifest writes it: its id is its protocol, and its types are a list. The decoder holds the rest. On an offer it has the fields that the offer `requests` and no other (a condition tests a requested one):
+ * what the set holds besides is nothing the offer needs of the owner's.
+ */
+function factSet(value: Data, requests?: readonly Data[]): DataObject {
+  const set = object(value, 'facts');
+  closed(set, 'facts', ['id', 'kind', 'published', 'types', 'fields']);
+  if (set.kind !== 'facts' || set.published !== false) {
+    fail('facts: expected a set that defineProtocol made with kind "facts"');
+  }
+
+  const { types } = set;
+  const fields = object(set.fields, 'facts.fields');
+  return {
+    protocol: set.id, types: Array.isArray(types) ? types : [types],
+    fields: requests ? Object.fromEntries(Object.entries(fields).filter(([name]) => requests.includes(name))) : fields,
+  };
+}
+
+/** What an author is told of offers that request facts of a set: it builds, and behaves in a way that is easy to miss. */
+function factWarnings({ offers }: ReturnType<typeof decodeExtensionManifest>): string[] {
+  return offers.flatMap((offer) => {
+    const set = 'facts' in offer ? offer.facts : undefined;
+    if (!set) {
+      return [];
+    }
+
+    const asked = offer.requests.filter(name => Object.hasOwn(set.fields, name));
+    if (offer.kind === 'menu') {
+      return offer.action.kind === 'command' && asked.length > 0
+        ? [`offer "${offer.id}": a command that requests ${asked.join(', ')} of a set of facts is refused where a value changed after its menu was opened. Request facts that hold still.`]
+        : [];
+    }
+
+    // A number of a type's facts is most often a count that moves.
+    const numbers = asked.filter(name => set.fields[name] === 'number');
+    return numbers.length > 0
+      ? [`offer "${offer.id}": a change of ${numbers.join(', ')}, a number of a set of facts, draws a view again (what a person scrolled or typed is lost) and runs a card again. Request it only where the offer shows it.`]
+      : [];
+  });
+}
+
 /** Whether `requires` of `plugin.yaml` asks `get` for a type of another plugin: the one place that reads what `requires` says. */
 function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, type: string) => boolean {
   type Grant = { readonly operations?: unknown; readonly resource_types?: unknown };
@@ -127,8 +169,8 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
-  closed(descriptor, 'plugin', ['id', 'points', 'offers']);
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[]; warnings: string[] } {
+  closed(descriptor, 'plugin', ['id', 'points', 'offers', 'facts']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
   }
@@ -173,8 +215,11 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     return hostPointRef(object(value, 'point')) ?? point(value);
   }
 
+  // A contract package exports sets of facts beside its points: what names a kind of its own is no point.
   for (const imported of graph.importedPoints) {
-    point(imported);
+    if (imported.kind !== 'facts') {
+      point(imported);
+    }
   }
 
   if (Object.hasOwn(descriptor, 'points')) {
@@ -191,14 +236,14 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   for (const [id, value] of Object.entries(declared)) {
     const offer = object(value, 'offer');
     const shape = protocol(offer.protocol);
-    const { targets, protocol: _protocol, action, ...options } = offer;
+    const { targets, protocol: _protocol, action, facts: named, ...options } = offer;
     const expected = typeof shape.kind === 'string' ? BUILDERS[shape.kind] : undefined;
     if (expected === undefined || graph.built.get(offer) !== expected) {
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
-    const wire: DataObject = { id, ...options, ...shape };
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'facts', 'width', 'align', 'order', 'size', 'opens']);
+    const wire: DataObject = { id, ...options, ...shape, ...(named === undefined ? {} : { facts: factSet(named, list(offer.requests, 'offer.requests')) }) };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
@@ -244,7 +289,8 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     offers.push(wire);
   }
 
-  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
+  const published = Object.hasOwn(descriptor, 'facts') ? list(descriptor.facts, 'facts').map(set => factSet(set)) : [];
+  const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings, ...(published.length > 0 ? { facts: published } : {}) });
   const manifest = decodeExtensionManifest(installedId, json, outlet);
   asked(manifest, requires, outlet);
   for (const offer of offers) {
@@ -264,5 +310,5 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
   }
 
-  return { json, roles: [features, views].filter(role => role.exports.length > 0) };
+  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: factWarnings(manifest) };
 }

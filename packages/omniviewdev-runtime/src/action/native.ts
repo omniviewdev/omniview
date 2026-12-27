@@ -1,6 +1,7 @@
+import { Events } from '@wailsio/runtime';
 import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
-import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
+import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
 import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
 import type { Approval, ChosenObject, HostActionRequest } from './hostTypes';
 import { invokeAction, runAction } from './service';
@@ -38,10 +39,20 @@ export const AnsweredAction = (pluginID: string, request: HostActionRequest, res
 export type PlannedActionRequest = Pick<ActionRequest, 'route' | 'action' | 'input' | 'expectedDescriptor'> & { readonly chosen: readonly ResourceReference[] };
 
 /**
- * The run of an action that accepts chosen objects. The host has the plugin plan it, asks in its own window and writes; this call carries no yes. Cancelling it withdraws what was not yet written.
+ * The run of an action that accepts chosen objects. The host has the plugin plan it, asks in its own window and writes; this call carries no yes. `StopPlan` with the same `token`, a UUID, stops it: this call is then still answered,
+ * with what was written. Cancelling this call also withdraws what was not yet written, and hears nothing of the rest.
  */
-export const PlanAction = (pluginID: string, request: PlannedActionRequest) =>
-  observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON(request as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
+export const PlanAction = (pluginID: string, request: PlannedActionRequest, token: string) =>
+  observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON({ ...request, token } as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
+
+/** Told each write of the run of `PlanAction` that `token` names as it begins, counted from 1; both numbers are zero where the person is asked again, about what is left. */
+export const onPlanProgress = (token: string, told: (writing: number, of: number) => void) => Events.On('action/plan-progress', ({ data }) => {
+  const said = data as { readonly token: string; readonly writing: number; readonly of: number } | undefined;
+  if (said?.token === token) told(said.writing, said.of);
+});
+
+/** Stops the run of `PlanAction` that `token` names. What it wrote is said in that call's own answer. */
+export const StopPlan = (pluginID: string, token: string) => runAction(pluginID, 'plan-stop', encodeRequestJSON({ token }, [pluginID, 'plan-stop']));
 
 /** One finite action of the window, and its value. */
 export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean) =>

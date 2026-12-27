@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 63,
+      "revision": 64,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:ea47a76f9c697f268722c0210d1ed97f6211c18c81ac791f5be7ec333eb895b3",
+      "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -263,6 +263,14 @@
         {
           "key": "export:Dimension",
           "since": 0
+        },
+        {
+          "key": "export:Draft",
+          "since": 64
+        },
+        {
+          "key": "export:DraftOptions",
+          "since": 64
         },
         {
           "key": "export:EditorSchemaDocument",
@@ -1649,6 +1657,10 @@
           "since": 0
         },
         {
+          "key": "export:useDraft",
+          "since": 64
+        },
+        {
           "key": "export:useFindings",
           "since": 39
         },
@@ -2373,13 +2385,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 14,
+      "revision": 15,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
+      "digest": "sha256:b9dfd434f3a92ef7e5b4700d0ec90e0a60e400b6ffd27dc1cffc27553d24e63f",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2544,6 +2556,10 @@
         {
           "key": "export:TypeConditionV2",
           "since": 2
+        },
+        {
+          "key": "export:TypeFactsV1",
+          "since": 15
         },
         {
           "key": "export:ViewGraphV2",
@@ -6888,12 +6904,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 6,
+      "revision": 7,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
+      "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
       "items": [
         {
           "key": "key:bindings",
@@ -6960,6 +6976,30 @@
           "since": 1
         },
         {
+          "key": "key:facts",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].fields",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].protocol",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].type",
+          "since": 7
+        },
+        {
           "key": "key:id",
           "since": 0
         },
@@ -7014,6 +7054,30 @@
         {
           "key": "key:offers[].align",
           "since": 4
+        },
+        {
+          "key": "key:offers[].facts",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.fields",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.protocol",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].type",
+          "since": 7
         },
         {
           "key": "key:offers[].fields",

@@ -6,7 +6,8 @@ import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedOf } from './servedCatalog';
-import { failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
+import { setDisagreements, type DeclaringType } from './setDisagreements';
+import { answered, factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed, setTold } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -41,6 +42,24 @@ function Follow({ authority, need, retries }: { readonly authority: ExtensionAut
   return null;
 }
 
+// Said once for a window, however many pages show the plugin's resources.
+const told = new Set<string>();
+const declaring = ({ provider, types, coverage, unread }: Catalog) => (coverage.kind === 'complete' && !unread?.length ? { provider, types: types as readonly DeclaringType[] } : undefined);
+
+/** Says in the console, to the author of a plugin in development, where its sets of facts disagree with what a connection of it serves. */
+function CheckSets({ authority, plugin, connection }: { readonly authority: ExtensionAuthority; readonly plugin: string; readonly connection: string }) {
+  const { data } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: declaring });
+  useEffect(() => {
+    for (const why of data ? setDisagreements(authority.developedSets(plugin), data.provider, data.types) : []) {
+      if (!told.has(why)) {
+        told.add(why);
+        console.warn(`[extensions] ${plugin}: ${why}`);
+      }
+    }
+  }, [authority, plugin, data]);
+  return null;
+}
+
 /** A label's line: the plugin, the connection, the resource, the label and the value it is asked to have (`null`: any). */
 type LabelLine = readonly [plugin: string, connection: string, resource: string, label: string, equals: string | null];
 
@@ -57,10 +76,10 @@ function Held({ authority, need }: { readonly authority: ExtensionAuthority; rea
 }
 
 /**
- * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
+ * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it with the facts of its type that offers name (`facts`). It is asked while the connection is open and no more: neither is a reason to connect. A resource is
  * asked at most 64 tests, as many as the host takes; what is past them is answered as not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
  */
-function FollowResource({ authority, resource, lines, wanted, retries }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean; readonly retries: number }) {
+function FollowResource({ authority, resource, lines, wanted, facts, retries }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean; readonly facts: string; readonly retries: number }) {
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
   // Asks again what failed, when a person asked to have it read.
   const again = useRef<() => void>(undefined);
@@ -83,6 +102,8 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
     let live = true;
     let asked = 0;
     const needs = all.slice(0, 64);
+    // No type declares more facts than the host takes of one ask: what is past them is of none, and is waited for by nothing.
+    const names = facts === '' ? [] : facts.split('\n');
     // What is past them is answered as not known, so that nothing waits for it.
     for (const need of all.slice(64)) {
       setServed(authority, need, null);
@@ -102,7 +123,7 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
         const [, , , label, equals] = JSON.parse(need) as LabelLine;
         return equals === null ? { label } : { label, equals };
       });
-      askShown(plugin, connection, key, turn, tests).then(({ labels: answers, resource: reading }) => {
+      askShown(plugin, connection, key, turn, tests, names.slice(0, 64)).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
           const before = readingHeld(authority, resource);
           const another = !!before && !!reading && before.reference.incarnation !== reading.reference.incarnation;
@@ -116,8 +137,10 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
             }
           });
           // After the labels: whoever takes the reading finds them answered.
+          // Where the host holds the object no more the reading before stands, and says nothing of a fact it was not asked for.
           if (wanted && (reading !== null || !before)) {
             setReading(authority, resource, reading);
+            setTold(authority, resource, names);
           }
         } else if (!live) {
           releaseShown(plugin, connection, key, turn).catch(() => undefined);
@@ -131,7 +154,11 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
         // A refused ask is made once more, and else says nothing new.
         if (again) {
           needs.forEach(unsaid);
+          // A read that failed is no answer: of a reading that stands, a fact it was not asked for stays not known. With nothing held the page goes on with nothing.
           if (wanted && !readingHeld(authority, resource)) {
+            setTold(authority, resource, names);
+            setFailed(authority, resource);
+          } else if (wanted && !answered(authority, resource)) {
             setFailed(authority, resource);
           }
         } else {
@@ -160,7 +187,7 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
       stop();
       releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };
-  }, [authority, resource, plugin, connection, key, lines, wanted, open, revision, isPending]);
+  }, [authority, resource, plugin, connection, key, lines, wanted, facts, open, revision, isPending]);
   const tried = useRef(retries);
   useEffect(() => {
     if (tried.current !== retries) {
@@ -180,6 +207,9 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
   const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const needs = useSyncExternalStore(subscribe, () => servedNeeds(authority));
   const retries = useSyncExternalStore(subscribe, () => authority.retries());
+  // What is asked of the facts of each wanted resource, as one text that is the same while they are.
+  const facts = useSyncExternalStore(subscribe, () => JSON.stringify(needs === '' ? [] : needs.split('\n').flatMap(need => ((JSON.parse(need) as string[]).length === 3 ? [[need, factsAsked(authority, need)]] : []))));
+  const factsOf = new Map(JSON.parse(facts) as Array<[resource: string, names: string]>);
   const catalogs: string[] = [];
   const resources = new Map<string, { readonly labels: string[]; wanted: boolean }>();
   for (const need of needs === '' ? [] : needs.split('\n')) {
@@ -199,8 +229,14 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
     }
   }
 
+  // The connections whose resources are shown of a plugin in development that publishes sets.
+  const checked = new Set([...resources].filter(([, { wanted }]) => wanted).map(([resource]) => JSON.stringify((JSON.parse(resource) as string[]).slice(0, 2))).filter(at => authority.developedSets((JSON.parse(at) as string[])[0]).length > 0));
   return <>
     {catalogs.map(need => <Follow key={need} authority={authority} need={need} retries={retries} />)}
-    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} retries={retries} />)}
+    {[...checked].map(at => {
+      const [plugin, connection] = JSON.parse(at) as [string, string];
+      return <CheckSets key={at} authority={authority} plugin={plugin} connection={connection} />;
+    })}
+    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} facts={factsOf.get(resource) ?? ''} retries={retries} />)}
   </>;
 }

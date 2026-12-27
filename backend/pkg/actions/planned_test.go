@@ -45,6 +45,8 @@ type lentStore struct {
 	writeOnly bool
 	// beforeWrite runs on the object a write is about to be judged against.
 	beforeWrite func(*heldObject)
+	// sending is told of a write as it arrives, before anything of it is judged.
+	sending func(id string)
 }
 
 func newLentStore(ids ...string) *lentStore {
@@ -98,6 +100,9 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 		Recheck:        func(context.Context, resourcev2.MutationRequest) error { return nil },
 		Release:        func() {},
 		Dispatch: func(_ context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if s.sending != nil {
+				s.sending(id)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.written = append(s.written, sent)
@@ -125,13 +130,20 @@ type planner struct {
 	mu     sync.Mutex
 	asked  []resourcev2.ActionRequest
 	answer func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error)
+	// slow keeps a plan from being answered, as a slow plugin does, until it returns.
+	slow func(ctx context.Context, call int) error
 }
 
-func (p *planner) PlanAction(_ context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+func (p *planner) PlanAction(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	in.DelegationToken = slices.Clone(in.DelegationToken)
 	p.asked = append(p.asked, in)
+	if p.slow != nil {
+		if err := p.slow(ctx, len(p.asked)); err != nil {
+			return resourcev2.ActionPlan{}, err
+		}
+	}
 	return p.answer(len(p.asked), in)
 }
 
@@ -222,6 +234,23 @@ func (r *plannedRig) chooseAs(ctx context.Context, t *testing.T, ids ...string) 
 	return done
 }
 
+// Every object a person can choose has its line in the question, its write and its run.
+func TestAsManyObjectsAsMayBeChosenAreAskedAboutAndWritten(t *testing.T) {
+	ids := make([]string, resourcev2.MaxChosen)
+	for i := range ids {
+		ids[i] = "node-" + strconv.Itoa(i)
+	}
+	r := newPlannedRig(t, sdkaction.SelectMany, ids...)
+	done := r.choose(t, ids...)
+	asked := r.asks(t, done)
+	require.Len(t, asked.Planned.Targets, len(ids))
+	r.person.answer <- true
+	end := <-done
+	require.NoError(t, end.err)
+	require.NotNil(t, end.outcome.Record)
+	require.Len(t, r.store.writes(), len(ids))
+}
+
 func (r *plannedRig) asks(t *testing.T, done <-chan pressed) access.Confirmation {
 	t.Helper()
 	select {
@@ -262,7 +291,7 @@ func TestChosenObjectsArePlannedAskedAndWrittenByTheHost(t *testing.T) {
 	require.Equal(t, borrowConsumer, asked.Borrowed.AsksID)
 	require.Equal(t, borrowOwner, asked.Borrowed.OwnerID)
 	require.Len(t, asked.Planned.Targets, 2)
-	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Op: "replace", Before: "false", After: "true"}},
+	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Name: "spec.unschedulable", Op: "replace", Before: "false", After: "true"}},
 		asked.Planned.Targets[0].Changes)
 	require.True(t, asked.Planned.Targets[0].Chosen)
 	require.Equal(t, []access.PlannedLeft{{Kind: "Node", ID: "b", Reason: "Already closed"}}, asked.Planned.Left)
@@ -333,6 +362,8 @@ func TestAPlanThatMayNotBeWrittenIsRefusedBeforeTheQuestion(t *testing.T) {
 func TestTheChosenObjectIsTheHostsOwnReadAndNoOther(t *testing.T) {
 	r := newPlannedRig(t, sdkaction.SelectOne, "a")
 	r.store.change("a", func(o *heldObject) { o.incarnation = "uid-later" })
+	// The person chose several: the sentence says which.
+	require.ErrorContains(t, (<-r.choose(t, "a")).err, "Node a is gone, or another one is in its place. Choose it again.")
 	r.refusedPlan(t, r.choose(t, "a"), "CONFLICT")
 	require.Zero(t, r.planner.calls(), "the plugin was told of an object that is gone")
 
@@ -346,14 +377,6 @@ func TestNothingIsWrittenWhereTheSecondPlanSaysOtherwise(t *testing.T) {
 	for name, meanwhile := range map[string]func(*plannedRig){
 		"the object was replaced": func(r *plannedRig) {
 			r.store.change("a", func(o *heldObject) { o.incarnation = "uid-later" })
-		},
-		"the value changed": func(r *plannedRig) {
-			r.store.change("a", func(o *heldObject) {
-				o.body = mapValue(map[string]resourcev2.Value{
-					"metadata": o.body.Map["metadata"],
-					"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue("soon")}),
-				})
-			})
 		},
 		"a blocker": func(r *plannedRig) {
 			honest := r.planner.answer
@@ -377,6 +400,110 @@ func TestNothingIsWrittenWhereTheSecondPlanSaysOtherwise(t *testing.T) {
 			require.Empty(t, r.store.writes())
 		})
 	}
+}
+
+// sayValue makes what /spec/unschedulable of object "a" says, which a plan's question shows as the value before.
+func (r *plannedRig) sayValue(text string) {
+	r.store.change("a", func(o *heldObject) {
+		o.body = mapValue(map[string]resourcev2.Value{
+			"metadata": o.body.Map["metadata"],
+			"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue(text)}),
+		})
+	})
+}
+
+// A plan that moved between the question and the yes is asked about again, and the yes counts for what was shown last.
+func TestAPlanThatMovedWhileAskedIsAskedAboutAgain(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	records := newRecorderTestService(t)
+	r.hub.SetRecorder(NewRecorder(records, nil, nil))
+	done := r.choose(t, "a")
+	first := r.asks(t, done)
+	require.False(t, first.Planned.Again)
+	r.sayValue("soon")
+	r.person.answer <- true
+	second := r.asks(t, done)
+	require.True(t, second.Planned.Again, "nothing says that this is another question")
+	require.Contains(t, second.Planned.Targets[0].Changes[0].Before, "soon")
+	require.Empty(t, r.store.writes(), "written on the yes to the plan before")
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	require.Len(t, r.store.writes(), 1)
+	var states []string
+	for _, record := range records.Snapshot().Records {
+		if record.Task != nil && record.ParentID == "" {
+			states = append(states, record.Task.State)
+			if record.Task.State == string(sdkaction.OutcomeCancelled) {
+				require.Equal(t, "The plan changed. It was asked again.", record.Presentation.Message)
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{string(sdkaction.OutcomeCancelled), string(sdkaction.OutcomeSucceeded)}, states,
+		"the question that was taken over is no failure")
+}
+
+// The last yes that comes too late after something was written still says that there is more to do.
+func TestAPlanThatMovesOnAfterWritesSaysThereIsMoreToDo(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "late")
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		if len(r.store.writes()) != 0 {
+			in.Chosen = append(in.Chosen[:1:1], r.store.reference("late"))
+		}
+		return honest(call, in)
+	}
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.person.answer <- true
+	for _, moved := range []string{"soon", "later"} {
+		r.asks(t, done)
+		r.store.change("late", func(o *heldObject) {
+			o.body = mapValue(map[string]resourcev2.Value{
+				"metadata": o.body.Map["metadata"],
+				"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": textValue(moved)}),
+			})
+		})
+		r.person.answer <- true
+	}
+	end := <-done
+	require.NoError(t, end.err)
+	require.Equal(t, planMoreToDo, end.outcome.Message)
+	require.Len(t, r.store.writes(), 1)
+}
+
+func TestAPlanThatKeepsMovingIsAskedAboutThreeTimesAndWritesNothing(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	done := r.choose(t, "a")
+	for _, moved := range []string{"soon", "later", "never"} {
+		r.asks(t, done)
+		r.sayValue(moved)
+		r.person.answer <- true
+	}
+	select {
+	case end := <-done:
+		require.ErrorContains(t, end.err, "It changed while you were asked.")
+	case <-r.person.asked:
+		t.Fatal("asked a fourth time")
+	}
+	require.Empty(t, r.store.writes())
+}
+
+func TestAPlanThatMovedToNothingSaysSo(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.store.change("a", func(o *heldObject) {
+		o.body = mapValue(map[string]resourcev2.Value{
+			"metadata": o.body.Map["metadata"],
+			"spec":     mapValue(map[string]resourcev2.Value{"unschedulable": {Kind: "bool", Bool: true}}),
+		})
+	})
+	r.person.answer <- true
+	end := <-done
+	require.NoError(t, end.err)
+	require.Contains(t, end.outcome.Message, "Nothing was changed.")
+	require.Contains(t, end.outcome.Message, "Already closed")
+	require.Empty(t, r.store.writes())
 }
 
 func TestANewRevisionAloneAsksNothingAndIsTheOneWrittenUnder(t *testing.T) {
@@ -561,7 +688,7 @@ func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
 	said := false
 	for _, item := range service.Snapshot().Records {
 		if item.Task != nil {
-			said = said || strings.Contains(item.Presentation.Details, "/spec/unschedulable: false -> true")
+			said = said || strings.Contains(item.Presentation.Details, "spec.unschedulable: false -> true")
 		}
 	}
 	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)
@@ -581,6 +708,21 @@ func TestACallThatEndsWhileWritingSendsNoMore(t *testing.T) {
 	end := <-done
 	require.NoError(t, end.err)
 	require.Len(t, r.store.writes(), 1)
+}
+
+// The person did not choose an object that the plan adds, and its name is the plugin's own.
+func TestAnAddedObjectThatIsGoneIsNotNamedAsChosen(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "b")
+	added := r.store.reference("b")
+	r.store.change("b", func(o *heldObject) { o.incarnation = "uid-later" })
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{Targets: []resourcev2.PlanTarget{{Reference: added, Revision: "2", Changes: []resourcev2.PlanChange{{
+			Path: "/spec/unschedulable", Op: resourcev2.PlanReplace, Value: &resourcev2.Value{Kind: "bool", Bool: true},
+		}}}}}, nil
+	}
+	err := (<-r.choose(t, "a")).err
+	require.ErrorContains(t, err, "An object that the plan changes is gone, or another one is in its place.")
+	require.NotContains(t, err.Error(), "Node b")
 }
 
 func TestAPlanThatOnlySkipsSaysWhy(t *testing.T) {

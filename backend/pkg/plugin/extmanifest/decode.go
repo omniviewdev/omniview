@@ -115,9 +115,9 @@ func Grammar(data []byte) error {
 	return walkWhole(data, plainShape(kindAny))
 }
 
-// Item reads one point, offer or binding of a document that Grammar holds. An *Error names the first member of it that this host does not read, by its path within the
+// Item reads one point, offer, binding or set of facts of a document that Grammar holds. An *Error names the first member of it that this host does not read, by its path within the
 // item, which is empty for the item itself. The path holds the name of a member that the shape does not know: the list of what was left out names it.
-func Item[T Point | Offer | Binding](data jsontext.Value) (*T, *Error) {
+func Item[T Point | Offer | Binding | FactSet](data jsontext.Value) (*T, *Error) {
 	var item T
 	var want *shape
 	switch any(&item).(type) {
@@ -127,6 +127,8 @@ func Item[T Point | Offer | Binding](data jsontext.Value) (*T, *Error) {
 		want = offerShape
 	case *Binding:
 		want = bindingShape
+	case *FactSet:
+		want = factSetShape
 	}
 	walk := walker{decoder: jsontext.NewDecoder(bytes.NewReader(data)), named: true}
 	if err := walk.value(want, rootPath, itemDepth); err != nil {

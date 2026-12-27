@@ -284,6 +284,10 @@ func (v *view) theirs(r *problems.Record) bool {
 	if !v.tells(plugin, connection) {
 		return false
 	}
+	// A check of a plugin that the connection lends to is that plugin's, which may be switched off for agents.
+	if owner, known := v.owner(r.Labels["check"]); known && owner != plugin && !v.gate.PluginOn(owner) {
+		return false
+	}
 	reference := r.Subject.Reference
 	if connection != "" && !v.gate.ReadsResources(plugin, connection) {
 		// What a run, an alert or a check says of such a connection can name what it holds.
@@ -317,15 +321,24 @@ func (v *view) words(r *problems.Record) bool {
 	if id == "" {
 		return true
 	}
+	// A check that is not loaded has no known owner, and is not named.
+	owner, loaded := v.owner(id)
+	return loaded && v.gate.PluginContent(owner)
+}
+
+// owner is the plugin of a loaded check.
+func (v *view) owner(id string) (string, bool) {
+	if id == "" {
+		return "", false
+	}
 	if v.owners == nil {
 		v.owners = map[string]string{}
 		for _, one := range v.f.config.Checks() {
 			v.owners[one.Data.ID] = one.Owner
 		}
 	}
-	// A check that is not loaded has no known owner, and is not named.
 	owner, loaded := v.owners[id]
-	return loaded && v.gate.PluginContent(owner)
+	return owner, loaded
 }
 
 // clear says whether a record is in the agent's list, and words its copy as the agent is shown it: what is searched is

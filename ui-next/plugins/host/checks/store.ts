@@ -36,7 +36,13 @@ export type Said = {
 };
 
 /** What a person asked to see of one fix before it is run: the offer as the preview answered it, which is what an apply names. */
-export type FixPreview = { readonly fix: string; readonly offer: FixOffer | undefined; readonly step: PreviewStep };
+export type FixPreview = {
+  readonly fix: string;
+  readonly offer: FixOffer | undefined;
+  readonly step: PreviewStep;
+  /** What the host projects of the finding after the change, and the checks that would come to fire. */
+  readonly projected?: { readonly outcome: string; readonly opens: readonly string[] };
+};
 
 export type FindingSnapshot = {
   /** The last that was read: kept when the finding cannot be read any more. */
@@ -317,7 +323,10 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
         const answer = await from.previewFix(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix }));
         // What the host's enum names are the operations that the preview's part draws.
         const changes = (answer?.changes ?? []) as unknown as ActionPreview['changes'];
-        preview = { fix, offer: answer?.fix, step: { status: 'ready', preview: { changes, warnings: answer?.warnings ?? [], blockers: answer?.blockers ?? [] } } };
+        preview = {
+          fix, offer: answer?.fix, step: { status: 'ready', preview: { changes, warnings: answer?.warnings ?? [], blockers: answer?.blockers ?? [] } },
+          projected: { outcome: answer?.projected ?? '', opens: answer?.opens ?? [] },
+        };
       } catch (error) {
         const { code, detail } = parseAppError(error);
         // A dry run that was answered as a run may have written: that is not a preview that failed.

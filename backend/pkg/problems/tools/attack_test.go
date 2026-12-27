@@ -258,3 +258,14 @@ func TestAListThatIsStillFillingSaysSoAlsoWhereEveryConnectionHasAnswered(t *tes
 	assert.Len(t, found["read"], 2)
 	assert.Equal(t, []any{"The list is still filling."}, found["notRead"])
 }
+
+// A finding of a check that another plugin lends the eyes of is that plugin's too: switched off for agents, it says nothing.
+func TestAFindingOfALentChecksPluginThatIsOffForAgentsIsLeftOut(t *testing.T) {
+	w := newWorld(t)
+	lent := finding(open, "a", "Pod", "api-0")
+	lent.Labels = map[string]string{"check": "lender/old"}
+	w.registry.Publish(source(open), []problems.Record{lent}, nil)
+
+	assert.Equal(t, 1, w.total(t, gate{}, ""))
+	assert.Zero(t, w.total(t, gate{off: map[string]bool{"lender": true}}, ""))
+}

@@ -2,6 +2,7 @@ package problems
 
 import (
 	"cmp"
+	"encoding/binary"
 	"hash/maphash"
 	"maps"
 	"slices"
@@ -83,6 +84,14 @@ type Registry struct {
 	sleptMono time.Duration
 	lost      map[Source]int
 	snoozes   map[identity]snooze
+	// covered are the records that the snooze of a cause hides with it, by that cause, and unmuted those that a whole
+	// group of which came back, under the change under way.
+	covered map[coverKey]identity
+	unmuted map[identity]bool
+	// unsaved says that a change of the facts ended something that is written in the settings.
+	unsaved bool
+	// knows are what the sources said with their last publications of what is not there: see [Registry.Answered].
+	knows map[Source]func(typ, check string) bool
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
@@ -127,7 +136,7 @@ type Registry struct {
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
-		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, knows: map[Source]func(string, string) bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
@@ -167,6 +176,7 @@ func (r *Registry) apply(change func(now time.Time) bool) bool {
 	r.notice(now)
 	save := r.settle(now)
 	save = change(now) || save
+	save, r.unsaved = save || r.unsaved, false
 	r.show(now, !maps.Equal(lost, r.lost))
 	return save
 }
@@ -195,6 +205,7 @@ func (r *Registry) settle(now time.Time) bool {
 			r.hurry(id, now)
 		}
 	}
+	r.noteUnder(now)
 	for id, until := range r.cooling {
 		if !until.After(now) {
 			r.resolve(id, now)
@@ -205,8 +216,7 @@ func (r *Registry) settle(now time.Time) bool {
 	ended := false
 	for id, held := range r.snoozes {
 		if !held.until.IsZero() && !held.until.After(now) {
-			delete(r.snoozes, id)
-			r.moved[id] = true
+			r.drop(id)
 			ended = true
 		}
 	}
@@ -268,10 +278,11 @@ func (r *Registry) show(now time.Time, changed bool) {
 			held = &s
 		}
 		clears := r.history[id]
-		next := present(it, clears, held, now)
+		_, hidden := r.mutedBy(id)
+		next := present(it, clears, held, hidden, now)
 		if was := it.shown; was != nil {
 			next.freed = was.freed
-			if putAway(was) && !putAway(&next) {
+			if putAway(was) && !putAway(&next) && !r.unmuted[id] {
 				next.freed = r.revision + 1
 			}
 		}
@@ -281,12 +292,18 @@ func (r *Registry) show(now time.Time, changed bool) {
 			delete(r.flaps, id)
 		}
 		if it.shown == nil || it.shown.Flapping != next.Flapping || !same(it.shown, &next) {
-			copied := next
-			r.retitle(id, it, &copied, now)
-			it.shown = &copied
+			// One record is held where the list shows what was said, and a second only where it does not.
+			shown := it.said
+			if next.State != shown.State || next.Flapping != shown.Flapping || next.freed != shown.freed {
+				copied := next
+				shown = &copied
+			}
+			r.retitle(id, it, shown, now)
+			it.shown = shown
 			r.changed = true
 		}
 	}
+	clear(r.unmuted)
 	if r.changed || changed {
 		r.changed = false
 		r.revision++
@@ -404,6 +421,8 @@ func (r *Registry) Publish(source Source, records []Record, gone []string) {
 // publish takes one publication into the facts, and says whether a snooze ended by it. mu is held.
 func (r *Registry) publish(source Source, records []Record, gone []string, now time.Time) bool {
 	r.published++
+	// What this one knows is said after it.
+	delete(r.knows, source)
 	held := r.sources[source]
 	if held == nil {
 		held = map[string]*item{}
@@ -469,6 +488,12 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		_, _ = hash.WriteString(tie.Open)
 		_, _ = hash.WriteString(tie.Shown)
 	}
+	// What the source says of when and how often, which the record that is held says as the list counts it.
+	var seen [3 * 8]byte
+	binary.LittleEndian.PutUint64(seen[0:], uint64(said.FirstSeen.UnixNano()))
+	binary.LittleEndian.PutUint64(seen[8:], uint64(said.LastSeen.UnixNano()))
+	binary.LittleEndian.PutUint64(seen[16:], uint64(said.Count)) //nolint:gosec // Hashed, never read as a number.
+	_, _ = hash.Write(seen[:])
 	raw := hash.Sum64()
 	id := identity{record.Source, record.Key}
 	opens := 0
@@ -492,7 +517,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		delete(r.cooling, id)
 		opens = 1
 		it.openedAt = now
-	case it.raw == raw && same(&it.said, &record):
+	case it.raw == raw && saidAsBefore(&record, it.said):
 		it.published, it.removals = r.published, removals
 		if r.sees(id, &record) {
 			it.seenAt = now
@@ -506,10 +531,14 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	it.removals = removals
 	it.published = r.published
 	it.count = max(it.count+opens, record.Count)
-	if !record.FirstSeen.IsZero() && (it.said.Key == "" || record.FirstSeen.Before(it.first)) {
+	if !record.FirstSeen.IsZero() && (it.said == nil || record.FirstSeen.Before(it.first)) {
 		it.first = record.FirstSeen
 	}
 	record = kept(record)
+	record.FirstSeen, record.Count = it.first, it.count
+	if record.LastSeen.IsZero() {
+		record.LastSeen = now
+	}
 	record.born = it.born
 	record.Group = groupOf(&record)
 	var owner []byte
@@ -518,14 +547,30 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	}
 	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName), owner)
 	record.index()
-	it.said, it.saidAt, it.raw, it.marks = record, now, raw, marksOf(said)
+	// A copy of its own, so that what is said as before allocates nothing.
+	stored := record
+	it.said, it.saidAt, it.raw, it.marks = &stored, now, raw, marksOf(said)
 	r.moved[id] = true
 	// A snooze that a change ends does so whether or not the record is one that shows it.
-	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != s.against(it.marks) {
-		delete(r.snoozes, id)
-		return true
+	ended := false
+	if s, ok := r.snoozes[id]; ok && (s.changes() && s.fingerprint != s.against(it.marks) || worse(record.Severity, s.rank)) {
+		r.drop(id)
+		ended = true
 	}
-	return false
+	// A cause that is listed for the first time since a restart hides what was hidden with it.
+	if s, ok := r.snoozes[id]; ok && s.unseen {
+		s.unseen = false
+		r.snoozes[id] = s
+		r.stir(id)
+	}
+	return r.heard(id, record.Severity, it.marks.words) || ended
+}
+
+// saidAsBefore says that record, whose own times and count the hash of what was said holds, says what held does.
+func saidAsBefore(record, held *Record) bool {
+	as := *record
+	as.FirstSeen, as.LastSeen, as.Count = held.FirstSeen, held.LastSeen, held.Count
+	return same(held, &as)
 }
 
 // clear starts the cooldown of a record that its source no longer says. mu is held.
@@ -566,6 +611,34 @@ func (r *Record) index() {
 	r.ClassLower = strings.ToLower(r.Class)
 }
 
+// Answered says what a source knows with the publication before it. gone says of a cause that the list does not hold,
+// by its type and its check, each "" where it has none, that the source read what would say it: it is not there, and what
+// was hidden with it is free. It is nil where what the source speaks of is not there to be read. It must not call the
+// registry.
+func (r *Registry) Answered(source Source, gone func(typ, check string) bool) {
+	_ = r.mutate(func(time.Time) bool {
+		if gone == nil {
+			delete(r.knows, source)
+			return false
+		}
+		r.knows[source] = gone
+		// What cools down is still in the list, and may be back: it frees as it leaves.
+		for id, held := range r.snoozes {
+			if id.source == source && len(held.under) != 0 && r.sources[source][id.key] == nil && r.goneForSure(id) {
+				r.freeUnder(id)
+			}
+		}
+		return false
+	})
+}
+
+// goneForSure says that a cause that the list does not hold is not there: its source says so, and the list cut none of
+// what the source said. mu is held.
+func (r *Registry) goneForSure(cause identity) bool {
+	gone, held := r.knows[cause.source], r.snoozes[cause]
+	return gone != nil && r.lost[cause.source] == 0 && gone(held.causeType, held.causeCheck)
+}
+
 // remove takes one record out of the list. mu is held.
 func (r *Registry) remove(id identity) {
 	held := r.sources[id.source]
@@ -583,6 +656,9 @@ func (r *Registry) remove(id identity) {
 		delete(r.sources, id.source)
 	}
 	r.unkeep(id)
+	if r.goneForSure(id) {
+		r.freeUnder(id)
+	}
 }
 
 // owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer of the host. A

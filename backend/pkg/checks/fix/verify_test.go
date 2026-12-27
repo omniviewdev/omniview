@@ -81,6 +81,10 @@ func running(t *testing.T, prepare ...func(*rig)) verified {
 
 type judging struct{ g *guarded }
 
+func (j *judging) Project(context.Context, string, string, string, []sdkaction.Change) (checks.Projection, error) {
+	return checks.Projection{Finding: checks.ProjectedNothing}, nil
+}
+
 func (j *judging) Judge(ctx context.Context, _, _, finding string) (checks.Judgement, error) {
 	j.g.mu.Lock()
 	judged, during := j.g.judged, j.g.during

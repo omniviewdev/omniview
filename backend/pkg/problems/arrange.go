@@ -593,6 +593,44 @@ func Arrange(s Snapshot, access func(*Record) bool, asOf uint64) Arrangement {
 	return arrange(s, access, asOf, Arrangement{}, nil) //nolint:exhaustruct // There is no list that it is out of.
 }
 
+// Below are the problems that the list draws under a record for a caller, at every step of the chain: what a person
+// hides with it. A record under one of several causes is below that one alone, which it is drawn under.
+func Below(s Snapshot, access func(*Record) bool, of *Record) []*Record {
+	g := s.resolved()
+	at := slices.IndexFunc(g.nodes, func(r *Record) bool { return r.Source == of.Source && r.Key == of.Key })
+	if at < 0 {
+		return nil
+	}
+	a := newArranging(g, access)
+	a.things()
+	a.settle()
+	parent := a.parents()
+	const yes, no = 1, 2
+	below := make([]uint8, len(g.nodes))
+	below[at] = yes
+	var chain []int
+	var out []*Record
+	for node := range g.nodes {
+		chain = chain[:0]
+		top := node
+		// No chain comes back: a circle has no parent.
+		for below[top] == 0 && parent[top] >= 0 {
+			chain = append(chain, top)
+			top = parent[top]
+		}
+		if below[top] == 0 {
+			below[top] = no
+		}
+		for _, one := range chain {
+			below[one] = below[top]
+		}
+		if below[node] == yes && node != at {
+			out = append(out, g.nodes[node])
+		}
+	}
+	return out
+}
+
 // Search is the arrangement of what a search asks for, out of this one of the whole list of the snapshot. Which things
 // are causes is decided there: one is a row where asked has it, with those of its problems that asked has, or none.
 // kept, which may be nil, says of a record that came after asOf that the list on screen has had it as a row: it stays one.

@@ -586,8 +586,29 @@ describe('what hides a finding', () => {
     findings.lists({ state: 'snoozed' });
     lists([row(), OTHER]);
 
-    expect(await within(sheet).findByText('Snoozed: hidden from the list.')).toBeInTheDocument();
+    expect(await within(sheet).findByText('Snoozed until it changes.')).toBeInTheDocument();
     expect(button('Show again')).toBeInTheDocument();
+  });
+
+  it('says until when a snoozed problem is hidden', async () => {
+    const { user, findings, lists } = mount();
+    const sheet = await openSheet(user);
+
+    findings.lists({ state: 'snoozed', snoozedUntil: '2026-12-31T10:00:00Z' });
+    lists([row(), OTHER]);
+
+    expect(await within(sheet).findByText(`Snoozed until ${new Date('2026-12-31T10:00:00Z').toLocaleString()}.`)).toBeInTheDocument();
+  });
+
+  it('says with the end of a muted cause how many are hidden with it, and says it once', async () => {
+    const { user, findings, lists } = mount();
+    const sheet = await openSheet(user);
+
+    findings.lists({ state: 'snoozed', under: 100 });
+    lists([row(), OTHER]);
+
+    expect(await within(sheet).findByText('Snoozed until it changes, with 100 under it.')).toBeInTheDocument();
+    expect(within(sheet).queryByText('Under it')).toBeNull();
   });
 });
 
@@ -799,5 +820,16 @@ describe('the causes of a finding', () => {
     const sheet = await openSheet(user);
 
     expect(within(sheet).getByText('Part of')).toBeInTheDocument();
+  });
+});
+
+describe('a check of another plugin than the connection’s', () => {
+  it('names that plugin', async () => {
+    const { user } = mount([row()], fakeFindingService(explanationOf({ finding: { by: 'alpha' } })));
+
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Check from')).toBeDefined();
+    expect(within(sheet).getByText('Alpha Cloud')).toBeDefined();
   });
 });

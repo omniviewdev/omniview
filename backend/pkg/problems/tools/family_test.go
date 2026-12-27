@@ -32,12 +32,12 @@ const (
 
 // gate is the rules of one agent.
 type gate struct {
-	blocked, silent, unread, withheld map[string]bool
+	blocked, silent, unread, withheld, off map[string]bool
 }
 
 func (gate) Principal() invocation.Principal   { return invocation.ForAgent("session").Principal() }
 func (gate) Sharing() agentcontext.Sharing     { return agentcontext.SharingOff }
-func (gate) PluginOn(string) bool              { return true }
+func (g gate) PluginOn(of string) bool         { return !g.off[of] }
 func (g gate) PluginContent(of string) bool    { return !g.silent[of] }
 func (g gate) Sees(_, connection string) bool  { return !g.blocked[connection] }
 func (g gate) ReadsResources(_, c string) bool { return !g.blocked[c] && !g.unread[c] }
@@ -128,7 +128,7 @@ func (w *world) call(t *testing.T, g gate, tool int, arguments string) (map[stri
 		Registry: w.registry, Host: w.host, Connections: w.host, Types: w.host, Reads: w.host.reads,
 		Listed: func() map[string][]string { return map[string][]string{plugin: {open, shut}} },
 		Checks: func() []checks.LoadedCheck {
-			return []checks.LoadedCheck{{Owner: plugin, Data: check.Check{ID: "demo/failed"}}}
+			return []checks.LoadedCheck{{Owner: plugin, Data: check.Check{ID: "demo/failed"}}, {Owner: "lender", Data: check.Check{ID: "lender/old"}}}
 		},
 	})
 	ctx := agentcontext.WithGate(t.Context(), g)

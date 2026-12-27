@@ -21,10 +21,12 @@ import (
 
 const (
 	healthCheckInterval = 30 * time.Second
-	maxProbeFailures    = 3
-	maxCrashRetries     = 3
-	initialCrashBackoff = 2 * time.Second
-	maxCrashBackoff     = 30 * time.Second
+	// unreachableProbeInterval is how soon a plugin that could not be reached at all is probed again.
+	unreachableProbeInterval = 2 * time.Second
+	maxProbeFailures         = 3
+	maxCrashRetries          = 3
+	initialCrashBackoff      = 2 * time.Second
+	maxCrashBackoff          = 30 * time.Second
 
 	// maxTotalCrashes is the hard limit on total crash-recovery cycles per
 	// plugin within crashBudgetWindow. This prevents infinite recovery loops
@@ -51,6 +53,9 @@ type HealthChecker struct {
 	recoveryCancels map[string]context.CancelFunc
 	crashBudgets    map[string]*crashBudget
 	probeFailures   map[string]probeStreak
+	// probingAgain holds the plugins whose quick probes run; retryInterval is the wait between two of them.
+	probingAgain  map[string]bool
+	retryInterval time.Duration
 }
 
 type probeStreak struct {
@@ -68,6 +73,8 @@ func NewHealthChecker(logger logging.Logger, pm *pluginManager) *HealthChecker {
 		recoveryCancels: make(map[string]context.CancelFunc),
 		crashBudgets:    make(map[string]*crashBudget),
 		probeFailures:   make(map[string]probeStreak),
+		probingAgain:    make(map[string]bool),
+		retryInterval:   unreachableProbeInterval,
 	}
 }
 
@@ -143,6 +150,40 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 	started := time.Now()
 	generation := hc.pm.managedRuntimeGeneration(id, source)
 	healthy, reason, probeErr := probePlugin(id, generation, backend)
+	hc.observeProbe(id, started, healthy, reason, probeErr)
+	external, isExternal := backend.(*plugintypes.ExternalBackend)
+	if healthy {
+		if isExternal {
+			hc.recordProbe(id, record, external, true)
+		}
+		return true
+	}
+	if probeErr == nil {
+		return false
+	}
+	// Managed verification also checks identity, protocol and serving
+	// status. Do not defer a definitive rejection.
+	code := status.Code(probeErr)
+	retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
+	if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
+		if generation == "" && code == codes.Unavailable {
+			hc.probeAgainSoon(id, record, external)
+		}
+		return true
+	}
+	if generation == "" {
+		return false
+	}
+	crash := &probedCrash{record: record, backend: backend, reported: false}
+	if unlock := hc.pm.lockProbedCrash(id, crash, lifecycle.PhaseRunning); unlock != nil {
+		hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
+		unlock()
+	}
+	return false
+}
+
+// observeProbe counts a health probe, and says of a failed one why.
+func (hc *HealthChecker) observeProbe(id string, started time.Time, healthy bool, reason string, probeErr error) {
 	elapsed := time.Since(started)
 	ctx := hc.pm.ctx
 	if ctx == nil {
@@ -153,12 +194,8 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		outcome = lifecycleFailure
 	}
 	telemetry.RecordPluginHealthProbe(ctx, id, outcome, elapsed)
-	external, isExternal := backend.(*plugintypes.ExternalBackend)
 	if healthy {
-		if isExternal {
-			hc.recordProbe(id, record, external, true)
-		}
-		return true
+		return
 	}
 	_, span := tracer.Start(ctx, "plugin.HealthCheck",
 		trace.WithTimestamp(started),
@@ -173,26 +210,73 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 	span.End()
 	hc.logger.Debugw(ctx, "plugin health probe failed", "pluginID", id, "reason", reason,
 		"errorClass", telemetryutil.ErrorClass(probeErr), "durationMs", elapsed.Milliseconds())
-	if probeErr != nil {
-		// Managed verification also checks identity, protocol and serving
-		// status. Do not defer a definitive rejection.
-		code := status.Code(probeErr)
-		retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
-		if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
-			return true
-		}
-		if generation != "" {
-			unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
-			if unlock != nil {
-				hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
-				unlock()
+}
+
+// probeAgainSoon probes a plugin that could not be reached again after retryInterval, and again, until it answers or
+// its streak of failures is complete: a crash that the process's exit does not show is then noticed in seconds and not
+// after maxProbeFailures periods. Only the failure to reach it counts here. A probe that times out, or that the plugin
+// answers as not serving, ends these and leaves the plugin to the periodic probes, so a plugin that is only slow is
+// recovered no sooner than by those.
+func (hc *HealthChecker) probeAgainSoon(id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend) {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	if hc.probingAgain[id] {
+		return
+	}
+	hc.probingAgain[id] = true
+	stop := hc.pm.quit.processContext().Done()
+	go func() {
+		defer func() {
+			hc.mu.Lock()
+			defer hc.mu.Unlock()
+			delete(hc.probingAgain, id)
+		}()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(hc.retryInterval):
+			}
+			if !hc.probeAgain(id, record, backend) {
+				return
 			}
 		}
+	}()
+}
+
+// probeAgain makes one quick probe, starts the recovery where it is the last one needed, and tells whether another is to
+// follow.
+func (hc *HealthChecker) probeAgain(
+	id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend,
+) bool {
+	hc.pm.recordsMu.RLock()
+	current := hc.pm.records[id] == record && record.Backend == backend && record.Phase == lifecycle.PhaseRunning
+	hc.pm.recordsMu.RUnlock()
+	if !current || hc.pm.quit.started.Load() {
+		return false
 	}
+	started := time.Now()
+	healthy, reason, err := probePlugin(id, "", backend)
+	hc.observeProbe(id, started, healthy, reason, err)
+	if healthy {
+		hc.recordProbe(id, record, backend, true)
+		return false
+	}
+	// A process that has been reaped meanwhile is gone for certain: it needs no further failure.
+	if !backend.ProcessExited() {
+		if status.Code(err) != codes.Unavailable {
+			return false
+		}
+		if !hc.recordProbe(id, record, backend, false) {
+			return true
+		}
+	}
+	hc.logger.Warnw(hc.pm.ctx, "plugin cannot be reached, triggering recovery", "pluginID", id)
+	go hc.pm.handleProbedCrash(id, record, backend)
 	return false
 }
 
-// Only periodic probes count. A late failure must not displace the streak of
+// Only periodic and quick probes count. A late failure must not displace the streak of
 // a replacement, even when the manager reused the record.
 func (hc *HealthChecker) recordProbe(id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend, healthy bool) bool {
 	hc.mu.Lock()

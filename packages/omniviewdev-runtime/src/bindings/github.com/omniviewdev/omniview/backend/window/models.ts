@@ -474,6 +474,11 @@ export class UnsavedTab {
      */
     "owner"?: string;
 
+    /**
+     * Kept is text that the window keeps for a plugin: an end after which the plugin runs again does not lose it.
+     */
+    "kept"?: boolean;
+
     /** Creates a new UnsavedTab instance. */
     constructor($$source: Partial<UnsavedTab> = {}) {
         if (!("id" in $$source)) {

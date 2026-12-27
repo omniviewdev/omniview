@@ -7,7 +7,7 @@ import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { ModifierEvent } from '../../../shell/core/tabs';
 import { subjectOf } from '../problems/condition';
 import type { HostProblems } from '../problems/store';
-import { underIt } from '../../../shell/panel/problems/words';
+import { snoozedWords, underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { FixSection, latestRun } from './FixSection';
@@ -55,7 +55,9 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
     }
 
     if (problem?.state === 'snoozed') {
-      notice('snoozed', 'info', 'Snoozed: hidden from the list.');
+      // Of a muted cause, one sentence says how long and how many with it.
+      const under = problem.under ?? 0;
+      notice('snoozed', 'info', `${snoozedWords(problem.snoozedUntil)}${under > 0 ? `, with ${String(under)} under it` : ''}.`);
     }
   }
 
@@ -66,7 +68,8 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
 function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingSnapshot; readonly openCause: (id: string, event: ModifierEvent) => void; readonly showUnder: ((group: string) => void) | undefined }) {
   const { problem } = snapshot;
   const cause = problem?.cause ?? undefined;
-  const under = problem?.under ?? 0;
+  // What is hidden with a muted cause is said by the line about its snooze.
+  const under = problem?.state === 'snoozed' ? 0 : problem?.under ?? 0;
   if (cause === undefined && under === 0) {
     return null;
   }
@@ -94,7 +97,7 @@ function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingS
   return <KeyValue rows={rows} />;
 }
 
-function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot }) {
+function Facts({ row, snapshot, nameOfPlugin }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot; readonly nameOfPlugin: HostProblems['nameOfPlugin'] }) {
   const { explanation, connectionName } = snapshot;
   const now = explanation?.detail.finding;
   const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
@@ -108,6 +111,8 @@ function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonl
       )}
       {now === undefined || address === undefined ? null : (
         <KeyValue rows={[
+          // A check of another plugin than the connection's, which reads what is shared with it.
+          ...(now.by === undefined || now.by === '' ? [] : [{ label: 'Check from', value: nameOfPlugin(now.by) }]),
           { label: 'Category', value: explanation?.check?.category },
           { label: 'Object', value: `${address.type} ${address.id}`, mono: true },
           ...(address.scope ?? []).map((one) => ({ id: `scope:${one.dimension}`, label: 'Scope', value: `${one.dimension} ${one.value}` })),
@@ -322,7 +327,7 @@ export function FindingDetail({ host, row, finding, open, close, showUnder }: {
         {step === 'snooze' ? <SnoozeForm ends={snoozeEnds} onChange={setSnoozeEnds} /> : null}
         {step !== 'detail' ? null : (
           <>
-            <Facts row={row} snapshot={snapshot} />
+            <Facts row={row} snapshot={snapshot} nameOfPlugin={host.nameOfPlugin} />
             <Cause snapshot={snapshot} openCause={openCause} showUnder={showUnder} />
             <FixSection snapshot={snapshot} view={view} live={live} undoable={now !== undefined && now.resolution !== 'subject-gone'} />
             <Read snapshot={snapshot} openLink={view.openLink} />

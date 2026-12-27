@@ -18,7 +18,8 @@ export function invokeAction<T>(
 type RunResults = {
   unary: { value: Value };
   chosen: { value: Value };
-  plan: { record?: ActivityRecord; message?: string };
+  plan: { record?: ActivityRecord; message?: string; sent?: readonly string[] };
+  'plan-stop': { value: Value };
   read: { value: Value };
   run: ActionAnswer;
   front: ActionAnswer;

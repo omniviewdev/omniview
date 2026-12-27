@@ -663,6 +663,7 @@ func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, stri
 	})
 	require.NoError(t, err)
 	request, err := json.Marshal(map[string]any{
+		"token": "6f3c1f0e-5d0a-4c0b-9a53-0c5a4f0f7a11",
 		"route": resourcev2.AccessRoute{Connection: borrowedRunConnection}, "action": "drain", "expectedDescriptor": &descriptor, "input": noInput(),
 		"chosen": []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{
 			Provider: "widgets-provider", Authority: target.Target.Authority, Type: "opaque/items", ID: "ip-10-0-1-7", Scope: []resourcev2.ScopeEntry{},
@@ -677,7 +678,7 @@ func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, stri
 	require.Equal(t, "gadgets", asked.Borrowed.AsksID)
 	require.Equal(t, []access.PlannedTarget{{
 		Kind: "Items", ID: "ip-10-0-1-7", Chosen: true,
-		Changes: []access.Change{{Path: "/spec/unschedulable", Op: "add", Before: "", After: "true"}},
+		Changes: []access.Change{{Path: "/spec/unschedulable", Name: "spec.unschedulable", Op: "add", Before: "", After: "true"}},
 	}}, asked.Planned.Targets)
 	require.Empty(t, asked.Planned.Dangers)
 	require.Equal(t, "update ip-10-0-1-7", <-rig.sent)

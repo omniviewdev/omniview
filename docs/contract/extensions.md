@@ -24,6 +24,7 @@ The window decides what loads (`packages/omniviewdev-runtime/src/ui/extensions/n
 - A word of a closed set: a kind, a placement, a kind of action, a fact tag, a protocol of the host or a major of one, a test of a condition, a width or an alignment of a column.
 - A source of a column's value (a new member of `value`), and a new point of the host: an older host leaves that offer out and keeps the rest.
 - A higher bound on something inside one point, offer or binding (a longer label, more tests in a condition, more selectors).
+- `facts`, the sets of facts of types that a plugin publishes, and `facts` on an offer at a point of the host that is at a resource, are such members: an older host ignores the first and leaves out each offer that has the second.
 - A member of the manifest itself **only if it adds**. 0.37 ignores it and keeps everything else, so a member that takes away or narrows what another part does cannot be written there: it belongs in the part it changes.
 
 ## The role modules

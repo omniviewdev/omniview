@@ -74,7 +74,7 @@ export type Claim = {
 };
 
 /** A signal of a connection with the claim its reads use and every other claim on it, over every kind of subject. */
-export type CatalogSignal = Claim & { readonly id: string; readonly display: string; readonly alternatives: readonly Claim[] };
+export type CatalogSignal = Claim & { readonly id: string; readonly by?: string; readonly display: string; readonly alternatives: readonly Claim[] };
 
 /** What the host has heard of one source, from the reads and tests that were made of it. Times are microseconds, 0 for never. */
 export type Health = {
