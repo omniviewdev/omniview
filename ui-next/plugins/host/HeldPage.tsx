@@ -64,7 +64,7 @@ export function HeldPage({ connections, plugin, connection, header, unstarted = 
   return (
     <>
       <Activity mode={held === undefined ? 'visible' : 'hidden'}><ConnectedContext value={entry?.state === 'connected'}><SignInContext value={signIn}>{children}</SignInContext></ConnectedContext></Activity>
-      {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
+      {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} signIn={signIn} />}
     </>
   );
 }

@@ -98,7 +98,7 @@ export type SidebarMount = {
   readonly clear: () => void;
 };
 
-const pointOf = (entry: Ready): string | undefined => entry.contribution.sidebar.outlet === undefined ? undefined : `${entry.id}/${entry.contribution.sidebar.outlet}`;
+export const pointOf = (entry: Ready): string | undefined => entry.contribution.sidebar.outlet === undefined ? undefined : `${entry.id}/${entry.contribution.sidebar.outlet}`;
 
 function declared(authority: ExtensionAuthority, entry: Ready, point: string) {
   const info = authority.declaredPoint(point);

@@ -124,7 +124,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -172,7 +172,7 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED' }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED', ...(options.held ? { held: true } : {}), ...(options.refused === undefined ? {} : { readinessError: { status: options.refused, code: options.refused === 401 ? 'UNAUTHORIZED' : 'CONFLICT' } }) }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
   const client = new QueryClient();
   // As the window's screen has them: what placements ask of connections is read beside the pages.
@@ -1078,8 +1078,6 @@ describe('a sidebar entry that asks what its connection serves', () => {
     const { start, tabs } = await workspace(options);
     const connect = await screen.findByRole('button', { name: 'Connect' });
     expect(screen.getByText('Disconnected')).toBeVisible();
-    // The view waits where it cannot be seen, so that what was typed in it stays.
-    const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && title.closest('[style*="display: none"]') === null);
     expect(seen()).toBe(false);
     expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
     expect(start).not.toHaveBeenCalled();
@@ -1099,6 +1097,54 @@ describe('a sidebar entry that asks what its connection serves', () => {
     watch.disconnect();
     expect(said).toBe(false);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  /** Whether "View unavailable" can be seen: the view waits where it cannot, so that what was typed in it stays. */
+  const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && title.closest('[style*="display: none"]') === null);
+
+  /** The saved view of a connection that is not connected, at its Connect. */
+  const closed = async () => {
+    catalog.closed = true;
+    const made = await serving({ west: 'DISCONNECTED' });
+    await screen.findByRole('button', { name: 'Connect' });
+    return made;
+  };
+
+  it('says that a start that hangs is under way, and offers Cancel, as the owner’s pages do', async () => {
+    const { start } = await closed();
+    start.mockImplementation(() => new Promise<never>(() => undefined));
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByText('Connecting')).toBeVisible();
+    expect(seen()).toBe(false);
+  }, 10_000);
+
+  it.each([['Sign in', 401], ['Start over', 409]] as const)('offers %s where the login asks for it, as the owner’s pages do', async (label, refused) => {
+    catalog.closed = true;
+    await serving({ west: 'FAILED', refused });
+
+    expect(await screen.findByRole('button', { name: label })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(seen()).toBe(false);
+  });
+
+  it.each(['turned off', 'not loaded'] as const)('says that the owner’s interface is %s in place of Connect, also of a connection a person disconnected', async (how) => {
+    catalog.closed = true;
+    const { setOwner, entry } = await serving({ west: 'DISCONNECTED', held: true });
+    await screen.findByRole('button', { name: 'Connect' });
+    setOwner(how === 'turned off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'failed', failure: { kind: 'bundle', message: 'Its interface did not load.' } } as unknown as PluginEntry);
+
+    expect(await screen.findByText(how === 'turned off' ? /not installed, or is turned off/ : 'Its interface did not load.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+  });
+
+  it('offers no Connect for a view whose contributor is turned off', async () => {
+    const { authority } = await closed();
+    await act(async () => authority.replaceSources([ownerSource]));
+
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(unavailable()).not.toBeNull();
   });
 
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {

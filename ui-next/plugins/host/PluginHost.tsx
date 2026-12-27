@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
+import { EmptyState, ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -9,6 +9,7 @@ import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../a
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
 import { PageLiveMetrics } from '../../shell/live-metrics/LiveMetrics';
 import { DetailPage, headingOf, ListPage, PageLayer, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
+import { SignInContext } from '../../page/signIn';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding, type PageLayoutStore } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
@@ -138,7 +139,7 @@ import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
+import { connectionComing, leafRoute, sidebarScope, pointOf, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
 import { couldNotRead, doesNotServe } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
@@ -2208,16 +2209,22 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
   const why = binding !== undefined || row === undefined ? undefined : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
   const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
+  // Whether the owner draws an entry for the view: its contributor may be turned off, and then there is nothing that a Connect would draw.
+  const subscribeEntries = useCallback((notify: () => void) => {
+    const point = owner && pointOf(owner);
+    return (point === undefined ? undefined : authority?.subscribePoint(point, notify)) ?? (() => undefined);
+  }, [authority, owner]);
+  const entered = useSyncExternalStore(subscribeEntries, () => viewLeaf(authority, owner, route, published) !== undefined);
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
-    {/* A contributed view starts no connection: where its own is not connected the host offers Connect in its place, and the view draws once it is up. */}
-    <HeldPage connections={host.connections} plugin={route.plugin} connection={route.connection} unstarted={closed}>
+    {/* A contributed view starts no connection: where its own is not connected the host says so in its place, as on the owner's pages, and the view draws once it is up. */}
+    <HeldPage connections={host.connections} plugin={route.plugin} connection={entered ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
-          {loading ? <LoadingRegion label={label ?? 'view'} /> : (
+          {loading ? <Coming label={label ?? 'view'} /> : (
             <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
@@ -2229,6 +2236,13 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       </ViewFrame>
     </HeldPage>
   </>;
+}
+
+/** A view on its way. While its connection's start takes long, or waits for a login, that is said with what a person can do about it, as the owner's pages say it (`SignInContext`). */
+function Coming({ label }: { readonly label: string }) {
+  const signIn = useContext(SignInContext);
+  return signIn?.title === undefined ? <LoadingRegion label={label} />
+    : <EmptyState icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
 }
 
 /** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */
