@@ -97,7 +97,7 @@ function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswe
     summary = `Not seen ${String(all.length)} times \u00b7 ${length(total)}`;
   }
 
-  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, unseen: unseenOf(all, now), spans };
+  return { key: `${plugin}\n${connection}`, connection: host.nameOfConnection(plugin, connection) ?? connection, summary, unseen: unseenOf(all, now), spans, lasts: last !== undefined && lasts(last) };
 }
 
 export function createResolved(host: HostProblems): Resolved {

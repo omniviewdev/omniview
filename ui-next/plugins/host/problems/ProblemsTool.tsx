@@ -15,23 +15,28 @@ const LISTS = new WeakMap<HostProblems, Problems>();
 
 const NO_STORE = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
 
-/** What of the window's connections is read now: the connected ones whose checks are not turned off. */
-function coverageOf(connections: HostConnections, state: ConnectionsState | undefined, off: readonly string[]): Coverage {
-  if (state === undefined || (!state.loaded && !state.failed)) {
+/**
+ * What of the window's connections is read now. THE ONE RULE: a connection is read only if it is connected, has no face (nothing pends on it: a login, a start, a check), the host has no gap for it that still lasts, and its checks are on.
+ * Everything else is not read. While the list of connections, or a gap the host says it has, is not read yet, nothing is claimed.
+ */
+function coverageOf(connections: HostConnections, state: ConnectionsState | undefined, off: readonly string[], unseen: ReadonlySet<string> | undefined): Coverage {
+  if (unseen === undefined || state === undefined || (!state.loaded && !state.failed)) {
     return { total: 0, read: 0, unread: [], failed: false, pending: true };
   }
 
   const unchecked = new Set(off);
-  const isOff = (one: ConnectionsState['connections'][number]): boolean => one.state === 'connected' && unchecked.has(`${one.plugin}\n${one.key}`);
-  // One that waits for its login reads nothing yet, whatever its state says.
-  const unread = state.connections.filter((one) => one.state !== 'connected' || one.loggingIn === true || isOff(one)).map((one) => {
+  const keyOf = (one: ConnectionsState['connections'][number]): string => `${one.plugin}\n${one.key}`;
+  const isRead = (one: ConnectionsState['connections'][number]): boolean => one.state === 'connected' && one.face === undefined && one.loggingIn !== true && !unseen.has(keyOf(one)) && !unchecked.has(keyOf(one));
+  const unread = state.connections.filter((one) => !isRead(one)).map((one) => {
     const { plugin, key, name } = one;
     const act = loginActOf(one);
-    if (isOff(one)) {
-      return { id: JSON.stringify([plugin, key]), label: name, state: 'Checks off', run: undefined };
+    // Connected with nothing pending, and still not read: there is nothing to press.
+    const said = one.state === 'connected' && one.face === undefined && act === undefined;
+    if (said || (act === undefined && (one.state === 'connecting' || one.face !== undefined))) {
+      return { id: JSON.stringify([plugin, key]), label: name, state: unchecked.has(keyOf(one)) ? 'Checks off' : said ? 'Not seen' : faceOf(one).word, run: undefined };
     }
 
-    const run = one.state === 'connecting' ? undefined : () => {
+    const run = () => {
       void (act === undefined ? connections.store.connect(plugin, key) : connections.store.startOver(plugin, key));
     };
 
@@ -64,7 +69,12 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
   }
 
   const off = useSyncExternalStore(list.subscribe, () => list.getSnapshot().off);
-  const coverage = useMemo(() => (connections === undefined ? undefined : coverageOf(connections, known, off)), [connections, known, off]);
+  const gaps = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().gaps);
+  const answered = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => (resolved?.getSnapshot().since ?? '') !== '');
+  const lost = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().unread === true);
+  // Undefined while the host says it has gaps that were not read yet.
+  const unseen = useMemo(() => (!lost ? new Set<string>() : answered ? new Set(gaps?.filter((gap) => gap.lasts).map((gap) => gap.key)) : undefined), [lost, answered, gaps]);
+  const coverage = useMemo(() => (connections === undefined ? undefined : coverageOf(connections, known, off, unseen)), [connections, known, off, unseen]);
 
   return (
     <ProblemsBody

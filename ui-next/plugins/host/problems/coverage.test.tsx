@@ -13,11 +13,11 @@ Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: tru
 
 afterEach(cleanup);
 
-function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: Partial<ConnectionsState> = {}, waiting: readonly string[] = []) {
+function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: Partial<ConnectionsState> = {}, waiting: readonly string[] = [], pending: readonly string[] = []) {
   const service = fakeProblemsService();
   const host = createHostProblems(service.api, (plugin) => plugin, () => undefined);
   host.attach();
-  const state: ConnectionsState = { loaded: true, failed: false, connections: states.map(([name, at]): HostConnection => ({ plugin: 'alpha', key: name, name, state: at, reason: undefined, ...(waiting.includes(name) ? { loggingIn: true } : {}) })), ...over };
+  const state: ConnectionsState = { loaded: true, failed: false, connections: states.map(([name, at]): HostConnection => ({ plugin: 'alpha', key: name, name, state: at, reason: undefined, ...(waiting.includes(name) ? { loggingIn: true } : {}), ...(pending.includes(name) ? { face: { role: 'progress', word: 'Connecting' } } : {}) })), ...over };
   const connect = vi.fn(async () => ({ status: 'connected' as const }));
   const startOver = vi.fn(async () => ({ status: 'connected' as const }));
   const connections = { store: { subscribe: () => () => undefined, getSnapshot: () => state, connect, startOver } } as unknown as HostConnections;
@@ -102,5 +102,20 @@ describe('the empty list of problems', () => {
     await user.type(await screen.findByRole('searchbox'), 'zz');
     expect(await screen.findByText('No problem matches')).toBeDefined();
     expect(screen.getByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
+  });
+
+  it('counts a connection with anything pending as not read, with nothing to press', async () => {
+    const user = userEvent.setup();
+    draw([['a', 'connected'], ['slow', 'connected']], {}, [], ['slow']);
+    await user.click(await screen.findByRole('button', { name: '1 of 2 connections read' }));
+    const item = await screen.findByRole('menuitem', { name: /slow/, hidden: true });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.getAttribute('aria-description')).toContain('Connecting');
+  });
+
+  it('counts a connection the host has not seen since a time as not read, whatever the window says of it', async () => {
+    const { service } = draw([['a', 'connected'], ['b', 'connected']]);
+    service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
+    expect(await screen.findByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
   });
 });

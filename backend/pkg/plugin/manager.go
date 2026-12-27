@@ -1253,7 +1253,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 	pm.logger.Infow(pm.ctx, "all dev servers started")
 }
 
-// GetPlugin returns the plugin with the given ID.
+// PluginEnabled says whether the plugin is turned on and installed, from its record alone.
 func (pm *pluginManager) PluginEnabled(id string) (bool, bool) {
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
@@ -1261,6 +1261,7 @@ func (pm *pluginManager) PluginEnabled(id string) (bool, bool) {
 	return ok && record.Enabled, ok
 }
 
+// GetPlugin returns the plugin with the given ID.
 func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]

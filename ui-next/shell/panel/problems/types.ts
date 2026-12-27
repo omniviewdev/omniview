@@ -98,6 +98,8 @@ export type GapLine = {
   /** `Not seen 4 h`: the time of its gaps together. */
   readonly unseen: string;
   readonly spans: readonly string[];
+  /** The latest of its gaps lasts: the host does not see the connection now. */
+  readonly lasts: boolean;
 };
 
 export type ResolvedSnapshot = {
