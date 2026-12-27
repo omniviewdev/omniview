@@ -18,6 +18,13 @@ const ActionsSource = "actions"
 // runPrefix begins the key of a row of a run, before its id in the activity service.
 const runPrefix = "run:"
 
+// The states of a task that a row is worded by.
+const (
+	runFailed  = "failed"
+	runUnknown = "unknown"
+	runGoing   = "running"
+)
+
 // ActionsConfig is what the source of runs needs.
 type ActionsConfig struct {
 	Registry Registry
@@ -80,16 +87,16 @@ func (a *Actions) row(troubled *activity.Troubled) problems.Record {
 	state := run.Task.State
 	switch {
 	case troubled.Failed > 0:
-		state = "failed"
+		state = runFailed
 	case troubled.Unknown > 0:
-		state = "unknown"
+		state = runUnknown
 	case troubled.Stalled > 0:
-		state = "running"
+		state = runGoing
 	}
 	switch state {
-	case "failed":
+	case runFailed:
 		out.Severity, out.Class, out.Label = severity.Error, "action.failed", "Failed"
-	case "unknown":
+	case runUnknown:
 		out.Severity, out.Class, out.Label = severity.Warning, "action.unknown", "Outcome unknown"
 	default:
 		out.Severity, out.Class, out.Label = severity.Warning, "action.stuck", "Stalled"

@@ -86,7 +86,7 @@ func (a graphHistoryActivity) Begin(title string) func(bool) {
 		if succeeded {
 			state = graphHistoryTaskSucceeded
 		}
-		_, _ = a.service.FinishOwnedTask(hostactivity.GraphHistoryOwner, sdkactivity.FinishTaskRequest{ID: record.ID, State: state, Presentation: nil})
+		_, _ = a.service.FinishOwnedTask(hostactivity.GraphHistoryOwner, sdkactivity.FinishTaskRequest{ID: record.ID, State: state, Presentation: nil, Data: nil})
 	}
 }
 

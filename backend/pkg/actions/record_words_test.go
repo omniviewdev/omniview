@@ -3,10 +3,9 @@ package actions
 import (
 	"testing"
 
-	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
-
 	"github.com/stretchr/testify/require"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )

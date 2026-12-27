@@ -1,6 +1,6 @@
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { HOST_SOURCE } from '../../../shell/panel/activity';
-import type { Condition, FindingRef, Fixes, Severity } from '../../../shell/panel/problems/types';
+import type { Condition, Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import { FINDING_KEY } from '../checks/words';
 import type { HostProblems } from './store';
@@ -32,7 +32,9 @@ function findingOf({ source, key, labels, subject: { plugin = '', connection = '
   if (source === 'checks' && key.startsWith(FINDING_KEY)) {
     return { finding: { plugin, connection, id: key.slice(FINDING_KEY.length) } };
   }
+
   const named = source === 'actions' ? labels?.finding : undefined;
+
   return named === undefined || connection === '' ? {} : { finding: { plugin, connection, id: named }, linked: true };
 }
 

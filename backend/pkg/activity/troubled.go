@@ -37,64 +37,28 @@ func (s *Service) OnTroubleChange(changed func()) {
 // mended are those of held, by their keys, that are none of these because they got well: they succeeded, go on
 // unstalled, or the same action succeeded on the same object afterwards. Any other that is troubled no more just ended
 // being listed.
-func (s *Service) TroubledRuns(held []string) (troubled []Troubled, mended []string) {
+func (s *Service) TroubledRuns(held []string) ([]Troubled, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := troubles{s: s, listed: map[string]*Troubled{}}
-	wanted := make(map[string]bool, len(held))
-	for _, key := range held {
-		wanted[key] = true
+	t := troubles{ //nolint:exhaustruct // Filled as the runs are read.
+		s: s, listed: map[string]*Troubled{}, wanted: make(map[string]bool, len(held)), seen: map[string]bool{}, unwell: map[string]bool{},
 	}
-	// The held keys that have a run, and of those the ones that have a run which did not get well.
-	seen, unwell := map[string]bool{}, map[string]bool{}
+	for _, key := range held {
+		t.wanted[key] = true
+	}
 	for id := range s.state.Records {
 		v := s.state.Records[id]
-		if !actionRun(&v) || v.NativeAction != nil && (v.NativeAction.Superseded || v.NativeAction.BatchSize != 0) {
-			continue
-		}
-		key, member := id, v.NativeAction != nil && v.NativeAction.BatchChild
-		if member {
-			key = v.Record.ParentID
-		}
-		repair := notRepaired
-		switch state := v.Record.Task.State; {
-		case active(v.Record):
-			if s.runs[id].summary.Stalled {
-				t.add(key, id, member, state)
-				continue
-			}
-		case state == stateSucceeded:
-		// Nothing was run, so nothing failed.
-		case state == stateFailed && v.Record.Presentation.Details == QuestionExpired:
-		case state == stateFailed || state == stateUnknown:
-			dismissed := s.dismissedLocked(&v)
-			if !dismissed {
-				repair = t.repairOf(&v)
-			}
-			if !dismissed && repair == notRepaired {
-				t.add(key, id, member, state)
-				continue
-			}
-		}
-		if !wanted[key] {
-			continue
-		}
-		// A member of a batch that nothing was run of says nothing either way.
-		if member && v.NativeAction.BatchSkipped {
-			continue
-		}
-		seen[key] = true
-		if state := v.Record.Task.State; !active(v.Record) && state != stateSucceeded && repair != repairedByTheSame {
-			unwell[key] = true
-		}
+		t.take(id, &v)
 	}
+	var mended []string
 	for _, key := range held {
-		if t.listed[key] == nil && seen[key] && !unwell[key] {
+		if t.listed[key] == nil && t.seen[key] && !t.unwell[key] {
 			mended = append(mended, key)
 		}
 	}
-	for _, one := range t.order {
-		troubled = append(troubled, *one)
+	troubled := make([]Troubled, len(t.order))
+	for i, one := range t.order {
+		troubled[i] = *one
 	}
 	return troubled, mended
 }
@@ -104,10 +68,55 @@ type troubles struct {
 	s      *Service
 	listed map[string]*Troubled
 	order  []*Troubled
+	// wanted are the held keys. seen are those of them that have a run that is not listed, and unwell those with such a
+	// run that did not get well.
+	wanted, seen, unwell map[string]bool
 	// repairs is when the last run that succeeded began, for each object, and same that of each action on it. They are
 	// read once, when a failure first asks.
 	repairs map[workKey]string
 	same    map[sameWork]string
+}
+
+// take lists one run, or says of a held key that it has a run and whether that one got well.
+func (t *troubles) take(id string, v *storedRecord) {
+	if !actionRun(v) || v.NativeAction != nil && (v.NativeAction.Superseded || v.NativeAction.BatchSize != 0) {
+		return
+	}
+	key, member := id, v.NativeAction != nil && v.NativeAction.BatchChild
+	if member {
+		key = v.Record.ParentID
+	}
+	listed, well := t.judge(id, v)
+	if listed {
+		t.add(key, id, member, v.Record.Task.State)
+		return
+	}
+	// A member of a batch that nothing was run of says nothing either way.
+	if !t.wanted[key] || member && v.NativeAction.BatchSkipped {
+		return
+	}
+	t.seen[key] = true
+	if !well {
+		t.unwell[key] = true
+	}
+}
+
+// judge says whether a run is to be listed, and of one that is not whether it got well.
+func (t *troubles) judge(id string, v *storedRecord) (bool, bool) {
+	switch state := v.Record.Task.State; {
+	case active(v.Record):
+		stalled := t.s.runs[id].summary.Stalled
+		return stalled, !stalled
+	case state == stateSucceeded:
+		return false, true
+	// Nothing was run, so nothing failed.
+	case state != stateFailed && state != stateUnknown, state == stateFailed && v.Record.Presentation.Details == QuestionExpired:
+		return false, false
+	case t.s.dismissedLocked(v):
+		return false, false
+	}
+	repair := t.repairOf(v)
+	return repair == notRepaired, repair == repairedByTheSame
 }
 
 // add counts one troubled run under key.

@@ -13,11 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
-
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
