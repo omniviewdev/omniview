@@ -89,20 +89,44 @@ func TestASignInThatWorksForOneConnectionHeadsNothing(t *testing.T) {
 	})
 }
 
-// A name of a profile alone may be of another file: it is probable, and folds nothing.
-func TestABareProfileNameIsProbableAndFoldsNothing(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		at := newSigningIn(t, "prod", signedOut, signedOut)
+const role = "arn:aws:iam::111122223333:role/deploy"
 
-		assert.Empty(t, arranged(at.list).Groups)
-		snapshot := at.list.Snapshot()
-		causes := problems.CausesOf(snapshot, func(*problems.Record) bool { return true })
-		for _, record := range snapshot.Records {
-			cause, ok := causes.Of(record)
-			require.True(t, ok, record.TargetName)
-			assert.True(t, cause.Weak)
-			assert.Equal(t, "prod", cause.Head.TargetName)
-		}
+// twoClusters are two refused clusters that sign in with a profile each and one role.
+func twoClusters(t *testing.T, first, second string) *problems.Registry {
+	t.Helper()
+	host := hostOf(map[string][]resource.ConnectionState{"clusters": {signedOut("one"), signedOut("two")}})
+	signsIn := func(value string) resource.SignInValues {
+		out := profile(value)
+		out.Refers = append(out.Refers, link.ConnectionKey{Kind: link.KindAWSARN, Value: role})
+		return out
+	}
+	values := map[string]map[string]resource.SignInValues{"clusters": {"one": signsIn(first), "two": signsIn(second)}}
+	r := list(t)
+	source := sources.NewConnections(sources.ConnectionsConfig{
+		Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id },
+		SignIns: func() map[string]map[string]resource.SignInValues { return values },
+	})
+	t.Cleanup(source.Close)
+	settle()
+	return r
+}
+
+// A role is no sign-in that a person does: the head is the profile's, and the role is in no word of the list.
+func TestARoleThatSharedProfileUsesIsNotAHead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		got := arranged(twoClusters(t, digested, digested))
+
+		require.Len(t, got.Groups, 1)
+		assert.Equal(t, "prod", got.Groups[0].Head.TargetName)
+		assert.Len(t, got.Groups[0].Members, 2)
+		assert.NotContains(t, fmt.Sprintf("%+v %+v %s", *got.Groups[0].Head, *got.Groups[0].Thing, got.Groups[0].ID), "arn:")
+	})
+}
+
+// Two profiles that use one role are two sign-ins.
+func TestOneRoleDoesNotGroupTwoProfiles(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		assert.Empty(t, arranged(twoClusters(t, digested, "stage@fedcba9876543210")).Groups)
 	})
 }
 

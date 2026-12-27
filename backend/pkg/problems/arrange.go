@@ -233,9 +233,6 @@ type arranging struct {
 	// stand are the records that stand for the things, nil for one that no caller's problem is under, or that the
 	// caller does not see.
 	stand []*Record
-	// probable are the records of the things that two rows or more name by links that are not sure: nothing folds under
-	// one, and it is only named ([Causes]).
-	probable []*Record
 	// lasting says of each thing that two rows named it and that all that name it now cool down: it keeps its head.
 	lasting []bool
 	top     []int
@@ -327,7 +324,6 @@ func (a *arranging) things() {
 			}
 		}
 	}
-	a.named()
 	a.lasting = make([]bool, len(g.things))
 	for i, stand := range a.stand {
 		a.lasting[i] = shared[i] && !open[i]
@@ -341,43 +337,6 @@ func (a *arranging) things() {
 			a.stand[i] = nil
 		}
 	}
-}
-
-// named makes the records of the things that are only probably a cause, as things does those that rows fold under.
-func (a *arranging) named() {
-	g := a.g
-	var rows thingRows
-	for node := range g.nodes {
-		for _, e := range g.of(node) {
-			if e.thing < 0 || !e.weak || !a.eligible(node) {
-				continue
-			}
-			if a.probable == nil {
-				a.probable, rows = make([]*Record, len(g.things)), newRows(len(g.things))
-			}
-			if a.probable[e.thing] == nil {
-				a.probable[e.thing] = standIn(&g.things[e.thing], g.from[e.thing])
-			}
-			member := g.nodes[node]
-			take(a.probable[e.thing], member, rows.add(e.thing, member))
-		}
-	}
-	for i, stand := range a.probable {
-		if stand != nil && (!rows.several[i] || !a.access(stand)) {
-			a.probable[i] = nil
-		}
-	}
-}
-
-// thingOf is the record of the thing of an edge, as sure as the edge is.
-func (a *arranging) thingOf(e *edge) *Record {
-	if e.weak {
-		if a.probable == nil {
-			return nil
-		}
-		return a.probable[e.thing]
-	}
-	return a.stand[e.thing]
 }
 
 // searching says that the arrangement is of what a search asks for, out of that of the whole list.
@@ -461,7 +420,7 @@ func (a *arranging) better(x, y *edge) bool {
 	}
 	of := func(e *edge) *Record {
 		if e.thing >= 0 {
-			return a.thingOf(e)
+			return a.stand[e.thing]
 		}
 		return a.g.nodes[e.record]
 	}
@@ -965,7 +924,7 @@ func CausesOf(s Snapshot, access func(*Record) bool) *Causes {
 // sees says that the caller sees the cause of an edge.
 func (c *Causes) sees(e *edge) bool {
 	if e.thing >= 0 {
-		return c.a.thingOf(e) != nil
+		return c.a.stand[e.thing] != nil
 	}
 	return c.a.access(c.a.g.nodes[e.record])
 }
@@ -983,7 +942,7 @@ func (c *Causes) cause(e *edge) Cause {
 	out := Cause{Head: nil, Thing: nil, Weak: e.weak, Reason: e.reason}
 	if e.thing >= 0 {
 		thing := c.a.g.things[e.thing]
-		out.Head, out.Thing = c.a.thingOf(e), &thing
+		out.Head, out.Thing = c.a.stand[e.thing], &thing
 		return out
 	}
 	out.Head = c.a.g.nodes[e.record]
