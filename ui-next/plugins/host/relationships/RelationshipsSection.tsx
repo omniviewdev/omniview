@@ -188,6 +188,9 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
     setGraphed(true);
   }
 
+  // Nothing related is nothing to draw, now or in a moment: no switch and no seat is kept for it.
+  const kept = graphed && groups.length > 0;
+
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (view === 'expanded') {
@@ -198,7 +201,7 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {view === undefined || (!graphed && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && !kept && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
   const lists = groups.map((group) => (
@@ -209,7 +212,7 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
       {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
-          {view !== 'graph' || !graphed ? lists : graph === undefined ? <div className={styles.standIn} data-graph-seat="">{lists}</div> : (
+          {view !== 'graph' || (graph === undefined && !kept) ? lists : graph === undefined ? <div className={styles.standIn} data-graph-seat="">{lists}</div> : (
             <RelationshipGraph
               data={graph}
               refreshes={refreshes}
