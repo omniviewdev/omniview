@@ -35,8 +35,9 @@ import { preloadEditor, useObjectEditor } from './editor';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
+import { useOwnView } from './ownView';
 import { createLowering } from './view/lower';
-import { DERIVED_VIEW } from './view/view';
+import { useViewPathCheck } from './viewPaths';
 import { HIDDEN, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
@@ -118,18 +119,27 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
+  // Who lays out the Overview is decided once for this visit: the plugin's file for the type, or the host's own view. An object whose values are not read has no view but the host's.
+  const made = useOwnView(withheld === undefined ? { plugin, type: type.type, representation: target.representation } : undefined);
+  // The trees of the fields are drawn where the view places them.
+  const treed = made?.sections.some(({ kind }) => kind === 'fields') === true;
+  // Without the identity, the trees say what it would have said of the object.
+  const treeHints = useMemo(() => (made?.sections.some(({ kind }) => kind === 'identity') === false && type.presentation !== undefined ? { ...type.presentation, columns: [] } : type.presentation), [made, type.presentation]);
   // Whether the sections of the object's values are drawn: their code comes after the page's own on the first object of a window.
   const [sectioned, setSectioned] = useState(false);
   const drewSections = useCallback(() => {
     setSectioned(true);
   }, []);
-  // While the host cannot say, the schema is read so that it can, whichever tab is shown.
-  const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
+  // While the host cannot say, the schema is read so that it can, whichever tab is shown. It is read also for the file of a plugin that is being written, whose paths it is asked about.
+  const checked = made?.file === true && entry.dev === true ? made : undefined;
+  const { unread, document } = useVouchedSchema(plugin, connection, unjudged || checked !== undefined ? type.type : undefined);
+  useViewPathCheck(plugin, type.type, checked, document);
   const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
-  const shown = withheld !== undefined || record !== undefined;
+  // No object is shown before the view is known, so that all of a view is there with it.
+  const shown = made !== undefined && (withheld !== undefined || record !== undefined);
   // What has ended is said as of any object: a page of an object that is gone, or that is refused, offers nothing on it.
   const ended = state.phase !== 'idle' && state.phase !== 'loading' && state.phase !== 'ready';
-  useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading'));
+  useReportSettled(shown || (state.phase !== 'idle' && state.phase !== 'loading' && (made !== undefined || record === undefined)));
 
   // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
   const said = useMemo(() => (screen?.paths === undefined || places === undefined ? undefined : cover(withholdWriteOnly(screen.body, places, NOTHING).body, screen.paths, NOTHING)), [screen, places]);
@@ -184,10 +194,10 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   // Of a body that is still to be judged the page draws still bars; of one that it cannot draw, that it is not known.
   const missing = notice !== undefined || unscreened !== undefined || unsaid === UNKNOWN ? 'unknown' : 'pending';
   const sections = useMemo(
-    () => lower(DERIVED_VIEW, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation: type.presentation }),
+    () => (made === undefined ? [] : lower(made, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation: type.presentation })),
     // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lower, target, type, object, displayName, overview, missing, long],
+    [lower, made, target, type, object, displayName, overview, missing, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
   const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
@@ -268,7 +278,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   );
   const relationshipsSource = graph?.relationships;
   const linked = linkedPageOf(plugin, connection, reference, relationshipsSource, names, tabId);
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && (screen === undefined || screen.paths !== undefined && !sectioned) });
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && (screen === undefined || screen.paths !== undefined && treed && !sectioned) });
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const show = useGraphShow(graph, plugin, connection);
@@ -325,9 +335,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {unsaid === undefined ? null : <Notice>{unsaid}</Notice>}
             {unscreened === undefined ? null : <Notice>{unscreened}</Notice>}
             {uneditable === undefined ? null : <Text as="p" tone="muted">{uneditable}</Text>}
-            {screen?.paths === undefined ? null : (
+            {screen?.paths === undefined || !treed ? null : (
               <Suspense fallback={null}>
-                <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={type.presentation} said={identified} />
+                <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={treeHints} said={identified} />
                 <Drawn onDrawn={drewSections} />
               </Suspense>
             )}

@@ -99,6 +99,23 @@ The host judges every member that names a value (columns, `CreatedField`, `Statu
 
 No list waits for a schema. Opening a list may start one schema read beside it, and the columns appear when the host has judged them.
 
+## A view file: your own Overview
+
+A plugin may lay out the Overview of a type of its own as a YAML file, with no code. Write it in the format `omniview.view/v1`, name it under `views.files` in `plugin.yaml` with `capabilities: [views]`, and check it with `ov view check` (the plugin SDK's `docs/ov.md`).
+
+The host draws it on its page of one object, in place of the Overview it makes itself. It is not used:
+
+- where a `detail` page of yours names the type. Your plugin's page on the Plugins page says so;
+- for a type that is `sensitive` or is not read by its ID;
+- where the file names `representations` and the page reads another one.
+
+- `facts`, `meters`, `table` and `tags` are drawn from the values the page may show. A path with nothing there is a dash; a value of another form, or an amount that cannot be read, is a question mark, "Not known"; a value that may be secret is dots, and is revealed in the fields.
+- `conditions` cannot be left out. Where your file does not place them, they stand after your sections.
+- `identity` and `fields` are drawn only where your file places them. The fields are drawn after every other section, wherever the file names them. A covered value can be revealed only in the fields.
+- All of the view stands in the first frame that shows the object. No section and no row of facts appears or goes with what the object holds; only the rows of a table and of the conditions, and the lines of tags, follow it. A long text is one line, cut in the middle, its whole in the tip.
+- A file that changes is used the next time the page of an object is opened.
+- While your plugin is linked to its source folder, a path that the type's schema does not have is named on the Extensions page, after you open the page of an object of the type.
+
 ## Editing
 
 The host's page offers Edit, as a form or as YAML. Review shows the change list. Continue asks the person in the consent window, and the write is `omniview/resource.apply.v1`.

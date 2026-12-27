@@ -15,6 +15,7 @@ import { STATE_ROLE, STATE_WORD, STATES } from '../extensionWords';
 import { holdsOf, loadOf, type ExtensionsRow } from './model';
 import styles from './ExtensionsPage.module.css';
 import { createExtensionsStore, type ExtensionsStore } from './store';
+import { ViewPathNotes } from './ViewPathNotes';
 
 // The Extensions page (EX5b; decision A28): where plugins may extend this window, who is extending it, and why an extension is not showing, for every state the system has. It is a host page and knows no plugin: it draws what the extension authority says (`model.ts`), in the host's
 // words, and runs nothing of any plugin. The switches are the host's own settings (EX5a): the page writes them and draws what is live.
@@ -176,7 +177,7 @@ function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly Extens
 const NEVER = (): (() => void) => () => undefined;
 const NOT_SHOWING = (): boolean => false;
 
-function ExtensionsView({ store, overlay, columns, connections, tabs, tabId }: { readonly tabs: TabsStore; readonly tabId: string; readonly connections: ConnectionsStore | undefined; readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
+function ExtensionsView({ store, overlay, columns, connections, tabs, tabId, plugins }: { readonly plugins: HostPageProps['plugins']; readonly tabs: TabsStore; readonly tabId: string; readonly connections: ConnectionsStore | undefined; readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
   const { view, filter, enabled, startupOff, switchable, feedback, asks, labelAsks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const showing = useSyncExternalStore(overlay?.subscribe ?? NEVER, overlay?.getSnapshot ?? NOT_SHOWING);
   const root = useRef<HTMLDivElement>(null);
@@ -227,6 +228,7 @@ function ExtensionsView({ store, overlay, columns, connections, tabs, tabId }: {
                   />
                 </Field>
               </div>
+              <ViewPathNotes plugins={plugins} />
               {feedback === undefined ? null : (
                 <div className={styles.feedback}>
                   <Notice tone={feedback.tone} title={feedback.title} live={feedback.tone === 'error' ? 'alert' : 'status'} data-ext-part="feedback" actions={<Button size="compact" variant="ghost" onClick={store.dismiss}>Dismiss</Button>}>
@@ -272,7 +274,7 @@ function Loaded({ authority, overlay, plugins, connections, tabs, tabId }: Loade
   const [store] = useState(() => createExtensionsStore({ authority, settings, plugins }));
   const columns = useHostColumns(HOST_SCOPES.extensions, COLUMNS);
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the page is not drawn: it is never drawn with the columns it declares and then moved.
-  return columns.waiting ? null : <ExtensionsView store={store} overlay={overlay} columns={columns} connections={connections?.store} tabs={tabs} tabId={tabId} />;
+  return columns.waiting ? null : <ExtensionsView store={store} overlay={overlay} columns={columns} connections={connections?.store} tabs={tabs} tabId={tabId} plugins={plugins} />;
 }
 
 function ExtensionsPageBody({ plugins, slots, connections, tabs, tabId }: HostPageProps) {

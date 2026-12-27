@@ -34,7 +34,11 @@ export type Section =
   /** The host's own: a view only places them. `fields` are the trees of everything, which the page draws after its own sections. */
   | { readonly id: string; readonly kind: 'identity' | 'conditions' | 'fields' };
 
-export type View = { readonly sections: readonly Section[] };
+export type View = {
+  readonly sections: readonly Section[];
+  /** A plugin's file, and not the host's own view. All of it stands from the first frame that shows the object: no section and no row of facts appears or goes with what the object holds. */
+  readonly file?: true;
+};
 
 /** The host's own view of a type, which a person sees where no plugin lays the Overview out. What the type's presentation says decides what its identity and conditions hold. */
 export const DERIVED_VIEW: View = { sections: [{ id: 'identity', kind: 'identity' }, { id: 'conditions', kind: 'conditions' }, { id: 'fields', kind: 'fields' }] };

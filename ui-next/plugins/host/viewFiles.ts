@@ -13,23 +13,32 @@ export type ViewFiles = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
+/** What is held where the views could not be read: any answer of the host is newer. */
+const NONE: Listing = Object.freeze({ revision: -1, views: [], refused: [] });
+
 /** Reads the views at once and again after each change, so that a page never waits for one. */
 export function createViewFiles(api: ViewFilesApi): ViewFiles {
   let held: Listing | undefined;
   const listeners = new Set<() => void>();
+  const hold = (listing: Listing) => {
+    held = listing;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
   const read = () => {
-    // A read that fails leaves what is held: the next change, or the next reader, asks again.
     api.list().then((listing) => {
       // Answers may arrive out of order: the revision says which is newer.
-      if (held !== undefined && listing.revision <= held.revision) {
-        return;
+      if (held === undefined || listing.revision > held.revision) {
+        hold(listing);
       }
-
-      held = listing;
-      for (const listener of listeners) {
-        listener();
+    }, () => {
+      // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.
+      if (held === undefined) {
+        hold(NONE);
       }
-    }, () => undefined);
+    });
   };
 
   api.subscribe(read);
@@ -38,7 +47,7 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
     getSnapshot: () => held,
     subscribe: (listener) => {
       listeners.add(listener);
-      if (held === undefined) {
+      if (held === undefined || held === NONE) {
         read();
       }
 

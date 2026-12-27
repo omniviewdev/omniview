@@ -50,6 +50,13 @@
   }
 
   /* The line of a section the limits cut: its rows that are not drawn, said once and in the same words for every plugin. */
+  /* What stands in the place of the tags of a section: as high as one line of them, so that the tags that come move nothing. */
+  .tagLine {
+    display: flex;
+    align-items: center;
+    min-block-size: calc(var(--ov-lh-16) + 2 * var(--ov-spacing-2) + 2px);
+  }
+
   .more {
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }

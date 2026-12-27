@@ -1,10 +1,10 @@
-import { KeyValue, type Cell } from '@omniviewdev/kit';
+import { KeyValue } from '@omniviewdev/kit';
 import { jsonToValue, type Value } from '@omniviewdev/runtime/ui/v2';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { keyValueRows, listRows, tableColumns } from '../../../../page/sectionCells';
-import { HIDDEN_CELL, PENDING_CELL } from '../../../../page/sectionClip';
+import { keyValueRows, tableColumns } from '../../../../page/sectionCells';
+import { HIDDEN_CELL, ONE_LINE_ROWS, PENDING_CELL } from '../../../../page/sectionClip';
 import { cover, COVERED } from '../conceal';
 import { createLowering } from './lower';
 import type { View } from './view';
@@ -55,10 +55,11 @@ describe('the rows of a view on the page', () => {
     expect(sized(jsonToValue({ needs: [{ key: 'a very long key of an object that would widen its column', values: ['one'] }] }))).toEqual(waiting);
   });
 
-  it.each<[string, Cell]>([['Hidden', HIDDEN_CELL], ['Loading', PENDING_CELL]])('draws a set of tags that lists nothing as %s under one title', (name, cell) => {
-    const [row] = listRows([{ id: 'why', title: cell }]);
-    render(<>{row?.title}</>);
-    expect(screen.getByRole('img', { name })).toBeInTheDocument();
+  it('draws a long value of a standing row on one line, whole in its tip', () => {
+    const row = { label: 'Class', cell: { kind: 'text' as const, text: 'a value long enough to wrap' } };
+    ONE_LINE_ROWS.add(row);
+    render(<KeyValue rows={keyValueRows([row])} />);
+    expect(screen.getByText('a value long enough to wrap', { exact: false }).closest('[data-ov-tip]')).toHaveAttribute('data-ov-tip', 'a value long enough to wrap');
   });
 
   it('draws no still bar for data that only reads like one', () => {

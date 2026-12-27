@@ -1,0 +1,86 @@
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Listing } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/models';
+import { ownFile, useOwnView } from './ownView';
+import { DERIVED_VIEW } from './view/view';
+
+const held = vi.hoisted(() => ({ listing: undefined as unknown, listeners: new Set<() => void>() }));
+vi.mock('../viewFiles', () => ({
+  windowViewFiles: () => ({
+    getSnapshot: () => held.listing,
+    subscribe: (listener: () => void) => {
+      held.listeners.add(listener);
+      return () => held.listeners.delete(listener);
+    },
+  }),
+}));
+
+const file = { plugin: 'acme', provider: 'acme', type: 'pumps', sections: [{ id: 'f', kind: 'facts', title: 'F', rows: [] }] };
+const listing = (...views: readonly unknown[]) => ({ revision: 1, views, refused: [] }) as unknown as Listing;
+const tell = (next: Listing | undefined) => {
+  act(() => {
+    held.listing = next;
+    for (const listener of held.listeners) {
+      listener();
+    }
+  });
+};
+
+const viewed = { plugin: 'acme', type: 'pumps', representation: 'raw' };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  held.listing = undefined;
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('the file of a view', () => {
+  it('fits the type of the plugin\u2019s own, in the representations it names', () => {
+    expect(ownFile(listing(file), viewed)).toEqual(file);
+    expect(ownFile(listing({ ...file, representations: ['v2', 'raw'] }), viewed)).toBeDefined();
+    for (const other of [{ ...file, representations: ['v2'] }, { ...file, type: 'cogs' }, { ...file, plugin: 'gears', provider: 'gears' }, { ...file, provider: 'gears' }]) {
+      expect(ownFile(listing(other), viewed)).toBeUndefined();
+    }
+  });
+});
+
+describe('the view of one visit', () => {
+  it('is taken once, so that a file that changes or goes changes nothing until the next visit', () => {
+    held.listing = listing(file);
+    const visit = renderHook(() => useOwnView(viewed));
+    const first = visit.result.current;
+    expect(first).toEqual({ file: true, sections: file.sections });
+    tell(listing());
+    expect(visit.result.current).toBe(first);
+    expect(renderHook(() => useOwnView(viewed)).result.current).toBe(DERIVED_VIEW);
+  });
+
+  it('waits for the host to tell the views, and takes what it tells', () => {
+    const visit = renderHook(() => useOwnView(viewed));
+    expect(visit.result.current).toBeUndefined();
+    tell(listing(file));
+    expect(visit.result.current).toMatchObject({ file: true });
+  });
+
+  it('is the host\u2019s own after five seconds without an answer, for the whole visit', () => {
+    const visit = renderHook(() => useOwnView(viewed));
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(visit.result.current).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(visit.result.current).toBe(DERIVED_VIEW);
+    tell(listing(file));
+    expect(visit.result.current).toBe(DERIVED_VIEW);
+  });
+
+  it('asks for no file of an object whose values are not read', () => {
+    expect(renderHook(() => useOwnView(undefined)).result.current).toBe(DERIVED_VIEW);
+  });
+});

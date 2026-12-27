@@ -17,7 +17,6 @@ it('reads at once, again after a change, and keeps the newer of two answers', as
   const heard = vi.fn();
   files.subscribe(heard);
   expect(asked).toHaveLength(2); // At creation, and for a reader that found nothing held.
-  asked[0]?.refuse(new Error('not yet'));
   asked[1]?.answer(listing(1));
   await vi.waitFor(() => {
     expect(files.getSnapshot()?.revision).toBe(1);
@@ -36,4 +35,17 @@ it('reads at once, again after a change, and keeps the newer of two answers', as
   });
   expect(files.getSnapshot()?.revision).toBe(3);
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+it('holds no view where the host could not be read, so that no page waits, and takes the next answer', async () => {
+  const answers: Array<Promise<ReturnType<typeof listing>>> = [Promise.reject(new Error('no')), Promise.resolve(listing(0))];
+  const files = createViewFiles({ list: async () => answers.shift() ?? listing(0), subscribe: () => undefined });
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.views).toEqual([]);
+  });
+
+  files.subscribe(() => undefined);
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.revision).toBe(0);
+  });
 });

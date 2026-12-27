@@ -1,13 +1,23 @@
 import { SectionCard } from '@omniviewdev/kit';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useSyncExternalStore } from 'react';
+import type { PluginSource } from '../../plugins/host/contributions';
+import { claimsDetail } from '../../plugins/host/schemaPages/claims';
 import type { ViewFiles } from '../../plugins/host/viewFiles';
 import styles from './ExtensionsCard.module.css';
 
-// What the host refused of a plugin's view files, on its page of the Plugins page: the file, the line, the place in it and what to write. Nothing is drawn for a plugin whose files are all taken.
-export function ViewFilesCard({ files, id }: { readonly files: () => ViewFiles; readonly id: string }) {
+// What the host does not use of a plugin's view files, on its page of the Plugins page: what it refused, with the file, the line, the place in it and what to write, and a view of a type that the plugin draws a page for itself. Nothing is drawn for a
+// plugin whose files are all used.
+export function ViewFilesCard({ files, id, plugins }: { readonly files: () => ViewFiles; readonly id: string; readonly plugins: PluginSource }) {
   const held = files();
   const listing = useSyncExternalStore(held.subscribe, held.getSnapshot);
-  const refused = listing?.refused?.filter((one) => one.plugin === id) ?? [];
+  const entry = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot).find((one) => one.id === id);
+  const pages = entry?.phase === 'ready' ? entry.contribution.pages : undefined;
+  const refused = [
+    ...(listing?.refused?.filter((one) => one.plugin === id) ?? []),
+    ...(listing?.views?.filter((view) => view.plugin === id && pages !== undefined && claimsDetail(pages, typeVisualKey(view.provider, view.type))) ?? [])
+      .map((view) => ({ file: view.type, line: undefined, path: undefined, message: 'The plugin draws this type with a page of its own, so its view file is not used.', hint: undefined })),
+  ];
   if (refused.length === 0) {
     return null;
   }

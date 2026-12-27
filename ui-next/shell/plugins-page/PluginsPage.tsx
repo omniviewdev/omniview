@@ -513,6 +513,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         offered={source === 'installed' && offered?.id === id ? offered : undefined}
         development={deps.development}
         viewFiles={deps.viewFiles}
+        plugins={plugins}
         events={deps.events}
         readInstalledReadme={deps.readInstalledReadme}
         onOpenLink={openLink}

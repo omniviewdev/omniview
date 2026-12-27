@@ -348,6 +348,40 @@ export function declaresMember(document: unknown, path: FieldPath): boolean {
   return nodes.length > 0 && read(nodes).properties.has(path.at(-1) ?? '');
 }
 
+/**
+ * Whether the schema says that the type has no member at `path`: on the way a place declares its members, takes no other and lacks the next name. A place that says nothing of its members says nothing of what is under it. With `list`, the path
+ * goes on from the elements of the list at `list`.
+ */
+export function lacksPath(document: unknown, path: FieldPath, list?: FieldPath): boolean {
+  const read = reader(own(document, 'definitions'));
+  let nodes: readonly Node[] = [{ node: document, branch: false }];
+  const walk = (names: FieldPath): boolean => {
+    for (const name of names) {
+      const place = read(nodes);
+      const next = place.properties.get(name) ?? (place.additional.length > 0 ? place.additional : undefined);
+      if (next === undefined) {
+        nodes = [];
+        return !place.partial && place.properties.size > 0 && !place.stated.some((node) => own(node, 'additionalProperties') === true);
+      }
+
+      nodes = next;
+    }
+
+    return false;
+  };
+
+  if (list === undefined) {
+    return walk(path);
+  }
+
+  if (walk(list) || nodes.length === 0) {
+    return false;
+  }
+
+  nodes = read(nodes).items;
+  return nodes.length > 0 && walk(path);
+}
+
 /** The places of a schema, each read once for the nodes that name it: every element of a list asks of the same ones. */
 export function reader(definitions: unknown): (nodes: readonly Node[]) => Place {
   const places = new WeakMap<readonly Node[], Place>();

@@ -1,4 +1,5 @@
 import {
+  CellView,
   BarChart,
   Button,
   DataTable,
@@ -49,13 +50,13 @@ import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, UNSHOWN_TAGS } from './sectionClip';
+import { clipText, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
-import { keyValueRows, listRows, tableColumns } from './sectionCells';
+import { keyValueRows, listRows, tableColumns, ofTheHost } from './sectionCells';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { useScrollMemory } from './useScrollMemory';
 
@@ -208,10 +209,22 @@ function More({ cut }: { readonly cut: Cut | undefined }) {
   );
 }
 
-/** What a host's own list of tags left out, under it. */
-function UnshownTags({ items }: { readonly items: readonly unknown[] }) {
-  const unshown = typeof items === 'object' && items !== null ? UNSHOWN_TAGS.get(items) : undefined;
-  return unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>;
+/** The tags of a section; for a host's own list, what stands in their place where it has none, and what it left out under them. */
+function Tags({ section }: { readonly section: Extract<DetailSection, { readonly kind: 'tags' }> }) {
+  const { items } = section;
+  const held = typeof items === 'object' && items !== null;
+  const state = held ? TAGS_STATE.get(items) : undefined;
+  if (state !== undefined) {
+    return <div className={styles.tagLine} role="group" aria-label={section.title}>{ofTheHost(state) ?? <CellView cell={state} />}</div>;
+  }
+
+  const unshown = held ? UNSHOWN_TAGS.get(items) : undefined;
+  return (
+    <>
+      <TagList label={section.title} items={items} visible={section.visible} />
+      {unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>}
+    </>
+  );
 }
 
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
@@ -242,8 +255,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
     case 'tags':
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <TagList label={section.title} items={section.items} visible={section.visible} />
-          <UnshownTags items={section.items} />
+          <Tags section={section} />
         </SectionCard>
       );
     case 'list':

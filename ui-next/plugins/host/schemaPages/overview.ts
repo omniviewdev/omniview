@@ -1,8 +1,8 @@
 import type { Cell } from '@omniviewdev/kit';
 import type { DetailKvRow, DetailListRow, DetailSection } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ConditionsHint, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
+import type { ConditionsHint, FieldPath, ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText } from '../../../page/sectionClip';
+import { clipText, HIDDEN_CELL } from '../../../page/sectionClip';
 import { COVERED } from './conceal';
 import { nameWords } from './words';
 import { cellAt, conditionRole, conditionWord, hasStatus, leavingSince, leavingWords, own, scalarText, statusCell, valueAt } from './cells';
@@ -15,32 +15,46 @@ const DASH: Cell = Object.freeze({ kind: 'none' });
 
 const textCell = (text: string): Cell => (text === '' ? DASH : { kind: 'text', text: clipText(text, CELL_LIMITS.text) });
 
-/** What identifies the object, then its age and its status where the type says where they are and the body was read. */
-export function identity(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): DetailSection {
+/**
+ * What identifies the object, then its age and its status where the type says where they are and the body was read. With `stands`, what a row holds while the body cannot be read, its rows are those the type says, whatever the body holds: none
+ * appears or goes with what the object holds.
+ */
+export function identity(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined, stands?: Cell): DetailSection {
   const named = displayName === undefined || displayName === '' ? address.id : displayName;
   const rows: DetailKvRow[] = [
     { id: 'name', label: 'Name', cell: textCell(named) },
     ...(named === address.id ? [] : [{ id: 'id', label: 'ID', cell: textCell(address.id) }]),
     ...address.scope.map(({ dimension, value }) => ({ id: `scope:${dimension}`, label: clipText(nameWords(dimension), CELL_LIMITS.word), cell: textCell(value) })),
   ];
-  if (body !== undefined && presentation?.createdField !== undefined) {
-    rows.push({ id: 'age', label: 'Age', cell: cellAt(valueAt(body, presentation.createdField), 'age') ?? DASH });
+  const read = body === undefined ? undefined : (path: FieldPath) => valueAt(body, path);
+  if (presentation?.createdField !== undefined && (read !== undefined || stands !== undefined)) {
+    rows.push({ id: 'age', label: 'Age', cell: read === undefined ? stands ?? DASH : cellAt(read(presentation.createdField), 'age') ?? DASH });
   }
 
-  const status = body === undefined ? undefined : statusCell((path) => valueAt(body, path), presentation);
-  const since = body === undefined ? undefined : leavingSince((path) => valueAt(body, path), presentation);
-  if (body !== undefined && (hasStatus(presentation) || status !== undefined)) {
-    rows.push({ id: 'status', label: 'Status', cell: status?.kind === 'status' && since !== undefined ? { ...status, tip: leavingWords(since) } : status ?? DASH });
+  const status = read === undefined ? undefined : statusCell(read, presentation);
+  const since = read === undefined ? undefined : leavingSince(read, presentation);
+  const leaves = stands !== undefined && presentation?.leavingField !== undefined;
+  if ((read !== undefined && (hasStatus(presentation) || status !== undefined)) || (stands !== undefined && (hasStatus(presentation) || leaves))) {
+    const said = status?.kind === 'status' && since !== undefined ? { ...status, tip: leavingWords(since) } : status ?? DASH;
+    rows.push({ id: 'status', label: 'Status', cell: read === undefined ? stands ?? DASH : said });
   }
 
   // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.
-  // The status field is said by the status only where no condition's word stands for it.
-  const stated = body !== undefined && since === undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
+  // The status field is said by the status only where no condition's word stands for it. In rows that stand, which may not come and go, the type alone says which are said twice.
+  const stated = stands !== undefined
+    ? (presentation?.statusConditions?.length ? undefined : presentation?.statusField)
+    : read !== undefined && since === undefined && conditionWord(read, presentation) === undefined ? presentation?.statusField : undefined;
   const said = [presentation?.createdField, stated].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
-  for (const { id, title, path, cell, priority } of body === undefined ? [] : presentation?.columns ?? []) {
-    // A covered value is said once, in its tree, which is where it can be revealed.
-    if (priority === 0 && !said.includes(JSON.stringify(path)) && scalarText(valueAt(body, path)) !== COVERED.value) {
-      rows.push({ id: `field:${id}`, label: clipText(title, CELL_LIMITS.word), cell: cellAt(valueAt(body, path), cell, presentation?.statusRoles) ?? DASH });
+  for (const { id, title, path, cell, priority } of read === undefined && stands === undefined ? [] : presentation?.columns ?? []) {
+    if (priority !== 0 || said.includes(JSON.stringify(path))) {
+      continue;
+    }
+
+    const value = read?.(path);
+    const covered = read !== undefined && scalarText(value) === COVERED.value;
+    // A covered value is said once, in its tree, which is where it can be revealed. A row that stands keeps its place with the dots.
+    if (stands !== undefined || !covered) {
+      rows.push({ id: `field:${id}`, label: clipText(title, CELL_LIMITS.word), cell: read === undefined ? stands ?? DASH : covered ? HIDDEN_CELL : cellAt(value, cell, presentation?.statusRoles) ?? DASH });
     }
   }
 
