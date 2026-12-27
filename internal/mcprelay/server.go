@@ -204,6 +204,7 @@ type Relay struct {
 	// the relay projects each of its generations (project).
 	builder *toolcatalog.Builder
 
+	loading        sync.Mutex // one reading of the saved rules at a time (ensureLoaded)
 	mu             sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg            Config
 	loaded         bool
@@ -339,7 +340,7 @@ func (r *Relay) Catalog() *toolcatalog.Builder { return r.builder }
 // when enabled. It starts nothing that runs on its own: discovery follows the
 // changes that its inputs tell (discovery.go).
 func (r *Relay) Start(_ context.Context) error {
-	if err := r.loadConfig(); err != nil {
+	if err := r.ensureLoaded(); err != nil {
 		return err
 	}
 	r.resync()

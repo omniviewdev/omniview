@@ -1027,3 +1027,26 @@ func TestAPluginIsInstalledByItsRecordOrItsDirectory(t *testing.T) {
 	pm.records["gadgets"] = &plugintypes.PluginRecord{}
 	require.True(t, pm.Installed("gadgets"))
 }
+
+type firstInstalls []string
+
+func (f *firstInstalls) OnPluginUninstalled(context.Context, string) error { return nil }
+
+func (f *firstInstalls) OnPluginFirstInstall(_ context.Context, id string) error {
+	*f = append(*f, id)
+	return nil
+}
+
+// What was saved for an ID whose plugin went with nobody told is forgotten before a plugin is installed under it, and not
+// when the plugin there is replaced.
+func TestOnlyAFirstInstallationForgetsWhatWasSavedForItsID(t *testing.T) {
+	pm := newTestManager(t)
+	var told firstInstalls
+	pm.AddUninstallObserver(&told)
+	require.NoError(t, pm.pluginsRoot.MkdirAll("widgets", 0o755))
+
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "widgets"))
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "gadgets"))
+
+	require.Equal(t, firstInstalls{"gadgets"}, told)
+}

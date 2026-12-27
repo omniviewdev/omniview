@@ -221,3 +221,63 @@ func TestABlockThatCouldNotBeSavedIsSavedLater(t *testing.T) {
 		})
 	}
 }
+
+// The host names what an uninstall could not erase, and calls it again.
+func TestAnUninstallThatCannotBeSavedSaysWhatIsLeft(t *testing.T) {
+	r, store, _ := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	store.failing.Store(true)
+
+	err := r.relay.OnPluginUninstalled(t.Context(), "widgets")
+
+	var named interface{ UninstallSubject() string }
+	require.ErrorAs(t, err, &named)
+	require.Equal(t, "what agents were allowed to do with it", named.UninstallSubject())
+	store.failing.Store(false)
+	require.NoError(t, r.relay.OnPluginUninstalled(t.Context(), "widgets"))
+	require.NotEqual(t, actions.AccessAllowed, store.saved(t)["alpha"].Access)
+}
+
+// While the host starts, an uninstall reads the rules and saves them, and leaves the inventory to Start.
+func TestAnUninstallBeforeStartReadsNoInventory(t *testing.T) {
+	store := &memoryStore{}
+	saved := DefaultConfig("token")
+	saved.PluginReach = map[string]Reach{"alpha": ReachChange}
+	require.NoError(t, store.SaveMCPRelayConfig(saved, saved))
+	connections := &fakeConnections{connections: map[string][]sdktypes.Connection{}}
+	connections.listHook = func() { t.Error("a plugin was asked for its connections") }
+	connections.stateHook = func() { t.Error("the inventory was read") }
+	relay := New(Options{Log: logging.NewNop(), Store: store, Connections: connections})
+
+	require.NoError(t, relay.OnPluginUninstalled(t.Context(), "alpha"))
+
+	require.False(t, relay.inventoryReady)
+}
+
+// A Read is not turned into Never by the uninstall of the plugin it is a Read of: the plugin installed again starts at the
+// default, or at Read where the default gives more.
+func TestAnUninstallLeavesNoNeverWhereThereWasARead(t *testing.T) {
+	read := Policy{Preset: actions.PresetReadOnly}
+	inspect := resourceGroupTools("widgets", "Widgets")[0]
+	for name, tc := range map[string]struct {
+		preset []string
+		want   string
+	}{
+		"the default gives no more than reads": {preset: []string{inspect.MCPName, "widgets_read"}, want: ""},
+		"the default gives more":               {preset: []string{"sprockets_remove", "widgets_read"}, want: actions.PresetReadOnly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			listed := inspect
+			listed.Status = StatusOK
+			cfg := DefaultConfig("token")
+			cfg.UserPresets = map[string]UserPreset{"mine": {Tools: tc.preset, Owners: map[string]string{"widgets_read": "widgets", inspect.MCPName: "widgets", "sprockets_remove": "sprockets"}}}
+			cfg.Global.Preset = "mine"
+			cfg.Connections = map[string]map[string]ConnectionPolicy{"widgets": {"alpha": {Access: actions.AccessAllowed, Policy: read}}}
+
+			require.True(t, cfg.forgetPlugin("widgets", nil))
+
+			require.Equal(t, tc.want, cfg.Connections["widgets"]["alpha"].Preset)
+			require.Equal(t, actions.AccessInherit, cfg.Connections["widgets"]["alpha"].Access)
+		})
+	}
+}

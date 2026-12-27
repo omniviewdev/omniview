@@ -1104,17 +1104,22 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 // person's left out: nothing is given that the rule did not give before. reads are the listed tools that read-only gives. It says whether
 // anything changed.
 func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool {
+	return c.endRows(pluginID, connectionID, reads, false)
+}
+
+// endRows is endGrants, gone saying that the plugin is uninstalled.
+func (c *Config) endRows(pluginID, connectionID string, reads []ToolInfo, gone bool) bool {
 	// A row of a connection decides the tools of the plugin that runs them on a connection.
-	changed := c.endRow(pluginID, c.Connections[pluginID], connectionID, reads)
-	changed = c.endRow(pluginID, c.LegacyConnections[pluginID], connectionID, reads) || changed
+	changed := c.endRow(pluginID, c.Connections[pluginID], connectionID, reads, gone)
+	changed = c.endRow(pluginID, c.LegacyConnections[pluginID], connectionID, reads, gone) || changed
 	for consumer, owners := range c.BorrowedConnections {
-		changed = c.endRow(consumer, owners[pluginID], connectionID, reads) || changed
+		changed = c.endRow(consumer, owners[pluginID], connectionID, reads, gone) || changed
 	}
 	return changed
 }
 
-// endRow is endGrants for the one row of rows, which decides tools of plugin.
-func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connectionID string, reads []ToolInfo) bool {
+// endRow is endRows for the one row of rows, which decides tools of plugin.
+func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connectionID string, reads []ToolInfo, gone bool) bool {
 	row, ok := rows[connectionID]
 	if !ok {
 		return false
@@ -1132,6 +1137,12 @@ func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connect
 		// Every other one is no more than this.
 		row.Preset = ""
 	case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
+	case gone && row.Preset == actions.PresetReadOnly:
+		// The plugin's tools are gone, so what both give cannot be told. Read goes where the default, a preset of the person's,
+		// gives no more than reads, and stays as what it refuses otherwise.
+		if !c.widerThanReadOnly(global, reads) {
+			row.Preset = ""
+		}
 	default:
 		// Neither holds the other: what both give stays, of which only the reads can be told.
 		both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {

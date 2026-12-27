@@ -13,17 +13,41 @@ import (
 
 func (r *Relay) isInstalled(pluginID string) bool { return r.installed == nil || r.installed(pluginID) }
 
+// forgetError is a change of an uninstall that could not be saved, which the host names as what it is (plugin.UninstallObserver).
+type forgetError struct{ error }
+
+func (forgetError) UninstallSubject() string { return "what agents were allowed to do with it" }
+
+func (e forgetError) Unwrap() error { return e.error }
+
+// OnPluginFirstInstall ends what the saved rules give agents of an ID under which a plugin is installed that was not: a
+// plugin whose directory was removed by hand leaves its rules behind with nobody told (plugin.FirstInstallObserver).
+func (r *Relay) OnPluginFirstInstall(ctx context.Context, pluginID string) error {
+	return r.OnPluginUninstalled(ctx, pluginID)
+}
+
+// ensureLoaded reads the saved rules once: a host that finishes an uninstall while it starts needs them before Start does.
+func (r *Relay) ensureLoaded() error {
+	r.loading.Lock()
+	defer r.loading.Unlock()
+	r.mu.Lock()
+	loaded := r.loaded
+	r.mu.Unlock()
+	if loaded {
+		return nil
+	}
+	return r.loadConfig()
+}
+
 // OnPluginUninstalled ends what the saved rules give agents of a plugin that is gone (the host's UninstallObserver). It asks
 // no one, being a narrowing, and fails where the change could not be saved, which has the host call it again.
 func (r *Relay) OnPluginUninstalled(ctx context.Context, pluginID string) error {
 	r.mu.Lock()
-	loaded := r.loaded
+	// An uninstall that a restart interrupted is finished while the host starts, before the relay does.
+	starting := !r.loaded
 	r.mu.Unlock()
-	if !loaded {
-		// An uninstall that a restart interrupted is finished while the host starts, before the relay does.
-		if err := r.loadConfig(); err != nil {
-			return err
-		}
+	if err := r.ensureLoaded(); err != nil {
+		return forgetError{err}
 	}
 	r.mu.Lock()
 	next := r.cfg.clone()
@@ -40,14 +64,17 @@ func (r *Relay) OnPluginUninstalled(ctx context.Context, pluginID string) error 
 		r.unsaved = err != nil
 	}
 	r.mu.Unlock()
-	if !ready {
-		r.resync()
+	// Start reads the inventory and publishes it, after the services that are still to start.
+	if !starting {
+		if !ready {
+			r.resync()
+		}
+		r.builder.Request()
 	}
-	r.builder.Request()
 	r.emit(EventConfigChanged, "")
 	if err != nil {
 		r.log.Errorw(ctx, "mcp relay: a change that takes access away is in force and could not be saved", errorLogFields(err)...)
-		return fmt.Errorf("%w: %w", errNotSaved, err)
+		return forgetError{fmt.Errorf("%w: %w", errNotSaved, err)}
 	}
 	return nil
 }
@@ -67,13 +94,14 @@ func (c *Config) forgetPlugin(pluginID string, reads []ToolInfo) bool {
 			ids[id] = true
 		}
 	}
-	changed := false
+	// Before the rows, which are held against the presets as they are without the plugin's tools.
+	changed := c.forgetToolChoices(pluginID)
 	for id := range ids {
-		changed = c.endGrants(pluginID, id, reads) || changed
+		changed = c.endRows(pluginID, id, reads, true) || changed
 	}
 	for _, rows := range c.BorrowedConnections[pluginID] {
 		for id := range rows {
-			changed = c.endRow(pluginID, rows, id, reads) || changed
+			changed = c.endRow(pluginID, rows, id, reads, true) || changed
 		}
 	}
 	// A Read under a default that gives changes is a refusal, as Never is.
@@ -83,7 +111,7 @@ func (c *Config) forgetPlugin(pluginID string, reads []ToolInfo) bool {
 			changed = true
 		}
 	}
-	return c.forgetToolChoices(pluginID) || changed
+	return changed
 }
 
 // forgetToolChoices takes the tools of a plugin out of the global choices that turn one on or waive its confirmation, and out
