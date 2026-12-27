@@ -1,5 +1,5 @@
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useContext, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useMemo, useState, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
 import type { ContributionV1, DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../shell';
@@ -140,6 +140,7 @@ export function detailResourceParams(identity: DetailIdentity, params: Readonly<
 }
 
 const noop = () => undefined;
+
 /** The subscription of a store nobody watches: one function for every render, so that the hook never subscribes again to nothing. */
 const idle = () => noop;
 const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
@@ -147,10 +148,11 @@ const PENDING_CONNECTION = Symbol('pending owner connection lookup');
 
 /** The visit of the tab while it shows `route` and the window is on screen, else nothing. */
 function visitOf(tabs: TabsStore, tabId: TabId, route: Route): number | undefined {
-  if (document.hidden) {
-    return undefined;
-  }
+  return document.hidden ? undefined : visitOnTab(tabs, tabId, route);
+}
 
+/** The visit of the tab while it shows `route`, whether or not the window is on screen. */
+function visitOnTab(tabs: TabsStore, tabId: TabId, route: Route): number | undefined {
   const state = tabs.getSnapshot();
   return state.active === tabId && state.tabs[tabId]?.location.route === route ? state.activeVisit : undefined;
 }
@@ -243,8 +245,23 @@ export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost
       stop(); document.removeEventListener('visibilitychange', notify);
     };
   }, [scopeKey, tabs]);
-  const activeVisit = useCallback(() => (scopeKey === undefined ? undefined : visitOf(tabs, tabId, route)), [scopeKey, tabs, tabId, route]);
+  // A window that is hidden has left nothing: the page keeps the visit it was last seen in, while its tab is still at it, so that what stands on it stays. Nothing is current meanwhile (`placeOf`), and a page first drawn while hidden has no scope.
+  const seen = useRef<number>(undefined);
+  const activeVisit = useCallback(() => {
+    if (scopeKey === undefined) {
+      return undefined;
+    }
+
+    if (!document.hidden) {
+      return visitOf(tabs, tabId, route);
+    }
+
+    return visitOnTab(tabs, tabId, route) === seen.current ? seen.current : undefined;
+  }, [scopeKey, tabs, tabId, route]);
   const visit = useSyncExternalStore(watchTab, activeVisit);
+  useLayoutEffect(() => {
+    seen.current = visit ?? seen.current;
+  }, [visit]);
   const readScope = useCallback(() => (visit === undefined ? undefined : verifiedOf(entry, route, connections)), [visit, entry, route, connections]);
   const verified = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : idle, readScope);
   // What stands at a page of an object stays while its connection is silent: the page was read in it, and the window still has it.

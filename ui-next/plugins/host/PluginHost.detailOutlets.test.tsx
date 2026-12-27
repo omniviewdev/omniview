@@ -424,7 +424,7 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
       document.dispatchEvent(new Event('visibilitychange'));
     });
     // Nothing is chosen for a window that is hidden; what stands on it stays.
-    expect(tab('Peer panel')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab', { name: /Peer panel/ })).toHaveLength(2);
     expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeUndefined();
   } finally {
     Reflect.deleteProperty(document, 'hidden');
@@ -461,7 +461,7 @@ it('keeps a contributor\u2019s chosen tab and what it drew while the window is h
     see(false);
     await vi.waitFor(() => expect(body).toBeVisible());
     expect(screen.getByText(/^Inspect /)).toBe(body);
-    expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
+    expect(within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
   } finally {
     Reflect.deleteProperty(document, 'hidden');
   }
