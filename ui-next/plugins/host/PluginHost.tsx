@@ -144,7 +144,7 @@ import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
-import { homePage } from './homePage';
+import { homePage, type HomeProblems } from './homePage';
 import { sourceGapOf } from './sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
@@ -440,7 +440,7 @@ type Host = {
   /** What choosing a row of each tool does: it opens the thing the row is about (`subjectOpener`). */
   readonly openers: { readonly problems: OpenSubject; readonly operations: OpenSubject; readonly sidebar: OpenSubject };
   /** What a detail page's Findings section is given: one object for the window, so that a page is drawn again for nothing of it. */
-  readonly findings: Omit<FindingsSlotProps, 'subject'>;
+  readonly findings: Omit<FindingsSlotProps, 'subject'> & Pick<HomeProblems, 'leftOpen'>;
 };
 
 /**
@@ -894,6 +894,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     notices.store.notify({ severity: 'error', title: what === 'undo' ? 'Couldn\'t undo' : `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
   };
 
+  // The host answers its own windows alone: a page in a browser is refused, so it keeps none and asks for none.
+  const leftOpen = leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+    console.error(`[left-open] ${entry.id} was not dismissed`, error);
+    notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
+  } });
   const runs = createRunTeller({ operations, notices: notices.store, take: feed.takeNotices, refused: clearFailed, inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row) });
   const deletes = createResourceDeletes(notices.store, actions, runs.tellsEnd);
   const settings = createSettingsControl({
@@ -987,11 +992,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     operations,
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
-    // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
-    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
-      console.error(`[left-open] ${entry.id} was not dismissed`, error);
-      notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
-    } }) },
+    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -999,7 +1000,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     openers,
     findings: { host: problems, open: openers.problems, showProblems: () => {
       store.show({ tool: PROBLEMS_TOOL_ID });
-    } },
+    }, leftOpen: leftOpen === undefined ? undefined : { list: leftOpen, showActivity: () => {
+      store.show({ tool: OPERATIONS_TOOL_ID });
+    } } },
   };
 }
 
