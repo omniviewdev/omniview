@@ -88,7 +88,6 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 	asking, left := context.WithCancel(ctx)
 	defer left()
 	defer context.AfterFunc(window, left)()
-	var ask *pageAsk
 	for round := range maxPlanRounds {
 		pass, err := h.fixesPass(asking, plugin, build)
 		if err != nil {
@@ -103,20 +102,11 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 		}
 		planProgress(ctx, 0, 0)
 		if round == 0 {
-			// A refused question is held back as that of one fix is ([Hub.askingFix]), by the action alone: another press
-			// may choose other findings of it.
-			var place resourcev2.ActionRequest
-			place.Action, place.Route = pass.targets[0].request.Action, pass.targets[0].request.Route
-			place.Input.Kind = "null"
-			if asking, ask, err = h.askingFix(asking, plugin, place); err != nil {
+			if asking, err = h.askingFixes(asking, plugin, &pass.targets[0].request); err != nil {
 				return outcome, err
 			}
 		}
 		record, err := h.askAndFix(asking, window, plugin, build, pass, round > 0, round != maxPlanRounds-1)
-		// The question was held back when its turn came.
-		if err != nil && ask != nil && ask.held.Load() > 0 {
-			err = pagePaused(ask)
-		}
 		if record != "" {
 			outcome.Record = record
 		}
@@ -126,6 +116,15 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 	}
 	outcome.Message = fixesAskedMore
 	return outcome, nil
+}
+
+// askingFixes holds a question of several to the pause of that of one fix ([Hub.askingFix]), by the action alone: another
+// press may choose other findings of it. request is that of any of them.
+func (h *Hub) askingFixes(ctx context.Context, plugin string, request *resourcev2.ActionRequest) (context.Context, error) {
+	var place resourcev2.ActionRequest
+	place.Action, place.Route, place.Input.Kind = request.Action, request.Route, valueKindNull
+	ctx, _, err := h.askingFix(ctx, plugin, place)
+	return ctx, err
 }
 
 // fixesPass is the members as they are now, each with its dry run.
@@ -177,7 +176,7 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 // host's words: a sentence of the plugin's is quoted as its own.
 func (h *Hub) whyLeft(plugin string, failed error) string {
 	why := apperror.ForResource(failed, "").Detail
-	var said pluginFailure
+	var said pluginDryRunError
 	var own *resourcev2.ResourceOperationError
 	if !errors.As(failed, &said) || !errors.As(said.error, &own) {
 		return why
@@ -304,6 +303,10 @@ func (h *Hub) askAndFix(
 	}
 	record := parent.Current().ID
 	if err != nil {
+		// The question was held back when its turn came.
+		if ask := pageAskIn(asking); ask != nil && ask.held.Load() > 0 {
+			err = pagePaused(ask)
+		}
 		return record, err
 	}
 	defer approval.end()

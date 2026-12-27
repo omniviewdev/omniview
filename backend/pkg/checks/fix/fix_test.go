@@ -45,7 +45,7 @@ type rig struct {
 	cleanup  func(func())
 	judged   checks.Judgement
 	listed   []sdkaction.Descriptor
-	judges   int
+	judges   atomic.Int64 // the verifier judges beside the test
 	listings int
 	previews int
 	preview  sdkaction.Preview
@@ -111,7 +111,7 @@ func newRig(t *testing.T) *rig {
 }
 
 func (r *rig) Judge(_ context.Context, _, _, finding string) (checks.Judgement, error) {
-	r.judges++
+	r.judges.Add(1)
 	judged := r.judged
 	if r.object != nil {
 		judged.Reference.Address.ID = r.object(finding)
@@ -363,7 +363,7 @@ func TestOnlyAWindowAsksForFixes(t *testing.T) {
 			require.Error(t, offers)
 			require.Error(t, preview)
 			require.Error(t, apply)
-			assert.Zero(t, r.judges+r.listings+r.previews+len(r.requests))
+			assert.Zero(t, int(r.judges.Load())+r.listings+r.previews+len(r.requests))
 		})
 	}
 }
