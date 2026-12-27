@@ -813,7 +813,7 @@ func (pm *pluginManager) createBackend(
 		}
 		if err != nil && backend != nil {
 			err = errors.Join(err, backend.Stop())
-			backend.Kill()
+			pm.killWithin(pm.ctx, id, backend.Kill)
 			return nil, err
 		}
 		if err == nil && backend == nil {
@@ -947,7 +947,7 @@ func (pm *pluginManager) createBackend(
 		overran := time.Since(started) >= pm.loaderStartTimeout()
 		// Client errors do not imply process exit. Kill waits for go-plugin's
 		// runner before deferred cleanup may remove a Windows executable.
-		pluginClient.Kill()
+		pm.killWithin(pm.ctx, id, pluginClient.Kill)
 		pm.forgetBackendProcess(id)
 		var refusedByGoPlugin handshakeError
 		isHandshake := errors.As(err, &refusedByGoPlugin)
@@ -967,7 +967,7 @@ func (pm *pluginManager) createBackend(
 	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
 	if process.pid != 0 {
 		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
-			backend.Kill()
+			pm.killWithin(pm.ctx, id, backend.Kill)
 			pm.forgetBackendProcess(id)
 			return nil, recordErr
 		}
@@ -976,7 +976,7 @@ func (pm *pluginManager) createBackend(
 	// cannot observe process exit. Do not retain retired generations until quit.
 	client, ok := rpcClient.(*goplugin.GRPCClient)
 	if !ok {
-		backend.Kill()
+		pm.killWithin(pm.ctx, id, backend.Kill)
 		return nil, fmt.Errorf("expected gRPC plugin client, got %T", rpcClient)
 	}
 	detach := context.AfterFunc(pm.quit.processContext(), func() { _ = client.Conn.Close() })
@@ -1537,7 +1537,7 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 					"errorClass", telemetryutil.ErrorClass(stopErr))
 			}
 		}
-		pm.killWithin(ctx, pluginID, backend)
+		pm.killWithin(ctx, pluginID, backend.Kill)
 		pm.discardPluginCrashSessions(pluginID)
 	}
 	if pm.pidTracker != nil {
@@ -1547,18 +1547,19 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 	return stopErr
 }
 
-// killBound is the longest a teardown waits for the end of a kill. go-plugin's Kill gives the process 2 s to leave by
+// killBound is the longest the host waits for the end of a kill, here and after a load that failed. go-plugin's Kill gives the process 2 s to leave by
 // itself, ends it, and then waits for its output to be closed, which something the plugin started can hold open for as
 // long as it lives: that must not hold the plugin's lock, and with it the next Reload, turn off or update.
 const killBound = 5 * time.Second
 
-// killWithin kills the plugin's process and waits at most killBound for that to be done. Past it, the kill goes on by
+// killWithin kills a plugin's process and waits at most killBound for that to be done. Past it, the kill goes on by
 // itself, and what follows the process's end (the removal of the private copy of its program) happens when it comes.
-func (pm *pluginManager) killWithin(ctx context.Context, pluginID string, backend plugintypes.PluginBackend) {
+// Every kill of a plugin's process goes through here: go-plugin's own Kill has no bound.
+func (pm *pluginManager) killWithin(ctx context.Context, pluginID string, kill func()) {
 	killed := make(chan struct{})
 	go func() {
 		defer close(killed)
-		backend.Kill()
+		kill()
 	}()
 	select {
 	case <-killed:
