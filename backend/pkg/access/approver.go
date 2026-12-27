@@ -366,7 +366,7 @@ type EndChange struct {
 // Planned is the host's own writing of a plugin's plan: each object it would write and each line of what changes there,
 // taken from the objects the host itself read. The plugin's words are only Warnings and the reasons it gave.
 type Planned struct {
-	// Dangers are what the host says first: what is removed, secret, a right of access, or a count brought to nothing.
+	// Dangers are what the host says first: a whole block that is removed, what is secret, a right of access, or a count brought to nothing.
 	Dangers []string `json:"dangers,omitempty"`
 	// Targets are the objects that are written, in this order.
 	Targets []PlannedTarget `json:"targets"`

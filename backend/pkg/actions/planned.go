@@ -448,7 +448,7 @@ func (h *Hub) planTarget(ctx context.Context, run *plannedRun, pass *plannedPass
 	kind := consentText(apply.DisplayName, subjectLabelRunes)
 	// The question's page shows what is hidden in a text of a plugin or an object, so each is handed over as it is.
 	shown := access.PlannedTarget{Kind: kind, ID: address.ID, Scope: plannedScope(address), Chosen: false, Changes: rows}
-	pass.dangers = planDangers(pass.dangers, address, kind, rows, target.Changes)
+	pass.dangers = planDangers(pass.dangers, address, kind, rows, target.Changes, before)
 	return plannedTarget{target: *target, request: request, write: write, apply: apply, before: before, shown: shown}, nil
 }
 
@@ -516,7 +516,9 @@ func plannedLeft(kind string, reference resourcev2.ResourceReference, reason str
 
 // planDangers adds what the host says before the list: a value that is not shown, a right of access,
 // or no replicas. rows are what the question shows of the changes.
-func planDangers(dangers []string, address resourcev2.ResourceAddress, kind string, rows []access.Change, changes []resourcev2.PlanChange) []string {
+func planDangers(dangers []string, address resourcev2.ResourceAddress, kind string, rows []access.Change, changes []resourcev2.PlanChange,
+	before []resourcev2.Value,
+) []string {
 	named := kind + " " + address.ID
 	add := func(line string) {
 		if !slices.Contains(dangers, line) {
@@ -530,10 +532,12 @@ func planDangers(dangers []string, address resourcev2.ResourceAddress, kind stri
 	if strings.Contains(address.Type, "rbac.authorization.k8s.io") {
 		add("Changes a right of access: " + named)
 	}
-	// A removal has its own line in the list, and no second one here.
+	// A removal of one value has its own line in the list, and no second one here. A whole block that goes is said first.
 	for i := range changes {
 		change := &changes[i]
 		switch {
+		case change.Op == resourcev2.PlanRemove && (before[i].Kind == mcpMapKind || before[i].Kind == applyListKind):
+			add("Removes all of " + dotted(planSteps(change.Path)) + " from " + named)
 		case change.Path == "/spec/replicas" && change.Value != nil && (change.Value.Int == "0" || change.Value.Uint == "0"):
 			add("Sets the replicas of " + named + " to 0")
 		}

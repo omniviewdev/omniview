@@ -27,8 +27,27 @@ func TestPlanLinesAreSaidAsAPersonReadsThem(t *testing.T) {
 		`label team: "removed" -> "a b"`+"\n"+
 		`annotation "x: true -\u003e removed": nothing -> 1`+"\n"+
 		"spec.replicas: 3 -> 0\n"+
-		`containers.0.image: "a" -> "b"`+"\n"+
+		`spec.template.spec.containers.0.image: "a" -> "b"`+"\n"+
 		`data["app.properties"]: not shown -> "c"`+"\n"+
 		`spec.a.limits.cpu: nothing -> "1"`+"\n"+
 		`spec.b.limits.cpu: nothing -> "2"`+"\n", plannedLines(rows))
+}
+
+// Each pair ends alike and is not the same field: a line alone says which.
+func TestALineOfAPlanSaysWhichFieldItIs(t *testing.T) {
+	t.Parallel()
+
+	name := func(path string) string {
+		rows := []access.Change{{Path: path, Op: "replace"}}
+		namePlanned(rows)
+		return rows[0].Name
+	}
+	for _, pair := range [][2]string{
+		{"/spec/values/ingress/enabled", "/spec/values/grafana/ingress/enabled"},
+		{"/spec/hostPID", "/spec/template/spec/hostPID"},
+		{"/metadata/annotations/x", "/spec/template/metadata/annotations/x"},
+	} {
+		assert.NotEqual(t, name(pair[0]), name(pair[1]))
+	}
+	assert.Equal(t, "spec.template.spec.hostPID", name("/spec/template/spec/hostPID"))
 }

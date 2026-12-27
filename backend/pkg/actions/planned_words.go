@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -18,41 +17,20 @@ var plainWord = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 // hostWords are what the host says in the place of a value: a value that is one of them keeps its quotes.
 var hostWords = []string{"nothing", "removed"}
 
-// namePlanned names each line of one object as a person reads it: an annotation or a label by its key, any other field
-// by the end of its path, and by the whole path where two lines would read the same. An annotation's or a label's value
-// is a string, so it is written without quotes where it is a plain word.
+// namePlanned names each line of one object as a person reads it: an annotation or a label of the object by its key, and
+// any other field by its whole path, so that no line can be taken for a change of another field. An annotation's or a
+// label's value is a string, so it is written without quotes where it is a plain word.
 func namePlanned(rows []access.Change) {
-	seen := map[string]int{}
 	for i := range rows {
 		row := &rows[i]
 		steps := planSteps(row.Path)
 		if len(steps) == 3 && steps[0] == "metadata" && (steps[1] == "annotations" || steps[1] == "labels") {
 			row.Name = strings.TrimSuffix(steps[1], "s") + " " + plainName(steps[2])
 			row.Before, row.After = bareValue(row.Before), bareValue(row.After)
-		} else {
-			row.Name = dotted(steps[tailOf(steps):])
+			continue
 		}
-		seen[row.Name]++
+		row.Name = dotted(steps)
 	}
-	for i := range rows {
-		if seen[rows[i].Name] > 1 {
-			rows[i].Name = dotted(planSteps(rows[i].Path))
-		}
-	}
-}
-
-// tailOf is where the end of a path begins that says what a field is: its last two names, with the places in lists
-// between and after them.
-func tailOf(steps []string) int {
-	named := 0
-	for i := len(steps) - 1; i >= 0; i-- {
-		if _, err := strconv.Atoi(steps[i]); err != nil {
-			if named++; named == 2 {
-				return i
-			}
-		}
-	}
-	return 0
 }
 
 func dotted(steps []string) string {
