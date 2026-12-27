@@ -157,9 +157,9 @@ func (s graphLinkSource) plannedNow(held *ingestConnection) (ingestPlan, bool) {
 	return plan, planned
 }
 
-// Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
-// that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog that the host holds of it is another than the
-// plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
+// Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those that do and that it left out. A type that declares
+// none is not among them, also where it was left out of the recording. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog
+// that the host holds of it is another than the plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
 func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
@@ -176,7 +176,9 @@ func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 				bearing.Types = append(bearing.Types, plan.keyOnly[i].typ)
 			}
 			for _, skip := range plan.skipped {
-				bearing.Types = append(bearing.Types, skip.typ)
+				if skip.keysOnly {
+					bearing.Types = append(bearing.Types, skip.typ)
+				}
 			}
 		}
 		out = append(out, bearing)

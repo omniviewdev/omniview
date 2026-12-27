@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // A count of linked resources is exact only when the host can say which types of each open connection declare keys: a connection it has made no plan of is said to be one.
@@ -34,6 +36,32 @@ func TestTheLinkSourceSaysWhichTypesOfAConnectionDeclareKeys(t *testing.T) {
 		require.Len(t, bearing, 1)
 		assert.True(t, bearing[0].Planned)
 		assert.ElementsMatch(t, []string{"gadgets", "pods"}, bearing[0].Types)
+	})
+}
+
+// What the plan has no room for is followed neither for its record nor for its keys. Only a type that declares keys can be linked by one that the host does not know: of any other it is known that
+// it has none, and the answer about one of its resources is whole.
+func TestATypeThatDeclaresNoKeyBearsNoneWhereThePlanLeftItOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLinksRig(t)
+		rig.ingest.connectionReady("p1", "conn-1")
+		synctest.Wait()
+		pools, claims := ingestTestType("pools"), ingestTestType("claims")
+		claims.Keys = []link.KeyField{{Kind: link.KindAWSVPCID, Path: "id", Split: "", Relationship: ""}}
+		catalog := resourcev2.Catalog{Revision: "r1", Provider: "p1", Types: []resourcev2.ResourceType{pools, claims}}
+		declared := map[string][]resourcev2.RelationshipDescriptor{"claims": {ingestDeclared(resourcev2.RelUses, "pools", resourcev2.EdgeOutgoing, ingestFieldPath("pool"))}}
+		plan := planIngest(catalog, declared, 1)
+		keys, contribution, err := ingestKeysOf("p1", catalog, nil)
+		require.NoError(t, err)
+		plan.bearKeys(catalog, keys, contribution, 1)
+		require.True(t, slices.ContainsFunc(plan.skipped, func(skip ingestSkip) bool { return skip.typ == "pools" }))
+		held := rig.ingest.connection("p1", "conn-1")
+		held.mu.Lock()
+		plan.revision = held.plan.revision
+		held.plan = plan
+		held.mu.Unlock()
+
+		assert.Equal(t, []graphquery.KeyBearing{{Plugin: "p1", Connection: "conn-1", Planned: true, Types: []string{"claims"}}}, graphLinkSource{ingest: rig.ingest}.Bearing())
 	})
 }
 
