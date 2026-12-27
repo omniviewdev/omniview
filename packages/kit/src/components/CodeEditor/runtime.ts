@@ -4,6 +4,7 @@ import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditor
 import { languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
+import { followOuterScroll } from './outerScroll';
 import { initialFont, models, mountAppearance, sharedOptions } from './platform';
 import { attachSurface } from './surfaces';
 export { yieldKeys } from './yieldKeys';
@@ -164,6 +165,7 @@ const listKeysOf = (mac: boolean): ReadonlyArray<readonly [keys: number, mark: s
 /** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
 export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, ...initialFont(), model: null });
+  const stopFollowing = followOuterScroll(container, widget);
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
@@ -577,6 +579,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       disposeKeys();
       disposeWayOut();
       disposeAppearance();
+      stopFollowing();
       detach();
       widget.dispose();
     },
@@ -607,6 +610,11 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   });
   const originalEditor = widget.getOriginalEditor();
   const modifiedEditor = widget.getModifiedEditor();
+  // Only the hover can stand over a comparison, in either side.
+  const stopFollowing = followOuterScroll(container, { render: (forceRedraw) => {
+    originalEditor.render(forceRedraw);
+    modifiedEditor.render(forceRedraw);
+  } });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
@@ -821,6 +829,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
       originalLabel.dispose();
       modifiedLabel.dispose();
       disposeAppearance();
+      stopFollowing();
       releaseModels();
       widget.dispose();
     },
