@@ -155,7 +155,7 @@ export { Detail as detail };
 
 ### Panels
 
-A panel on the page of a resource, or on the Overview of a connection, of a plugin that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
+A panel on the page of a resource, or on the Overview of a connection, of a plugin that need not be yours. On the page of a resource it is a closed heading after the cards, above Relationships: a person opens it, and it stays open on every resource of that type. Closed, no code of yours runs and you are told nothing. **Omniview does not draw panels of a connection yet:** the manifest is taken, and the Extensions page lists each as waiting.
 
 ```ts
 const pools = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
@@ -169,6 +169,24 @@ const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', 
 - A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
 - `opens` is the id of a view offer of your own: the heading offers it, in the same connection. It is a view at a sidebar (where it is bound to more than one, the one of the page's plugin), or, for a panel of a resource, the tab you add to that page with `hostPoints.resourceTab`, which the heading switches to.
 - `requests` may be left out. `order` places the panel among the others, as at every host point.
+
+Draw the body with the kit's `PanelBody`, which keeps the frame's height through loading, not shared, not known, failed and your content:
+
+```tsx
+import { PanelBody } from '@omniviewdev/kit';
+import { linkedRead, readField, useBinding, type PanelProps } from '@omniviewdev/runtime/ui/v2';
+
+export function limits({ input }: PanelProps<Offers['limits']>) {
+  const pool = useBinding({ of: 'kubernetes', source: 'object' });
+  return <PanelBody read={pool} select={record => readField(record, ['spec', 'limits'], limitsOf)} empty="No limits">{limits => <Meters limits={limits} />}</PanelBody>;
+}
+```
+
+- `readField(record, path, map?)` answers the value, `absent`, or `notKnown` where it was held back, cut or not read whole. `linkedRead(linked, type)` makes the rows of one linked type a read for `PanelBody`.
+- A row that the page's plugin lends carries `target`: `<Link to={row.target}>` opens it, and names no connection.
+- `PanelProps` is `ViewProps` with `refreshes`, the count of the person's Refresh, for what is read once.
+- The body is as high as its `size` says and scrolls inside. Do not set a height of your own.
+- A panel that draws nothing after 5 s is shown as not known; one that fails or does not load says your plugin's name and offers Retry.
 
 ### Columns on another plugin's lists
 
