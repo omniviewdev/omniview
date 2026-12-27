@@ -148,6 +148,8 @@ type liveWalk struct {
 	// whole are the types read as every member of them, and own the members read for the edges they hold, with the sweeps they are read for.
 	whole map[string]bool
 	own   map[string]uint8
+	// keyed holds the roots of a linked read whose bodies are read for their keys, whatever their edges are asked for.
+	keyed map[string]bool
 	// The answer reports gaps by type. Acquisition and re-admission remember the particular
 	// scopes that could not be listed; the other scopes of the same type remain readable.
 	unread     map[string]graphquery.UnreadReason
@@ -230,7 +232,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission.catalogAdmission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest),
-		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
+		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), keyed: make(map[string]bool), unread: make(map[string]graphquery.UnreadReason),
 		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
 		indexed: make(map[string]liveIndexed), keys: make(map[graphhistory.Ref][]graphhistory.Key), keyBytes: make(map[graphhistory.Ref]int),
 	}
@@ -793,7 +795,7 @@ func (w *liveWalk) openPopulation(ctx context.Context, target resourcev2.ReadTar
 	return interest, graphquery.ReadPopulationIncomplete.Wrap(w.live.ctrl.sources.attachReadInterest(interest))
 }
 
-// needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder.
+// needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder, or as a root for its keys.
 func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 	if header == nil {
 		return false
@@ -802,7 +804,7 @@ func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 	if reader, _ := w.following(typ); len(reader.Rules) == 0 && w.keyReaders[typ] == nil {
 		return false
 	}
-	return w.whole[typ] || w.own[header.key] != 0
+	return w.whole[typ] || w.own[header.key] != 0 || w.keyed[header.key]
 }
 
 // following is what reads the edges of the members of a type for this walk: the rules and the relations of links of its reader that say a relationship the walk follows. The edges of one

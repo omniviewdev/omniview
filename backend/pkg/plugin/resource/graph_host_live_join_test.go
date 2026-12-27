@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -132,6 +133,20 @@ func TestARecordedConnectionIsJoinedToAResourceThatIsLiveOnlyFromEitherEnd(t *te
 
 	w.rig.settings.silence("acme", "north", true)
 	assert.Empty(t, w.joined(w.cluster), "the switch ends the link at once, before the writer lists again")
+}
+
+// The resource declares its keys in its body, which a read that asks for no type of its own connection has no other reason to open.
+func TestALinkedReadOfALiveResourceThatAsksOnlyForTypesOfOthersCountsThem(t *testing.T) {
+	w := newHostJoinWorld(t)
+	w.waitJoined(w.cluster, hubLink("cluster-1", "acme/north", link.RelationshipSameResource, pairRuleName))
+
+	out, err := w.service.Linked(w.ctx, graphquery.LinkedRequest{
+		Target: w.cluster, Types: []string{hostgraph.ConnectionType}, Links: graphquery.LinksStrong,
+	})
+
+	require.NoError(t, err)
+	require.Len(t, out.Roots, 1)
+	assert.Equal(t, graphquery.Count{N: 1, AtLeast: true}, out.Roots[0].Count)
 }
 
 func TestAWindowThatWatchesALiveResourceIsToldWhenTheConnectionItIsJoinedToChanges(t *testing.T) {

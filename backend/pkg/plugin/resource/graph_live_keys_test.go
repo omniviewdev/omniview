@@ -111,21 +111,29 @@ func TestGraphLiveLinkedReadsTheKeysOfItsRootsOnlyWhenAskedFor(t *testing.T) {
 	first := sourceTestRecord(target.Target, "pod-1", "uid-1").Reference
 	second := sourceTestRecord(target.Target, "pod-2", "uid-2").Reference
 
-	read := func(keys bool) graphquery.LiveLinked {
+	read := func(keys bool, types ...string) graphquery.LiveLinked {
 		out, err := live.Linked(testInvocationContext(), graphquery.LiveRequest{
 			Operation: graphquery.OperationLinked, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &first},
 			Up: 1, Down: 1, Relationships: nil, MaxNodes: graphquery.MaxLinkedPerRoot, Admit: nil, Keys: keys,
-		}, []resourcev2.ResourceReference{gone, first, second}, []string{"nodes"})
+		}, []resourcev2.ResourceReference{gone, first, second}, types)
 		require.NoError(t, err)
 		return out
 	}
 
-	got := read(true)
+	got := read(true, "nodes")
 	assert.Equal(t, []graphquery.LiveKeys{
 		{Node: 1, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA, Relationship: "uses"}}},
 		{Node: 2, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}},
 	}, got.Keys, "by the place of the root among the ones given, and none for a root that is not listed")
-	assert.Empty(t, read(false).Keys)
+	assert.Empty(t, read(false, "nodes").Keys)
+
+	// What holds the keys may be of another connection alone, whose types this one does not know.
+	far := read(true, "groups")
+	assert.Equal(t, got.Keys, far.Keys)
+	for i := range far.Roots {
+		assert.Empty(t, far.Roots[i].Edges, "the relationships that the body declares are not what was asked for")
+		assert.Zero(t, far.Roots[i].Count)
+	}
 }
 
 func TestIngestKeysALiveWalkDropsTheKeysOfAMemberThatIsGone(t *testing.T) {
