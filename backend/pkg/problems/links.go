@@ -411,28 +411,15 @@ func (r *Registry) relinked() {
 // not gone with it is under it, or under others that stay for one: a circle of causes that are all gone holds nothing.
 // held are the records of their source. mu is held.
 func (r *Registry) leave(heads []identity, held map[string]*item, now time.Time) {
-	undecided := make(map[identity]bool, len(heads))
-	for _, id := range heads {
-		undecided[id] = true
-	}
-	stays := func(link *heldLink) bool { return !undecided[link.to] && r.sources[link.to.source][link.to.key] != nil }
-	for found := true; found; {
-		found = false
-		for _, id := range heads {
-			if undecided[id] && slices.ContainsFunc(r.heading[id], stays) {
-				delete(undecided, id)
-				found = true
-			}
-		}
-	}
+	stays := r.staying(heads)
 	// All are decided before any is removed, which drops links.
 	for _, id := range heads {
-		if !undecided[id] {
+		if stays[id] {
 			r.depart(id, held[id.key], now)
 		}
 	}
 	for _, id := range heads {
-		if undecided[id] {
+		if !stays[id] {
 			r.remove(id)
 			delete(r.history, id)
 		}
@@ -447,6 +434,39 @@ func (r *Registry) depart(id identity, it *item, now time.Time) {
 	r.cooling[id] = it.coolUntil
 	r.moved[id] = true
 	delete(r.history, id)
+}
+
+// staying are the ones of heads that stay: those with a problem under them that is not gone, and those over one of
+// these. Each link is looked at once, however long a chain of them is. mu is held.
+func (r *Registry) staying(heads []identity) map[identity]bool {
+	going := make(map[identity]bool, len(heads))
+	for _, id := range heads {
+		going[id] = true
+	}
+	stays := make(map[identity]bool, len(heads))
+	var found []identity
+	// over are, by a head, those that have it under them.
+	over := map[identity][]identity{}
+	for _, id := range heads {
+		for _, link := range r.heading[id] {
+			switch {
+			// A link that was only kept for a record that is back, or left, is none.
+			case link.kept && r.unkept[link.to]:
+			case going[link.to]:
+				over[link.to] = append(over[link.to], id)
+			case !stays[id] && r.sources[link.to.source][link.to.key] != nil:
+				stays[id], found = true, append(found, id)
+			}
+		}
+	}
+	for i := 0; i < len(found); i++ {
+		for _, id := range over[found[i]] {
+			if !stays[id] {
+				stays[id], found = true, append(found, id)
+			}
+		}
+	}
+	return stays
 }
 
 // hurry has the problems under a cause that leaves now, and that are cooling down too, leave with it, and those under

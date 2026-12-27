@@ -615,3 +615,16 @@ func TestTheChoiceBetweenTwoThingsHoldsWhenAnotherSourceNamesOne(t *testing.T) {
 	r.Link(earlier, named("second"), nil)
 	assert.Equal(t, []string{"first +2"}, drawn(asked(t, r, all(), "", nil)))
 }
+
+// A symptom with two causes goes under the second when the first is put away: that one comes to stand before where the
+// page before ended, and is listed all the same.
+func TestASecondCauseIsOnAPage(t *testing.T) {
+	one, two := machine("node-1"), machine("node-2")
+	one.Severity, two.Severity = severity.Error, severity.Warning
+	hot, own1, own2 := worker("pod-hot", ""), worker("pod-1", ""), worker("pod-2", "")
+	hot.Severity, own1.Severity, own2.Severity = severity.Fatal, severity.Warning, severity.Warning
+	r := listed(t, one, two, hot, own1, own2, worker("x1", ""), worker("x2", ""))
+	r.Link(connection(), append(under(one, hot, own1), under(two, hot, own2)...), nil)
+	got := everyPage(t, r, 2, func() { require.NoError(t, r.Snooze(connection(), one.Key, time.Time{})) })
+	assert.Contains(t, got, "node-2 +2")
+}
