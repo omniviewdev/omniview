@@ -461,7 +461,7 @@ const AiToolsSettingsPage: React.FC = () => {
                 rules={goneRules}
                 restricting={goneStillRestricts}
                 onRemove={(rule) => {
-                  relay.removeConnectionRule.mutate({ pluginID: rule.pluginID, connectionID: rule.connectionID });
+                  relay.removeConnectionRule.mutate({ pluginID: rule.pluginID, ownerID: rule.ownerID, connectionID: rule.connectionID });
                 }}
               />
             )}

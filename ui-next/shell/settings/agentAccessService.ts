@@ -13,7 +13,7 @@ export const hostAgentAccess: AgentAccessClient = {
   list: async () => ((await (await relay()).ListConnectionPolicies()) ?? []) as ReadonlyArray<Omit<AgentAccessRow, 'reach' | 'tools'>> as readonly AgentAccessRow[],
   setReach: async (row, reach) => (await relay()).SetAgentReach({ pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID }, reach as Parameters<Awaited<ReturnType<typeof relay>>['SetAgentReach']>[1]),
   setPluginEnabled: async (pluginID, enabled) => (await relay()).SetPluginEnabled(pluginID, enabled),
-  remove: async (row) => (await relay()).RemoveConnectionRule(row.pluginID, row.connectionID),
+  remove: async (row) => (await relay()).RemoveConnectionRule({ pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID }),
   onChanged: (listener) => {
     const stops = CHANGED.map((name) => Events.On(name, () => {
       listener();

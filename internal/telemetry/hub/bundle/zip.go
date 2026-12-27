@@ -66,6 +66,8 @@ type Manifest struct {
 	Files      []ManifestFile `json:"files"`
 	TotalBytes int64          `json:"total_bytes"`
 	Scrubbed   int            `json:"scrubbed"`
+	// NamesMayBeLeft says that names of connections may stand in the bundle: what they are could not all be had.
+	NamesMayBeLeft bool `json:"names_may_be_left,omitempty"`
 }
 
 func manifestFile(f File) ManifestFile {
@@ -83,7 +85,7 @@ func (b *Bundle) Manifest() Manifest {
 			"crash_report": crash.ReportSchemaVersion, "identity_state": identity.SchemaVersion,
 		},
 		ReportID: b.ReportID, SessionID: b.SessionID, Category: b.Category, CreatedAt: b.CreatedAt,
-		Items: []ManifestItem{}, TraceIDs: append([]string{}, b.TraceIDs...),
+		Items: []ManifestItem{}, TraceIDs: append([]string{}, b.TraceIDs...), NamesMayBeLeft: b.NamesMayBeLeft,
 	}
 	if cp := b.Capture; cp != nil {
 		m.Capture = &ManifestCapture{ID: cp.ID, Mode: cp.Mode, TakenAt: cp.TakenAt, WindowSeconds: int(cp.Window.Seconds())}

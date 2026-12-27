@@ -341,7 +341,16 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		// The plugin discovered these changes itself, so this is as early as the host can know of them, before it
 		// publishes anything or starts a connection under them.
 		c.revokeCredentialSources(pluginID, retire)
-		if err := c.invalidateProfileRoutes(pluginID, retire); err != nil {
+		// A list that failed emptied `before`, so that every connection seems new: routes are retired against what was
+		// listed last, and what runs or waits on a connection that is still the same goes on.
+		c.connsMu.RLock()
+		last := c.lastListedLocked(pluginID, before)
+		c.connsMu.RUnlock()
+		_, moved := profileConnectionChanges(last, loaded, emptyDesiredConnections())
+		ended := slices.DeleteFunc(slices.Clone(retire), func(id string) bool {
+			return !slices.Contains(moved, id) && !slices.ContainsFunc(before, hasID(id))
+		})
+		if err = c.invalidateProfileRoutes(pluginID, ended); err != nil {
 			return nil, err
 		}
 	}
@@ -404,6 +413,8 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 		return err
 	}
 	c.endMovedConnections(pluginID)
+	// As the plugin names them, and as a person named them.
+	c.keepKnownNames(ctx, pluginID, slices.Concat(listed, c.displayed(pluginID, listed)))
 	generation.listed.Store(true)
 	c.connsMu.Lock()
 	delete(c.lostConnections, pluginID)

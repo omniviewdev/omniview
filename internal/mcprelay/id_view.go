@@ -319,10 +319,10 @@ func (r *Relay) takeView(ids idView) {
 		// The watch of a subscription holds a bound read: one admitted before the view changed an answer is admitted again.
 		r.projectProvidersLocked()
 	}
-	if len(rows) > 0 || r.viewUnsaved {
-		err := r.save(next)
-		r.viewUnsaved = err != nil
-		if err != nil {
+	// Whatever is in force and could not be saved, the rows of this view or what a person took away, is saved now.
+	if len(rows) > 0 || r.unsaved {
+		if err := r.save(next); err != nil {
+			r.unsaved = true
 			r.log.Warnw(context.Background(), "mcp relay: could not save the rules kept for connections", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}

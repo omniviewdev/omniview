@@ -11,6 +11,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
   const listeners = new Set<() => void>();
   const published = new Map<string, readonly Row[]>();
   let held: readonly Row[] = [];
+  let off: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [];
   let resolved: Pick<ResolvedAnswer, 'rows' | 'total' | 'gaps' | 'since'> = { rows: [], total: 0, gaps: [], since: '2026-12-25T18:04:00' };
   const changed = (): void => {
     for (const listener of [...listeners]) {
@@ -24,7 +25,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
       const rows = [...held, ...[...published.values()].flat()];
       const answer = {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
-        unsure: 0, putAway: 0, open: rows.length, worst: ['fatal', 'error', 'warning', 'info'].find((word) => rows.some((row) => row.severity === word)) ?? '', leftOut: 0, revision: 1, reads: [], checking: false, resolved: resolved.total > 0, unread: resolved.gaps.length > 0,
+        unsure: 0, putAway: 0, open: rows.length, worst: ['fatal', 'error', 'warning', 'info'].find((word) => rows.some((row) => row.severity === word)) ?? '', leftOut: 0, revision: 1, reads: off.map((one) => ({ ...one, answered: true, off: true })), checking: false, resolved: resolved.total > 0, unread: resolved.gaps.length > 0,
       };
       return answer;
     },
@@ -48,6 +49,11 @@ export function fakeProblemsService(findings = fakeFindingService()) {
     /** What the host says resolved, and when its connections were not read. */
     resolves: (answer: Partial<typeof resolved>): void => {
       resolved = { ...resolved, total: answer.rows?.length ?? resolved.total, ...answer };
+      changed();
+    },
+    /** The checks of these connections are turned off. */
+    checksOff: (next: typeof off): void => {
+      off = next;
       changed();
     },
     /** The host's own rows are now these. */

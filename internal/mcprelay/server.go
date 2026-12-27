@@ -105,6 +105,9 @@ type Options struct {
 	WatchBorrowedRoute func(context.Context, string, string, string) context.Context
 	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, toolcatalog.HostTools).
 	HostTools []toolcatalog.HostTools
+	// Installed says whether a plugin is installed, whether or not it runs: the saved rules of one that is not are shown as
+	// rules of a plugin that is gone. A nil func holds every plugin to be installed.
+	Installed func(pluginID string) bool
 	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
@@ -147,7 +150,9 @@ type Relay struct {
 	// copied is the last credential that was put on the clipboard.
 	copied string
 	// unsaved says that a change in force could not be saved, so the stored document is behind.
-	unsaved              bool
+	unsaved bool
+	// owedUninstalls are the plugins whose uninstall changed the rules and is not saved (OnPluginUninstalled).
+	owedUninstalls       map[string]bool
 	log                  logging.Logger
 	store                ConfigStore
 	connections          resource.Service
@@ -167,10 +172,10 @@ type Relay struct {
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
+	installed            func(pluginID string) bool
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
-	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
 	contextWants         func(agentcontext.Sharing) // see Options.ContextWants
 	resourceProviders    []ResourceProvider
@@ -201,6 +206,7 @@ type Relay struct {
 	// the relay projects each of its generations (project).
 	builder *toolcatalog.Builder
 
+	loading        sync.Mutex // one reading of the saved rules at a time (ensureLoaded)
 	mu             sync.Mutex // guards cfg, catalog, registered, lists, surface, listener state
 	cfg            Config
 	loaded         bool
@@ -273,7 +279,7 @@ func New(o Options) *Relay {
 	r.watchBorrowedRoute = o.WatchBorrowedRoute
 	r.hostTools = o.HostTools
 	r.names = o.Names
-	r.refusedPluginIDs = o.RefusedPluginIDs
+	r.refusedPluginIDs, r.installed = o.RefusedPluginIDs, o.Installed
 	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
 	r.contextWants = o.ContextWants
@@ -336,7 +342,7 @@ func (r *Relay) Catalog() *toolcatalog.Builder { return r.builder }
 // when enabled. It starts nothing that runs on its own: discovery follows the
 // changes that its inputs tell (discovery.go).
 func (r *Relay) Start(_ context.Context) error {
-	if err := r.loadConfig(); err != nil {
+	if err := r.ensureLoaded(); err != nil {
 		return err
 	}
 	r.resync()
@@ -349,6 +355,12 @@ func (r *Relay) ServiceShutdown() error {
 	r.lifecycleCancel()
 	r.mu.Lock()
 	r.stopped = true
+	if r.unsaved {
+		// The last chance to save what is in force: a restart would undo it.
+		if err := r.save(r.cfg); err != nil {
+			r.log.Errorw(context.Background(), "mcp relay: a change that takes access away could not be saved", errorLogFields(err)...)
+		}
+	}
 	r.authority.Retire()
 	r.reconcileHoldLocked()
 	stopCopied, removeCopied := r.stopCopied, r.removeCopied
@@ -411,6 +423,7 @@ func (r *Relay) loadConfig() error {
 	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
 	if earlierSaved {
 		if err := r.save(cfg); err != nil {
+			r.unsaved = true
 			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
@@ -455,6 +468,7 @@ func (r *Relay) save(cfg Config) error {
 	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
+	r.unsaved = false // the document holds all that is in force
 	return nil
 }
 
@@ -1446,11 +1460,21 @@ func (r *Relay) recheckToolConnection(ctx context.Context, tool ToolInfo, attemp
 	if tool.Group == "" && tool.ConnectionOwner == "" && !slices.Contains(r.readyConnections(ctx, tool.PluginID), id) {
 		return unknownConnection(ctx, tool, id)
 	}
+	if !r.stillListed(ctx, tool, id) {
+		return unknownConnection(ctx, tool, id)
+	}
 	connection, refusal := r.lookupToolConnection(invocation.HostContext(ctx), tool, id)
 	if refusal == "" {
 		attempt.connection = &connection
 	}
 	return refusal
+}
+
+// stillListed says that the host lists the connection that tool works on. The list it stood on can have failed while a person
+// decided: what is behind its id then is not known, and nothing is done on a connection that the host does not list.
+func (r *Relay) stillListed(ctx context.Context, tool ToolInfo, id string) bool {
+	listed, err := r.connections.ListConnections(invocation.HostContext(ctx), cmp.Or(tool.ConnectionOwner, tool.PluginID))
+	return err == nil && slices.ContainsFunc(listed, func(c sdktypes.Connection) bool { return c.ID == id })
 }
 
 func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id string) (sdktypes.Connection, string) {

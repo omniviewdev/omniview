@@ -34,19 +34,14 @@ func pprofBytes(t *testing.T, n int) []byte {
 	return buf.Bytes()
 }
 
-func TestProfilePreviewIsTheTop20FunctionsByOwnCost(t *testing.T) {
+func TestProfilePreviewListsEveryFunctionByOwnCost(t *testing.T) {
 	var pf PreviewFile
 	profileTable(&pf, pprofBytes(t, 30))
 	require.Equal(t, KindTable, pf.Kind)
-	require.Len(t, pf.Rows, topFunctions)
-	require.Equal(t, 31, pf.Total)
-	require.True(t, pf.Truncated)
+	require.Len(t, pf.Rows, 31)
 	// The default sample type is the last one, cpu: function 29 owns 29+1 samples of 10 ns.
 	require.Equal(t, []string{"pkg.f29", "300", "300"}, pf.Rows[0])
-	require.Equal(t, "pkg.f10", pf.Rows[topFunctions-1][0])
-	for _, row := range pf.Rows {
-		require.NotEqual(t, "main.root", row[0], "a caller that owns nothing is not in the top 20 of 30 owners")
-	}
+	require.Equal(t, "main.root", pf.Rows[30][0], "a caller that owns nothing stands after every owner")
 }
 
 func TestProfilePreviewSaysWhenItCannotRead(t *testing.T) {

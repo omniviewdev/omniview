@@ -273,6 +273,10 @@ func (s *ServiceWrapper) configView() ConfigView {
 	copied := r.cfg.clone()
 	reset := copied.resetToReadOnly(r.readTools())
 	reach, changing := r.cfg.reachOf(globalPolicyScope(), r.catalog)
+	if !r.inventoryReady {
+		// No plugin's tools are listed yet, so every saved choice would count as one for a tool that none lists.
+		changing = 0
+	}
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
 		GraphReads:                r.cfg.GraphReads,
@@ -1365,6 +1369,7 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	r.mu.Lock()
 	cfg := r.cfg.clone()
 	catalog := slices.Clone(r.catalog)
+	ready := r.inventoryReady
 	r.mu.Unlock()
 	person := s.personWindow(ctx)
 	name := r.shownPluginName
@@ -1401,10 +1406,24 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		}
 	}
 	if person {
-		for _, scope := range cfg.goneRules() {
-			add(scope, boundedID(scope.ConnectionID), true)
+		for _, scope := range cfg.goneRules(r.isInstalled) {
+			if !scope.pluginWide() {
+				add(scope, boundedID(scope.ConnectionID), true)
+				continue
+			}
+			seen[scope] = true
+			view := cfg.pluginWideView(scope, name)
+			view.Gone, view.ReasonsTold = true, true
+			view.Reach, view.ChangingTools = cfg.reachOf(scope, nil)
+			if !cfg.PluginOn(scope.PluginID) {
+				view.Access, view.Reach = actions.AccessBlocked, ReachNever
+			}
+			out = append(out, view)
 		}
 		for _, scope := range pluginWideScopes(catalog) {
+			if seen[scope] {
+				continue
+			}
 			view := cfg.pluginWideView(scope, name)
 			view.ReasonsTold = true
 			view.Reach, view.ChangingTools = cfg.reachOf(scope, catalog)
@@ -1423,6 +1442,9 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	for i := range out {
 		if out[i].PluginOff && !out[i].Gone {
 			out[i].inForceWhileOff()
+		}
+		if !ready {
+			out[i].ChangingTools = 0 // as for the default (configView)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

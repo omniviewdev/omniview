@@ -837,7 +837,7 @@ describe('AiToolsSettingsPage', () => {
     await act(async () => {
       fireEvent.click(remove);
     });
-    expect(mocks.removeConnectionRule).toHaveBeenCalledWith('kubernetes', 'old-name');
+    expect(mocks.removeConnectionRule).toHaveBeenCalledWith({ pluginID: 'kubernetes', ownerID: '', connectionID: 'old-name' });
     // The button is gone with its rule: the focus goes to the list of scopes, not to the page's body.
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'Policy scope' })).toHaveFocus();

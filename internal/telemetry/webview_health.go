@@ -12,8 +12,9 @@ import (
 
 // Webview health (plans/05 section 2.4). A webview whose content process ends, or whose page
 // stops answering the IPC heartbeat, is recorded as an error-level event (the host's event core
-// turns it into a log record in the hub), and the page is told in a notice: "Reload window" for an unresponsive page,
-// and "Omniview's window keeps crashing" for three terminations in ten minutes.
+// turns it into a log record in the hub). The page is told of an unresponsive page in a notice, "Reload window". Three
+// terminations of one window in ten minutes are a window that keeps crashing: a native dialog of that window where the
+// page's process ended (macOS, Linux; webview_dialog.go), and the page's notice for WebView2, which Wails recovers.
 
 // WebviewNoticeEvent is the page event that carries a [WebviewNotice] to the main window.
 const WebviewNoticeEvent = "webview/notice"
@@ -65,8 +66,9 @@ type WebviewHealth struct {
 	engine string
 
 	mu sync.Mutex
-	// terminations holds when the recent terminations were, oldest first.
-	terminations []time.Time
+	// terminations holds when the recent terminations of each window were, oldest first. The window is empty where the
+	// engine does not say which it was (WebView2).
+	terminations map[string][]time.Time
 }
 
 // NewWebviewHealth builds a [WebviewHealth].
@@ -85,7 +87,7 @@ func NewWebviewHealth(opts WebviewHealthOptions) *WebviewHealth {
 	}
 	return &WebviewHealth{
 		log:    log,
-		notify: opts.Notify, now: now, engine: engine, mu: sync.Mutex{}, terminations: nil,
+		notify: opts.Notify, now: now, engine: engine, mu: sync.Mutex{}, terminations: map[string][]time.Time{},
 	}
 }
 
@@ -107,8 +109,15 @@ func engineOfOS(goos string) string {
 // the third in [CrashLoopWindow]. reason is a omniview.webview.termination_reason value and
 // kind a omniview.webview.process_kind value, or empty for an engine that has none.
 func (w *WebviewHealth) Terminated(engine, reason, kind string) {
+	if w.record("", engine, reason, kind) && w.notify != nil {
+		w.notify(WebviewNotice{Kind: WebviewNoticeCrashLoop})
+	}
+}
+
+// record records a termination of window and reports whether it completes a crash loop.
+func (w *WebviewHealth) record(window, engine, reason, kind string) bool {
 	if w == nil {
-		return
+		return false
 	}
 	fields := []any{
 		string(telemetrykeys.AttrEvent), telemetrykeys.EventWebviewProcessTerminated,
@@ -119,40 +128,41 @@ func (w *WebviewHealth) Terminated(engine, reason, kind string) {
 		fields = append(fields, string(telemetrykeys.AttrWebviewProcessKind), kind)
 	}
 	w.log.Errorw(context.Background(), "webview process terminated", fields...)
-	if w.countTermination() && w.notify != nil {
-		w.notify(WebviewNotice{Kind: WebviewNoticeCrashLoop})
-	}
+	return w.countTermination(window)
 }
 
-// countTermination adds a termination now and reports whether it completes a loop. A loop
+// countTermination adds a termination of window now and reports whether it completes a loop. A loop
 // starts the count again, so the notice comes once for each three terminations.
-func (w *WebviewHealth) countTermination() bool {
+func (w *WebviewHealth) countTermination(window string) bool {
 	now := w.now()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	kept := w.terminations[:0]
-	for _, at := range w.terminations {
+	kept := w.terminations[window][:0]
+	for _, at := range w.terminations[window] {
 		if now.Sub(at) < CrashLoopWindow {
 			kept = append(kept, at)
 		}
 	}
 	kept = append(kept, now)
-	w.terminations = kept
 	if len(kept) < CrashLoopTerminations {
+		w.terminations[window] = kept
 		return false
 	}
-	w.terminations = nil
+	delete(w.terminations, window)
 	return true
 }
 
-// ContentProcessTerminated is the macOS handler of WebViewWebContentProcessDidTerminate: it
-// records the termination, which WKWebView gives no reason for, and calls reload, which brings
-// the page back (the page shows a blank view until then).
-func (w *WebviewHealth) ContentProcessTerminated(reload func()) {
-	w.Terminated(telemetrykeys.WebviewEngineWkwebview, telemetrykeys.WebviewTerminationReasonUnknown, "")
-	if reload != nil {
-		reload()
+// PageProcessEnded handles the end of the process that drew the page of window, on macOS (WKWebView) and Linux
+// (WebKitGTK). ended lets go of what the page held, and then reload brings the page back, even if ended panics. For a
+// termination that completes a crash loop of the window keepsEnding comes in place of reload: the person is told outside
+// the page, since the page that ended can draw no notice.
+func (w *WebviewHealth) PageProcessEnded(window, engine, reason string, ended, reload, keepsEnding func()) {
+	next := reload
+	if w.record(window, engine, reason, "") {
+		next = keepsEnding
 	}
+	defer next()
+	ended()
 }
 
 // ProcessFailed records a WebView2 process failure of the numbered ProcessFailedKind, as the

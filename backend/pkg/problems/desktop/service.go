@@ -10,11 +10,13 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -91,6 +93,8 @@ type Read struct {
 	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
 	Answered   bool   `json:"answered"`
+	// Off says that the checks of the connection are turned off.
+	Off bool `json:"off,omitempty"`
 }
 
 // Config is what the service stands on. Every member is required.
@@ -375,6 +379,69 @@ type Row struct {
 	Members  int    `json:"members,omitempty"`
 	Group    string `json:"group,omitempty"`
 	TypeName string `json:"typeName,omitempty"`
+	// Cause is what the row's problems have for a cause. Under is how many problems are under a row that is a cause,
+	// which Group asks for, and Thing is set for a cause that is no problem of its own: there is nothing to get of it.
+	Cause *RowCause `json:"cause,omitempty"`
+	Under int       `json:"under,omitempty"`
+	Thing *RowThing `json:"thing,omitempty"`
+	// UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
+	UnderWorst string `json:"underWorst,omitempty"`
+}
+
+// RowCause is the cause that a row names. Every text of it is drawn as text.
+type RowCause struct {
+	// ID is that of the cause's problem, and is empty for a cause that is none.
+	ID    string `json:"id,omitempty"`
+	Name  string `json:"name"`
+	Label string `json:"label,omitempty"`
+	// Probable is of a cause that is not sure, under which nothing is counted.
+	Probable bool `json:"probable,omitempty"`
+	// Reason says why the link holds, as whoever declared it worded it.
+	Reason string `json:"reason,omitempty"`
+}
+
+// RowThing is what a cause that is no problem is: its type, and a word of the host for what it is in.
+type RowThing struct {
+	TypeName string `json:"typeName,omitempty"`
+	State    string `json:"state,omitempty"`
+}
+
+// NotRead counts the problems whose causes could not be read, for one reason.
+type NotRead struct {
+	Reason   string `json:"reason"`
+	Problems int    `json:"problems"`
+}
+
+func causeOf(cause *problems.Cause) *RowCause {
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Reason: cause.Reason}
+	if cause.Thing == nil {
+		out.ID = idOf(cause.Head)
+	}
+	if out.Name == "" {
+		out.Name = cause.Head.Title
+	}
+	return out
+}
+
+// linkedRows are records of one snapshot as rows, with what causes each and what is under it.
+func linkedRows(snapshot problems.Snapshot, access query.Access, records []*problems.Record) []Row {
+	rows := rowsOf(records)
+	causes := problems.CausesOf(snapshot, access.Record)
+	arranged := problems.Arrange(snapshot, access.Record, 0)
+	for i, record := range records {
+		if cause, ok := causes.Of(record); ok {
+			rows[i].Cause = causeOf(&cause)
+		}
+		if group := arranged.Heading(record); group != nil {
+			rows[i].Under, rows[i].Group = len(group.Members), group.ID
+			for _, member := range group.Members {
+				if member.Severity.Rank() > max(record.Severity.Rank(), severity.Severity(rows[i].UnderWorst).Rank()) {
+					rows[i].UnderWorst = string(member.Severity)
+				}
+			}
+		}
+	}
+	return rows
 }
 
 // idOf names one record to a window: its source and key.
@@ -414,9 +481,15 @@ type searchRequest struct {
 	Query  string `json:"query"`
 	Cursor string `json:"cursor"`
 	Limit  int    `json:"limit"`
-	// Fold makes one row of what one check says of the things of one owner; Group asks for the members of one.
+	// Fold makes one row of what one check says of the things of one owner; Group asks for the members of one, or for
+	// the problems under a cause.
 	Fold  bool   `json:"fold"`
 	Group string `json:"group"`
+	// AsOf is the revision of the answer that the list on screen is of: what was a row of it stays one. Zero is the list
+	// now.
+	AsOf uint64 `json:"asOf"`
+	// Causes counts the problems under a cause with it: a window that draws what is under one asks for this.
+	Causes bool `json:"causes"`
 }
 
 func (r *searchRequest) check() error {
@@ -465,6 +538,18 @@ type SearchAnswer struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
 	Unread bool `json:"unread,omitempty"`
+	// UnderTotal counts the matching problems that are under a cause, which Total does not.
+	UnderTotal int `json:"underTotal,omitempty"`
+	// CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
+	CausesNotRead []NotRead `json:"causesNotRead,omitempty"`
+}
+
+func notRead(unread map[string]int) []NotRead {
+	out := make([]NotRead, 0, len(unread))
+	for _, reason := range slices.Sorted(maps.Keys(unread)) {
+		out = append(out, NotRead{Reason: reason, Problems: unread[reason]})
+	}
+	return out
 }
 
 func counts(of []query.Count) []Count {
@@ -486,10 +571,14 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		// The errors of a query are of the host's words and name a key of the host.
 		return nil, refusal(codeInvalid, err.Error())
 	}
-	asked.Fold, asked.Group = in.Fold && in.Group == "", in.Group
+	// The problems under a cause are folded by owner as the list is; the members of one owner are listed one by one.
+	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
+	// What is under a cause is asked for only by who draws causes.
+	asked.Causes = in.Causes || problems.IsGroup(in.Group)
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
 	reads, checking := s.checks()
-	found, err := query.Search(s.config.Registry.Snapshot(), AccessOf(s.config.Host), asked, in.Cursor, in.Limit)
+	snapshot, access := s.config.Registry.Snapshot(), AccessOf(s.config.Host)
+	found, err := query.Search(snapshot, access, asked, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, errInvalid()
 	}
@@ -497,10 +586,21 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	for i, fold := range found.Folds {
 		if fold.Count > 1 {
 			first := found.Rows[i]
-			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, first.Group, first.TypeNames[0], string(fold.State)
+			rows[i].Members, rows[i].Group, rows[i].TypeName, rows[i].State = fold.Count, cmp.Or(fold.Group, first.Group), first.TypeNames[0], string(fold.State)
+		}
+		if fold.Cause != nil {
+			rows[i].Cause = causeOf(fold.Cause)
+		}
+		if fold.Under > 0 {
+			rows[i].Under, rows[i].Group, rows[i].UnderWorst = fold.Under, fold.Group, string(fold.Worst)
+		}
+		if thing := fold.Thing; thing != nil {
+			// No id of a problem holds a colon.
+			rows[i].ID, rows[i].Thing = fold.Group, &RowThing{TypeName: thing.TypeName, State: thing.State}
 		}
 	}
 	return &SearchAnswer{
+		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)),
 		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
@@ -535,17 +635,20 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := AccessOf(s.config.Host)
-	if r := find(s.config.Registry, in.ID); r != nil && access.Record(r) {
-		row := rowOf(r)
-		return &row, nil
+	access, snapshot := AccessOf(s.config.Host), s.config.Registry.Snapshot()
+	if r := findIn(snapshot, in.ID); r != nil && access.Record(r) {
+		return &linkedRows(snapshot, access, []*problems.Record{r})[0], nil
 	}
 	return nil, errNotFound()
 }
 
 // find is the record of an id, or nil.
 func find(registry *problems.Registry, id string) *problems.Record {
-	for _, r := range registry.Snapshot().Records {
+	return findIn(registry.Snapshot(), id)
+}
+
+func findIn(snapshot problems.Snapshot, id string) *problems.Record {
+	for _, r := range snapshot.Records {
 		if idOf(r) == id {
 			return r
 		}
@@ -580,14 +683,14 @@ func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswe
 	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
 		return nil, err
 	}
-	access := AccessOf(s.config.Host)
-	rows := []Row{}
-	for _, r := range s.config.Registry.ForSubject(in.Plugin, in.Connection, in.AddressKey) {
+	access, snapshot := AccessOf(s.config.Host), s.config.Registry.Snapshot()
+	var records []*problems.Record
+	for _, r := range snapshot.ForSubject(in.Plugin, in.Connection, in.AddressKey) {
 		if access.Record(r) {
-			rows = append(rows, rowOf(r))
+			records = append(records, r)
 		}
 	}
-	return &SubjectAnswer{Rows: rows}, nil
+	return &SubjectAnswer{Rows: linkedRows(snapshot, access, records)}, nil
 }
 
 type publishedSubject struct {

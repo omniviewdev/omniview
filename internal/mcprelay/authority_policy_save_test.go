@@ -181,9 +181,9 @@ func TestAWriteThatBeganGoesOnUnderARuleThatNowAsks(t *testing.T) {
 			run  func(*testing.T, *Authority, context.Context)
 			ends bool
 		}{
-			"began": {run: func(t *testing.T, a *Authority, bound context.Context) { require.True(t, a.begins(bound)) }},
+			"began":     {run: func(t *testing.T, a *Authority, bound context.Context) { require.True(t, a.begins(bound)) }},
 			"has a yes": {run: func(t *testing.T, a *Authority, bound context.Context) { require.NoError(t, a.Approve(bound)) }},
-			"neither": {run: func(*testing.T, *Authority, context.Context) {}, ends: true},
+			"neither":   {run: func(*testing.T, *Authority, context.Context) {}, ends: true},
 		} {
 			t.Run(name+", "+state, func(t *testing.T) {
 				a, cfg, tool, ctx := savedRuleFixture(t, false)
