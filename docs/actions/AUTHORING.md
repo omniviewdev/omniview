@@ -124,7 +124,7 @@ An action on a borrowed connection that changes objects declares `Accepts` (the 
 | Several chosen rows | With `many`, the action also stands in the selection bar of the owner's list, for at most 64 rows. It can be pressed only when every chosen row is of an accepted type and meets the offer's `when`; otherwise it is dimmed with the reason. Where your offer is at `host/resource-item`, the chosen rows are read for it. Your plan has a line for each object. |
 | Who does what | The plugin plans: the changes to make, what it skips and why, warnings and blockers. The host reads each object itself, asks the person in its own window and writes. The plugin writes nothing. |
 | A plan that cannot run | A blocker is shown to the person as the plugin's words. A refusal of your planner with `Fields` marks those fields in the action's form, which keeps what was typed. |
-| A plan that changes while asked | Nothing is written on that yes. The person is asked about the plan that holds now, which the question says is new; one press asks three questions at most. An object that is gone or replaced ends the run. |
+| A plan that changes while asked | Nothing is written on that yes. The person is asked about the plan that holds now, which the question says is new; one press asks three questions at most, after which the action's form comes back with what was typed. An object that is gone or replaced ends the run, and a form comes back the same way. |
 | Cancel | Stops the run: nothing more is written. Where nothing was sent, the question just closes. Else the person sees each change that was written, and each object for which that is not known. |
 | Agents | Are not offered these actions. |
 

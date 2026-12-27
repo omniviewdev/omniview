@@ -1489,6 +1489,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       const about: About = planned === undefined || planned.length === 1 ? { items: [item], subject: options?.subject }
         : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
       let failure: string | undefined;
+      // What was typed for a run that comes back to its form after the status of it took the form's place.
+      let kept: Refused['draft'] | undefined;
       // Once, and again for each run that sends the form back: with the fields it refused, or with the server's words.
       for (;;) {
         let draft: Refused['draft'] = {};
@@ -1504,7 +1506,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         if (asks) {
           const answered = ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, about, lapse?.message, admit, edit, options?.draft);
+          }, about, lapse?.message, admit, edit, kept ?? options?.draft);
           if (failure !== undefined && dialog?.kind === 'parameters') {
             show({ ...dialog, failure });
           }
@@ -1579,15 +1581,18 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
             if (!stopping) {
               const { code, fields } = parseAppError(error);
-              // A field the plugin refused: nothing was written, and the form says it at the field, over what was typed.
-              if (!asks || fields === undefined || code === 'RESET_REQUIRED') {
+              // A field the plugin refused, or what would change did not hold: nothing was written, and the form says it
+              // over what was typed, at the field where one is named.
+              if (!asks || code === 'RESET_REQUIRED' || (fields === undefined && code !== 'CONFLICT')) {
                 throw plannedRefusal(error, pluginID);
               }
 
               check();
               intent.answered();
               setPending(undefined);
-              refused = { draft, fields };
+              kept = draft;
+              refused = fields === undefined ? undefined : { draft, fields };
+              failure = fields === undefined ? plannedRefusal(error, pluginID).message : undefined;
               continue;
             }
 

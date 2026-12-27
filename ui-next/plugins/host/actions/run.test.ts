@@ -2306,6 +2306,50 @@ describe('a Cancel of a run on chosen objects', () => {
     runner.dispose();
   });
 
+  it('goes back to the form, with what was typed and the sentence, where the plan would not hold however often it was asked', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const calls = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()];
+    for (const call of calls) {
+      native.PlanAction.mockReturnValueOnce(Object.assign(call.promise, { cancel: vi.fn() }));
+    }
+
+    const { runner } = setup(true);
+    const run = runner.runAction(limit, { planned: [reference], current: () => true });
+    const typed = { mode: 'lots' };
+    const send = async () => {
+      await vi.waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      });
+      const form = runner.getSnapshot();
+      if (form?.kind === 'parameters') {
+        form.keep(typed);
+        form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
+      }
+    };
+
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    for (const told of listening.get('action/plan-progress') ?? []) {
+      told({ data: { token: native.PlanAction.mock.calls[0]?.[2] as string, writing: 0, of: 0 } });
+    }
+
+    calls[0].reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', title: 'It changed', detail: 'It changed while you were asked. Nothing was written.', recovery: 'none', notDispatched: true })));
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', draft: typed, failure: expect.stringContaining('It changed while you were asked.') as string });
+    });
+    await send();
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledTimes(2);
+    });
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', sending: true, failure: undefined });
+    calls[1].resolve({});
+    await run;
+    expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
   it('takes a second press for the first', async () => {
     const { runner, run, call, dismiss } = await pressed();
     dismiss();
