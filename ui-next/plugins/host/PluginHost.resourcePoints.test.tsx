@@ -1897,6 +1897,21 @@ describe('the host\'s panels on the page of a resource', () => {
     expect(within(cardOf('gears card')).getByRole('heading', { name: 'gears shows', level: 3 })).toBeVisible();
   });
 
+  it('places what comes later after all that stands, so that no other plugin\'s frame moves', async () => {
+    const [card, panel] = [carded('gears'), paneled('gears')].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
+    const again = await mount('detail', [both, paneled('pools')], { overview: true });
+    act(() => {
+      again.authority.setSwitches({ enabled: true, disabled: new Set(['gears/card']) });
+    });
+    await shownCards('gears shows', 'pools shows');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    act(() => {
+      again.authority.setSwitches({ enabled: true, disabled: new Set() });
+    });
+    await shownCards('gears shows', 'pools shows', 'gears card');
+  });
+
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
     const { authority } = await mount('detail', [paneled('pools')], { overview: true });
     await shownCards('pools shows');

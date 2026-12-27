@@ -1,5 +1,5 @@
 import { IconButton, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, Fragment, type ReactNode } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useViewReads } from './DetailOutlets';
@@ -89,8 +89,11 @@ export type Card = {
   /** The card, in its own frame, or (`within`) its answer alone. */
   readonly draw: (within?: 'line' | 'padded') => ReactNode;
 };
-/** What a plugin's frame was made of when it was first drawn: the cards it holds, none where the plugin had no card with a panel then; and the order its frames came in. */
-type Stand = { readonly plugin: string; readonly framed: readonly Card[]; readonly came: readonly string[] };
+/** What a plugin had when it was first drawn: the cards its one frame holds, none where it had no card with a panel then, and everything else it had. */
+type Stand = { readonly plugin: string; readonly framed: readonly Card[]; readonly first: readonly string[] };
+/** What stands on the page, and the order its places came in: a plugin's place (`plugin:`), or that of one card or panel that came after its plugin's. */
+type Page = { readonly stands: readonly Stand[]; readonly order: readonly string[] };
+const EMPTY_PAGE: Page = { stands: [], order: [] };
 type PanelBlock = StayingPart & { readonly plugin: string; readonly offer: string; readonly label: string; readonly binding: ExtensionBinding | undefined };
 
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
@@ -139,31 +142,32 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     }
   };
 
-  // What stands, decided as each plugin and each of its frames first comes: the plugins in the cards' order, then those that have panels alone, and after them whatever comes later.
-  const [stands, setStands] = useState<readonly Stand[]>([]);
-  const stood = standing(stands, cards, headings.map(heading => heading.offer));
+  // What stands, decided as each plugin first comes: the plugins in the cards' order, then those that have panels alone. What comes later is placed after all of them, and moves nothing that is on the page.
+  const [stored, setPage] = useState(EMPTY_PAGE);
+  const page = standing(stored, cards, headings.map(heading => heading.offer));
   // Kept once every condition is answered and a turn has passed with nothing new, as the points tell of what an answer lets in just after it: before that an offer may only be late, and what is drawn then is made again.
   useEffect(() => {
-    if (!settled || stood === stands) {
+    if (!settled || page === stored) {
       return undefined;
     }
 
-    const kept = setTimeout(setStands, 0, stood);
+    const keep = setTimeout(setPage, 0, page);
     return () => {
-      clearTimeout(kept);
+      clearTimeout(keep);
     };
-  }, [settled, stood, stands]);
+  }, [settled, page, stored]);
 
   const panels: readonly PanelBlock[] = headings.map(heading => {
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
     const plugin = pluginOf(heading.offer);
+    const key = `panel:${heading.offer}`;
     return {
       plugin,
       offer: heading.offer,
       label: heading.label,
-      key: `panel:${heading.offer}`,
+      key,
       binding,
-      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={stood.some(stand => stand.plugin === plugin && stand.framed.length > 0)}
+      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={page.stands.some(stand => stand.framed.length > 0 && stand.first.includes(key))}
         placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
         onOpenChange={open => {
           change(heading.offer, { open });
@@ -173,54 +177,60 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
         })} />,
     };
   });
-  return <Staying items={stood.map(stand => ({
-    key: stand.plugin,
-    node: <PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, stand.plugin)} stand={stand} cards={cards.filter(card => card.plugin === stand.plugin)} panels={panels.filter(panel => panel.plugin === stand.plugin)}
-      onHide={onArrangementChange && (offer => {
-        change(offer, { hidden: true });
-      })} />,
-  }))} around={content => <ViewStays authority={scope.authority}>{content}</ViewStays>} />;
-}
-
-/** `stands` with what has come since: the same array where nothing has. `offers` are the panels' headings. */
-function standing(stands: readonly Stand[], cards: readonly Card[], offers: readonly string[]): readonly Stand[] {
-  const plugins = [...new Set([...stands.map(stand => stand.plugin), ...cards.map(card => card.plugin), ...offers.map(pluginOf)])];
-  const next = plugins.map((plugin): Stand => {
-    const before = stands.find(stand => stand.plugin === plugin);
-    const theirs = cards.filter(card => card.plugin === plugin);
-    const panels = offers.filter(offer => pluginOf(offer) === plugin);
-    const framed = before?.framed ?? (panels.length > 0 ? theirs : []);
-    // In the order they came: what went and comes again is new, and takes its place at the end.
-    const now = [...theirs.filter(card => !framed.some(one => one.offer === card.offer)).map(card => `card:${card.offer}`), ...panels.map(offer => `panel:${offer}`)];
-    const came = [...(before?.came ?? []).filter(one => now.includes(one)), ...now.filter(one => !before?.came.includes(one))];
-    return before !== undefined && came.length === before.came.length && came.every((one, at) => one === before.came[at]) ? before : { plugin, framed, came };
+  const onHideOffer = onArrangementChange && ((offer: string) => {
+    change(offer, { hidden: true });
   });
-  return next.length === stands.length && next.every((stand, at) => stand === stands[at]) ? stands : next;
+  return <>
+    {page.order.map(place => {
+      const stand = page.stands.find(one => `plugin:${one.plugin}` === place);
+      if (stand) {
+        return <ViewStays key={place} authority={scope.authority}><PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, stand.plugin)} stand={stand} cards={cards} panels={panels} onHide={onHideOffer} /></ViewStays>;
+      }
+
+      // What came late keeps its place also while it is gone: what it throws as it goes is caught there.
+      const panel = panels.find(one => one.key === place);
+      const card = cards.find(one => `card:${one.offer}` === place);
+      return <ViewStays key={place} authority={scope.authority} binding={panel?.binding}>{panel ? panel.node : card ? <Fragment key={card.key}>{card.draw()}</Fragment> : null}</ViewStays>;
+    })}
+  </>;
 }
 
-/** What one plugin has on the page: the one frame of its cards and panels, where it had both as it was first drawn, and whatever else it has, each in its own frame. */
+/** `page` with what has come since: the same object where nothing has. `offers` are the panels' headings. */
+function standing(page: Page, cards: readonly Card[], offers: readonly string[]): Page {
+  const plugins = [...new Set([...cards.map(card => card.plugin), ...offers.map(pluginOf)])];
+  const stands: Stand[] = [];
+  const order: string[] = [];
+  for (const plugin of plugins) {
+    const theirs = cards.filter(card => card.plugin === plugin);
+    const panels = offers.filter(offer => pluginOf(offer) === plugin).map(offer => `panel:${offer}`);
+    const stand = page.stands.find(one => one.plugin === plugin);
+    if (!stand) {
+      const framed = panels.length > 0 ? theirs : [];
+      stands.push({ plugin, framed, first: [...theirs.map(card => `card:${card.offer}`), ...panels] });
+      order.push(`plugin:${plugin}`);
+    } else {
+      order.push(...[...theirs.map(card => `card:${card.offer}`), ...panels].filter(one => !stand.first.includes(one) && !page.order.includes(one)));
+    }
+  }
+
+  return order.length === 0 ? page : { stands: [...page.stands, ...stands], order: [...page.order, ...order] };
+}
+
+/** What one plugin had as it was first drawn: its one frame of cards and panels, where it had both, or else each in its own frame. */
 function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
   readonly authority: DetailScope['authority']; readonly by: string; readonly stand: Stand; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
 }) {
   const framed = stand.framed.length > 0;
-  const hide = framed && panels.length > 0 ? onHide : undefined;
-  const menu = useMenu(() => (hide ? panels.map(panel => ({ kind: 'action' as const, id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
+  const theirs = panels.filter(panel => stand.first.includes(panel.key));
+  const hide = framed && theirs.length > 0 ? onHide : undefined;
+  const menu = useMenu(() => (hide ? theirs.map(panel => ({ kind: 'action' as const, id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
     hide(panel.offer);
   } })) : null), hide);
   // Each panel and card leaves through a boundary of its own: its siblings are not drawn anew for what its view throws.
   const around = (content: ReactNode, block: { readonly binding?: ExtensionBinding | undefined } | undefined) => <ViewStays authority={authority} binding={block?.binding}>{content}</ViewStays>;
-  const alone = cards.filter(card => !stand.framed.some(one => one.offer === card.offer));
-  const own = stand.came.flatMap((one): Array<StayingPart & { readonly binding?: ExtensionBinding | undefined }> => {
-    const card = alone.find(candidate => `card:${candidate.offer}` === one);
-    if (card) {
-      return [{ key: card.key, node: card.draw() }];
-    }
-
-    // In the plugin's frame a panel is a part of it, and no frame of its own.
-    return framed ? [] : panels.filter(panel => panel.key === one);
-  });
   if (!framed) {
-    return <Staying items={own} around={around} />;
+    const own = cards.filter(card => stand.first.includes(`card:${card.offer}`)).map(card => ({ key: card.key, node: card.draw(), binding: undefined }));
+    return <Staying items={[...own, ...theirs]} around={around} />;
   }
 
   const [head, ...more] = stand.framed;
@@ -232,14 +242,11 @@ function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
   };
 
   const standingCard = cards.find(candidate => candidate.offer === head.offer) ?? head;
-  return <>
-    <SectionCard title={standingCard.title} meta={standingCard.meta} mark={standingCard.mark} actions={hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined}>
-      {facts(head, panels.length > 0)}
-      {more.map(card => <SectionPart key={card.offer} title={card.title}>{facts(card, panels.length > 0)}</SectionPart>)}
-      <Staying items={panels} around={around} />
-    </SectionCard>
-    <Staying items={own} around={around} />
-  </>;
+  return <SectionCard title={standingCard.title} meta={standingCard.meta} mark={standingCard.mark} actions={hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined}>
+    {facts(head, theirs.length > 0)}
+    {more.map(card => <SectionPart key={card.offer} title={card.title}>{facts(card, theirs.length > 0)}</SectionPart>)}
+    <Staying items={theirs} around={around} />
+  </SectionCard>;
 }
 
 type PanelProps = {
