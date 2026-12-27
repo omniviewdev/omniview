@@ -3,7 +3,7 @@
 
 /** How long the table rests before the readers are told. */
 export const ROWS_REST_MS = 80;
-/** The longest the readers wait while the table goes on saying other rows: a list that keeps reordering never rests. */
+/** The longest the readers wait once the list's own rows have changed, while the table goes on saying other rows: a list that keeps reordering never rests. A scroll alone is waited out however long it goes on. */
 export const ROWS_MOST_MS = 400;
 
 export type DrawnRows<TRow> = {
@@ -25,7 +25,7 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
   let vouched: unknown;
   let found: readonly TRow[] | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** Since when the readers are owed a word. */
+  /** Since when the readers are owed a word of rows that changed. */
   let since: number | undefined;
   const listeners = new Set<() => void>();
 
@@ -74,8 +74,7 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
       }
 
       clearTimeout(timer);
-      since ??= performance.now();
-      timer = setTimeout(tell, Math.min(ROWS_REST_MS, since + ROWS_MOST_MS - performance.now()));
+      timer = setTimeout(tell, since === undefined ? ROWS_REST_MS : Math.min(ROWS_REST_MS, since + ROWS_MOST_MS - performance.now()));
     },
     list(given, vouching) {
       const next = given ?? NONE;
@@ -99,6 +98,7 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
       }
 
       // A list that changes all the time is told of no later than one that changed once.
+      since ??= performance.now();
       timer ??= setTimeout(tell, ROWS_REST_MS);
     },
     subscribe(listener) {

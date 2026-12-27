@@ -67,8 +67,9 @@ it('tells of a list that never rests, no later than the longest wait', () => {
   const read = vi.fn();
   drawn.subscribe(read);
 
-  // The table says other rows more often than it rests.
+  // The list reorders, and the table says other rows, more often than it rests.
   for (let at = 0; at < ROWS_MOST_MS; at += ROWS_REST_MS - 20) {
+    drawn.list([...rows], undefined);
     drawn.report([rows[(at / (ROWS_REST_MS - 20)) % 2].name]);
     vi.advanceTimersByTime(ROWS_REST_MS - 20);
   }
@@ -87,4 +88,20 @@ it('tells at once that no row is drawn any more', () => {
 
   expect(read).toHaveBeenCalledOnce();
   expect(read.mock.results[0]?.value).toEqual([]);
+});
+
+it('tells nothing of rows that a scroll passes, however long it goes on, until the table rests', () => {
+  const drawn = createDrawnRows((row: Row) => row.name);
+  drawn.list(rows, undefined);
+  const read = vi.fn();
+  drawn.subscribe(read);
+
+  for (let at = 0; at < 3 * ROWS_MOST_MS; at += ROWS_REST_MS - 20) {
+    drawn.report([rows[(at / (ROWS_REST_MS - 20)) % 3].name]);
+    vi.advanceTimersByTime(ROWS_REST_MS - 20);
+  }
+
+  expect(read).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(ROWS_REST_MS);
+  expect(read).toHaveBeenCalledOnce();
 });

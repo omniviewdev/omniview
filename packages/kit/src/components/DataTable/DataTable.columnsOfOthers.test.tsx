@@ -202,6 +202,17 @@ describe('the rows the table says it draws', () => {
     expect(told.mock.lastCall![0]).toEqual([]);
   });
 
+  it('are those of the table that replaces another at once, and not none', async () => {
+    const told = vi.fn<(keys: readonly string[]) => void>();
+    const view = render(<div key="one">{draw(told)}</div>);
+
+    view.rerender(<div key="two">{draw(told)}</div>);
+    await Promise.resolve();
+
+    expect(told.mock.lastCall![0]).toEqual(mounted(view.container));
+    expect(told.mock.lastCall![0]).not.toEqual([]);
+  });
+
   it('are told once for the first window, and again only when the window of rows changes', () => {
     const told = vi.fn<(keys: readonly string[]) => void>();
     const view = render(draw(told));

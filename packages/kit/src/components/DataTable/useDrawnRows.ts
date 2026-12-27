@@ -23,6 +23,9 @@ function told<TRow>(last: readonly string[], rows: ReadonlyArray<SortedRow<TRow>
   return at === last.length;
 }
 
+/** By the one who is told, the table that told it last: a table that goes says nothing after the one that replaced it has spoken. */
+const latest = new WeakMap<(keys: readonly string[]) => void, { readonly current: readonly string[] }>();
+
 /** Says which rows the table has mounted (`DataTableProps.onDrawnRows`), once for each change of them. A table that nobody asks does nothing. */
 export function useDrawnRows<TRow>(
   onDrawnRows: ((keys: readonly string[]) => void) | undefined,
@@ -38,9 +41,9 @@ export function useDrawnRows<TRow>(
     return () => {
       mountedRef.current = false;
       queueMicrotask(() => {
-        if (!mountedRef.current && lastRef.current.length > 0) {
+        if (!mountedRef.current && lastRef.current.length > 0 && onDrawnRows !== undefined && latest.get(onDrawnRows) === lastRef) {
           lastRef.current = [];
-          onDrawnRows?.([]);
+          onDrawnRows([]);
         }
       });
     };
@@ -61,6 +64,7 @@ export function useDrawnRows<TRow>(
     }
 
     lastRef.current = keys;
+    latest.set(onDrawnRows, lastRef);
     onDrawnRows(keys);
   }, [onDrawnRows, rows, items, nest]);
 }
