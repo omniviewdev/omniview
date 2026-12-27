@@ -38,7 +38,7 @@ const MUTED = 'is:snoozed is:suppressed severity:>=warning -is:unknown';
  * lags behind what the checks of the connection say, how the connection stands among those the checks read (`mine`, `null` where they do not read it), and that another one has not answered yet.
  */
 function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: {
-  readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly behind?: boolean; readonly slow?: boolean; readonly mine?: { readonly answered: boolean; readonly off?: boolean } | null;
+  readonly muted?: number; readonly mutedRows?: Row[]; readonly leftOut?: number; readonly notLoaded?: number; readonly behind?: boolean; readonly slow?: boolean; readonly mine?: { readonly answered: boolean; readonly off?: boolean } | null;
 } = {}) {
   const findings = fakeFindingService();
   findings.runsChecks([{ id: 'fixture/check' }]);
@@ -47,13 +47,16 @@ function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: {
   const { search, checks } = findings.api;
   vi.spyOn(findings.api, 'search').mockImplementation(async (encoded) => {
     const answer = await search(encoded);
-    const asked: { query: string } = JSON.parse(encoded);
+    const asked: { query: string; cursor: string; limit: number } = JSON.parse(encoded);
+    const put = list.mutedRows ?? [];
+    const at = Number(asked.cursor);
+    const after = at + asked.limit;
     const mine = list.mine === null ? [] : [{ plugin: 'alpha', connection: 'c-1', ...(list.mine ?? { answered: true }) }];
     // The other one is another plugin's connection of the same id.
     const reads = [...mine, { plugin: 'beta', connection: 'c-1', answered: list.slow !== true }];
     // The host says it is checking while it lags behind any connection's checks, or one has not answered.
     const checking = list.behind === true || reads.some((one) => !one.answered);
-    return answer && { ...answer, reads, checking, behind: list.behind ?? false, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
+    return answer && { ...answer, reads, checking, behind: list.behind ?? false, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: put.slice(at, after), cursor: after < put.length ? String(after) : '', total: list.muted ?? put.length } : {}) };
   });
   vi.spyOn(findings.api, 'checks').mockImplementation(async (encoded) => {
     const answer = await checks(encoded);
@@ -103,10 +106,10 @@ describe('useConnectionFindings', () => {
 
     expect(findings.searches).toEqual([
       { query: 'is:open severity:>=warning -is:unknown', cursor: '', limit: 200, fold: true, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope },
-      { query: MUTED, cursor: '', limit: 1, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope },
+      { query: MUTED, cursor: '', limit: 500, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope },
     ]);
     expect(answer()).toEqual({
-      state: 'ready', checked: true, total: 1, muted: 0,
+      state: 'ready', checked: true, total: 1, muted: 0, mutedTargets: [],
       findings: [{ id: 'f-1', check: 'fixture/check', title: 'Widget without replicas', severity: 'error', sentence: 'widget w-1 has no replica.', name: 'w-1', target: { pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address } }, members: 1, stale: false }],
     });
   });
@@ -130,7 +133,30 @@ describe('useConnectionFindings', () => {
     const { handle } = host(undefined, [], { muted: 2 });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 2, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 2, mutedTargets: [], findings: [] });
+  });
+
+  it('names the objects that the muted findings are on, each with how many, and nothing else of them', async () => {
+    const on = (key: string, id: string) => row({ key, state: 'snoozed', targetName: id, subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address: { ...address, id } } } });
+    const { handle } = host(undefined, [], { mutedRows: [on('f:f-1', 'w-1'), on('f:f-2', 'w-2'), on('f:f-3', 'w-1'), row({ key: 'f:f-4', subject: { kind: 'none' } })] });
+    const { answer } = await reading(handle);
+    const target = (id: string) => ({ pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address: { ...address, id } } });
+
+    expect(ready(answer()).muted).toBe(4);
+    expect(ready(answer()).mutedTargets).toEqual([{ target: target('w-1'), count: 2 }, { target: target('w-2'), count: 1 }]);
+  });
+
+  it.each([
+    [1200, 3, 1200],
+    [6000, 10, 5000],
+  ])('reads the objects of %i muted findings a page at a time, up to a bound', async (many, pages, told) => {
+    const mutedRows = Array.from({ length: many }, (_, index) => row({ key: `f:f-${String(index)}`, subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address: { ...address, id: `w-${String(index)}` } } } }));
+    const { findings, handle } = host(undefined, [], { mutedRows });
+    const { answer } = await reading(handle);
+
+    expect(findings.searches.filter((search) => (search as { query: string }).query === MUTED)).toHaveLength(pages);
+    expect(ready(answer()).muted).toBe(many);
+    expect(ready(answer()).mutedTargets).toHaveLength(told);
   });
 
   it.each([
@@ -158,7 +184,7 @@ describe('useConnectionFindings', () => {
     const { handle } = host(undefined, [], list);
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   it.each([
@@ -173,7 +199,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   const OFF = 'group::v1::Gadget';
@@ -194,7 +220,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   it.each([
@@ -209,7 +235,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'nothing-checked', notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'nothing-checked', notChecked: [], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   // Within a scope only what is scoped by that dimension can be in it. The plugin's other check is of a type that is not.
@@ -264,7 +290,7 @@ describe('useConnectionFindings', () => {
     const { findings, handle } = host(undefined, [row()]);
     const { answer } = await reading(handle, { connection: 'c-1', scope: { dimension: 'area', values } });
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'bad-scope', notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'bad-scope', notChecked: [], total: 0, muted: 0, mutedTargets: [], findings: [] });
     expect(findings.searches).toEqual([]);
   });
 
@@ -282,7 +308,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   it.each([
@@ -299,7 +325,7 @@ describe('useConnectionFindings', () => {
     const { handle } = host(prepare);
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   it('is not checked where no check of the plugin is for this provider', async () => {
@@ -309,7 +335,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'no-check', notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'no-check', notChecked: [], total: 0, muted: 0, mutedTargets: [], findings: [] });
   });
 
   it('reads once for two readers, again at a change, and no longer when the last has left', async () => {
