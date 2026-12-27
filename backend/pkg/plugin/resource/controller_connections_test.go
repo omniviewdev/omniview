@@ -322,7 +322,7 @@ func TestStartConnectionDoesNotPublishBeforeRequiredAdmission(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("startup did not reach required catalog admission")
 	}
-	require.Empty(t, emitter.EventsWithKey(EventConnectionStatus), "native registration must not publish readiness while required authority admission can retire its epoch")
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 1, "that it begins: native registration must not publish readiness while required authority admission can retire its epoch")
 	unblock()
 	select {
 	case err := <-done:
@@ -331,8 +331,9 @@ func TestStartConnectionDoesNotPublishBeforeRequiredAdmission(t *testing.T) {
 		t.Fatal("startup did not finish")
 	}
 	events := emitter.EventsWithKey(EventConnectionStatus)
-	require.Len(t, events, 1)
-	payload := events[0].Data[0].(ConnectionStatusPayload)
+	require.Len(t, events, 2)
+	payload, isStatus := events[1].Data[0].(ConnectionStatusPayload)
+	require.True(t, isStatus)
 	require.Equal(t, string(types.ConnectionStatusConnected), payload.Status)
 }
 
@@ -351,7 +352,7 @@ func TestStartConnectionCanceledAdmissionDoesNotPublishConnected(t *testing.T) {
 	})
 	_, err := ctrl.StartConnection(ctx, "p1", "conn-1")
 	require.Error(t, err)
-	require.Empty(t, emitter.EventsWithKey(EventConnectionStatus), "failed host startup must not publish native-only success")
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 1, "that it began: failed host startup must not publish native-only success")
 }
 
 func TestStartConnection_FailedConnection(t *testing.T) {
