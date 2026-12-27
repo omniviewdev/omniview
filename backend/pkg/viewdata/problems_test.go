@@ -48,7 +48,7 @@ func TestAProblemsBindingIsRefusedWithoutItsValues(t *testing.T) {
 
 func TestTheStateOfProblemsSaysWhatItDoesNotHold(t *testing.T) {
 	key := keyOf(t, windowAudience(), mustDecode(t, problemsHead+`}`))
-	one := []ProblemRow{{}} //nolint:exhaustruct // Only counted.
+	one := []ProblemRow{{}} // Only counted.
 	for name, test := range map[string]struct {
 		answer    ProblemsPayload
 		coverage  Coverage

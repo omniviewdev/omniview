@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HostSourceViewRequest } from '../resource/v2/host';
-import { BINDING_VERSION, type Binding } from './binding';
-import { bindingOpenOf, resourcesBindingText, resourcesOpenRequest } from './open';
+import { BINDING_VERSION } from './binding';
+import { bindingOpenOf, resourcesBindingText, resourcesOpenRequest, type ConnectionBinding } from './open';
 
 const scope = [{ dimension: 'namespace', match: 'oneOf' as const, values: ['team-a'] }];
 const request: HostSourceViewRequest = {
@@ -10,8 +10,8 @@ const request: HostSourceViewRequest = {
 };
 
 describe('what a window asks the host to open for a binding', () => {
-  const resources: Binding = { source: 'resources', plugin: 'plugin', connection: 'west', type: 'core::v1::Pod', scope };
-  const object: Binding = { source: 'object', plugin: 'plugin', subject: { route: { connection: 'west' }, reference: { address: { provider: 'api', authority: 'a', type: 'core::v1::Pod', scope: [], id: 'x' } } } };
+  const resources: ConnectionBinding = { source: 'resources', plugin: 'plugin', connection: 'west', type: 'core::v1::Pod', scope };
+  const object: ConnectionBinding = { source: 'object', plugin: 'plugin', subject: { route: { connection: 'west' }, reference: { address: { provider: 'api', authority: 'a', type: 'core::v1::Pod', scope: [], id: 'x' } } } };
 
   it('is the binding as the text of a value, written with the version of the format, and no label, provider or authority: the reader holds no target', () => {
     for (const binding of [resources, object]) {
@@ -22,7 +22,7 @@ describe('what a window asks the host to open for a binding', () => {
   });
 
   it('writes the version of the format last, so that a value that was read from elsewhere cannot name another', () => {
-    const foreign = { ...resources, binding: 'omniview.binding/v9' } as Binding;
+    const foreign = { ...resources, binding: 'omniview.binding/v9' } as ConnectionBinding;
     expect(JSON.parse(bindingOpenOf(foreign).request.binding)).toMatchObject({ binding: BINDING_VERSION });
   });
 

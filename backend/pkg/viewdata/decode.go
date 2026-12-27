@@ -11,10 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
-	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
 )
 
 // The caps of a binding. A value over one is refused with the field named.
