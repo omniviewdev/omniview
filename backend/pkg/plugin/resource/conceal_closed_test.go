@@ -178,3 +178,76 @@ func TestADryRunTellsAChangeWithinAClosedList(t *testing.T) {
 		}))
 	})
 }
+
+// selectorDocument declares objects under names of secrets that may or may not be selectors of one.
+const selectorDocument = `{"type":"object","$defs":{"selector":{"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string"},"optional":{"type":"boolean"}}}},"properties":{"spec":{"type":"object","properties":{
+	"secretStoreRef":{"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string"},"namespace":{"type":"string"}}},
+	"bearerTokenSecret":{"$ref":"#/$defs/selector"},
+	"authorization":{"type":"object","properties":{"type":{"type":"string"},"credentials":{"$ref":"#/$defs/selector"}}},
+	"passwordAccount":{"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string"}}},
+	"tokenShapes":{"$ref":"#/$defs/selector"},
+	"tokenMore":{"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string"},"optional":{"type":"boolean"},"value":{"type":"string"}}},
+	"tokenNameless":{"type":"object","properties":{"key":{"type":"string"},"optional":{"type":"boolean"}}},
+	"tokenAnyKeys":{"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":true},
+	"tokenMapKeys":{"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":{"type":"string"}},
+	"tokenPreserved":{"type":"object","properties":{"name":{"type":"string"}},"x-kubernetes-preserve-unknown-fields":true},
+	"tokenBranch":{"type":"object","properties":{"name":{"type":"string"}},"anyOf":[{"properties":{"literal":{"type":"string"}}},{"required":["name"]}]},
+	"tokenMarkedMember":{"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string","x-sensitive":true},"optional":{"type":"boolean"}}},
+	"tokenMarkedByRef":{"type":"object","properties":{"name":{"type":"string"},"key":{"allOf":[{"type":"string","format":"password"}]}}},
+	"tokenMarked":{"type":"object","writeOnly":true,"properties":{"name":{"type":"string"}}},
+	"secretKey":{"type":"string"},
+	"secrets":{"type":"array","items":{"type":"string"}},
+	"credentialName":{"type":"string"},
+	"tls":{"type":"object","properties":{"credentialName":{"type":"string"}}}
+}}}}`
+
+// A schema that declares an object under a secret's name to hold the names of a secret and no more shows those names;
+// what it holds of an entry is shown only as the selector of a secret declares it, with "optional".
+func TestTheNamesOfASelectorOfASecretAreShown(t *testing.T) {
+	word := coveredText
+	named := func(name string) resource.Value {
+		return coveredObject(map[string]resource.Value{"name": word(name), "key": word("token"), "optional": {Kind: "bool", Bool: true}})
+	}
+	only := coveredObject(map[string]resource.Value{"name": word("db")})
+	body := coveredObject(map[string]resource.Value{"spec": coveredObject(map[string]resource.Value{
+		"secretStoreRef":    coveredObject(map[string]resource.Value{"name": word("vault"), "kind": word("ClusterSecretStore"), "namespace": word("ops")}),
+		"bearerTokenSecret": coveredObject(map[string]resource.Value{"name": word("prom"), "key": word("token"), "extra": word("hunter2")}),
+		"authorization":     coveredObject(map[string]resource.Value{"type": word("Bearer"), "credentials": named("remote-write")}),
+		"passwordAccount":   coveredObject(map[string]resource.Value{"name": word("admin"), "key": word("hunter2")}),
+		"tokenShapes": coveredObject(map[string]resource.Value{
+			"name": word("Not A Name"), "key": word("two words"),
+		}),
+		"tokenMore":         named("db"),
+		"tokenNameless":     coveredObject(map[string]resource.Value{"key": word("token")}),
+		"tokenAnyKeys":      only,
+		"tokenMapKeys":      only,
+		"tokenPreserved":    only,
+		"tokenBranch":       only,
+		"tokenMarkedMember": named("db"),
+		"tokenMarkedByRef":  named("db"),
+		"tokenMarked":       only,
+		"tokenUndeclared":   only,
+		"secretKey":         word("hunter2"),
+		"secrets":           coveredList(word("am-config")),
+		"credentialName":    word("web-cert"),
+		"tls":               coveredObject(map[string]resource.Value{"credentialName": word("Not A Name")}),
+	})})
+	synctest.Test(t, func(t *testing.T) {
+		f := newPresentationFixture(t, map[string]string{"widgets": selectorDocument}, presentedType("widgets", nil))
+		f.catalog(t)
+		f.readSchema(t, "widgets")
+		synctest.Wait()
+
+		told, err := f.ctrl.ConcealedValues(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "widgets", body)
+		require.NoError(t, err)
+
+		assert.ElementsMatch(t, []string{
+			"/spec/authorization/type", "/spec/bearerTokenSecret/extra", "/spec/passwordAccount/key",
+			"/spec/secretKey", "/spec/secrets/0", "/spec/tls/credentialName", "/spec/tokenAnyKeys/name", "/spec/tokenBranch/name",
+			"/spec/tokenMapKeys/name", "/spec/tokenMarked/name", "/spec/tokenMarkedByRef/key", "/spec/tokenMarkedByRef/name",
+			"/spec/tokenMarkedMember/key", "/spec/tokenMarkedMember/name", "/spec/tokenMore/key", "/spec/tokenMore/name",
+			"/spec/tokenNameless/key", "/spec/tokenPreserved/name", "/spec/tokenShapes/key", "/spec/tokenShapes/name",
+			"/spec/tokenUndeclared/name",
+		}, pointersOf(told.Covered))
+	})
+}

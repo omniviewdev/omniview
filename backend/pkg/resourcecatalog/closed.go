@@ -12,10 +12,12 @@ const (
 	maxClosedPlaces = 1024
 )
 
-// ClosedPlaces is where a schema gives a text a closed list of values, its enum: the places that it declares by the
-// names of members and the items of lists, and no member of a map whose keys are free. A nil one has no place.
+// ClosedPlaces is where a schema closes what a value can be: a text to a list of values, its enum, and an object to the
+// members it declares. They are the places that it declares by the names of members and the items of lists, and no
+// member of a map whose keys are free. A nil one has no place.
 type ClosedPlaces struct {
 	Values  []string // the texts that the list of this place holds
+	Only    []string // the members that the object here declares, where it can declare no others (see declaredOnly)
 	Members map[string]*ClosedPlaces
 	Items   *ClosedPlaces
 }
@@ -41,7 +43,15 @@ func (p *ClosedPlaces) Lists(text string) bool {
 	return p != nil && slices.Contains(p.Values, text)
 }
 
-// ClosedPlaces is the closed lists of a record of this type at and beneath the members that named says. A list counts where it
+// DeclaredOnly is the members of the object of this place that declares these and no others.
+func (p *ClosedPlaces) DeclaredOnly() []string {
+	if p == nil {
+		return nil
+	}
+	return p.Only
+}
+
+// ClosedPlaces is the closed lists and objects of a record of this type at and beneath the members that named says. A list counts where it
 // holds for every value of the place: its own, and those of its references and of its allOf, each of which a listed
 // text is one of. A list of one branch of an anyOf or a oneOf is none.
 func (s *Schema) ClosedPlaces(ctx context.Context, named func(name string) bool) *ClosedPlaces {
@@ -82,13 +92,18 @@ func (w *closedWalk) at(ids []NodeID, listed bool, depth int) *ClosedPlaces {
 		w.places++
 		here.Values = found.values
 	}
+	if listed && len(found.members) > 0 && w.places < maxClosedPlaces {
+		if here.Only = w.declaredOnly(ids); here.Only != nil {
+			w.places++
+		}
+	}
 	if depth < maxClosedDepth {
 		here.Members = w.beneath(found.members, listed, depth+1)
 		if len(found.items) > 0 {
 			here.Items = w.at(found.items, listed, depth+1)
 		}
 	}
-	if here.Values == nil && here.Members == nil && here.Items == nil {
+	if here.Values == nil && here.Only == nil && here.Members == nil && here.Items == nil {
 		return nil
 	}
 	return &here
@@ -147,6 +162,50 @@ func (w *closedWalk) read(ids []NodeID) (listedPosition, bool) {
 		found.items = nil
 	}
 	return found, !embedded
+}
+
+// declaredOnly is the members that the schemas of a position declare, those of its branches among them, where there can
+// be no others: nil where a key is free or follows a pattern, or where the object or a member of it is marked.
+func (w *closedWalk) declaredOnly(ids []NodeID) []string {
+	var names []string
+	var members []NodeID
+	sealed := w.every(ids, func(node *Node) bool {
+		for i := range node.Properties {
+			names, members = append(names, node.Properties[i].Name), append(members, node.Properties[i].Node)
+		}
+		patterned := node.pointerEdges != nil && len(node.pointerEdges.patterns) > 0
+		return !node.Free && !patterned && !node.Embedded && !node.sensitive()
+	})
+	if !sealed || !w.every(members, func(node *Node) bool { return !node.sensitive() }) {
+		return nil
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// every says that test holds of each schema that can apply at a position of ids: they, what they reference and what
+// their compositions hold. A walk that runs out of its budget says no.
+func (w *closedWalk) every(ids []NodeID, test func(*Node) bool) bool {
+	seen := map[NodeID]bool{}
+	pending := slices.Clone(ids)
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if id == 0 || seen[id] {
+			continue
+		}
+		if w.visits >= maxClosedVisits || w.ctx.Err() != nil {
+			return false
+		}
+		w.visits++
+		seen[id] = true
+		node := &w.doc.Nodes[id]
+		if !test(node) {
+			return false
+		}
+		pending = append(append(append(append(pending, node.Ref), node.AllOf...), node.AnyOf...), node.OneOf...)
+	}
+	return true
 }
 
 // alsoListed is the texts of the node's list that are also of values, where one was read before.

@@ -20,7 +20,8 @@ import (
 //   - the name of a member on the way to it is one of a secret, by the rule of the host's other projections, but for
 //     the name of a secret where a reference holds it (namesSecret). Where a name is the only reason, a text that is one
 //     of the closed list its own place has in the type's schema (resourcecatalog.ClosedPlaces) is shown all the same:
-//     such a text is a setting, as required or optional (see cover);
+//     such a text is a setting, as required or optional (see cover); and so are the names that an object holds which the
+//     schema declares to be a selector of a secret (namesInSelector);
 //   - it is the value of an entry whose name or key is a secret's, or the argument after a flag that is one;
 //   - it is text that holds a serialized object, whose members no rule of names or places has read; or
 //   - it is text with the shape of a credential.
@@ -72,7 +73,7 @@ func coveredOf(body resourcev2.Value, places resourcecatalog.WriteOnly) ([][]str
 	if places.Everything {
 		secret = coveredByMore
 	}
-	found.walk(body, place{marked: places.Paths, closed: places.Closed}, 0, secret, false)
+	found.walk(body, place{marked: places.Paths, closed: places.Closed, selected: false}, 0, secret, false)
 	if len(found.found) > maxCovered {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "This record has more values to cover than the host lists.")
 	}
@@ -123,7 +124,9 @@ type concealer struct {
 // place is what a type's schema says of where a walk of a record stands.
 type place struct {
 	marked [][]resourcecatalog.WriteOnlyStep // the marked places that lead on from here
-	closed *resourcecatalog.ClosedPlaces     // the closed lists here and beneath
+	closed *resourcecatalog.ClosedPlaces     // the closed lists and objects here and beneath
+	// selected says that the text here is a name that a selector of a secret holds.
+	selected bool
 }
 
 // cover is why a value is covered, which says what may still show a text of it.
@@ -163,7 +166,7 @@ func judgeItem(list []resourcev2.Value, i int, at place, depth int, secret cover
 	if marked || flagged || reference && len(list[i].Map) == 0 {
 		secret = coveredByMore
 	}
-	return place{marked: beneath, closed: at.closed.Item()}, secret
+	return place{marked: beneath, closed: at.closed.Item(), selected: false}, secret
 }
 
 func (c *concealer) members(members map[string]resourcev2.Value, at place, depth int, secret cover, reference bool) {
@@ -179,7 +182,10 @@ func judgeMember(
 	members map[string]resourcev2.Value, name string, member resourcev2.Value, at place, depth int, secret cover, reference bool,
 ) (place, cover, bool) {
 	under, marked := resourcecatalog.Under(at.marked, depth, name, false)
-	beneath := place{marked: under, closed: at.closed.Member(name)}
+	beneath := place{
+		marked: under, closed: at.closed.Member(name),
+		selected: member.Kind == valueKindString && namesInSelector(at.closed.DeclaredOnly(), name, member.String),
+	}
 	if marked {
 		secret = coveredByMore
 	}
@@ -228,7 +234,7 @@ func coveredPointer(steps []string) string {
 
 // coveredAt lists the values to cover at or beneath the field at steps of body.
 func coveredAt(body resourcev2.Value, steps []string, places resourcecatalog.WriteOnly) [][]string {
-	value, beneath, secret, reference := body, place{marked: places.Paths, closed: places.Closed}, uncovered, false
+	value, beneath, secret, reference := body, place{marked: places.Paths, closed: places.Closed, selected: false}, uncovered, false
 	if places.Everything {
 		secret = coveredByMore
 	}
@@ -279,7 +285,7 @@ func (c *concealer) value(value resourcev2.Value, step string, at place, depth i
 	// Nothing, or yes and no, is no secret; an empty text and an empty group hold nothing to cover.
 	case value.Kind == packedSourceNullKind || value.Kind == valueKindBool || value.Kind == packedSourceListKind || value.Kind == packedSourceMapKind:
 	case value.Kind == valueKindString:
-		listed := secret == coveredByName && at.closed.Lists(value.String)
+		listed := secret == coveredByName && (at.selected || at.closed.Lists(value.String))
 		if value.String != "" && (secret != uncovered && !listed || readsAsSecret(value.String)) {
 			c.found = append(c.found, slices.Clone(c.path))
 		}
@@ -291,6 +297,7 @@ func (c *concealer) value(value resourcev2.Value, step string, at place, depth i
 var (
 	dnsName   = regexp.MustCompile(`^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$`)
 	entryName = regexp.MustCompile(`^[-._a-zA-Z0-9]{1,253}$`)
+	kindName  = regexp.MustCompile(`^[A-Z][A-Za-z0-9]{0,62}$`)
 )
 
 // refersToSecret says that a member holds a reference to a secret, by its name.
@@ -330,9 +337,36 @@ func secretTextName(name string) bool {
 	return sensitiveMemberName(normalizedMemberName(name)) || agentout.SecretKey(name)
 }
 
-// namesSecret says that a member holds the name of a secret, as a secretName does.
+// namesSecret says that a member holds the name of a secret, as a secretName or a credentialName does.
 func namesSecret(name string, member resourcev2.Value) bool {
-	return strings.HasSuffix(normalizedMemberName(name), "secretname") && dnsName.MatchString(member.String)
+	normalized := normalizedMemberName(name)
+	return (strings.HasSuffix(normalized, "secretname") || strings.HasSuffix(normalized, "credentialname")) && dnsName.MatchString(member.String)
+}
+
+// namesInSelector says that the member name of an object holds a name by which the object selects a secret: the
+// secret's, its namespace's or its kind's, and its entry's only where the object is declared as the selector of an entry
+// is, with "optional": a name and a key alone may be an account and its key. declared are the members that the schema
+// declares of the object, which can have no others.
+func namesInSelector(declared []string, name, text string) bool {
+	if !slices.Contains(declared, name) || !slices.Contains(declared, memberName) {
+		return false
+	}
+	for _, member := range declared {
+		switch member {
+		case memberName, "namespace", "kind", memberKey, "optional":
+		default:
+			return false
+		}
+	}
+	switch name {
+	case memberName, "namespace":
+		return dnsName.MatchString(text)
+	case "kind":
+		return kindName.MatchString(text)
+	case memberKey:
+		return slices.Contains(declared, "optional") && entryName.MatchString(text)
+	}
+	return false
 }
 
 // namedPayload says that a member deeper than the root is a payload as the root's is: it has the name of one, and holds
