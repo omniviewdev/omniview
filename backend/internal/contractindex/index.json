@@ -2321,13 +2321,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 12,
+      "revision": 13,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:580f45613960a2c9b34ca6ba274d97a89525b395cd2b5f035f812f90b9093541",
+      "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2412,6 +2412,10 @@
         {
           "key": "export:OfferResult",
           "since": 0
+        },
+        {
+          "key": "export:PanelSizeV1",
+          "since": 13
         },
         {
           "key": "export:PointContext",
@@ -2554,13 +2558,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 60,
+      "revision": 61,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:40509d201226e9ca670f65ad08b17342da96fc40f0b22d75342dfa23ff6e370c",
+      "digest": "sha256:33aabb0f2de4500c40806445d8ba602cd11fc030920cacc9e9b811a71a8cf590",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2709,6 +2713,30 @@
         {
           "key": "export:CanvasNode",
           "since": 0
+        },
+        {
+          "key": "export:CapacityMap",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapGroup",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapPart",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapProps",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapState",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapUnit",
+          "since": 61
         },
         {
           "key": "export:CardGrid",
@@ -6792,12 +6820,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 5,
+      "revision": 6,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:9f9aa7d42246df0ffe80f4c4bae5e32c3c0f178ced3ad9c93564ba0ac4ebd987",
+      "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
       "items": [
         {
           "key": "key:bindings",
@@ -6956,6 +6984,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].opens",
+          "since": 6
+        },
+        {
           "key": "key:offers[].optional",
           "since": 0
         },
@@ -6982,6 +7014,10 @@
         {
           "key": "key:offers[].schema.value",
           "since": 0
+        },
+        {
+          "key": "key:offers[].size",
+          "since": 6
         },
         {
           "key": "key:offers[].value",

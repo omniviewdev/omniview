@@ -33,6 +33,8 @@ const (
 	PlacementResourceTab     = "resource-tab"
 	PlacementResourceItem    = "resource-item"
 	PlacementResourceSection = "resource-section"
+	PlacementResourcePanel   = "resource-panel"
+	PlacementConnectionPanel = "connection-panel"
 	PlacementListColumn      = "list-column"
 )
 
@@ -56,7 +58,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "f4ddf1faf5b4fa09"
+const HostGeneration = "104eb069f953c74f"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -109,9 +111,15 @@ type Cell struct {
 	Widths  []string
 }
 
+// Panel is what an offer of a panel may be at a host point: the longest word of its heading, and the heights of its body it may ask for.
+type Panel struct {
+	Label int
+	Sizes []string
+}
+
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
-// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, and for a cell what its offers may name (Cell). All are nil on an owner's placement.
+// A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, for a cell what its offers may name (Cell), and for a panel its frame (Panel). All are nil on an owner's placement.
 type Entry struct {
 	Placement  string
 	Kind       string
@@ -120,6 +128,7 @@ type Entry struct {
 	Optional   []string
 	Result     *Result
 	Cell       *Cell
+	Panel      *Panel
 	Actions    []string
 	Linked     bool
 	Scoped     bool
@@ -156,6 +165,11 @@ func (e Entry) clone() Entry {
 		cell.Widths = slices.Clone(cell.Widths)
 		e.Cell = &cell
 	}
+	if e.Panel != nil {
+		panel := *e.Panel
+		panel.Sizes = slices.Clone(panel.Sizes)
+		e.Panel = &panel
+	}
 	return e
 }
 
@@ -171,6 +185,8 @@ var catalogue = []Entry{
 	{Placement: "resource-tab", Kind: "view", HostPoint: &HostPoint{ID: "resource-tab", Protocol: "host/resource-tab@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
 	{Placement: "resource-item", Kind: "menu", HostPoint: &HostPoint{ID: "resource-item", Protocol: "host/resource-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 	{Placement: "resource-section", Kind: "section", HostPoint: &HostPoint{ID: "resource-section", Protocol: "host/resource-section@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 6, Contributor: 2, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
+	{Placement: "resource-panel", Kind: "view", HostPoint: &HostPoint{ID: "resource-panel", Protocol: "host/resource-panel@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Panel: &Panel{Label: 24, Sizes: []string{"small", "medium", "large"}}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 8, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: true, Hideable: true},
+	{Placement: "connection-panel", Kind: "view", HostPoint: &HostPoint{ID: "connection-panel", Protocol: "host/connection-panel@1"}, Facts: map[string]string{"plugin": "string", "connection": "string"}, Optional: []string{}, Panel: &Panel{Label: 24, Sizes: []string{"small", "medium", "large"}}, Actions: []string{}, Linked: false, Scoped: true, Names: "", Connection: true, Caps: Caps{Surface: 8, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: true, Hideable: true},
 	{Placement: "list-column", Kind: "cell", HostPoint: &HostPoint{ID: "list-column", Protocol: "host/column@1"}, Facts: map[string]string{}, Optional: []string{}, Cell: &Cell{Label: 24, Sources: []string{"label", "linked"}, Widths: []string{"narrow", "normal", "wide"}}, Actions: []string{}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 24, Contributor: 8, EdgeWindow: 128}, Load: "chosen", Orderable: false, Hideable: false},
 }
 

@@ -158,6 +158,17 @@ export const entries = {
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
     ],
   },
+  CapacityMap: {
+    summary: 'Things by what they hold and what takes it: disks with their volumes, hosts with what runs on them.',
+    guidance: [
+      'Give the map a label, its groups in a steady order, and a step: the size of one column, a constant of the domain such as 2 cores or 4 TB. A tile is as wide as its size, so it keeps its width while others come and go. Choose a step by which the largest unit fits; one that is wider than the map is cut and writes its amounts at its end.',
+      'Give a unit its size, the amounts in your words in valueText, and its parts or the amount that is used. Parts are packed by what they take, and used without a part for all of it fills the rest plainly. Leave both out when nobody knows: the unit is hatched, never empty. More than its size is marked at its end.',
+      'Give a state only to a unit that is not as usual: a label, a tone and an icon, since the colour of an edge alone is not seen by everybody. Set passing on what comes or goes. The state is part of the name of the unit.',
+      'Use the form strip for some hundred units, or for a row of a list with a Meter in aside. Use dim for the units a search or a filter does not mean, and marked or faint on a part. Put a Legend under a map that uses more than one hue.',
+      'Pass onSelect to make each unit a button. The map is one Tab stop: Left and Right go to the next unit, Up and Down to the row above or below. Pass cardOf for a card on rest or on keyboard focus, and show the same facts where a chosen unit is described. Keep both functions stable.',
+      'For the parts of one whole use StackBar, for one amount against a bound use Meter, and for two dimensions of the same measure use Heatmap.',
+    ],
+  },
   Donut: {
     summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
     guidance: [

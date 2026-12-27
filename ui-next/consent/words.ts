@@ -3,7 +3,7 @@
 
 /** A name from outside the host as it is drawn: a control or bidi formatting character is its code, so that no name reorders or hides the words around it. */
 export function drawnText(text: string): string {
-  return text.replaceAll(/[\p{Cc}\p{Cf}]/gu, (character) => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`);
+  return text.replaceAll(/[\p{Cc}\p{Cf}\u2800]/gu, (character) => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`);
 }
 
 /** The words of a key of code: an initialism stays one word in the plural too (`URLs`, `CIDRs`), and so does a word with a version in it (`IPv4`, `W3c`, `v1beta1`). */
