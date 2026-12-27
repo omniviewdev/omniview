@@ -272,12 +272,28 @@ func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.
 	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false}, origins...)
 }
 
-func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
+// checkBatchShape refuses a batch that no host owns, that has a parent, or that names too few or too many children.
+func checkBatchShape(owner string, parent sdk.Spec, children int) error {
 	if !strings.HasPrefix(owner, "native:") || parent.ParentID != "" {
-		return sdk.Record{}, nil, errors.New("action batch requires a native owner and no parent")
+		return errors.New("action batch requires a native owner and no parent")
 	}
-	if len(children) == 0 || len(children) > maxActionBatchChildren {
-		return sdk.Record{}, nil, errors.New("invalid action batch size")
+	if children == 0 || children > maxActionBatchChildren {
+		return errors.New("invalid action batch size")
+	}
+	return nil
+}
+
+// originAt is the origin of the child at i of a batch, nil where the batch names none.
+func originAt(origins []*access.Origin, i int) *access.Origin {
+	if i >= len(origins) {
+		return nil
+	}
+	return cloneOrigin(origins[i])
+}
+
+func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
+	if err := checkBatchShape(owner, parent, len(children)); err != nil {
+		return sdk.Record{}, nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,11 +333,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
 		}
 		r.ParentID = root.ID
-		var origin *access.Origin
-		if i < len(origins) {
-			origin = cloneOrigin(origins[i])
-		}
-		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: origin, PreImage: nil, NativeAction: childMetadata}
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: originAt(origins, i), PreImage: nil, NativeAction: childMetadata}
 	}
 	var pending [maxActionBatchChildren + 1]*storedRecord
 	for i := range staged {

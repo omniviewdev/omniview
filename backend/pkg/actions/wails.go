@@ -744,7 +744,7 @@ func (s *Service) followPress(ctx context.Context, caller invocation.Principal, 
 
 // FollowPress is [Service.followPress] for a press that reaches the host by another service, which has admitted a window
 // of the host's.
-func FollowPress(s *Service, ctx context.Context, pluginID, token string) (context.Context, func(), error) {
+func FollowPress(ctx context.Context, s *Service, pluginID, token string) (context.Context, func(), error) {
 	caller, ok := invocation.PrincipalOf(ctx)
 	if !ok {
 		return nil, nil, resourcev2.NewError(actionForbiddenCode, applyWindowOnly)

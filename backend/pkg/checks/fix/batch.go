@@ -34,9 +34,22 @@ const (
 	skippedPreview   = "What it would change cannot be previewed."
 )
 
-var skippedFor = map[Reason]string{
-	ReasonNotFiring: skippedNotFiring, ReasonUnproven: skippedUnproven, ReasonNotLent: skippedNotLent,
-	ReasonNotOpened: skippedNotOpened, ReasonNoPreview: skippedPreview,
+// skippedWhy is the sentence about a fix that cannot be offered for a reason.
+func skippedWhy(reason Reason) string {
+	switch reason { //nolint:exhaustive // The others say no more than that the fix is not offered.
+	case ReasonNotFiring:
+		return skippedNotFiring
+	case ReasonUnproven:
+		return skippedUnproven
+	case ReasonNotLent:
+		return skippedNotLent
+	case ReasonNotOpened:
+		return skippedNotOpened
+	case ReasonNoPreview:
+		return skippedPreview
+	default:
+		return skippedNoFix
+	}
 }
 
 // held is one finding of a fix of several that the ledger holds a run for.
@@ -150,10 +163,7 @@ func (c *Coordinator) member(ctx context.Context, one *held) (actions.FixMember,
 		if offer.Detail != "" {
 			return none, offer.Detail
 		}
-		if why, known := skippedFor[offer.Reason]; known {
-			return none, why
-		}
-		return none, skippedNoFix
+		return none, skippedWhy(offer.Reason)
 	case !offer.Bulk:
 		return none, skippedSingle
 	}

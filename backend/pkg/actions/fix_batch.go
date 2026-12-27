@@ -77,7 +77,7 @@ type fixPass struct {
 // RunFixes asks once about several fixes of one action on one connection, and runs those that the person said yes to,
 // one after another. A member whose dry run fails is left out and named; after the yes each is made and previewed again,
 // and where anything differs the person is asked again.
-func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (_ FixesOutcome, retErr error) {
+func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (FixesOutcome, error) {
 	var outcome FixesOutcome
 	if !h.changeListConsent {
 		return outcome, resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
@@ -121,15 +121,16 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 	if len(members) > MaxFixes {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Too many findings for one question.")
 	}
-	pass := &fixPass{}
+	pass := new(fixPass)
 	if len(members) != 0 {
-		requests, err := fixRequests(ctx, members)
-		if err != nil {
-			return nil, err
+		requests, invalid := fixRequests(ctx, members)
+		if invalid != nil {
+			return nil, invalid
 		}
-		_, pin, displayName, release, err := h.checkBulkSet(ctx, plugin, requests, bulkPin{})
-		if err != nil {
-			return nil, err
+		var unpinned bulkPin
+		_, pin, displayName, release, refused := h.checkBulkSet(ctx, plugin, requests, unpinned)
+		if refused != nil {
+			return nil, refused
 		}
 		defer release()
 		if err = h.checkBulkProviderAccess(ctx, plugin, requests, pin.ActionObservation); err != nil {
@@ -141,12 +142,12 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 		pass.left = append(pass.left, plannedLeft(pass.displayName, one.Reference, one.Reason))
 	}
 	for i := range members {
-		if err := h.previewMember(ctx, plugin, &members[i], pass); err != nil {
+		if failed := h.previewMember(ctx, plugin, &members[i], pass); failed != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			pass.left = append(pass.left, plannedLeft(pass.displayName, members[i].Request.Reference,
-				apperror.ForResource(err, "").Detail))
+				apperror.ForResource(failed, "").Detail))
 		}
 	}
 	return pass, nil
@@ -229,9 +230,9 @@ func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMembe
 		},
 	})
 	if len(pass.targets) == 1 {
-		stamp, err := sourceStamp(action.Context, action.source)
-		if err != nil {
-			return err
+		stamp, unstamped := sourceStamp(action.Context, action.source)
+		if unstamped != nil {
+			return unstamped
 		}
 		if pass.question, err = h.actionQuestion(action.Context, plugin, &action, nil, stamp); err != nil {
 			return err
@@ -329,6 +330,7 @@ func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.A
 	confirmation.Planned, confirmation.Origin = planned, nil
 	// What the first object's own question says of it alone is not said of them all.
 	confirmation.Facts, confirmation.DependentCounts, confirmation.LinkedEvidence = nil, nil, nil
+	//nolint:exhaustruct // Each object's changes and notes are the plan's own rows.
 	confirmation.Context = &access.RunContext{CheckID: reason.CheckID, CheckTitle: reason.CheckTitle, SuggestedBy: reason.SuggestedBy}
 	return confirmation, requests
 }

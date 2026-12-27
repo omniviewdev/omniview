@@ -222,7 +222,9 @@ func (s *Service) firing(in findingRequest) []fix.Chosen {
 		return nil
 	}
 	chosen := []fix.Chosen{chosenOf(in, named)}
-	for f := range s.config.Engine.Findings(checks.Query{Connection: of.ID, Check: named.Check}).All() {
+	var query checks.Query
+	query.Connection, query.Check = of.ID, named.Check
+	for f := range s.config.Engine.Findings(query).All() {
 		if f.ID != named.ID && f.Plugin == named.Plugin && fires(f) {
 			chosen = append(chosen, chosenOf(in, f))
 		}

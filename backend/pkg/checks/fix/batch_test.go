@@ -69,8 +69,8 @@ func TestEachFindingOfSeveralIsARunOfItsOwn(t *testing.T) {
 	assert.Equal(t, "finding-1", b.members[0].Run.Origin.FindingID)
 	assert.Equal(t, "finding-2", b.members[1].Run.Origin.FindingID)
 	for _, one := range chosen("finding-1", "finding-2") {
-		state, err := c.UnderWay(window(t), one.Finding)
-		require.NoError(t, err)
+		state, unread := c.UnderWay(window(t), one.Finding)
+		require.NoError(t, unread)
 		assert.Equal(t, fix.StateVerifying, state, one.Finding.ID)
 	}
 }
@@ -102,8 +102,8 @@ func TestAQuestionThatIsRefusedLeavesNoRunOfAnyFinding(t *testing.T) {
 
 	require.NoError(t, err)
 	for _, one := range chosen("finding-1", "finding-2") {
-		state, err := c.UnderWay(window(t), one.Finding)
-		require.NoError(t, err)
+		state, unread := c.UnderWay(window(t), one.Finding)
+		require.NoError(t, unread)
 		assert.Empty(t, state)
 	}
 }

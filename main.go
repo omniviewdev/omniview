@@ -1359,7 +1359,7 @@ func main() {
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
 		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
 		Press: func(ctx context.Context, pluginID, token string) (context.Context, func(), error) {
-			return actions.FollowPress(actionService, ctx, pluginID, token)
+			return actions.FollowPress(ctx, actionService, pluginID, token)
 		},
 	})
 	if checkServiceErr != nil {
