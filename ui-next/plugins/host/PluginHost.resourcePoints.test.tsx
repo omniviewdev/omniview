@@ -1414,6 +1414,33 @@ describe('the host\'s cards in the Overview of a resource', () => {
     });
   });
 
+  it('asks a card again when a window that was hidden is seen, with no demand meanwhile', async () => {
+    vi.stubGlobal('__cardAsks', 0);
+    const { authority } = await mount('detail', [carded('gears', [{ run: 'counted' }])], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked1');
+    });
+    const ended = vi.spyOn(authority, 'endDemand');
+    const see = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      see(true);
+      expect(ended).toHaveBeenCalled();
+      see(false);
+      await waitFor(() => {
+        expect(cardOf('gears card')).toHaveTextContent('Asked2');
+      });
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+  });
+
   it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
     await mount('detail', [carded('gears')], { overview: true });
     await shownCards('gears card');

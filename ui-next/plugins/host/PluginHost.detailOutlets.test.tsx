@@ -524,6 +524,23 @@ it('shows at most three items of one contributor in the owner’s header menu, s
   expect(drawn()).toEqual(['Copy name', 'Item a', 'Item b', 'Item c', 'Describe item', 'Show inspection']);
 });
 
+it('closes an open header menu with the window, whose page stays', async () => {
+  await mount();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  expect(screen.getByRole('menu')).toBeVisible();
+  try {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.queryByRole('menuitem', { name: 'Show inspection' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Owner facts' })).toBeInTheDocument();
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+});
+
 it('opens an independent destination from the header menu, and leaves out an item whose destination is not there', async () => {
   const { set } = await mount();
   const user = userEvent.setup();
