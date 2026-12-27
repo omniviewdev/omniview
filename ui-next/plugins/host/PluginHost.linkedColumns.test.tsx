@@ -19,7 +19,7 @@ import { NO_ROUTE } from './route';
 
 const reads = vi.hoisted(() => [] as GraphLinkedRequest[]);
 /** What the next drawing of the read says, and a way to have it drawn. */
-const link = vi.hoisted(() => ({ count: 1, overtaken: false, again: () => undefined as void }));
+const link = vi.hoisted(() => ({ count: 1, overtaken: false, again: (): void => undefined }));
 
 vi.mock('@omniviewdev/runtime/api', async (original) => ({
   ...await original<Record<string, unknown>>(),
@@ -34,6 +34,7 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
     link.again = () => {
       turn((n) => n + 1);
     };
+
     return {
       state: link.overtaken ? { phase: 'unavailable', error: { reason: 'population_changed', message: 'Changed.' } } : { phase: 'ready' }, refresh: async () => undefined,
       data: {

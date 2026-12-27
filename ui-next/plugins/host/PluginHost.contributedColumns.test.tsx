@@ -39,7 +39,7 @@ const wire = vi.hoisted(() => ({
   linked: 'gadget-1',
   /** The next read of links is thrown away as one that changes overtook. */
   overtaken: false,
-  again: () => undefined as void,
+  again: (): void => undefined,
 }));
 
 vi.mock('./contributedColumns', async (original) => {
@@ -57,6 +57,7 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
         again((n) => n + 1);
       };
     }
+
     if (binding?.read === 'linked' && wire.overtaken) {
       return {
         data: undefined, state: { phase: 'unavailable', error: { reason: 'population_changed', message: 'Resources changed while the graph was being read.' } },
