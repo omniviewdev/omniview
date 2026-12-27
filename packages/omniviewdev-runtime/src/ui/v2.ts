@@ -58,7 +58,7 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 // What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
