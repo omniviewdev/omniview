@@ -1955,6 +1955,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
 
   // ports.hidden: the tool listens to the host only while it is on screen: before it was ever shown, with the panel open on another tool, with the panel hidden and after the person went to another tool, the host was asked for nothing and nothing of the
   // tool is listened to (every handler taken off: the counts of On and of its removals say so), and what the host says meanwhile is not read; shown again, it asks and listens again.
+  /** How many of the host's events the tool listens to while it is on screen (PortsStore.ts, `registrations`). */
+  const HEARD = 7;
   sections.hidden = async (ctx) => {
     const { engine, vp } = ctx;
     const tag = `${engine} ${vp}`;
@@ -1980,11 +1982,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       expectState('with the panel open on another tool', await state(), { listed: 0, on: 0, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool on screen', await state(), { listed: 1, on: 6, off: 0, handlers: 6, names: 1 });
+      expectState('with the tool on screen', await state(), { listed: 1, on: HEARD, off: 0, handlers: HEARD, names: 1 });
       await page.click('[data-shell-part="panelToggle"]');
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with the panel hidden', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
+      expectState('with the panel hidden', await state(), { listed: 1, on: HEARD, off: HEARD, handlers: 0, names: 0 });
       // What the host says while nobody looks is not read: no handler is there for it, and the list is not asked for. The list the host answers with changes meanwhile (the forward `api` is gone and another, `late`, is there: as many forwards as before),
       // and the tool, shown again, draws that one.
       const meanwhile = SET.map((entry) => (entry.id === 'api' ? { ...entry, id: 'late' } : entry));
@@ -1999,20 +2001,20 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         { session: SET[0], list: meanwhile },
       );
       await frames(page, 3);
-      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
+      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: HEARD, off: HEARD, handlers: 0, names: 0 });
       await perturb(ctx, page, 'reopen');
       await page.click('[data-shell-part="panelToggle"]');
       const wantedIds = meanwhile.map((entry) => entry.id).sort();
       const refreshed = await waitFor(page, (want) => JSON.stringify([...window.__t.ids()].sort()) === JSON.stringify(want), wantedIds, 6000);
       if (!refreshed) problems.push(`shown again, the tool draws ${JSON.stringify(await page.evaluate(() => window.__t.ids()))}, not the forwards the host lists now (${JSON.stringify(wantedIds)}): the list it read was not drawn`);
-      expectState('with the panel shown again', await state(), { listed: 2, on: 12, off: 6, handlers: 6, names: 1 });
+      expectState('with the panel shown again', await state(), { listed: 2, on: 2 * HEARD, off: HEARD, handlers: HEARD, names: 1 });
       await page.getByRole('tab', { name: 'Terminal' }).click();
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with another tool on screen', await state(), { listed: 2, on: 12, off: 12, handlers: 0, names: 0 });
+      expectState('with another tool on screen', await state(), { listed: 2, on: 2 * HEARD, off: 2 * HEARD, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool chosen again', await state(), { listed: 3, on: 18, off: 12, handlers: 6, names: 1 });
+      expectState('with the tool chosen again', await state(), { listed: 3, on: 3 * HEARD, off: 2 * HEARD, handlers: HEARD, names: 1 });
       check('ports.hidden', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
     } finally {
       await page.context().close();

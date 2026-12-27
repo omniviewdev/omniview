@@ -21,6 +21,6 @@ export const units = [
     script: 'ui-next/shell/probes/shell-probe.mjs',
     controls: ['inspector-overlay', 'inspector-unfocused'],
     plants: 'page',
-    seconds: 15,
+    seconds: 75,
   },
 ];

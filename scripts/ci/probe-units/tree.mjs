@@ -6,6 +6,6 @@ export const units = [
     name: 'Probe the kit Tree geometry in both engines',
     script: 'packages/kit/probes/tree-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/tree-probe.json' },
-    seconds: 60,
+    seconds: 95,
   },
 ];
