@@ -157,8 +157,9 @@ func switchesOfToday(t *testing.T) map[string]switchRow {
 
 	return map[string]switchRow{
 		"nothing off": {edit: func(*Config) {}},
-		// The owner's switch does not end a loan today: the borrower's tool and its list_connections keep it.
-		"the plugin switch":     {edit: func(c *Config) { c.PluginEnabled["kubernetes"] = false }, gone: kubernetes},
+		// Off means off: the owner's switch ends what it lends too.
+		"the plugin switch": {edit: func(c *Config) { c.PluginEnabled["kubernetes"] = false },
+			gone: append(slices.Clone(kubernetes), switchStatus), unnamed: map[string][]string{"flux": {"prod", "test"}}},
 		"the borrower's switch": {edit: func(c *Config) { c.PluginEnabled["flux"] = false }, gone: []string{switchStatus}},
 		"preset none":           {edit: func(c *Config) { c.Global.Preset = actions.PresetNone }, gone: everyEntry()},
 		"preset read-only":      {edit: func(c *Config) { c.Global.Preset = actions.PresetReadOnly }, gone: []string{switchCreate, switchDelete, switchCheck, switchRemove, switchList, switchPing, switchStatus}},

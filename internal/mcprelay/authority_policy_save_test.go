@@ -159,3 +159,35 @@ func TestRulesSavedWhileWritesAreAdmitted(t *testing.T) {
 	a.UpdatePolicy(blocked)
 	require.ErrorIs(t, run(), errAuthority)
 }
+
+// A write that began was allowed then: a rule that now asks about it ends it neither when the person saves that rule nor when
+// a new list of the connections has its connection inherit it.
+func TestAWriteThatBeganGoesOnUnderARuleThatNowAsks(t *testing.T) {
+	asks := ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{"plugin_write": {Confirm: new(true)}}}}
+	listed := func(former ...string) idView {
+		return idView{"plugin": {"c1": {stated: true, former: former}}}
+	}
+	for name, change := range map[string]func(*Authority, Config){
+		"a saved rule": func(a *Authority, next Config) {
+			next.Connections = map[string]map[string]ConnectionPolicy{"plugin": {"c1": asks}}
+			a.UpdatePolicy(next)
+		},
+		"a new list": func(a *Authority, next Config) {
+			next.ids = listed("old")
+			a.narrow(next)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, cfg, tool, ctx := savedRuleFixture(t, false)
+			cfg.Connections, cfg.ids = map[string]map[string]ConnectionPolicy{"plugin": {"old": asks}}, listed()
+			a.UpdatePolicy(cfg)
+			bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+			require.NoError(t, err)
+			require.True(t, a.begins(bound))
+
+			change(a, cfg.clone())
+
+			require.NoError(t, bound.Err())
+		})
+	}
+}

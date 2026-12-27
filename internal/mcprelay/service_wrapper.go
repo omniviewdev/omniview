@@ -641,6 +641,17 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
 			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
 		}
+		// What it lends opens with it, which the line about its own tools does not say.
+		if lent := next.opensLoans(pluginID); lent > 0 {
+			line := "\n1 connection that it lends opens again."
+			if lent > 1 {
+				line = fmt.Sprintf("\n%d connections that it lends open again.", lent)
+			}
+			open, why, explained := strings.Cut(message, explains)
+			if message = open + line; explained {
+				message += explains + why
+			}
+		}
 		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
 			map[string]string{"agent content": onOff(content)}), nil
 	})
@@ -1019,6 +1030,9 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 		return err
 	}
 	err = s.updateSettings(revoking(ctx, level == actions.AccessBlocked), func(before, next *Config) (access.Confirmation, error) {
+		if level == actions.AccessAllowed && before.ownerClosed(scope) {
+			return settingsWithoutConfirmation(errOwnerClosed)
+		}
 		if setErr := next.SetConnectionAccess(scope, level); setErr != nil {
 			return settingsWithoutConfirmation(setErr)
 		}
@@ -1271,7 +1285,7 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.EnabledSource = "graph-reads-off"
 	case !scope.global() && !cfg.connectionAllowed(scope):
 		view.EnabledSource = "connection-blocked"
-		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == actions.AccessInherit && cfg.ConnectionAccess(scope.OwnerID, scope.ConnectionID) {
+		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == actions.AccessInherit && !cfg.ownerClosed(scope) {
 			view.EnabledSource = "connection-not-allowed"
 		}
 	case view.OverrideEnabled != nil:

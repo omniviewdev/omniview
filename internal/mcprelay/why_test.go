@@ -148,13 +148,9 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 	require.False(t, r.view(t, "beta").Gone)
 	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "beta"), "a listed connection's")
 
-	// Nothing is listed: the list may only have failed, and no rule is called gone by it.
+	// Nothing is listed: the list may only have failed, so what was gone before it stays so.
 	r.list(t)
-	views, err := r.service.ListConnectionPolicies(r.settingsCtx)
-	require.NoError(t, err)
-	for _, view := range views {
-		require.NotEqual(t, "alpha", view.ConnectionID)
-	}
+	require.True(t, r.view(t, "alpha").Gone)
 
 	r.claim(t, "one<alpha", "beta")
 	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"), "a claimed id")

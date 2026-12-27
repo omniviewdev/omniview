@@ -47,6 +47,7 @@ var (
 	errNoReach      = errors.New("what agents may do is one of never, read, change or default")
 	errNotListed    = errors.New("the connection is not listed any more")
 	errDefaultReach = errors.New("the default is one of never or read")
+	errOwnerClosed  = errors.New("agents are kept out of this connection on the plugin that lends it: allow it there first")
 )
 
 // canChange says whether a tool can do more than read. Only what the host itself knows to read does no more: the word of a plugin
@@ -433,6 +434,10 @@ func chooseReach(before, next *Config, scope Scope, reach Reach, named, label st
 	if _, listed := before.ids[scope.PluginID][scope.ConnectionID]; !listed && scope.ConnectionID != "" && scope.OwnerID == "" {
 		// A row of an id that is not listed stands for other connections, which no question here would name.
 		return settingsWithoutConfirmation(errNotListed)
+	}
+	if (reach == ReachRead || reach == ReachChange) && before.ownerClosed(scope) {
+		// The choice would open nothing now, and the loan at a later yes for the owner that does not name it.
+		return settingsWithoutConfirmation(errOwnerClosed)
 	}
 	if err := next.setReach(scope, reach); err != nil {
 		return settingsWithoutConfirmation(err)

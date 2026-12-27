@@ -44,6 +44,8 @@ type oneObject struct {
 	listed, reached atomic.Value
 	// unread has its plugin answer no catalog.
 	unread atomic.Bool
+	// beside has it list a second connection.
+	beside atomic.Bool
 	// unsaid has it give no revision any more.
 	unsaid bool
 	writes []resourcev2.MutationRequest
@@ -99,6 +101,9 @@ func (o *oneObject) Catalog(ctx context.Context, request resourcev2.CatalogReque
 func (o *oneObject) LoadConnections(context.Context) ([]sdktypes.Connection, error) {
 	listed, _ := o.listed.Load().(sdktypes.Connection)
 	listed.ID, listed.Name = "route-a", "Disconnected cluster"
+	if o.beside.Load() {
+		return []sdktypes.Connection{listed, {ID: "route-b", Name: "Another cluster"}}, nil
+	}
 	return []sdktypes.Connection{listed}, nil
 }
 
@@ -518,11 +523,24 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 		change(object.generatedNativeSource)
 	}
 	another := func(source *generatedNativeSource) { source.revision, source.typeCount = "two", 2 }
+	// Another connection of the plugin that the person blocked: the one that is asked about must not inherit its block while
+	// the plugin lists nothing.
+	blockedBeside := func(t *testing.T, h *harness, o *oneObject) {
+		o.beside.Store(true)
+		controller, ok := h.relay.connections.(resource.Controller)
+		require.True(t, ok)
+		_, err := controller.LoadConnections(invocation.HostContext(t.Context()), "alpha")
+		require.NoError(t, err)
+		h.relay.resync()
+		require.NoError(t, h.service.SetAgentReach(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, ReachNever))
+	}
 	for _, tc := range []struct {
 		name      string
+		setup     func(*testing.T, *harness, *oneObject)
 		meanwhile func(*testing.T, *harness, *oneObject)
 		want      consentError
 	}{
+		{name: "its plugin was restarted while another connection is blocked", setup: blockedBeside, meanwhile: restart},
 		{name: "another type was added", meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { catalog(o, another) }},
 		{name: "its plugin was restarted", meanwhile: restart},
 		{name: "its plugin was restarted, and has another type", meanwhile: func(t *testing.T, h *harness, o *oneObject) {
@@ -558,6 +576,9 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 			t.Run(operation+", "+tc.name, func(t *testing.T) {
 				h, object, write := newPinnedHarnessOf(t, "sha256:same")
 				object.set("one", "7", nil)
+				if tc.setup != nil {
+					tc.setup(t, h, object)
+				}
 				change := map[string]any{}
 				if operation == "update" {
 					change["input"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}

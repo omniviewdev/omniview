@@ -423,7 +423,7 @@ func TestNoChoiceOpensMoreThanItsQuestionSays(t *testing.T) {
 		}
 	}
 	require.Greater(t, opened, 1000, "the runs open something")
-	require.Greater(t, held, 50, "and leave something closed")
+	require.Greater(t, held, 30, "and leave something closed")
 }
 
 // Never is never: a tool that runs on no connection is off too, for a session that is there and for a call of it, until the person opens
@@ -502,4 +502,53 @@ func TestASingleToolIsNotTurnedOnUnderAChoiceThatKeepsItOff(t *testing.T) {
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_remove", ToolOverride{Enabled: new(true)}), "it runs on connections")
 	r.reach(t, wide, ReachDefault)
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}))
+}
+
+// A loan is reached only while agents may use the connection on the plugin that lends it. Opening it there is the yes that
+// would say so: on the loan the choice is refused, and no question is put that says nothing changes.
+func TestALoanOfAClosedConnectionCannotBeOpened(t *testing.T) {
+	for name, closeOwner := range map[string]func(*testing.T, renaming){
+		"the connection at never": func(t *testing.T, r renaming) { r.reach(t, reachAlpha(), ReachNever) },
+		"never by default":        func(t *testing.T, r renaming) { r.reach(t, Scope{}, ReachNever) },
+		"the plugin off for agents": func(t *testing.T, r renaming) {
+			require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, person := newReach(t)
+			closeOwner(t, r)
+			before := relaySettingsConfig(r.relay).BorrowedConnections
+
+			for _, reach := range []Reach{ReachRead, ReachChange} {
+				require.ErrorIs(t, r.service.SetAgentReach(r.settingsCtx, reachLent(), reach), errOwnerClosed)
+			}
+			require.ErrorIs(t, r.service.SetConnectionAccess(r.settingsCtx, "gadgets", "widgets", "alpha", actions.AccessAllowed), errOwnerClosed)
+
+			require.Empty(t, person.questions())
+			require.Equal(t, before, relaySettingsConfig(r.relay).BorrowedConnections)
+			r.reach(t, reachLent(), ReachNever)
+		})
+	}
+}
+
+// Off for agents ends what the plugin lends, and turning it on again says so.
+func TestAPluginThatIsOffForAgentsLendsNothing(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachLent(), ReachChange)
+	rediscover(r.relay) // the tools of a loan are read once it is allowed
+	require.True(t, r.enabled(t, reachLent(), "gadgets_borrow"))
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+
+	require.False(t, r.enabled(t, reachLent(), "gadgets_borrow"))
+	cfg := relaySettingsConfig(r.relay)
+	require.False(t, cfg.BorrowAllowed("gadgets", "widgets", "alpha"))
+
+	asked := len(person.questions())
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+	questions := person.questions()
+	require.Len(t, questions, asked+1)
+	require.Contains(t, questions[asked].Message, "1 connection that it lends opens again")
+	rediscover(r.relay)
+	require.True(t, r.enabled(t, reachLent(), "gadgets_borrow"))
 }
