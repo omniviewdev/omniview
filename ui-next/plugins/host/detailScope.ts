@@ -140,7 +140,6 @@ export function detailResourceParams(identity: DetailIdentity, params: Readonly<
 }
 
 const noop = () => undefined;
-
 /** The subscription of a store nobody watches: one function for every render, so that the hook never subscribes again to nothing. */
 const idle = () => noop;
 const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
