@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { treeFields } from './fields';
 import { COVERED } from './conceal';
-import { overviewSections } from './overview';
+import { derivedSections } from './view/derived.corpus';
 import { nameWords } from './words';
 
 const text = (value: string): Value => ({ kind: 'string', value });
@@ -25,7 +25,7 @@ const body = map({
 
 describe('the overview of an object of a type nobody knows in advance', () => {
   it('says the columns of the type with the identity, and not those shown only wide', () => {
-    const [identity] = overviewSections({ provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'storeRoom', value: 'shop' }], id: 'alpha' }, undefined, body, presentation);
+    const [identity] = derivedSections({ provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'storeRoom', value: 'shop' }], id: 'alpha' }, undefined, body, presentation);
     expect(identity).toMatchObject({ rows: [{ label: 'Name' }, { label: 'Store room' }, { label: 'Age' }, { label: 'Issuer', cell: { kind: 'text', text: 'selfsigned' } }] });
   });
 
@@ -65,7 +65,7 @@ describe('the overview of an object of a type nobody knows in advance', () => {
   it('leaves a covered column to its tree, where it can be revealed', () => {
     const typed: TypePresentation = { ...presentation, columns: [{ id: 'link', title: 'Link', path: ['config', 'link'], cell: 'text', priority: 0 }] };
     const address = { provider: 'acme', authority: 'a1', type: 'cogs', id: 'beta', scope: [] };
-    const ids = (body: Value) => overviewSections(address, 'beta', body, typed)[0];
+    const ids = (body: Value) => derivedSections(address, 'beta', body, typed)[0];
     expect(JSON.stringify(ids(map({ config: map({ link: text('plain') }) })))).toContain('field:link');
     expect(JSON.stringify(ids(map({ config: map({ link: COVERED }) })))).not.toContain('field:link');
   });
