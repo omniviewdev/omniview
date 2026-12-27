@@ -107,7 +107,8 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
 
       const next = (listed ?? []).map(asTheme);
       setRecords(next);
-      setDraft(startDraft(base, next));
+      // Read again when its hidden page is shown: what is being edited stays.
+      setDraft((current) => current ?? startDraft(base, next));
     }, (failure: unknown) => {
       if (active) {
         setError(errorMessage(failure, 'open'));

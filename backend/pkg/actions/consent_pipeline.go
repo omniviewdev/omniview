@@ -14,7 +14,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -432,12 +431,12 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
 	}
-	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	subject.Name = apperror.RedactedDisplayText(subject.Name)
 	if subject.Name == "" {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
-	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	subject.Meta = apperror.RedactedDisplayText(subject.Meta)
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil

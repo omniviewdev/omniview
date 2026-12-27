@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -527,7 +528,7 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 	if v.Logs == nil {
 		return wholePlan(v)
 	}
-	return listPlan(v.Logs.Lines, true, askFewerLines, func(line *sdklogs.LogLine) any {
+	return listPlan(followedLines(v.Logs.Lines), true, askFewerLines, func(line *sdklogs.LogLine) any {
 		defused := *line
 		defused.Content = plainShown(defused.Content)
 		return &defused
@@ -536,6 +537,32 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 		out.Cut = cut // the newest line came first, and the lines are in their order
 		return out
 	})
+}
+
+// followedLines is the lines of a read without what a line before announced in them: each line is shown by itself, and the
+// one that says "Bearer", names a credential or starts a private key may be another. The lines of each source are followed,
+// oldest first, before the reply takes the newest. A read starts somewhere in a source, so its first line of each is read
+// as though nothing came before it. It is lines itself where none changes.
+func followedLines(lines []sdklogs.LogLine) []sdklogs.LogLine {
+	sources := map[string]*devdiag.Following{}
+	var out []sdklogs.LogLine // a copy, made at the first change
+	for i := range lines {
+		source := sources[lines[i].SourceID]
+		if source == nil {
+			source = new(devdiag.Following)
+			sources[lines[i].SourceID] = source
+		}
+		if content := source.Hide(lines[i].Content); content != lines[i].Content {
+			if out == nil {
+				out = slices.Clone(lines)
+			}
+			out[i].Content = content
+		}
+	}
+	if out == nil {
+		return lines
+	}
+	return out
 }
 
 // metricsReply keeps the newest points of every series of a metric read. An entry of the plan is the point of each series that

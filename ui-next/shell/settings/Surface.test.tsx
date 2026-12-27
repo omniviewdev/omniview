@@ -659,7 +659,7 @@ describe('a secret typed while the other window changes it', () => {
 });
 
 describe('a body that is mounted anew', () => {
-  // The Settings window's body is keyed by the host's request: each request for a page mounts a new one over the same session and form. Whatever the way it comes, a secret that is being typed never outlives the body it was typed in.
+  // A body that is mounted anew (the sheet opened again) is over the same session and form. Whatever the way it comes, a secret that is being typed never outlives the body it was typed in.
   it('holds no secret text in the form: a refused secret is gone from the vault after any remount', async () => {
     const m = await mount({ stored: { 'telemetry.endpoint_header': false } });
     await goToAdvancedPrivacy(m);

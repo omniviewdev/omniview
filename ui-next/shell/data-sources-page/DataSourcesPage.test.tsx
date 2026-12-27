@@ -56,7 +56,7 @@ async function open(client: DataSourcesPageDeps['client'], { twin = credentials(
   const element = <page.Page {...({ connections: { store: connections.source }, tabs: window.tabs } as unknown as Parameters<typeof page.Page>[0])} />;
   const view = render(element);
   await flush();
-  return { view, twin, again: () => render(element), closeTab: window.close };
+  return { view, twin, again: () => render(element), closeTab: window.close, marked: window.marked };
 }
 
 const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen) => {
@@ -562,6 +562,33 @@ describe('the Data sources page', () => {
     answers = true;
     await click('Retry');
     expect(screen.getByRole('heading', { name: 'Connect your first source' })).toBeTruthy();
+  });
+
+  // A close of the tab forgets a typed secret, so the tab asks: the mark is what every close asks about.
+  it('marks its tab while a secret is typed, and only then', async () => {
+    const { client } = world();
+    const { marked, view } = await open(client);
+    const added = heldSince();
+    await addAt();
+    expect(marked()).toBe(false);
+    expect(added()).toEqual(['Metrics server']);
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    expect(marked()).toBe(true);
+    // The tab speaks for the draft: it is not asked about twice.
+    expect(added()).toEqual([]);
+    view.unmount();
+    expect(marked()).toBe(true);
+  });
+
+  it('takes the mark back when the secret is forgotten', async () => {
+    const { client } = world();
+    const { marked } = await open(client);
+    await addAt();
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    await click('Sources');
+    expect(marked()).toBe(false);
   });
 
   it('forgets a typed secret when the wizard is left and when the tab is closed', async () => {

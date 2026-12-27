@@ -203,8 +203,14 @@ export function world(over: World = {}) {
 export function tabStrip() {
   let state: { order: string[]; tabs: Record<string, unknown> } = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } };
   const listeners = new Set<() => void>();
+  let unsaved = false;
   return {
+    /** Whether the page marked its tab as holding what a close would lose. */
+    marked: () => unsaved,
     tabs: {
+      setUnsaved: (_id: string, value: boolean) => {
+        unsaved = value;
+      },
       getSnapshot: () => state,
       subscribe: (listener: () => void) => {
         listeners.add(listener);

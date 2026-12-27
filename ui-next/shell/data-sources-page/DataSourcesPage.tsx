@@ -25,7 +25,7 @@ import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, NEW_DRAFT, startOfDraft, typedIn, type Draft, type PageStore, type Tab } from './state';
+import { createPageStore, forgetSecrets, holdsTypedSecret, NEW_DRAFT, startOfDraft, typedIn, type Draft, type PageStore, type Tab } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -532,14 +532,28 @@ export function createDataSourcesPage(deps: DataSourcesPageDeps): HostPageDefini
     }
 
     watched.add(tabs);
-    tabs.subscribe(() => {
+    const own = () => {
       const { order, tabs: open } = tabs.getSnapshot();
-      const held = order.some((id) => {
+      return order.filter((id) => {
         const route = open[id]?.location.route;
         return route?.kind === undefined && route?.plugin === HOST_PLUGIN && route.contribution === DATA_SOURCES_PAGE;
       });
-      if (!held) {
+    };
+
+    // A close of the page's last tab forgets a typed secret, so the tab is marked while there is one: whatever would close it asks first.
+    const mark = (): void => {
+      const secret = holdsTypedSecret(store.getSnapshot().draft);
+      for (const id of own()) {
+        tabs.setUnsaved(id, secret);
+      }
+    };
+
+    store.subscribe(mark);
+    tabs.subscribe(() => {
+      if (own().length === 0) {
         forgetSecrets(store);
+      } else {
+        mark();
       }
     });
   };
