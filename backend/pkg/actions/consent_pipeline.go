@@ -432,12 +432,13 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
 	}
-	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	// Redacted as it was given, then cleaned: cleaning drops a control that stands where the name of a credential ends.
+	subject.Name = apperror.CleanDisplayText(agentout.Redact(subject.Name))
 	if subject.Name == "" {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
 	}
 	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
-	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	subject.Meta = apperror.CleanDisplayText(agentout.Redact(subject.Meta))
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil

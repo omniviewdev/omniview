@@ -187,7 +187,7 @@ func questionRecordTitle(descriptor *sdkaction.Descriptor, object string, input 
 	}
 	for i := range parts {
 		if parts[i].Value {
-			if parts[i].Text = agentout.Redact(apperror.CleanDisplayText(parts[i].Text)); parts[i].Text == "" {
+			if parts[i].Text = apperror.CleanDisplayText(agentout.Redact(parts[i].Text)); parts[i].Text == "" {
 				return ""
 			}
 		}

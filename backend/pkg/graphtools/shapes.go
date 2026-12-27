@@ -242,10 +242,11 @@ func redactSpelling(s string, factKey bool) (string, bool) {
 		spelling = visibleKey(s)
 	}
 	plain := agentout.Plain(spelling)
-	if reserved(plain) || plain != s && (reserved(s) || agentout.Redact(s) != s) {
+	if reserved(plain) || plain != s && reserved(s) {
 		return devdiag.Placeholder, false
 	}
-	text := agentout.Redact(plain)
+	// Redacted as it was given, which finds a credential that a control parts from its word, then as it is shown.
+	text := agentout.Redact(agentout.Plain(agentout.Redact(spelling)))
 	return text, text == plain
 }
 

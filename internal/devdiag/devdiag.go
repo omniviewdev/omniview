@@ -95,6 +95,15 @@ var (
 // A pattern that cannot match text does not run (see traitsOf): the log sinks call
 // Redact for every record.
 func Redact(text string) string {
+	// Before the patterns' own test: what is not seen can part the very word that the test looks for.
+	if misread(text) {
+		return redactMisread(text)
+	}
+	return redactWritten(text)
+}
+
+// redactWritten is [Redact] of text as it is written.
+func redactWritten(text string) string {
 	has := traitsOf(text)
 	if has == 0 {
 		return text

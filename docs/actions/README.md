@@ -88,7 +88,7 @@ A person's press in a menu runs such an action too, from the host's own window o
 
 ### Host developers: never format the request messages
 
-The delegation token is a bearer credential for one call. The Go protobuf runtime ignores `debug_redact`, so `String()`, `prototext`, `protojson` and every `%v` of a generated request message print its bytes, and so does any message that holds one. The host therefore never formats, logs, traces or wraps a generated request message of the action wire, and never puts one in an error. It holds a token only as `resourcev2.DelegationToken`, which prints a fixed text under every verb. Log a class, never the error or the message. `TestADelegatedDispatchLeavesNoTokenInAnyLogSpanOrError` holds the paths a delegated call takes. Do not enable payload tracing on the action RPCs.
+The delegation token is a bearer credential for one call. The Go protobuf runtime ignores `debug_redact`, so `String()`, `prototext`, `protojson` and every `%v` of a generated request message print its bytes, and so does any message that holds one. The host therefore never formats, logs, traces or wraps a generated request message of the action wire, and never puts one in an error. It holds a token only as `resourcev2.DelegationToken`, which prints a fixed text under every verb. Log a class, never the error or the message. `TestADelegatedDispatchLeavesNoTokenInAnyLogSpanOrError` holds the paths a delegated call takes. Do not enable payload tracing on the action RPCs. The log redactor takes a token out of what `String()`, `prototext` and `protojson` write, because the field is named for a token; that is the last net, not a permission, and it does not read text that was quoted a second time (`%q` of a `String()`).
 
 ## Track, stop, and retry work
 

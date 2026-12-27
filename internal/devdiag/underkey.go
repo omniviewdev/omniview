@@ -9,6 +9,8 @@ type underKey struct {
 	// named: the line before held only the name of a credential. Its value is indented by more than indent, and with block it can have more lines than one.
 	named, block bool
 	indent       int
+	// bearer: a line ended with the word "bearer", and its token may begin the next line that has a word.
+	bearer bool
 }
 
 // redact is [Redact] for a line that follows the ones before.
@@ -19,6 +21,18 @@ func (u *underKey) redact(line string) string {
 		return hidden(line, body)
 	}
 	u.inKey = false
+	if u.bearer && body != "" {
+		u.bearer = false
+		token := strings.TrimLeft(body, `"'`)
+		if end := strings.IndexAny(token, " \t\"',;"); end >= 0 {
+			token = token[:end]
+		}
+		if looksIssued(token) {
+			line = strings.Replace(line, token, redacted, 1)
+			body = strings.TrimSpace(line)
+		}
+	}
+	u.bearer = u.bearer && body == "" || endsWithBearer(body)
 	if u.named && indentOf(line) > u.indent && (u.block || !isMember(body)) {
 		u.named = u.block
 		return hidden(line, body)
@@ -87,3 +101,20 @@ func onlyName(body string) (string, bool, bool) {
 }
 
 func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+
+// looksIssued says whether a word on a line of its own can be a token: eight characters or more, one of them a digit. A
+// sentence that ends in "bearer" is followed by the words of the next sentence.
+func looksIssued(word string) bool {
+	const shortest = 8
+	return len(word) >= shortest && strings.ContainsAny(word, "0123456789")
+}
+
+// endsWithBearer says whether the last word of a line is "bearer", as a person reads the line.
+func endsWithBearer(body string) bool {
+	if misread(body) {
+		shown, _ := shownText(body)
+		body = strings.TrimSpace(shown)
+	}
+	at := len(body) - len(bearerWord)
+	return at >= 0 && strings.EqualFold(body[at:], bearerWord) && (at == 0 || !inName(body[at-1]))
+}
