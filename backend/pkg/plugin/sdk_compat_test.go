@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"bytes"
 	"os"
 	"path"
 	"path/filepath"
