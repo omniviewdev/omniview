@@ -55,6 +55,8 @@ type CheckHost struct {
 	covered func()
 	// removed is told of a removed connection. It may be nil.
 	removed func(pluginID, connection string)
+	// lending is what two plugins' manifests give one of the other, and nil where nothing is lent.
+	lending func(contributor, owner string) PluginLending
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -104,6 +106,10 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 	// Signals is what the checks that bind a signal read.
 	Signals CheckSignals
+	// Lending is what the manifests of two plugins give the one of the other. With it the checks of a plugin run on the
+	// types of another's connections that are lent to it; without it on its own alone. It is asked with no lock of the
+	// host held.
+	Lending func(contributor, owner string) PluginLending
 }
 
 // CheckFixes hears what bears on the runs of fixes, by the plugin and connection that they are of. Every method only
@@ -145,6 +151,7 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
 	h.log, h.clock, h.wake, h.covered, h.removed = options.Log, options.Clock, options.Wake, options.Covered, options.Removed
+	h.lending = options.Lending
 	h.fixes = noCheckFixes{}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
@@ -259,8 +266,10 @@ func (h *CheckHost) notify(key ingestConnectionKey) {
 }
 
 // PacksChanged says that the checks of a plugin were loaded or unloaded. It is told of each connection of the plugin,
-// and with no connection when none is held.
+// and with no connection when none is held. Which connections the checks of a plugin run on may be another thing now:
+// each is looked at again.
 func (h *CheckHost) PacksChanged(pluginID string) {
+	h.LendingChanged()
 	var keys []ingestConnectionKey
 	h.mu.Lock()
 	for key := range h.connections {

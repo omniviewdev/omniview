@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 63,
+  "revision": 64,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:ea47a76f9c697f268722c0210d1ed97f6211c18c81ac791f5be7ec333eb895b3",
+  "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -256,6 +256,14 @@
     {
       "key": "export:Dimension",
       "since": 0
+    },
+    {
+      "key": "export:Draft",
+      "since": 64
+    },
+    {
+      "key": "export:DraftOptions",
+      "since": 64
     },
     {
       "key": "export:EditorSchemaDocument",
@@ -1642,6 +1650,10 @@
       "since": 0
     },
     {
+      "key": "export:useDraft",
+      "since": 64
+    },
+    {
       "key": "export:useFindings",
       "since": 39
     },
@@ -2972,6 +2984,30 @@
     {
       "key": "member:Dimension.selectsId",
       "since": 17
+    },
+    {
+      "key": "member:Draft.0",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.1",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.2",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.length",
+      "since": 64
+    },
+    {
+      "key": "member:DraftOptions.of",
+      "since": 64
+    },
+    {
+      "key": "member:DraftOptions.parse",
+      "since": 64
     },
     {
       "key": "member:Duration.$zero",
@@ -9022,6 +9058,10 @@
       "since": 25
     },
     {
+      "key": "member:SignalClaim.by",
+      "since": 64
+    },
+    {
       "key": "member:SignalClaim.dimensions",
       "since": 25
     },
@@ -9320,6 +9360,10 @@
     {
       "key": "member:SignalSeries.values",
       "since": 25
+    },
+    {
+      "key": "member:SignalSourceClaim.by",
+      "since": 64
     },
     {
       "key": "member:SignalSourceClaim.dimensions",

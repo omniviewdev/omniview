@@ -541,6 +541,7 @@ const EXTENSIONS_CONTROLS = {
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
   'update-swaps': /the update swapped the contributions in place/,
   'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
+  'reload-still': /in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -4273,7 +4274,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const chip = (target, name) => target.getByRole('button', { name: `Connection: ${name}`, exact: true });
   const focused = async (target) => target.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? '');
   // A choice of another connection made in the top row leads to a page, and a page that comes on screen takes the focus from the top row (`usePageEntry`): it is in the island, on the page's selected view tab, and not lost.
-  const onPage = async (target) => target.evaluate(() => (document.activeElement?.closest('[data-shell-region="island"]') ? `${document.activeElement.getAttribute('role')}: ${document.activeElement.textContent}` : ''));
+  /** Where the focus is on the page: the name of the Overview's scroll area when the focus is on it, which is the keyboard entry of a page that draws no strip (one tab is nothing to choose between). */
+  const onOverview = async (target) => target.evaluate(() => (document.activeElement?.matches('[data-shell-region="island"] [data-ov-part="view-frame-body"]') ? document.activeElement.getAttribute('aria-label') : document.activeElement?.tagName ?? ''));
   /**
    * Every row Home draws, as a person reads it, in the order of the NAMES whatever section a row is in (Recent takes the connections used last, most recent first, and the connections section the rest: where a row is does not say which
    * connection it is): the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
@@ -4712,13 +4714,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(page).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(page, 'south').waitFor({ timeout: 30_000 });
     await page.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(page)) === 'tab: Overview', 5_000).catch(() => undefined);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(page)) === 'Overview content', 5_000).catch(() => undefined);
     await asserting(
       'chip-focus',
       async () => page.evaluate(() => document.activeElement?.blur()),
-      async () => page.locator('[data-shell-region="island"] [role="tab"][aria-selected="true"]').filter({ visible: true }).focus(),
+      async () => page.locator('[data-shell-region="island"] [data-ov-part="view-frame-body"]').filter({ visible: true }).focus(),
       async () => {
-        assert.equal(await onPage(page), 'tab: Overview', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
+        assert.equal(await onOverview(page), 'Overview content', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
       },
     );
     assert.deepEqual(await itemsShown(page), southRows, `${engine}: the rows of the tab are south's`);
@@ -4953,7 +4955,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.deepEqual(await keysDrawn(landed), [], `${engine}: the key of a connection is in nothing the overview draws: no text, no accessible name, no tooltip`);
     assert.deepEqual(await crumbsOf(landed), ['Seam Connections', 'north'], `${engine}: the footer path is the plugin and the connection, by name`);
     assert.equal(await landed.locator('[data-detail-part="header"] nav').count(), 0, `${engine}: the overview header does not repeat the footer path`);
-    assert.deepEqual(await landed.getByRole('tablist', { name: 'Overview sections' }).getByRole('tab').allTextContents(), ['Overview'], `${engine}: the page's own strip is the one tab the plugin declared`);
+    assert.equal(await landed.getByRole('tablist', { name: 'Overview sections' }).count(), 0, `${engine}: the plugin declares one tab, which is nothing to choose between: the overview draws no strip`);
     await asserting(
       'overview-sidebar',
       async () => plant(landed, '[role="tree"]', '<div role="treeitem" aria-selected="true" aria-label="Items" data-decoy></div>'),
@@ -5313,8 +5315,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(fourth).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(fourth, 'south').waitFor({ timeout: 30_000 });
     await fourth.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(fourth)) === 'tab: Overview', 5_000).catch(() => undefined);
-    assert.equal(await onPage(fourth), 'tab: Overview', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(fourth)) === 'Overview content', 5_000).catch(() => undefined);
+    assert.equal(await onOverview(fourth), 'Overview content', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
     assert.deepEqual(await itemsShown(fourth), southRows, `${engine}: and the tab went to south`);
     assert.deepEqual(await readiness(), { north: 'CONNECTED', south: 'CONNECTED' }, `${engine}: the host says both are connected`);
     await strip(fourth).getByRole('tab', { name: 'Home', exact: true }).click();
@@ -15894,6 +15896,56 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => assert.deepEqual([await edgesBody().count(), await strip.getByRole('tab', { name: 'Edges' }).getAttribute('aria-selected'), await readable(second), await readable(third)], [1, 'true', false, true], `${engine}: after the reload the tab that was mounted stays chosen and is drawn anew, and the second generation's module is refused and the third's is read`),
     );
+
+    // 3a. NOTHING FLICKERS: a reload of the contributor on the Overview, watched at every frame. The page's tabs, its cards with their words and the sidebar's groups are the same in each, the old build's picture standing where the new one has yet to draw.
+    await strip.getByRole('tab', { name: 'Overview' }).click();
+    await reaches(shown('two'), 'the Overview to be drawn under the third generation');
+    await page.evaluate(() => {
+      // What is seen of a card: where a picture lies on a place, the picture.
+      const under = (card) => {
+        for (let at = card; at; at = at.parentElement) if (at.previousElementSibling?.hasAttribute('data-still')) return true;
+        return false;
+      };
+      const words = (card) => {
+        const copy = card.cloneNode(true);
+        for (const picture of copy.querySelectorAll('[data-still]')) picture.nextElementSibling?.remove();
+        return copy.textContent;
+      };
+      const read = () => JSON.stringify({
+        tabs: [...document.querySelectorAll('[role="tablist"][aria-label="Thing sections"] [role="tab"]')].map((tab) => tab.textContent),
+        cards: [...document.querySelectorAll('main [data-ov-part="section-card"]')].filter((card) => card.getClientRects().length > 0 && !under(card)).map(words),
+        sidebar: [...document.querySelectorAll('nav[aria-label="Seam Extension Owner navigation"] [role="treeitem"]')].map((row) => row.textContent),
+      });
+      const frames = [read()];
+      let pictured = false;
+      let stopped = false;
+      const sample = () => {
+        const seen = read();
+        if (!frames.includes(seen)) frames.push(seen);
+        pictured ||= document.querySelector('[data-still]') !== null;
+        if (!stopped) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      Reflect.set(window, '__still', () => {
+        stopped = true;
+        return { frames, pictured };
+      });
+    });
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    const again = await issue(PEER, 'the reload watched frame by frame');
+    await waitUntil('the reload watched frame by frame to reach the window and its pictures to be put away', async () => (await readable(third)) === false && (await page.locator('[data-still]').count()) === 0, 30_000);
+    await reaches(shown('two'), 'the Overview to be drawn again under the fourth generation');
+    const still = await page.evaluate(() => Reflect.get(window, '__still')());
+    await asserting(
+      'reload-still',
+      async () => {
+        still.frames.push('a frame without a card');
+      },
+      async () => {
+        still.frames.pop();
+      },
+      async () => assert.equal(still.frames.length, 1, `${engine}: in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups, with the same words: ${still.frames.join(' THEN ')}`),
+    );
     await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
@@ -15908,7 +15960,7 @@ async function checkExtensions(browser, engine, binary, work) {
         await headerDecoy.perturb();
       },
       headerDecoy.undo,
-      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(third)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
+      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(again)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
     const fourth = await issue(PEER, 'the same archive installed again');

@@ -365,6 +365,8 @@ func (sc *sourceCoordinator) lentFullLocked(owner, contributor string) bool {
 // RevokeLent ends every lent view that a plugin is a party to, when the plugin stops or is replaced: what it lent is no longer lent by what runs, and what it borrowed is not
 // borrowed by it.
 func (c *controller) RevokeLent(pluginID string) {
+	// The checks of the plugins that borrow look again too.
+	c.checkHost.Load().LendingChanged()
 	for _, l := range c.sources.lentViews(func(l *lentRead) bool { return l.owner.Plugin == pluginID || l.contributor.Plugin() == pluginID }) {
 		reason := lentReasonNotLent
 		if l.owner.Plugin == pluginID {

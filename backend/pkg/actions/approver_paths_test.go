@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -90,7 +91,7 @@ func (w *testWindows) caller(id uint) context.Context {
 	if ctx, ok := w.contexts[id]; ok {
 		return ctx
 	}
-	window := &commandTestWindow{Window: nil, id: id, closing: nil}
+	window := &commandTestWindow{Window: nil, id: id, closing: nil, mu: sync.Mutex{}, events: nil}
 	ctx := invocation.WithNativeWindowID(context.WithValue(w.t.Context(), application.WindowKey, window), id)
 	_, scope, err := w.windows.AdmitCaller(ctx)
 	require.NoError(w.t, err)

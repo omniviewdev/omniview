@@ -22,6 +22,8 @@ type UnsavedTab struct {
 	Plugin string `json:"plugin,omitempty"`
 	// Owner is the plugin of the page that a form of another plugin is on: its end takes the page, and the form with it.
 	Owner string `json:"owner,omitempty"`
+	// Kept is text that the window keeps for a plugin: an end after which the plugin runs again does not lose it.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.

@@ -124,16 +124,16 @@ func (r *reader) evaluations(route routes, published []*signals.Descriptor, subj
 	return possible
 }
 
-// recipeClaims are the claims that the recipes of the owner's catalog make of the providers of its route for a signal of a
-// subject. They are the one rule of who may be asked for a recipe: only a provider that the read reached, on its own
+// recipeClaims are the claims that the recipes of the owner's catalog, or of a plugin that is lent the subject's type
+// (lent.go), make of the providers of its route for a signal of a subject. They are the one rule of who may be asked for a recipe: only a provider that the read reached, on its own
 // connection, for recipes of a name that its own catalog says it evaluates. Only what a read asks about is derived, and
 // the claims are not kept: a read keeps what it chose of them.
 func (r *reader) recipeClaims(owner access.Key, subject signals.QuerySubject, signal string) []candidate {
-	own := r.catalogs[owner]
-	if own == nil || len(own.recipes[signal]) == 0 {
+	of := r.definitionsOf(owner, subject, signal)
+	if len(of.recipes) == 0 {
 		return nil
 	}
-	possible := r.evaluations(r.routes[owner], own.recipes[signal], subject)
+	possible := r.evaluations(r.routes[owner], of.recipes, subject)
 	claims := make([]candidate, len(possible))
 	for i, e := range possible {
 		derived := new(*e.desc)
@@ -142,8 +142,8 @@ func (r *reader) recipeClaims(owner access.Key, subject signals.QuerySubject, si
 		derived.RangeToCurrent = e.desc.RangeToCurrent && e.evaluator.RangeToCurrent
 		derived.Recipe = filled(e.desc.Recipe, r.routes[owner].values(e.key, derived.Source.DatasourceUID))
 		claims[i] = candidate{
-			provider: e.provider, desc: derived, failed: cmp.Or(own.failure, e.provider.failure), foreign: e.key.Plugin != owner.Plugin,
-			inputs: inputsOf(e.desc.Recipe), why: "",
+			provider: e.provider, desc: derived, failed: cmp.Or(of.failure, e.provider.failure), foreign: e.key.Plugin != owner.Plugin,
+			inputs: inputsOf(e.desc.Recipe), why: "", by: of.by,
 		}
 	}
 	return claims
@@ -253,10 +253,9 @@ func filled(recipe *signals.Recipe, values []BindingValue) *signals.Recipe {
 	return &out
 }
 
-// needsSource says whether the signal is one that the subject's plugin only defines.
+// needsSource says whether the signal is one that a plugin only defines.
 func (r *reader) needsSource(owner access.Key, subject signals.QuerySubject, signal string) bool {
-	own := r.catalogs[owner]
-	return own != nil && slices.ContainsFunc(own.recipes[signal], func(desc *signals.Descriptor) bool {
+	return slices.ContainsFunc(r.definitionsOf(owner, subject, signal).recipes, func(desc *signals.Descriptor) bool {
 		return desc.Applies.Covers(subject.Subject)
 	})
 }

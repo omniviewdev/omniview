@@ -192,7 +192,7 @@ func bySubject(list problems.Snapshot, plugin, connection string) map[string][]*
 func skippedChecks(coverage *resource.CheckConnectionCoverage, typ string) int {
 	count := 0
 	for i := range coverage.Engine.Rows {
-		if row := &coverage.Engine.Rows[i]; row.Type == typ && row.Skipped > 0 {
+		if row := &coverage.Engine.Rows[i]; row.Type == typ && row.Skipped > 0 && coverage.Counts(row.Check, typ) {
 			count++
 		}
 	}

@@ -59,6 +59,10 @@ type PreviewAnswer struct {
 	Changes  []sdkaction.Change `json:"changes"`
 	Warnings []string           `json:"warnings"`
 	Blockers []string           `json:"blockers"`
+	// Projected says what the finding's check would say after the changes, clears, still-fires or not-projected, and is
+	// empty where nothing was previewed. Opens are the titles of the checks that would come to fire.
+	Projected string   `json:"projected,omitempty"`
+	Opens     []string `json:"opens"`
 }
 
 // ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
@@ -167,10 +171,12 @@ func (s *Service) PreviewFix(ctx context.Context, request string) (*PreviewAnswe
 		return nil, fixError(err)
 	}
 	return &PreviewAnswer{
-		Fix:      fixOffer(&previewed.Offer),
-		Changes:  append([]sdkaction.Change{}, previewed.Preview.Changes...),
-		Warnings: append([]string{}, previewed.Preview.Warnings...),
-		Blockers: append([]string{}, previewed.Preview.Blockers...),
+		Fix:       fixOffer(&previewed.Offer),
+		Changes:   append([]sdkaction.Change{}, previewed.Preview.Changes...),
+		Warnings:  append([]string{}, previewed.Preview.Warnings...),
+		Blockers:  append([]string{}, previewed.Preview.Blockers...),
+		Projected: string(previewed.Projection.Finding),
+		Opens:     append([]string{}, previewed.Projection.Opens...),
 	}, nil
 }
 

@@ -9,7 +9,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 )
 
-type judgedAs struct{ judgement checks.Judgement }
+type judgedAs struct {
+	Judger
+	judgement checks.Judgement
+}
 
 func (j judgedAs) Judge(context.Context, string, string, string) (checks.Judgement, error) {
 	return j.judgement, nil
@@ -18,7 +21,7 @@ func (j judgedAs) Judge(context.Context, string, string, string) (checks.Judgeme
 // No fix is offered for an object with no incarnation, so no caller reaches this: two objects that have none are not
 // told apart, and nothing is written over either.
 func TestAFixThatWasBoundToNoIncarnationIsNotUndone(t *testing.T) {
-	c := &Coordinator{judge: judgedAs{checks.Judgement{State: checks.JudgeClear}}}
+	c := &Coordinator{judge: judgedAs{judgement: checks.Judgement{State: checks.JudgeClear}}}
 
 	_, err := c.same(t.Context(), Finding{}, bound{})
 

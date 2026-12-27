@@ -174,7 +174,7 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			answers[`{`+findingText+`}`])
 		assert.JSONEq(t, `{"fix":{"id":"restart","title":"Restart","kind":"action","effect":"write","rollback":"none",
 			"rollbackReason":"A restart is not undone.","offer":"abc"},
-			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"blockers":[]}`,
+			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"opens":[],"blockers":[]}`,
 			answers[`{`+findingText+`,"fix":"restart"}`])
 		assert.JSONEq(t, `{"record":"record-1"}`, answers[`{`+findingText+`,"fix":"restart","offer":"abc"}`])
 		assert.JSONEq(t, `{"runs":[{"fix":"restart","title":"Restart it","record":"record-1","state":"verifying","canRollBack":true}]}`,
@@ -258,7 +258,7 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		ended := started.Add(time.Minute)
 		offer := fix.Offer{ID: "restart", Kind: fix.KindAction, Verify: 90 * time.Second, Hash: "abc"}
 		r.fixes.offers = fix.Answer{State: checks.JudgeUnproven, Unproven: checks.JudgeOff, Offers: []fix.Offer{offer}}
-		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}}
+		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}, Projection: checks.Projection{Finding: checks.ProjectedFires, Opens: []string{"o"}}}
 		r.fixes.runs = []fix.Run{
 			{FixID: "restart", Record: "r2", State: fix.StateCleared, OfRun: "r1", Started: started, Ended: ended},
 			{FixID: "restart", Record: "r3", State: fix.StateRunning, Started: started},
@@ -272,6 +272,8 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"w"}, previewed.Warnings)
 		assert.Equal(t, []string{"b"}, previewed.Blockers)
+		assert.Equal(t, "still-fires", previewed.Projected)
+		assert.Equal(t, []string{"o"}, previewed.Opens)
 		runs, err := r.service.Fixes(context.Background(), `{`+findingText+`}`)
 		require.NoError(t, err)
 		assert.Equal(t, "r1", runs.Runs[0].OfRun)

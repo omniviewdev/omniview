@@ -1232,11 +1232,45 @@ describe('a sidebar entry that asks what its connection serves', () => {
     });
   };
 
+  it('shows what an open view drew until the new build of an update has drawn', async () => {
+    const { authority } = await serving();
+    const body = await screen.findByText(managerBody);
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(screen.getByText(body.textContent, { selector: '[data-still] *' })).toBeTruthy();
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(screen.getByText(managerBody)).toBeVisible();
+  });
+
   it('holds the place over an update, says nothing of the view being gone, and draws the new build by itself', async () => {
     const { authority } = await serving();
     expect(await screen.findByText(managerBody)).toBeVisible();
     await update(authority, 'peer-updated');
     expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('lists the same rows of the sidebar in every frame of an update', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const read = () => screen.queryAllByRole('treeitem').map(row => row.textContent).join('|');
+    const frames = new Set([read()]);
+    const observer = new MutationObserver(() => {
+      frames.add(read());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    observer.disconnect();
+    expect([...frames]).toHaveLength(1);
   });
 
   /** A build of the contributor whose view throws while it draws, and the next read answers it. */

@@ -330,14 +330,14 @@ func TestTheEndOfTheContextEndsTheQuestionAndTheWait(t *testing.T) {
 
 func TestARunOnALentConnectionCountsForBothPlugins(t *testing.T) {
 	run := &stoppableRun{plugin: "borrower", owner: "lender", connection: "c", label: "Upgrade", stopOpening: func() {}}
-	for _, scope := range []EndScope{{}, {"borrower", ""}, {"borrower", "c"}, {"lender", ""}, {"lender", "c"}} {
+	for _, scope := range []EndScope{{}, {"borrower", "", false}, {"borrower", "c", false}, {"lender", "", false}, {"lender", "c", false}} {
 		require.True(t, scope.cuts(run), "%+v", scope)
 	}
-	for _, scope := range []EndScope{{"lender", "another"}, {"another", "c"}} {
+	for _, scope := range []EndScope{{"lender", "another", false}, {"another", "c", false}} {
 		require.False(t, scope.cuts(run), "%+v", scope)
 	}
 	r := newRuns(nil)
-	r.holdScope(EndScope{"lender", "c"})
+	r.holdScope(EndScope{"lender", "c", false})
 	require.Error(t, r.refuses("borrower", "lender", "c"))
 	require.NoError(t, r.refuses("borrower", "", "c"))
 }

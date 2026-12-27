@@ -206,3 +206,27 @@ func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
 		assert.Equal(t, problems.StateOpen, say(reads, "binding", "shared"))
 	})
 }
+
+// Why a type that only another plugin's checks target is not checked is said in words, not by the code of the reason.
+func TestWhatIsNotCheckedForWantOfALoanIsSaidInWords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		reads := readers(t, r)
+		for _, one := range []struct {
+			reason resource.CheckCoverageReason
+			words  string
+		}{
+			{reason: resource.CheckCoverageNotLent, words: "not shared with the plugin of the check"},
+			{reason: resource.CheckCoverageNotFollowed, words: "nothing else reads what the check needs"},
+		} {
+			r.host.set(func() {
+				r.host.coverage = resource.CheckConnectionCoverage{Types: []resource.CheckTypeCoverage{{Type: "binding", Reason: one.reason}}, Reads: reads}
+			})
+			r.changed()
+
+			row := r.rows()["types:"+string(one.reason)]
+			require.NotNil(t, row)
+			assert.Equal(t, "Not checked: 1 type ("+one.words+"): binding. Checks: Anybody has rights.", row.Title)
+		}
+	})
+}

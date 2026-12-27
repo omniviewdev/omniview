@@ -1,4 +1,5 @@
 import { UNLOAD_CAUSES, readIncompatibility, type Incompatibility, type UnloadCause } from '../loader/failure';
+import { dropDrafts } from '../../shell/core/keptDrafts';
 
 // What the host tells the window of a plugin that stops and of one that runs again, and what the window does with it (docs/development-plugin-lifecycle.md, "What the window is told when a
 // plugin stops"). A window draws a plugin's interface from files the host serves and reaches its process through the host, so it cannot see the process end, the plugin reload, be uninstalled or be
@@ -78,6 +79,11 @@ export function listenForLifecycle(plugins: Lifecycle, events: EventSource): () 
       const gone = readUnloaded(data);
       if (gone === undefined) {
         return;
+      }
+
+      // A plugin that is taken away takes what was typed into it, and into others' views on its pages. One that is loaded again finds its own.
+      if (gone.cause === 'uninstalled' || gone.cause === 'disabled') {
+        dropDrafts((draft) => draft.plugin === gone.id || draft.owner === gone.id);
       }
 
       if (gone.cause === 'incompatible') {

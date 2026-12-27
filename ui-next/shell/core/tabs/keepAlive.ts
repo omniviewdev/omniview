@@ -33,7 +33,8 @@ export function enforce(mounted: readonly TabId[], tabs: Readonly<Record<TabId, 
       continue;
     }
 
-    if (policy.keepUnsaved && tab.flags.unsaved) {
+    // Typed text that the window keeps for a tab needs no page to stay.
+    if (policy.keepUnsaved && (tab.flags.reported || tab.flags.holding)) {
       kept.push(id);
     } else if (policy.cap === null || counted < policy.cap) {
       counted += 1;

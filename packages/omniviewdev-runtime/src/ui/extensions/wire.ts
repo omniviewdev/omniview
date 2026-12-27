@@ -460,6 +460,7 @@ export type OutletTests = {
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
   readonly wordsOf: (test: Comparison) => string;
+  readonly answers: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>) => boolean | undefined;
   readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
   readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
   readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
