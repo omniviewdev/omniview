@@ -2,7 +2,7 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
-import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
+import type { ModifierEvent, NoticesStore, Route, TabId, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin, type NavigationOrigin } from '../../shell/core/tabs';
 import { detailMenuTarget } from './detailMenuTarget';
 import { detailIdentityOf, detailResourceParams, type DetailOrigin } from './detailScope';
@@ -24,6 +24,11 @@ export type ExtensionMenuNavigation = {
   /** A view that a panel's heading opens: the offer's own, at the sidebar the window has mounted, in the connection of the page. */
   readonly canOpenOwnView: (offer: string, connection: string | undefined) => boolean;
   readonly openOwnView: (offer: string, connection: string | undefined, current: () => boolean) => boolean;
+  /**
+   * A contributed view opens one of its OWN plugin's views of the sidebar, with parameters (`useOpenPage`, a `Link`): `target` is `{ page, params? }` as the plugin wrote it, `page` the id of its offer alone, so that no other plugin's view can
+   * be named. It takes a person's press, one for each opening. A view that the mounted sidebar does not admit now is said to the person. `current` must hold until the move is made.
+   */
+  readonly openOwnPage: (contributor: string, connection: string | undefined, target: unknown, how: OwnPageHow, current: () => boolean) => void;
   readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
   readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined, awaited?: boolean) => void;
@@ -36,6 +41,9 @@ export type ExtensionMenuNavigation = {
 };
 
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);
+
+/** How the person asked for a view: the press of a link, or a call that wants a new tab. */
+export type OwnPageHow = { readonly event?: ModifierEvent | undefined; readonly newTab?: boolean | undefined };
 
 /**
  * Resolve the exact admitted destination of a menu item or of an item of a bar. Never use the first matching label or expose a contributor page. A menu's destination is a view of its own owner, of the load of it that the menu was issued from. An item of a bar, and an item of the host's menu of a resource that names a

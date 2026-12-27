@@ -34,6 +34,8 @@ export type ExtensionViewRoute = {
   readonly point: string;
   readonly offer: string;
   readonly connection?: string | undefined;
+  /** What the view keeps in its tab's address (`useViewParams`): what a plugin wrote, to be trusted by no one. In the order of the names; absent when there are none. Never a part of which place the location is (`sameView`). */
+  readonly params?: Readonly<Record<string, string>> | undefined;
 };
 
 export type TabRoute = Route | ExtensionViewRoute;

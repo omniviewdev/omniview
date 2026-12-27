@@ -1,8 +1,8 @@
 import { lenientJson } from './json';
-import { normaliseRoute, routeSays, sameRoute } from './route';
+import { normaliseExtensionView, normaliseRoute, routeSays, sameRoute, sameView } from './route';
 import { losesDraft, movedFlags, pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
 import { activeTab, applyKeepAlive, changeTab, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
-import type { Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
+import type { ExtensionViewRoute, Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
 
 // The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open goes where the page already is, else stays in the plugin it is in, else opens a tab.
 
@@ -261,16 +261,27 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
 
 /**
  * A change inside the page that is part of its route (a sub-tab, a filter): the current entry of the tab's history is replaced and nothing is pushed. The page state, the
- * unsaved flag and the preview are kept: the page is the same page.
+ * unsaved flag and the preview are kept: the page is the same page. Of a mounted view it is its parameters alone that change: another view or another connection is a move (`navigate`).
  */
-export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteInput): Step<TabResult> {
+export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteInput | ExtensionViewRoute): Step<TabResult> {
   const tab = state.tabs[id];
   if (!tab) {
     return refuse(state, 'missing', `There is no tab ${id}.`);
   }
 
-  if (tab.location.route.kind === 'extension-view') {
-    return refuse(state, 'invalid', 'A mounted view does not have page parameters.');
+  const now = tab.location.route;
+  if (now.kind === 'extension-view') {
+    const next = normaliseExtensionView(input);
+    if (!next || !sameView(now, next)) {
+      return refuse(state, 'invalid', 'A mounted view takes other parameters, never another place.');
+    }
+
+    if (sameRoute(now, next)) {
+      return unchanged(state);
+    }
+
+    const changed = changeTab(tab, { location: Object.freeze({ route: next, key: tab.location.key, generation: tab.location.generation }), history: replaced(tab.history, next, true) });
+    return { state: withTab(state, changed), result: { status: 'done', id } };
   }
 
   const asked = normaliseRoute(input);

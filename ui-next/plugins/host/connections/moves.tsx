@@ -90,7 +90,8 @@ function shownConnectionOf(entries: readonly PluginEntry[], known: ConnectionsSt
  */
 function leftAt(entry: PluginEntry | undefined, route: TabRoute, final: boolean): TabRoute | undefined {
   if (route.kind === 'extension-view') {
-    return route;
+    const { params: _kept, ...view } = route;
+    return view;
   }
 
   const connection = connectionOf(route);
