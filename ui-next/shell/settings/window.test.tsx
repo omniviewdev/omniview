@@ -1,10 +1,15 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TextSizeFailures } from '../../textSizeFailures';
+import { heldDrafts } from '../core/drafts';
 import { deferred } from '../core/fields/testing';
-import { fakeHost, fakeWindows, type FakeWindows } from './model/testing';
+import { useHeldDraft } from '../useHeldDraft';
+import { fakeHost, fakeWindows, withAgentAccess, type FakeWindows } from './model/testing';
 import type { SettingsRequest } from './model/types';
+import { SettingsSlots } from './view/coreSlots';
+import { createSlotRegistry } from './view/slots';
 import SettingsWindow from './window';
 
 // The Settings window's content over the real session, the real form model and the real kit parts, with a host that answers from memory (`model/testing.ts`) and a window service that is only its three calls. What the
@@ -289,3 +294,74 @@ describe('the close chord', () => {
     expect(windows.calls.hide).toBe(1);
   });
 });
+
+/** A page's own editor, with a draft it holds as every editor of a page does. */
+function Note() {
+  const [text, setText] = useState('');
+  useHeldDraft(text === '' ? undefined : 'Note');
+  return <input aria-label="Note" value={text} onChange={(event) => {
+    setText(event.target.value); 
+  }} />;
+}
+
+// A kept page is no reason to keep a secret: what a new request left is cleared, as when the request drew the body anew.
+describe('a secret that is typed when the app asks for a page', () => {
+  it('is cleared', async () => {
+    const host = fakeHost({}, { 'telemetry.endpoint_header': false });
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=telemetry', visible: true });
+    render(<SettingsWindow client={host.client} windows={windows.client} />);
+    await settle();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Export Endpoint' }));
+    await user.type(screen.getByLabelText('Auth header'), 'typed-secret');
+    expect(screen.getByLabelText('Auth header')).toHaveValue('typed-secret');
+    await act(async () => {
+      windows.emit({ requestId: 2, target: '/settings?category=telemetry', visible: true });
+    });
+    await settle();
+    expect(screen.queryByDisplayValue('typed-secret')).toBeNull();
+  });
+});
+
+// The window lives on and its pages with it: what is being written on one is there when the person returns to it, whoever took them away.
+describe('a page with a draft', () => {
+  async function written() {
+    const slots = createSlotRegistry();
+    slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Note /> });
+    const host = fakeHost();
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
+    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(host.client)} windows={windows.client} /></SettingsSlots>);
+    await settle();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note' }), { target: { value: 'half written' } });
+    const ask = async (requestId: number, category: string) => {
+      await act(async () => {
+        windows.emit({ requestId, target: `/settings?category=${category}`, visible: true });
+      });
+      await settle();
+    };
+
+    return { ask };
+  }
+
+  it('is kept when the app asks for another page', async () => {
+    const { ask } = await written();
+    await ask(2, 'general');
+    expect(selectedPage()).toBe('General');
+    expect(screen.getByRole('textbox', { name: 'Note', hidden: true })).not.toBeVisible();
+    expect(heldDrafts().map((draft) => draft.title)).toEqual(['Note']);
+    await ask(3, 'agentAccess');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('half written');
+  });
+
+  it('is kept when the person goes to another page, and goes with the draft', async () => {
+    await written();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('treeitem', { name: 'General' }));
+    await user.click(screen.getByRole('treeitem', { name: 'Agent access' }));
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('half written');
+    await user.clear(screen.getByRole('textbox', { name: 'Note' }));
+    await user.click(screen.getByRole('treeitem', { name: 'General' }));
+    expect(screen.queryByRole('textbox', { name: 'Note', hidden: true })).toBeNull();
+  });
+});
+

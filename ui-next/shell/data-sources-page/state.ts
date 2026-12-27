@@ -105,7 +105,8 @@ export function createPageStore(): PageStore {
   const hold = (): void => {
     const unsaved = new Map<string, string>();
     const { draft, edits } = state;
-    if (draft !== undefined && isTyped(draft)) {
+    // A draft with a typed secret is the tab's to ask about (`DataSourcesPage.tsx`): a close of the tab loses the secret too.
+    if (draft !== undefined && !holdsTypedSecret(draft) && isTyped(draft)) {
       unsaved.set('', draft.name.trim() === '' ? 'New data source' : draft.name.trim());
     }
 
@@ -171,10 +172,16 @@ export function signInOf(choice: SignInChoice, material: ReadonlyMap<string, str
   return null;
 }
 
+/** The fields of an address that hold a password typed into it. */
+const passwordsIn = (draft: Draft | undefined): readonly string[] => [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+
+/** Whether a draft holds a secret that a person typed: a sign-in, or a password in an address. */
+export const holdsTypedSecret = (draft: Draft | undefined): boolean => [...draft?.material.values() ?? []].some((value) => value !== '') || passwordsIn(draft).length > 0;
+
 /** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. So is a password typed into an address. */
 export function forgetSecrets(store: PageStore): void {
   const draft = store.getSnapshot().draft;
-  const inAddress = [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+  const inAddress = passwordsIn(draft);
   if ((draft?.material.size ?? 0) === 0 && inAddress.length === 0) {
     return;
   }

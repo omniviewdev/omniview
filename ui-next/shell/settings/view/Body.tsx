@@ -1,6 +1,7 @@
 import { Button, Text, focusEntry } from '@omniviewdev/kit';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
+import { DraftScope } from '../../useHeldDraft';
 import { SettingsJumpContext, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
@@ -18,7 +19,55 @@ type ReadyProps = {
   readonly form: FormStore;
   readonly session: SettingsSession;
   readonly memory: PageMemory;
+  readonly request: number;
 };
+
+/** Which pages hold a draft. Told after the commit that held one or let it go, because the holding is done where nothing may be drawn again (`useHeldDraft`). */
+function createDraftingPages() {
+  const counts = new Map<string, number>();
+  const scopes = new Map<string, () => () => void>();
+  const listeners = new Set<() => void>();
+  const count = (page: string, by: number): void => {
+    const next = (counts.get(page) ?? 0) + by;
+    if (next > 0) {
+      counts.set(page, next);
+    } else {
+      counts.delete(page);
+    }
+
+    queueMicrotask(() => {
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    });
+  };
+
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot: (): string => [...counts.keys()].sort().join('\n'),
+    /** What a draft of `page` is told to: one for the life of the body, so that a page's drafts are not taken anew at each draw. */
+    scopeOf: (page: string): (() => () => void) => {
+      let scope = scopes.get(page);
+      if (scope === undefined) {
+        scope = () => {
+          count(page, 1);
+          return () => {
+            count(page, -1);
+          };
+        };
+
+        scopes.set(page, scope);
+      }
+
+      return scope;
+    },
+  };
+}
 
 /** A refused draft does not outlive its field (S125): the page being entered starts from what the host has applied, so a value the host refused when the page was left is not found waiting on the way back. */
 function dropRefused(form: FormStore, ids: readonly string[]): void {
@@ -55,7 +104,7 @@ function PageWithRevert({ page, ...rest }: { readonly page: PageView; readonly p
   }} />;
 }
 
-function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
+function Ready({ headingLevel, model, form, session, memory, request }: ReadyProps) {
   const plugins = useSyncExternalStore(session.plugins.subscribe, session.plugins.getSnapshot);
   // A plugin that was reloaded, updated, stopped or removed invalidates what its views held: the slots' resolvers move that plugin's epoch, and no other's.
   const slots = useContext(SettingsSlots);
@@ -121,6 +170,15 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   }, [model, form, session, plugins]);
 
   const [selected, setSelected] = useState<string | undefined>(() => memory.get() ?? pages[0]?.id);
+  const [jump, setJump] = useState<SettingsJump>();
+  // A new native request names a page: it is gone to as by the sidebar, and what is being written on another page stays with it.
+  const [answered, setAnswered] = useState(request);
+  if (answered !== request) {
+    setAnswered(request);
+    setSelected(memory.get() ?? selected);
+    setJump(undefined);
+  }
+
   const wanted = pages.find(candidate => candidate.id === selected);
   // A page nested under a plugin's page (`plugin/<id>/<page>`) belongs to the plugin whose id is the first two parts.
   const owner = selected?.startsWith('plugin/') === true ? selected.split('/', 2).join('/') : undefined;
@@ -142,8 +200,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   }, [memory, pageId]);
 
   const layout = useRef<HTMLDivElement>(null);
-  // The same search opens both the native window and the sheet, even before plugin discovery finishes.
-  // A new native request remounts the body but keeps the window caption.
+  // The same search opens both the native window and the sheet, even before plugin discovery finishes, and again at each new native request.
   useEffect(() => {
     const root = layout.current;
     const active = document.activeElement;
@@ -151,9 +208,9 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
     if (root && (active === document.body || active === caption || active === root.closest('dialog')?.querySelector('[data-ov-part="close"]'))) {
       focusEntry(root);
     }
-  }, []);
+  }, [request]);
 
-  // A fresh Body (including a new native request) cannot inherit a secret from an input that no longer exists.
+  // A fresh Body, or a new native request, cannot inherit a secret from an input that no longer exists.
   useEffect(() => {
     clearSecrets(model, form);
     for (const plugin of session.plugins.getSnapshot().entries) {
@@ -162,7 +219,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
         clearSecrets(state.model, state.form);
       }
     }
-  }, [form, model, session]);
+  }, [form, model, session, request]);
 
   const select = (id: string) => {
     if (id === pageId) {
@@ -180,7 +237,6 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
     setJump(undefined);
   };
 
-  const [jump, setJump] = useState<SettingsJump>();
   useLayoutEffect(() => {
     if (!jump || !layout.current) {
       return;
@@ -205,6 +261,10 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
 
     pageItem.focus({ preventScroll: true });
   }, [jump]);
+  // The page on screen, and with it, out of sight, each page that holds a draft: whatever takes the person elsewhere, it is there when they return.
+  const [drafting] = useState(createDraftingPages);
+  const kept = useSyncExternalStore(drafting.subscribe, drafting.getSnapshot).split('\n');
+  const drawn = pages.filter((candidate) => candidate.id === pageId || kept.includes(candidate.id));
   const announcements = (page?.session ?? session).announcements;
   const said = useSyncExternalStore(announcements.subscribe, announcements.getSnapshot);
   const pageState = pluginTarget
@@ -215,7 +275,9 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   return (
     <>
       <div ref={layout} className={styles.layout} data-settings-part="layout">
+        {/* A new request starts the sidebar again: a search that was left there is not what was asked for. */}
         <Nav
+          key={request}
           pages={pages}
           notices={notices}
           selected={pageId}
@@ -226,19 +288,26 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
           }}
         />
         {/* Each page starts at its top, without moving the sidebar. */}
-        <div key={pageId} className={styles.content} data-settings-part="content">
-          {page ? (
-            <SettingsJumpContext value={jump?.page === pageId ? jump : undefined}>
-              <PageWithRevert page={page} pages={pages} onSelect={select} headingLevel={headingLevel} />
-            </SettingsJumpContext>
-          ) : (
+        {drawn.map((each) => (
+          <Activity key={each.id} mode={each.id === pageId ? 'visible' : 'hidden'}>
+            <div className={styles.content} data-settings-part="content">
+              <DraftScope value={drafting.scopeOf(each.id)}>
+                <SettingsJumpContext value={jump?.page === each.id ? jump : undefined}>
+                  <PageWithRevert page={each} pages={pages} onSelect={select} headingLevel={headingLevel} />
+                </SettingsJumpContext>
+              </DraftScope>
+            </div>
+          </Activity>
+        ))}
+        {page ? null : (
+          <div className={styles.content} data-settings-part="content">
             <div className={styles.state} role="status" data-settings-part="state" data-settings-state={pageState}>
               {pageState === 'loading' ? <Text tone="muted">{warning ?? 'Loading settings…'}</Text> : (
                 <Text>{pageState === 'empty' ? (pluginTarget ? 'This plugin has no settings to show.' : 'The host has no settings to show.') : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}</Text>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       <div className={styles.live} role="status" aria-live="polite" data-settings-part="live">{said.text}</div>
     </>
@@ -276,13 +345,15 @@ export type BodyProps = {
   readonly page: PageMemory;
   /** The level of the page's heading: the one under the container's own title (the sheet's is an h2, the window's an h1). */
   readonly headingLevel: HeadingLevel;
+  /** Counts up each time the host asks for a page: the body goes to the page the memory names. Absent: nothing asks. */
+  readonly request?: number | undefined;
 };
 
 /**
  * What Settings is, in whichever container holds it (the sheet in a window with no native windows, the Settings window where there are): the pages on the left and the page on the right, or loading, or failed with Retry, or
  * nothing to show, from the session; and a polite live region of its own that says what the form announces (S127). One component, so that the two containers cannot differ in what they draw.
  */
-export function Body({ session, page: memory, headingLevel }: BodyProps) {
+export function Body({ session, page: memory, headingLevel, request = 0 }: BodyProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   // A page that was not looking (a laptop that slept, a tab in the background, a dropped events connection that came back) asks the host again when it is looked at: the host's `settings/changed` is not replayed.
   useEffect(() => {
@@ -304,7 +375,7 @@ export function Body({ session, page: memory, headingLevel }: BodyProps) {
   return (
     <div className={styles.body}>
       {state.phase === 'ready' ? (
-        <Ready headingLevel={headingLevel} model={state.model} form={state.form} session={session} memory={memory} />
+        <Ready headingLevel={headingLevel} model={state.model} form={state.form} session={session} memory={memory} request={request} />
       ) : state.phase === 'failed' ? (
         <Failed session={session} />
       ) : (
