@@ -70,8 +70,10 @@ type KeyBearing struct {
 	Connection string
 	// Planned is false while the host has not made the plan of what it follows of the connection, or the catalog it made it from is out of date: which of its types bear keys is then not known.
 	Planned bool
-	// Types are the types of the plan that declare keys, and those that the plan left out.
+	// Types are the types of the plan that declare keys, those that the plan left out among them.
 	Types []string
+	// LeftOut are the types that the plan has reason to record and leaves out, whether or not they declare keys: the history holds no relationship that one of them is an end of.
+	LeftOut []string
 }
 
 // LinkIndexing is what the host says of the keys of one connection (see [LinkSource.Indexing]).
