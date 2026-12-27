@@ -563,6 +563,7 @@ describe('the files that read a route\'s connection parameter', () => {
     'plugins/host/connections/recents.ts': 'remembers which connection a tab was in: the list of connections used last (Home\'s Recent, and the connection a plugin opens in when none is named) is made from the routes of the tabs the window came back with and of the tab on screen; it is never drawn',
     'plugins/host/context/connection.ts': 'resolves the connection of the page on screen once: the key its route names, the key it is read in and the key the loaded list proves, for the window\'s record and its readers; the key is compared, never displayed',
     'plugins/host/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from; `panelConnectionOf` says the connection a page is read in for the bottom panel',
+    'plugins/host/draftPageOf.ts': 'keys the typed text the window keeps to the page, connection and object it was typed at; the key is compared, never displayed',
     'plugins/host/extensionMenuNavigation.ts': 'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
     'plugins/host/PluginHost.tsx': 'tells a page\'s hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for',
     'plugins/host/palette.ts': 'opens a place in the connection it was last used in, and compares a chip\'s id with the key: what is drawn is the name',

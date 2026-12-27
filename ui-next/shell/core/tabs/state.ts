@@ -55,11 +55,12 @@ export function patch(state: TabsState, changes: Partial<TabsState>): TabsState 
 
 export const NO_ATTENTION: Attention = false;
 
-/** `unsaved` follows from `reported` and `holding`: what is passed as it is not read. */
+/** `unsaved` follows from `reported`, `holding` and `keeping`: what is passed as it is not read. */
 export const flagsOf = (flags: Partial<Flags> = {}): Flags => {
   const reported = flags.reported === true;
   const holding = flags.holding === true;
-  return Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: reported || holding, reported, holding, attention: flags.attention ?? NO_ATTENTION });
+  const keeping = flags.keeping === true;
+  return Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: reported || holding || keeping, reported, holding, keeping, attention: flags.attention ?? NO_ATTENTION });
 };
 
 /**

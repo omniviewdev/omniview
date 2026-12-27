@@ -1,3 +1,4 @@
+import { Events } from '@wailsio/runtime';
 import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
 import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
@@ -43,6 +44,12 @@ export type PlannedActionRequest = Pick<ActionRequest, 'route' | 'action' | 'inp
  */
 export const PlanAction = (pluginID: string, request: PlannedActionRequest, token: string) =>
   observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON({ ...request, token } as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
+
+/** Told each write of the run of `PlanAction` that `token` names as it begins, counted from 1; both numbers are zero where the person is asked again, about what is left. */
+export const onPlanProgress = (token: string, told: (writing: number, of: number) => void) => Events.On('action/plan-progress', ({ data }) => {
+  const said = data as { readonly token: string; readonly writing: number; readonly of: number } | undefined;
+  if (said?.token === token) told(said.writing, said.of);
+});
 
 /** Stops the run of `PlanAction` that `token` names. What it wrote is said in that call's own answer. */
 export const StopPlan = (pluginID: string, token: string) => runAction(pluginID, 'plan-stop', encodeRequestJSON({ token }, [pluginID, 'plan-stop']));

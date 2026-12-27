@@ -28,7 +28,7 @@ func state(t *testing.T, secret string, now time.Time) string {
 	line, err := json.Marshal(map[string]any{"ts": float64(now.Add(-time.Minute).UnixNano()) / 1e9, "level": "error", "msg": "failed for " + secret, "conn": secret})
 	require.NoError(t, err)
 	write("logs/omniview.log", string(line)+"\n")
-	write("plugins/demo/plugin.yaml", "id: demo\nname: "+secret+" plugin\nversion: 1.0.0\nsupport:\n  issues: https://github.com/acme/demo/issues\n")
+	write("plugins/demo/plugin.yaml", "id: demo\nname: "+secret+" plugin\nversion: 1.0.0\n")
 	return dir
 }
 

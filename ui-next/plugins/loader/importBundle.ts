@@ -2,6 +2,7 @@ import { readDependencies } from '@omniviewdev/runtime/internal/bundle-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { boundCalls } from '../boundCalls';
+import { draftHook } from '../draftHook';
 import { unsavedHook } from '../unsavedHook';
 import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
@@ -142,7 +143,7 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
  * The curated entry as one page load is given it: every function that reads or opens something of a plugin acts for the plugin the page belongs to, whatever it is passed (`boundCalls.ts`, and the plugin's own saved data here), and an action runs
  * only for that plugin and under the load's own signal, so that a page that was withdrawn asks nothing more and a call in flight when it is withdrawn is stopped. `telemetry` is the page's own (`pageTelemetry.ts`), issued for the plugin the
  * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced,
- * as it has `useUnsaved` (`unsavedHook.ts`).
+ * as it has `useUnsaved` (`unsavedHook.ts`) and `useDraft` (`draftHook.ts`).
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined, development: boolean): Promise<typeof Runtime> {
   const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, manifestTelemetry]);
@@ -225,7 +226,8 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   };
 
   const useUnsaved = unsavedHook(pluginID, signal, development);
-  return Object.freeze({ ...runtime, ...boundCalls(pluginID, runtime, named), callAction, runAction, telemetry, pluginData, useUnsaved });
+  const useDraft = draftHook(pluginID, signal, development);
+  return Object.freeze({ ...runtime, ...boundCalls(pluginID, runtime, named), callAction, runAction, telemetry, pluginData, useUnsaved, useDraft });
 }
 
 /**

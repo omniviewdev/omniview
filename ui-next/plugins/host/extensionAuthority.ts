@@ -15,6 +15,7 @@ import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit
 import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
 import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
+import { dropDrafts } from '../../shell/core/keptDrafts';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
 import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
@@ -355,6 +356,8 @@ export class ExtensionAuthority {
   readonly #readings = new Map<string, ShownReading | null>();
   /** By wanted resource, the facts that the host was asked for when it last answered. */
   readonly #askedFacts = new Map<string, ReadonlySet<string>>();
+  /** Told before what a plugin had is taken from the window, while it is all still drawn (`Still`). */
+  readonly #leaving = new Set<(plugin: string) => void>();
   /** The wanted resources whose last read failed, and how often in a row: what the host holds of one is not known, which is not that it holds none of it. */
   readonly #failedReads = new Map<string, number>();
   #selectedView?: Demand;
@@ -564,6 +567,8 @@ export class ExtensionAuthority {
       }
     }
 
+    // What was typed into a view of an offer that is off goes with it.
+    dropDrafts(draft => draft.offer !== undefined && this.#off(draft.offer) !== undefined);
     // The catalogue is made from the index of sources and edges, so it changes even when no point of it was ever read.
     this.#changed();
     this.#refresh(new Set(this.#cache.keys()));
@@ -958,6 +963,13 @@ export class ExtensionAuthority {
     };
   }
 
+  subscribeLeaving(listener: (plugin: string) => void): () => void {
+    this.#leaving.add(listener);
+    return () => {
+      this.#leaving.delete(listener);
+    };
+  }
+
   /** Called once, in a microtask, after anything that `catalogue()` or `refusals()` show may have changed, and by no read. It builds nothing: read what you need then. */
   subscribeCatalogue(listener: () => void): () => void {
     if (this.#disposed) {
@@ -1067,6 +1079,46 @@ export class ExtensionAuthority {
   /** Whether anything offered at a point could hold at an outlet: an offer that a `type` test already rules out there is not one. What a connection serves and what a resource is labelled are not asked. */
   mayHold(point: string, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
     return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
+  }
+
+  /** Whether a `type`, `label` or `serves` test of an offer already says no at an outlet that says less than a row's does, such as the type a whole list is of. */
+  neverHolds(binding: ExtensionBinding, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    return row?.binding === binding && row.peer.edge.rules?.unshown(row.rule.when, outlet, this.#served) === 'away';
+  }
+
+  /**
+   * What the condition of an offer says of an outlet by what the window holds. Nothing is asked for it, and nothing that held before counts: `undefined` where the window does not know, as of a link, which is read
+   * for one object at a time.
+   */
+  answers(binding: ExtensionBinding, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean | undefined {
+    const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
+    if (row?.binding !== binding) {
+      return undefined;
+    }
+
+    let all: true | undefined = true;
+    for (const test of row.rule.when ?? []) {
+      let answer: boolean | undefined;
+      if (test.field !== undefined) {
+        answer = matchesExtension({ ...row.rule, when: [test] }, outlet.context, () => true);
+      } else if (test.linked === undefined) {
+        answer = row.peer.edge.rules?.answers(test, outlet, this.#served);
+      }
+
+      if (answer === false) {
+        return false;
+      }
+
+      all &&= answer;
+    }
+
+    return all;
+  }
+
+  /** What the host read of a wanted resource, where the window holds it. */
+  heldReading(need: string): ShownReading | null | undefined {
+    return this.#readings.get(need);
   }
 
   /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
@@ -1650,6 +1702,15 @@ export class ExtensionAuthority {
   }
 
   #withdraw(source: Source, dirty: Set<string>): void {
+    for (const leaving of this.#leaving) {
+      // Whatever a listener does, what goes is taken away.
+      try {
+        leaving(source.row.id);
+      } catch (error) {
+        console.error('[extensions] a listener for a plugin that goes failed', error);
+      }
+    }
+
     this.#ending.push(source.life);
 
     if (!source.prepared) {

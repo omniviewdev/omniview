@@ -49,6 +49,9 @@ type rig struct {
 	listings int
 	previews int
 	preview  sdkaction.Preview
+	// projection is what a projection answers, and projected the changes each was asked of.
+	projection checks.Projection
+	projected  [][]sdkaction.Change
 
 	requests []resourcev2.ActionRequest
 	runs     []actions.FixRun
@@ -106,6 +109,11 @@ func newRig(t *testing.T) *rig {
 func (r *rig) Judge(context.Context, string, string, string) (checks.Judgement, error) {
 	r.judges++
 	return r.judged, nil
+}
+
+func (r *rig) Project(_ context.Context, _, _, _ string, changes []sdkaction.Change) (checks.Projection, error) {
+	r.projected = append(r.projected, changes)
+	return r.projection, nil
 }
 
 func (r *rig) ListTypeActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {

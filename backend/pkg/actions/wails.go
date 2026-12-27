@@ -423,8 +423,8 @@ func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, ques
 }
 
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
-// by Preview, a finite run of a window and a page's run, and nowhere else: they answer the person who gave the input. An action of
-// the host (the apply) answers with the host's sentence only.
+// by Preview, a finite run of a window, a page's run and a run on chosen objects, and nowhere else: they answer the person who
+// gave the input. An action of the host (the apply) answers with the host's sentence only.
 func withPluginFields(action string, err error) error {
 	if inHostNamespace(action) {
 		return err
@@ -710,13 +710,17 @@ func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, p
 		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
 	}
 	defer release()
-	outcome, err := s.controller.RunPlanned(run, pluginID, request)
+	// A stop that came before its press: nobody is asked anything, not even the plugin.
+	if errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
+	}
+	outcome, err := s.controller.RunPlanned(s.withPlanProgress(run, caller, token), pluginID, request)
 	if err != nil {
 		// A press that its person stopped and that sent nothing is over: there is no failure to tell of.
 		if len(outcome.Sent) == 0 && errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
 			return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
 		}
-		return RunResult{}, err
+		return RunResult{}, withPluginFields(request.Action, err)
 	}
 	var result RunResult
 	if outcome.Record != nil {

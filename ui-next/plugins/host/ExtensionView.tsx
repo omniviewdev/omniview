@@ -20,6 +20,7 @@ import { LentReaderContext, type LentRow } from '../../../packages/omniviewdev-r
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 import styles from './DetailOutlets.module.css';
+import { DiscardTyped, DraftOffer } from '../DraftOffer';
 import { leaving } from './ViewStays';
 
 type Props = {
@@ -212,17 +213,19 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   // A panel says who did not load and no more: what went wrong is on the Extensions page.
   if (surface === 'resource-panel' || surface === 'connection-panel') {
     return (
-      <div className={styles.panelLine} role="status">
+      <div className={styles.panelLine} role="status" data-unavailable="">
         {by} did not load
         <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
+        {binding && <DiscardTyped plugin={pluginOf(binding.offer)} offer={binding.offer} />}
       </div>
     );
   }
 
   return (
-    <Notice title="View unavailable" live="status" actions={<>
+    <Notice data-unavailable="" title="View unavailable" live="status" actions={<>
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
       <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
+      {binding && <DiscardTyped plugin={pluginOf(binding.offer)} offer={binding.offer} />}
     </>}>
       {failure ?? why ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
     </Notice>
@@ -305,7 +308,7 @@ export class ExtensionView extends Component<Props, State> {
     return (
       <section aria-label={(live ? live.demand.binding : panel ? binding : undefined)?.declaration.label ?? 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
-          <LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page, rows: this.lentRows }}>
+          <DraftOffer offer={live.demand.binding.offer}><LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page, rows: this.lentRows }}>
             <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
               // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
               this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
@@ -319,7 +322,7 @@ export class ExtensionView extends Component<Props, State> {
               {/* After the view: what is drawn before it hides this (`.unsaid`). */}
               {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." />Nothing to show</div>}
             </PlacementBoundary>
-          </LentReaderContext.Provider>
+          </LentReaderContext.Provider></DraftOffer>
         ) : live ? <Loading key={live.demand.generation} visit={live} panel={panel} /> : unavailable}
       </section>
     );

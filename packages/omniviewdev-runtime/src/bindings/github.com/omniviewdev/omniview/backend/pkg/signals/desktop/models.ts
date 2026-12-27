@@ -212,6 +212,11 @@ export class Claim {
     "inputs": string[];
 
     /**
+     * By is the plugin whose definition the claim is, where it is one that is lent the subject's type.
+     */
+    "by"?: string;
+
+    /**
      * Dimensions and Options are what a logs signal can be grouped by and asked with.
      */
     "dimensions": Dimension[];
@@ -266,8 +271,8 @@ export class Claim {
         const $$createField5_0 = $$createType9;
         const $$createField6_0 = $$createType10;
         const $$createField9_0 = $$createType6;
-        const $$createField10_0 = $$createType12;
-        const $$createField11_0 = $$createType14;
+        const $$createField11_0 = $$createType12;
+        const $$createField12_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
@@ -279,10 +284,10 @@ export class Claim {
             $$parsedSource["inputs"] = $$createField9_0($$parsedSource["inputs"]);
         }
         if ("dimensions" in $$parsedSource) {
-            $$parsedSource["dimensions"] = $$createField10_0($$parsedSource["dimensions"]);
+            $$parsedSource["dimensions"] = $$createField11_0($$parsedSource["dimensions"]);
         }
         if ("options" in $$parsedSource) {
-            $$parsedSource["options"] = $$createField11_0($$parsedSource["options"]);
+            $$parsedSource["options"] = $$createField12_0($$parsedSource["options"]);
         }
         return new Claim($$parsedSource as Partial<Claim>);
     }
@@ -1479,6 +1484,11 @@ export class Signal {
     "inputs": string[];
 
     /**
+     * By is the plugin whose definition the claim is, where it is one that is lent the subject's type.
+     */
+    "by"?: string;
+
+    /**
      * Dimensions and Options are what a logs signal can be grouped by and asked with.
      */
     "dimensions": Dimension[];
@@ -1548,9 +1558,9 @@ export class Signal {
         const $$createField6_0 = $$createType9;
         const $$createField7_0 = $$createType10;
         const $$createField10_0 = $$createType6;
-        const $$createField11_0 = $$createType12;
-        const $$createField12_0 = $$createType14;
-        const $$createField13_0 = $$createType50;
+        const $$createField12_0 = $$createType12;
+        const $$createField13_0 = $$createType14;
+        const $$createField14_0 = $$createType50;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
@@ -1562,13 +1572,13 @@ export class Signal {
             $$parsedSource["inputs"] = $$createField10_0($$parsedSource["inputs"]);
         }
         if ("dimensions" in $$parsedSource) {
-            $$parsedSource["dimensions"] = $$createField11_0($$parsedSource["dimensions"]);
+            $$parsedSource["dimensions"] = $$createField12_0($$parsedSource["dimensions"]);
         }
         if ("options" in $$parsedSource) {
-            $$parsedSource["options"] = $$createField12_0($$parsedSource["options"]);
+            $$parsedSource["options"] = $$createField13_0($$parsedSource["options"]);
         }
         if ("alternatives" in $$parsedSource) {
-            $$parsedSource["alternatives"] = $$createField13_0($$parsedSource["alternatives"]);
+            $$parsedSource["alternatives"] = $$createField14_0($$parsedSource["alternatives"]);
         }
         return new Signal($$parsedSource as Partial<Signal>);
     }

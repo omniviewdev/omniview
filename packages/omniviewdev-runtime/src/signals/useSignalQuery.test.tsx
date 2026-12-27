@@ -415,6 +415,18 @@ describe('a claim of a catalog', () => {
     const [signal] = view.result.current.signals;
     expect(signal).toMatchObject({ id: 'cpu', source: { providerId: 'p' } });
     expect(JSON.stringify(signal)).not.toMatch(/datasource|inputs/);
+    expect(signal).not.toHaveProperty('by');
+  });
+
+  it('says whose definition it is where that is a plugin lent the type', async () => {
+    const source = { pluginId: 'gamma', providerId: 'p', native: false };
+    const claim = { kind: 'series', unit: 'cores', display: 'CPU', stream: false, minIntervalMs: 0, source, provider: { pluginId: 'alpha', connectionId: 'a' }, status: 'ok', message: '', by: 'gamma', inputs: [], dimensions: [], options: [] };
+    host.catalogAnswer = { signals: [{ ...claim, id: 'gamma.cpu', alternatives: [claim], alternativesCut: false }], failures: [] };
+    const view = renderHook(() => useSignalCatalog(one));
+    await settle();
+
+    const [signal] = view.result.current.signals;
+    expect(signal).toMatchObject({ by: 'gamma', alternatives: [{ by: 'gamma' }] });
   });
 });
 

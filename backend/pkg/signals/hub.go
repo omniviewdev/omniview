@@ -24,6 +24,9 @@ type Config struct {
 	// plugin and connection and needs its own permission. A nil function selects just the subject's provider.
 	// Neither a request nor a provider's descriptor can add a route here. S4 supplies the saved settings.
 	Sources func(access.Key) []access.Key
+	// Lending says which other plugins define signals for the types of a connection (lent.go). It is optional: a hub
+	// without it reads no definition of one plugin for another's subjects.
+	Lending Lending
 	// Preferences chooses the source of a signal that two claim. It is optional: a hub without it takes [NativeFirst].
 	Preferences Preferences
 	// Saved are the bindings and preferences that a person saved. It is optional: a hub without it has none, and saves none. It supplies Sources and Preferences
@@ -57,6 +60,7 @@ type Hub struct {
 	policy      Policy
 	preferences Preferences
 	sources     func(access.Key) []access.Key
+	lending     Lending
 	// bindings is saved when its bindings are the sources, and nil when the config says them.
 	bindings *Saved
 	saved    *Saved
@@ -134,7 +138,7 @@ func New(config Config) (*Hub, error) {
 	}
 	h := new(Hub)
 	h.providers, h.policy, h.preferences, h.sources, h.saved = config.Providers, config.Policy, preferences, sources, config.Saved
-	h.refuses = config.Refuses
+	h.refuses, h.lending = config.Refuses, config.Lending
 	h.bindings = bindings
 	h.readers = make(map[*reader]bool)
 	h.shares = make(map[principalKey]*share)
@@ -310,7 +314,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 			continue
 		}
 		for key := range r.catalogs {
-			if matches(key) {
+			if matches(key) && !h.outlivesLocked(r, key) {
 				h.retireReaderLocked(r, cause)
 				break
 			}
@@ -337,7 +341,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 // an old completion cannot publish into a replacement, and no map of abandoned connections is needed.
 func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 	for r := range h.readers {
-		if d := r.catalogs[key]; d != nil && d != keep {
+		if d := r.catalogs[key]; d != nil && d != keep && !h.outlivesLocked(r, key) {
 			h.retireReaderLocked(r, EndReconfigured)
 		}
 	}

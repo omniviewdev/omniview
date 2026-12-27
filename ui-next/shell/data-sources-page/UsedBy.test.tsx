@@ -91,6 +91,14 @@ describe('who reads a source', () => {
     expect(east().getByRole('combobox', { name: 'CPU of East from' }).textContent).toContain('Automatic');
   });
 
+  it('says whose definition a signal of another plugin is', async () => {
+    const lent: CatalogSignal = { ...SIGNAL, id: 'gamma.cpu', by: 'gamma' };
+    const { east } = await openSource({ providers, bindings: { 'beta/b-1': [BOUND] }, signals: [SIGNAL, lent] });
+    fireEvent.click(east().getByRole('button', { name: 'More' }));
+    expect(east().getByRole('combobox', { name: 'CPU from gamma of East from' })).toBeTruthy();
+    expect(east().getByRole('combobox', { name: 'CPU of East from' })).toBeTruthy();
+  });
+
   it('keeps a saved choice with its way back, though the catalogue answers nothing', async () => {
     const { client, east } = await openSource({ providers, preferences: { 'beta/b-1': [{ signal: 'cpu', source: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1' }] }, signals: [{ ...SIGNAL, alternatives: [] }] });
     const from = east().getByRole('combobox', { name: 'East reads from' });

@@ -179,3 +179,26 @@ func TestBreachesCountWithinTheWindowOnly(t *testing.T) {
 		t.Fatalf("breaches kept = %d, want %d", len(log[key]), BreachLimit)
 	}
 }
+
+// lendsNothing lends a type with no check named: what was lent of it runs no more.
+type lendsNothing struct{}
+
+func (lendsNothing) Loan(Connection, string, string) (*Loan, bool) { return new(Loan), true }
+
+// A check that left a type while a pass ran over it gets no row of it back from what the pass skipped.
+func TestAPassThatEndsAfterALentCheckLeftCountsNothingSkippedOfIt(t *testing.T) {
+	e := New(t.Context(), Ports{Inputs: nil, Settings: nil, Clock: SystemClock(), Sink: nil, Redactor: passthrough{}}, Options{Workers: 1, Turn: 0})
+	t.Cleanup(func() { _ = e.Close() })
+	c := newConnState(Connection{ID: "conn", Provider: testPlugin})
+	c.lender = lendsNothing{}
+	data := widgetCheck()
+	run := newCheckRun(load(t, data), nil, eval.Params{}, FindingCheck{Plugin: testPlugin, ID: data.ID})
+	p := e.newPass(c, newTypeState("widget"), classBackground, modeScan)
+	p.budgeted, p.accounts[run] = true, &account{skipped: 3}
+
+	p.finish()
+
+	if rows := e.Coverage("conn").Rows; len(rows) != 0 {
+		t.Fatalf("rows of a check that does not run on the type: %+v", rows)
+	}
+}

@@ -1076,10 +1076,12 @@ func main() {
 	// One policy says what a caller may read of the recorded graph: the ingest says what each connection observes and what the host records of itself, the person's switches
 	// which connections are recorded, and the transport which windows it authenticated. An agent reads the connections that the relay's settings allow its session, which the relay's
 	// authority says for each call, and every other rule of the policy holds for it as it holds for any caller: the tools of the graph family are what asks.
-	// The plugin manager, which is built below, knows the manifests that the windows of one plugin are lent another's types by.
-	lenders := resource.NewLenders(func(consumer, owner string) resource.PluginLending {
+	// The plugin manager, which is built below, knows the manifests that the windows and the checks of one plugin are lent
+	// another's types by.
+	pluginLending := func(consumer, owner string) resource.PluginLending {
 		return plugin.LendingOf(pluginManager, consumer, owner)
-	}, resourceController)
+	}
+	lenders := resource.NewLenders(pluginLending, resourceController)
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
 		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority), access.WithLending(lenders))
 	// The same policy says what a contributor's view reads of the page's plugin.
@@ -1136,7 +1138,9 @@ func main() {
 	var checkHost *resource.CheckHost
 	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
 	sourceQuestions := configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) })
-	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
+	signals, err := newHostSignals(log, graphAccess, signalLending{Policy: graphAccess, borrowers: func(owner string) []string {
+		return plugin.BorrowersOf(pluginManager, owner)
+	}}, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
 		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, formPress(resourceController.FormStands))
@@ -1194,6 +1198,7 @@ func main() {
 		Covered:     checkEvents.Changed,
 		Sinks:       nil,
 		Signals:     signals.checks,
+		Lending:     pluginLending,
 	})
 	if checkHostErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
@@ -1600,7 +1605,7 @@ func main() {
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
 	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
-		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
+		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 	updateService.focusMain = raiseMainWindow
@@ -2212,7 +2217,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
 		}
 		return drafts
 	}

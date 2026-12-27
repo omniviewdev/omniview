@@ -72,7 +72,10 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			c.mu.Unlock()
 		},
-		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+		Notes: func(ctx context.Context, preview sdkaction.Preview) []access.Note {
+			// Asked outside the lock, under which nothing is called.
+			notes := append(slices.Clip(made.notes), projectionNotes(c.project(ctx, f, preview))...)
+			revision, changes := preview.Revision, preview.Changes
 			c.mu.Lock()
 			run.revision = revision
 			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
@@ -84,9 +87,9 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			defer c.mu.Unlock()
 			if c.ledger.mayArrive(run) {
-				return append(slices.Clip(made.notes), access.Note{Text: arrivesNote, Source: access.NoteFromHost})
+				notes = append(notes, access.Note{Text: arrivesNote, Source: access.NoteFromHost})
 			}
-			return made.notes
+			return notes
 		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {

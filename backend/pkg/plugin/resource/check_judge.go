@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 
@@ -19,32 +20,73 @@ func unprovenFinding(reason checks.JudgeReason) checks.Judgement {
 // checks on, its check runs, and the type of its subject is read in full (typeProven). The subject is then judged, and
 // what was found is recorded, while its population cannot change. The error is the one of ctx.
 func (h *CheckHost) Judge(ctx context.Context, pluginID, connection, findingID string) (checks.Judgement, error) {
+	var judged checks.Judgement
+	reason, err := h.ofFinding(ctx, pluginID, connection, findingID, func(population *checkPopulation, finding *checks.Finding) error {
+		var err error
+		judged, err = h.judgeSubject(ctx, population, finding)
+		return err
+	})
+	switch {
+	case err != nil:
+		return unprovenFinding(checks.JudgeUndecided), ctx.Err()
+	case reason != "":
+		return unprovenFinding(reason), ctx.Err()
+	}
+	return judged, ctx.Err()
+}
+
+// Project says what a change of the subject of a finding would do to what the checks say of it, from what the host
+// holds of the subject: see [checks.Engine.Project]. It records nothing. Nothing is told of a finding that could not be
+// judged now. The error is the one of ctx.
+func (h *CheckHost) Project(ctx context.Context, pluginID, connection, findingID string, changes []sdkaction.Change) (checks.Projection, error) {
+	none := checks.Projection{Finding: checks.ProjectedNothing, Opens: nil}
+	told := none
+	reason, err := h.ofFinding(ctx, pluginID, connection, findingID, func(population *checkPopulation, finding *checks.Finding) error {
+		at, listed := population.byKey[finding.Key]
+		if !listed {
+			return nil
+		}
+		var err error
+		told, err = h.engine.Project(ctx, population.rows[at], finding.Check, finding.Part, changes)
+		return err
+	})
+	if err != nil || reason != "" {
+		return none, ctx.Err()
+	}
+	return told, ctx.Err()
+}
+
+// ofFinding runs do on a finding and the rows of its type, which cannot change meanwhile, when the finding can be judged
+// (see [CheckHost.Judge]), and says why it cannot, before do or after it. The error is of the lock or of do.
+func (h *CheckHost) ofFinding(
+	ctx context.Context, pluginID, connection, findingID string, do func(*checkPopulation, *checks.Finding) error,
+) (checks.JudgeReason, error) {
 	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	if !h.enabled(key) {
-		return unprovenFinding(checks.JudgeOff), ctx.Err()
+		return checks.JudgeOff, nil
 	}
 	observed, reason := h.observedConnection(key)
 	if reason != "" {
-		return unprovenFinding(reason), ctx.Err()
+		return reason, nil
 	}
 	finding, held := h.engine.Finding(observed.ID, findingID)
 	if !held {
-		return unprovenFinding(checks.JudgeNoFinding), ctx.Err()
+		return checks.JudgeNoFinding, nil
 	}
 	if reason = h.checkRuns(key, observed, finding); reason != "" {
-		return unprovenFinding(reason), ctx.Err()
+		return reason, nil
 	}
 	follower, unread := h.typeProven(key, finding.Type)
 	if unread != "" {
-		return unprovenFinding(checks.JudgeReason(unread)), ctx.Err()
+		return checks.JudgeReason(unread), nil
 	}
 	population := h.feed.population(observed, finding.Type)
 	if population == nil {
-		return unprovenFinding(checks.JudgeReason(CheckCoverageWaiting)), ctx.Err()
+		return checks.JudgeReason(CheckCoverageWaiting), nil
 	}
 	// No writer changes the rows while the pass lock is held: what is fed of the subject after this is judged after it.
 	if err := population.pass.LockContext(ctx); err != nil {
-		return unprovenFinding(checks.JudgeUndecided), err
+		return "", err
 	}
 	defer population.pass.Unlock()
 	// Everything that let the finding be judged, asked again of what holds now.
@@ -71,17 +113,14 @@ func (h *CheckHost) Judge(ctx context.Context, pluginID, connection, findingID s
 	}
 	finding, reason = proven()
 	if reason != "" {
-		return unprovenFinding(reason), ctx.Err()
+		return reason, nil
 	}
-	judged, err := h.judgeSubject(ctx, population, finding)
-	if err != nil {
-		return unprovenFinding(checks.JudgeUndecided), ctx.Err()
+	if err := do(population, finding); err != nil {
+		return "", err
 	}
 	// The source can be lost, the check quarantined or turned off, and the finding withdrawn while it is judged.
-	if _, reason = proven(); reason != "" {
-		return unprovenFinding(reason), ctx.Err()
-	}
-	return judged, ctx.Err()
+	_, reason = proven()
+	return reason, nil
 }
 
 // judgeSubject judges the subject of a finding as a proven population has it. population.pass is held.

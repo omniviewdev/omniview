@@ -1,6 +1,5 @@
 import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
-import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -26,6 +25,7 @@ import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { rowCopyItems } from './rowCopy';
+import { identityName, rowName } from './rowName';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
@@ -109,24 +109,6 @@ const unusable = <TRow,>(row: TRow, key: string): ListSelectionBatch<TRow> => ({
 
 /** Whether two identities are of different objects: one that is missing says nothing. */
 const differ = (was: unknown, is: unknown) => was !== undefined && is !== undefined && was !== is;
-
-function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
-  try {
-    const label = rowLabel?.(row);
-    return typeof label === 'string' && label.length <= 256 ? cleanText(label, 80) || undefined : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['text'], row: TRow): string | undefined {
-  try {
-    const label = text?.(row);
-    return cleanText(typeof label === 'string' ? label : label?.[0]?.text, 80) || undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const noSubscription = () => () => undefined;
 
@@ -587,6 +569,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly state: DataViewState;
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
+  /** Every row that was read, of which `rows` are those the search and the filters leave. */
+  readonly allRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
   /** Access to the rows is refused: what was selected of them ends. */
   readonly revoked?: boolean;
@@ -629,7 +613,7 @@ export function ListStatusPage<TRow>({ definition, state }: Pick<CollectionProps
 }
 
 type ListLayoutProps<TRow> = ListShellProps<TRow> &
-  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
+  Omit<CollectionProps<TRow>, 'allRows' | 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
     /** The filter catalog of a filter list: each key of its keyed fields can be a column of the table (`fieldColumns.ts`). Absent for a list with none. */
     readonly catalog?: ListFilterCatalog<TRow> | undefined;
     readonly opened: unknown;
@@ -732,6 +716,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
         : undefined}
       definition={definition}
       actionRows={actionRows}
+      allRows={source.rows}
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
@@ -765,7 +750,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 }
 
 function ListCollection<TRow>({
-  definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  definition, rows, actionRows, allRows = rows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
   state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
@@ -799,12 +784,13 @@ function ListCollection<TRow>({
   const selectionScope = useMemo(() => hasOptions ? {
     scope, hostScope, text: appliedText, filter: appliedFilter,
   } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
-  const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const selectionRows = useMemo(() => hasOptions ? { rows, all: allRows, rowsKey: Symbol() } : undefined, [hasOptions, rows, allRows]);
   const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
+  const read = useMemo(() => JSON.stringify([hostScope]), [hostScope]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view,
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view, read,
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, getSelectionKey, capture,
-  }, [selectionRows, selectionScope, options?.owner, view, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
+  }, [selectionRows, selectionScope, options?.owner, view, read, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
   const selected = useListSelection(live, verifyFilter, owner);
   // What is selected keeps its bar while the rows are read again.
   const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
@@ -835,9 +821,9 @@ function ListCollection<TRow>({
   const selectionReason = heldReason ?? (!ready ? 'Wait for the list to finish loading.'
     : hiddenReason ?? (selected.unavailable ? 'Some selected rows have changed. Clear selection and select them again.' : undefined));
   // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
-  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
-    action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
-  )?.limit?.reason ?? selected.captureReason;
+  const overLimit = options?.actions.find(action => action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max);
+  // The lane has one sentence, and actions have limits of their own: it names the one it is of.
+  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? (overLimit?.limit ? `${overLimit.label}: ${overLimit.limit.reason}` : selected.captureReason);
   // What the person calls a row: the checkbox of the row, the button of its menu and the names that are copied say it.
   const nameColumn = definition.columns.find(column => column.fit === 'id')?.text;
   // The header's checkbox stays with the column, for rows that are on screen: rows that may not be acted on have no selection to read it from, and it reads as nothing selected.
@@ -880,9 +866,13 @@ function ListCollection<TRow>({
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
     ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
-  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
-    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
-  )).join(''));
+  // Why each action is dimmed, as one text: a `blocked` or `refuses` answer can change without a render of ours.
+  const dimmed = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined || selected.count === 0 ? '[]' : JSON.stringify(options.actions.map(action => (
+    disabledOf(action)
+      ?? (action.blocked !== undefined && selected.hasBlocked(action.id, action.blocked.includes) ? action.blocked.reason : action.refuses?.(selected.checkedRows()))
+      ?? null
+  ))));
+  const reasons = JSON.parse(dimmed) as ReadonlyArray<string | null>;
   const selectionFooter = !drawn ? undefined : {
     count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
@@ -896,7 +886,7 @@ function ListCollection<TRow>({
       icon: action.icon,
       tone: action.tone,
       busy: action.busy,
-      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      disabledReason: reasons[index] ?? undefined,
       onSelect: () => {
         const batch = takeBatch();
         if (batch !== undefined) {

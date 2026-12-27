@@ -94,7 +94,7 @@ function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingS
   return <KeyValue rows={rows} />;
 }
 
-function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot }) {
+function Facts({ row, snapshot, nameOfPlugin }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot; readonly nameOfPlugin: HostProblems['nameOfPlugin'] }) {
   const { explanation, connectionName } = snapshot;
   const now = explanation?.detail.finding;
   const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
@@ -108,6 +108,8 @@ function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonl
       )}
       {now === undefined || address === undefined ? null : (
         <KeyValue rows={[
+          // A check of another plugin than the connection's, which reads what is shared with it.
+          ...(now.by === undefined || now.by === '' ? [] : [{ label: 'Check from', value: nameOfPlugin(now.by) }]),
           { label: 'Category', value: explanation?.check?.category },
           { label: 'Object', value: `${address.type} ${address.id}`, mono: true },
           ...(address.scope ?? []).map((one) => ({ id: `scope:${one.dimension}`, label: 'Scope', value: `${one.dimension} ${one.value}` })),
@@ -322,7 +324,7 @@ export function FindingDetail({ host, row, finding, open, close, showUnder }: {
         {step === 'snooze' ? <SnoozeForm ends={snoozeEnds} onChange={setSnoozeEnds} /> : null}
         {step !== 'detail' ? null : (
           <>
-            <Facts row={row} snapshot={snapshot} />
+            <Facts row={row} snapshot={snapshot} nameOfPlugin={host.nameOfPlugin} />
             <Cause snapshot={snapshot} openCause={openCause} showUnder={showUnder} />
             <FixSection snapshot={snapshot} view={view} live={live} undoable={now !== undefined && now.resolution !== 'subject-gone'} />
             <Read snapshot={snapshot} openLink={view.openLink} />

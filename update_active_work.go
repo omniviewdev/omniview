@@ -105,7 +105,7 @@ func endsWith(terminals, forwards interface{ CountSessions(string, string) int }
 // activeTasks leaves out the operations that the host asks about itself before a restart (UpdateService.Restart).
 func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWork {
 	asked := make(map[string]bool)
-	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: ""}) {
+	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}) {
 		asked[op.ID] = true
 	}
 	var work []ActiveWork
