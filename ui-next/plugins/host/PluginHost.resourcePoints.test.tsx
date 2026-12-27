@@ -2354,6 +2354,118 @@ function holdFacts(name: string, facts: Readonly<Record<string, string | number>
 /** The page of the fixture's owner beside the plugin that publishes its facts, or none of them. */
 const mountWithFacts = async (kind: 'detail' | 'list', published: ExtensionSource = publisher(WHEEL_FACTS)) => mount(kind, [gauges, bolts], { owned: published });
 
+/** A plugin with all a page of a resource has of another's: two tabs, a card in the Overview and a panel. */
+function everywhere(): ExtensionSource {
+  const [card, panel, tab] = [carded('gears'), paneled('gears'), bolts].map((source) => JSON.parse(source.manifest) as { offers: Array<Record<string, unknown>>; bindings: unknown[] });
+  cardCode.set('gears', `System.register([],function(ex){return {execute:function(){ex('card',${CARDS.card});}}});`);
+  panelCode.set('gears', `System.register(['react/jsx-runtime','react'],function(ex){var jsx,R;return {setters:[function(m){jsx=m.jsx;},function(m){R=m;}],execute:function(){${['shows', 'face', 'other'].map((offer) => `ex('${offer}',${PANELS.shows});`).join('')}}};});`);
+  return contributor('gears', [...card.offers, ...panel.offers, { ...tab.offers[0], label: 'Gear face' }, { ...tab.offers[0], id: 'other', label: 'Gear other' }] as unknown as ExtensionOffer[],
+    [...card.bindings, ...panel.bindings, { target: 'host/resource-tab', offer: 'face' }, { target: 'host/resource-tab', offer: 'other' }] as ExtensionEdge[]);
+}
+
+/** What a person can see of the page, after every change to it: the strip, and the words of each card as they are drawn or stand as a picture. */
+function watched() {
+  const read = () => {
+    const tabs = screen.queryAllByRole('tab').map((tab) => tab.textContent).join('|');
+    // Where a picture lies on a place, the picture is what is seen of it.
+    const under = (card: Element) => {
+      for (let at: Element | null = card; at; at = at.parentElement) {
+        if (at.previousElementSibling?.hasAttribute('data-still')) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    const cards = [...document.querySelectorAll('[data-ov-part="section-card"]')].filter((card) => !under(card)).map((card) => {
+      const seen = card.cloneNode(true) as Element;
+      for (const picture of seen.querySelectorAll('[data-still]')) {
+        picture.nextElementSibling?.remove();
+      }
+
+      return seen.textContent;
+    }).join(' / ');
+    return `${tabs} :: ${cards}`;
+  };
+
+  const frames = new Set([read()]);
+  const observer = new MutationObserver(() => {
+    frames.add(read());
+  });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  return () => {
+    observer.disconnect();
+    return [...frames];
+  };
+}
+
+describe('nothing flickers while a contributor is updated', () => {
+  it('draws the same tabs and cards, with the same words, in every frame from the update\'s start to the new build', async () => {
+    const gears = everywhere();
+    const { authority } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await screen.findByRole('button', { name: 'Expand gears shows, from gears' });
+    await open('gears shows', 'gears');
+    await waitFor(() => {
+      expect(bodyOf('gears shows')?.textContent).not.toBe('');
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    const stop = watched();
+    await act(async () => {
+      authority.setUpdating('gears', true);
+      await authority.replaceSources([bolts, owner]);
+    });
+    await act(async () => {
+      await authority.replaceSources([{ ...gears, generation: 'gears-next' }, bolts, owner]);
+      authority.setUpdating('gears', false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(stop()).toHaveLength(1);
+  });
+
+  it('pictures nothing of a plugin that crashed: its places are not drawn as though it ran', async () => {
+    const gears = everywhere();
+    const { authority } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await screen.findByRole('button', { name: 'Expand gears shows, from gears' });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    // As the window hears it: the build is taken away, and then that the host starts it again.
+    await act(async () => {
+      await authority.replaceSources([bolts, owner]);
+      authority.setUpdating('gears', 'restarting');
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+  });
+
+  it('takes the picture away where the plugin is turned off while it is updated', async () => {
+    const gears = everywhere();
+    const { authority } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await screen.findByRole('button', { name: 'Expand gears shows, from gears' });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => {
+      authority.setUpdating('gears', true);
+      await authority.replaceSources([bolts, owner]);
+    });
+    expect(document.querySelector('[data-still]')).not.toBeNull();
+    await act(async () => {
+      authority.setNotRunning([{ id: 'gears', name: 'gears', sentence: 'Turned off.', state: 'off' }]);
+      authority.setUpdating('gears', false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(tabNames()).not.toContain('Gear face');
+    expect(screen.queryByText('Wheel', { selector: '[data-ov-part="section-card"] *' })?.textContent).toBe('Wheel');
+  });
+});
+
 describe('facts of a type at the host\'s points', () => {
   it('shows a tab while the host reads the value it tests, tells it that value, and takes it away when the host reads another', async () => {
     holdFacts('first', { phase: 'Running', turns: 3 });

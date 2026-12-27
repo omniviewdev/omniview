@@ -213,7 +213,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   // A panel says who did not load and no more: what went wrong is on the Extensions page.
   if (surface === 'resource-panel' || surface === 'connection-panel') {
     return (
-      <div className={styles.panelLine} role="status">
+      <div className={styles.panelLine} role="status" data-unavailable="">
         {by} did not load
         <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
         {binding && <DiscardTyped plugin={pluginOf(binding.offer)} offer={binding.offer} />}
@@ -222,7 +222,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   }
 
   return (
-    <Notice title="View unavailable" live="status" actions={<>
+    <Notice data-unavailable="" title="View unavailable" live="status" actions={<>
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
       <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
       {binding && <DiscardTyped plugin={pluginOf(binding.offer)} offer={binding.offer} />}

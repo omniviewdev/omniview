@@ -1,0 +1,116 @@
+import { SecretInput, SensitiveValue } from '@omniviewdev/kit';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { afterEach, expect, it } from 'vitest';
+import type { ExtensionAuthority } from './extensionAuthority';
+import { Still } from './Still';
+
+afterEach(cleanup);
+
+/** What `Still` asks of the authority, and the one thing the window tells it: that a plugin's build goes. */
+function window() {
+  const leaving = new Set<(plugin: string) => void>();
+  const listeners = new Set<() => void>();
+  let restarting = false;
+  const authority = {
+    subscribeLeaving: (listener: (plugin: string) => void) => {
+      leaving.add(listener);
+      return () => {
+        leaving.delete(listener);
+      };
+    },
+    subscribeCatalogue: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    standing: () => 'starting',
+    restarting: () => restarting,
+  } as unknown as ExtensionAuthority;
+  const said = (crashed: boolean) => {
+    restarting = crashed;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const take = (plugin: string) => {
+    for (const listener of leaving) {
+      listener(plugin);
+    }
+  };
+
+  return { authority, goes: (plugin: string) => {
+    act(() => {
+      take(plugin);
+    });
+  }, crashes: (plugin: string) => {
+    // The window hears that the build went and that the host starts it again before anything is drawn.
+    act(() => {
+      take(plugin);
+      said(true);
+    });
+  }, runs: () => {
+    act(() => {
+      said(false);
+    });
+  } };
+}
+
+it('covers a secret that was revealed in the picture it keeps of a view', async () => {
+  const { authority, goes } = window();
+  render(<Still authority={authority} plugin="peer">
+    <SensitiveValue label="Token" reveal={async () => 'tok-9f2c'} />
+    <SecretInput label="Key" configured={false} value="typed-secret" onValueChange={() => undefined} />
+  </Still>);
+  await userEvent.click(screen.getByRole('button', { name: 'Reveal Token' }));
+  expect(await screen.findByText('tok-9f2c')).toBeVisible();
+  goes('peer');
+  const picture = document.querySelector('[data-still]')!;
+  expect(picture.textContent).not.toContain('tok-9f2c');
+  expect([...picture.querySelectorAll('input, textarea')].map(field => (field as HTMLInputElement).value)).toEqual(['']);
+});
+
+it('keeps no picture of one thing for the next that passes through its place', () => {
+  const { authority, goes } = window();
+  const place = (shows: string) => <Still authority={authority} plugin="peer" shows={shows}><p>{shows}</p></Still>;
+  const { rerender } = render(place('first'));
+  goes('peer');
+  expect(document.querySelector('[data-still]')?.textContent).toBe('first');
+  rerender(place('second'));
+  expect(document.querySelector('[data-still]')).toBeNull();
+});
+
+// A view that goes moves the focus as soon as it has gone, which the browser answers by cutting the scroll of a page that is shorter just then.
+it('has the picture in the page before the view under it is heard of as gone', () => {
+  const { authority, goes } = window();
+  const seen: Array<string | null | undefined> = [];
+  function View() {
+    const [gone, setGone] = useState(false);
+    useEffect(() => authority.subscribeLeaving(() => {
+      setGone(true);
+    }), []);
+    useLayoutEffect(() => {
+      if (gone) {
+        seen.push(document.querySelector('[data-still]')?.textContent);
+      }
+    }, [gone]);
+    return gone ? null : <p>a tall view</p>;
+  }
+
+  render(<Still authority={authority} plugin="peer"><View /></Still>);
+  goes('peer');
+  expect(seen).toEqual(['a tall view']);
+});
+
+it('takes a picture at an update that follows a crash', () => {
+  const { authority, goes, crashes, runs } = window();
+  render(<Still authority={authority} plugin="peer"><p>view</p></Still>);
+  crashes('peer');
+  expect(document.querySelector('[data-still]')).toBeNull();
+  runs();
+  goes('peer');
+  expect(document.querySelector('[data-still]')?.textContent).toBe('view');
+});

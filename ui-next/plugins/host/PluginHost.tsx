@@ -149,6 +149,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionA
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
+import { Still } from './Still';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
@@ -2359,13 +2360,16 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
-          {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
-            <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-              authority?.retryServed();
-            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-              tabs.back(tabId, { origin: visit });
-            } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
-          )}
+          {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
+          <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
+            {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
+              <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+                authority?.retryServed();
+              } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+                tabs.back(tabId, { origin: visit });
+              } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
+            )}
+          </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
       </ViewFrame>
@@ -3289,7 +3293,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       return;
     }
 
-    const extension = pane === undefined ? mount.group?.leaves.find(leaf => leaf.node.id === id) : undefined;
+    const extension = pane === undefined ? mount.listed?.leaves.find(leaf => leaf.node.id === id) : undefined;
     if (extension) {
       const { placement, scope } = mount;
       if (!authority || !placement || scope === undefined || shown?.phase !== 'ready' || !sidebarLocation) {
@@ -3340,7 +3344,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // are intents of their own, so that the pointer that leaves does not end the one of the focus that stays. An entry of a view of an extension, a connection or a group opens no page of the plugin.
   const onSidebarIntent = (id: string, phase: 'on' | 'off', source: 'pointer' | 'focus', pane?: string): void => {
     let route: Route | undefined;
-    if (phase === 'on' && railPlugin !== undefined && (pane !== undefined || !mount.group?.leaves.some((leaf) => leaf.node.id === id))) {
+    if (phase === 'on' && railPlugin !== undefined && (pane !== undefined || !mount.listed?.leaves.some((leaf) => leaf.node.id === id))) {
       const target = targetOf(id, pane);
       route = target?.kind === 'page' ? pageRouteOf(railPlugin, target) : undefined;
     }
@@ -3615,7 +3619,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const sidebarLayouts = shown === undefined ? undefined : layouts?.sidebarOf(shown.id);
   const { panes, order: treeOrder, views: treeViews, source: panesSource } = useSidebarPanes(host.panes, verifiedTree ? contributed : undefined, { plugin: railPlugin ?? '', connection: bare ? undefined : railConnection, bare, bound }, sidebarLayouts, paneHooks);
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
-  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, order: treeOrder, views: treeViews, onPaneAction, group: mount.group, badges: railBadges });
+  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, order: treeOrder, views: treeViews, onPaneAction, group: mount.listed, badges: railBadges });
   // The palette has a command for each pane that is on screen.
   useEffect(() => {
     host.palette.showPanes(railPlugin, registration.sidebar);

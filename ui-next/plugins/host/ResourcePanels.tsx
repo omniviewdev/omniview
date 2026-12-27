@@ -14,6 +14,7 @@ import type { Graphs } from './graphHost';
 import { besides, contributorMark, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ViewStays } from './ViewStays';
+import { Still } from './Still';
 import { retried, starting, stuck } from './panelStarts';
 import { PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { Staying, type StayingPart } from '../../page/Staying';
@@ -276,7 +277,9 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
       // What has its own frame keeps its place also while it is gone: what it throws as it goes is caught there.
       const panel = panels.find(one => one.key === block.key);
       const card = cards.find(one => `card:${one.offer}` === block.key);
-      return <ViewStays key={block.key} authority={scope.authority} binding={panel?.binding}>{panel ? panel.node : card ? <Fragment key={card.key}>{card.draw()}</Fragment> : null}</ViewStays>;
+      // A card is drawn anew by each build: its place stands while one goes and the next comes. A panel keeps its frame, and holds its own body.
+      const carded = block.key.startsWith('card:') ? pluginOf(block.key.slice('card:'.length)) : undefined;
+      return <ViewStays key={block.key} authority={scope.authority} binding={panel?.binding}><Still authority={scope.authority} plugin={carded}>{panel ? panel.node : card ? <Fragment key={card.key}>{card.draw()}</Fragment> : null}</Still></ViewStays>;
     })}
   </>;
 }
@@ -358,9 +361,9 @@ function PluginBlock({ authority, by, stand, cards, panels: theirs, onHide, butt
   const [head, ...more] = stand.framed;
   const facts = (first: Card, line: boolean) => {
     const card = cards.find(candidate => candidate.offer === first.offer);
-    return card === undefined
-      ? <div className={line ? styles.answerLine : styles.facts}>{standing === 'starting' ? <span role="status">Loading…</span> : <><MissingValue state="unknown" reason="It is not available." />Not available</>}</div>
-      : <ViewStays key={card.key} authority={authority}>{card.draw(line ? 'line' : 'padded')}</ViewStays>;
+    return <Still key={first.offer} authority={authority} plugin={stand.plugin}>{card === undefined
+      ? <div className={line ? styles.answerLine : styles.facts}>{standing === 'starting' ? <span role="status" aria-busy="true">Loading…</span> : <><MissingValue state="unknown" reason="It is not available." />Not available</>}</div>
+      : <ViewStays key={card.key} authority={authority}>{card.draw(line ? 'line' : 'padded')}</ViewStays>}</Still>;
   };
 
   const standingCard = cards.find(candidate => candidate.offer === head.offer) ?? head;
@@ -410,8 +413,9 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   const body = !shown ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
     : standing === 'starting' ? <LoadingRegion label={heading.label} />
       : <div className={styles.panelLine}><MissingValue state="unknown" reason={away} />{standing === 'off' || standing === 'failed' ? away : null}</div>;
+  const drawnBody = body && <Still authority={scope.authority} plugin={plugin}>{body}</Still>;
   if (part) {
-    return <SectionPart title={heading.label} by={besides(heading.label, by)} rows={framed ? heading.rows : undefined} collapse={collapse} actions={opens}>{body}</SectionPart>;
+    return <SectionPart title={heading.label} by={besides(heading.label, by)} rows={framed ? heading.rows : undefined} collapse={collapse} actions={opens}>{drawnBody}</SectionPart>;
   }
 
   return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined} collapse={collapse}
@@ -419,7 +423,7 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
       {opens}
       {onHide && <IconButton icon="ellipsis" label={`More for ${heading.label}`} variant="ghost" size="row" data-panel-more={`panel:${heading.offer}`} {...menuTrigger(menu)} />}
     </>}>
-    {body}
+    {drawnBody}
   </SectionCard>;
 }
 
