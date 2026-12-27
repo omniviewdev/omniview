@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 69,
+  "revision": 70,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:3adc9b6a7ca25e2ce023f7806f48df8b1a2abad0a64aa9cc5ce01e383d19fdb8",
+  "digest": "sha256:e9cad5335fcd90e03a2cf9fd281b1d79aa63cdb731bd64cdb57313e185e01cf1",
   "items": [
     {
       "key": "export:AccessChip",
@@ -12726,8 +12726,16 @@
       "since": 7
     },
     {
+      "key": "member:PaneStackPane.mark",
+      "since": 70
+    },
+    {
       "key": "member:PaneStackPane.note",
       "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.onPress",
+      "since": 70
     },
     {
       "key": "member:PaneStackPane.status",
@@ -17284,6 +17292,10 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
+    },
+    {
+      "key": "member:TreeProps.inset",
+      "since": 70
     },
     {
       "key": "member:TreeProps.label",

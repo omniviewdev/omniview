@@ -1640,6 +1640,7 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
     };
 
     await press('words');
+
     try {
       await see(true);
       expect(title(tabs)).toBe(`Spot nodes · ${peer}`);

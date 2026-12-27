@@ -73,6 +73,7 @@ const VALUES = [
   'useTableMetricObservation',
   'useTableSignalDemand',
   'useUnsaved',
+  'useViewTitle',
   'useVisual',
   'useWatchedVisual',
   'valueToJSON',
