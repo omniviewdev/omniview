@@ -152,8 +152,12 @@ type liveWalk struct {
 	own   map[string]uint8
 	// keyed holds the roots of a linked read whose bodies are read for their keys, whatever their edges are asked for.
 	keyed map[string]bool
+	// moved says that a listing of an earlier round of a linked read had changed when a later one was read.
+	moved bool
 	// keyless holds the roots whose documents are not complete, and so say no key: whether a key links them is not known.
 	keyless map[graphhistory.Ref]bool
+	// expanded holds the roots of a linked read that were there when it began, which are the ones that it answers.
+	expanded map[string]bool
 	// The answer reports gaps by type. Acquisition and re-admission remember the particular
 	// scopes that could not be listed; the other scopes of the same type remain readable.
 	unread     map[string]graphquery.UnreadReason
@@ -236,7 +240,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission.catalogAdmission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest),
-		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), keyed: make(map[string]bool), keyless: make(map[graphhistory.Ref]bool), unread: make(map[string]graphquery.UnreadReason),
+		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), keyed: make(map[string]bool), keyless: make(map[graphhistory.Ref]bool), expanded: make(map[string]bool), unread: make(map[string]graphquery.UnreadReason),
 		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
 		indexed: make(map[string]liveIndexed), keys: make(map[graphhistory.Ref][]graphhistory.Key), keyBytes: make(map[graphhistory.Ref]int),
 	}
@@ -985,9 +989,11 @@ func (w *liveWalk) project(ctx context.Context) error {
 		}
 	}
 	for i := range prior {
-		if err := w.live.ctrl.sources.graphPopulationCurrent(prior[i]); err != nil {
+		moved, err := w.held(prior[i])
+		if err != nil {
 			return err
 		}
+		w.moved = w.moved || moved
 	}
 	return w.projectMembers(ctx, seen, metadataBytes)
 }
@@ -1063,6 +1069,9 @@ func (w *liveWalk) take(seen map[string]sourceMember, member sourceMember, retai
 	if old, exists := seen[address]; exists {
 		if !sameIncarnation(old.header.reference.Incarnation, member.header.reference.Incarnation) || !sameIncarnation(old.header.sourceRevision, member.header.sourceRevision) ||
 			!bytes.Equal(old.body, member.body) || !reflect.DeepEqual(old.metadata, member.metadata) {
+			if w.operation == graphquery.OperationLinked {
+				return nil // The two sessions list one member at two moments: the first that was read stands.
+			}
 			return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations."))
 		}
 		return nil
@@ -1244,6 +1253,11 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	bodied := w.needsBody(header)
 	linked := member.facts != nil && len(reader.Links.Relations) > 0
 	if !bodied && !linked {
+		if before, was := w.indexed[address]; was && before.header != header {
+			// This version of the member says no link, and the one that did is gone.
+			w.dropEdges(refOf(header.reference.Address))
+			delete(w.indexed, address)
+		}
 		return nil
 	}
 	holder := graphextract.Holder{Type: typ, Key: header.key}
@@ -1361,6 +1375,16 @@ func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8) {
 	}
 }
 
+// held refuses a population that changed since the walk read it. A linked read accepts one whose members changed: in a busy connection something always does, and a list column would never have
+// its answer. Its links are all of what the last round read (see [liveWalk.linkedAnswer]), whose lists are read one after the other, and nothing is written from them: whoever follows the read is told of the change and reads again.
+// A walk that has one root, finds a path or reviews a deletion answers for one moment.
+func (w *liveWalk) held(population graphPopulation) (bool, error) {
+	if w.operation != graphquery.OperationLinked {
+		return false, w.live.ctrl.sources.graphPopulationCurrent(population)
+	}
+	return w.live.ctrl.sources.graphPopulationMoved(population)
+}
+
 // current refuses a walk whose catalog, authorities, populations or declarations changed while it read: what it found was found for a catalog that is not the plugin's now.
 func (w *liveWalk) current(ctx context.Context) error {
 	if w.contributionErr != nil {
@@ -1398,7 +1422,7 @@ func (w *liveWalk) current(ctx context.Context) error {
 	for _, population := range w.populations {
 		// A one-off deletion snapshot is checked at its final boundary, before its batch releases it. Its binding and admission are checked again below.
 		if !w.review {
-			if err = ctrl.sources.graphPopulationCurrent(population); err != nil {
+			if _, err = w.held(population); err != nil {
 				return err
 			}
 		}

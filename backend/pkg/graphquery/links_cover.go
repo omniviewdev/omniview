@@ -90,6 +90,9 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 	if !j.knowsKeys(proof.root) {
 		return false
 	}
+	if !proof.live && j.leftOut(proof) {
+		return false
+	}
 	// Nothing is linked to a root that holds no key. That no rule in force takes a key of a root anywhere proves nothing: the plugin that brings the rule may not be planned yet.
 	if len(j.keys) == 0 {
 		return true
@@ -103,6 +106,15 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 		}
 	}
 	return proof.live || !j.mayHaveFilledCap(proof.listed)
+}
+
+// leftOut says whether a type that was asked for is one that the connection of the root does not record though a declared relationship names it: the history then counted none of those
+// relationships. A live walk reads them itself.
+func (j *joiner) leftOut(proof *rootProof) bool {
+	return slices.ContainsFunc(j.l.bearing, func(one KeyBearing) bool {
+		return one.Plugin == proof.root.PluginID && one.Connection == proof.root.Route.Connection &&
+			slices.ContainsFunc(proof.types, func(typ string) bool { return slices.Contains(one.LeftOut, typ) })
+	})
 }
 
 // countedByHistory says of a type of the host's own, of which nothing but the history says that a list is whole, that the history counted it, or that the caller may not read the host's: it did only for a recorded root whose
