@@ -1,4 +1,4 @@
-import { Button, DataTable, Icon, IconButton, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Link, LinkProvider, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
@@ -451,5 +451,51 @@ export const NestedLarge = () => {
       </Stack>
       <DataTable label="Jobs" rows={rows} getRowKey={stepKey} columns={stepColumns} sort={sort} onSortChange={setSort} rowsAreImmutable maxHeight={360} nest={{ children: stepsOf, open, onOpenChange: setOpen }} />
     </Stack>
+  );
+};
+
+type Repository = { readonly name: string; readonly staging: string; readonly production: string };
+
+const BOARD: readonly Repository[] = [
+  { name: 'payments-api', staging: 'Expire stale intents', production: '4 changes wait' },
+  { name: 'checkout', staging: 'Add refund endpoint', production: 'Add refund endpoint' },
+  { name: 'storefront', staging: 'Same as production', production: 'Show coupon banner' },
+];
+const repositoryKey = (row: Repository) => row.name;
+
+/**
+ * A board of repositories by environments, with a panel that shows one cell's deployment: `chosen` marks that cell. It selects no row, and the link in
+ * each cell is what chooses. The columns are a new list only when what is chosen changes.
+ */
+export const Chosen = () => {
+  const [chosen, setChosen] = useState('payments-api production');
+  const columns = useMemo<ReadonlyArray<DataTableColumn<Repository>>>(
+    () => [
+      { id: 'name', header: 'Repository', fit: 'id', cell: (row) => row.name, text: (row) => row.name },
+      ...(['staging', 'production'] as const).map((environment): DataTableColumn<Repository> => ({
+        id: environment,
+        header: environment,
+        fit: 'flex',
+        cell: (row) => <Link to={{ page: `${row.name} ${environment}` }}>{row[environment]}</Link>,
+        text: (row) => row[environment],
+        chosen: (row) => `${row.name} ${environment}` === chosen,
+      })),
+    ],
+    [chosen],
+  );
+  // The application's handler opens a page; here the link's page is the deployment the panel shows.
+  const handler = useMemo(() => ({
+    hrefOf: () => '#',
+    onOpen: (target: { readonly page: string }) => {
+      setChosen(target.page);
+    },
+  }), []);
+  return (
+    <LinkProvider handler={handler}>
+      <Stack gap={8}>
+        <DataTable label="Environments" rows={BOARD} getRowKey={repositoryKey} columns={columns} maxHeight={240} />
+        <span>Shown: {chosen}</span>
+      </Stack>
+    </LinkProvider>
   );
 };
