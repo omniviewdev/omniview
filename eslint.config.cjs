@@ -72,7 +72,7 @@ const app = [
   'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}',
   'packages/omniviewdev-runtime/pages-v1/**/*.d.ts',
 ];
-const tools = ['packages/omniviewdev-vite-plugin/src/**/*.ts', 'e2e/tests/**/*.ts', 'e2e/playwright.config.ts'];
+const tools = ['packages/omniviewdev-vite-plugin/src/**/*.ts'];
 const syntax = [
   {
     // Linked plugins lint their compiler-owned source in their own repositories.

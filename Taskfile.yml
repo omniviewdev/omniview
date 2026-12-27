@@ -640,21 +640,3 @@ tasks:
     summary: "Build the production bundle and measure cold start (macOS). Args after --, e.g. task perf:coldstart -- -n 10"
     cmds:
       - scripts/perf/coldstart.sh {{.CLI_ARGS}}
-
-  # ──────────────────────────────────────────────
-  # E2E tests
-  # ──────────────────────────────────────────────
-
-  e2e:
-    summary: "Canonical full application E2E, including bootstrap, probes and both frontend modes; --changed --base REF opts into selection"
-    cmds:
-      - node e2e/scripts/run.mjs {{.CLI_ARGS}}
-
-  e2e-ui:
-    summary: "Canonical application E2E with Playwright UI"
-    cmds:
-      - node e2e/scripts/run.mjs --ui {{.CLI_ARGS}}
-
-  e2e-report:
-    cmds:
-      - node e2e/scripts/run.mjs --report

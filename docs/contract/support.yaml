@@ -68,21 +68,3 @@ plugins:
       version: 0.1.0
       commit: 3c16653f9
       plugin_sdk: v0.43.0
-  - id: workspace-probe
-    repo: omniviewdev/omniview
-    path: e2e/fixtures/workspace-probe
-    latest_published: null
-    branch_head:
-      branch: main
-      version: 0.1.0
-      commit: cc4ef4617
-      plugin_sdk: v0.23.0
-  - id: testbench
-    repo: omniviewdev/omniview
-    path: e2e/fixtures/testbench
-    latest_published: null
-    branch_head:
-      branch: main
-      version: 0.1.0
-      commit: cc4ef4617
-      plugin_sdk: v0.16.0

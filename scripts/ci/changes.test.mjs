@@ -24,7 +24,7 @@ after(() => {
 // Paths
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-/** Prose that nothing builds or reads: the class of the e2e selector (e2e/scripts/select-tests.mjs), which this one must never be wider than. */
+/** Prose that nothing builds or reads. */
 const DOCS = [
   'README.md',
   'docs/development-cli.md',
@@ -40,7 +40,7 @@ const DOCS = [
   'docs/ui-next/status/summary.txt',
 ];
 
-/** Evidence under docs/ui-next/status/ that the e2e selector does not call prose (images, YAML, JSON, scripts): nothing reads a path there (the tripwire at the end searches), so it is documentation here. */
+/** Evidence under docs/ui-next/status/ that is no Markdown (images, YAML, JSON, scripts): nothing reads a path there (the tripwire at the end searches), so it is documentation here. */
 const DOCS_EVIDENCE = [
   'docs/ui-next/status/L2/shot.png',
   'docs/ui-next/status/1a.2/scale.yaml',
@@ -92,8 +92,6 @@ const OTHER = [
   'packages/omniviewdev-vite-plugin/src/index.ts',
   'bench/table/lib.mjs',
   'bench/app/archive-smoke.mjs',
-  'e2e/tests/layout/app-shell.spec.ts',
-  'e2e/scripts/run.mjs',
   'scripts/ci/changes.mjs',
   'scripts/ci/changes.test.mjs',
   'scripts/ci/check-image.mjs',
@@ -578,9 +576,9 @@ test('on a runner the command also writes one notice that names the class and th
   assert.equal(run(root, [], { GITHUB_ACTIONS: '' }).stdout.includes('::notice'), false, 'and nowhere else');
 });
 
-// "Nothing reads a path under docs/ui-next/status/" is what makes it documentation whatever it holds. Searched at the time: the mentions outside docs/ are comments, Markdown, messages and the e2e selector's classification (a regular
+// "Nothing reads a path under docs/ui-next/status/" is what makes it documentation whatever it holds. Searched at the time: the mentions outside docs/ are comments, Markdown, messages (a regular
 // expression and its test data). This reads the repository and fails when another file names the path on a line of code, or builds it from parts.
-const STATUS_MENTIONS_ALLOWED = new Set(['scripts/ci/changes.mjs', 'scripts/ci/changes.test.mjs', 'scripts/ci/changes-workflows.test.mjs', 'e2e/scripts/select-tests.mjs', 'e2e/scripts/select-tests.test.mjs', 'scripts/ci/probe-shards.mjs']);
+const STATUS_MENTIONS_ALLOWED = new Set(['scripts/ci/changes.mjs', 'scripts/ci/changes.test.mjs', 'scripts/ci/changes-workflows.test.mjs', 'scripts/ci/probe-shards.mjs']);
 
 const readRepoFile = (file) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../..', file), 'utf8');
 

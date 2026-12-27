@@ -1,6 +1,5 @@
 packages:
   - "packages/*"
-  - "e2e"
 linkWorkspacePackages: false
 strictPeerDependencies: true
 pmOnFail: error

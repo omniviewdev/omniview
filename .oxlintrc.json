@@ -50,9 +50,7 @@
         "consent-ui/**/*.{ts,tsx}",
         "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
         "packages/omniviewdev-runtime/pages-v1/**/*.d.ts",
-        "packages/omniviewdev-vite-plugin/src/**/*.ts",
-        "e2e/tests/**/*.ts",
-        "e2e/playwright.config.ts"
+        "packages/omniviewdev-vite-plugin/src/**/*.ts"
       ],
       "rules": {
         "default-param-last": "error",
@@ -327,22 +325,6 @@
         ],
         "typescript/no-unnecessary-type-assertion": "error",
         "typescript/prefer-optional-chain": "error"
-      },
-      "plugins": [
-        "typescript"
-      ]
-    },
-    {
-      "files": [
-        "e2e/**/*.ts"
-      ],
-      "rules": {
-        "typescript/parameter-properties": [
-          "error",
-          {
-            "prefer": "class-property"
-          }
-        ]
       },
       "plugins": [
         "typescript"
