@@ -35,6 +35,7 @@ func CutCases() []CutCase {
 		{"with less room than kinds the first are there", 3, []CutKind{{alphas, false, 3, 1, 0}, {betas, false, 3, 1, 0}, {gammas, false, 3, 0, 0}}},
 		{"one direction does not hide the other", 7, []CutKind{{alphas, true, 8, 5, 0}, {gammas, false, 1, 1, 0}}},
 		{"several edges to one resource take the room of one", 10, []CutKind{{alphas, false, 12, 5, 0}, {betas, false, 4, 4, 3}}},
+		{"more links than an answer holds leave no resource without one", 250, []CutKind{{alphas, false, 512, 124, 5}, {betas, false, 511, 124, 5}, {gammas, false, 1, 1, 0}}},
 		{"a level that fits is whole", 5, []CutKind{{alphas, false, 3, 3, 0}, {betas, false, 1, 1, 0}}},
 	}
 }

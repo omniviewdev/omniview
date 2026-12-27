@@ -267,6 +267,13 @@ func sentenceNeighbourhoodSharesItsCut(t T, harness Harness) {
 				t.Errorf("%s: the answer holds %d of %d %s, and not %d", c.Name, got[kind.Type], kind.Have, kind.Type, want[kind.Type])
 			}
 		}
+		tied := make(map[graphhistory.Ref]bool)
+		for i := range result.Links {
+			tied[result.Links[i].Source], tied[result.Links[i].Target] = true, true
+		}
+		if len(tied) != len(result.Nodes) {
+			t.Errorf("%s: %d of %d resources of the answer have a link", c.Name, len(tied), len(result.Nodes))
+		}
 		if hasCause(result.Truncation, graphhistory.CauseNodes) != (total > c.MaxNodes) {
 			t.Errorf("%s: the answer says %v", c.Name, result.Truncation)
 		}

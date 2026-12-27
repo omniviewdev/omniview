@@ -169,8 +169,9 @@ func (c liveCauses) truncation() graphquery.Truncation {
 
 // liveHood is what the sweeps of a walk found, merged: the resources with their distance from the root, and the edges between them.
 type liveHood struct {
-	nodes  map[graphhistory.Ref]int
-	links  map[*liveEdge]struct{}
+	nodes map[graphhistory.Ref]int
+	// links are the edges, each with whether it is the first to a resource in a sweep.
+	links  map[*liveEdge]bool
 	causes liveCauses
 	// beyond are the resources that a sweep did not reach for its depth: the depth cut the answer when one of them is not among the nodes that the sweeps reached together.
 	beyond []graphhistory.Ref
@@ -181,7 +182,6 @@ type liveSweep struct {
 	sign, depth int
 	level       map[graphhistory.Ref]int
 	front       []graphhistory.Ref
-	links       int
 }
 
 // liveWalked is the answer of a walk, in the order the hub gives it: the resources, the root first and then by distance, with their depths, and the edges between them.
@@ -195,10 +195,10 @@ type liveWalked struct {
 // walk reads the resources around the root, up and down, in at most capNodes nodes. visible says which resources are part of the graph for the caller: one that is not is followed
 // to nothing and counted toward nothing.
 func (g *liveGraph) walk(root graphhistory.Ref, up, down int, relationships []string, capNodes int, visible func(graphhistory.Ref) bool) liveWalked {
-	found := &liveHood{nodes: map[graphhistory.Ref]int{root: 0}, links: make(map[*liveEdge]struct{}), causes: 0, beyond: nil}
+	found := &liveHood{nodes: map[graphhistory.Ref]int{root: 0}, links: make(map[*liveEdge]bool), causes: 0, beyond: nil}
 	for _, s := range [...]*liveSweep{
-		{sign: 1, depth: down, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}, links: 0},
-		{sign: -1, depth: up, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}, links: 0},
+		{sign: 1, depth: down, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}},
+		{sign: -1, depth: up, level: map[graphhistory.Ref]int{root: 0}, front: []graphhistory.Ref{root}},
 	} {
 		if s.depth > 0 {
 			g.sweep(s, found, relationships, capNodes, visible)
@@ -239,29 +239,24 @@ func (g *liveGraph) sweep(s *liveSweep, found *liveHood, relationships []string,
 			found.add(ref, s.sign*(round+1))
 		}
 		s.front = fresh
-		s.keep(chosen, found)
+		s.keep(chosen, fresh, found)
 		if cut {
 			s.front = nil
 		}
 	}
 }
 
-// keep adds the edges of the steps whose far end the sweep has, up to the bound on edges.
-func (s *liveSweep) keep(chosen []liveStep, found *liveHood) {
+// keep adds the edges of the steps whose far end the sweep has, and marks the first to each resource that the level brought: the bound on edges spares those.
+func (s *liveSweep) keep(chosen []liveStep, fresh []graphhistory.Ref, found *liveHood) {
+	brought := make(map[graphhistory.Ref]bool, len(fresh))
+	for _, ref := range fresh {
+		brought[ref] = true
+	}
 	for _, taken := range chosen {
-		if _, has := s.level[taken.far]; !has {
-			continue
+		if _, has := s.level[taken.far]; has {
+			found.links[taken.edge] = found.links[taken.edge] || brought[taken.far]
+			brought[taken.far] = false
 		}
-		if _, known := found.links[taken.edge]; known {
-			continue
-		}
-		if s.links == maxLiveEdges {
-			found.causes |= liveCutEdges
-			s.front = nil
-			return
-		}
-		s.links++
-		found.links[taken.edge] = struct{}{}
 	}
 }
 
@@ -333,7 +328,7 @@ func (h *liveHood) finish(root graphhistory.Ref, capNodes int) liveWalked {
 		)
 	})
 	if len(edges) > maxLiveEdges {
-		edges, causes = edges[:maxLiveEdges], causes|liveCutEdges
+		edges, causes = graphhistory.CutExtra(edges, maxLiveEdges, func(e *liveEdge) bool { return h.links[e] }), causes|liveCutEdges
 	}
 	depths := make(map[graphhistory.Ref]int, len(refs))
 	for _, ref := range refs {

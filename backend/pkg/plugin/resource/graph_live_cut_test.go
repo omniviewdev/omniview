@@ -23,7 +23,11 @@ func TestGraphLiveCutSharesItsRoomBetweenTheKinds(t *testing.T) {
 					sense = graphhistory.SenseInverse
 				}
 				for i := range kind.Have {
-					graph.replace(graphhistory.Ref{Type: kind.Type, Name: fmt.Sprintf("m-%02d", i)}, []graphhistory.Edge{{Target: root, Relationship: "uses", Sense: sense}})
+					edges := make([]graphhistory.Edge, max(1, kind.Edges))
+					for extra := range edges {
+						edges[extra] = graphhistory.Edge{Target: root, Relationship: fmt.Sprintf("uses-%d", extra), Sense: sense}
+					}
+					graph.replace(graphhistory.Ref{Type: kind.Type, Name: fmt.Sprintf("m-%03d", i)}, edges)
 				}
 				total += kind.Have
 				if kind.Kept > 0 {
@@ -38,7 +42,11 @@ func TestGraphLiveCutSharesItsRoomBetweenTheKinds(t *testing.T) {
 				got[ref.Type]++
 			}
 			assert.Equal(t, want, got)
-			assert.Len(t, walked.edges, len(walked.refs)-1)
+			tied := map[graphhistory.Ref]bool{}
+			for _, edge := range walked.edges {
+				tied[edge.holder], tied[edge.target] = true, true
+			}
+			assert.Len(t, tied, len(walked.refs), "no resource without a line")
 			assert.Equal(t, total > c.MaxNodes, walked.causes&liveCutNodes != 0)
 		})
 	}

@@ -2,7 +2,7 @@ package graphhistory
 
 // A neighbourhood that holds more than it may shares the room between the kinds, so that a kind with few resources does not vanish behind one with many: a kind that fits its even share is kept whole,
 // and what it leaves is shared again between the others; what does not divide goes to the first kinds, one each. The first resources of each kind are kept, in the order of the list. It holds wherever
-// a walk cuts: [ShareFarEnds] where it follows a resource and where it takes a level, and [ShareNodes] in the answer.
+// a walk cuts: [ShareFarEnds] where it follows a resource and where it takes a level, and [ShareNodes] in the answer. [CutExtra] cuts the links.
 
 type farKind struct {
 	environment Environment
@@ -60,6 +60,27 @@ func ShareNodes[T any](nodes []T, room int, at func(T) (Ref, int)) []T {
 		return farKind{environment: ref.Environment, typ: ref.Type, up: depth < 0}
 	})
 	return append(nodes[:from:from], shared...)
+}
+
+// CutExtra keeps `room` of the links of an answer, in their order. A link that is the first by which a sweep of the walk reached a resource is needed, and is kept before any that is not, so that no
+// resource of the answer stands without a link.
+func CutExtra[T any](links []T, room int, needed func(T) bool) []T {
+	for _, link := range links {
+		if needed(link) {
+			room--
+		}
+	}
+	kept := make([]T, 0, len(links))
+	for _, link := range links {
+		switch {
+		case needed(link):
+			kept = append(kept, link)
+		case room > 0:
+			kept = append(kept, link)
+			room--
+		}
+	}
+	return kept
 }
 
 func shareRoom[T any](ordered []T, room int, kind func(T) farKind) []T {
