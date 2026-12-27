@@ -140,7 +140,7 @@ import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
-import { ExtensionView } from './ExtensionView';
+import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
@@ -2237,6 +2237,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const ownerStanding = useSyncExternalStore(subscribeStanding, () => authority?.standing(route.plugin));
   const off = standing === 'off' || standing === 'failed';
   const coming = standing === 'starting' || ownerStanding === 'starting';
+  const restarting = useSyncExternalStore(subscribeStanding, () => authority?.restarting(pluginOf(route.offer)) === true);
   // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
   const loading = !binding && !unread && !off && (opening || coming || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
@@ -2251,7 +2252,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
-          {loading ? <Coming label={label ?? 'view'} /> : (
+          {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
             <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {

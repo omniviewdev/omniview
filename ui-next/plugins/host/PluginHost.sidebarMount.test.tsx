@@ -1239,20 +1239,41 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('runs no other build by itself where the view\u2019s own code failed, until a person presses Retry', async () => {
+  /** A build of the contributor whose view throws while it draws, and the next read answers it. */
+  const failing = () => {
+    readRole.mockReturnValueOnce(Object.assign(Promise.resolve(capableModule.replace('ex(\'manager\',function Manager(props){', 'ex(\'manager\',function Manager(props){throw new Error(\'broken build\');')), { cancel: async () => undefined }));
+  };
+
+  it('runs no other build by itself where the view\u2019s own code failed, until a person presses Retry, or saves a linked plugin', async () => {
     const { authority } = await serving();
     expect(await screen.findByText(managerBody)).toBeVisible();
-    const broken = Object.assign(Promise.reject(new Error('broken build')), { cancel: async () => undefined });
-    broken.catch(() => undefined);
-    readRole.mockReturnValueOnce(broken);
+    failing();
     await update(authority, 'peer-broken');
     expect(await screen.findByText('View unavailable')).toBeVisible();
     readRole.mockClear();
     await update(authority, 'peer-again');
     expect(await screen.findByText(/Retry runs it with the plugin as it is now/)).toBeVisible();
     expect(readRole).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+
     // A linked plugin's build is a person's save: it runs without a Retry.
+    failing();
+    await update(authority, 'peer-broken-again');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
     await update(authority, 'peer-saved', true);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('does not hold a view whose file the host refused, as it does once a newer build has arrived: none of its code ran', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const refused = Object.assign(Promise.reject(new Error('extension unavailable')), { cancel: async () => undefined });
+    refused.catch(() => undefined);
+    readRole.mockReturnValueOnce(refused);
+    await update(authority, 'peer-overtaken');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    await update(authority, 'peer-newest');
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 

@@ -987,24 +987,34 @@ func (pm *pluginManager) createBackend(
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
-	pm.endWaitingRecovery(id)
+	waited := pm.endWaitingRecovery(id)
 	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
 	if err == nil {
 		pm.loadWaiting(id)
 	} else {
+		if waited {
+			pm.recoveryAbandoned(id, "the reload that took the recovery's place failed")
+		}
 		pm.loadWaiting()
 	}
 	return info, err
 }
 
-// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload
+// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place, and says whether one waited. A reload
 // that is refused before it changes anything takes no place: the plugin has no record to reload, or an archive
 // replacement is still pending. The recovery then goes on, as the plugin's one owner. The caller holds the plugin's
 // lifecycle lock, which a recovery holds while it makes an attempt.
-func (pm *pluginManager) endWaitingRecovery(id string) {
+func (pm *pluginManager) endWaitingRecovery(id string) bool {
 	if pm.healthChecker != nil && pm.holds(id) && pm.guardArchiveRecovery(id) == nil {
-		pm.healthChecker.CancelRecovery(id)
+		return pm.healthChecker.CancelRecovery(id)
 	}
+	return false
+}
+
+// recoveryAbandoned tells that a crash recovery which was cancelled ended with the plugin failed. A window cannot tell
+// this alone: each failed try of a recovery that goes on also reports Failed.
+func (pm *pluginManager) recoveryAbandoned(id, sentence string) {
+	pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{PluginID: id, Error: sentence})
 }
 
 // recoveryReload reloads a plugin whose crash is being recovered; the caller holds its lifecycle lock. The recovery of
