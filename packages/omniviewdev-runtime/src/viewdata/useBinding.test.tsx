@@ -1142,6 +1142,13 @@ describe('an open that failed for want of its server', () => {
     expect(mocks.open).toHaveBeenCalledTimes(1);
   });
 
+  it('is never asked again for a target that is out of date', async () => {
+    mocks.open.mockRejectedValue({ type: 'resource', title: 'Out of date', status: 409, detail: 'The source changed.', code: 'RESET_REQUIRED' });
+    renderHook(() => useBinding(binding), { wrapper });
+    await advance(120_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+
   it('is never asked again once its last reader left during the wait', async () => {
     mocks.open.mockRejectedValue(unanswered);
     const view = renderHook(() => useBinding(binding), { wrapper });
@@ -1184,6 +1191,41 @@ describe('an open that failed for want of its server', () => {
     shown = true;
     view.rerender();
     await advance(20);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits 5 s again for a view that had been served and is then lost', async () => {
+    mocks.open.mockRejectedValue(unanswered);
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('unavailable'); });
+    mocks.open.mockResolvedValueOnce(served);
+    await advance(5000);
+    await snapshot('one', [row('a')]);
+    mocks.open.mockClear();
+
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'reset', reset: { reason: 'reopen' } as ViewDataEvent['reset'] });
+    await advance(3200);
+    expect(mocks.open).toHaveBeenCalledTimes(6);
+    mocks.open.mockResolvedValue(served);
+    await advance(5200);
+    expect(mocks.open).toHaveBeenCalledTimes(7);
+  });
+
+  it('is asked once when a panel is shown as the server answers again, after a wait ended with none shown', async () => {
+    mocks.open.mockRejectedValue(unanswered);
+    let shown = true;
+    const panel = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(PanelVisibility, { visible: shown }, children) });
+    const view = renderHook(() => useBinding(binding), { wrapper: panel });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('unavailable'); });
+    shown = false;
+    view.rerender();
+    await advance(10_000);
+    await silent();
+    await back();
+
+    shown = true;
+    view.rerender();
+    await advance(2000);
     expect(mocks.open).toHaveBeenCalledTimes(2);
   });
 

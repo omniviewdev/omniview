@@ -630,11 +630,6 @@ async function withReadyConnection<T>(
 }
 
 /** Internal resource-I/O fence; reading does not create or retain a store entry. */
-/** Whether the connection's server has stopped answering, so that nothing is to be sent to it. */
-export function isConnectionSilent(pluginID: string, connectionID: string): boolean {
-  return entries.get(JSON.stringify([pluginID, connectionID]))?.snapshot.silent === true;
-}
-
 export function getConnectionReadinessGeneration(pluginID: string, connectionID: string): number | undefined {
   return entries.get(JSON.stringify([pluginID, connectionID]))?.generation;
 }

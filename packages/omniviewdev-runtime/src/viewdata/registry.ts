@@ -2,8 +2,8 @@ import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { connectionReadinessStore, isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { onConnectionReturned } from '../connection/returned';
-import { classOf } from '../errors/failureClass';
 import { parseAppError } from '../errors/parseAppError';
+import { isResetRequired } from '../hooks/resource/useResolvedResourceTarget';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
 import { openSourceDenial } from './failure';
@@ -124,9 +124,12 @@ function openViewAttempt(registry: ViewRegistry, key: string, open: ViewSpec['op
     // The host opens every view shown: one whose readers hid while it opened is told so now.
     const held = registry.views.get(key);
     if (held?.attempt !== attempt) return;
+    held.asks = 0;
     syncShown(held);
-    // A view can be lost long after it opened. Closing it lets go of this.
-    client.subscribe(() => { askLater(registry, key, held); });
+    // A view can be lost long after it opened, or already while it was synchronized first. Closing it lets go of this.
+    const lost = () => askLater(registry, key, held);
+    client.subscribe(lost);
+    lost();
   }, (error: unknown) => {
     attempt.state = 'failed';
     attempt.error = error;
@@ -153,8 +156,10 @@ function awaitsOpen(entry: ViewEntry): boolean {
   const error = attempt.error || lostOpens.get(attempt.view!);
   if (!error || !entry.refs || openSourceDenial(error)
     || !isConnectionReadinessCurrent(pluginID, connectionID, entry.generation) || connectionReadinessStore(pluginID, connectionID).getSnapshot().silent) return false;
-  const { code = '', class: kind = classOf(code) } = parseAppError(error);
-  return kind !== 'denied' && kind !== 'invalid';
+  // The host names the class of each refusal. What names none never reached it, and may pass.
+  const kind = parseAppError(error).class;
+  // A target that is out of date is refused for as long as it is asked for: the page resolves it again.
+  return kind !== 'denied' && kind !== 'invalid' && !isResetRequired(error);
 }
 
 /**
@@ -169,6 +174,7 @@ function askLater(registry: ViewRegistry, key: string, entry: ViewEntry, returne
   }
   if (entry.timer || !awaitsOpen(entry)) return;
   const ask = () => {
+    clearTimeout(entry.timer);
     entry.timer = entry.owed = undefined;
     if (!awaitsOpen(entry)) return;
     // Nobody sees it: it is asked for when a panel that reads it is shown.
@@ -177,11 +183,12 @@ function askLater(registry: ViewRegistry, key: string, entry: ViewEntry, returne
       return;
     }
     entry.asks++;
-    if (entry.attempt.state === 'failed') openAgain(registry, key, entry);
-    // A view that opened is asked through itself. It tells its readers what comes of it.
-    else void entry.attempt.view!.refresh().catch(() => undefined);
+    // A view that opened is asked through itself, and tells its readers what comes of it.
+    if (entry.attempt.view) void entry.attempt.view.refresh().catch(() => undefined);
+    else openAgain(registry, key, entry);
   };
-  entry.timer = setTimeout(ask, returned ? 1000 * (1 + Math.random()) : Math.min(5000 * 2 ** entry.asks, 60_000) * (1 + Math.random() / 4));
+  // A returned server's ask is 1 to 2 s away.
+  entry.timer = setTimeout(ask, Math.min(returned ? 1000 : 5000 * 2 ** entry.asks, 60_000) * (1 + Math.random() / (returned ? 1 : 4)));
 }
 
 interface ViewObserver {
@@ -232,7 +239,7 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
 
 /** Apply the final count after all releases and acquisitions in this commit. A same-commit handoff never starts or interrupts the host's pause. */
 function syncShown(entry: ViewEntry) {
-  if (entry.owed && entry.refs > entry.hiddenRefs) entry.owed();
+  if (entry.refs > entry.hiddenRefs) entry.owed?.();
   if (!entry.attempt.view || entry.syncQueued || (entry.refs > entry.hiddenRefs) === (entry.hiddenAt === undefined)) return;
   entry.syncQueued = true;
   queueMicrotask(() => {
