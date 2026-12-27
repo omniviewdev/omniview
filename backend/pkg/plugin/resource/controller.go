@@ -1222,10 +1222,13 @@ func saysNothingOfTheClient(held string, answer types.ConnectionStatus, startErr
 	return !errors.As(startErr, &answered) || answered.Code == hostGraphCancelledCode
 }
 
+// startingAskedEvery is how often the plugin is asked for a client that it still starts.
+const startingAskedEvery = 250 * time.Millisecond
+
 // askWhichClient is what stands for such an answer once the plugin's state is read, under a time limit of its own. A
 // client that the plugin names as running stands, unless the answer is of that very client. Where the plugin says that
 // none is connected, that stands for an answer that says one is. A read that fails, and a plugin that names no client,
-// leave the answer as it was.
+// leave the answer as it was. While the plugin starts one it is asked again: a start that it does not end in that time failed.
 func askWhichClient(
 	ctx context.Context, provider resource.ConnectionLifecycle, connectionID string, answer types.ConnectionStatus, startErr error,
 ) (types.ConnectionStatus, error) {
@@ -1236,6 +1239,19 @@ func askWhichClient(
 	reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 	defer cancel()
 	running, err := readiness.GetConnectionStatus(reading, connectionID)
+	for err == nil && running.Status == types.ConnectionStatusPending {
+		select {
+		case <-reading.Done():
+		case <-time.After(startingAskedEvery):
+			running, err = readiness.GetConnectionStatus(reading, connectionID)
+		}
+		if err != nil || reading.Err() != nil {
+			if startErr == nil {
+				startErr = resource.NewError("TIMEOUT", "")
+			}
+			return answer, startErr
+		}
+	}
 	switch {
 	case err != nil:
 		return answer, startErr
@@ -1600,12 +1616,13 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		return state, err
 	}
 	defer cleanup()
+	isStarting := func() bool { return c.FirstStartRuns(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) }
 	defer func() {
 		if retErr == nil {
 			retErr = c.currentGeneration(ctx, pluginID, generation)
 		}
 		if retErr == nil {
-			if c.FirstStartRuns(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) {
+			if isStarting() {
 				// The plugin may know nothing of the start yet, and why the last one failed is no word of this one.
 				state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
 			} else {
@@ -1621,6 +1638,9 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		Readiness:      types.ConnectionStatusUnknown,
 		Resources:      make(map[string]string),
 		ResourceCounts: make(map[string]resource.Count),
+	}
+	if isStarting() {
+		return state, nil // The plugin is not asked: it can be silent until the start is over.
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
