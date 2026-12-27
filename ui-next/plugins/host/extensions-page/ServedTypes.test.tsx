@@ -122,6 +122,13 @@ it('says that a label may not be told, never that no object has it', async () =>
   expect(screen.queryByText(/^No label on/u)).not.toBeInTheDocument();
 });
 
+it('counts the objects that have a label where it may not be told of another', async () => {
+  host.counts = [{ seen: 3, with: 2, withheld: true }];
+  await drawn(true, undefined, labelled);
+  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+  expect(screen.queryByText(/^(May not be told|No label on)/u)).not.toBeInTheDocument();
+});
+
 it('drops the count of before when a later one fails', async () => {
   host.counts = [{ seen: 3, with: 0 }];
   await drawn(true, undefined, labelled);

@@ -36,17 +36,15 @@ export function servedWords(selectors: readonly Selector[], connections: Readonl
 export function labelWords(asks: readonly LabelAsk[], counts: ReadonlyArray<{ readonly seen: number; readonly with: number; readonly withheld?: boolean }>): ReadonlyMap<string, { readonly none: boolean; readonly words: string }> {
   return new Map(asks.map((ask, at) => {
     const { seen, with: has, withheld = false } = counts[at] ?? { seen: 0, with: 0 };
-    // Where it may not be told of an object, whether one has it is not said either way.
-    const none = !withheld && seen > 0 && has === 0;
+    // One object that is known to have it says that the key is right, whatever may not be told of others.
+    const none = has === 0 && (withheld || seen > 0);
     let words = `${String(has)} of ${String(seen)} object${seen === 1 ? '' : 's'} seen with label`;
-    if (withheld) {
-      words = 'May not be told';
-    } else if (none) {
-      words = `No label on ${String(seen)} object${seen === 1 ? '' : 's'} seen`;
+    if (none) {
+      words = withheld ? 'May not be told' : `No label on ${String(seen)} object${seen === 1 ? '' : 's'} seen`;
     } else if (seen === 0) {
       words = 'Not known';
     }
 
-    return [labelKey(ask), { none: none || withheld, words: `${words}: ${ask.label}` }] as const;
+    return [labelKey(ask), { none, words: `${words}: ${ask.label}` }] as const;
   }));
 }
