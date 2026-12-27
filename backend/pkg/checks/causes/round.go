@@ -29,6 +29,9 @@ const (
 	// lingers is how long a link is still said after one of its ends is no longer open: the list may hear of that later
 	// than the linker saw it, and only then keeps the link for as long as the end cools down.
 	lingers = time.Second
+	// grace is how much earlier than its cause a fault may have begun and still be under it: clocks differ, and what
+	// fails with a thing can be seen to before the thing is.
+	grace = time.Minute
 	// holdFor is the longest that the list holds a new problem back for its cause to be read.
 	holdFor = 2 * time.Second
 	// readTimeout ends one read of the graph.
@@ -102,6 +105,8 @@ type state struct {
 	// links are the links said last, and ended since when those of them have been said that lost an end.
 	links []problems.Link
 	ended map[pair]time.Time
+	// again is when what was due for no new finding was last read.
+	again time.Time
 }
 
 // pair names the two ends of a link of one connection.
@@ -425,13 +430,18 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 	kept := make(map[question]answer, len(st.answers))
 	read := false
 	causes := opening(p.causes)
+	// Each read lists what it walks, so that what can wait is read together, at most once in retry.
+	gather, gathered := time.Since(st.again) >= retry, false
 	for _, key := range slices.Sorted(maps.Keys(p.walks)) {
 		t := p.walks[key]
 		var unknown []*checks.Finding
 		for _, f := range t.findings {
 			q := question{key, f.ID}
 			known, ok := st.answers[q]
-			if !ok || due(known, f) || remade(known, causes) {
+			now, later := due(known, f)
+			now = !ok || now || remade(known, causes)
+			gathered = gathered || !now && later && gather
+			if now || later && gather {
 				unknown = append(unknown, f)
 				continue
 			}
@@ -451,31 +461,36 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 			good := at
 			// A link that was read is held while its reading again fails: one missed read takes nothing apart. It is
 			// still to be read, and after the next miss it stands no longer.
+			// What is stale cannot be read for as long as that lasts, and stays as it was.
 			before, ok := st.answers[q]
-			if ok && got.unread != "" && len(got.ends) == 0 && time.Since(before.good) <= fresh+retry {
+			if ok && got.unread != "" && len(got.ends) == 0 && (unknown[i].Stale != nil || time.Since(before.good) <= fresh+retry) {
 				got.ends, good = before.ends, before.good
 			}
 			kept[q] = answer{of: unknown[i], at: at, good: good, reached: got}
 		}
+	}
+	if gathered {
+		st.again = time.Now()
 	}
 	read = read || len(kept) != len(st.answers)
 	st.answers = kept
 	return read
 }
 
-// due says that an answer is to be read again, for a finding as it is now. An object that changes all the time is read
-// no more often than one that could not be read, but one made anew under its name is read at once.
-func due(known answer, f *checks.Finding) bool {
+// due says that an answer is to be read again, for a finding as it is now: now, or later, when what else can wait is
+// read too. An object that changes all the time is such a thing, but one made anew under its name is not.
+func due(known answer, f *checks.Finding) (now, later bool) {
 	age := time.Since(known.at)
-	if age > fresh {
-		return true
-	}
-	if age < retry {
+	switch {
+	case age > fresh:
+		return true, false
+	case age < retry:
 		was, _ := endOf(known.of.Reference)
 		is, _ := endOf(f.Reference)
-		return was != is || known.unread == unreadChanged && age >= moved
+		return was != is || known.unread == unreadChanged && age >= moved, false
+	default:
+		return false, known.unread != "" || changed(known.of, f)
 	}
-	return known.unread != "" || changed(known.of, f)
 }
 
 // cause is the object of an open cause, and when its finding last opened.
@@ -575,10 +590,39 @@ func relateEnd(
 	related map[string]map[string][]string, on []*checks.Finding, got end, binding via, symptom *checks.Finding,
 ) {
 	for _, cause := range on {
-		if e, _ := endOf(cause.Reference); cause.Check == binding.check && cause.ID != symptom.ID && got.is(e) {
+		if e, _ := endOf(cause.Reference); cause.Check == binding.check && cause.ID != symptom.ID && got.is(e) && !before(symptom, cause) {
 			relate(related, cause.ID, binding.binding, symptom.Key)
 		}
 	}
+}
+
+// before says that the fault of symptom began clearly before that of cause, so that the one is not why of the other.
+// A check says when a fault began as its evidence since; a finding that says none has the time it opened, and where
+// neither says one nothing is known of their order: a cause is often found long after its fault began.
+func before(symptom, cause *checks.Finding) bool {
+	of, ofSaid := since(symptom)
+	why, whySaid := since(cause)
+	if !ofSaid && !whySaid {
+		return false
+	}
+	// What a symptom says is when it last failed, where it fails again and again.
+	if first := opened(symptom); !ofSaid || first.Before(of) {
+		of = first
+	}
+	if !whySaid {
+		why = opened(cause)
+	}
+	return of.Before(why.Add(-grace))
+}
+
+// since is when a finding says its fault began.
+func since(f *checks.Finding) (time.Time, bool) {
+	at := slices.IndexFunc(f.Evidence, func(item check.EvidenceItem) bool { return item.Name == "since" })
+	var out time.Time
+	if at < 0 || out.UnmarshalJSON(f.Evidence[at].Value) != nil {
+		return time.Time{}, false
+	}
+	return out, true
 }
 
 // relate notes that the binding of a cause reached a subject.

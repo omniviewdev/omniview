@@ -2,6 +2,7 @@ package causes_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -652,5 +653,114 @@ func TestACauseThatTheGraphDoesNotYetKnowIsNotSaidToBeNone(t *testing.T) {
 		wait(3 * time.Second)
 		assert.Empty(t, r.unread())
 		assert.Equal(t, []string{"m1 +1", "m9"}, r.rows())
+	})
+}
+
+// Each read lists what it walks: objects that change all the time are read again together, not each when its own
+// answer is old enough.
+func TestChangingObjectsAreReadAgainTogether(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m1")
+		for i := range 30 {
+			r.stuck("c1", "j"+strconv.Itoa(i), "m1")
+			wait(time.Second)
+		}
+		before := r.graph.asked()
+		for tick := range 120 {
+			for i := range 30 {
+				r.verdict("c1", jobCheck, jobType, "j"+strconv.Itoa(i), "1", "restart "+strconv.Itoa(tick), true)
+			}
+			r.told("c1")
+			wait(time.Second)
+		}
+		assert.LessOrEqual(t, r.graph.asked()-before, 5)
+	})
+}
+
+// A connection that is lost leaves its findings stale: what they were under stays.
+func TestStaleFindingsKeepTheirLinksWhileNothingCanBeRead(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		require.Equal(t, []string{"m1 +1"}, r.rows())
+		r.graph.mu.Lock()
+		r.graph.err = errors.New("broken")
+		r.graph.mu.Unlock()
+		r.host.store.Apply([]checks.Verdict{{
+			Subject: &checks.Subject{
+				Connection: "c1", Provider: plugin, Type: jobType, Key: jobType + "/j1", Durable: true,
+				Reference: reference(jobType, "j1", "1"),
+			},
+			Check:       checks.FindingCheck{Plugin: plugin, ID: jobCheck, Version: "1.0.0", Major: 1, Severity: severity.Error, Declared: ""},
+			Evaluations: []eval.Evaluation{{Check: jobCheck, Part: nil, Result: check.Result{Outcome: check.OutcomeUnknown}}},
+		}})
+		r.told("c1")
+		wait(20 * time.Minute)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+// since has a check fire on an object, saying when its fault began, or not where the time is zero.
+func (r *rig) since(connection, id, typ, name string, began time.Time) {
+	var evidence []check.EvidenceItem
+	if !began.IsZero() {
+		value, err := json.Marshal(began.UTC().Format(time.RFC3339Nano))
+		require.NoError(r.t, err)
+		evidence = []check.EvidenceItem{{Name: "since", Value: value}}
+	}
+	r.host.store.Apply([]checks.Verdict{{
+		Subject: &checks.Subject{
+			Connection: connection, Provider: plugin, Type: typ, Key: typ + "/" + name, Durable: true,
+			Reference: reference(typ, name, "1"),
+		},
+		Check: checks.FindingCheck{Plugin: plugin, ID: id, Version: "1.0.0", Major: 1, Severity: severity.Error, Declared: ""},
+		Evaluations: []eval.Evaluation{{Check: id, Part: nil, Result: check.Result{
+			Outcome: check.OutcomeFire, Message: name, Evidence: evidence,
+		}}},
+	}})
+	r.told(connection)
+}
+
+func (r *rig) runs(job string) {
+	r.graph.mu.Lock()
+	defer r.graph.mu.Unlock()
+	r.graph.on["c1/"+job] = reference(machineType, "m1", "1")
+}
+
+// Nothing that was broken before its machine was lost is said to be so because of the machine.
+func TestAFaultThatBeganBeforeItsCauseIsNotUnderIt(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		for _, job := range []string{"loop", "image", "probe", "after", "close"} {
+			r.runs(job)
+		}
+		lost := time.Now().Add(6 * time.Minute)
+		// Two that say no time and opened five minutes before the machine was lost.
+		r.since("c1", jobCheck, jobType, "loop", time.Time{})
+		r.since("c1", jobCheck, jobType, "image", time.Time{})
+		wait(7 * time.Minute)
+		r.since("c1", causeCheck, machineType, "m1", lost)
+		// A loop says when it last stopped, which moves with every stop: its finding opened long before.
+		r.since("c1", jobCheck, jobType, "loop", lost.Add(30*time.Second))
+		// One whose finding opens after the machine's, of a probe that failed long before.
+		r.since("c1", jobCheck, jobType, "probe", lost.Add(-7*time.Minute))
+		r.since("c1", jobCheck, jobType, "after", lost.Add(40*time.Second))
+		// Within the minute of grace for clocks and order.
+		r.since("c1", jobCheck, jobType, "close", lost.Add(-50*time.Second))
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"image", "loop", "m1 +2", "probe"}, r.rows())
+		assert.Empty(t, r.unread())
+	})
+}
+
+// A cause is often said minutes after its fault began: where no time is said, the order of the findings says nothing.
+func TestWithNoTimeSaidAProblemThatOpenedFirstIsStillLinked(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.runs("j1")
+		r.since("c1", jobCheck, jobType, "j1", time.Time{})
+		wait(15 * time.Minute)
+		r.since("c1", causeCheck, machineType, "m1", time.Time{})
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
 	})
 }
