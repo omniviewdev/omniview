@@ -2172,10 +2172,14 @@ export class ExtensionAuthority {
     }
 
     if (published.includes(set.protocol)) {
+      // The first field the owner's set has not, or has as another kind; with every field there, what is not covered is a type.
+      const held = source!.prepared!.facts.get(set.protocol)!.fields;
+      const lacking = Object.entries(set.fields).find(([name, kind]) => held[name] !== kind);
+      const asked = lacking ? `the ${lacking[1]} fact ${lacking[0]}` : 'a type';
       return {
         state: 'refused',
-        sentence: `${who} asks for facts or types that ${set.protocol} of ${owner} does not have. Update ${owner}, or rebuild ${contributor} against its current contract.`,
-        brief: { problem: `It asks for facts or types that ${set.protocol} does not have.`, remedy: 'Update the owner, or rebuild it against the owner\'s current contract.' },
+        sentence: `${who} asks for ${asked} that ${set.protocol} of ${owner} does not have. Update ${owner}, or rebuild ${contributor} against its current contract.`,
+        brief: { problem: `It asks for ${asked} that ${set.protocol} does not have.`, remedy: 'Update the owner, or rebuild it against the owner\'s current contract.' },
       };
     }
 

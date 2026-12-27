@@ -2471,8 +2471,9 @@ describe('facts of a type at the host\'s points', () => {
   it.each([
     ['publishes nothing', publisher(), 'waiting', 'gauges › Gauge face is waiting for Owner to publish wheel-facts@1.'],
     ['publishes later majors', publisher({ ...WHEEL_FACTS, protocol: 'owner/wheel-facts@10' }, { ...WHEEL_FACTS, protocol: 'owner/wheel-facts@2' }), 'refused', 'gauges › Gauge face was built for owner/wheel-facts@1; Owner now publishes owner/wheel-facts@2 and owner/wheel-facts@10.'],
-    ['publishes a set without a field that is asked', publisher({ ...WHEEL_FACTS, fields: { phase: 'string' } }), 'refused', 'gauges › Gauge face asks for facts or types that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
-    ['publishes a field as another kind', publisher({ ...WHEEL_FACTS, fields: { phase: 'string', turns: 'string' } }), 'refused', 'gauges › Gauge face asks for facts or types that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
+    ['publishes a set without a field that is asked', publisher({ ...WHEEL_FACTS, fields: { phase: 'string' } }), 'refused', 'gauges › Gauge face asks for the number fact turns that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
+    ['publishes a set of other types', publisher({ ...WHEEL_FACTS, types: [{ provider: 'acme', type: 'hubs' }] }), 'refused', 'gauges › Gauge face asks for a type that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
+    ['publishes a field as another kind', publisher({ ...WHEEL_FACTS, fields: { phase: 'string', turns: 'string' } }), 'refused', 'gauges › Gauge face asks for the number fact turns that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
   ])('leaves out every offer of a set where the owner %s, and says why', async (_name, published, state, sentence) => {
     holdFacts('first', { phase: 'Running', turns: 3 });
     const { authority } = await mountWithFacts('detail', published);
