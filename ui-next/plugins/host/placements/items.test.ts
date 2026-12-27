@@ -14,6 +14,9 @@ import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts
 import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
 import { createItemController, ITEM_LANE, ITEM_REPAINT_MS, type BarEntry, type BarStore, type ChromeNavigation, type ItemController } from './items';
 import type { ItemPlacement } from './itemResult';
+// The host reads these with `import()`: the run of a command at the first press, the `api` entry at the first role it loads. Read with the file, neither is waited for in a test: a first read lasts as long as the machine makes it, and after `settle` a test says that nothing ran.
+import '@omniviewdev/runtime/api';
+import '../extensionCommandRun';
 
 // The item controller over a real extension authority and the real role loader, with fake sources, a fake clock, a fake `requestAnimationFrame` and fake layout and fact stores: it is the timing and the counts that are held here, never milliseconds of a real clock.
 // Everything that depends on the catalogue is held to every item placement of it.
@@ -29,16 +32,19 @@ const realTimeout = globalThis.setTimeout;
 const tick = async (): Promise<void> => new Promise((resolve) => {
   realTimeout(resolve, 0);
 });
+/** The running test's own signal, which Vitest aborts when its time is up. */
+let testSignal: AbortSignal;
+
+/** Turns the event loop until `done`, as `chrome.test.tsx` does: no count of turns decides. What never comes is ended by the test's own timeout, whose signal ends this loop too. */
 async function until(done: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 400; i++) {
-    if (done()) {
-      return;
+  const signal = testSignal;
+  while (!done()) {
+    if (signal.aborted) {
+      throw new Error(`never: ${what}`);
     }
 
     await tick();
   }
-
-  throw new Error(`never: ${what}`);
 }
 
 const settle = async () => {
@@ -266,7 +272,8 @@ const mute = () => {
   console_.mockImplementation(() => undefined);
 };
 
-beforeEach(() => {
+beforeEach(({ signal }) => {
+  testSignal = signal;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
   frames.clear();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
