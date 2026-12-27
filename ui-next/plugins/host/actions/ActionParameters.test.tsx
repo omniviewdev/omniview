@@ -55,6 +55,10 @@ it('marks a field that is refused while the form waits for its answer, keeps wha
   view.rerender(form({ refused: { draft: { mode: 'lots' }, fields: { '/mode': 'Write a number.' } } }));
   expect(typed('Mode')).toHaveValue('lots');
   expect(typed('Mode')).toHaveAccessibleDescription(expect.stringContaining('test says: “Write a number.”'));
+  // Sent again, and answered with something that names no field: the old mark goes.
+  view.rerender(form({ sending: true, stops: true, refused: { draft: { mode: 'lots' }, fields: { '/mode': 'Write a number.' } } }));
+  view.rerender(form({ failure: 'It changed.' }));
+  expect(screen.queryByText('test says: “Write a number.”')).toBeNull();
 });
 
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {

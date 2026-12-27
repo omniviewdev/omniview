@@ -310,13 +310,12 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
     return opening !== undefined && 'problem' in opening ? opening.problem : undefined;
   });
-  // A refusal that arrives while the form stands, which kept what was typed, is marked as one it opens with.
+  // A refusal that arrives while the form stands, which kept what was typed, is marked as one it opens with; an answer
+  // that names no field takes the marks of the one before.
   const [told, setTold] = useState(refused);
   if (told !== refused) {
     setTold(refused);
-    if (refused !== undefined) {
-      setProblem(refusalOf(refused.fields, refused.draft));
-    }
+    setProblem(refused === undefined ? undefined : refusalOf(refused.fields, refused.draft));
   }
 
   const [step, setStep] = useState<PreviewStep>(opening !== undefined && 'input' in opening ? { status: 'loading' } : { status: 'idle' });
