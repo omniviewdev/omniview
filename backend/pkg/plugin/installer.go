@@ -622,6 +622,7 @@ func (pm *pluginManager) installPluginVersionLocked(
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
+		pm.rememberRefusal(ctx, pluginID, version, verification.digest, err)
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
 	}
@@ -646,6 +647,7 @@ func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, v
 		return meta, err
 	}
 	update.drop()
+	pm.rememberRefusal(ctx, pluginID, version, update.verification.digest, err)
 	if errors.Is(err, errPluginInUse) {
 		err = errPluginNeverIdle
 	}

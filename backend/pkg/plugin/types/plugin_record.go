@@ -132,6 +132,8 @@ type PluginRecord struct {
 	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
 	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
+	// UnfitReleases are the releases this app build refused (8 at most); a good install drops them.
+	UnfitReleases []UnfitRelease `json:"unfitReleases,omitempty"`
 
 	// Runtime-only fields (not persisted).
 	Origin         string                        `json:"-"`
@@ -251,6 +253,8 @@ type PluginStateRecord struct {
 	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
 	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
+	// UnfitReleases are the releases this app build refused (8 at most); a good install drops them.
+	UnfitReleases []UnfitRelease `json:"unfitReleases,omitempty"`
 }
 
 // ToStateRecord converts a PluginRecord to its persistable form.
@@ -270,5 +274,15 @@ func (r *PluginRecord) ToStateRecord() PluginStateRecord {
 		InstalledAt:       r.InstalledAt,
 		ReleaseChannel:    r.ReleaseChannel,
 		ArchiveProvenance: r.ArchiveProvenance,
+		UnfitReleases:     r.UnfitReleases,
 	}
+}
+
+// UnfitRelease is a release that did not fit: the package by its checksum, which way (contract.Fit), and the offer of
+// the app build that said so (contractindex.Build).
+type UnfitRelease struct {
+	Version  string `json:"version"`
+	Checksum string `json:"checksum"`
+	Fit      string `json:"fit"`
+	Build    string `json:"build"`
 }

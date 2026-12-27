@@ -371,6 +371,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 		}
 	}
 	pm.syncResults.mu.Unlock()
+	pm.listUnfit(&result, failed)
 	for _, failure := range failed {
 		result.Failed = append(result.Failed, failure)
 	}
@@ -577,6 +578,7 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 		return none, false, errors.Join(err, ctx.Err())
 	}
 
+	versions = pm.markUnfit(plugin.id, versions)
 	available := func(v registry.VersionInfo) bool {
 		return v.Compatible && v.PlatformAvailable != nil && *v.PlatformAvailable && v.ArtifactChecksum != ""
 	}

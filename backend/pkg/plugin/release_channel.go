@@ -64,7 +64,8 @@ func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]r
 		return nil, errors.New("invalid channel")
 	}
 	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
+	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
+	return pm.markUnfit(pluginID, versions), err
 }
 
 func validChannelVersion(channel, version string) bool {
@@ -193,6 +194,10 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	}
 	// Discovery and earlier downloads take time: the person may have turned it off.
 	if !pm.installsUpdatesAutomatically() {
+		return nil
+	}
+	// Refused before by this build of the app: not one byte is asked for again.
+	if pm.unfitReason(plugin.id, version.Version, version.ArtifactChecksum) != "" {
 		return nil
 	}
 
