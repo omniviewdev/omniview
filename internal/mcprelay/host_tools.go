@@ -11,9 +11,8 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// sessionEnded tells each family that keeps something for a session that the session ended, and forgets what the relay keeps for it.
+// sessionEnded tells each family that keeps something for a session that the session ended, and forgets what the relay keeps for it: the pages of its lists.
 func (r *Relay) sessionEnded(session string) {
-	r.requests.sessionEnded(session)
 	dropSessionCursors(session)
 	for _, family := range r.hostTools {
 		if ender, ok := family.(toolcatalog.SessionEnder); ok {

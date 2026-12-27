@@ -379,7 +379,7 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, reading, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly reading: boolean; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
   // While loading, let CSS resolve the actual pane width, including wrapping
   // and the scrollbar. Never force layout or wait for a measurement to arrive.
   const signIn = useContext(SignInContext);
@@ -427,7 +427,8 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
     case 'denied':
       return <ErrorBody title={body.title} message={body.message} />;
     case 'failed':
-      return <ErrorBody title={body.title} message={body.message} {...failureAction(signIn, body.retry)} />;
+      // The source reads again behind a failure that stays: its Retry says that it is working.
+      return <ErrorBody title={body.title} message={body.message} {...signIn === undefined && body.retry !== undefined ? { action: { label: 'Retry', onSelect: body.retry, busy: reading } } : failureAction(signIn, body.retry)} />;
     case 'tab':
       if (body.content === undefined) {
         return null;
@@ -580,6 +581,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         commands={commands}
         stale={model.failure === undefined ? undefined : { label: `${model.heading} may be out of date. Showing the last results received. Refresh to update.` }}
         readAt={model.shown ? source.readAt : undefined}
+        unread={model.body.kind === 'loading' ? 'loading' : model.body.kind !== 'tab'}
         menuRevision={menuRevision}
         onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
@@ -597,10 +599,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {renderStrip ? renderStrip({
           ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-          panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+          panel: afterMainSections => <Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
         }) : (
           <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-            <TabPanel id={id} selected={model.selected}><Body body={model.body} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+            <TabPanel id={id} selected={model.selected}><Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
           </ViewFrame>
         )}
         <span className={styles.live} role="status">

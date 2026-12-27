@@ -158,6 +158,11 @@ func TestAReadBeforeADeleteThatMetAMovedCatalogIsMadeAgain(t *testing.T) {
 }
 
 func TestADeleteOfTheHostsWindowThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
+	synctest.Test(t, testADeleteOfTheHostsWindowIsSentOnceMore)
+}
+
+func testADeleteOfTheHostsWindowIsSentOnceMore(t *testing.T) {
+	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
@@ -179,6 +184,7 @@ func TestADeleteOfTheHostsWindowThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sent, 2)
 	require.Equal(t, sent[0], sent[1])
+	ctrl.StopConsent()
 }
 
 func TestAYesToAnApplyHoldsWhileTheTypeIsTheSame(t *testing.T) {
@@ -229,6 +235,7 @@ func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 		now     int32
 		answer  error
 		always  bool
+		after   time.Duration
 		sent    int32
 		deleted int
 	}{
@@ -237,6 +244,8 @@ func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 		"nobody proves it":     {now: catalogWithAnother, answer: resourcev2.NewError(scopeCodeResetRequired, ""), sent: 1},
 		"its type is another":  {now: catalogReplaced, answer: stale, sent: 1},
 		"nothing moved":        {now: catalogAsAsked, answer: stale, sent: 1},
+		"at the limit":         {now: catalogWithAnother, answer: stale, after: sendAgainWithin, sent: 2, deleted: 1},
+		"after the limit":      {now: catalogWithAnother, answer: stale, after: sendAgainWithin + time.Millisecond, sent: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -250,6 +259,7 @@ func TestADeleteThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 				}
 				provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 					if sent.Add(1) == 1 || tc.always {
+						time.Sleep(tc.after)
 						now.Store(tc.now)
 						return resourcev2.Record{}, tc.answer
 					}
@@ -333,10 +343,10 @@ func deleteEnds() map[string]func(context.Context, *testing.T, deleteEndFixture)
 // What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the window.
 func TestNoDeleteIsSentAgainAfterAnEnd(t *testing.T) {
 	for name, end := range deleteEnds() {
-		t.Run(name+", in the dialog", func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true) })
+		t.Run(name+", in the dialog", func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, true) }) })
 		// The delete of the host's own window has no task to stop.
 		if name != "a stop" {
-			t.Run(name+", in the host's window", func(t *testing.T) { testNoDeleteIsSentAgain(t, end, false) })
+			t.Run(name+", in the host's window", func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testNoDeleteIsSentAgain(t, end, false) }) })
 		}
 	}
 }
@@ -377,4 +387,5 @@ func testNoDeleteIsSentAgain(t *testing.T, end func(context.Context, *testing.T,
 		require.Error(t, err)
 	}
 	require.EqualValues(t, 1, sent.Load(), "%v", err)
+	f.ctrl.StopConsent()
 }

@@ -269,6 +269,21 @@ func (b *Builder) Wait() {
 	}
 }
 
+// WaitContext is [Builder.Wait] that ends when ctx does.
+func (b *Builder) WaitContext(ctx context.Context) {
+	stop := context.AfterFunc(ctx, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.idle.Broadcast()
+	})
+	defer stop()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.busy > 0 && ctx.Err() == nil {
+		b.idle.Wait()
+	}
+}
+
 func (b *Builder) loop() {
 	defer b.leave()
 	for b.wanted() {

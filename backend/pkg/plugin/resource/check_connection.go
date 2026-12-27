@@ -511,6 +511,10 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 		if w.reason == "" {
 			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
 			entry.follower.decided = decided
+			if held != nil && held.follower != nil && held.follower.reask {
+				// Asked again after a refusal: it stays refused until the source says otherwise.
+				entry.follower.reason, entry.follower.reasked = CheckCoverageDenied, true
+			}
 			entry.follower.readsBodies(w, catalog.Revision)
 			change.start = append(change.start, entry.follower)
 			c.known[typ] = w.spec
@@ -560,7 +564,7 @@ func (e *checkEntry) keeps(w checkWant, decided checkDecision) bool {
 	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) || e.follower.body != w.body {
 		return false
 	}
-	return !e.follower.parked() || e.follower.decided == decided
+	return !e.follower.parked() || !e.follower.reask && e.follower.decided == decided
 }
 
 // carryOut ends and starts what a new table asks, with no lock held.

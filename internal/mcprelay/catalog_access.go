@@ -39,11 +39,15 @@ type catalogAccess struct {
 	// runs is what the policy says of a tool on a connection, and named of a connection of a plugin: the entries of one
 	// tool share their connections, and a policy is not asked twice.
 	runs  map[toolOn]bool
-	named map[connectionOf]connectionName
+	named map[connectionOf]bool
 	// lastEntry is the entry that was asked about last, and lastTool and lastDiscover its tools: a search asks about each
 	// connection of an entry in turn.
 	lastEntry              *toolcatalog.Entry
 	lastTool, lastDiscover *ToolInfo
+	// answers is where each question of this reply stands (catalog_ask.go), and withheld says that a search left something
+	// out that needs a yes.
+	answers  map[sayGate]sayState
+	withheld bool
 }
 
 // toolOn is a connection that a tool is judged on, with the discover tool that it needs besides, or nil.
@@ -72,7 +76,7 @@ func (r *Relay) catalogAccess() *catalogAccess {
 		cfg: r.cfg, groups: map[subjectKey]*ToolInfo{}, actions: map[subjectKey]*ToolInfo{}, hosts: map[string]*ToolInfo{},
 		lists:    map[string]*ToolInfo{},
 		opGroups: opGroups, projected: r.inventoryReady,
-		runs: map[toolOn]bool{}, named: map[connectionOf]connectionName{},
+		runs: map[toolOn]bool{}, named: map[connectionOf]bool{}, answers: map[sayGate]sayState{},
 		lastEntry: nil, lastTool: nil, lastDiscover: nil,
 	}
 	for _, tool := range r.published {
@@ -164,17 +168,17 @@ func (a *catalogAccess) tools(entry *toolcatalog.Entry) (*ToolInfo, *ToolInfo) {
 	return a.lastTool, a.lastDiscover
 }
 
-// name is what a connection of plugin may be told of.
+// name is what a connection of plugin may be told of. It is named where the person may be given the list of the plugin's
+// connections: what the list_connections tool says, after its question where it has one.
 func (a *catalogAccess) name(plugin, owner, connection string) connectionName {
 	of := connectionOf{plugin: plugin, owner: owner, connection: connection}
-	name, judged := a.named[of]
+	told, judged := a.named[of]
 	if !judged {
-		name.told = a.cfg.PluginOn(plugin) && agentout.ShownAsIs(connection, agentout.IdentifierBytes) &&
+		told = a.cfg.PluginOn(plugin) && agentout.ShownAsIs(connection, agentout.IdentifierBytes) &&
 			a.cfg.connectionAllowed(Scope{PluginID: plugin, OwnerID: owner, ConnectionID: connection})
-		name.named = name.told && a.listed(plugin)
-		a.named[of] = name
+		a.named[of] = told
 	}
-	return name
+	return connectionName{told: told, named: told && a.listed(plugin) && a.may(sayGate{plugin: plugin, connection: ""})}
 }
 
 // access is the rule as the catalog asks it.

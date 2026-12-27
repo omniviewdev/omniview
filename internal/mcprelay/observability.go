@@ -98,12 +98,12 @@ func (r *Relay) observeMiddleware() mcp.Middleware {
 	}
 }
 
-// registeredToolName returns the name only when it is a published tool, so
+// registeredToolName returns the name only when it is a published tool or one of the catalog, so
 // client-chosen strings never reach spans or logs.
 func (r *Relay) registeredToolName(name string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.registered[name] {
+	if r.registered[name] || isCatalogTool(name) {
 		return name
 	}
 	return "unknown"

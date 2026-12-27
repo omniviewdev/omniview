@@ -81,7 +81,13 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 			s.told[key] = toldMessage{id: told.id, at: at}
 			s.repeats[told.id] = repeated{count: max(s.repeats[told.id].count, 1) + 1, at: r.CreatedAt}
 			v.Owner, v.Record.Presentation = owner, r.Presentation
-			return s.commitMessageLocked(v, false)
+			// The host tells an error again where the person asked again for what did not happen: it is unread again, and known at once.
+			anew := owner == hostOwner && r.Severity == severityError
+			if anew {
+				v.Record.Visibility.Read, v.Record.Visibility.ToastDismissed = false, false
+				delete(s.runNotices, told.id) // One window tells of it again.
+			}
+			return s.commitMessageLocked(v, anew)
 		}
 	}
 	rate := s.messageRateLocked(owner, at)
@@ -102,9 +108,9 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 	return r, err
 }
 
-// Tell publishes a message of the host's own to the person, as an error: it is shown at once.
+// Tell publishes a message of the host's own to the person, as an error: it is shown at once. It is signed by the app, where a page's message is signed by its plugin.
 func (s *Service) Tell(said resourcev2.ActivityPresentation) error {
-	_, err := s.publishMessage("ui", sdk.Spec{Presentation: said, Source: nil, Severity: severityError, ParentID: ""})
+	_, err := s.publishMessage(hostOwner, sdk.Spec{Presentation: said, Source: nil, Severity: severityError, ParentID: ""})
 	return err
 }
 

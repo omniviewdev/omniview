@@ -212,6 +212,28 @@ jobs:
       - name: Test (every test, no -short)
         run: task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -count=1
 
+      # What a plain `go test ./...` does not run: the tests behind a build tag, and those that a variable switches on.
+      - name: Test the build tags
+        if: ${{ !cancelled() }}
+        run: scripts/ci/tagged-tests.sh
+
+      - name: Test the Secret Service custody on a bus and a keyring of the test's own
+        if: ${{ !cancelled() }}
+        env:
+          OMNIVIEW_TEST_SECRET_SERVICE: "1"
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends gnome-keyring >/dev/null
+          modfile="$(task --silent host:prepare)"
+          go test -count=1 -modfile="$modfile" ./internal/keycustody
+
+      - name: Test the Vite plugin's feedback against the built supervisor
+        if: ${{ !cancelled() }}
+        run: |
+          modfile="$(task --silent host:prepare)"
+          go build -modfile="$modfile" -o "$RUNNER_TEMP/omniview-dev" ./cmd/omniview-dev
+          pnpm install --frozen-lockfile --filter @omniviewdev/vite-plugin
+          OMNIVIEW_TEST_VITE_FEEDBACK_EXECUTABLE="$RUNNER_TEMP/omniview-dev" pnpm --filter @omniviewdev/vite-plugin exec tsx --test --test-name-pattern="real supervisor authority" scripts/feedback.test.ts
+
   cache-primer-ui:
     name: pnpm store primer
     if: ${{ !inputs.action_benchmarks_only }}

@@ -462,6 +462,12 @@ func (s *ingestSource) run() {
 	defer s.forgetIndex()
 	defer s.forgetKeys()
 	s.followFeed()
+	// One that is begun for a type that was refused waits for its turn.
+	if s.refused.Load() && !g.ctrl.sources.waitTurn(s.ctx, 0, askedTurns(s.conn.key.pluginID, s.conn.key.connection)) {
+		s.listing.Store(false)
+		s.finish(s.ctx.Err())
+		return
+	}
 	if s.typ.polled {
 		s.poll()
 		return
@@ -1253,6 +1259,9 @@ func (s *ingestSource) status() GraphHistoryTypeState {
 		}
 
 		return GraphHistoryTypeRecording
+	case s.refused.Load():
+		// Also while it is asked again (askRefused): it is stopped until it is followed.
+		return GraphHistoryTypeStopped
 	case s.retrying.Load():
 		return GraphHistoryTypeInterrupted
 	}

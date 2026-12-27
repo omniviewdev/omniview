@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ type generatedNativeSource struct {
 	expectedAction       *sdkaction.Descriptor
 	validateAction       func(resourcev2.ActionRequest) error
 	gets                 bool
-	catalogCalls         int
+	catalogCalls         atomic.Int64 // a held catalog is filled while a call reads it
 	typeCount            int
 	displayName          string
 	system               string
@@ -66,7 +67,7 @@ type generatedNativeSource struct {
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	source.catalogCalls++
+	source.catalogCalls.Add(1)
 	revision, err := resourcev2.BindCatalogRevision(source.epoch, source.revision)
 	if err != nil {
 		return resourcev2.Catalog{}, err
@@ -750,10 +751,10 @@ func TestGeneratedDiscoveryCatalogAcquisitionsStayBounded(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.typeCount = 20
-	start := source.catalogCalls
+	start := source.catalogCalls.Load()
 	tools, err := BuildResourceCatalog(invocation.HostContext(context.Background()), ctrl, []ResourceRoute{{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
 	require.NoError(t, err)
-	require.Equal(t, 2, source.catalogCalls-start)
+	require.EqualValues(t, 2, source.catalogCalls.Load()-start)
 	counts := map[string]int{}
 	for _, tool := range tools {
 		counts[tool.Resource.Operation]++

@@ -36,7 +36,7 @@ func receiveConsentTest[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case result := <-ch:
 		return result
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // Only for a step that hangs: a busy machine takes seconds.
 		t.Fatal("consent step did not finish")
 		var zero T
 		return zero

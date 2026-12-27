@@ -149,9 +149,11 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	require.Equal(t, host.Y+(host.Height-420)/2, shown.top)
 	require.Len(t, settled, 3)
 	for i, asked := range []int{520, windowMinHeight, windowMaxHeight} {
-		height := min(asked, area.height)
+		// It grows no further than the screen goes on under its top edge, and no further up than the smallest window needs: a low screen leaves less than it asks for.
+		bottom := area.top + area.height
+		height := min(asked, area.height, max(bottom-shown.top, windowMinHeight))
 		require.Equal(t, height, settled[i].height)
-		require.Equal(t, min(shown.top, area.top+area.height-height), settled[i].top, "a resize keeps the top edge, unless the screen ends before the bottom")
+		require.Equal(t, min(shown.top, bottom-height), settled[i].top, "a resize keeps the top edge, unless the screen ends before the bottom")
 		require.Equal(t, shown.x, settled[i].x)
 		require.Equal(t, shown.width, settled[i].width)
 	}
@@ -293,6 +295,12 @@ func (p *twoWindowProof) whenShown() {
 	}
 }
 
+func (p *twoWindowProof) uncoveredWrongly() bool {
+	p.dialog.mu.Lock()
+	defer p.dialog.mu.Unlock()
+	return !p.dialog.covered && !p.dialog.unasked || p.late >= unaskedGrace && p.dialog.covered
+}
+
 func (p *twoWindowProof) wasShown() bool {
 	p.dialog.mu.Lock()
 	defer p.dialog.mu.Unlock()
@@ -306,8 +314,9 @@ func (p *twoWindowProof) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if stamp == p.dialog.windowID && r.URL.Path == requestPath && p.late > 0 {
 		time.Sleep(p.late)
-		// The window the page asks from is still covered, or was given up to the person as empty.
-		if p.dialog.isCovered() != (p.late < unaskedGrace) {
+		// The window the page asks from is still covered, or was given up to the person as empty: after unaskedGrace from the question, which a slow machine reaches
+		// with a hold that is shorter, since its page took so long to ask.
+		if p.dialog.isArmed() && p.uncoveredWrongly() {
 			p.cancel()
 			w.WriteHeader(http.StatusForbidden)
 			return

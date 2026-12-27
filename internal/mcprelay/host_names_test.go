@@ -306,7 +306,7 @@ func TestHostToolsWinOverGeneratedNames(t *testing.T) {
 	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	session := h.connect(t, nil)
 	names := []string{"omniview_dev_list_connections", "omniview_dev_resource_read"}
-	require.ElementsMatch(t, names, toolNames(t, session))
+	require.ElementsMatch(t, slices.Concat(names, catalogToolNames()), toolNames(t, session))
 	for i, name := range names {
 		text, failed := callText(t, session, name, nil)
 		require.False(t, failed, text)

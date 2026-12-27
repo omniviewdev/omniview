@@ -42,6 +42,7 @@ const (
 
 	noteReading       = "The catalog is still being read. Search again for more."
 	noteNotListed     = "Some entries are not listed. Searching again does not add them."
+	noteWithheld      = "Some entries are left out until the person says yes to looking: name a connection_id to have them asked."
 	askSmallerSize    = "Narrow the search: name a plugin, a connection or a kind."
 	searchArgsRefused = codeInvalidRequest + ": the arguments of the search cannot be read."
 )
@@ -102,21 +103,20 @@ func searchCatalogTool() *mcp.Tool {
 	context[actions.SchemaKeyDescription] = "Orders what is found. It hides nothing."
 	return &mcp.Tool{
 		Meta: nil, Title: "", Icons: nil, OutputSchema: nil, Name: searchToolName,
-		Description: "Find operations and actions of the plugins by words, plugin, connection, kind, effect or lane. " +
-			"With no argument it says what there is to search. Ids of rows are what describe and call take. " +
-			pluginWordsAreData,
+		Description: "Search the plugins' operations and actions. With no argument: an overview. " +
+			"Describe and call take the ids of rows. " + pluginWordsAreData,
 		Annotations: &mcp.ToolAnnotations{
 			Title: "Search tools", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
 		InputSchema: object(map[string]any{
-			"query":                 text("Words, \"quoted phrases\", keys such as plugin:, conn:, kind: or effect:, and -word to leave out; at most 16 of -words and keys."),
-			argPlugin:               text("The id of one plugin."),
-			actions.MCPConnectionID: text("The id of one connection."),
+			"query":                 text("Words, \"phrases\", -word, and keys plugin:, conn:, kind:, effect:; at most 16 -words and keys."),
+			argPlugin:               text("A plugin id."),
+			actions.MCPConnectionID: text("A connection id."),
 			"kind":                  text("A resource kind."),
 			"effect":                map[string]any{actions.SchemaKeyType: "array", "items": map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: effects}, "maxItems": maxSearchEffects},
 			"lane":                  map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: lanes},
 			"limit":                 map[string]any{actions.SchemaKeyType: "integer", "minimum": 1, "maximum": maxSearchRows},
-			"cursor":                text("The cursor of the page before, with the same other arguments."),
+			"cursor":                text("From the page before; keep the other arguments."),
 			"context":               context,
 		}),
 	}
@@ -226,6 +226,7 @@ type searchReply struct {
 	Complete    bool                  `json:"complete"`
 	SearchAgain bool                  `json:"search_again"`
 	Overview    *toolcatalog.Overview `json:"overview,omitempty"`
+	Unmatched   []string              `json:"unmatched_words,omitempty"`
 	Note        string                `json:"note,omitempty"`
 }
 
@@ -242,7 +243,7 @@ func searchIdentifier(member, value string) bool {
 // is over the size is cut to half the rows of the same ranking, so that the cursor still passes over no hit. projected is
 // false while the relay has published no catalog, which is not to say that there is none.
 func searchPage(
-	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, frame replyFrame,
+	snapshot toolcatalog.Snapshot, access toolcatalog.Access, query toolcatalog.Query, projected bool, gap func() string, frame replyFrame,
 ) (*mcp.CallToolResult, error) {
 	found, err := toolcatalog.Search(snapshot, access, query)
 	switch {
@@ -256,7 +257,7 @@ func searchPage(
 	for limit := query.Limit; ; {
 		reply := searchReply{
 			Total: found.Total, Rows: found.Rows, Cursor: found.Cursor, Complete: found.Complete && projected,
-			SearchAgain: found.Reading || !projected, Overview: found.Overview, Note: "",
+			SearchAgain: found.Reading || !projected, Overview: found.Overview, Unmatched: found.Unmatched, Note: "",
 		}
 		if reply.Overview != nil {
 			reply.Rows = nil
@@ -264,8 +265,15 @@ func searchPage(
 		switch {
 		case reply.SearchAgain:
 			reply.Note = noteReading
+		case gap != nil && gap() != "":
+			reply.Complete, reply.Note = false, gap()
 		case !reply.Complete:
 			reply.Note = noteNotListed
+		}
+		// The overview says no more of what is listed than the reply does.
+		if reply.Overview != nil && !reply.Complete {
+			overview := *reply.Overview
+			overview.Complete, reply.Overview = false, &overview
 		}
 		result, size, err := frame.assemble(reply)
 		switch {
@@ -305,15 +313,20 @@ func (r *Relay) catalogRead(
 }
 
 // searchCatalog is the handler of [searchToolName].
-func (r *Relay) searchCatalog(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return r.catalogRead(ctx, req.Session, ToolsSearch, searchToolName, func(session, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
-		return r.searchAnswer(session, ctx, call, req.Params.Arguments)
+func (r *Relay) searchCatalog(request context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return r.catalogRead(request, req.Session, ToolsSearch, searchToolName, func(session, ctx context.Context, call BoundRead) (*mcp.CallToolResult, error) {
+		return r.searchAnswer(session, ctx, call, req.Params.Arguments, func(view *catalogAccess, query toolcatalog.Query) string {
+			return r.prepareSearch(request, session, req, view, query)
+		})
 	})
 }
 
 // searchAnswer is the reply to the arguments raw, and the error that the record says it failed for. session is the context
-// of the agent's session, and ctx that of the read, whose end ends the search.
-func (r *Relay) searchAnswer(session, ctx context.Context, call BoundRead, raw json.RawMessage) (*mcp.CallToolResult, error) {
+// of the agent's session, and ctx that of the read, whose end ends the search. ask asks what the search would give of the
+// connections that it names, connects them, and answers what the reply says of what it does not list.
+func (r *Relay) searchAnswer(
+	session, ctx context.Context, call BoundRead, raw json.RawMessage, prepare func(*catalogAccess, toolcatalog.Query) string,
+) (*mcp.CallToolResult, error) {
 	var args searchArguments
 	var query toolcatalog.Query
 	ok := decodeArguments(raw, &args)
@@ -329,9 +342,16 @@ func (r *Relay) searchAnswer(session, ctx context.Context, call BoundRead, raw j
 		query.Recent = recent.list()
 	}
 	view := r.catalogAccess()
+	note := prepare(view, query)
 	frame := newReplyFrame(ctx, ident.HostPlugin, kindTools, "")
 	frame.size, frame.identifies, frame.textOnly = call.Budget().ResponseBytes, searchIdentifier, true
-	return searchPage(r.builder.Snapshot(), view.access(), query, view.projected, frame)
+	gap := func() string {
+		if view.withheld {
+			return noteWithheld
+		}
+		return note
+	}
+	return searchPage(r.builder.Snapshot(), view.searched(), query, view.projected, gap, frame)
 }
 
 var errArgumentsRefused = errors.New("the arguments were refused")

@@ -54,11 +54,21 @@ const (
 	shutdownTimeout   = 5 * time.Second
 	listenHost        = "127.0.0.1"
 	mcpPath           = "/mcp"
-	keepAliveInterval = 30 * time.Second
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
 	discoveryTimeout  = 10 * time.Second
 )
+
+// sessionIdle is how long the relay keeps a session that nothing is open of: it serves no request of it, and its client
+// listens to no stream. The Python and Ruby SDKs of the protocol take as long; the Go and TypeScript ones set no end.
+const sessionIdle = 30 * time.Minute
+
+// maxSessions is how many sessions of clients the relay keeps. When one more begins, the one that has been idle longest ends;
+// one that serves a request or is listened to is never ended for it.
+const maxSessions = 1024
+
+// methodPing is the request by which a client looks whether the relay is there.
+const methodPing = "ping"
 
 // ConfigStore persists the relay document.
 type ConfigStore interface {
@@ -71,8 +81,8 @@ var _ ConfigStore = (*settingsstore.Store)(nil)
 
 // Options are the relay dependencies.
 type Options struct {
-	// keepAlive is keepAliveInterval, which a test shortens.
-	keepAlive   time.Duration
+	// sessionIdle is the time of the same name, which a test shortens.
+	sessionIdle time.Duration
 	Log         logging.Logger
 	Store       ConfigStore
 	Connections resource.Service
@@ -130,7 +140,6 @@ const errWindowsAddressInUse = syscall.Errno(10048)
 type Relay struct {
 	// progressEvery is progressInterval, which a test shortens.
 	progressEvery time.Duration
-	keepAlive     time.Duration
 	// after runs a function once a duration has passed, and answers what calls it off.
 	after func(time.Duration, func()) (stop func())
 	// stopCopied calls off the wait for the copied credential's removal, and removeCopied removes it now.
@@ -240,12 +249,12 @@ func New(o Options) *Relay {
 		readTimeout:      defaultReadTimeout,
 		discoveryTimeout: discoveryTimeout,
 		progressEvery:    progressInterval,
-		keepAlive:        cmp.Or(o.keepAlive, keepAliveInterval),
 		after: func(wait time.Duration, run func()) func() {
 			timer := time.AfterFunc(wait, run)
 			return func() { timer.Stop() }
 		},
 	}
+	r.gens.idleFor = cmp.Or(o.sessionIdle, sessionIdle)
 	r.notifier = o.Notifier
 	if r.notifier == nil {
 		r.notifier = headless{}
@@ -1120,7 +1129,7 @@ func finalizeToolName(entries []ToolInfo) {
 	for i := range entries {
 		tool := &entries[i]
 		if tool.Host {
-			if tool.Status == StatusOK && hostClaims > 1 {
+			if tool.Status == StatusOK && (hostClaims > 1 || isCatalogTool(tool.MCPName)) {
 				tool.Status = StatusConflict
 			}
 			continue
