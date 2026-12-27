@@ -812,6 +812,18 @@ describe('the schema page of one object with a view file of its plugin', () => {
     }, LONG);
   });
 
+  it('shows the first rows of a long table and the rest on request', async () => {
+    await viewsAre([FILE]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', map({ checks: list(Array.from({ length: 25 }, (_, at) => map({ name: text(`check-${String(at)}`), ok: text('True') }))) })));
+    const more = () => within(section('view:checks')).queryByRole('button', { name: 'Show 5 more rows' });
+    await waitFor(() => {
+      expect(more()).toBeInTheDocument();
+    }, LONG);
+    fireEvent.click(more()!);
+    expect(more()).not.toBeInTheDocument();
+  });
+
   it('draws no file for a type that is marked sensitive', async () => {
     await viewsAre([{ ...FILE, type: 'vaults' }]);
     show(objectAt('vaults'));

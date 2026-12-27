@@ -166,7 +166,7 @@ describe('a table and tags of a view', () => {
 
   it('say how many a table lists, so that an empty one is not read as one item with no values', () => {
     const count = (body: unknown) => table(draw(view, body === undefined ? undefined : jsonToValue(body))).count;
-    expect([count({ needs: [{}] }), count({ needs: [] }), count({})]).toEqual([1, 0, 0]);
+    expect([count({ needs: [{}] }), count({ needs: [] }), count({})]).toEqual([1, 0, undefined]);
     expect([count({ needs: 'none' }), count(undefined)]).toEqual([undefined, undefined]);
     expect(table(draw(view, cover(jsonToValue({ needs: [{}] }), [['needs']], COVERED))).count).toBeUndefined();
   });

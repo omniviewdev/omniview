@@ -18,15 +18,17 @@ const fits = (representations: readonly string[] | undefined, representation: st
 
 /**
  * The view of one visit of the host's page of an object. The plugin's file is taken as it is when it is first asked for: one that changes or goes while the page is open changes nothing until the next visit. `undefined` while the host has not told
- * the views, which lasts `STARTING_LIMIT_MS` at most and then is the host's own view for the visit: the page shows no object before, so that all of a view is in the first frame that shows it. With no `viewed` no file is asked for.
+ * the views, which lasts `STARTING_LIMIT_MS` at most and then is the host's own view for the visit: the page shows no object before, so that all of a view is in the first frame that shows it. With no `viewed` no file is asked for. A change of `asked` takes the file as it is by then.
  */
-export function useOwnView(viewed: ViewedType | undefined): View | undefined {
+export function useOwnView(viewed: ViewedType | undefined, asked = 0): View | undefined {
   const files = windowViewFiles();
   const listing = useSyncExternalStore(files.subscribe, files.getSnapshot);
-  const [decided, setDecided] = useState<View>();
+  const [decided, setDecided] = useState<{ readonly view: View; readonly asked: number }>();
   const [waitedOut, setWaitedOut] = useState(false);
-  // A file that no longer fits what the page reads is let go, and the view is decided again.
-  let view = decided !== undefined && viewed !== undefined && !fits(decided.representations, viewed.representation) ? undefined : decided;
+  // A file that no longer fits what the page reads is let go, and the view is decided again. So it is when a person asks anew, once the listing can answer: what is drawn stays until then.
+  const unfit = decided !== undefined && viewed !== undefined && !fits(decided.view.representations, viewed.representation);
+  const again = decided !== undefined && viewed !== undefined && decided.asked !== asked && listing !== undefined && listing.stale !== true && !listing.pending.includes(viewed.plugin);
+  let view = unfit || again ? undefined : decided?.view;
   if (view === undefined && viewed !== undefined) {
     const file = listing === undefined ? undefined : ownFile(listing, viewed);
     // With no file in it, a listing that is being read again, or that says the plugin's files are not read yet, is no answer of no file.
@@ -40,7 +42,7 @@ export function useOwnView(viewed: ViewedType | undefined): View | undefined {
     if (choice.waiting !== true) {
       // What the host admitted is the window's `Section` as it is: the names are the file's.
       view = choice.show === OWNER_VIEW && file !== undefined ? { file: true, representations: file.representations, sections: file.sections as unknown as readonly Section[] } : DERIVED_VIEW;
-      setDecided(view);
+      setDecided({ view, asked });
     }
   }
 

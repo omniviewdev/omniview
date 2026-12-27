@@ -91,6 +91,17 @@ describe('the view of one visit', () => {
     expect(visit.result.current).toMatchObject({ file: true });
   });
 
+  it('takes the file anew when a person asks again, and keeps what is drawn until the listing can answer', () => {
+    held.listing = listing(file);
+    const visit = renderHook((asked: number) => useOwnView(viewed, asked), { initialProps: 0 });
+    const first = visit.result.current;
+    tell({ ...listing(), stale: true } as unknown as Listing);
+    visit.rerender(1);
+    expect(visit.result.current).toBe(first);
+    tell(listing({ ...file, sections: [] }));
+    expect(visit.result.current).toEqual({ file: true, sections: [] });
+  });
+
   it('lets a file go that no longer fits the representation the page reads, and decides again', () => {
     held.listing = listing({ ...file, representations: ['raw'] });
     const visit = renderHook((representation: string) => useOwnView({ ...viewed, representation }), { initialProps: 'raw' });

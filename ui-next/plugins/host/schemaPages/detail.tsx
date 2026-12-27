@@ -120,7 +120,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
   // Who lays out the Overview is decided once for this visit: the plugin's file for the type, or the host's own view. An object whose values are not read has no view but the host's.
-  const made = useOwnView(withheld === undefined ? { plugin, type: type.type, representation: target.representation } : undefined);
+  // How often a person asked for the object anew, of a plugin that is being written: its author then sees the file as it is now.
+  const [askedAnew, setAskedAnew] = useState(0);
+  const made = useOwnView(withheld === undefined ? { plugin, type: type.type, representation: target.representation } : undefined, askedAnew);
   // A file's view keeps the facts of the type that its first frame was made from: a hint that the host tells later would bring a section or a row.
   const [firstFrame, setFirstFrame] = useState<{ readonly of: unknown; readonly presentation: ResourceType['presentation'] }>();
   if (made?.file === true && record !== undefined && firstFrame?.of !== made) {
@@ -175,8 +177,12 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const [refreshes] = useState(createRefreshes);
   const reread = useCallback(async (): Promise<void> => {
     refreshes.ask();
+    if (entry.dev === true) {
+      setAskedAnew((times) => times + 1);
+    }
+
     await refresh().catch(() => undefined);
-  }, [refreshes, refresh]);
+  }, [refreshes, refresh, entry.dev]);
   // The edit of this object is held above the page: the page tells it what it reads.
   const { open, read, came, held: saving } = useObjectEditor();
   // The editor is told the values of an object: of one whose values are not read it is told none.

@@ -50,7 +50,7 @@ import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, ONE_LINE_ROWS, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
+import { clipText, COLUMN_ROOM, ONE_LINE_ROWS, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -117,10 +117,27 @@ type InitialFit = DataTableProps<unknown>['initialFit'];
 type SectionProps = { readonly section: DetailSection; readonly cut: Cut | undefined; readonly initialFit: InitialFit };
 
 /** The table of a table section. The kit's columns are built once for the columns the plugin gave: a table keeps the identity of its columns across renders. */
+/** The rows of a table of a view that stand before the rest are asked for: a long list would put what comes after its card out of sight. */
+const FIRST_ROWS = 20;
+
 function SectionTable({ section, initialFit }: { readonly section: Extract<DetailSection, { readonly kind: 'table' }>; readonly initialFit: InitialFit }) {
   const given: readonly unknown[] = section.columns;
   const columns = useMemo(() => tableColumns(given), [given]);
-  return <DataTable label={section.title} initialFit={initialFit} rows={section.rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+  const [all, setAll] = useState(false);
+  // Only the tables of a view say what room their columns keep.
+  const folded = !all && section.rows.length > FIRST_ROWS && typeof given[0] === 'object' && given[0] !== null && COLUMN_ROOM.has(given[0]);
+  const rows = useMemo(() => (folded ? section.rows.slice(0, FIRST_ROWS) : section.rows), [folded, section.rows]);
+  const table = <DataTable label={section.title} initialFit={initialFit} rows={rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
+  return !folded ? table : (
+    <>
+      {table}
+      <div className={styles.more}>
+        <Button variant="ghost" size="row" onClick={() => {
+          setAll(true);
+        }}>{`Show ${String(section.rows.length - FIRST_ROWS)} more rows`}</Button>
+      </div>
+    </>
+  );
 }
 
 const CHART_VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;

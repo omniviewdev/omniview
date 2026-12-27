@@ -397,7 +397,8 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
         }
 
         case 'table': {
-          const items = itemsOf(read(section.items));
+          const at = read(section.items);
+          const items = itemsOf(at);
           let columns = tables.get(section);
           if (columns === undefined) {
             tables.set(section, columns = columnsOf(section.columns));
@@ -409,7 +410,8 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
             : items.map((item, index): TableRow => (index < SECTION_LIMITS.tableRows
               ? keep(section.id, String(index), { key: String(index), cells: section.columns.map((column) => cellOf(column, walk(item, column.value))) })
               : CUT));
-          const count = typeof items !== 'string' ? items.length : items === 'absent' ? 0 : undefined;
+          // A list that is not there is not an empty one: it has no count.
+          const count = typeof items !== 'string' ? items.length : items === 'absent' && typeof at !== 'string' && own(at, 'kind') === 'list' ? 0 : undefined;
           sections.push({ id: ownId(section.id), kind: 'table', title: section.title, ...(count === undefined ? {} : { count }), columns, rows, getRowKey: rowKey });
           break;
         }

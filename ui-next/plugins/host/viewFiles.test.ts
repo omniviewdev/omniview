@@ -62,7 +62,7 @@ it('marks what it holds as out of date from a change until the last read of it h
       changed = heard;
     },
   });
-  const turn = () => new Promise((done) => {
+  const turn = async () => new Promise((done) => {
     setTimeout(done);
   });
   await turn();
