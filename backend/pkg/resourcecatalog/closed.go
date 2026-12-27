@@ -165,7 +165,8 @@ func (w *closedWalk) read(ids []NodeID) (listedPosition, bool) {
 }
 
 // declaredOnly is the members that the schemas of a position declare, those of its branches among them, where there can
-// be no others: nil where a key is free or follows a pattern, or where the object or a member of it is marked.
+// be no others: nil where a key is free or follows a pattern, where members may be attached that are not read here, or
+// where the object or a member of it is marked.
 func (w *closedWalk) declaredOnly(ids []NodeID) []string {
 	var names []string
 	var members []NodeID
@@ -174,7 +175,7 @@ func (w *closedWalk) declaredOnly(ids []NodeID) []string {
 			names, members = append(names, node.Properties[i].Name), append(members, node.Properties[i].Node)
 		}
 		patterned := node.pointerEdges != nil && len(node.pointerEdges.patterns) > 0
-		return !node.Free && !patterned && !node.Embedded && !node.sensitive()
+		return !node.Free && !patterned && !node.Embedded && !node.Unseen && !node.sensitive()
 	})
 	if !sealed || !w.every(members, func(node *Node) bool { return !node.sensitive() }) {
 		return nil

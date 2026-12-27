@@ -21,7 +21,7 @@ import (
 //     the name of a secret where a reference holds it (namesSecret). Where a name is the only reason, a text that is one
 //     of the closed list its own place has in the type's schema (resourcecatalog.ClosedPlaces) is shown all the same:
 //     such a text is a setting, as required or optional (see cover); and so are the names that an object holds which the
-//     schema declares to be a selector of a secret (namesInSelector);
+//     schema declares to be a selector of a secret (namesInSelector), and a declared secretName (namesBySecretName);
 //   - it is the value of an entry whose name or key is a secret's, or the argument after a flag that is one;
 //   - it is text that holds a serialized object, whose members no rule of names or places has read; or
 //   - it is text with the shape of a credential.
@@ -105,9 +105,10 @@ func declaredNames(privacy *resourcecatalog.PointerPrivacy, at resourcecatalog.P
 
 // The members that name what an entry or a reference holds, and the kind of yes and no.
 const (
-	memberName    = "name"
-	memberKey     = "key"
-	valueKindBool = "bool"
+	memberName       = "name"
+	memberKey        = "key"
+	memberSecretName = "secretName"
+	valueKindBool    = "bool"
 )
 
 // maxCovered bounds the answer: past it a page draws nothing of the body.
@@ -184,7 +185,8 @@ func judgeMember(
 	under, marked := resourcecatalog.Under(at.marked, depth, name, false)
 	beneath := place{
 		marked: under, closed: at.closed.Member(name),
-		selected: member.Kind == valueKindString && namesInSelector(at.closed.DeclaredOnly(), name, member.String),
+		selected: member.Kind == valueKindString &&
+			(namesInSelector(at.closed.DeclaredOnly(), name, member.String) || namesBySecretName(at.closed.DeclaredOnly(), name, member.String)),
 	}
 	if marked {
 		secret = coveredByMore
@@ -365,6 +367,24 @@ func namesInSelector(declared []string, name, text string) bool {
 		return kindName.MatchString(text)
 	case memberKey:
 		return slices.Contains(declared, "optional") && entryName.MatchString(text)
+	}
+	return false
+}
+
+// namesBySecretName says that the member name of an object holds the name of a secret that its secretName declares, or
+// the entry of it: the key, where the object declares nothing but what says where that entry is. declared are as for
+// namesInSelector; "optional" need not be among them, since a secretName already says that the key is a secret's entry.
+func namesBySecretName(declared []string, name, text string) bool {
+	if !slices.Contains(declared, name) || !slices.Contains(declared, memberSecretName) {
+		return false
+	}
+	switch name {
+	case memberSecretName:
+		return dnsName.MatchString(text)
+	case memberKey:
+		return entryName.MatchString(text) && !slices.ContainsFunc(declared, func(member string) bool {
+			return member != memberSecretName && member != memberKey && member != "namespace" && member != "optional"
+		})
 	}
 	return false
 }

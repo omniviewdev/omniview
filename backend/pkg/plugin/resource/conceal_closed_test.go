@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -249,5 +250,88 @@ func TestTheNamesOfASelectorOfASecretAreShown(t *testing.T) {
 			"/spec/tokenNameless/key", "/spec/tokenPreserved/name", "/spec/tokenShapes/key", "/spec/tokenShapes/name",
 			"/spec/tokenUndeclared/name",
 		}, pointersOf(told.Covered))
+	})
+}
+
+// secretNameDocument declares a secretName in objects under names of secrets, with and without what else may stand there.
+const secretNameDocument = `{"type":"object","properties":{"spec":{"type":"object","properties":{
+	"volumes":{"type":"array","items":{"type":"object","properties":{"secret":{"type":"object","properties":{
+		"secretName":{"type":"string"},"defaultMode":{"type":"integer"},"optional":{"type":"boolean"},
+		"items":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"path":{"type":"string"}}}}}}}}},
+	"tokenRef":{"type":"object","properties":{"secretName":{"type":"string"},"key":{"type":"string"}}},
+	"tokenEntry":{"type":"object","properties":{"secretName":{"type":"string"},"key":{"type":"string"},"namespace":{"type":"string"},"optional":{"type":"boolean"}}},
+	"tokenBeside":{"type":"object","properties":{"secretName":{"type":"string"},"key":{"type":"string"},"url":{"type":"string"}}},
+	"tokenShapes":{"type":"object","properties":{"secretName":{"type":"string"},"key":{"type":"string"}}},
+	"tokenOther":{"type":"object","properties":{"tlsSecretName":{"type":"string"},"key":{"type":"string"}}},
+	"tokenAnyKeys":{"type":"object","properties":{"secretName":{"type":"string"}},"additionalProperties":true},
+	"tokenMarkedBeside":{"type":"object","properties":{"secretName":{"type":"string"},"pin":{"type":"string","x-sensitive":true}}},
+	"tokenMarkedName":{"type":"object","properties":{"secretName":{"type":"string","writeOnly":true}}},
+	"tokenMarked":{"type":"object","x-sensitive":true,"properties":{"secretName":{"type":"string"}}}
+}}}}`
+
+// Under a member that is covered for its name, a secretName that the schema declares there is shown, and the key of the
+// entry beside it where the object declares no more than says where that entry is. Without a schema neither is.
+func TestASecretNameUnderACoveredNameIsShown(t *testing.T) {
+	word := coveredText
+	ofSecret := func(name, key string) resource.Value {
+		return coveredObject(map[string]resource.Value{"secretName": word(name), "key": word(key)})
+	}
+	named := coveredObject(map[string]resource.Value{"secretName": word("db")})
+	body := coveredObject(map[string]resource.Value{"spec": coveredObject(map[string]resource.Value{
+		"volumes": coveredList(coveredObject(map[string]resource.Value{"secret": coveredObject(map[string]resource.Value{
+			"secretName": word("web-tls"), "defaultMode": {Kind: "int64", Int: "420"},
+			"items": coveredList(coveredObject(map[string]resource.Value{"key": word("tls.crt"), "path": word("tls.crt")})),
+		})})),
+		"tokenRef":          ofSecret("github", "token"),
+		"tokenEntry":        coveredObject(map[string]resource.Value{"secretName": word("github"), "key": word("token"), "namespace": word("ops")}),
+		"tokenBeside":       coveredObject(map[string]resource.Value{"secretName": word("github"), "key": word("token"), "url": word("example.test")}),
+		"tokenShapes":       ofSecret("Not A Name", "two words"),
+		"tokenOther":        coveredObject(map[string]resource.Value{"tlsSecretName": word("web"), "key": word("token")}),
+		"tokenAnyKeys":      named,
+		"tokenMarkedBeside": named,
+		"tokenMarkedName":   named,
+		"tokenMarked":       named,
+		"tokenUndeclared":   named,
+	})})
+	synctest.Test(t, func(t *testing.T) {
+		f := newPresentationFixture(t, map[string]string{"widgets": secretNameDocument}, presentedType("widgets", nil))
+		f.catalog(t)
+		f.readSchema(t, "widgets")
+		synctest.Wait()
+
+		told, err := f.ctrl.ConcealedValues(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "widgets", body)
+		require.NoError(t, err)
+
+		assert.ElementsMatch(t, []string{
+			"/spec/tokenAnyKeys/secretName", "/spec/tokenBeside/key", "/spec/tokenBeside/url", "/spec/tokenEntry/namespace",
+			"/spec/tokenMarked/secretName", "/spec/tokenMarkedBeside/secretName", "/spec/tokenMarkedName/secretName",
+			"/spec/tokenOther/key", "/spec/tokenOther/tlsSecretName", "/spec/tokenShapes/key", "/spec/tokenShapes/secretName",
+			"/spec/tokenUndeclared/secretName", "/spec/volumes/0/secret/defaultMode", "/spec/volumes/0/secret/items/0/key",
+			"/spec/volumes/0/secret/items/0/path",
+		}, pointersOf(told.Covered))
+		assert.Contains(t, concealedOf(body, resourcecatalog.WriteOnly{Everything: false, Paths: nil, Closed: nil}), "spec/tokenRef/secretName")
+	})
+}
+
+// A schema that attaches members where the host does not read them declares no object's members in full.
+func TestAConditionalSchemaDeclaresNoSelector(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		document := `{"type":"object","properties":{"spec":{"type":"object","properties":{"tokenRef":{"type":"object","properties":{"name":{"type":"string"}},
+			"if":{"required":["name"]},"then":{"properties":{"literal":{"type":"string"}}}}}}}}`
+		f := newPresentationFixture(t, map[string]string{"widgets": document}, presentedType("widgets", nil))
+		f.catalog(t)
+		f.readSchema(t, "widgets")
+		synctest.Wait()
+		_, schema, known := f.ctrl.sensitivePlaces("p1", "conn-1", "widgets")
+		require.True(t, known)
+		require.NotNil(t, schema)
+
+		// An apply covers by the places of the whole document, which the condition need not close.
+		covered, err := coveredPlaces(testInvocationContext(), schema)(coveredObject(map[string]resource.Value{
+			"spec": coveredObject(map[string]resource.Value{"tokenRef": coveredObject(map[string]resource.Value{"name": coveredText("db")})}),
+		}))
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"/spec/tokenRef/name"}, pointersOf(covered))
 	})
 }
