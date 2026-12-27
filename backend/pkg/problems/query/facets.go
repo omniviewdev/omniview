@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
@@ -298,7 +299,7 @@ func (s *search) flush(order string) {
 			return
 		}
 		// Its place moves down when the worst under it leaves: it was listed all the same.
-		if slices.Contains(s.from.given, group.ID) {
+		if slices.Contains(s.from.given, causeKey(group.ID)) {
 			continue
 		}
 		counted := *group
@@ -307,8 +308,24 @@ func (s *search) flush(order string) {
 			Count: 1, State: group.Head.State, Cause: nil, Under: len(counted.Members), Group: group.ID, Thing: group.Thing,
 			Worst: worstOf(&counted),
 		}
+		if s.missed(group) {
+			// It is listed where the page before ended, which moves the cursor nowhere.
+			s.put(s.from.part, s.from.order, "", group.Head, true, row)
+			continue
+		}
 		s.place(group.Unsure, group.Place, group.Head, true, row)
 	}
+}
+
+// missed says that a cause has come to stand before where the page before ended without having been listed: what was
+// worse than its head went under it since, from a cause that left. Where its head is still to come it was not listed as
+// a problem either, and it would be on no page.
+func (s *search) missed(group *problems.Group) bool {
+	if s.from.part == 0 || s.from.forgot || s.from.isBefore(partOf(group.Unsure), group.Place) {
+		return false
+	}
+	// What a thing stands for is listed as a cause or not at all.
+	return group.Thing != nil || s.from.isBefore(partOf(isUnsure(group.Head)), group.Head.Order)
 }
 
 // counted are the problems that the row of a cause counts and is opened for: what the list on screen has under it, and
@@ -338,24 +355,35 @@ func (s *search) add(record *problems.Record, alone bool, row Fold) {
 
 // place puts one record into its section, after the cursor.
 func (s *search) place(unsure bool, order string, record *problems.Record, alone bool, row Fold) {
-	part, page := placeEvaluated, &s.evaluated
-	if unsure {
-		part, page = placeUnsure, &s.unsure
-	}
+	part := partOf(unsure)
 	folded := s.q.Fold && !alone && record.Group != ""
 	// Also past every member of the folded row that the page before ended with, those that join later among them.
 	if !s.from.isBefore(part, order) || folded && part == s.from.part && record.Group == s.from.group {
 		return
 	}
 	// Nor is one that was listed as a cause on a page before listed again, as a cause no more or as one again.
-	if !folded && len(s.from.given) > 0 && len(page.rows) < s.limit &&
-		slices.Contains(s.from.given, problems.CauseID(record)) {
+	if !folded && len(s.from.given) > 0 && len(s.section(part).rows) < s.limit &&
+		slices.Contains(s.from.given, causeKey(problems.CauseID(record))) {
 		return
 	}
 	group := ""
 	if folded {
 		group = record.Group
 	}
+	s.put(part, order, group, record, alone, row)
+}
+
+// section is the rows of the page that are of one part of the list.
+func (s *search) section(part byte) *section {
+	if part == placeUnsure {
+		return &s.unsure
+	}
+	return &s.evaluated
+}
+
+// put has a record on the page, or counts it as one that follows.
+func (s *search) put(part byte, order, group string, record *problems.Record, alone bool, row Fold) {
+	page := s.section(part)
 	// The cause of a record is looked up for one that is on the page. A cause can name one of its own, where the
 	// search left that one out.
 	if s.q.Causes && row.Thing == nil && (len(page.rows) < s.limit || group != "" && group == page.last) {
@@ -396,13 +424,12 @@ func (s *search) answer() Answer {
 	out.Rows = append(append(out.Rows, evaluated.rows...), unsure.rows[:rest]...)
 	out.Folds = append(append(make([]Fold, 0, len(out.Rows)), evaluated.folds...), unsure.folds[:rest]...)
 	if s.following > len(out.Rows) {
-		last := place{part: placeEvaluated, asOf: s.asOf, group: "", order: "", given: s.from.given}
+		last := place{part: placeEvaluated, asOf: s.asOf, group: "", order: "", given: s.from.given, forgot: s.from.forgot}
 		for _, fold := range out.Folds {
 			if fold.Under > 0 || fold.Thing != nil {
-				last.given = append(last.given, fold.Group)
+				last.given = append(last.given, causeKey(fold.Group))
 			}
 		}
-		last.given = last.given[max(len(last.given)-maxGiven, 0):]
 		if rest > 0 {
 			last.part, last.order, last.group = placeUnsure, unsure.orders[rest-1], unsure.groups[rest-1]
 		} else {
@@ -480,39 +507,64 @@ func sameCause(a, b *problems.Cause) bool {
 }
 
 // place is what a cursor holds: the section and the order of the last row of a page, the folded row that it was, the
-// revision that the list was asked for, and the causes that were listed, the latest maxGiven of them.
+// revision that the list was asked for, and the causes that were listed, by [causeKey]. forgot says that there were more
+// of those than it holds, of which the latest are kept.
 type place struct {
-	part  byte
-	asOf  uint64
-	group string
-	order string
-	given []string
+	part   byte
+	asOf   uint64
+	group  string
+	order  string
+	given  []uint64
+	forgot bool
 }
 
 const (
 	// The bytes of a cursor before the group: the section, the revision and the length of the group.
 	cursorHead = 1 + 8 + 1
-	// The id of a cause is a hash after a word of 2 bytes.
-	causeIDBytes = 2 + 24
-	// maxGiven keeps a cursor well inside maxCursorBytes.
-	maxGiven = 256
+	// What follows the group: whether causes were forgotten, and how many are held.
+	givenHead = 1 + 2
+	keyBytes  = 8
+	// maxGiven is the most causes that a cursor holds, fewer where the order of its row is long.
+	maxGiven = 1024
 )
 
+// causeKey is the id of a cause as a cursor holds it: the first 16 digits of its hash.
+func causeKey(id string) uint64 {
+	const from, to = 2, 2 + 2*keyBytes
+	if len(id) < to {
+		return 0
+	}
+	key, err := strconv.ParseUint(id[from:to], 16, 64)
+	if err != nil {
+		return 0
+	}
+	return key
+}
+
 func (p place) cursor() string {
-	out := make([]byte, 0, cursorHead+len(p.group)+2+len(p.given)*causeIDBytes+len(p.order))
+	// The base64 of a cursor is no longer than maxCursorBytes.
+	room := base64.RawURLEncoding.DecodedLen(maxCursorBytes) - cursorHead - len(p.group) - givenHead - len(p.order)
+	if held := min(maxGiven, max(room, 0)/keyBytes); len(p.given) > held {
+		p.given, p.forgot = p.given[len(p.given)-held:], true
+	}
+	out := make([]byte, 0, cursorHead+len(p.group)+givenHead+len(p.given)*keyBytes+len(p.order))
 	out = binary.BigEndian.AppendUint64(append(out, p.part), p.asOf)
 	// The group of a folded row is a hash of 24 bytes.
-	out = append(append(out, byte(len(p.group))), p.group...)      //nolint:gosec // See above.
-	out = binary.BigEndian.AppendUint16(out, uint16(len(p.given))) //nolint:gosec // maxGiven at most.
-	for _, id := range p.given {
-		out = append(out, id...)
+	out = append(append(out, byte(len(p.group))), p.group...) //nolint:gosec // See above.
+	forgot := byte(0)
+	if p.forgot {
+		forgot = 1
+	}
+	out = binary.BigEndian.AppendUint16(append(out, forgot), uint16(len(p.given))) //nolint:gosec // maxGiven at most.
+	for _, key := range p.given {
+		out = binary.BigEndian.AppendUint64(out, key)
 	}
 	return base64.RawURLEncoding.EncodeToString(append(out, p.order...))
 }
 
 // readCursor reads a cursor, which is empty before the first row.
 func readCursor(cursor string) (place, error) {
-	none := place{part: 0, asOf: 0, group: "", order: "", given: nil}
+	none := place{part: 0, asOf: 0, group: "", order: "", given: nil, forgot: false}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
 	if err != nil {
 		return none, ErrCursor
@@ -520,20 +572,22 @@ func readCursor(cursor string) (place, error) {
 	if len(raw) == 0 {
 		return none, nil
 	}
-	if len(raw) < cursorHead || len(raw) < cursorHead+int(raw[cursorHead-1])+2 {
+	if len(raw) < cursorHead || len(raw) < cursorHead+int(raw[cursorHead-1])+givenHead {
 		return none, ErrCursor
 	}
 	end := cursorHead + int(raw[cursorHead-1])
 	out := place{
 		part: raw[0], asOf: binary.BigEndian.Uint64(raw[1:]), group: string(raw[cursorHead:end]), order: "", given: nil,
+		forgot: raw[end] != 0,
 	}
-	causes := int(binary.BigEndian.Uint16(raw[end:]))
-	rest := raw[end+2:]
-	if causes > maxGiven || len(rest) < causes*causeIDBytes {
+	causes := int(binary.BigEndian.Uint16(raw[end+1:]))
+	rest := raw[end+givenHead:]
+	if causes > maxGiven || len(rest) < causes*keyBytes {
 		return none, ErrCursor
 	}
-	for range causes {
-		out.given, rest = append(out.given, string(rest[:causeIDBytes])), rest[causeIDBytes:]
+	out.given = make([]uint64, causes)
+	for i := range out.given {
+		out.given[i], rest = binary.BigEndian.Uint64(rest), rest[keyBytes:]
 	}
 	out.order = string(rest)
 	return out, nil
@@ -549,6 +603,14 @@ func (p place) isBefore(part byte, order string) bool {
 	default:
 		return order > p.order
 	}
+}
+
+// partOf is the section that a row is of.
+func partOf(unsure bool) byte {
+	if unsure {
+		return placeUnsure
+	}
+	return placeEvaluated
 }
 
 // The sections of the list, in their order.
