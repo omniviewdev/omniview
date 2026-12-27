@@ -236,7 +236,7 @@
     "probe": true,
     "controls": [
       "slow-blocks",
-      "quick-late",
+      "late-above",
       "focus-moves",
       "extra-commit",
       "plugin-shift",

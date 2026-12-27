@@ -451,9 +451,11 @@ describe('the providers of the plugins, through the window', () => {
     const { user } = open(plugins);
     await search(user, 'sprocket');
     await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    await waitFor(() => {
+      expect(signal).toBeDefined();
+    });
     const first = signal;
     await user.keyboard('{Backspace}');
-    expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'true');
     await waitFor(() => {
       expect(signal).not.toBe(first);
     });

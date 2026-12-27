@@ -4,6 +4,7 @@ import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditor
 import { languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
+import { followOuterScroll } from './outerScroll';
 import { initialFont, models, mountAppearance, sharedOptions } from './platform';
 import { attachSurface } from './surfaces';
 export { yieldKeys } from './yieldKeys';
@@ -60,6 +61,38 @@ function bindRegionKeys(container: HTMLElement) {
   container.addEventListener('keydown', keydown, true);
   return () => {
     container.removeEventListener('keydown', keydown, true);
+  };
+}
+
+/** Escape, and Tab as the next key, leaves the editor, where Tab alone writes. The engine never sees that Tab, so the browser moves the focus by it. An Escape that closes a list or the search is for that. */
+function bindWayOut(container: HTMLElement) {
+  let leaving = false;
+  const stay = () => {
+    leaving = false;
+  };
+
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') {
+      return;
+    }
+
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing;
+    if (event.key === 'Tab' && plain && leaving) {
+      event.stopPropagation();
+    }
+
+    // A comparison is two editors, and each closes its own alone.
+    const own = event.target instanceof Element ? event.target.closest('.monaco-editor') : null;
+    leaving = event.key === 'Escape' && plain && !event.shiftKey && !own?.querySelector('.suggest-widget.visible, .parameter-hints-widget.visible, .find-widget.visible');
+  };
+
+  container.addEventListener('keydown', keydown, true);
+  container.addEventListener('pointerdown', stay, true);
+  container.addEventListener('focusout', stay);
+  return () => {
+    container.removeEventListener('keydown', keydown, true);
+    container.removeEventListener('pointerdown', stay, true);
+    container.removeEventListener('focusout', stay);
   };
 }
 
@@ -132,10 +165,12 @@ const listKeysOf = (mac: boolean): ReadonlyArray<readonly [keys: number, mark: s
 /** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
 export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, ...initialFont(), model: null });
+  const stopFollowing = followOuterScroll(container, widget);
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: CodeEditorProps | undefined;
   let active = false;
   let lease: ModelLease | undefined;
@@ -542,7 +577,9 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       end.dispose();
       moved.dispose();
       disposeKeys();
+      disposeWayOut();
       disposeAppearance();
+      stopFollowing();
       detach();
       widget.dispose();
     },
@@ -573,10 +610,16 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   });
   const originalEditor = widget.getOriginalEditor();
   const modifiedEditor = widget.getModifiedEditor();
+  // A hover or a "read-only" message can stand over a comparison, in either side.
+  const stopFollowing = followOuterScroll(container, { render: (forceRedraw) => {
+    originalEditor.render(forceRedraw);
+    modifiedEditor.render(forceRedraw);
+  } });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: DiffEditorProps | undefined;
   let original: ModelLease | undefined;
   let modified: ModelLease | undefined;
@@ -782,9 +825,11 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
       end.dispose();
       diffChanges.dispose();
       disposeKeys();
+      disposeWayOut();
       originalLabel.dispose();
       modifiedLabel.dispose();
       disposeAppearance();
+      stopFollowing();
       releaseModels();
       widget.dispose();
     },

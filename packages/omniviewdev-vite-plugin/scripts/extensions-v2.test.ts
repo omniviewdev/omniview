@@ -82,6 +82,43 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
 });
 
+// An archive is public to anyone who can install the plugin, and the publishing workflow refuses a script with line comments.
+test('the role modules carry none of the author\'s comments, keep what a licence asks for, and change nothing that only looks like a comment', async () => {
+  const root = peerProject(base);
+  const added = [
+    '/*! Peer, under the MIT licence */',
+    "Reflect.set(globalThis, '__one', 'https://example.com/*kept*/'); // SECRET-NOTE after a statement",
+    '/** @license Peer too */',
+    "Reflect.set(globalThis, '__two', /* SECRET-NOTE inside */ `// kept ${1 /* SECRET-NOTE in a template */}`);",
+    '/** SECRET-NOTE as documentation */',
+    "Reflect.set(globalThis, '__three', /\\/\\*kept\\*\\//);",
+    'export function hidden() {',
+    '  // SECRET-NOTE alone in a block',
+    '}',
+    "Reflect.set(globalThis, '__four', hidden);",
+    '//! Peer in a line */ and after',
+    "Reflect.set(globalThis, '__five', 5); // @license Peer at a line end",
+    '// SECRET-NOTE at the end',
+  ].join('\n');
+  for (const name of ['features.ts', 'views.tsx']) {
+    const file = path.join(root, 'src', name);
+    write(file, `${read(file)}\n${added.replace('export function', 'function')}\n`);
+  }
+  await compile(root);
+  for (const asset of ['extensions.js', 'views.js']) {
+    const code = read(path.join(assets(root), asset));
+    assert.doesNotMatch(code, /SECRET-NOTE/, asset);
+    assert.doesNotMatch(code, /^\s*\/\/(?! kept)/m, asset);
+    // A licence that was a line comment is kept as a block: the publishing workflow takes a line that starts with `//` for source. What would end the block early is opened.
+    for (const block of ['/*! Peer in a line * / and after */', '/* @license Peer at a line end */']) {
+      assert.ok(code.includes(block), `${asset}: ${block}\n${code}`);
+    }
+    for (const kept of ['/*! Peer, under the MIT licence */', '/** @license Peer too */', 'https://example.com/*kept*/', '`// kept ${1', '/\\/\\*kept\\*\\//']) {
+      assert.ok(code.includes(kept), `${asset}: ${kept}\n${code}`);
+    }
+  }
+});
+
 test('a contributor project with no package.json that pins its contract says which file to write and what it must hold, and is not a bare ENOENT', async () => {
   const root = peerProject(base);
   rmSync(path.join(root, 'package.json'));
@@ -492,11 +529,61 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(descriptor, opening('details'));
   await assert.rejects(compile(root), /opens of offer "limits": expected a view offer of this plugin at a sidebar/);
 
+  // A panel of a resource may also open the tab the plugin adds to that page.
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, tab('').replace('offers:{ ', `offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',opens:'tab',when:[{type:{provider:'${OWNER}',type:'widgets:/cogs'}}]}), `));
+  await compile(root);
+
   // Types of one's own need no requires.
   write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
   write(yaml, `id: ${PEER}\nname: Fixture\n`);
   write(descriptor, tab(",linked:{kinds:['pools']}"));
   await compile(root);
+});
+
+// The sample of the guide is what an author copies. The kit is not installed here, so its `PanelBody` and the sample's own parts are stood in for.
+test('the guide\'s own sample of a panel builds, with the count of the person\'s Refresh', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  const guide = read(path.resolve(import.meta.dirname, '../../../docs/ui-next/slices/extension-api-v1.md'));
+  const sample = /### Panels[\s\S]*?```tsx\n([\s\S]*?)```/.exec(guide)?.[1];
+  assert.ok(sample, 'the guide has a tsx sample under Panels');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  rmSync(path.join(src, 'features.ts'));
+  write(path.join(src, 'parts.tsx'), `import type {ReactElement} from 'react';
+    export function PanelBody<Read extends {readonly data: unknown}, Answer>(props: {read: Read; select: (data: NonNullable<Read['data']>) => Answer; empty: string; children: (answer: Answer) => ReactElement}): ReactElement { return props.children(props.select(props.read.data as NonNullable<Read['data']>)); }
+    export function Meters({limits}: {limits: unknown}) { return <p>{String(limits)}</p>; }
+    export function limitsOf(value: unknown) { return value; }`);
+  const views = (body: string) => write(path.join(src, 'views.tsx'), `import type plugin from './extension.js';
+    import {PanelBody, Meters, limitsOf} from './parts.js';
+    type Offers = typeof plugin.offers;
+    ${body}`);
+  views(sample.replace("import { PanelBody } from '@omniviewdev/kit';\n", ''));
+  await compile(root);
+  // The count is the panel's alone: the same component is no body of a view that is not given it.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(sidebar.protocol,{label:'Limits',requests:[],targets:[sidebar]}) }});`);
+  views(`import type {PanelProps} from '${SDK}';
+    export function limits({refreshes}: PanelProps<Offers['limits']>) { return <p>{refreshes}</p>; }`);
+  await assert.rejects(compile(root), /not assignable|does not satisfy/);
+  // A panel of a connection is given the count too.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',when:[{serves:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  await compile(root);
+});
+
+// The check of the extension files is compiled against the plugin's own runtime, which may be older than the packager.
+test('a plugin whose runtime has no PanelProps yet still builds its views', async () => {
+  const types = path.join(modules, '@omniviewdev/runtime/dist/ui-v2/ui/extensions/v2.d.ts');
+  const current = read(types);
+  const older = current.replace(/export type PanelProps[\s\S]*?\n\};\n/, '');
+  assert.notEqual(older, current, 'the installed runtime declares PanelProps');
+  write(types, older);
+  try {
+    await compile(peerProject(base));
+  } finally {
+    write(types, current);
+  }
 });
 
 test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {

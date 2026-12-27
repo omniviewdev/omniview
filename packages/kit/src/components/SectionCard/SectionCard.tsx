@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
-import { PanelFrameContext } from '../../shared/panelFrame';
+import { PanelFrameContext, type PanelFrame } from '../../shared/panelFrame';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
@@ -57,19 +57,19 @@ function RowsBody({ id, title, rows, pad, children }: { readonly id: string | un
   useLayoutEffect(() => {
     const element = body.current!;
     const measure = () => {
-      setScrolls(element.scrollHeight > element.clientHeight);
+      setScrolls(element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth);
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    observer.observe(content.current!);
+    // What comes wider than the card may leave the size of the content's own box as it was: what it holds is watched as it changes.
+    const changes = new MutationObserver(measure);
+    changes.observe(content.current!, { childList: true, subtree: true });
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    observer?.observe(content.current!);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      changes.disconnect();
     };
   }, [children, rows]);
   return (
@@ -77,6 +77,45 @@ function RowsBody({ id, title, rows, pad, children }: { readonly id: string | un
       role={scrolls ? 'region' : undefined} aria-label={scrolls ? title : undefined} data-ov-scroll-region={scrolls ? '' : undefined} tabIndex={scrolls ? 0 : undefined}>
       <div ref={content}>{children}</div>
     </div>
+  );
+}
+
+/** The chevron that opens and closes a body; `name` is what it says it opens. */
+function Toggle({ open, name, controls, onToggle }: { readonly open: boolean; readonly name: string; readonly controls: string | undefined; readonly onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      className={commandStyles.root}
+      data-ov-shape="icon"
+      data-ov-variant="ghost"
+      data-ov-tone="neutral"
+      data-ov-size="row"
+      data-ov-part="toggle"
+      aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+    >
+      <Icon name={open ? 'chevron-up' : 'chevron-down'} />
+    </button>
+  );
+}
+
+/** The body of a card or of a part: as high as what it holds, or `rows` high from the start. */
+function Body({ id, title, rows, pad, frame, children }: { readonly id: string | undefined; readonly title: string; readonly rows: number | undefined; readonly pad?: boolean | undefined; readonly frame: PanelFrame; readonly children: ReactNode }) {
+  if (rows === undefined) {
+    return (
+      <div id={id} className={styles.body} data-ov-part="body" data-ov-pad={pad === true ? 'true' : undefined}>
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <RowsBody id={id} title={title} rows={Math.max(LEAST_ROWS, rows)} pad={pad}>
+      <PanelFrameContext value={frame}>{children}</PanelFrameContext>
+    </RowsBody>
   );
 }
 
@@ -122,37 +161,57 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
         {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
             {actions}
-            {collapse === undefined ? null : (
-              <button
-                type="button"
-                tabIndex={0}
-                className={commandStyles.root}
-                data-ov-shape="icon"
-                data-ov-variant="ghost"
-                data-ov-tone="neutral"
-                data-ov-size="row"
-                data-ov-part="toggle"
-                aria-label={`${open ? 'Collapse' : 'Expand'} ${title}${whose}`}
-                aria-expanded={open}
-                aria-controls={hasBody ? bodyId : undefined}
-                onClick={toggle}
-              >
-                <Icon name={open ? 'chevron-up' : 'chevron-down'} />
-              </button>
-            )}
+            {collapse === undefined ? null : <Toggle open={open} name={`${title}${whose}`} controls={hasBody ? bodyId : undefined} onToggle={toggle} />}
           </div>
         ) : null}
       </div>
       {hasBody ? (
-        rows === undefined ? (
-          <div id={collapse === undefined ? undefined : bodyId} className={styles.body} data-ov-part="body" data-ov-pad={pad === true ? 'true' : undefined}>
-            {children}
+        <Body id={collapse === undefined ? undefined : bodyId} title={title} rows={rows} pad={pad} frame={frame}>
+          {children}
+        </Body>
+      ) : null}
+    </div>
+  );
+}
+
+export type SectionPartProps = {
+  readonly title: string;
+  /** Whose the part is, where the card does not say it beside the part's own title: the toggle's name ends with it. */
+  readonly by?: string | undefined;
+  /** Commands at the end of the part's heading, before its toggle. */
+  readonly actions?: ReactNode;
+  /** As a `SectionCard`'s: the body is not mounted while closed. */
+  readonly collapse?: ExpandState | undefined;
+  /** As a `SectionCard`'s: the body is this many rows high from the start, and scrolls what is beyond them. */
+  readonly rows?: number | undefined;
+  readonly children?: ReactNode;
+};
+
+/**
+ * A part of a `SectionCard`, under what the card holds: a rule, a heading of its own (an `h3`) with its commands, and a body that opens below, so that nothing above it moves. For what belongs to the card and is more than the card always shows. Only
+ * inside the body of a `SectionCard`.
+ */
+export function SectionPart({ title, by, actions, collapse, rows, children }: SectionPartProps) {
+  const { open, toggle, bodyId } = useExpanded(collapse ?? ALWAYS_OPEN);
+  const hasBody = (rows !== undefined || drawn(children)) && open;
+  const frame = useMemo(() => ({ title, by }), [title, by]);
+  return (
+    <div className={styles.part} data-ov-part="section-part">
+      <div className={styles.partLane} data-ov-part="lane">
+        <h3 className={styles.heading} data-ov-part="heading" data-ov-clip="">
+          {title}
+        </h3>
+        {drawn(actions) || collapse !== undefined ? (
+          <div className={styles.actions} data-ov-part="actions">
+            {actions}
+            {collapse === undefined ? null : <Toggle open={open} name={by === undefined ? title : `${title}, from ${by}`} controls={hasBody ? bodyId : undefined} onToggle={toggle} />}
           </div>
-        ) : (
-          <RowsBody id={collapse === undefined ? undefined : bodyId} title={title} rows={Math.max(LEAST_ROWS, rows)} pad={pad}>
-            <PanelFrameContext value={frame}>{children}</PanelFrameContext>
-          </RowsBody>
-        )
+        ) : null}
+      </div>
+      {hasBody ? (
+        <Body id={collapse === undefined ? undefined : bodyId} title={title} rows={rows} frame={frame}>
+          {children}
+        </Body>
       ) : null}
     </div>
   );

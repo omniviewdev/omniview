@@ -1013,8 +1013,9 @@ export function createMenuController(rootId: string): MenuController {
           index = (index + rows.length) % rows.length;
         }
 
+        // An unavailable entry is stopped at like any other: it says why, and nothing activates it. Skipped, its neighbour would be chosen by the same keys, and its reason never read.
         const next = rows[index];
-        if (next !== undefined && !next.disabled) {
+        if (next !== undefined) {
           selected = index;
           steps -= 1;
           if (steps === 0) {

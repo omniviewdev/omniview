@@ -61,7 +61,7 @@ export type ColumnLayoutSnapshot = {
 };
 
 /** The order and hiding of the tabs and sections of the detail pages of one scope. An id the owner no longer offers stays in it. */
-export type DetailArrangement = { readonly tabs: readonly ArrangedItem[]; readonly sections: readonly ArrangedItem[] };
+export type DetailArrangement = { readonly tabs: readonly ArrangedItem[]; readonly sections: readonly ArrangedItem[]; readonly panels: readonly ArrangedItem[] };
 
 export type DetailLayoutSnapshot = DetailArrangement & { readonly writable: boolean };
 
@@ -151,7 +151,7 @@ type Cached = { readonly version: number; readonly entry: StoredEntry | undefine
 
 const NO_ITEMS: readonly StoredItem[] = [];
 const NO_SCOPE: ColumnLayoutSnapshot = { layout: undefined, writable: false };
-const NO_DETAIL: DetailLayoutSnapshot = { tabs: NO_ITEMS, sections: NO_ITEMS, writable: false };
+const NO_DETAIL: DetailLayoutSnapshot = { tabs: NO_ITEMS, sections: NO_ITEMS, panels: NO_ITEMS, writable: false };
 const NOTHING = (): void => undefined;
 const NO_STOP = (): (() => void) => NOTHING;
 
@@ -458,7 +458,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
   return {
     subscribe,
     snapshot: (name) => project(listKey(name), (entry, writable): ColumnLayoutSnapshot => ({ layout: layoutOf(entry), writable, names: namesOf(entry) })),
-    detail: (name) => project(detailKey(name), (entry, writable): DetailLayoutSnapshot => ({ tabs: entry?.tabs ?? NO_ITEMS, sections: entry?.sections ?? NO_ITEMS, writable })),
+    detail: (name) => project(detailKey(name), (entry, writable): DetailLayoutSnapshot => ({ tabs: entry?.tabs ?? NO_ITEMS, sections: entry?.sections ?? NO_ITEMS, panels: entry?.panels ?? NO_ITEMS, writable })),
     sidebar: (plugin) => project(sidebarKey(plugin), (entry, writable): SidebarLayoutSnapshot => ({ trees: entry?.trees ?? NO_ITEMS, writable })),
     writeSidebar: (plugin, trees) => {
       write(sidebarKey(plugin), plugin, entryFrom({ trees }));
@@ -492,7 +492,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
       let writer = detailWriters.get(name);
       if (writer === undefined) {
         writer = (next) => {
-          write(detailKey(name), name, entryFrom({ tabs: next.tabs, sections: next.sections }));
+          write(detailKey(name), name, entryFrom({ tabs: next.tabs, sections: next.sections, panels: next.panels }));
         };
 
         detailWriters.set(name, writer);

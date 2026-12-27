@@ -23,6 +23,63 @@ function pair(generation = 'one') {
 }
 
 describe('window admission', () => {
+  it('holds a plugin on its way from the start of an install until the list read after its end is admitted', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const handlers = new Map<string, (event: { data: unknown }) => void>();
+    let connect!: (connected: boolean) => void;
+    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
+      handlers.set(name, handler);
+      return vi.fn();
+    } }, vi.fn(), fn => {
+      connect = fn;
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      await bridge.inventory(async () => [owner, peer]);
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      // The host has unloaded it and lists it no more.
+      await bridge.inventory(async () => [owner]);
+      expect(authority.standing('peer')).toBe('starting');
+      handlers.get('plugin/install_finished')!({ data: { id: 'peer' } });
+      expect(authority.standing('peer')).toBe('starting');
+      await bridge.inventory(async () => pair('two'));
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('ready');
+      });
+      // One that the list no longer has once the install has ended is gone.
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      handlers.get('plugin/inventory_changed')!({ data: { pluginID: 'peer' } });
+      await bridge.inventory(async () => [pair('two')[0]]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+
+      // A connection that was lost may have taken the word of an install's end with it: the list read after it is the word.
+      await bridge.inventory(async () => pair('two'));
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      connect(false);
+      connect(true);
+      await bridge.inventory(async () => [pair('two')[0]]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+
+      // The registry's `update_complete` follows `install_finished`: the load already admitted stays, and its views are not mounted twice.
+      await bridge.inventory(async () => pair('three'));
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('ready');
+      });
+      const retired = vi.spyOn(authority, 'retireSource');
+      handlers.get('plugin/update_complete')!({ data: { id: 'peer' } });
+      expect(retired).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
   it('refuses a row whose extension failed to read with the host’s sentence, publishes nothing for one that has no manifest, and keeps its page', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
@@ -44,6 +101,25 @@ describe('window admission', () => {
       ]);
       expect([...authority.catalogue().refusedSources]).toEqual([['both', 'manifest unreadable'], ['owner', 'manifest unreadable']]);
       expect(authority.declaredPoint('owner/usage')).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('says of a plugin that runs and publishes nothing that there is nothing to wait for, and of one on its way that it is starting', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      const silent = { ...peer, id: 'silent', extension: { generation: 'one' } };
+      const none = { ...peer, id: 'none', extension: undefined };
+      const starting = { ...peer, id: 'starting', phase: 'Starting' };
+      await bridge.inventory(async () => [owner, silent, none, starting]);
+      expect(['silent', 'none', 'starting', 'absent'].map(id => authority.standing(id))).toEqual([undefined, undefined, 'starting', 'off']);
     } finally {
       stop();
     }

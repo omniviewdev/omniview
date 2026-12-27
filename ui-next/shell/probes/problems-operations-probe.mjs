@@ -346,7 +346,7 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
         await until(page, ([name, total]) => window.__po.rows(name).length >= total, [kind, SEED + BULK]);
         await quiet(page, SETTLED, 500);
         const after = await page.evaluate(READ_COMMITS);
-        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
+        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => `${commit.phase} ${commit.actualDuration.toFixed(1)} ms`), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
         const total = SEED + BULK;
         report.commits[`${where} ${kind}`] = { arrive: { root: after.root - before.root, body: after[kind] - before[kind], other: after[OTHER[kind]] - before[OTHER[kind]], phases: read.phases, footer: read.footer, mounted: read.mounted } };
         check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the tool says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);

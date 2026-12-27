@@ -50,7 +50,7 @@ export const entries = {
     summary: 'Present a short list of titles with optional detail, leading glyphs, and aligned trailing metadata.',
     guidance: [
       'Give the list a label such as “Recent warnings” and each row a stable id. The component renders nothing for an empty array.',
-      'Keep title and detail brief: both clip to one line. Put an explicit Link in the title for navigation; the row itself is not a control.',
+      'Keep title and detail brief: both clip to one line. Give to for a row that opens a thing, onActivate for a command and panel for what the row has no room for: the whole row is then the control. to takes a page, a resource, or the handle of a linked row.',
       'A row of a thing that is gone takes removed: its title is struck and muted, and a Badge in meta or the row’s tip says when and how. A state is drawn this way, not written in a sentence.',
       'Use DataTable for comparable records that need column headers or sorting, or KeyValue for labeled facts about one record.',
     ],

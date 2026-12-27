@@ -34,8 +34,8 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
-  const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: ActivityFeed['cancel']; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
+  const cancel = vi.fn<ActivityFeed['cancel']>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
@@ -756,7 +756,7 @@ describe('what a person can do', () => {
   });
 
   it('is to stop a run, once it was asked and answered', async () => {
-    const answer = Promise.withResolvers<unknown>();
+    const answer = Promise.withResolvers<ActivityRecordLike | undefined>();
     const { user, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })], { cancel: async () => answer.promise });
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
     expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toHaveTextContent('north / dock');

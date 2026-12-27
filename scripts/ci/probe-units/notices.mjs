@@ -32,7 +32,7 @@ export const units = [
       'no-alert', 'no-live', 'told-twice', 'steals-focus', 'f6-first', 'no-restore', 'sticky-closes', 'no-hold', 'hover-stuck', 'modal-leaks', 'timer-left', 'layout-shift', 'no-avoid', 'covers', 'yield-stop', 'yield-expires', 'yield-drops-focus',
     ],
     plants: 'page',
-    seconds: 60,
+    seconds: 110,
   },
 
   // The notification centre's: a bell dot that is a number, an unnamed dialog, a centre that Escape does

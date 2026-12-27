@@ -3,6 +3,8 @@
     --_height: 44px;
     --_pad: 3px;
 
+    /* What is lifted inside (the focused tile) stays under what covers the map from outside. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
@@ -46,10 +48,21 @@
     background-color: var(--_fill);
   }
 
+  /* The name clips and may be a link: it keeps the focus gutter inside its clip and takes it back, so nothing moves. */
   .label {
+    min-inline-size: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* A name that is a link is cut itself, so that its focus ring goes round what is seen of it. */
+  .label > [data-ov-part='link'] {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .note {
@@ -97,6 +110,8 @@
     background-color: var(--ov-bg-inline);
     box-shadow: inset 0 0 0 var(--_line) var(--_edge), var(--_ring);
     appearance: none;
+    /* A tile is often a button, which does not inherit this. */
+    font-feature-settings: var(--ov-font-features);
   }
 
   .tile[data-ov-tone] {
@@ -289,6 +304,8 @@
   }
 
   button.tile:focus-visible {
+    /* A tile is positioned, so the one after it would paint over the ring of the focused one. */
+    z-index: 1;
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 1px;
   }

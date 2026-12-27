@@ -176,7 +176,7 @@ function contributor(plugin: string, items: readonly Wanted[], placement: ItemPl
 function navigationOf(can: (connection: string | undefined) => boolean) {
   const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>((_menu, connection, current) => current() && can(connection));
   const navigation: ExtensionMenuNavigation = {
-    canOpenSidebar: (_menu, connection) => can(connection), openSidebar, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false,
+    canOpenSidebar: (_menu, connection) => can(connection), openSidebar, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false,
   };
   return { navigation, openSidebar };
 }

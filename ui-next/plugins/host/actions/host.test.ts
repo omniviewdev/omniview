@@ -25,10 +25,11 @@ const nativeRead = vi.hoisted(() => vi.fn());
 const nativeStart = vi.hoisted(() => vi.fn());
 const resetListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 const hostChangeListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+const statusListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 vi.mock('@omniviewdev/runtime/runtime', async original => {
   const runtime = await original<typeof Runtime>();
   return { ...runtime, Events: { ...runtime.Events, On: (name: string, listen: (event: { data: unknown; sender?: string }) => void) => {
-    const listeners = name === 'action/catalog-reset' ? resetListeners : name === 'action/host-catalog/changed' ? hostChangeListeners : undefined;
+    const listeners = name === 'action/catalog-reset' ? resetListeners : name === 'action/host-catalog/changed' ? hostChangeListeners : name === 'connection/status' ? statusListeners : undefined;
     if (listeners === undefined) {
       return () => undefined;
     }
@@ -572,6 +573,45 @@ it('publishes readiness loss and recovery without a foreground tab', () => {
   expect(observed).toEqual([false, true, false]);
 });
 
+it('keeps what a silent connection offered, for a menu to draw, and lets nothing of it run', async () => {
+  const { actions, connections, requests } = windowHost();
+  const target = { pluginID: owner.id, route: { connection: 'north' } };
+  const told = (status: string, since?: string) => {
+    for (const listen of statusListeners) {
+      listen({ data: { pluginID: owner.id, connectionID: 'north', status, ...(since === undefined ? {} : { since, error: JSON.stringify({ type: 'omniview://problems/unavailable', code: 'UNAVAILABLE', status: 503, title: 'Unavailable', detail: 'No answer.' }) }) }, sender: '' });
+    }
+  };
+
+  requests.find(request => request.connection === 'north')!.resolve([descriptor('Drain', 'connection')]);
+  await nextTurn();
+  const offered = actions.store.items(target);
+  expect(offered.map(item => item.ref.action)).toEqual(['Drain']);
+
+  told('FAILED', '2026-12-27T08:00:00Z');
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'unreachable'), south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(false);
+
+  told('CONNECTED');
+  connections.set({ connections: [north, south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(true);
+  // What it may do can have changed meanwhile: it is read again, and what was held stands until the answer.
+  const again = requests.filter(request => request.connection === 'north');
+  expect(again).toHaveLength(2);
+  again[1].resolve([descriptor('Cordon', 'connection')]);
+  await nextTurn();
+  expect(actions.store.items(target).map(item => item.ref.action)).toEqual(['Cordon']);
+
+  // A disconnect is no silence.
+  told('DISCONNECTED');
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'disconnected'), south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual([]);
+});
+
 it('preloads a backend-only contributor and fences each generation before its menu can open', async () => {
   const pluginID = 'route-less-peer';
   const first = new AbortController();
@@ -634,6 +674,31 @@ it('asks a contributor for what it runs on the connection of the page on screen,
   expect(actions.store.current(item)).toBe(false);
   expect(actions.store.items(borrowed)).toEqual([]);
   expect(lent()).toEqual([[pluginID, 'north', owner.id], [pluginID, 'south', owner.id]]);
+  load.abort();
+});
+
+it('keeps what a contributor offers on the page of a connection that goes silent', async () => {
+  const pluginID = 'route-less-peer';
+  const load = new AbortController();
+  const { actions, connections, requests, open } = windowHost({
+    actionProviders: () => [{ pluginID, signal: load.signal, generation: 'first' }],
+    subscribeCatalogue: () => () => undefined,
+  });
+  open('north');
+  requests.at(-1)!.resolve([{ ...descriptor('Mark', 'connection'), connectionOwner: owner.id }]);
+  await nextTurn();
+  const borrowed = { pluginID, route: { connection: 'north' }, owner: owner.id };
+  const offered = actions.store.items(borrowed);
+  expect(offered.map(item => item.ref.action)).toEqual(['Mark']);
+
+  for (const listen of statusListeners) {
+    listen({ data: { pluginID: owner.id, connectionID: 'north', status: 'FAILED', since: '2026-12-27T08:00:00Z', error: JSON.stringify({ type: 'omniview://problems/unavailable', code: 'UNAVAILABLE', status: 503, title: 'Unavailable', detail: 'No answer.' }) }, sender: '' });
+  }
+
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'unreachable'), south] });
+  await nextTurn();
+  expect(actions.store.items(borrowed)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(false);
   load.abort();
 });
 

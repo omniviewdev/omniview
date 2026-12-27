@@ -1,7 +1,7 @@
 import type { FilledBy } from './actions/filled';
 import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -149,6 +149,12 @@ export type CatalogueEntry = {
   readonly when?: string;
   /** The types that each `type` and `serves` test of its condition names: a test holds for any of its own. Absent where there is no such test. */
   readonly selectors?: ReadonlyArray<readonly Selector[]>;
+  /** The types that the `type` tests of its condition name, of which the object in view is. Absent where there is no such test. */
+  readonly objectTypes?: readonly Selector[];
+  /** The plugins whose connections its condition keeps it to, by the field `plugin` or a served provider: any of them. Absent where it names none. */
+  readonly ofPlugins?: readonly string[];
+  /** The label keys that its condition asks of the object in view. Absent where it asks none. */
+  readonly labels?: readonly string[];
 };
 export type CataloguePoint = {
   readonly point: string;
@@ -197,7 +203,12 @@ export type SourceInfo = {
 };
 
 /** An installed plugin that could publish extension points and offers and is not running (turned off, stopped, failed, incompatible): it is no source, so nothing of it is read. */
-export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string };
+export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string;
+  /** Where it stands: turned off (the default), did not start or cannot run, or on its way. */
+  readonly state?: 'off' | 'failed' | 'starting';
+};
+/** Where a plugin's extensions stand for a view of one of them. */
+export type Standing = 'starting' | 'off' | 'failed' | 'ready';
 
 /** What a plugin lets others add to (`points`) and what it adds to others (`offers`), from its static manifest alone: it is there without a line of the plugin running. */
 export type PluginExtensions = {
@@ -253,6 +264,9 @@ const nameOf = (source: Source): string => said(source.row.name ?? source.row.id
  * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
  * catalogue is a decision here and never a foreground choice by default.
  */
+/** A panel: a view in a frame of its own, many of which live at once. It is no choice of the foreground or of the view on screen, and ends none. */
+const panelPlaced = (placement: Placement): boolean => placement === 'resource-panel' || placement === 'connection-panel';
+
 function isForeground(offer: ExtensionOffer): boolean {
   switch (offer.kind) {
     case 'section':
@@ -356,6 +370,9 @@ export class ExtensionAuthority {
   });
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
+  #listed: ReadonlyMap<string, boolean> | undefined;
+  /** The plugins the host is replacing with another build: for a while it lists none of them. */
+  readonly #updating = new Set<string>();
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -476,6 +493,21 @@ export class ExtensionAuthority {
 
   clearSources(): void {
     this.#clear(false);
+  }
+
+  /** The host began to install another build of a plugin, or the window has read the list that says how that ended. */
+  setUpdating(id: string, updating: boolean): void {
+    if (this.#updating.has(id) === updating) {
+      return;
+    }
+
+    if (updating) {
+      this.#updating.add(id);
+    } else {
+      this.#updating.delete(id);
+    }
+
+    this.#changed();
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -790,6 +822,40 @@ export class ExtensionAuthority {
     }
   }
 
+  /** Told by the window from its inventory: every installed plugin that is on, and which of them run and publish nothing. Another of them that is not yet a source here is on its way; one that is not among them is off or not installed. */
+  setListed(ids: readonly string[], silent: readonly string[] = []): void {
+    const next = new Map(ids.map((id) => [id, false]));
+    for (const id of silent) {
+      next.set(id, true);
+    }
+
+    if (!this.#disposed && (this.#listed === undefined || next.size !== this.#listed.size || [...next].some(([id, quiet]) => this.#listed!.get(id) !== quiet))) {
+      this.#listed = next;
+      this.#changed();
+    }
+  }
+
+  /** Nothing is said of a plugin until the window's list of plugins has been told here, or of one that runs and publishes nothing. */
+  standing(id: string): Standing | undefined {
+    const source = this.#sources.get(id);
+    // A build that is still being read, after an update, a restart or a crash, and a plugin that is being updated: on its way, whatever the list says meanwhile.
+    if (source !== undefined) {
+      return source.pending === undefined ? 'ready' : 'starting';
+    }
+
+    if (this.#updating.has(id)) {
+      return 'starting';
+    }
+
+    const absent = this.#notRunning.find((plugin) => plugin.id === id);
+    if (absent !== undefined) {
+      return absent.state ?? 'off';
+    }
+
+    const silent = this.#listed?.get(id);
+    return this.#listed === undefined || silent === true ? undefined : silent === false ? 'starting' : 'off';
+  }
+
   /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
   absence(id: string): string | undefined {
     const source = this.#sources.get(id);
@@ -959,7 +1025,7 @@ export class ExtensionAuthority {
     const version = lease.version;
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
     const shown = this.#select(lease, snapshot, menuScreen, current);
-    if (shown && lease.outlet.placement === 'resource-section') {
+    if (shown && (lease.outlet.placement === 'resource-section' || panelPlaced(lease.outlet.placement))) {
       lease.kept = shown.map(row => row.binding.offer);
     }
 
@@ -1024,11 +1090,12 @@ export class ExtensionAuthority {
       return undefined;
     }
 
+    const panel = panelPlaced(lease.outlet.placement);
     const update = updatedView && this.#updatedViews.get(updatedView);
     if (updatedView) {
       this.#updatedViews.delete(updatedView);
-      if (update?.visit !== this.#viewVisit || updatedView.placement !== token || updatedView.binding !== binding ||
-          this.#selectedView !== undefined || (!update.committed && this.#foreground !== undefined)) {
+      if (!update || updatedView.placement !== token || updatedView.binding !== binding ||
+          (!panel && (update.visit !== this.#viewVisit || this.#selectedView !== undefined || (!update.committed && this.#foreground !== undefined)))) {
         return undefined;
       }
     }
@@ -1040,12 +1107,13 @@ export class ExtensionAuthority {
     }
 
     // A committed Body, command or backend action does not displace another foreground choice.
-    const foreground = isForeground(binding.declaration) && !update?.committed;
+    const foreground = !panel && isForeground(binding.declaration) && !update?.committed;
     if (foreground && this.#foreground) {
       this.#retire(this.#foreground, abort);
     }
 
-    if (binding.declaration.kind === 'view' && this.#selectedView) {
+    const selected = !panel && binding.declaration.kind === 'view';
+    if (selected && this.#selectedView) {
       this.#retire(this.#selectedView, abort);
     }
 
@@ -1055,9 +1123,14 @@ export class ExtensionAuthority {
       this.#foreground = demand;
     }
 
-    if (binding.declaration.kind === 'view') {
+    if (selected) {
       this.#viewVisit++;
       this.#selectedView = demand;
+    }
+
+    // What an open panel reads links of is asked for from now: a closed one reads nothing (`linkedWants`).
+    if (panel && linkedOfferOf(binding.declaration)) {
+      this.#slotsChanged();
     }
 
     for (const controller of abort) {
@@ -1129,7 +1202,9 @@ export class ExtensionAuthority {
           continue;
         }
 
-        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
+        // A closed panel is told nothing, so nothing is read for it; what its conditions test is read, as its heading stands on the answer.
+        const closed = panelPlaced(lease.outlet.placement) && !lease.demands.has(row.binding);
+        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), closed, when: row.rule.when });
       }
     }
 
@@ -1424,7 +1499,7 @@ export class ExtensionAuthority {
 
     // Only setPlacement published new owner data. A getter/proxy changing at display, role failure, or a withdrawn binding is not a retry.
     const changed = published && input !== undefined && token.binding.declaration.kind !== 'menu';
-    if (changed && demand === this.#selectedView) {
+    if (changed && (demand === this.#selectedView || panelPlaced(demand.lease.outlet.placement))) {
       this.#updatedViews.set(token, { visit: this.#viewVisit, committed: demand !== this.#foreground });
     }
 
@@ -1445,7 +1520,13 @@ export class ExtensionAuthority {
     }
 
     source.pending = undefined;
-    if (source.refused || this.#sources.get(source.row.id) !== source) {
+    if (this.#sources.get(source.row.id) !== source) {
+      return;
+    }
+
+    // Refused while it was being read: the reading has ended all the same.
+    if (source.refused) {
+      this.#changed();
       return;
     }
 
@@ -1455,13 +1536,10 @@ export class ExtensionAuthority {
       return;
     }
 
-    if (source.refusal !== undefined) {
-      source.refusal = undefined;
-      this.#changed();
-    }
-
+    source.refusal = undefined;
     source.prepared = prepared;
     this.#refresh(this.#index(source, prepared));
+    this.#changed();
     // What a menu item that fills needs is a chunk of its own, so that the window's entry does not carry it. Nothing of the source waits for it.
     if (prepared.edges.some(edge => (edge.offer as { readonly action?: { readonly fill?: unknown } }).action?.fill)) {
       void import('./actions/filled').then((module) => {
@@ -1789,8 +1867,9 @@ export class ExtensionAuthority {
     const held = place === undefined ? undefined : this.#arrangements.get(place);
     // A card on screen is not replaced while it applies: what is shown comes first, then what may come, in the host's order.
     if (lease.kept?.length) {
+      // One the person hid keeps no place and takes none: it makes room under the limit.
       const kept = lease.kept.flatMap(offer => snapshot.rows.get(offer) ?? []);
-      return [...kept, ...snapshot.list.filter(row => !kept.includes(row))];
+      return [...kept, ...snapshot.list.filter(row => !kept.includes(row))].filter(row => !this.#hidden(lease, row.binding.offer));
     }
 
     if (!held) {
@@ -1890,7 +1969,7 @@ export class ExtensionAuthority {
 
   /** What the window tells of the plugins it lists apart (`setNotRunning`, `setNotRead`): the names through the host's text gate, and the sentence. */
   #told(plugins: readonly NotRunning[]): readonly NotRunning[] {
-    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
+    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence, ...(plugin.state === undefined ? {} : { state: plugin.state }) }));
   }
 
   #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief, limited?: string): CatalogueEntry {
@@ -1900,7 +1979,11 @@ export class ExtensionAuthority {
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
     const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
     const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }) };
+    const objectTypes = (peer.edge.edge.when ?? []).flatMap(test => test.type ?? []);
+    const labels = (peer.edge.edge.when ?? []).flatMap(test => test.label ?? []);
+    const byName = (peer.edge.edge.when ?? []).flatMap(test => (test.field === 'plugin' && 'equals' in test && typeof test.equals === 'string' ? [test.equals] : []));
+    const ofPlugins = byName.length > 0 ? byName : [...new Set((peer.edge.edge.when ?? []).flatMap(test => test.serves?.map(selector => selector.provider) ?? []))];
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }), ...(ofPlugins.length === 0 ? {} : { ofPlugins }), ...(objectTypes.length === 0 ? {} : { objectTypes }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
@@ -1982,7 +2065,7 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
       // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'list-column' ? [] : undefined;
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || panelPlaced(declaration.placement) || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -2006,10 +2089,6 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
-        } else if (declaration.placement === 'resource-panel' || declaration.placement === 'connection-panel') {
-          state = 'waiting';
-          sentence = `${who} is waiting: Omniview does not draw panels yet.`;
-          brief = { problem: 'Omniview does not draw panels yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -2052,7 +2131,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if (declaration.placement === 'resource-section' && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if ((declaration.placement === 'resource-section' || panelPlaced(declaration.placement)) && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
@@ -2104,6 +2183,10 @@ export class ExtensionAuthority {
     }
 
     demand.lease.demands.delete(demand.row.binding);
+    if (panelPlaced(demand.lease.outlet.placement) && linkedOfferOf(demand.row.binding.declaration)) {
+      this.#slotsChanged();
+    }
+
     if (this.#foreground === demand) {
       this.#foreground = undefined;
     }

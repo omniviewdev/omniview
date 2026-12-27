@@ -354,14 +354,17 @@ type Offer = RequestTargets & { readonly label: string; readonly protocol: Proto
 type Offers = Readonly<Record<string, Offer>>;
 type Plugin = { readonly id: string; readonly points?: readonly PointRef[]; readonly offers?: Offers };
 type ViewKeys<R extends Offers> = { [K in keyof R]: R[K]['protocol']['kind'] extends 'view' ? K : never }[keyof R];
-// What a panel's heading opens is a view at a point of a plugin, which needs no resource.
-type OwnViewKeys<R extends Offers> = { [K in keyof R]: R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never }[keyof R];
+// What a panel's heading opens is a view at a point of a plugin, which needs no resource; on the page of a resource it may be a tab the plugin adds to it.
+type TabFor<Opener, Opened> = Opener extends { readonly id: 'host/resource-panel@1' } ? Opened extends { readonly id: 'host/resource-tab@1' } ? true : false : false;
+type OwnViewKeys<R extends Offers, Opener> = {
+  [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never
+}[keyof R];
 // openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
   readonly [K in keyof R]: Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>>
     & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>
     & (R[K] extends { readonly action: { readonly kind: 'openView' } } ? { readonly action: { readonly offer: ViewKeys<R> } } : unknown)
-    & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R> } : unknown)
+    & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R, R[K]['protocol']> } : unknown)
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };
 type CheckPlugin<D extends Plugin> = { readonly id: Literal<D['id']> }
@@ -408,7 +411,7 @@ export type CommandContextV1 = {
 /** How a command ended. The host tells the person: `message` (else "<label> finished.") or `reason`, each at most 512 characters, as a notice in the contributor's name. */
 export type CommandResultV1 = { readonly ok: true; readonly message?: string } | { readonly ok: false; readonly reason: string };
 
-/** One resource that the page's resource is linked to: of the contributor's plugin, or of a type that the page's plugin lends it. It carries the handle that opens it, and no address. */
+/** One resource that the page's resource is linked to: of the contributor's plugin, or of a type that the page's plugin lends it. It carries the handle that opens it, and no address. It has no time: the answer says what is linked now, and the links are read from an index that keeps none. */
 export type LinkedRowV2 = {
   readonly relationship: string;
   /** Which way the relationship reads: `outgoing` from the page's resource to this one, `incoming` from this one to it. */
@@ -422,9 +425,8 @@ export type LinkedRowV2 = {
   readonly name: string;
   readonly displayName: string;
   readonly handle: string;
-  /** Since when the link holds, and until when for one that has ended. Both are empty for a link that no history records. */
 };
-/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it, or `historyOff`: the person records no resource history, or this build has none, so that links that keys make are not followed. `not-recorded` says that nothing is recorded or listed of the page's resource, or that resource history is off and nothing that is declared links it. */
+/** The rows of an offer that declares `linked`: a view's Body is given them as a prop, and a section's feature as its second argument. A `ready` answer that is `partial` is not all there is: `coverage` says what was not read, a type still being listed among it, or `historyOff`: the person records no resource history, or this build has none, so that links that keys make are not followed. `unavailable` says that the host refuses the links to this window. `not-recorded` says that nothing is recorded or listed of the page's resource, or that resource history is off and nothing that is declared links it. */
 export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' } | {
   readonly state: 'ready';
   readonly rows: readonly LinkedRowV2[];
@@ -439,3 +441,5 @@ export type ViewGraphV2 = { readonly graph: GraphHostV1; readonly anchor?: Graph
 /** Props of a synchronous mounted Body. An offer that declares no `linked` has no linked member. */
 export type ViewProps<O extends Offer> = O extends { readonly protocol: { readonly kind: 'view' } }
   ? { readonly input: OfferInput<O> } & ViewGraphV2 & LinkedMember<O> : never;
+/** Props of a panel's Body: a view's, and how often the person pressed the page's Refresh, for what is read once. */
+export type PanelProps<O extends Offer> = ViewProps<O> & { readonly refreshes: number };

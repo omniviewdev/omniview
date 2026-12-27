@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createActivityFeed, subjectOf, type ActivityRecordLike, type SourceResolver } from './activity';
+import { task } from './operations/testing';
 
 // The shared side of the two tools: how a record's source says what a row is about, and the feed the window's one activity subscription hands to both.
 
@@ -84,10 +85,11 @@ describe('the activity feed', () => {
   });
 
   it('asks the host what the tools ask of it, with the id and nothing else', async () => {
-    const cancel = vi.fn(async () => 'canceled');
+    const stopped = task('t-1');
+    const cancel = vi.fn(async () => stopped);
     const markRead = vi.fn(async () => 'read');
     const { feed } = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined });
-    await expect(feed.cancel('t-1')).resolves.toBe('canceled');
+    await expect(feed.cancel('t-1')).resolves.toBe(stopped);
     await expect(feed.markRead(['t-2', 't-3'])).resolves.toBe('read');
     expect(cancel).toHaveBeenCalledWith('t-1');
     expect(markRead).toHaveBeenCalledWith(['t-2', 't-3']);

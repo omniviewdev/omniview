@@ -1,11 +1,12 @@
+import { useState } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { SectionCard, type SectionCardProps } from './SectionCard';
+import { SectionCard, SectionPart, type SectionCardProps } from './SectionCard';
 import * as examples from './SectionCard.examples';
 
 const count = (element: ReactElement) => {
@@ -243,6 +244,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   CollapsibleWithMenu: { headings: ['H2 Group A'], count: '3', buttons: ['Actions for Group A', 'Collapse Group A'], padded: true, body: true },
   CollapsibleControlled: { headings: ['H2 Members'], count: '3', buttons: ['Collapse Members'], padded: true, body: true },
   LabelsSection: { headings: ['H2 Labels'], count: '3', padded: true, body: true },
+  WithPart: { headings: ['H2 Node pool', 'H3 Would a node be taken?'], body: true },
 };
 
 describe('SectionCard examples: the a11y matrix', () => {
@@ -442,6 +444,36 @@ describe('the frame of a panel', () => {
     expect(body()!.hasAttribute('tabindex')).toBe(false);
     height.mockRestore();
     shown.mockRestore();
+  });
+
+  it('is a tab stop where its body scrolls sideways only, also when what is wide comes later', async () => {
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(120);
+    const shown = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(120);
+    function Late() {
+      const [wide, setWide] = useState(false);
+      return <button onClick={() => {
+        width.mockReturnValue(400);
+        setWide(true);
+      }}>{wide ? <span>wide</span> : 'come'}</button>;
+    }
+
+    render(<SectionCard title="Limits" rows={5}><Late /></SectionCard>);
+    expect(screen.queryByRole('region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'come' }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Limits' }).tabIndex).toBe(0);
+    });
+    width.mockRestore();
+    shown.mockRestore();
+  });
+
+  it('has a part with its own heading under what it holds, closed until its toggle is pressed', () => {
+    render(<SectionCard title="Limits"><p>facts</p><SectionPart title="More" by="Cogs" rows={3} collapse={{}}><p>the part</p></SectionPart></SectionCard>);
+    expect(screen.getByRole('heading', { level: 3, name: 'More' })).toBeTruthy();
+    expect(screen.queryByText('the part')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand More, from Cogs' }));
+    expect(screen.getByText('the part')).toBeTruthy();
+    expect(screen.getByText('facts')).toBeTruthy();
   });
 
   it('draws the owner mark in a box before the title, and says whose it is on the toggle', () => {

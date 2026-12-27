@@ -5,10 +5,11 @@ import { LoadingRegion } from '../LoadingRegion';
 import { MissingValue } from '../MissingValue';
 import styles from './PanelBody.module.css';
 
+// Both are registered, so that what reads data without the kit's code (the runtime's `readField`) says them too.
 /** Proven not there: what `select` answers where the data says so. */
-export const absent: unique symbol = Symbol('absent');
+export const absent: unique symbol = Symbol.for('omniview.absent');
 /** Cannot be said: a value that is left out, or could not be told. */
-export const notKnown: unique symbol = Symbol('notKnown');
+export const notKnown: unique symbol = Symbol.for('omniview.notKnown');
 /** What `select` answers: the value, or why there is none. `undefined` is `notKnown`. */
 export type Selected<Value> = Value | typeof absent | typeof notKnown | undefined;
 
@@ -23,7 +24,8 @@ export type PanelReadState = {
   readonly truncated?: string | undefined;
   /** When the owner last confirmed the data (RFC 3339); absent where it never has. */
   readonly asOf?: string | undefined;
-  readonly error?: { readonly message: string } | undefined;
+  /** Of a `denied` read, the reason `not_lent` or the code `GRANT_DENIED` says that the data is not shared with this plugin. Any other refusal is the person's: they have no access. */
+  readonly error?: { readonly message: string; readonly code?: string | undefined; readonly reason?: string | undefined } | undefined;
 };
 
 /** What a read of data answered: the runtime's `useBinding` result fits as it is. */
@@ -67,7 +69,8 @@ const PATIENCE_MS = 5_000;
 type Resolved =
   | { readonly kind: 'held'; readonly data: unknown; readonly live: boolean; readonly sound: boolean; readonly partial: boolean; readonly readAt?: string | undefined; readonly retry?: (() => Promise<void>) | undefined }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'denied' | 'gone'; readonly reason?: string | undefined }
+  | { readonly kind: 'denied'; readonly shared: boolean; readonly reason?: string | undefined }
+  | { readonly kind: 'gone'; readonly reason?: string | undefined }
   | { readonly kind: 'failed'; readonly retry?: (() => Promise<void>) | undefined };
 
 /** A record that leaves something out of itself. */
@@ -79,7 +82,7 @@ const partly = (item: unknown): boolean => {
 function resolve({ data, state: { phase, freshness, coverage, truncated, asOf, error }, refresh }: PanelRead): Resolved {
   // A refusal or an object that is gone takes away what was shown.
   if (phase === 'denied') {
-    return { kind: 'denied', reason: error?.message };
+    return { kind: 'denied', shared: error?.reason !== 'not_lent' && error?.code !== 'GRANT_DENIED', reason: error?.message };
   }
 
   if (phase === 'not-found' || phase === 'replaced') {
@@ -99,6 +102,8 @@ function resolve({ data, state: { phase, freshness, coverage, truncated, asOf, e
 
   return failed ? { kind: 'failed', retry: refresh } : { kind: 'loading' };
 }
+
+const WORDS = { unknown: 'Not known', refused: 'Not shared', forbidden: 'No access' } as const;
 
 /** The states that stand for the whole body, the worst first. */
 const WORST = ['denied', 'gone', 'failed', 'loading'] as const;
@@ -137,8 +142,8 @@ function useOutlasted(waiting: boolean): boolean {
 }
 
 /**
- * The body of a panel over data that is read late: it takes what a read answered and draws the content once there is data, or one picture in its place. While nothing has been read, static bars after 250 ms, and after 5 s not known. Not shared, not known
- * and none are three pictures a person tells apart (`MissingValue`, and a dash before what there is none of); none is drawn only where it is proven: `absent`, or an empty list of a list read whole and live. A read that is refused, or whose object is gone,
+ * The body of a panel over data that is read late: it takes what a read answered and draws the content once there is data, or one picture in its place. While nothing has been read, static bars after 250 ms, and after 5 s not known. Not shared, no access, not known
+ * and none are four pictures a person tells apart (`MissingValue`, and a dash before what there is none of); none is drawn only where it is proven: `absent`, or an empty list of a list read whole and live. A read that is refused, or whose object is gone,
  * takes away what was shown. One that failed keeps it; when it was read, that it is partial or cut, and Retry stand under the content. It is never an empty body. Put it in a `SectionCard` with `rows`, which keeps its height through
  * every state. Props are closed: no `className`, no `style`.
  * @category Status & feedback
@@ -189,15 +194,15 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
   const mark = [readAt === undefined ? '' : `Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`, partial ? 'Partial' : ''].filter((part) => part !== '').join(' · ') || undefined;
   const line = (body: ReactNode) => <div className={styles.line}>{body}</div>;
   // The glyph says it to a screen reader; the words beside it say it to the eye, where there is room for them.
-  const picture = (state: 'unknown' | 'refused', reason?: string) => line(
+  const picture = (state: 'unknown' | 'refused' | 'forbidden', reason?: string) => line(
     <>
       <MissingValue state={state} reason={reason} />
-      <span className={styles.words} aria-hidden="true">{state === 'refused' ? 'Not shared' : 'Not known'}</span>
+      <span className={styles.words} aria-hidden="true">{WORDS[state]}</span>
     </>,
   );
   const unknown = (reason?: string) => picture('unknown', reason);
   if (worst?.kind === 'denied') {
-    return picture('refused', worst.reason);
+    return picture(worst.shared ? 'forbidden' : 'refused', worst.reason);
   }
 
   if (worst?.kind === 'gone') {

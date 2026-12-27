@@ -1103,12 +1103,12 @@ describe('PageHeader, the stale mark', () => {
     expect(within(screen.getByRole('group', { name: 'orders-api commands' })).getByRole('img', { name: STALE })).toBeTruthy();
   });
 
-  it('puts it beside Refresh: after the labelled commands, before the utility, and the overflow menu stays last', () => {
+  it('puts it first in the lane, where its coming moves no command, and the overflow menu stays last', () => {
     render(header({ stale: { label: STALE, graceMs: 0 }, commands: { primary: command('scale', 'Scale'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
     const lane = screen.getByRole('group', { name: 'orders-api commands' });
     // A command that is unavailable holds its reason in a hidden description inside its button: its name is the label it starts with.
     const names = [...lane.children].map((child) => child.getAttribute('aria-label') ?? child.firstChild?.textContent);
-    expect(names).toEqual(['Scale', STALE, 'Refresh items', 'More actions for orders-api']);
+    expect(names).toEqual([STALE, 'Scale', 'Refresh items', 'More actions for orders-api']);
   });
 
   it('is gone as soon as the page is current again, and one that ends within the grace is never drawn', () => {

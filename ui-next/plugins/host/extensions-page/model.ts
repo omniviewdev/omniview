@@ -20,6 +20,28 @@ export type ServedTypes = ReadonlyMap<string, { readonly none: boolean; readonly
 
 export const selectorKey = ({ provider, type }: Selector): string => JSON.stringify([provider, type]);
 
+/** A label key that a condition asks, of the objects of the types that it names, or of any where it names none. */
+export type LabelAsk = { readonly label: string; readonly types: readonly Selector[] };
+
+export const labelKey = ({ label, types }: LabelAsk): string => JSON.stringify([label, types.map(selectorKey)]);
+
+// The label is of the object in view: what its connection serves (`serves`) says nothing of that object's type.
+const labelsOf = ({ labels = [], objectTypes = [] }: Pick<CatalogueEntry, 'labels' | 'objectTypes'>): LabelAsk[] => labels.map(label => ({ label, types: objectTypes }));
+
+/** The label keys that the plugins in development name in their conditions, each once: what the page asks the host about. */
+export function developedLabels(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly LabelAsk[] {
+  const named = new Map<string, LabelAsk>();
+  for (const entry of [...catalogue.points.flatMap(point => point.entries), ...catalogue.waiting]) {
+    if (source(pluginOf(entry.offer))?.dev === true) {
+      for (const ask of labelsOf(entry)) {
+        named.set(labelKey(ask), ask);
+      }
+    }
+  }
+
+  return [...named.values()];
+}
+
 /** The types that the plugins in development name in their conditions, each once: what the page asks the open connections about. */
 export function developed(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly Selector[] {
   const named = new Map<string, Selector>();
@@ -47,6 +69,8 @@ export type ExtensionsInput = {
   /** What the point says of itself beyond the catalogue's: what it accepts and the version of the contract it was built against. */
   readonly declared: (point: string) => DeclaredExtensionPoint | undefined;
   readonly switches: ExtensionSwitches;
+  /** Whether no page of a connection of these plugins, or of any plugin where none is named, can hold a panel: each is loaded and has no overview page. Not known is false. */
+  readonly noOverview?: ((plugins: readonly string[]) => boolean) | undefined;
   /** What the open connections say of a type that a plugin in development names, by `selectorKey`; nothing for a type that is not known of (`served.ts`). */
   readonly served?: ServedTypes | undefined;
   /** Why no switch of a row can be changed, for a window that keeps none. */
@@ -191,7 +215,9 @@ function whyOf(entry: CatalogueEntry, { record, calls, source, served }: Facts):
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
   const when = entry.when === undefined || entry.state === 'over' ? '' : `Shows when ${entry.when}`;
   // Told of a plugin in development alone: of an installed one, a type that no connection serves is nothing a person can mend.
-  const tests = source?.dev === true ? (entry.selectors ?? []).map(test => test.flatMap(selector => served?.get(selectorKey(selector)) ?? [])) : [];
+  // A label key is a test of its own.
+  const keys = source?.dev === true ? [...(entry.selectors ?? []).map(test => test.map(selectorKey)), ...labelsOf(entry).map(ask => [labelKey(ask)])] : [];
+  const tests = keys.map(test => test.flatMap(key => served?.get(key) ?? []));
   const types = [...new Set(tests.flat())];
   // A test holds for any of its types: one that is served somewhere is no reason why the extension does not show.
   const missing = [...new Set(tests.filter(test => test.every(({ none }) => none)).flat())];
@@ -208,7 +234,10 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   const matches = (text: string): boolean => query === '' || text.toLowerCase().includes(query);
   const counts = noCounts();
 
-  const entryRow = (entry: CatalogueEntry): EntryRow => {
+  const entryRow = (said: CatalogueEntry): EntryRow => {
+    // A panel of a connection stands on an overview page alone: one that no such page can hold is not active.
+    const entry: CatalogueEntry = said.point === 'host/connection-panel' && said.state === 'active' && input.noOverview?.(said.ofPlugins ?? []) === true
+      ? { ...said, state: 'waiting', sentence: 'No overview page', brief: { problem: 'No overview page' } } : said;
     const contributor = pluginOf(entry.offer);
     const key = `${entry.point}|${entry.offer}`;
     const record = records.get(key);

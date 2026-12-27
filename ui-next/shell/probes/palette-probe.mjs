@@ -7,7 +7,7 @@
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per scene
 //   PLATFORM='Linux x86_64'   (geometry only) the pages say so in `navigator.platform`, so the keys are written as that platform writes them: the Command sign and K on a Mac, Ctrl+K elsewhere
-//   NEGATIVE_CONTROL=<name>   perturb ONE measured value in the page (frame-width, row-height, foot-height, search-place, foot-gap, paint, hover-steals, no-restore, and for the plugins' providers slow-blocks, quick-late,
+//   NEGATIVE_CONTROL=<name>   perturb ONE measured value in the page (frame-width, row-height, foot-height, search-place, foot-gap, paint, hover-steals, no-restore, and for the plugins' providers slow-blocks, late-above,
 //                             focus-moves, extra-commit, plugin-shift, closed-work, stale-shown, for a sidebar's keywords alias-ignored, alias-loose, for the connection a row says connection-key, and for the connection the shell's own
 //                             surfaces say connection-key-face; see PERTURBATIONS), run the section that must
 //                             see it, and exit 0 when it did and 1 when it did not (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise)
@@ -877,7 +877,7 @@ const PERTURBATIONS = {
   'no-restore': { sections: ['keyboard'], expected: /^keyboard .*: Escape did not give the focus back/ },
   // The plugins' providers (palette-plugins.mjs): each perturbation makes the page do what the assertion named is there to see, and runs only the part (`parts`) it perturbs.
   'slow-blocks': { sections: ['plugins'], parts: ['typing'], expected: /^[^:]+: plugins typing: a key pressed while the slow provider worked waited/ },
-  'quick-late': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: results, footer and status did not paint atomically/ },
+  'late-above': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: a shown row moved or the active row changed/ },
   'focus-moves': { sections: ['plugins'], parts: ['focus'], expected: /^[^:]+: plugins focus: the active row moved when Retry answered/ },
   'extra-commit': { sections: ['plugins'], parts: ['commits'], expected: /^[^:]+: plugins commits: .* made 2 commits/ },
   'plugin-shift': { sections: ['plugins'], parts: ['shift'], expected: /^[^:]+: plugins shift: \d+ moves outside the palette/ },

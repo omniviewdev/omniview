@@ -328,6 +328,7 @@ export function CapacityMap(input: CapacityMapProps): ReactElement;
 export type CapacityMapGroup = {
     readonly id: string;
     readonly label: string;
+    readonly to?: LinkTarget | LinkedRowLinkTarget | undefined;
     readonly hue?: DataColor | undefined;
     readonly note?: string | undefined;
     readonly aside?: ReactNode;
@@ -946,6 +947,7 @@ export type DataTableColumn<TRow> = {
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly resizable?: false | undefined;
+    readonly givesWay?: true | undefined;
     readonly width?: number | undefined;
     readonly align?: DataTableAlign | undefined;
     readonly lead?: number | undefined;
@@ -3199,7 +3201,7 @@ export type ListRow = ListRowCells & ({
     readonly selected?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } | {
-    readonly to: LinkTarget;
+    readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
     readonly onActivate?: undefined;
     readonly panel?: undefined;
 });
@@ -3761,7 +3763,7 @@ export type MissingValueProps = {
 } & DataAttributes;
 
 // @public
-export type MissingValueState = 'none' | 'unknown' | 'refused';
+export type MissingValueState = 'none' | 'unknown' | 'refused' | 'forbidden';
 
 // @public
 export function NavList(input: NavListProps): ReactElement | null;
@@ -4254,6 +4256,8 @@ export type PanelReadState = {
     readonly asOf?: string | undefined;
     readonly error?: {
         readonly message: string;
+        readonly code?: string | undefined;
+        readonly reason?: string | undefined;
     } | undefined;
 };
 
@@ -5149,6 +5153,19 @@ export type SectionGridSection = {
     readonly id: string;
     readonly content: ReactNode;
     readonly span?: 'full' | undefined;
+};
+
+// @public
+export function SectionPart(input: SectionPartProps): JSX.Element;
+
+// @public (undocumented)
+export type SectionPartProps = {
+    readonly title: string;
+    readonly by?: string | undefined;
+    readonly actions?: ReactNode;
+    readonly collapse?: ExpandState | undefined;
+    readonly rows?: number | undefined;
+    readonly children?: ReactNode;
 };
 
 // @public
@@ -6774,8 +6791,8 @@ export type ZoneToggleProps = {
 //
 // dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:168:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
-// dist/types/src/components/PanelBody/PanelBody.d.ts:52:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
-// dist/types/src/components/PanelBody/PanelBody.d.ts:53:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
 // dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts

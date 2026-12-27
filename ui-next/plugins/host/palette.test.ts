@@ -633,7 +633,7 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   const detach = w.palette.attach();
   try {
     w.store.registerProvider({
-      id: 'host:delayed', plugin: 'host', section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:delayed', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'pending',
       search: async () => Promise.withResolvers<never>().promise,
     });

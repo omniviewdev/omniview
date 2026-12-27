@@ -134,6 +134,9 @@ type Service struct {
 	cancellations map[string]taskCancellation
 	// leaves are the tasks whose stop ends only the following of the work: see [Service.StopLeavesWork].
 	leaves map[string]bool
+	// pendingStops are the runs whose stop is not known to have reached their plugin, see [Service.setPendingLocked].
+	// The value says whether the plugin may have heard of it: its answer is under way, or was lost.
+	pendingStops map[string]bool
 	// stopWaits are the questions of stops that are open in a window of the host's.
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
@@ -1038,7 +1041,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	switch req.State {
 	case stateCancelled:
 		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) &&
-			(!s.leaves[req.ID] || v.NativeAction.BatchSize != 0) {
+			(!s.leaves[req.ID] || v.NativeAction.BatchSize != 0) && s.mayHaveStoppedLocked(req.ID) {
 			why = StoppedByPerson
 		}
 		v.Record.Task.Cancellation = cancellationAcknowledged

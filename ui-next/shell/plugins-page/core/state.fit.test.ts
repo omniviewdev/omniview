@@ -22,6 +22,11 @@ describe('a plugin that does not fit', () => {
     expect(of(refused({ fit, lacks: [] }))).toMatchObject({ kind: 'incompatible', word, title, needsOmniview, faulted: true });
   });
 
+  it('names the key of a later manifest', () => {
+    expect(of(refused({ fit: 'too-new', lacks: [{ surface: 'plugin.yaml', item: 'key:sparkles' }] })).sentence)
+      .toBe('plugin.yaml has "sparkles", which this Omniview does not know. Update Omniview, or install an earlier version of this plugin.');
+  });
+
   it('a value of a newer host says the plain sentence', () => {
     expect(of(refused({ fit: 'sideways' }))).toMatchObject({ kind: 'incompatible', sentence: 'This plugin was built for a different version of Omniview.' });
   });

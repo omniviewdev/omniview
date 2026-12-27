@@ -42,7 +42,7 @@ export const entries = {
   PanelBody: {
     summary: 'The body of a panel over data that is read late: the content, or one picture of why there is none.',
     guidance: [
-      'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, not known, failed with Retry, and the content; the card keeps its height through all of them.',
+      'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, no access, not known, failed with Retry, and the content; the card keeps its height through all of them.',
       'Let select answer the value, absent where the data says the thing is not there, or notKnown. Do not write `?? absent` for a value you could not see: none is believed only in a read that is all there, and a record with a value left out proves nothing.',
       'Give empty as what there is none of, such as “No limits”. children draws a value; returning nothing draws not known.',
       'When the data was read, Partial and Retry stand under the content, so nothing above them moves.',
@@ -166,7 +166,7 @@ export const entries = {
       'Give a unit its size, the amounts in your words in valueText, and its parts or the amount that is used. Parts are packed by what they take, and used without a part for all of it fills the rest plainly. Leave both out when nobody knows: the unit is hatched, never empty. More than its size is marked at its end.',
       'Give a state only to a unit that is not as usual: a label, a tone and an icon, since the colour of an edge alone is not seen by everybody. Set passing on what comes or goes. The state is part of the name of the unit.',
       'Use the form strip for some hundred units, or for a row of a list with a Meter in aside. Use dim for the units a search or a filter does not mean, and marked or faint on a part. Put a Legend under a map that uses more than one hue.',
-      'Pass onSelect to make each unit a button. The map is one Tab stop: Left and Right go to the next unit, Up and Down to the row above or below. Pass cardOf for a card on rest or on keyboard focus, and show the same facts where a chosen unit is described. Keep both functions stable.',
+      'Pass onSelect to make each unit a button. The map is one Tab stop: Left and Right go to the next unit, Up and Down to the row above or below. Give a group to when it is a thing with a page: its name is then the link, and is the first stop of its group. Pass cardOf for a card on rest or on keyboard focus, and show the same facts where a chosen unit is described. Keep both functions stable.',
       'For the parts of one whole use StackBar, for one amount against a bound use Meter, and for two dimensions of the same measure use Heatmap.',
     ],
   },

@@ -11,6 +11,7 @@ import { resourceQueryKeys } from '../../resourceQueryKeys';
 import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
+import { parseAppError } from '../../errors/parseAppError';
 import { holdsResolvedResourceTarget, isResetRequired, markResolvedResourceTargetStale, resolveResourceTargetAgain } from './useResolvedResourceTarget';
 import { useInResourcePrefetchScope } from './prefetchScope';
 import { connectionReadinessStore, getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../connection/connectionReadiness';
@@ -281,7 +282,8 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
   const currentEntry = heldEntry === activeView ? activeView : undefined;
   // A read the host refuses as no longer current (RESET_REQUIRED) was made with a target that is not: the target is marked out of date, so that the next page that asks for it resolves it again (`markResolvedResourceTargetStale`).
   const enumerate = React.useCallback((input: HostEnumerateRequest, signal: AbortSignal, key: QueryKey) =>
-    guardQuery(key, signal, () => Enumerate(pluginID, input)).catch((error: unknown) => {
+    // A page of a list carries its target and its cursor: one that is out of date stays so.
+    guardQuery(key, signal, () => Enumerate(pluginID, input), undefined, (error) => isResetRequired(error) || parseAppError(error).code === 'CONTINUATION_EXPIRED').catch((error: unknown) => {
       if (isResetRequired(error)) markResolvedResourceTargetStale(queryClient, pluginID, input.targetId);
       throw error;
     }), [guardQuery, pluginID, queryClient]);

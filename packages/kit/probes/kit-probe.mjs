@@ -1563,7 +1563,7 @@ async function containerPartsV2(page, where) {
   const closed = await layout();
   await trigger.hover();
   const popup = example.getByRole('dialog', { name: 'Profiles' });
-  await popup.hover({ timeout: 3000 });
+  await popup.hover({ timeout: 3000 }).catch(async (error) => { console.log(`Matrix/Expanded on failure: ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[data-example="Matrix/Expanded"] :is([data-ov-detail-trigger], [role="dialog"])')].map((el) => ({ what: el.getAttribute('role') ?? 'trigger', hovered: el.matches(':hover'), box: el.getBoundingClientRect().toJSON() }))).catch(() => 'page gone'))}`); throw error; });
   if (await layout() !== closed) fail(where, 'Matrix/Expanded: previewing a mark moved the table');
   await page.keyboard.press('Escape');
   await popup.waitFor({ state: 'hidden', timeout: 3000 });

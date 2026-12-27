@@ -76,7 +76,7 @@ const layouts: { readonly chrome: ChromeLayoutStore } = {
 const plugins: PluginSource = { subscribe: () => () => undefined, getSnapshot: () => [] };
 /** A navigation of the window that opens nothing. */
 const navigationOf = (): ExtensionMenuNavigation => ({
-  canOpenSidebar: () => false, openSidebar: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false,
+  canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false,
 });
 
 type Given = Partial<ChromeSources> & { readonly authority: ExtensionAuthority | null };

@@ -1,10 +1,13 @@
-import { Button, KeyValue, Markdown, Notice, Sheet, Status } from '@omniviewdev/kit';
+import { Button, KeyValue, Markdown, Notice, Sheet, Status, tip } from '@omniviewdev/kit';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
 import type { Condition, FindingRef, Severity } from '../../../shell/panel/problems/types';
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
+import type { ModifierEvent } from '../../../shell/core/tabs';
+import { subjectOf } from '../problems/condition';
 import type { HostProblems } from '../problems/store';
+import { underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { FixSection, latestRun } from './FixSection';
@@ -57,6 +60,38 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
   }
 
   return notices;
+}
+
+/** What the finding is because of, or part of, and how many problems are because of it. */
+function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingSnapshot; readonly openCause: (id: string, event: ModifierEvent) => void; readonly showUnder: ((group: string) => void) | undefined }) {
+  const { problem } = snapshot;
+  const cause = problem?.cause ?? undefined;
+  const under = problem?.under ?? 0;
+  if (cause === undefined && under === 0) {
+    return null;
+  }
+
+  const rows = [];
+  if (cause !== undefined) {
+    const words = cause.label === undefined || cause.label === '' || cause.label === cause.name ? cause.name : `${cause.name} \u00b7 ${cause.label}`;
+    const why = cause.reason === undefined || cause.reason === '' ? {} : tip(cause.reason);
+    rows.push({ label: cause.part === true ? 'Part of' : cause.probable === true ? 'Probable cause' : 'Caused by', value: cause.id === undefined || cause.id === '' ? <span {...why}>{words}</span> : (
+      <Button variant="ghost" size="compact" {...why} onClick={(event) => {
+        openCause(cause.id!, event);
+      }}>{words}</Button>
+    ) });
+  }
+
+  const group = problem?.group;
+  if (under > 0) {
+    rows.push({ label: 'Under it', value: group === undefined || showUnder === undefined ? String(under) : (
+      <Button variant="ghost" size="compact" {...tip(underIt(under))} onClick={() => {
+        showUnder(group);
+      }}>{String(under)}</Button>
+    ) });
+  }
+
+  return <KeyValue rows={rows} />;
 }
 
 function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot }) {
@@ -121,13 +156,15 @@ function Read({ snapshot, openLink }: { readonly snapshot: FindingSnapshot; read
   );
 }
 
-export function FindingDetail({ host, row, finding, open, close }: {
+export function FindingDetail({ host, row, finding, open, close, showUnder }: {
   readonly host: HostProblems;
   /** The row the sheet was opened from, as it was then, where it was opened from one. */
   readonly row?: Condition | undefined;
   readonly finding: FindingRef;
   readonly open: OpenSubject;
   readonly close: () => void;
+  /** Lists what is under the problem of this sheet, where the sheet was opened from the list. */
+  readonly showUnder?: ((group: string) => void) | undefined;
 }) {
   const [view] = useState(() => createFindingView(host, finding, row?.key));
   const snapshot = useSyncExternalStore(view.subscribe, view.getSnapshot);
@@ -181,6 +218,17 @@ export function FindingDetail({ host, row, finding, open, close }: {
   const leave = (): void => {
     setReturnTo(step);
     setStep('detail');
+  };
+
+  // The page of the cause: what the host says of it now.
+  const openCause = (id: string, event: ModifierEvent): void => {
+    void host.api?.findings().then(async (from) => from.problem(JSON.stringify({ id }))).then((found) => {
+      const subject = found === null || found === undefined ? undefined : subjectOf(found);
+      if (subject !== undefined) {
+        open(subject, event);
+        close();
+      }
+    }, () => undefined);
   };
 
   const run = async (action: string, input: Record<string, unknown>): Promise<void> => {
@@ -275,6 +323,7 @@ export function FindingDetail({ host, row, finding, open, close }: {
         {step !== 'detail' ? null : (
           <>
             <Facts row={row} snapshot={snapshot} />
+            <Cause snapshot={snapshot} openCause={openCause} showUnder={showUnder} />
             <FixSection snapshot={snapshot} view={view} live={live} undoable={now !== undefined && now.resolution !== 'subject-gone'} />
             <Read snapshot={snapshot} openLink={view.openLink} />
           </>
