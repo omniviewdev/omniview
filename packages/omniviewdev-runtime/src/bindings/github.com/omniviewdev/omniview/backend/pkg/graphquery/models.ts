@@ -1215,7 +1215,7 @@ export class Coverage {
     "left"?: LeftOut[];
 
     /**
-     * HistoryOff says that the person records no resource history, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+     * HistoryOff says that the person records no resource history, or that this build has none, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
      */
     "historyOff"?: boolean;
 

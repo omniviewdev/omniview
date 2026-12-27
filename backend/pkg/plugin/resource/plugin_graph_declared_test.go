@@ -361,25 +361,37 @@ func TestTheWalksOfOneContributionReadTheDeclarationsOnce(t *testing.T) {
 	})
 }
 
-// The person records no resource history at all: what the page's plugin declares is read live, as the Relationships section of the page reads it.
-func TestWithResourceHistoryOffTheDeclaredRowsAreStillRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		cluster := karpenterShape(t)
-		cluster.declare(t, karpenterDeclarations(), "claims", "pools", "classes")
-		cluster.rig.settings.inactive.Store(true)
-		cluster.rig.ingest.SettingsChanged()
-		cluster.serve(nil)
-		cluster.rig.settleState()
+// The person records no resource history at all, or the build has none: what the page's plugin declares is read live, as the Relationships section of the page reads it.
+func TestWithoutAResourceHistoryTheDeclaredRowsAreStillRead(t *testing.T) {
+	for name, without := range map[string]func(cluster *declaredCluster){
+		"switched off": func(cluster *declaredCluster) {
+			cluster.rig.settings.inactive.Store(true)
+			cluster.rig.ingest.SettingsChanged()
+		},
+		"not in the build": func(cluster *declaredCluster) { cluster.rig.ingest.keys.feed.Store(nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cluster := karpenterShape(t)
+				cluster.declare(t, karpenterDeclarations(), "claims", "pools", "classes")
+				without(&cluster)
+				cluster.serve(nil)
+				cluster.rig.settleState()
 
-		answers := cluster.on(t, "nodes", "node-1", "pods", "claims", "pools")
+				answers := cluster.on(t, "nodes", "node-1", "pods", "claims", "pools")
 
-		assert.Len(t, answers[0].Nodes, graphquery.DefaultLinkedPerRoot)
-		assert.True(t, answers[0].Truncated)
-		assert.Equal(t, []string{"claim-1"}, rowNames(answers[1]))
-		// Nothing is known of what keys would join, so an ask with no row is not a no.
-		assert.Equal(t, graphquery.LinkedUnknown, answers[2].Linked)
-		assert.Empty(t, answers[2].Nodes)
-	})
+				assert.Len(t, answers[0].Nodes, graphquery.DefaultLinkedPerRoot)
+				assert.True(t, answers[0].Truncated)
+				assert.Equal(t, []string{"claim-1"}, rowNames(answers[1]))
+				// Nothing is known of what keys would join, so an ask with no row is not a no.
+				assert.Equal(t, graphquery.LinkedUnknown, answers[2].Linked)
+				assert.Empty(t, answers[2].Nodes)
+				for _, answer := range answers {
+					assert.True(t, answer.Coverage.HistoryOff, "an answer that lacks what keys join says why")
+				}
+			})
+		})
+	}
 }
 
 // A type that the history does not follow, on a connection whose types carry links, has nothing linked: it is not one that is still to be listed.

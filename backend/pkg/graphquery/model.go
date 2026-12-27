@@ -201,7 +201,7 @@ type Coverage struct {
 	Dangling []Dangling `json:"dangling,omitempty"`
 	// Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
 	Left []LeftOut `json:"left,omitempty"`
-	// HistoryOff says that the person records no resource history, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+	// HistoryOff says that the person records no resource history, or that this build has none, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
 	HistoryOff bool `json:"historyOff,omitempty"`
 }
 

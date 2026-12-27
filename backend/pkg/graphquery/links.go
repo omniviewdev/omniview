@@ -31,6 +31,8 @@ import (
 type LinkSource interface {
 	// Reader is the live key index: the keys a resource carries, the resources that carry a key and what the index knows of each type. Its answers are digests of values, never values.
 	links.Reader
+	// Follows says whether the host reads the keys of any connection: false for a build without a history, which holds no index of them.
+	Follows() bool
 	// Rules lists the rules that join keys that are in force now, in the order the history was given them. A hub that follows links reads them for each call.
 	Rules() []graphhistory.KeyLinkRule
 	// RulesFor lists the rules that the declarations of the given connections alone make, and the keys that those connections have configured. Whether a rule is in force depends on everything that holds
@@ -260,7 +262,7 @@ func (h *Hub) eligibleRules(ctx context.Context, principal invocation.Principal,
 
 // asksForLinks says whether a caller follows key links in this mode, whether or not a rule is in force.
 func (h *Hub) asksForLinks(ctx context.Context, principal invocation.Principal, mode LinkMode) bool {
-	return h.links != nil && mode != LinksOff && mode.Valid() && h.linkCaller(ctx, principal) && h.gate.Active()
+	return h.links != nil && mode != LinksOff && mode.Valid() && h.linkCaller(ctx, principal) && h.gate.Active() && h.links.Follows()
 }
 
 // FollowsLinks reports whether the caller can cross a key link in this mode over the requested relationships.

@@ -759,7 +759,7 @@ export type GraphCoverage = {
   readonly dangling?: readonly GraphDangling[];
   /** The types the caller may read that the history does not record, whose links a read of another instant than now left out. Left out when there is none. */
   readonly left?: readonly GraphLeftOut[];
-  /** The person records no resource history, so that the links that keys make are not followed: what a contributor is told it is linked to lacks them, and asking again does not bring them. Left out otherwise. */
+  /** The person records no resource history, or this build has none, so that the links that keys make are not followed: what a contributor is told it is linked to lacks them, and asking again does not bring them. Left out otherwise. */
   readonly historyOff?: boolean;
 };
 
