@@ -535,6 +535,33 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   await compile(root);
 });
 
+// The sample of the guide is what an author copies. The kit is not installed here, so its `PanelBody` and the sample's own parts are stood in for.
+test('the guide\'s own sample of a panel builds, with the count of the person\'s Refresh', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  const guide = read(path.resolve(import.meta.dirname, '../../../docs/ui-next/slices/extension-api-v1.md'));
+  const sample = /### Panels[\s\S]*?```tsx\n([\s\S]*?)```/.exec(guide)?.[1];
+  assert.ok(sample, 'the guide has a tsx sample under Panels');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  rmSync(path.join(src, 'features.ts'));
+  write(path.join(src, 'parts.tsx'), `import type {ReactElement} from 'react';
+    export function PanelBody<Read extends {readonly data: unknown}, Answer>(props: {read: Read; select: (data: NonNullable<Read['data']>) => Answer; empty: string; children: (answer: Answer) => ReactElement}): ReactElement { return props.children(props.select(props.read.data as NonNullable<Read['data']>)); }
+    export function Meters({limits}: {limits: unknown}) { return <p>{String(limits)}</p>; }
+    export function limitsOf(value: unknown) { return value; }`);
+  const views = (body: string) => write(path.join(src, 'views.tsx'), `import type plugin from './extension.js';
+    import {PanelBody, Meters, limitsOf} from './parts.js';
+    type Offers = typeof plugin.offers;
+    ${body}`);
+  views(sample.replace("import { PanelBody } from '@omniviewdev/kit';\n", ''));
+  await compile(root);
+  // The count is the panel's alone: the same component is no body of a view that is not given it.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(sidebar.protocol,{label:'Limits',requests:[],targets:[sidebar]}) }});`);
+  views(`import type {PanelProps} from '${SDK}';
+    export function limits({refreshes}: PanelProps<Offers['limits']>) { return <p>{refreshes}</p>; }`);
+  await assert.rejects(compile(root), /not assignable|does not satisfy/);
+});
+
 test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {
   const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), featureFile = path.join(src, 'features.ts');
   const items = (...offers: string[]) => `import {definePlugin, defineItemOffer, hostPoints} from '${SDK}';

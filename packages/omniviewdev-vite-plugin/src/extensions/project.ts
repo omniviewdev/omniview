@@ -128,7 +128,7 @@ function signatureChecks(roles: readonly Role[]): string {
   for (const role of roles) {
     const view = role.source === 'views.tsx';
     if (view) {
-      lines.push('import type * as views from \'./views.js\';', `import type {ViewProps} from '${SDK}';`, 'import type {ReactElement} from \'react\';');
+      lines.push('import type * as views from \'./views.js\';', `import type {PanelProps, ViewProps} from '${SDK}';`, 'import type {ReactElement} from \'react\';');
     } else {
       lines.push('import type * as features from \'./features.js\';', `import type {CommandContextV1, CommandResultV1, ItemCommandV1, ItemWatchV1, LinkedV2, OfferInput, OfferResult} from '${SDK}';`,
         'type ExactResult<R, E> = R extends unknown ? Exclude<keyof R, E extends unknown ? keyof E : never> extends never ? true : false : never;');
@@ -145,7 +145,9 @@ function signatureChecks(roles: readonly Role[]): string {
         ...(view ? [] : [command
           ? `type ${handler} = ItemCommandV1<${offer}>;`
           : `type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, ...second: ${offer} extends { readonly linked: object } ? [linked: LinkedV2] : [signal: AbortSignal]) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
-        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view ? `(props: ViewProps<${offer}>) => ReactElement | null` : handler} ? true : false>;`,
+        // A panel of a resource is also given the count of the person's Refresh. The host draws no panel of a connection yet, so none is promised it.
+        ...(view ? [`type ${handler} = (props: ${offer} extends { readonly protocol: { readonly id: 'host/resource-panel@1' } } ? PanelProps<${offer}> : ViewProps<${offer}>) => ReactElement | null;`] : []),
+        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${handler} ? true : false>;`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
         `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>;`);
       i++;

@@ -174,7 +174,8 @@ Draw the body with the kit's `PanelBody`, which keeps the frame's height through
 
 ```tsx
 import { PanelBody } from '@omniviewdev/kit';
-import { linkedRead, readField, useBinding, type PanelProps } from '@omniviewdev/runtime/ui/v2';
+import { linkedRead, readField, useBinding } from '@omniviewdev/runtime/ui/v2';
+import type { PanelProps } from '@omniviewdev/runtime/ui/extensions/v2';
 
 export function limits({ input }: PanelProps<Offers['limits']>) {
   const pool = useBinding({ of: 'kubernetes', source: 'object' });
