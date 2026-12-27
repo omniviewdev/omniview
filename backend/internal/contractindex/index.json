@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 55,
+      "revision": 56,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:23c587ede631bd0f5caf9299c20ffea271b30271972bc680557e6686be9e3252",
+      "digest": "sha256:591bb52e22cb6c3ec9af64dd1b9b7c197eb10f43e8ce1b24ad24435d172717c1",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -175,6 +175,18 @@
         {
           "key": "export:ConnectionAutoConnectTrigger",
           "since": 0
+        },
+        {
+          "key": "export:ConnectionFindingV1",
+          "since": 56
+        },
+        {
+          "key": "export:ConnectionFindingsOfV1",
+          "since": 56
+        },
+        {
+          "key": "export:ConnectionFindingsV1",
+          "since": 56
         },
         {
           "key": "export:ConnectionLifecycle",
@@ -877,6 +889,10 @@
           "since": 0
         },
         {
+          "key": "export:NotCheckedV1",
+          "since": 56
+        },
+        {
           "key": "export:ObjectBinding",
           "since": 0
         },
@@ -1575,6 +1591,10 @@
         {
           "key": "export:useBinding",
           "since": 0
+        },
+        {
+          "key": "export:useConnectionFindings",
+          "since": 56
         },
         {
           "key": "export:useConnectionMetadata",
