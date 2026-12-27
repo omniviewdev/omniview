@@ -238,8 +238,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   };
 
   let rows: readonly Row[] = ROWS;
-  let listState: DetailSource['state'] = { kind: 'ready' };
-  const sayList = (next: DetailSource['state']) => {
+  let listState: ReturnType<ListPageV1<Row>['usePage']>['source']['state'] = { kind: 'ready' };
+  const sayList = (next: typeof listState) => {
     act(() => {
       listState = next;
       for (const notify of listeners) {
@@ -677,7 +677,7 @@ describe('the host\'s points on the rows of a list', () => {
     const { sayList } = await mount('list');
     await read('row-3');
 
-    sayList({ kind: 'error', message: 'Access to Items denied' });
+    sayList({ kind: 'failed', message: 'Access to Items denied' });
 
     const keys = (calls: readonly unknown[][]) => [...new Set(calls.map((call) => call[2]))].sort();
     await waitFor(() => {
