@@ -61,6 +61,38 @@
     border-block-start: 1px solid var(--ov-border-subtle);
   }
 
+  /* Rows that open something and follow each other are one list: no line between them. */
+  .pane[data-ov-press] + .pane[data-ov-press] > .header {
+    border-block-start-color: transparent;
+  }
+
+  /* A row is all of its header: it is pressed anywhere along it, and the one of the page on screen is selected as a tree's row is, not marked at its edge. */
+  .pane[data-ov-press] .heading {
+    flex: 1 1 auto;
+  }
+
+  .pane[data-ov-press] .title {
+    width: 100%;
+  }
+
+  .pane[data-ov-press] > .header[data-ov-current] {
+    background: var(--ov-selection-inactive);
+  }
+
+  .pane[data-ov-press] > .header[data-ov-current]:focus-within {
+    background: var(--ov-selection-active);
+  }
+
+  .pane[data-ov-press] > .header[data-ov-current]::before {
+    content: none;
+  }
+
+  /* Where the chevron of a pane stands, so that a row's mark and name start where a pane's do. */
+  .gap {
+    flex: none;
+    width: 12px;
+  }
+
   .heading {
     flex: 0 1 auto;
     min-width: 0;

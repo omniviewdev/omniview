@@ -1,9 +1,12 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { createSplitter, sizeKey, type Splitter } from '../../splitter';
+import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
 import { sortableItem, useSortable } from '../Sortable';
 import type { StatusRole } from '../Status';
+import type { StatusIndicator } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import { closes, contentOf, headerOf, movedPanes, overflows, PANE_MIN, resolvePanes, roomOf, type PaneStackState } from './panes';
@@ -18,6 +21,10 @@ export type PaneStackPane = {
   readonly title: string;
   /** Muted words after the title, for whose the pane is or what it is of ("from Acme"). They give way before the title does, and are part of the name of the pane's region. */
   readonly note?: string | undefined;
+  /** Whose the pane is, where it is another's than the stack's: that owner's mark before the title, in a box of 16 px from the start, so that an image that arrives moves nothing. Decoration: the title says the name. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** The header is a row that opens something, and the pane has nothing to open or close: it has no chevron, a press calls this, and `collapsed` is true. */
+  readonly onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   /** Its share of the height against the other panes', as a person made it. Absent: nobody sized the pane, so it is no higher than what is in it, and `defaultWeight` is its share. */
   readonly weight?: number | undefined;
   /** Its share until a person sizes it, and again after a double click on an edge. */
@@ -353,10 +360,12 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
 
     switch (event.key) {
       case 'ArrowLeft':
-        toggle(pane, false);
-        break;
       case 'ArrowRight':
-        toggle(pane, true);
+        if (pane.onPress !== undefined) {
+          return;
+        }
+
+        toggle(pane, event.key === 'ArrowRight');
         break;
       case 'ArrowUp':
       case 'ArrowDown': {
@@ -393,6 +402,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
             aria-labelledby={pane.note === undefined ? titleOf(pane.id) : `${titleOf(pane.id)} ${noteId}`}
             data-ov-part="pane"
             data-ov-open={open ? 'true' : undefined}
+            data-ov-press={pane.onPress === undefined ? undefined : 'true'}
             onFocus={scrolling ? () => {
               reveal(pane.id);
             } : undefined}
@@ -431,19 +441,27 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                   tabIndex={0}
                   id={titleOf(pane.id)}
                   className={styles.title}
-                  aria-expanded={open}
+                  aria-expanded={pane.onPress === undefined ? open : undefined}
                   aria-controls={open ? bodyId : undefined}
                   aria-describedby={status === undefined ? undefined : statusId}
                   aria-keyshortcuts={onMove === undefined || panes.length < 2 ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
-                  aria-current={pane.current === true && !open ? 'true' : undefined}
-                  onClick={() => {
-                    toggle(pane, !open);
+                  aria-current={pane.current === true && !open ? (pane.onPress === undefined ? 'true' : 'page') : undefined}
+                  onClick={(event) => {
+                    if (pane.onPress === undefined) {
+                      toggle(pane, !open);
+                    } else {
+                      pane.onPress(event);
+                    }
+                  }}
+                  onAuxClick={pane.onPress === undefined ? undefined : (event) => {
+                    pane.onPress?.(event);
                   }}
                   onKeyDown={(event) => {
                     onTitleKey(pane, at, event);
                   }}
                 >
-                  <Icon name="chevron-right" size={12} />
+                  {pane.onPress === undefined ? <Icon name="chevron-right" size={12} /> : <span className={styles.gap} />}
+                  {pane.mark === undefined ? null : <PluginIcon src={pane.mark.image} fallback={pane.mark.icon} brand={pane.mark.brand} tone={pane.mark.tone} size={16} />}
                   <span className={styles.words} data-ov-clip="">{pane.title}</span>
                 </button>
               </h2>

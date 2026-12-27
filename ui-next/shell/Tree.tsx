@@ -187,12 +187,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
   }, [followed, handle, place]);
 
   const leaves = auxiliary?.leaves;
-  const hosted = auxiliary?.group, theirs = auxiliary?.theirs;
-  const kitNodes = useMemo(() => nodes.map((node) => {
-    const kit = kitNode(node);
-    // The group's entries alone: whose they are is the host's to say, never a plugin's node's.
-    return node.id !== hosted || !theirs?.size ? kit : { ...kit, children: kit.children?.map((leaf) => (theirs.has(leaf.id) ? { ...leaf, ...theirs.get(leaf.id) } : leaf)) };
-  }), [nodes, hosted, theirs]);
+  const kitNodes = useMemo(() => nodes.map((node) => kitNode(node)), [nodes]);
   const onOpen = (next: ReadonlySet<string>) => {
     setState((before) => ({ ...before, open: next }));
   };

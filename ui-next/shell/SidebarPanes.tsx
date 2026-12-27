@@ -101,7 +101,7 @@ function PaneActions({ title, actions, menu, id }: { readonly title: string; rea
  */
 export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memory, treeKey, onChoose, onOpen, onIntent }: SidebarPanesProps) {
   const defaults = paneDefaults(sidebar);
-  const main: Pick<ShellSidebarPane, 'title' | 'note' | 'nodes' | 'source' | 'say' | 'current' | 'status' | 'actions'> = sidebar;
+  const main: Pick<ShellSidebarPane, 'title' | 'note' | 'nodes' | 'source' | 'say' | 'current' | 'status' | 'actions'> & Pick<Partial<ShellSidebarPane>, 'mark' | 'onPress' | 'revealed'> = sidebar;
   const extra = sidebar.panes ?? [];
   const drawn = sidebarPanes(layout, owner, defaults).flatMap((state) => {
     const pane = state.id === MAIN_PANE ? main : extra.find((one) => one.id === state.id);
@@ -127,6 +127,19 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
     ];
   });
 
+  // A closed pane that is to show what is on screen opens once for each entry of its own that comes to be current: what the person closes after stays closed.
+  const revealing = drawn.filter(({ pane }) => pane.revealed === true && pane.onPress === undefined && pane.current !== undefined);
+  const reveal = revealing.map(({ id, pane }) => `${id}\u0000${pane.current!}`).join('\n');
+  const revealed = useRef('');
+  useEffect(() => {
+    const before = new Set(revealed.current.split('\n'));
+    revealed.current = reveal;
+    const open = revealing.filter(({ id, pane, collapsed }) => collapsed && !before.has(`${id}\u0000${pane.current!}`)).map(({ id }) => id);
+    if (open.length > 0) {
+      store?.setPanes(owner, defaults, Object.fromEntries(drawn.map(({ id, weight, collapsed }) => [id, { weight, collapsed: collapsed && !open.includes(id) }])));
+    }
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // What the panes' heights are made of: the tree that follows its page looks again when it changes.
   const place = drawn.map(({ id, weight, collapsed }) => `${id} ${String(weight)} ${String(collapsed)}`).join();
   const treeOf = (id: string, nodes: readonly ShellTreeNode[], title: string, current: string | undefined): ReactNode => {
@@ -139,7 +152,7 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
         onOpen={onOpen}
         label={first ? sidebar.label : title}
         nodes={nodes}
-        auxiliary={first ? sidebar.auxiliary : undefined}
+        auxiliary={sidebar.auxiliary}
         open={first ? sidebar.open : undefined}
         current={current}
         accent={sidebar.accent}
@@ -196,11 +209,13 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
           title: pane.title,
           note: pane.note,
           weight,
-          collapsed,
+          collapsed: collapsed || pane.onPress !== undefined,
           defaultWeight,
           status: pane.status,
           current: pane.current !== undefined,
-          actions: <PaneActions id={id} title={pane.title} actions={pane.actions} menu={menu} />,
+          mark: pane.mark,
+          onPress: pane.onPress,
+          actions: pane.onPress === undefined ? <PaneActions id={id} title={pane.title} actions={pane.actions} menu={menu} /> : undefined,
           end: at === 0 ? toggle : undefined,
           closedTitle: CLOSED_TITLE,
           'data-shell-region': paneRegion(id),

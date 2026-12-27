@@ -4273,6 +4273,8 @@ export type PaneStackPane = {
     readonly id: string;
     readonly title: string;
     readonly note?: string | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly onPress?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
     readonly weight?: number | undefined;
     readonly defaultWeight: number;
     readonly collapsed: boolean;
