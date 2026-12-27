@@ -104,6 +104,8 @@ const offerShape: Shape = {
     value: valueSourceShape,
     width: { kind: 'string', max: 32 },
     align: { kind: 'string', max: 32 },
+    size: { kind: 'string', max: 32 },
+    opens: { kind: 'string', max: 128 },
     order: { kind: 'any' },
   },
 };

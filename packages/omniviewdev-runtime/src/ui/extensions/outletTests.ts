@@ -2,7 +2,7 @@
 // The host's Go holds a manifest to the same (`backend/pkg/plugin/extplace/conditions.go`, `cells.go`), and refuses at the same place. They are read with the first manifest and not with the window (`loadOutletTests`).
 
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
-import { CELLS, IN_CONNECTION, NAMING_POINTS } from './outlets.gen.js';
+import { CELLS, IN_CONNECTION, NAMING_POINTS, PANELS } from './outlets.gen.js';
 import { HOST_OWNER, PLACEMENTS_BY_KIND, type Placement, type PlacementKind } from './placements.js';
 import { matches, overlaps, valid, type Selector } from './typeselect.js';
 import { isExtensionOwnerId } from './wire.js';
@@ -236,4 +236,35 @@ export function cellBindingRefusal(offer: Test, when: readonly { readonly type?:
   if (!types) return [named, 'a test of the type, which names the lists it is in'];
   const of = (offer.value as { readonly linked?: { readonly of?: string } }).linked?.of;
   return of === undefined || types.every(({ provider }) => provider === of) ? undefined : [named, `a test of the types of ${of}, the plugin whose types linked.of lends`];
+}
+
+/** What an offer of a panel may be, by protocol: the catalogue's. */
+type PanelRules = { readonly label: number; readonly sizes: readonly string[] };
+
+/** Why a panel is refused, and nothing where it is taken: the word of its heading and the height of its body, as the catalogue lets its point. An offer of another point has none of the members of a panel. */
+export function panelRefusal(offer: Test): Refusal | undefined {
+  const named = `of offer "${String(offer.id)}"`;
+  const panel: PanelRules | undefined = PANELS[offer.protocol as keyof typeof PANELS];
+  if (!panel) {
+    const member = ['size', 'opens'].find((key) => offer[key] !== undefined);
+    return member === undefined ? undefined : [`${member} ${named}`, 'this member to be omitted'];
+  }
+
+  const { label: most, sizes } = panel;
+  if (String(offer.label).length > most) return [`label ${named}`, `a heading of at most ${String(most)} UTF-16 units`];
+  if (!word(offer.label, most)) return [`label ${named}`, 'a heading with no control or format character'];
+  return sizes.includes(offer.size as string) ? undefined : [`size ${named}`, `a size: ${sizes.join(', ')}`];
+}
+
+/**
+ * Why the condition of a panel is refused, or what its heading opens: at a point that names a resource it names the types of the pages it is on, and `opens` is a view offer of the same plugin at a point of a plugin, such as its own view in a sidebar, which
+ * can be opened with no resource.
+ */
+export function panelBindingRefusal(offer: Test, target: string, when: readonly { readonly type?: unknown }[] | undefined, opened: { readonly kind: string; readonly protocol: string } | undefined): Refusal | undefined {
+  if (NAMING_POINTS.has(target) && !when?.some((test) => test.type !== undefined)) {
+    return [`conditions of offer "${String(offer.id)}"`, 'a test of the type, which names the pages it is on'];
+  }
+
+  if (offer.opens === undefined) return undefined;
+  return opened?.kind === 'view' && !opened.protocol.startsWith('host/') ? undefined : [`opens of offer "${String(offer.id)}"`, 'a view offer of this plugin at a point of a plugin'];
 }

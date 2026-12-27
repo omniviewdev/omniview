@@ -371,6 +371,9 @@ function names(value: unknown, at: string, most: number, longest: number): void 
   }
 }
 
+/** A point of the host whose offers are panels: their rules are with those of the outlet tests. */
+const isPanel = (protocol: string): boolean => protocol.startsWith('host/') && protocol.includes('-panel@');
+
 function offer(value: unknown, at: string, source: string, outlet: OutletTests | undefined): asserts value is Offer {
   record(value, at, MEMBERS.offer);
   definition(value, at);
@@ -395,6 +398,12 @@ function offer(value: unknown, at: string, source: string, outlet: OutletTests |
   if (value.kind === 'cell' || value.value !== undefined || value.width !== undefined || value.align !== undefined) {
     if (!outlet) fail(`offer "${value.id}"`, 'its rules');
     const why = outlet.cellRefusal(value, source);
+    if (why) fail(...why);
+  }
+  // As for a column: what only a panel has comes with its rules.
+  if (value.size !== undefined || value.opens !== undefined || isPanel(value.protocol)) {
+    if (!outlet) fail(`offer "${value.id}"`, 'its rules');
+    const why = outlet.panelRefusal(value);
     if (why) fail(...why);
   }
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
@@ -428,6 +437,8 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
 export type OutletTests = {
   readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
   readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+  readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
+  readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined, opened: { readonly kind: string; readonly protocol: string } | undefined) => readonly [at: string, expected: string] | undefined;
   readonly typeMatches: (selector: string, type: string) => boolean;
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
@@ -548,6 +559,10 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   if (value.when !== undefined) comparisons(value.when, offer, target, placement, outlet, source);
   if (offer.kind === 'cell') {
     const why = outlet!.cellBindingRefusal(offer, value.when as Binding['when']);
+    if (why) fail(...why);
+  }
+  if (isPanel(offer.protocol)) {
+    const why = outlet!.panelBindingRefusal(offer, target, value.when as Binding['when'], offers.get((offer as { readonly opens?: string }).opens ?? '')?.offer);
     if (why) fail(...why);
   }
   // The linked conditions say which types the item opens: without one it would open nothing.

@@ -419,11 +419,12 @@ describe('offers at the points the host declares', () => {
   const hostEntries = Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry);
   type HostEntry = (typeof hostEntries)[number];
   const targetOf = (entry: HostEntry) => `host/${entry.hostPoint.id}`;
-  // A menu item says what it does, a column where its value comes from and the types it is for, and no other offer must.
+  // A menu item says what it does, a column where its value comes from and the types it is for, a panel its size and one of a resource its types, and no other offer must.
+  const typedAt = (entry: HostEntry) => entry.kind === 'cell' || entry.placement === 'resource-panel';
   const offerAt = (entry: HostEntry, changes: Record<string, unknown> = {}) => ({ id: 'cost', label: 'Cost', kind: entry.kind, protocol: entry.hostPoint.protocol, requests: Object.keys(entry.facts),
-    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { label: 'tier' } } : {}), ...changes });
+    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { label: 'tier' } } : {}), ...(entry.placement.endsWith('-panel') ? { size: 'small' } : {}), ...changes });
   const typed = { type: [{ provider: 'acme', type: 'widgets:/cogs' }] };
-  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(entry.kind === 'cell' ? { when: [typed] } : {}), ...edge }] });
+  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(typedAt(entry) ? { when: [typed] } : {}), ...edge }] });
   const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
 
   it('says which placements a plugin\'s point of that kind may have, and none of the host\'s', () => {
@@ -447,7 +448,7 @@ describe('offers at the points the host declares', () => {
     for (const order of [OFFER_ORDER.min, OFFER_ORDER.max, undefined]) {
       for (const action of [...none, ...entry.actions.map((kind) => (kind === 'openView' ? { kind, point: shown, offer: 'tools' } : kind === 'action' ? { kind, id: 'restart' } : { kind }))]) {
         // What opens what is linked names it in a condition.
-        const when = action?.kind === 'openLinked' ? [...test, { linked: 'cogs' }] : entry.kind === 'cell' ? [...test, typed] : test;
+        const when = action?.kind === 'openLinked' ? [...test, { linked: 'cogs' }] : typedAt(entry) ? [...test, typed] : test;
         const bound = bindAt(entry, offerAt(entry, { order, action }), when.length === 0 ? {} : { when });
         const data = action?.kind === 'openView' ? { ...bound, offers: [...bound.offers, view], bindings: [...bound.bindings, { offer: 'tools', target: shown }] } : bound;
         const text = JSON.stringify(document(data));
@@ -704,7 +705,7 @@ describe('the cases of host bindings that both languages decide alike', () => {
 
 // Every placement of the real catalogue, and the tests of an outlet that an offer there may make: what was taken before the host had its own points of a resource is taken still.
 describe('the tests of an outlet that each placement of the catalogue takes, by the table the host reads too', () => {
-  type Entry = { readonly placement: string; readonly kind: 'section' | 'menu' | 'view' | 'item' | 'cell'; readonly hostPoint?: { readonly id: string; readonly protocol: string } };
+  type Entry = { readonly placement: string; readonly kind: 'section' | 'menu' | 'view' | 'item' | 'cell'; readonly hostPoint?: { readonly id: string; readonly protocol: string }; readonly panel?: object; readonly names?: string };
   const read = <T>(name: string): T => JSON.parse(readFileSync(path.join(import.meta.dirname, name), 'utf8')) as T;
   const table = read<{ readonly placements: Readonly<Record<string, readonly string[]>> }>('conditionPoints.cases.json').placements;
   const entries = read<{ readonly placements: readonly Entry[] }>('placements.v2.json').placements;
@@ -715,9 +716,9 @@ describe('the tests of an outlet that each placement of the catalogue takes, by 
   const at = (entry: Entry, when: unknown) => {
     const { kind, hostPoint } = entry;
     const definition = hostPoint ? { protocol: hostPoint.protocol } : { protocol: 'owner/p@1', fields: {}, ...(kind === 'section' ? { schema: { label: 'string', value: 'string' } } : {}) };
-    // A cell says where its value comes from, and names a type whatever else it tests.
-    const cell = kind === 'cell' ? { value: { label: 'tier' } } : {};
-    const typed = kind === 'cell' && !('type' in (when as object)) ? [TESTS.type] : [];
+    // A cell says where its value comes from, and names a type whatever else it tests, as a panel of a resource does; a panel says its size.
+    const cell = kind === 'cell' ? { value: { label: 'tier' } } : entry.panel ? { size: 'small' } : {};
+    const typed = (kind === 'cell' || (entry.panel !== undefined && entry.names !== undefined)) && !('type' in (when as object)) ? [TESTS.type] : [];
     const offer = { id: 'x', label: 'X', kind, ...definition, requests: [], ...cell, ...(kind === 'menu' ? { action: { kind: 'info' } } : {}) };
     return JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [{ offer: 'x', target: hostPoint ? `host/${hostPoint.id}` : 'owner/p', when: [when, ...typed] }] });
   };

@@ -22,6 +22,11 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
       resourceTab: resource('resource-tab', 'Resource tab', 'view'),
       resourceItem: resource('resource-item', 'Resource item', 'menu'),
       resourceSection: resource('resource-section', 'Resource section', 'section'),
+      resourcePanel: resource('resource-panel', 'Resource panel', 'view'),
+      connectionPanel: {
+        owner: 'host', id: 'connection-panel', label: 'Connection panel', placement: 'connection-panel',
+        protocol: { id: 'host/connection-panel@1', published: true, kind: 'view', fields: { plugin: 'string', connection: 'string' }, optional: [] },
+      },
       statusBar: {
         owner: 'host', id: 'status-bar', label: 'Status bar', placement: 'status-bar',
         protocol: { id: 'host/status-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
