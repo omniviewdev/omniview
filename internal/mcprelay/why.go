@@ -188,20 +188,8 @@ func (c *Config) anyTool(scope Scope, catalog []ToolInfo) bool {
 // connection is gone, and, of a plugin that is not installed, every row, every loan from or to it and its rule for the tools
 // that run on no connection. The host's own tools are never gone.
 func (c *Config) goneRules(installed func(pluginID string) bool) []Scope {
-	var out []Scope
 	gone := func(pluginID string) bool { return !ident.ReservedPluginID(pluginID) && !installed(pluginID) }
-	for consumer, owners := range c.BorrowedConnections {
-		for owner, rows := range owners {
-			if !gone(consumer) && !gone(owner) {
-				continue
-			}
-			for id, row := range rows {
-				if row.Access == actions.AccessBlocked || row.Preset != "" || len(row.ToolOverrides) > 0 {
-					out = append(out, Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id})
-				}
-			}
-		}
-	}
+	out := c.goneLoans(gone)
 	for pluginID, rows := range c.Connections {
 		uninstalled := gone(pluginID)
 		for id, row := range rows {
@@ -219,6 +207,24 @@ func (c *Config) goneRules(installed func(pluginID string) bool) []Scope {
 	for pluginID := range c.PluginEnabled {
 		if _, chosen := c.PluginReach[pluginID]; !chosen && !c.PluginOn(pluginID) && gone(pluginID) {
 			out = append(out, Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""})
+		}
+	}
+	return out
+}
+
+// goneLoans are the saved rows that restrict a loan from or to a plugin that is gone.
+func (c *Config) goneLoans(gone func(pluginID string) bool) []Scope {
+	var out []Scope
+	for consumer, owners := range c.BorrowedConnections {
+		for owner, rows := range owners {
+			if !gone(consumer) && !gone(owner) {
+				continue
+			}
+			for id, row := range rows {
+				if row.Access == actions.AccessBlocked || row.Preset != "" || len(row.ToolOverrides) > 0 {
+					out = append(out, Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id})
+				}
+			}
 		}
 	}
 	return out
@@ -309,7 +315,7 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, scope Scope) 
 	pluginID, connectionID := scope.PluginID, scope.ConnectionID
 	// A loan of a plugin that is gone is lent no more, so it is admitted as the plugin's connection: goneRules holds what
 	// may be removed.
-	ctx, label, err := s.admitConnectionEdit(ctx, "connection-rule-remove", Scope{PluginID: pluginID, ConnectionID: connectionID})
+	ctx, label, err := s.admitConnectionEdit(ctx, "connection-rule-remove", Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connectionID})
 	if err != nil {
 		return err
 	}
@@ -331,12 +337,7 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, scope Scope) 
 		if !slices.Contains(before.goneRules(r.isInstalled), scope) {
 			return settingsWithoutConfirmation(errRuleInUse)
 		}
-		for _, plugin := range []string{pluginID, scope.OwnerID} {
-			// What goes may be what kept it off: nothing that an earlier version left allowed opens with it.
-			if plugin != "" && !r.isInstalled(plugin) {
-				next.forgetPlugin(plugin, r.readTools())
-			}
-		}
+		r.forgetGone(next, pluginID, scope.OwnerID)
 		if scope.pluginWide() {
 			delete(next.PluginReach, pluginID)
 			delete(next.PluginEnabled, pluginID)
@@ -345,15 +346,7 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, scope Scope) 
 				"Remove rule", scope, map[string]string{settingsScopeKey: label}), nil
 		}
 		rule := before.scopedPolicy(scope)
-		if scope.OwnerID != "" {
-			delete(next.BorrowedConnections[pluginID][scope.OwnerID], connectionID)
-		} else {
-			delete(next.Connections[pluginID], connectionID)
-			next.forgetNoneAnswered(pluginID, connectionID)
-			if rule.Access == actions.AccessBlocked {
-				next.forgetAllowedOver(pluginID, connectionID)
-			}
-		}
+		next.removeRule(scope, rule)
 		details := ruleDetails(rule)
 		details[settingsScopeKey] = label
 		return settingsConfirmation("connection-rule-remove", "Remove a saved connection rule",
@@ -365,4 +358,27 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, scope Scope) 
 		r.builder.Request()
 	}
 	return err
+}
+
+// forgetGone takes from next what the rules give of those of the plugins that are not installed: what a removed rule
+// held may be what kept one off, and nothing that an earlier version left allowed opens with it.
+func (r *Relay) forgetGone(next *Config, plugins ...string) {
+	for _, plugin := range plugins {
+		if plugin != "" && !r.isInstalled(plugin) {
+			next.forgetPlugin(plugin, r.readTools())
+		}
+	}
+}
+
+// removeRule deletes the saved row of a connection, or of a loan.
+func (c *Config) removeRule(scope Scope, rule ConnectionPolicy) {
+	if scope.OwnerID != "" {
+		delete(c.BorrowedConnections[scope.PluginID][scope.OwnerID], scope.ConnectionID)
+		return
+	}
+	delete(c.Connections[scope.PluginID], scope.ConnectionID)
+	c.forgetNoneAnswered(scope.PluginID, scope.ConnectionID)
+	if rule.Access == actions.AccessBlocked {
+		c.forgetAllowedOver(scope.PluginID, scope.ConnectionID)
+	}
 }

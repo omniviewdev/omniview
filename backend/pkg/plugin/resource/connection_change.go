@@ -350,7 +350,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		ended := slices.DeleteFunc(slices.Clone(retire), func(id string) bool {
 			return !slices.Contains(moved, id) && !slices.ContainsFunc(before, hasID(id))
 		})
-		if err := c.invalidateProfileRoutes(pluginID, ended); err != nil {
+		if err = c.invalidateProfileRoutes(pluginID, ended); err != nil {
 			return nil, err
 		}
 	}
