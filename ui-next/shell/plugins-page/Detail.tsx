@@ -1,5 +1,7 @@
+import type { Lack, Unfit } from '../../plugins/loader/failure';
+import { UpdatesContext } from '../updates/context';
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
-import { lazy, Suspense, useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import { blockedRelease, availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
@@ -73,6 +75,7 @@ type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | un
 function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
+  const appUpdates = useContext(UpdatesContext)?.updates;
   const [choosing, setChoosing] = useState(false);
   const [lookup, setLookup] = useState(false);
   const local = row?.plugin;
@@ -161,9 +164,26 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
   );
   // A plugin that waits names the other, also before the lane's own chunk is there and without it.
   const waitsOn = waitsFor === undefined ? undefined : owner?.plugin.name ?? waitsFor;
-  const state = health === undefined || waitsOn === undefined ? health?.state
-    : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview) };
-  const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} /> : (
+  let state = health === undefined || waitsOn === undefined ? health?.state
+    : { ...health.state, title: `${health.plugin.name} waits for ${waitsOn}`, sentence: owner === undefined ? waitsUnavailableSentence(waitsOn) : waitsSentence(waitsOn, health.state.needsOmniview, health.state.ownerLacks) };
+  // A refused plugin's ways on stand in its lane. Without a release to choose, neither the advice nor the button names one.
+  const fit = health?.plugin.incompatible?.unfit?.fit;
+  const refusedByFit = state?.kind === 'incompatible' && waitsFor === undefined;
+  const noVersions = refusedByFit && fit !== undefined && versionList.length === 0 && (published === undefined || (published.catalog.fetchedAt > 0 && !published.catalog.entries.has(id)));
+  const toApp = appUpdates !== undefined && (state?.needsOmniview === true || fit === 'missing');
+  const fitActions = !refusedByFit || (!toApp && noVersions) ? undefined : (
+    <div className={styles.fitActions} data-pl-part="fit-actions">
+      {toApp ? <Button size="row" variant="primary" onClick={() => {
+        appUpdates.request({ check: true });
+      }}>Update Omniview</Button> : null}
+      {noVersions || tab === 'versions' ? null : <Button size="row" onClick={openVersions}>Choose version</Button>}
+    </div>
+  );
+  if (state !== undefined && noVersions && (fit === 'too-old' || fit === 'missing')) {
+    state = { ...state, sentence: fit === 'missing' ? 'Update Omniview, or install another version from a file.' : 'Install another version from a file.' };
+  }
+
+  const lane = health !== undefined && state !== undefined ? <StatusLane state={state} working={health.op !== null || working !== undefined} update={notes} actions={fitActions} /> : (
     <div className={styles.offerLane} data-pl-part="lane" role="status">
       <Text as="p" variant="title">{working ?? (otherSource === undefined && unverified === undefined && recommendation.isPending ? 'Checking releases…' : (unconfirmed ? undefined : blocked) ?? noInstallation)}</Text>
       <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : null)}</Text>
@@ -216,6 +236,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
             <div><dt>Enabled</dt><dd>{health.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
           {state?.sentence === '' ? null : <Text>{state?.sentence}</Text>}
+          {health.plugin.incompatible?.unfit === undefined || health.plugin.incompatible.unfit.lacks.length === 0 ? null : <Lacks unfit={health.plugin.incompatible.unfit} />}
           {health.plugin.undeclaredCapabilities.length === 0 ? null : <Text data-pl-part="undeclared-capabilities">{undeclaredCapabilitiesSentence(health.plugin.undeclaredCapabilities)}</Text>}
           {development === undefined || !health.plugin.devMode ? null : <Development client={development} id={health.id} events={events} />}
         </div>
@@ -274,10 +295,10 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
                   : { label: 'Install', reason: recommendation.isPending ? 'Checking releases…' : blocked ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : 'No package is published.') }}
         />
       )}
-      {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview ? failed ?? lane : (
+      {health === undefined || state?.kind !== 'incompatible' || state.needsOmniview === true || noVersions ? failed ?? lane : (
         <Suspense fallback={failed ?? lane}>
           <OutdatedLane health={health} state={state} model={model} published={published} registryMissing={registryMissing === true} update={update} recommendation={recommendation} working={working} ownerWorking={ownerWorking}
-            releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} />
+            releaseBusy={releaseBusy === true ? WAIT : undefined} failure={failed} notes={notes} plain={failed ?? lane} actions={fitActions} />
         </Suspense>
       )}
       <Tabs id={tabId} label={`${name} sections`} tabs={sections} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />
@@ -297,6 +318,32 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
         />
       ) : null}
     </section>
+  );
+}
+
+const lackLine = ({ surface, item, needs, has }: Lack): string =>
+  `${item === undefined ? surface : `${item} in ${surface}`}: ${needs === undefined ? 'not here' : `needs ${String(needs)}, has ${String(has ?? 0)}`}`;
+
+/** What this Omniview lacks of what the plugin uses, in the technical names: the Status tab only. */
+function Lacks({ unfit }: { readonly unfit: Unfit }) {
+  const [copied, setCopied] = useState('Copy');
+  const lines = unfit.lacks.map(lackLine);
+  if (unfit.more > 0) {
+    lines.push(`${String(unfit.more)} more`);
+  }
+
+  return (
+    <div data-pl-part="lacks">
+      <Text as="h3" variant="title">Does not fit</Text>
+      <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      <Button size="row" onClick={() => {
+        navigator.clipboard.writeText(lines.join('\n')).then(() => {
+          setCopied('Copied');
+        }, () => {
+          setCopied('Could not copy');
+        });
+      }}>{copied}</Button>
+    </div>
   );
 }
 

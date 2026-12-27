@@ -172,6 +172,12 @@
     color: var(--ov-fg-muted);
   }
 
+  .fitActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
   .offerLane {
     display: flex;
     flex: none;

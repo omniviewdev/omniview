@@ -335,10 +335,12 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 	}
 	// A development link has no contract.json of its own build. What a rollback puts back ran until now.
 	if !isDevMode && !workspaceManaged && (opts == nil || !opts.archiveRestore) {
-		if unfit := pm.judgeFolder(pm.lifecycleCtx(id), id, &metadata); unfit != nil {
+		unfit, fits := pm.judgeFolder(pm.lifecycleCtx(id), id, &metadata)
+		if unfit != nil {
 			refusal := unfitRefusal(unfit, "")
 			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
 		}
+		record.Fits = fits
 	}
 	// Archive candidates were validated in staging. Development links keep
 	// declared family files in the source, not beside their metadata copy.

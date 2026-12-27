@@ -26,16 +26,16 @@ import (
 // maxLacks bounds what a refusal names; the rest is counted.
 const maxLacks = 5
 
-// unfitPackage is why a package with these two files does not fit this build, or nil: it fits, or it was not judged.
-func unfitPackage(metadata *config.PluginMeta, facts, manifest []byte) *plugintypes.Unfit {
+// unfitPackage is why a package with these two files does not fit this build, or nil, and whether it was judged and fits.
+func unfitPackage(metadata *config.PluginMeta, facts, manifest []byte) (*plugintypes.Unfit, bool) {
 	report := contractindex.Judge(contract.Plugin{ID: metadata.ID, Version: metadata.Version}, facts, manifest)
 	if !report.Fit.Refuses() {
-		return nil
+		return nil, report.Fit == contract.FitFits
 	}
 	lacks := lacksOf(report, facts)
 	return &plugintypes.Unfit{
 		Fit: string(report.Fit), Lacks: lacks[:min(len(lacks), maxLacks)], More: max(len(lacks)-maxLacks, 0),
-	}
+	}, false
 }
 
 // lacksOf are the errors of a report about the surfaces of the app and of the SDK, with the revisions where the plugin
@@ -87,15 +87,15 @@ func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintyp
 
 // admitFit refuses the package unpacked in folder, relative to the plugins' root, if it does not fit this build.
 func (pm *pluginManager) admitFit(ctx context.Context, folder string, metadata *config.PluginMeta) error {
-	if unfit := pm.judgeFolder(ctx, folder, metadata); unfit != nil {
+	if unfit, _ := pm.judgeFolder(ctx, folder, metadata); unfit != nil {
 		return pm.fitRefusal(metadata, *unfit)
 	}
 	return nil
 }
 
-// judgeFolder is why the package in folder does not fit this build, or nil: it fits, or it was not judged. A file of it
-// that cannot be read is not judged.
-func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadata *config.PluginMeta) *plugintypes.Unfit {
+// judgeFolder is why the package in folder does not fit this build, or nil, and whether it was judged and fits. A file
+// of it that cannot be read is not judged.
+func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadata *config.PluginMeta) (*plugintypes.Unfit, bool) {
 	facts, err := pm.readPackaged(folder, archiveFactsFile, contract.MaxIndexBytes)
 	var manifest []byte
 	if err == nil && facts != nil {
@@ -105,18 +105,18 @@ func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadat
 	case err != nil:
 		pm.installLogger().Warnw(ctx, "plugin contract.json cannot be opened, so the plugin was not checked",
 			"pluginID", metadata.ID, "errorClass", telemetryutil.ErrorClass(err))
-		return nil
+		return nil, false
 	case facts == nil:
-		return nil
+		return nil, false
 	}
-	unfit := unfitPackage(metadata, facts, manifest)
+	unfit, fits := unfitPackage(metadata, facts, manifest)
 	if unfit == nil {
 		if _, unread := contract.ParseFacts(facts); unread != nil {
 			pm.installLogger().Warnw(ctx, "plugin contract.json cannot be used, so the plugin was not checked",
 				"pluginID", metadata.ID)
 		}
 	}
-	return unfit
+	return unfit, fits
 }
 
 // unfitRefusal is the refusal of a start of a plugin that does not fit, or of one that waits for such a plugin.
@@ -124,7 +124,7 @@ func unfitRefusal(unfit *plugintypes.Unfit, waitsFor string) *plugintypes.Incomp
 	// Wire: a window that does not know the mark says the plain sentence, and no protocol numbers.
 	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
 		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(),
-		Wire: true, WaitsFor: waitsFor, MinOmniview: nil, Contract: true,
+		Wire: true, WaitsFor: waitsFor, MinOmniview: nil, Contract: true, Fit: unfit.Fit,
 	}, Unfit: unfit}
 }
 

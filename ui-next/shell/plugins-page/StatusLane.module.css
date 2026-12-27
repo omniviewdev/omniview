@@ -77,6 +77,14 @@
     overflow-wrap: anywhere;
   }
 
+  .words {
+    margin: 0 0 var(--ov-spacing-4);
+  }
+
+  .words:last-child {
+    margin-block-end: 0;
+  }
+
   .title {
     display: block;
     color: var(--ov-fg);
