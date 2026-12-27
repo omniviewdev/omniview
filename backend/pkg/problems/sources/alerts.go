@@ -74,19 +74,21 @@ func (a *Alerts) row(key string, record *activity.Record) problems.Record {
 	if record.Via == activity.ViaHost {
 		name = hostName
 	}
-	var target string
+	var target, unlisted string
 	if plugin != "" {
 		name = a.config.PluginName(plugin)
 		source = problems.Subject{Kind: problems.SubjectPlugin, Plugin: plugin} //nolint:exhaustruct // Of a plugin.
 		if known, ok := a.config.ConnectionName(plugin, connection); ok && connection != "" {
 			target = known
 			source = problems.Subject{Kind: problems.SubjectConnection, Plugin: plugin, Connection: connection} //nolint:exhaustruct // Of a connection.
+		} else {
+			unlisted = connection
 		}
 	}
 	title, message := clean(record.Presentation.Title), clean(record.Presentation.Message)
 	out := problems.Record{ //nolint:exhaustruct // An alert has no resource, check or evidence.
 		Key: key, Subject: source, Severity: severity.Info, Label: title, Title: title,
-		SourceName: name, TargetName: target, ConnectionName: target,
+		SourceName: name, TargetName: target, ConnectionName: target, Unlisted: unlisted,
 	}
 	// A snooze holds what the plugin wrote, and not that nothing confirms it any more, which is the host's word. One with
 	// an end is held to severity and title, since a number in the message is no new alert; one with none, and the yes,
