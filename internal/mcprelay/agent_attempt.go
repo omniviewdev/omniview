@@ -297,7 +297,7 @@ func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool Tool
 	if tool.ReadOnly || exact == nil && tool.Group != "" {
 		return nil
 	}
-	if !r.authority.starts(ctx) {
+	if !r.authority.begins(ctx) {
 		return r.withdrawn(ctx)
 	}
 	if err := r.requests.begin(attempt.call); err != nil {
