@@ -33,8 +33,11 @@ type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;
 
 const MUTED = 'is:snoozed is:suppressed severity:>=warning -is:unknown';
 
-/** A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it says beside them: findings that were put away, records its bounds left out, checks of the plugin it refused, and that it may lack what the checks first find. */
-function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly checking?: boolean } = {}) {
+/**
+ * A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it says beside them: findings that were put away, records its bounds left out, checks of the plugin it refused, that it may
+ * lack what the checks first find, and that another connection has not answered yet.
+ */
+function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly checking?: boolean; readonly slow?: boolean } = {}) {
   const findings = fakeFindingService();
   findings.runsChecks([{ id: 'fixture/check' }]);
   findings.covers({ rows: [judged()] });
@@ -43,7 +46,8 @@ function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { read
   vi.spyOn(findings.api, 'search').mockImplementation(async (encoded) => {
     const answer = await search(encoded);
     const asked: { query: string } = JSON.parse(encoded);
-    return answer && { ...answer, leftOut: list.leftOut ?? 0, checking: list.checking ?? false, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
+    const reads = [{ plugin: 'alpha', connection: 'c-1', answered: true }, { plugin: 'beta', connection: 'c-2', answered: list.slow !== true }];
+    return answer && { ...answer, reads, leftOut: list.leftOut ?? 0, checking: list.checking ?? false, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
   });
   vi.spyOn(findings.api, 'checks').mockImplementation(async (encoded) => {
     const answer = await checks(encoded);
@@ -126,6 +130,8 @@ describe('useConnectionFindings', () => {
   it.each([
     ['there is a finding', [row()], {}],
     ['there is a muted one', [], { muted: 1 }],
+    // The list then says it is checking for as long as that one takes, and the coverage says of this one what it lacks.
+    ['it is another connection that has not answered', [], { slow: true }],
   ])('stays checked while the list may lack what the checks first find, where %s', async (_, rows, list) => {
     const { handle } = host(undefined, rows, { ...list, checking: true });
     const { answer } = await reading(handle);

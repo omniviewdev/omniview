@@ -116,8 +116,9 @@ async function readConnection(api: FindingApi, plugin: string, { connection, sco
   // What keeps the types from being read leaves none to name.
   const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;
   const notChecked = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
-  // The list may lack what the checks first find, of any connection: only an empty answer says so, so that rows do not come and go with another's listing.
-  const behind = answer.checking && answer.total === 0 && muted.total === 0;
+  // Checking with every connection answered: what the checks hold waits for the list to be built again. While a connection has not answered it says nothing of this one, whose coverage says what it lacks, and another may never answer. Only an empty
+  // answer is held back, so that rows do not come and go.
+  const behind = answer.checking && answer.reads.every((one) => one.answered) && answer.total === 0 && muted.total === 0;
   const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : behind ? 'not-yet' : undefined);
   return Object.freeze(why === undefined && notChecked.length === 0
     ? { state: 'ready', checked: true, ...found }
