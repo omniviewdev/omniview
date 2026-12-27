@@ -28,7 +28,9 @@ const checkBodySchema = `{"type":"object","properties":{
 		"mode":{"type":"string"},
 		"replicas":{"type":"integer"},
 		"token":{"type":"string","writeOnly":true},
-		"pin":{"type":"integer","format":"password","x-sensitive":true}}}}}`
+		"pin":{"type":"integer","format":"password","x-sensitive":true},
+	"groups":{"type":"array","items":{"type":"object","properties":{"ports":{"type":"object","additionalProperties":{"type":"object","properties":{
+		"code":{"type":"string","writeOnly":true}}}}}}}}}}}`
 
 func schemaOf(provider *ingestProvider, document string) {
 	provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {

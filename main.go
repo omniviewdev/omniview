@@ -36,8 +36,10 @@ import (
 	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
 	contexttools "github.com/omniviewdev/omniview/backend/pkg/agentcontext/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/causes"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
+	checkfix "github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/healthsource"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/hostactions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
@@ -1194,12 +1196,26 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkHostErr)
 		os.Exit(1)
 	}
-	checkProblems := problemsource.New(problemsource.Config{
+	// Fixes judge with the checks and run through the hub, which asks a person before each. Only the window service asks
+	// for one.
+	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
+	checkHost.SetFixes(checkFixes)
+	app.OnShutdown(checkFixes.Close)
+	// Links findings to their causes, which the source of the checks waits for a moment.
+	var checkProblems *problemsource.Source
+	checkCauses := causes.New(context.Background(), causes.Config{
+		Host: checkHost, Checks: checkHost.Engine(), Graph: resource.NewGraphCauses(resourceBoundary, graphHub, graphReads), Links: problemList,
+		Read: func(pluginID, connection string) { checkProblems.Changed(pluginID, connection) },
+	})
+	checkProblems = problemsource.New(problemsource.Config{
 		Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks, Damaged: checkStore.Damaged,
+		Holding:    checkCauses.Holding,
 		Background: checksInBackground,
 	})
 	defer checkProblems.Close()
+	defer checkCauses.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	checkHost.OnChange(checkCauses.Changed)
 	// Visual rules read the worst finding of an object and how many it has.
 	checkFacts := factsource.New(checkHost, visualEngine)
 	defer checkFacts.Close()
@@ -1299,7 +1315,7 @@ func main() {
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
-		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager},
+		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes,
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)

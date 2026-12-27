@@ -527,7 +527,7 @@ including one that began earlier and was still current. Neither a page size nor 
 down wins a tie, as in a neighbourhood. Compare a fact's recorded JSON bytes, so `1` and `1.0` differ, and
 `null` differs from a missing fact. Both walks count unresolved neighbours, which have no facts. Only found
 roots and counted neighbours contribute to coverage. A tally without a root state at the instant is not found.
-`Linked` takes one snapshot for up to 50 roots. Each root has an independent list (10 by default, at most 100)
+`Linked` takes one snapshot for up to 50 roots. Where no history holds them it reads the live lists, and it answers also when a member of a list changes meanwhile: every link and count is of the last round it read, whose lists are read one after the other and can be milliseconds apart, and whoever follows the read is told of the change. The other live reads answer for one moment and end with `population_changed`. Each root has an independent list (10 by default, at most 100)
 with one stored edge per neighbour, and a count before the list limit. Answer in input order without echoing
 the roots: a root outside reach and a missing root have the same empty answer, never a batch error.
 
