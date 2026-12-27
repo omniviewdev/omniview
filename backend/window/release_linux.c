@@ -27,5 +27,7 @@ static void endPage(GtkWidget *window, gpointer data) {
 void omniviewEndPageWithWindow(void *window) {
     if (window == NULL || g_object_get_data(G_OBJECT(window), "omniview-ends-page") != NULL) return;
     g_object_set_data(G_OBJECT(window), "omniview-ends-page", window);
+    // A window never shown is not realized, and destroying it would not unrealize it.
+    gtk_widget_realize(GTK_WIDGET(window));
     g_signal_connect_after(window, "unrealize", G_CALLBACK(endPage), NULL);
 }
