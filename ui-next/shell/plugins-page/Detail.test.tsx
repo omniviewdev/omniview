@@ -616,10 +616,10 @@ describe('a plugin that does not fit', () => {
     expect(part('fit-actions')).toBeNull();
   });
 
-  it('for an older Omniview with no listing: names a file, not a version to choose', async () => {
+  it('for an older Omniview with no listing: offers no version to choose', async () => {
     await open([refused('too-old')]);
 
-    expect(part('lane')).toHaveTextContent('Install another version from a file.');
+    expect(part('lane')).toHaveTextContent('Install another version of this plugin.');
     expect(part('lane')).not.toHaveTextContent('registry');
     expect(screen.queryByRole('button', { name: 'Choose version' })).toBeNull();
   });
