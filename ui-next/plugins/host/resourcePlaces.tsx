@@ -511,7 +511,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     const read = () => {
       clearTimeout(timer);
       timer = undefined;
-      const needs = extension.needsOf(drawn.rows());
+      // A list whose rows may not be acted on has none to ask about, whatever is still on screen.
+      const needs = extension.needsOf(latest.current.rows === undefined ? [] : drawn.rows());
       for (const need of needs) {
         if (!held.has(need)) {
           held.set(need, authority.want(need));

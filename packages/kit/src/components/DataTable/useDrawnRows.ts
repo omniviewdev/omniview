@@ -31,6 +31,20 @@ export function useDrawnRows<TRow>(
   nest: ReadonlyArray<NestEntry<TRow>> | undefined,
 ) {
   const lastRef = useRef<readonly string[]>([]);
+  // A table that goes draws no row: who holds something for the rows it drew is told so, once it is known to have gone and not only to have had its effects run again.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      queueMicrotask(() => {
+        if (!mountedRef.current && lastRef.current.length > 0) {
+          lastRef.current = [];
+          onDrawnRows?.([]);
+        }
+      });
+    };
+  }, [onDrawnRows]);
   useEffect(() => {
     if (onDrawnRows === undefined || told(lastRef.current, rows, items, nest)) {
       return;

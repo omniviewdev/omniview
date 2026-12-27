@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createDrawnRows, ROWS_REST_MS } from './drawnRows';
+import { createDrawnRows, ROWS_MOST_MS, ROWS_REST_MS } from './drawnRows';
 
 type Row = { readonly name: string };
 const rows: readonly Row[] = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
@@ -59,4 +59,32 @@ it('wakes nobody for a row that changed and is not drawn, and tells of a drawn o
   drawn.list([{ name: 'a' }, rows[1], rows[2]], undefined);
   vi.advanceTimersByTime(ROWS_REST_MS);
   expect(read).toHaveBeenCalledOnce();
+});
+
+it('tells of a list that never rests, no later than the longest wait', () => {
+  const drawn = createDrawnRows((row: Row) => row.name);
+  drawn.list(rows, undefined);
+  const read = vi.fn();
+  drawn.subscribe(read);
+
+  // The table says other rows more often than it rests.
+  for (let at = 0; at < ROWS_MOST_MS; at += ROWS_REST_MS - 20) {
+    drawn.report([rows[(at / (ROWS_REST_MS - 20)) % 2].name]);
+    vi.advanceTimersByTime(ROWS_REST_MS - 20);
+  }
+
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it('tells at once that no row is drawn any more', () => {
+  const drawn = createDrawnRows((row: Row) => row.name);
+  drawn.list(rows, undefined);
+  drawn.report(['a']);
+  const read = vi.fn(() => drawn.rows());
+  drawn.subscribe(read);
+
+  drawn.report([]);
+
+  expect(read).toHaveBeenCalledOnce();
+  expect(read.mock.results[0]?.value).toEqual([]);
 });

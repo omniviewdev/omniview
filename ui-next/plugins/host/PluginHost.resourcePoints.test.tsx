@@ -238,6 +238,16 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   };
 
   let rows: readonly Row[] = ROWS;
+  let listState: DetailSource['state'] = { kind: 'ready' };
+  const sayList = (next: DetailSource['state']) => {
+    act(() => {
+      listState = next;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
   const leave = (name: string) => {
     act(() => {
       rows = rows.filter((row) => row.name !== name);
@@ -286,7 +296,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     usePage: (): ListPageViewV1<Row> => {
       notices = useNotices().store;
       const listed = useSyncExternalStore(subscribe, () => rows);
-      const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [listed]);
+      const state = useSyncExternalStore(subscribe, () => listState);
+      const source = useMemo(() => ({ state, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [state, listed]);
       return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOfRow(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
     },
   };
@@ -331,7 +342,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, show, say, arrive, leave, disconnect, notices: () => notices };
+  return { authority, tabs, show, say, arrive, leave, disconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -662,6 +673,18 @@ describe('the host\'s points on the rows of a list', () => {
     // Only the rows the table draws are read, not the list.
     expect(host.asks.length).toBeLessThan(ROWS.length);
   });
+  it('holds nothing of the rows of a list that may not be acted on, though its source still gives them', async () => {
+    const { sayList } = await mount('list');
+    await read('row-3');
+
+    sayList({ kind: 'error', message: 'Access to Items denied' });
+
+    const keys = (calls: readonly unknown[][]) => [...new Set(calls.map((call) => call[2]))].sort();
+    await waitFor(() => {
+      expect(keys(host.released)).toEqual(keys(host.asks));
+    });
+  });
+
   it('tells a contributor\'s item the row it was chosen on', async () => {
     const { notices } = await mount('list');
     await read('row-7');

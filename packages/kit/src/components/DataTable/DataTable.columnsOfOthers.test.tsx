@@ -190,6 +190,18 @@ describe('the rows the table says it draws', () => {
   const draw = (told: (keys: readonly string[]) => void, more: Partial<DataTableProps<Item>> = {}) => <DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} onDrawnRows={told} {...more} />;
   const mounted = (container: HTMLElement) => [...container.querySelectorAll('tbody tr[data-ov-index]')].map((row) => `item-${row.getAttribute('data-ov-index')!}`);
 
+  it('are told as none when the table goes', async () => {
+    const told = vi.fn<(keys: readonly string[]) => void>();
+    const view = render(<StrictMode>{draw(told)}</StrictMode>);
+    expect(told.mock.lastCall![0]).toEqual(mounted(view.container));
+    expect(told.mock.lastCall![0]).not.toEqual([]);
+
+    view.unmount();
+    await Promise.resolve();
+
+    expect(told.mock.lastCall![0]).toEqual([]);
+  });
+
   it('are told once for the first window, and again only when the window of rows changes', () => {
     const told = vi.fn<(keys: readonly string[]) => void>();
     const view = render(draw(told));

@@ -3,6 +3,8 @@
 
 /** How long the table rests before the readers are told. */
 export const ROWS_REST_MS = 80;
+/** The longest the readers wait while the table goes on saying other rows: a list that keeps reordering never rests. */
+export const ROWS_MOST_MS = 400;
 
 export type DrawnRows<TRow> = {
   /** What the table calls with the keys of the rows it has mounted. One function for as long as the register. */
@@ -23,6 +25,8 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
   let vouched: unknown;
   let found: readonly TRow[] | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Since when the readers are owed a word. */
+  let since: number | undefined;
   const listeners = new Set<() => void>();
 
   const rows = () => {
@@ -46,7 +50,9 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
   };
 
   const tell = () => {
+    clearTimeout(timer);
     timer = undefined;
+    since = undefined;
     listeners.forEach((listener) => {
       listener();
     });
@@ -57,8 +63,19 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
     report(next) {
       keys = next;
       found = undefined;
+      if (listeners.size === 0) {
+        return;
+      }
+
+      // With no row on screen there is nothing to wait for: what is held of rows is let go now.
+      if (next.length === 0) {
+        tell();
+        return;
+      }
+
       clearTimeout(timer);
-      timer = listeners.size === 0 ? undefined : setTimeout(tell, ROWS_REST_MS);
+      since ??= performance.now();
+      timer = setTimeout(tell, Math.min(ROWS_REST_MS, since + ROWS_MOST_MS - performance.now()));
     },
     list(given, vouching) {
       const next = given ?? NONE;
@@ -91,6 +108,7 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
         if (listeners.size === 0) {
           clearTimeout(timer);
           timer = undefined;
+          since = undefined;
         }
       };
     },
