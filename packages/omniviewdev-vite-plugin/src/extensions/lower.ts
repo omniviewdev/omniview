@@ -6,7 +6,7 @@ import { fail, type Data, type DataObject } from './data';
 const MOST_TESTS = 4;
 const TYPE_SET = 'types({ provider, type }), or a list of them';
 const NAMED_TYPE = 'one type: its text for your own, or types({ owner, provider, type })';
-const LINKED = "a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin's as types({ owner, provider, type })";
+const LINKED = 'a list of types, or { types, relationships, includeWeak }: your own as \'pools\', another plugin\'s as types({ owner, provider, type })';
 
 /** Says what is wrong with `key` of one offer. */
 type Refuse = (key: string, sentence: string) => never;
@@ -60,7 +60,7 @@ function labelTest(refuse: Refuse, [label, value]: [string, Data]): DataObject {
   }
 
   const key = `when.labels.${label}`;
-  const form = "write 'true' for the value, or { exists: true } for any value";
+  const form = 'write \'true\' for the value, or { exists: true } for any value';
   return record(refuse, value, key, form, ['exists']).exists === true ? { label } : refuse(key, form);
 }
 
@@ -74,7 +74,7 @@ function factTest(refuse: Refuse, requests: readonly Data[], [field, value]: [st
     return { field, equals: value };
   }
 
-  const list = "a list fact is written { includes: '…' }";
+  const list = 'a list fact is written { includes: \'…\' }';
   const { includes } = record(refuse, value, key, list, ['includes']);
   return includes === undefined ? refuse(key, list) : { field, includes };
 }
@@ -132,7 +132,7 @@ export function writtenAs(test: { readonly type?: unknown; readonly serves?: unk
 
 export function lowerLinked(offer: string, linked: unknown): DataObject {
   const refuse = refusing(offer);
-  const written = isList(linked) ? { types: linked } as DataObject : record(refuse, linked, 'linked', LINKED);
+  const written: DataObject = isList(linked) ? { types: linked } : record(refuse, linked, 'linked', LINKED);
   // Without its list this is another form, `{ of, kinds }` above all, and the answer is the form to write, not its first unknown key.
   if (!isList(written.types)) {
     return refuse('linked', LINKED);
@@ -158,7 +158,7 @@ export function lowerLinked(offer: string, linked: unknown): DataObject {
 
 export function lowerValue(offer: string, written: unknown): Data {
   const refuse = refusing(offer);
-  const value = record(refuse, written, 'value', "{ label: 'key' } or { linked: type }", ['label', 'linked']);
+  const value = record(refuse, written, 'value', '{ label: \'key\' } or { linked: type }', ['label', 'linked']);
   if (value.linked === undefined) {
     return value;
   }

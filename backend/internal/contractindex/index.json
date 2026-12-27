@@ -2347,7 +2347,7 @@
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:59bbd3c5e5443f8c4eb0dabefdd53158a154de9770e33a3af51eb3821d4602fb",
+      "digest": "sha256:828003cb06f0ad574e3db2357dce7fa53ef088031eb4c2fadc178fe743a48322",
       "items": [
         {
           "key": "export:ColumnSourceV2",

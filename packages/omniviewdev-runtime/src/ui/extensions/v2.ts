@@ -279,7 +279,7 @@ type OwnViewKeys<R extends Offers, Opener> = {
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
   // The editor can mark only the offer here, so the member that it says is missing is the sentence.
   readonly [K in keyof R]: R[K] extends { readonly opens: infer O }
-    ? O extends (R[K]['protocol'] extends { readonly id: PanelProtocol } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R>) ? unknown : { readonly 'opens: no view offer of this plugin': O }
+    ? O extends (R[K]['protocol'] extends { readonly id: PanelProtocol } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R>) ? unknown : { readonly opensNamesNoViewOfThisPlugin: O }
     : unknown
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };

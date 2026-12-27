@@ -592,7 +592,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
       'defineViewOffer', 'defineMenuOffer', 'defineItemOffer', 'defineCellOffer', 'ColumnOfferV1', 'CellWhenV1',
       // Types the removed builders named without exporting them, and members the one builder has no more.
       'CellOffer', 'CellPoint', 'CellTest', 'CheckHost', 'CheckItem', 'CheckLinked', 'CheckOptions', 'CheckedAction.point', 'CheckedTarget', 'CheckedTargets', 'HostBuilder', 'HostOffer', 'HostOptions', 'ItemOffer', 'ItemOptions', 'KindBuilder', 'Match',
-      'OfferBuilder', 'OneToFour', 'Options', 'PanelOptions', 'PluginOffers.action', 'PluginOffers.fields', 'PluginOffers.id', 'PluginOffers.kind', 'PluginOffers.label', 'PluginOffers.optional', 'PluginOffers.protocol', 'PluginOffers.published', 'PluginOffers.requests',
+      'OfferBuilder', 'OneToFour', 'Options', 'PanelOptions', 'PluginOffers.action', 'PluginOffers.fields', 'PluginOffers.id', 'PluginOffers.kind', 'PluginOffers.label', 'PluginOffers.opens', 'PluginOffers.optional', 'PluginOffers.protocol', 'PluginOffers.published', 'PluginOffers.requests',
       'PluginOffers.schema', 'PluginOffers.targets', 'Target',
     ],
     pr: 2397,
