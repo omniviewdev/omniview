@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,8 @@ type FixOffer struct {
 	Detail string `json:"detail,omitempty"`
 	// VerifySeconds is how long the check has to clear after the fix ran.
 	VerifySeconds int `json:"verifySeconds,omitempty"`
+	// Steps is the Markdown of what a person does, of a manual fix.
+	Steps string `json:"steps,omitempty"`
 }
 
 // OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
@@ -157,7 +160,26 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 	if err != nil {
 		return nil, fixError(err)
 	}
-	return offersAnswer(&answer), nil
+	out := offersAnswer(&answer)
+	s.stepsOf(in, out)
+	return out, nil
+}
+
+// stepsOf puts on each manual fix what its check's pack says a person does.
+func (s *Service) stepsOf(in findingRequest, out *OffersAnswer) {
+	if !slices.ContainsFunc(out.Fixes, func(one FixOffer) bool { return one.Kind == string(fix.KindManual) }) {
+		return
+	}
+	_, f, _, err := s.detail(in)
+	if err != nil {
+		return
+	}
+	steps := s.config.Packs.CheckPackReport(f.Plugin).Steps[f.Check]
+	for i := range out.Fixes {
+		if out.Fixes[i].Kind == string(fix.KindManual) {
+			out.Fixes[i].Steps = steps[out.Fixes[i].ID]
+		}
+	}
 }
 
 // PreviewFix answers what one fix of a finding would change.

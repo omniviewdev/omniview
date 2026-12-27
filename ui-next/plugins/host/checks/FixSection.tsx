@@ -1,4 +1,4 @@
-import { Button, Notice, Status } from '@omniviewdev/kit';
+import { Button, Markdown, Notice, Status } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 import type { FixOffer, FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ActionPreviewResult, previewBlock } from '../actions/ActionPreview';
@@ -67,7 +67,12 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
   return (
     <li className={styles.fix}>
       <strong>{offer.title}</strong>
-      {manual ? <p>To be done by hand.</p> : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
+      {manual ? (
+        <>
+          <p>To be done by hand.</p>
+          {offer.steps === undefined || offer.steps === '' ? null : <Markdown source={offer.steps} label={`Steps of ${offer.title}`} onOpenLink={view.openLink} />}
+        </>
+      ) : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
       {manual ? null : (offer.reason ?? '') !== '' ? <p>{offerReasonWords(offer.reason ?? '', offer.detail)}</p> : (
         <div>
           <Button size="compact" onClick={() => {

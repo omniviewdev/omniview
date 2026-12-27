@@ -43,6 +43,8 @@ type CheckPackReport struct {
 	// Docs is the Markdown that explains a check, by check id. A check whose document could not be read, or does not
 	// fit the bounds, has none.
 	Docs map[string]string
+	// Steps is the Markdown of each manual fix, by check id and fix id, read within the same bounds as Docs.
+	Steps map[string]map[string]string
 }
 
 func (r *CheckPackReport) refuse(check, field, message string) {
@@ -85,10 +87,12 @@ type checkDocs struct {
 	used   int
 }
 
-// add keeps the document of each check of the pack that names one in the report.
+// add keeps the documents that the checks of the pack name in the report: what explains each, and the steps of its
+// manual fixes.
 func (d *checkDocs) add(pack check.Pack, report *CheckPackReport) {
 	for i := range pack.Checks {
 		c := &pack.Checks[i]
+		d.addSteps(c, report)
 		if c.Docs == "" || report.Docs[c.ID] != "" {
 			continue
 		}
@@ -100,6 +104,26 @@ func (d *checkDocs) add(pack check.Pack, report *CheckPackReport) {
 			report.Docs = make(map[string]string)
 		}
 		report.Docs[c.ID] = text
+	}
+}
+
+func (d *checkDocs) addSteps(c *check.Check, report *CheckPackReport) {
+	for i := range c.Fixes {
+		fix := &c.Fixes[i]
+		if fix.Steps == "" || report.Steps[c.ID][fix.ID] != "" {
+			continue
+		}
+		text := d.of(fix.Steps)
+		if text == "" {
+			continue
+		}
+		if report.Steps == nil {
+			report.Steps = make(map[string]map[string]string)
+		}
+		if report.Steps[c.ID] == nil {
+			report.Steps[c.ID] = make(map[string]string)
+		}
+		report.Steps[c.ID][fix.ID] = text
 	}
 }
 

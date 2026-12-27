@@ -151,6 +151,19 @@ async function previewed(findings = fakeFindingService(fixed())) {
   return mounted;
 }
 
+describe('a manual fix', () => {
+  it('shows the steps of its check', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ id: 'hand', title: 'Add a replica by hand', kind: 'manual', offer: '', steps: '1. Add a replica.' })] });
+    mount(findings);
+
+    const steps = await within(await section()).findByRole('region', { name: 'Steps of Add a replica by hand' });
+    await waitFor(() => {
+      expect(steps).toHaveTextContent('Add a replica.');
+    });
+  });
+});
+
 describe('a preview and its apply', () => {
   it('shows the changes, warnings and blockers as text, and applies nothing that is blocked', async () => {
     const findings = fakeFindingService(fixed());
