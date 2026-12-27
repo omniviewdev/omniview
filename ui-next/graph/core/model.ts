@@ -864,7 +864,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'loading' };
     }
 
-    const choices = known.connections.map((connection): Choice => ({ plugin: connection.plugin, key: connection.key, name: connection.name, connected: connection.state === 'connected', connecting: connection.state === 'connecting' || connection.busy === 'connecting', failure: connection.state === 'connected' || connection.state === 'connecting' || connection.state === 'disconnected' ? undefined : (connection.reason ?? ''), recorded: recordsConnection(list, { plugin: connection.plugin, connection: connection.key }) }));
+    const choices = known.connections.map((connection): Choice => ({ plugin: connection.plugin, key: connection.key, name: connection.name, connected: connection.state === 'connected', connecting: connection.state === 'connecting' || connection.busy === 'connecting', stopped: connection.state === 'disconnected' && connection.held !== true && connection.busy === undefined && connection.moved === undefined, failure: connection.state === 'connected' || connection.state === 'connecting' || connection.state === 'disconnected' ? undefined : (connection.reason ?? ''), recorded: recordsConnection(list, { plugin: connection.plugin, connection: connection.key }) }));
     const current = choices.find((choice) => choice.plugin === request.plugin && choice.key === request.connection);
     // Nothing is recorded when the person chose none, or when every connection there is was left out: a window with no connection yet has left none out.
     const nothingRecorded = list.mode === 'all' ? choices.length > 0 && choices.every((choice) => !choice.recorded) : list.chosen.length === 0;
@@ -2527,6 +2527,36 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   let attached = 0;
+  /** The connection the page has had its turn with. */
+  let tried = '';
+  /**
+   * A stopped connection is started once, when the page first sees it listed, as a plugin's pages start theirs: a tab restored from a session, or moved to a window of its own, has nobody else to ask. One a person disconnected (`held`) is theirs to start, and so is
+   * one that stops later, or whose start failed.
+   */
+  const startOnce = (view: ConnectionsView): void => {
+    const current = view.kind === 'ready' ? view.current : undefined;
+    if (current === undefined || tried === connectionKey(request)) {
+      return;
+    }
+
+    tried = connectionKey(request);
+    if (current.stopped && current.recorded && recorded.getSnapshot().on) {
+      void connect();
+    }
+  };
+
+  /** The host's store starts it as every other window part does (one start for overlapping calls, the sign-in the plugin asks for, the list read again), and says how it came to: the list the page reads. Asked again once it is over, whatever came of it. */
+  const connect = async (): Promise<void> => {
+    if (connections === undefined || request.connection === '') {
+      return;
+    }
+
+    await connections.connect(request.plugin, request.connection);
+    retries.access += 1;
+    sync();
+    emit();
+  };
+
   /** The access the last sync found could read the history. */
   let readable = false;
   /** The connection of the page was connected and recorded the last time the connections were seen. */
@@ -2575,6 +2605,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncFinder(access);
     syncCatalog(access);
     follow();
+    // Last: the store says `connecting` at once, which syncs again.
+    startOnce(view);
   }
 
   /**
@@ -3951,17 +3983,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       sync();
       emit();
     },
-    connect: async () => {
-      if (connections === undefined || request.connection === '') {
-        return;
-      }
-
-      // The host's store starts it as every other window part does (one start for overlapping calls, the sign-in the plugin asks for, the list read again), and says how it came to: the list the page reads. Asked again once it is over, whatever came of it.
-      await connections.connect(request.plugin, request.connection);
-      retries.access += 1;
-      sync();
-      emit();
-    },
+    connect,
     turnOn: async () => {
       if (request.connection === '' || turningOn.busy || !recorded.getSnapshot().on) {
         return;

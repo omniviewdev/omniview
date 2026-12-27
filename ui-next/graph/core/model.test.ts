@@ -166,7 +166,8 @@ describe('the access to a connection’s history', () => {
   });
 
   it('starts the connection it is not connected to through the window’s store, and asks the host what it records again when the start is over', async () => {
-    const away = await opened({ connections: [connection('north', 'disconnected')] }, info({ recording: recording({ connected: false }) }));
+    // Held: a person disconnected it, so only their press starts it.
+    const away = await opened({ connections: [{ ...connection('north', 'disconnected'), held: true }] }, info({ recording: recording({ connected: false }) }));
     expect(away.connections.starts).toHaveLength(0);
 
     const started = away.model.connect();
@@ -179,6 +180,37 @@ describe('the access to a connection’s history', () => {
     away.host.calls.info[1]?.resolve(info());
     await settle();
     expect(away.model.getSnapshot().access.kind).toBe('ready');
+  });
+
+  it('starts a stopped connection once when the page is opened on it, as a tab restored or moved to a window of its own is', async () => {
+    const made = world({ connections: [connection('north', 'disconnected')] });
+    made.connections.set({ loaded: false });
+    made.attach();
+    expect(made.connections.starts, 'the list is not read yet').toHaveLength(0);
+
+    made.connections.set({ loaded: true });
+    expect(made.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: 'north' }]);
+
+    // A start that fails, and a connection that stops again, are left to the person.
+    made.connections.starts[0]?.end({ status: 'failed', state: 'failed', reason: 'No.' });
+    await settle();
+    made.connections.set({ connections: [connection('north', 'connected')] });
+    made.connections.set({ connections: [connection('north', 'disconnected')] });
+    expect(made.connections.starts).toHaveLength(1);
+  });
+
+  it('starts nothing that a person disconnected, that runs, or that the host does not record', () => {
+    for (const given of [
+      { connections: [{ ...connection('north', 'disconnected'), held: true as const }] },
+      { connections: [connection('north', 'connected')] },
+      { connections: [connection('north', 'unauthorized')] },
+      { connections: [connection('north', 'disconnected')], recorded: [] },
+      { connections: [connection('north', 'disconnected')], historyOn: false },
+    ]) {
+      const made = world(given);
+      made.attach();
+      expect(made.connections.starts, JSON.stringify(given)).toHaveLength(0);
+    }
   });
 
   it('says that a start is running, and why one failed, in the choice it is about', async () => {
