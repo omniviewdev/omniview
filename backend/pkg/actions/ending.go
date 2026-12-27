@@ -87,7 +87,7 @@ func (r *stoppableRun) operation(accepted bool) RunningOperation {
 		op.State = "Running"
 	}
 	if r.awaited {
-		op.State = "Waiting for an answer"
+		op.State = "Awaiting answer" // The row gives it a third of the window.
 	}
 	if r.recording == nil {
 		return op

@@ -348,7 +348,7 @@ func TestAnEndAsksAboutAWriteThatIsNotAnswered(t *testing.T) {
 				case question := <-asking.shown:
 					require.Len(t, question.Operations, 1)
 					require.Equal(t, "Scale web", question.Operations[0].Title)
-					require.Equal(t, "Waiting for an answer", question.Operations[0].State)
+					require.Equal(t, "Awaiting answer", question.Operations[0].State)
 					require.NoError(t, write.Err(), "nothing is stopped before the yes")
 					asking.answer <- true
 				default:

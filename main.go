@@ -533,7 +533,8 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, environment: os.Environ(), replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	sayNotStarted := func(failed error) { fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed)) }
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
