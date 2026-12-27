@@ -41,7 +41,7 @@ type Props = {
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
   | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
   /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
-  | { readonly surface: 'resource-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
+  | { readonly surface: 'resource-panel' | 'connection-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
@@ -206,7 +206,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   const key = binding && recordKey(binding);
   const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
   // A panel says who did not load and no more: what went wrong is on the Extensions page.
-  if (surface === 'resource-panel') {
+  if (surface === 'resource-panel' || surface === 'connection-panel') {
     return (
       <div className={styles.panelLine} role="status">
         {by} did not load
@@ -285,7 +285,7 @@ export class ExtensionView extends Component<Props, State> {
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
     const { onBack, binding, placement, surface, reads, why, onReread, page, by, refreshes } = this.props;
-    const panel = surface === 'resource-panel';
+    const panel = surface === 'resource-panel' || surface === 'connection-panel';
     const given = panel ? { ...reads, refreshes } : reads;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;

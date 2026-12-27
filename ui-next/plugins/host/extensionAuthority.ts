@@ -2035,7 +2035,7 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
       // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'resource-panel' || declaration.placement === 'list-column' ? [] : undefined;
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || panelPlaced(declaration.placement) || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -2059,10 +2059,6 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
-        } else if (declaration.placement === 'connection-panel') {
-          state = 'waiting';
-          sentence = `${who} is waiting: Omniview does not draw panels yet.`;
-          brief = { problem: 'Omniview does not draw panels yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -2105,7 +2101,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if ((declaration.placement === 'resource-section' || declaration.placement === 'resource-panel') && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if ((declaration.placement === 'resource-section' || panelPlaced(declaration.placement)) && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
