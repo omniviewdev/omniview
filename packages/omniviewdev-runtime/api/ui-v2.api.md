@@ -761,6 +761,9 @@ export interface Dimension {
 }
 
 // @public
+export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+
+// @public
 enum Duration {
     $zero = 0,
     // (undocumented)
@@ -4058,6 +4061,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useDraft<T>(title: string, initial: T, parse?: (kept: unknown) => T | undefined): Draft<T>;
 
 // @public
 export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;

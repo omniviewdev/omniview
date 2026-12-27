@@ -1,6 +1,7 @@
 import { ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore, TabsStore } from '../../shell';
+import { keptNames } from '../../shell/core/keptDrafts';
 import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow } from '../../shell/core/tabs';
 
 export type OpenView = (route: TabRoute, how: OpenHow, source: 'sidebar' | 'link' | 'menu',
@@ -113,7 +114,16 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
     if (askApp !== undefined && result.action === 'close' && !question.saving) {
       publish(null);
       elsewhere = currentQuestion = question;
-      shown = result.tabs.flatMap(id => (before.tabs[id] ? [{ id, title: before.tabs[id].face.title }] : []));
+      // A tab that is asked about only for text the window keeps may show another page by now: the question names the text and what it was typed about.
+      shown = result.tabs.flatMap((id) => {
+        const tab = before.tabs[id];
+        if (!tab) {
+          return [];
+        }
+
+        const names = tab.flags.reported || tab.flags.holding ? [] : keptNames(id);
+        return [{ id, title: names.length > 0 ? names.join(', ') : tab.face.title }];
+      });
       askApp(shown).then(yes => {
         (yes ? question.accept : question.cancel)();
       }, () => {

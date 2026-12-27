@@ -22,12 +22,13 @@
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
+import { useCallback, useState } from 'react';
 
 /**
  * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
  * Uninstall of it asks first and names the form by `title`, as does a close of its window. In a tab, the tab is marked as unsaved and its page is kept: closing it, reloading it and every move to another place ask, also a link to the same page with other
  * parameters, and moving it to another window is refused until the text is discarded. Only the page's own `setParams`, and Back and Forward between the entries it pushed with it, ask nothing: keep the form drawn across them. Another section or tab of the same page (the own tabs of a detail page or of an overview) does not keep a form that is in
- * one: showing another drops its text with no question, though the tab was marked. A form there keeps what was typed itself, above the sections. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false,
+ * one: showing another drops its text with no question, though the tab was marked. Where the text is to outlast that, keep it with `useDraft`. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false,
  * and so does one that opens another page once it is sent, before it does.
  * Pass true only for input worth that question: not for an empty form, nor for one as it opened. A page that reports `unsaved` itself needs no call for the same text. The host's loader replaces the function in the entry it serves, so the plugin is the host's
  * to say; anywhere else it does nothing. A plugin linked for development is not waited for: when a save of its source loads it again, the window says that typed text was lost.
@@ -37,6 +38,32 @@ export function useUnsaved(title: string, unsaved: boolean): void {
   // Only a host that draws the plugin has anyone to tell.
   void title;
   void unsaved;
+}
+
+/** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
+export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+
+/**
+ * State for what a person types in a form, which the host keeps: it is there again when the form is drawn again, after another section or tab was shown, the tab was hidden or the window minimized, a view was drawn anew, and the plugin was updated,
+ * reloaded, saved in development or stopped. It is kept for this window's tab, this plugin, this place (the page and its object, and the contribution for a contributed view) and `title`: `title` is fixed text that names the form, never built from
+ * what is typed, and two forms of one place with one title share one value.
+ *
+ * `initial` is what the form opens with, read once, as by `useState`. While the value differs from it the host keeps it and the tab is marked unsaved, whether the form is drawn or not; set back to it, or `clear`, ends that. It asks before the tab or its
+ * window is closed, naming the form and the object, and before the plugin is disabled or uninstalled. It does not ask for a move within the tab, an update or a reload, and an automatic update does not wait. A removed connection takes what was typed for it.
+ *
+ * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes. `parse` reads what an earlier load of the plugin kept, so that a new version
+ * decides what it can use: answer `undefined` to drop it. Without `parse` it is used only if it has the shape of `initial` (the same types and keys). A value of more than 1,048,576 characters of JSON is not kept: it is the component's alone, as with
+ * `useState`, and held as `useUnsaved` holds.
+ *
+ * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useDraft<T>(title: string, initial: T, parse?: (kept: unknown) => T | undefined): Draft<T> {
+  // Only a host that draws the plugin has anywhere to keep it.
+  void title;
+  void parse;
+  const [opening] = useState(initial);
+  const [value, setValue] = useState(opening);
+  return [value, setValue, useCallback(() => setValue(() => opening), [opening])];
 }
 
 // The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).

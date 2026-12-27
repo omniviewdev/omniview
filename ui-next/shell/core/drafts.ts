@@ -1,11 +1,14 @@
 // What a person has typed that no tab holds: a dialog, a sheet, a form of a window or of a page's own store. The window tells the host of it with its tabs' drafts, and the host asks before a
 // close or a quit loses it. Only input that is worth a question is held: not an empty form, nor one as it opened.
 
-/** A draft as the host is told of it (`window.UnsavedTab`). `plugin`: the plugin whose end drops it, empty for one that outlives its plugin's. `owner`: the plugin of the page that a form of another plugin is on, whose end drops it too. */
-export type UnsavedDraft = { readonly id: string; readonly title: string; readonly plugin: string; readonly owner?: string | undefined };
+/**
+ * A draft as the host is told of it (`window.UnsavedTab`). `plugin`: the plugin whose end drops it, empty for one that outlives its plugin's. `owner`: the plugin of the page that a form of another plugin is on, whose end drops it too.
+ * `kept`: the window keeps the text (`keptDrafts.ts`), so that only an end that takes the plugin away loses it, not one after which it runs again.
+ */
+export type UnsavedDraft = { readonly id: string; readonly title: string; readonly plugin: string; readonly owner?: string | undefined; readonly kept?: boolean | undefined };
 
 /** One of the held drafts. `tab`: the tab whose page it is typed in, where it is typed in one. */
-type Held = { readonly title: string; readonly plugin: string; readonly tab: string | undefined };
+type Held = { readonly title: string; readonly plugin: string; readonly tab: string | undefined; readonly kept: boolean };
 
 /** What the window holds beside its tabs, each by its id. A window is a page of its own, so this is one window's. */
 const held = new Map<string, Held>();
@@ -27,12 +30,12 @@ const changed = (): void => {
 /** How the host is told the id of a held draft. */
 export const keyOf = (id: string): string => `held:${id}`;
 
-/** Holds a draft, or says it anew, under `id`. `plugin` and `tab` as `Held` and `UnsavedDraft` say them. Returns the function that lets it go. */
-export function holdDraft(id: string, title: string, plugin = '', tab?: string): () => void {
+/** Holds a draft, or says it anew, under `id`. `plugin`, `tab` and `kept` as `Held` and `UnsavedDraft` say them. Returns the function that lets it go. */
+export function holdDraft(id: string, title: string, plugin = '', tab?: string, kept = false): () => void {
   const key = keyOf(id);
   const was = held.get(key);
   if (was?.title !== title || was.plugin !== plugin || was.tab !== tab) {
-    held.set(key, { title, plugin, tab });
+    held.set(key, { title, plugin, tab, kept });
     changed();
   }
 
@@ -83,17 +86,22 @@ export const outlivesPlugin = (tabId: string): boolean => lasting.has(tabId);
 /**
  * The held drafts, without those that a tab of `tabs` speaks for: its page says itself that it is unsaved, and one question is asked about it. A tab speaks only for drafts that end with the plugin it names. `ownerOf`: the plugin of a tab's page.
  */
-export const heldDrafts = (tabs: readonly UnsavedDraft[] = [], ownerOf: (tab: string) => string | undefined = () => undefined): readonly UnsavedDraft[] => [...held].flatMap(([id, { title, plugin, tab }]) => {
+export const heldDrafts = (tabs: readonly UnsavedDraft[] = [], ownerOf: (tab: string) => string | undefined = () => undefined): readonly UnsavedDraft[] => [...held].flatMap(([id, { title, plugin, tab, kept }]) => {
   if (plugin !== '' && tabs.some((one) => one.id === tab && one.plugin === plugin)) {
     return [];
   }
 
   const owner = plugin === '' || tab === undefined ? undefined : ownerOf(tab);
-  return [{ id, title, plugin, ...(owner === undefined || owner === plugin ? {} : { owner }) }];
+  return [{ id, title, plugin, ...(owner === undefined || owner === plugin ? {} : { owner }), ...(kept ? { kept } : {}) }];
 });
 
-/** The tabs whose pages hold a form of a plugin with typed text. */
-export const tabsWithForms = (): ReadonlySet<string> => new Set([...held.values()].flatMap(({ plugin, tab }) => (plugin === '' || tab === undefined ? [] : [tab])));
+const tabsHolding = (keeping: boolean): ReadonlySet<string> => new Set([...held.values()].flatMap(({ plugin, tab, kept }) => (plugin === '' || tab === undefined || kept !== keeping ? [] : [tab])));
+
+/** The tabs whose pages hold a form of a plugin with typed text that goes with the form. */
+export const tabsWithForms = (): ReadonlySet<string> => tabsHolding(false);
+
+/** The tabs for which the window keeps a form's typed text, which a move within the tab does not lose. */
+export const tabsKeeping = (): ReadonlySet<string> => tabsHolding(true);
 
 /** How long a yes stands: what it was asked for stops what runs first, and then loads the plugin again. */
 const AGREED_MS = 120_000;

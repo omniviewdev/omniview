@@ -7,6 +7,7 @@ import type { Reach } from './reach';
 import type { ConnectionsStore } from './store';
 import type { ConnectionBusy, HostConnection } from './types';
 import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './words';
+import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
 
 // What a page of a plugin may do to its connections besides opening one (KL4; `ConnectionsHostV1`): start one without opening a page, check one, stop one, remove one, rename one (LH3b), and load them again. Each answers `{ ok: true }` or why not in a
 // sentence, and never rejects; each is the host's call, attributed to the plugin whose handle made it (`connectionsHost.ts` gives the plugin).
@@ -175,6 +176,10 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
 
       const answered = api.removeInUse === undefined ? undefined : await askedByHost(plugin, key, 'removing', api.removeInUse, REMOVE_FAILED);
       if (answered !== undefined) {
+        if (answered.ok) {
+          dropConnectionDrafts(plugin, key);
+        }
+
         return answered;
       }
 
@@ -195,6 +200,7 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
               }
 
               await api.remove(plugin, key);
+              dropConnectionDrafts(plugin, key);
             },
             REMOVE_FAILED,
           ),

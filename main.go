@@ -1594,7 +1594,7 @@ func main() {
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
 	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
-		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
+		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 	updateService.focusMain = raiseMainWindow
@@ -2205,7 +2205,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
 		}
 		return drafts
 	}
