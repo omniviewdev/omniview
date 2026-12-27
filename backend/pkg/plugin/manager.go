@@ -509,7 +509,8 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.
 }
 
 // watchProcessExit hands a running plugin to recovery as soon as its process ends, which ended says: the health probe
-// finds it up to healthCheckInterval later. A start that dies is not its concern: the load says so itself.
+// finds it up to healthCheckInterval later. A start that dies is not its concern: the load says so itself. go-plugin says
+// that a process exited only once its output is closed, so one whose helper holds that output open is still the probe's.
 func (pm *pluginManager) watchProcessExit(pluginID string, backend plugintypes.PluginBackend, ended <-chan struct{}) {
 	done := pm.quit.processContext().Done()
 	for {

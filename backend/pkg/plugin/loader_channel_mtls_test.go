@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -226,6 +227,39 @@ func TestAPluginProcessThatEndsIsRecoveredAtItsExit(t *testing.T) {
 
 	said <- struct{}{} // the watcher of this test, which the exit has not spoken to
 	<-watched
+}
+
+// A process that a reload or an unload ends exits too, and that is no crash: nothing is told of one and nothing counts.
+func TestAStopTheHostMakesIsNoCrash(t *testing.T) {
+	root := channelWrapperFixture(t, nil)
+	pm, _ := signalsManager(t)
+	const id = "activity-broker-test"
+	pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+	installPluginFixture(t, pm, id, []string{"settings"}, true)
+	var factory func(config.PluginMeta, string) (types.PluginBackend, error)
+	factory = func(meta config.PluginMeta, _ string) (types.PluginBackend, error) {
+		pm.backendFactory = nil // loads are one at a time
+		defer func() { pm.backendFactory = factory }()
+		return pm.createBackend(meta.ID, meta, root)
+	}
+	pm.backendFactory = factory
+	var reports, crashes atomic.Int32
+	pm.crashReported = func() { reports.Add(1) }
+	pm.emitter = extensionEventFunc(func(event string, _ ...any) {
+		if event == EventCrash {
+			crashes.Add(1)
+		}
+	})
+
+	_, err := pm.LoadPlugin(id, nil)
+	require.NoError(t, err)
+	_, err = pm.ReloadPlugin(id)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return reports.Load() == 1 }, 5*time.Second, 10*time.Millisecond, "the reloaded process's exit is reported")
+	require.NoError(t, pm.UnloadPlugin(id))
+	require.Eventually(t, func() bool { return reports.Load() == 2 }, 5*time.Second, 10*time.Millisecond, "the unloaded process's exit is reported")
+
+	require.Never(t, func() bool { return crashes.Load() > 0 || pm.healthChecker.IsInCrashCycle(id) }, 500*time.Millisecond, 20*time.Millisecond)
 }
 
 // TestCreateBackendChannelIsMutuallyAuthenticated starts a real child through
