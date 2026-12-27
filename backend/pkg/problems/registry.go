@@ -92,7 +92,9 @@ type Registry struct {
 	linked   []*linkSet
 	heading  map[identity][]*heldLink
 	orphaned map[identity]bool
-	graph    *graph
+	// unkept are the records whose kept links go before the list is shown next.
+	unkept map[identity]bool
+	graph  *graph
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
 	cooling map[identity]time.Time
 	flaps   map[identity]time.Time
@@ -127,7 +129,7 @@ func New(db Database) *Registry {
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
-		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{},
+		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -254,6 +256,7 @@ func (r *Registry) standing(id identity, it *item, now time.Time) time.Duration 
 
 // show presents what moved, and ends a revision where something that is shown differs. mu is held.
 func (r *Registry) show(now time.Time, changed bool) {
+	r.dropUnkept()
 	for id := range r.moved {
 		delete(r.moved, id)
 		it := r.sources[id.source][id.key]

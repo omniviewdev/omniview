@@ -43,7 +43,6 @@ type Fold struct {
 const ownerWithin = "/"
 
 // Answer is one page of a search.
-
 type Answer struct {
 	// Rows are the records listed; of a folded search the first of each row. Folds say beside each what it stands for.
 	Rows  []*problems.Record
@@ -348,8 +347,8 @@ func (s *search) place(unsure bool, order string, record *problems.Record, alone
 	if !s.from.isBefore(part, order) || folded && part == s.from.part && record.Group == s.from.group {
 		return
 	}
-	// Nor is one that was listed as a cause on a page before listed again where it is none any more.
-	if !folded && row.Under == 0 && len(s.from.given) > 0 && len(page.rows) < s.limit &&
+	// Nor is one that was listed as a cause on a page before listed again, as a cause no more or as one again.
+	if !folded && len(s.from.given) > 0 && len(page.rows) < s.limit &&
 		slices.Contains(s.from.given, problems.CauseID(record)) {
 		return
 	}

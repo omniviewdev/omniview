@@ -351,20 +351,31 @@ func (r *Registry) hold(source Source, links []heldLink, unread map[string]int) 
 	r.links[source] = &linkSet{source: source, links: links, unread: unread}
 }
 
-// unkeep drops the links that were held for a record that cooled down and that their sources no longer say: the
-// record has left the list, or is said again. mu is held.
+// unkeep notes a record that the links held for it while it cooled down go with: it has left the list, or is said
+// again. They are dropped together before the list is shown, so that the many that leave at once are one pass over the
+// links. mu is held.
 func (r *Registry) unkeep(id identity) {
-	if !r.orphaned[id] {
+	if r.orphaned[id] {
+		r.unkept[id] = true
+	}
+}
+
+// dropUnkept drops the links that their sources no longer say and that were held for a record that was noted. mu is
+// held.
+func (r *Registry) dropUnkept() {
+	if len(r.unkept) == 0 {
 		return
 	}
+	over := func(link heldLink) bool {
+		return link.kept && (r.unkept[link.to] || !link.from.isThing() && r.unkept[link.from.record])
+	}
 	for source, set := range r.links {
-		left := slices.DeleteFunc(slices.Clone(set.links), func(link heldLink) bool {
-			return link.kept && (link.to == id || !link.from.isThing() && link.from.record == id)
-		})
-		if len(left) != len(set.links) {
-			r.hold(source, left, set.unread)
+		if slices.ContainsFunc(set.links, over) {
+			// What was held is shared with a snapshot and never changed.
+			r.hold(source, slices.DeleteFunc(slices.Clone(set.links), over), set.unread)
 		}
 	}
+	clear(r.unkept)
 	r.relinked()
 }
 
