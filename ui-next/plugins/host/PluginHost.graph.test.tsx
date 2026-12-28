@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../shell/palette/testing';
 import { acme } from '../testing';
-import type { PageGraphSource } from './graphHost';
+import type { PageGraphSource } from './relationships/graphHost';
 import { registerHostPage } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';

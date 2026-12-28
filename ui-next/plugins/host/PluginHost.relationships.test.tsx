@@ -10,7 +10,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { createSourceDouble, link } from './relationships/testing';

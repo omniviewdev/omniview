@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useContext } from 'react';
 import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
-import { DetailFocus } from '../plugins/host/DetailFocus';
+import { DetailFocus } from '../plugins/host/detail/DetailFocus';
 import { createLinkHandler } from '../plugins/host/links';
 import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';

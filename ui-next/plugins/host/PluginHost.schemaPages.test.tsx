@@ -26,7 +26,7 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { ServesGate } from './extensions/ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
 import { unusedVerbs } from './homeTesting';
@@ -2910,7 +2910,7 @@ const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRol
 
 describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
   beforeAll(async () => {
-    await Promise.all([import('./resourcePlaces'), import('./extensions/LinkedFollower'), import('./extensions/openLinked'), import('./extensions/ServesFollowers')]);
+    await Promise.all([import('./detail/resourcePlaces'), import('./extensions/LinkedFollower'), import('./extensions/openLinked'), import('./extensions/ServesFollowers')]);
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));

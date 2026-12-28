@@ -1,4 +1,4 @@
-import type { DetailScope } from '../detailScope';
+import type { DetailScope } from '../detail/detailScope';
 import type { ShownReading } from '../../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
