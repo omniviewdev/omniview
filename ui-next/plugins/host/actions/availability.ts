@@ -1,5 +1,5 @@
 import { exactAt, type ActionAvailability, type ActionScalar, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
-import { isWithin, pointerOf } from '../pointer';
+import { isWithin, pointerOf } from './pointer';
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';

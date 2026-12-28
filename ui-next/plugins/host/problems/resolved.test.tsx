@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { Resolved } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { HomeContent } from '../homePage';
 import ProblemsTool from './ProblemsTool';
 import { createHostProblems } from './store';

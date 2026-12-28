@@ -11,10 +11,10 @@ import type { RecordedStore } from '../../shell/settings/model/recordedConnectio
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
 import { liveStatus } from '../../shell/settings/runtime';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/contributions';
+import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { createLinkHandler } from '../../plugins/host/pages/links';
-import { Published } from '../../plugins/host/published';
+import { Published } from '../../plugins/host/context/published';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble, LIVE_STATE } from '../../testing/graphDouble';

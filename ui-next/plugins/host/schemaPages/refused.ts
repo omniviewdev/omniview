@@ -1,6 +1,6 @@
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { pointerOf } from '../pointer';
+import { pointerOf } from '../actions/pointer';
 import { member, readingOf, same } from './editDraft';
 import { reader, VALUE_DEPTH, type Node } from './typeSchema';
 

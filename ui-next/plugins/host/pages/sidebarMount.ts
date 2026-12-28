@@ -6,7 +6,7 @@ import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/
 import { LIMITS } from '../../../shell/core/tabs/types';
 import { line } from '../../../shell/core/notices/text';
 import type { ConnectionsState, ConnectionsStore } from '../connections/store';
-import { connectionOf, readsNoConnection } from '../contributions';
+import { connectionOf, readsNoConnection } from '../context/contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from '../extensions/extensionAuthority';
 import { pluginOf } from '../extensions/extensionDeclarations';
 import { contributorSignature, ownMark } from '../notices/notices';

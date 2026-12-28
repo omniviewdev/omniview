@@ -4,7 +4,7 @@ import { createElement, useEffect } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
-import type { PluginSource } from './contributions';
+import type { PluginSource } from './context/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

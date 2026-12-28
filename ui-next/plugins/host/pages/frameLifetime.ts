@@ -1,6 +1,6 @@
 import type { TabRoute, TabsState, TabsStore } from '../../../shell/core/tabs';
-import { routeKey, type PageFrame } from '../contributions';
-import { Published } from '../published';
+import { routeKey, type PageFrame } from '../context/contributions';
+import { Published } from '../context/published';
 
 // A page frame (what a mounted page told the window of itself: its tab, its path, its scope lane) is kept by the route's key, because two tabs at one route show one page and the model asks `Contributions.describe` by route.
 // A page publishes it when it mounts and never takes it back, so a table that held every frame would grow with every route a person ever visited. A frame lives as long as a tab is at its route:

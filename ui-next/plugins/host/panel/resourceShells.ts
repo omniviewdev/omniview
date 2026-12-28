@@ -8,7 +8,7 @@ import type { TerminalFeedHandle } from '../../../shell/panel/terminal/feed';
 import type { TerminalSessions } from '../../../shell/panel/terminal/TerminalSessions';
 import type { ConnectionsStore } from '../connections/store';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import type { ContextOf } from '../pages/tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
 

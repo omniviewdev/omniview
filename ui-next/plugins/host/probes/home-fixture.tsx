@@ -5,7 +5,7 @@ import { Profiler, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createRecents, type ActionResult, type ConnectionActions, type ConnectionState, type ConnectionsState, type ConnectionsStore, type HostConnection, type HostConnections } from '../connections';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { HomeContent } from '../homePage';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { COUNT, PLUGIN, connectionsOf } from './home-world.mjs';

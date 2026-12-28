@@ -4,7 +4,7 @@ import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/res
 import type { SelectedRows } from '../../../page/selection';
 import { PAGE_CONTEXT_LIMITS, type SelectionV1 } from '../../../shell/core/context';
 import type { RowReference } from '../actions/pages';
-import { useSelectionWriter } from '../context';
+import { useSelectionWriter } from '../context/context';
 
 // What is selected in a list, as the page context holds it (`SelectionV1`). The count is the selection's own. A row is named only where an action from the same page would target it (`referenceOf`: the displayed record of the row, read in the connection
 // the page is read in, of a type the page lists), so the record never names what a bulk action would refuse. The per-tab store bounds and copies what is written here (`admitSelection`); this reads the rows only as far as that bound needs.

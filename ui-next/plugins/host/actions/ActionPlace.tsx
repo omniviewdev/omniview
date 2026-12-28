@@ -3,7 +3,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useCallback, useContext, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog, ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { connectionNameOf, type ConnectionNames } from '../connectionName';
+import { connectionNameOf, type ConnectionNames } from '../connections/connectionName';
 import { drawnText } from '../../../consent/words';
 import { actionTitle, counted } from './title';
 import type { ActionItemV1 } from './types';
@@ -84,7 +84,7 @@ function Chosen({ chosen, kinds }: { readonly chosen: readonly ResourceAddress[]
 }
 
 /**
- * Where an action runs, as chips: first the connection, which is said by its name and never by its key (`../connectionName.ts`), then the type of its target and the parts of its scope. All are shown. The items are one action's
+ * Where an action runs, as chips: first the connection, which is said by its name and never by its key (`../connections/connectionName.ts`), then the type of its target and the parts of its scope. All are shown. The items are one action's
  * targets: several for a batch, where a part with several values is their number and the list of them.
  */
 export function ActionPlace({ id, items, names }: { readonly id?: string | undefined; readonly items: readonly ActionItemV1[]; readonly names: ConnectionNames }) {

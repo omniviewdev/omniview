@@ -1,6 +1,6 @@
 import { vi, type Mock } from 'vitest';
 import type { PluginEntry } from '../../../plugins/loader/pluginStore';
-import type { PluginSource } from '../../../plugins/host/contributions';
+import type { PluginSource } from '../../../plugins/host/context/contributions';
 import { fakeEvents, type FakeEvents } from '../../../plugins/testing';
 import type { CatalogPlugin, RegistryClient, Release } from './catalog';
 import type { ActionFailure, PluginActions, PluginsModelDeps } from './model';

@@ -3,7 +3,7 @@ import type { NoticesStore } from '../../../shell';
 import { hostAgentServer } from '../../../shell/settings/agentServerService';
 import { isNotSaved } from '../../../shell/settings/model/failureText';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
-import type { PageContextSource } from '../context';
+import type { PageContextSource } from './context';
 import { publishPageContext, type PageShared, type PageSharingHost } from './publisher';
 import { SharingItem, type SharedStore } from './SharingItem';
 import { watchSharingNotice, type SharingServer } from './sharingNotice';

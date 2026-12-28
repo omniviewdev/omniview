@@ -1,7 +1,7 @@
 import { FormActions, Notice, Sheet, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { connectionNameOf, type ConnectionNames } from '../connectionName';
+import { connectionNameOf, type ConnectionNames } from '../connections/connectionName';
 import { componentOf } from '../pages/lazyPart';
 import type * as DialogModule from './ActionDialog';
 import type { ActionDialogProps } from './ActionDialog';

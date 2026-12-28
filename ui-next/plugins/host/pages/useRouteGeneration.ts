@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { TabRoute } from '../../../shell/core/tabs';
-import { routeKey } from '../contributions';
+import { routeKey } from '../context/contributions';
 import type { PageFrames } from './frameLifetime';
 
 /**

@@ -1,5 +1,5 @@
 import type { SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
-import { pointerOf } from '../pointer';
+import { pointerOf } from './pointer';
 import { pluginSays } from './availability';
 import { EXPECTED_SOURCE_REVISION } from './parameters';
 

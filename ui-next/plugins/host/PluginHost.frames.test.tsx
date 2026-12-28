@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Route, TabId } from '../../shell';
 import { acme, answering, startedOn, widgetPage } from '../testing';
-import { routeKey } from './contributions';
+import { routeKey } from './context/contributions';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

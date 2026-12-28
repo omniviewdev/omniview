@@ -5,7 +5,7 @@ import type { PageSignIn } from '../../../page/signIn';
 import { useReportSettled, type Route, type TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections/store';
 import type { HostConnection } from '../connections/types';
-import { routeKey } from '../contributions';
+import { routeKey } from '../context/contributions';
 import type { PageFrames } from './frameLifetime';
 import { SelectionCleared } from './pageSelection';
 import { PlaceholderPage } from './PlaceholderPage';

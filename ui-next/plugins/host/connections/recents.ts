@@ -1,5 +1,5 @@
 import type { TabRoute } from '../../../shell/core/tabs';
-import { connectionOf } from '../contributions';
+import { connectionOf } from '../context/contributions';
 
 // The connections a person used last, most recent first (HM2): what Home lists as Recent and what a plugin opened with no connection falls back to (`contributions.ts`, rule R4). Framework-free, like the connection store: React
 // reads it through `useSyncExternalStore` (`getSnapshot` is the same array until something in it changes).

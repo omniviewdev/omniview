@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ConnectionVerbs } from './connections';
-import { createQuestions } from './connections/questions';
-import { LOGGING_IN } from './connections/words';
+import type { ConnectionVerbs } from '.';
+import { createQuestions } from './questions';
+import { LOGGING_IN } from './words';
 import { connectionsHostsOf } from './connectionsHost';
-import { connection, connectionStore, hostConnections } from './homeTesting';
+import { connection, connectionStore, hostConnections } from '../homeTesting';
 
 // What a custom page reads of its plugin's connections (KL2, KL4): the window's own list cut to one plugin, and what opening, starting, checking, stopping, removing and reading again ask of the window. The window is a fake store, fake actions and fake verbs.
 

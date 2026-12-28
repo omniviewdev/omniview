@@ -7,7 +7,7 @@ import type { DrawFinding, Operations } from '../../shell/panel/operations';
 import type { OpenSubject } from '../../shell/panel/subject';
 import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
 import type { HostConnections } from './connections';
-import type { PluginSource } from './contributions';
+import type { PluginSource } from './context/contributions';
 import type { SlotSwitch } from './extensions/slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).

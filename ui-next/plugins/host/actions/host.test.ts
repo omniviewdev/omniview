@@ -6,7 +6,7 @@ import { createTabsStore, type Route } from '../../../shell';
 import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
 import { acme } from '../../testing';
-import { createPageContext, type PageContextDeps } from '../context';
+import { createPageContext, type PageContextDeps } from '../context/context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';

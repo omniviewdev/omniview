@@ -1,6 +1,6 @@
 import type { Schema, Value } from '@omniviewdev/runtime/ui/v2';
 import { expect, it } from 'vitest';
-import { pointerOf } from '../pointer';
+import { pointerOf } from './pointer';
 import { readParameters, type ParameterIssue } from './parameters';
 
 function input(schema: Schema, draft: Record<string, unknown>, revision?: string): Value {

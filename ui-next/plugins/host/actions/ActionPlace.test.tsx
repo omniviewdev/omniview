@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, expect, it } from 'vitest';
-import { ConnectionNames } from '../connectionName';
+import { ConnectionNames } from '../connections/connectionName';
 import { ActionPlace } from './ActionPlace';
 import { actionTitle } from './title';
 import type { ActionItemV1 } from './types';
