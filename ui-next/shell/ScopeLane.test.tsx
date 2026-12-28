@@ -151,7 +151,8 @@ describe('a face with a cue', () => {
     const button = screen.getByRole('button', { name: 'Zones: All zones' });
 
     expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
-    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Items');
+    // Where it does not fit whole it is not drawn: the tip of the face says it.
+    expect(button).toHaveAttribute('data-ov-tip', 'All zones\nDoes not filter Items');
     expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button).not.toContainElement(cue);
   });
@@ -163,6 +164,7 @@ describe('a face with a cue', () => {
     expect(within(lane).queryAllByRole('button')).toHaveLength(0);
     expect(lane).toHaveTextContent('Zones: All zones');
     expect(screen.getByText('Does not filter Items')).toBeInTheDocument();
+    expect(lane.querySelector('[data-shell-part="scopeFace"]')).toHaveAttribute('data-ov-tip', 'All zones\nDoes not filter Items');
   });
 
   it('is read with the face when it takes the focus: the button is described by the cue', () => {

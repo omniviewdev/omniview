@@ -1,5 +1,5 @@
 /* Scope sits in the window header's scope track (`TopRow.module.css`), a size the window gives it and the page cannot change. The group uses its contents' width up to the track, at the track's end.
-   When the track is full the cue gives its text up first, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
+   When the track is full the cue goes first, whole, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
   .lane {
     /* stylelint-disable-next-line property-disallowed-list -- scope pickers and their popovers must not drag the native window */
@@ -104,14 +104,22 @@
     color: var(--ov-icon);
   }
 
-  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  /* One muted line after a face, 12 px, that is drawn whole or not at all: beside the empty box before it the text goes to a second line where it does not fit, and the box shows one line. It is read either way. */
   .cue {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     min-inline-size: 0;
+    block-size: var(--ov-lh-16);
     overflow: hidden;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .cue::before {
+    block-size: 100%;
+    content: '';
   }
 }
