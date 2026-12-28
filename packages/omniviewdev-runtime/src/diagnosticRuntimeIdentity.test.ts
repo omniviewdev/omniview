@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDiagnosticRuntimeIdentity, registerDiagnosticRuntime } from './diagnosticRuntimeIdentity';
+import {
+  createDiagnosticRuntimeIdentity,
+  registerDiagnosticRuntime,
+} from './diagnosticRuntimeIdentity';
 
-type Registration = {
-  windowName: string;
-  token: string;
-  pending?: boolean;
-};
+type Registration = { windowName: string; token: string; pending?: boolean };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -20,7 +19,9 @@ describe('diagnostic runtime startup identity', () => {
     const client = {
       async Register(): Promise<Registration> {
         registrations++;
-        return browserConnected ? { windowName: 'browser-3', token: 'browser-lease' } : { pending: true, windowName: '', token: '' };
+        return browserConnected
+          ? { windowName: 'browser-3', token: 'browser-lease' }
+          : { pending: true, windowName: '', token: '' };
       },
       Unregister: vi.fn(async () => undefined),
     };
@@ -60,14 +61,17 @@ describe('diagnostic runtime startup identity', () => {
     const identity = createDiagnosticRuntimeIdentity();
     const client = {
       Register: vi.fn(async (): Promise<Registration> => {
-        throw new Error('private transport details'); 
+        throw new Error('private transport details');
       }),
       Unregister: vi.fn(async () => undefined),
     };
     const stop = registerDiagnosticRuntime(client, identity);
     await vi.advanceTimersByTimeAsync(6000);
     expect(client.Register).toHaveBeenCalledOnce();
-    expect(identity.getSnapshot()).toEqual({ windowName: null, identityError: 'Extension diagnostics runtime identity is unavailable.' });
+    expect(identity.getSnapshot()).toEqual({
+      windowName: null,
+      identityError: 'Extension diagnostics runtime identity is unavailable.',
+    });
     stop();
   });
 
@@ -76,15 +80,18 @@ describe('diagnostic runtime startup identity', () => {
     const identity = createDiagnosticRuntimeIdentity();
     const oldRegistration = Promise.withResolvers<Registration>();
     const unregister = vi.fn(async () => undefined);
-    const stopOld = registerDiagnosticRuntime({
-      Register: async () => oldRegistration.promise,
-      Unregister: unregister,
-    }, identity);
+    const stopOld = registerDiagnosticRuntime(
+      { Register: async () => oldRegistration.promise, Unregister: unregister },
+      identity,
+    );
     stopOld();
-    const stopNew = registerDiagnosticRuntime({
-      Register: async () => ({ windowName: 'browser-4', token: 'new-lease' }),
-      Unregister: unregister,
-    }, identity);
+    const stopNew = registerDiagnosticRuntime(
+      {
+        Register: async () => ({ windowName: 'browser-4', token: 'new-lease' }),
+        Unregister: unregister,
+      },
+      identity,
+    );
     await vi.advanceTimersByTimeAsync(0);
     oldRegistration.resolve({ windowName: 'browser-3', token: 'old-lease' });
     await vi.advanceTimersByTimeAsync(0);

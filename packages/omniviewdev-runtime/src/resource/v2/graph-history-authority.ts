@@ -31,17 +31,23 @@ import type { ResolveTargetRequest } from './host';
 export type Cancellable<T> = PromiseLike<T> & { readonly cancel: () => void };
 
 /** A read that can be cancelled: the promise itself, and the function that ends it. */
-const cancellable = <T>(promise: Promise<T>, cancel: () => void): Cancellable<T> => Object.assign(promise, { cancel });
+const cancellable = <T>(promise: Promise<T>, cancel: () => void): Cancellable<T> =>
+  Object.assign(promise, { cancel });
 
 /**
  * What a window needs of a resolved target: the authority the host issued for it, and, when the resolution names it, the provider of the kind. The runtime's `ResolvedResourceTarget` is one. A resource whose address names another provider than
  * the one the connection's plugin serves the kind under is refused before any read.
  */
-export type ResolvedAuthority = { readonly target: { readonly authority: string; readonly provider?: string | undefined } };
+export type ResolvedAuthority = {
+  readonly target: { readonly authority: string; readonly provider?: string | undefined };
+};
 
 /** What the decorator asks of a connection's plugin to know the authority that is current: the runtime's `ResourceClient.ResolveTarget`. */
 export type AuthorityClient = {
-  readonly resolve: (plugin: string, request: ResolveTargetRequest) => Cancellable<ResolvedAuthority>;
+  readonly resolve: (
+    plugin: string,
+    request: ResolveTargetRequest,
+  ) => Cancellable<ResolvedAuthority>;
 };
 
 /** The reads of the graph history that a window makes, as `GraphQueryClient` offers them: each answers a promise that can be cancelled. */
@@ -63,26 +69,42 @@ const isReset = (error: unknown): boolean => {
 };
 
 /** The refusal of a resource whose address names another provider than the connection's plugin serves its kind under, in the shape of the host's own refusals (`parseAppError` reads it). Nothing was asked of the history. */
-const foreignProvider = (): unknown => ({ code: 'INVALID_REQUEST', title: 'Invalid request', message: 'The resource does not belong to the plugin of this connection.' });
+const foreignProvider = (): unknown => ({
+  code: 'INVALID_REQUEST',
+  title: 'Invalid request',
+  message: 'The resource does not belong to the plugin of this connection.',
+});
 
 /** The reference with the authority that is current. */
-const withAuthority = (reference: ResourceReference, authority: string): ResourceReference => ({ ...reference, address: { ...reference.address, authority } });
+const withAuthority = (reference: ResourceReference, authority: string): ResourceReference => ({
+  ...reference,
+  address: { ...reference.address, authority },
+});
 
 /**
  * The reads of `history` that name a resource, made with the authority that is current for its connection and kind. The authority of a kind is resolved once and kept, for every read of that kind; it is forgotten when its resolution fails, and
  * when the host says it is no longer current. A read that names no resource (the whole history, the coverage of a connection, a find) is passed on as it is. Whatever else `history` holds is kept as it is.
  */
-export function withCurrentAuthority<Port extends GraphHistoryReads>(history: Port, client: AuthorityClient): Port {
+export function withCurrentAuthority<Port extends GraphHistoryReads>(
+  history: Port,
+  client: AuthorityClient,
+): Port {
   const kept = new Map<string, Promise<ResolvedAuthority['target']>>();
 
   // The promise that is returned is the one that is kept: which authority a read used is told by its identity, and an async function would return another.
-  const targetOf = (key: string, plugin: string, connection: string, type: string): Promise<ResolvedAuthority['target']> => {
+  const targetOf = (
+    key: string,
+    plugin: string,
+    connection: string,
+    type: string,
+  ): Promise<ResolvedAuthority['target']> => {
     const held = kept.get(key);
     if (held !== undefined) {
       return held;
     }
 
-    const asking = (async (): Promise<ResolvedAuthority['target']> => (await client.resolve(plugin, { route: { connection }, type })).target)();
+    const asking = (async (): Promise<ResolvedAuthority['target']> =>
+      (await client.resolve(plugin, { route: { connection }, type })).target)();
     kept.set(key, asking);
     asking.catch(() => {
       if (kept.get(key) === asking) {
@@ -92,7 +114,9 @@ export function withCurrentAuthority<Port extends GraphHistoryReads>(history: Po
     return asking;
   };
 
-  function through<Request extends { readonly target: GraphTarget }, Answer>(read: (request: Request) => Cancellable<Answer>): (request: Request) => Cancellable<Answer> {
+  function through<Request extends { readonly target: GraphTarget }, Answer>(
+    read: (request: Request) => Cancellable<Answer>,
+  ): (request: Request) => Cancellable<Answer> {
     return (request) => {
       const { reference, pluginID, route } = request.target;
       if (reference === undefined) {
@@ -115,7 +139,10 @@ export function withCurrentAuthority<Port extends GraphHistoryReads>(history: Po
           throw foreignProvider();
         }
 
-        current = read({ ...request, target: { ...request.target, reference: withAuthority(reference, authority) } });
+        current = read({
+          ...request,
+          target: { ...request.target, reference: withAuthority(reference, authority) },
+        });
         return current;
       };
 

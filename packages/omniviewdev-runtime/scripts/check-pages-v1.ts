@@ -20,7 +20,12 @@ function linkPackage(name: string, directory: string): void {
 
 function pack(cwd: string): { directory: string; files: ReadonlyArray<{ path: string }> } {
   type Archive = { name: string; filename: string; files: ReadonlyArray<{ path: string }> };
-  const archive = JSON.parse(execFileSync('pnpm', ['pack', '--ignore-scripts', '--json', '--pack-destination', base], { cwd, encoding: 'utf8' })) as Archive;
+  const archive = JSON.parse(
+    execFileSync('pnpm', ['pack', '--ignore-scripts', '--json', '--pack-destination', base], {
+      cwd,
+      encoding: 'utf8',
+    }),
+  ) as Archive;
   // Extract outside node_modules so the graph crawler follows the package's relative imports.
   const directory = path.join(base, 'packed', archive.name);
   mkdirSync(directory, { recursive: true });
@@ -31,18 +36,33 @@ function pack(cwd: string): { directory: string; files: ReadonlyArray<{ path: st
 
 try {
   const packed = pack(runtime);
-  const manifest = JSON.parse(readFileSync(path.join(packed.directory, 'package.json'), 'utf8')) as {
-    exports: Record<string, unknown>;
-    peerDependencies: Record<string, string>;
-  };
+  const manifest = JSON.parse(
+    readFileSync(path.join(packed.directory, 'package.json'), 'utf8'),
+  ) as { exports: Record<string, unknown>; peerDependencies: Record<string, string> };
   const entry = './pages-v1/index.d.ts';
-  assert.deepEqual(manifest.exports['./ui/pages/v1'], { types: entry }, 'the packed pages entry must have only a types condition');
+  assert.deepEqual(
+    manifest.exports['./ui/pages/v1'],
+    { types: entry },
+    'the packed pages entry must have only a types condition',
+  );
   for (const [name, range] of Object.entries(manifest.peerDependencies)) {
-    assert.ok(!range.startsWith('workspace:'), `packed peer dependency ${name} still has the workspace protocol: ${range}`);
+    assert.ok(
+      !range.startsWith('workspace:'),
+      `packed peer dependency ${name} still has the workspace protocol: ${range}`,
+    );
   }
 
   const graph = crawl(path.join(packed.directory, entry));
-  const problems = violations(graph, ['react', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2', '@omniviewdev/runtime/ui/extensions/v2'], packed.directory);
+  const problems = violations(
+    graph,
+    [
+      'react',
+      '@omniviewdev/kit',
+      '@omniviewdev/runtime/ui/v2',
+      '@omniviewdev/runtime/ui/extensions/v2',
+    ],
+    packed.directory,
+  );
   for (const file of graph.files) {
     const relative = path.relative(packed.directory, file);
     if (!relative.startsWith(`pages-v1${path.sep}`) || !relative.endsWith('.d.ts')) {
@@ -82,11 +102,13 @@ try {
   });
   const diagnostics = ts.getPreEmitDiagnostics(program);
   if (diagnostics.length > 0) {
-    throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-      getCanonicalFileName: (file) => file,
-      getCurrentDirectory: () => base,
-      getNewLine: () => ts.sys.newLine,
-    }));
+    throw new Error(
+      ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+        getCanonicalFileName: (file) => file,
+        getCurrentDirectory: () => base,
+        getNewLine: () => ts.sys.newLine,
+      }),
+    );
   }
   console.log('ui/pages/v1 and ui/testing: packed runtime and Kit typecheck in a strict consumer');
 } finally {

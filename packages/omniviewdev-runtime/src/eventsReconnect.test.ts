@@ -18,7 +18,11 @@ class FakeSocket extends EventTarget {
     FakeSocket.instances.push(this);
   }
 
-  override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void {
+  override addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
     this.listened.push(type);
     super.addEventListener(type, listener, options);
   }
@@ -26,7 +30,10 @@ class FakeSocket extends EventTarget {
 
 function scopeOf() {
   FakeSocket.instances.length = 0;
-  return { WebSocket: FakeSocket as unknown as typeof WebSocket, location: { href: 'http://127.0.0.1:9245/' } };
+  return {
+    WebSocket: FakeSocket as unknown as typeof WebSocket,
+    location: { href: 'http://127.0.0.1:9245/' },
+  };
 }
 
 const open = (socket: unknown): void => {
@@ -37,7 +44,9 @@ describe('the events connection of the page', () => {
   it('withdraws authority on disconnect without waiting for the next open', () => {
     const scope = scopeOf();
     const changes: boolean[] = [];
-    const unsubscribe = createEventsReconnect(scope).observeTransport(connected => changes.push(connected));
+    const unsubscribe = createEventsReconnect(scope).observeTransport((connected) =>
+      changes.push(connected),
+    );
     const first = new scope.WebSocket('ws://localhost/wails/events');
     const second = new scope.WebSocket('ws://localhost/wails/events');
     open(first);
@@ -121,7 +130,10 @@ describe('the events connection of the page', () => {
     const made = new scope.WebSocket('ws://127.0.0.1:9245/wails/events') as unknown as FakeSocket;
     open(made);
     expect(heard).toHaveBeenCalledTimes(1);
-    expect(made.listened, 'one listener of each kind, though the constructor was wrapped twice').toEqual(['open', 'close']);
+    expect(
+      made.listened,
+      'one listener of each kind, though the constructor was wrapped twice',
+    ).toEqual(['open', 'close']);
   });
 
   it('lets two signals on the same scope each hear the events socket', () => {
@@ -147,7 +159,9 @@ describe('the events connection of the page', () => {
     expect(made).toBeInstanceOf(native);
     expect(made).toBeInstanceOf(wrapped);
     expect(wrapped.prototype).toBe(native.prototype);
-    expect([wrapped.CONNECTING, wrapped.OPEN, wrapped.CLOSING, wrapped.CLOSED]).toEqual([0, 1, 2, 3]);
+    expect([wrapped.CONNECTING, wrapped.OPEN, wrapped.CLOSING, wrapped.CLOSED]).toEqual([
+      0, 1, 2, 3,
+    ]);
     class Mine extends wrapped {
       readonly mine = true;
     }
@@ -160,7 +174,9 @@ describe('the events connection of the page', () => {
   it('adds one open and one close listener to an events socket and none to any other socket, which is the real instance, untouched', () => {
     const scope = scopeOf();
     createEventsReconnect(scope).subscribe(vi.fn());
-    const events = new scope.WebSocket('ws://127.0.0.1:9245/wails/events?clientId=x') as unknown as FakeSocket;
+    const events = new scope.WebSocket(
+      'ws://127.0.0.1:9245/wails/events?clientId=x',
+    ) as unknown as FakeSocket;
     const other = new scope.WebSocket('ws://127.0.0.1:9245/some/stream') as unknown as FakeSocket;
     expect(events.listened).toEqual(['open', 'close']);
     expect(other.listened).toEqual([]);
@@ -193,7 +209,10 @@ describe('what the page knows of its events connection', () => {
 
   const opening = () => {
     FakeSocket.instances.length = 0;
-    return { WebSocket: OpeningSocket as unknown as typeof WebSocket, location: { href: 'http://127.0.0.1:9245/' } };
+    return {
+      WebSocket: OpeningSocket as unknown as typeof WebSocket,
+      location: { href: 'http://127.0.0.1:9245/' },
+    };
   };
 
   it('is unknown for a socket it never saw made, down while one that was made is not open, up once it opens, and down when it closes', () => {
@@ -201,7 +220,9 @@ describe('what the page knows of its events connection', () => {
     open(new scope.WebSocket(url));
     const links: EventsLink[] = [];
     const stop = createEventsReconnect(scope).observeLink((link) => links.push(link));
-    expect(links, 'the socket that was open before anything listened is not seen').toEqual(['unknown']);
+    expect(links, 'the socket that was open before anything listened is not seen').toEqual([
+      'unknown',
+    ]);
 
     const second = new scope.WebSocket(url);
     open(second);

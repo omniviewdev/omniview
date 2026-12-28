@@ -11,7 +11,7 @@ const MAX_LITERAL_LENGTH = 10 * MAX_NAME_LENGTH;
 /** How many brackets may be open at once: far past what a build writes, or what an engine parses. */
 const MAX_DEPTH = 10_000;
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-const UNREADABLE = 'The bundle\'s dependency list cannot be read.';
+const UNREADABLE = "The bundle's dependency list cannot be read.";
 const ESCAPE = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|u\{([\da-fA-F]+)\}|(\r\n|[\s\S]))/g;
 /** The characters an escape may stand for itself. */
 const ITSELF = '\'"`\\$';
@@ -21,9 +21,31 @@ const BREAKS = '\n\r\u2028\u2029';
 const SPACE = /\s/;
 const WORD = /[\w$\u0080-\uffff]/;
 /** The words a `/` after which begins a regular expression and not a division. Read with `=== true`: the word looked up is the bundle's. */
-const EXPRESSION_FOLLOWS: Record<string, true> = { return: true, typeof: true, instanceof: true, in: true, of: true, new: true, delete: true, void: true, throw: true, case: true, do: true, else: true, yield: true, await: true };
+const EXPRESSION_FOLLOWS: Record<string, true> = {
+  return: true,
+  typeof: true,
+  instanceof: true,
+  in: true,
+  of: true,
+  new: true,
+  delete: true,
+  void: true,
+  throw: true,
+  case: true,
+  do: true,
+  else: true,
+  yield: true,
+  await: true,
+};
 /** The words whose parentheses a statement follows: a `/` after them begins a regular expression, and a `{` is no function's body. */
-const HEADS: Record<string, true> = { if: true, for: true, while: true, with: true, switch: true, catch: true };
+const HEADS: Record<string, true> = {
+  if: true,
+  for: true,
+  while: true,
+  with: true,
+  switch: true,
+  catch: true,
+};
 /** The token `System . register ( "name" ,` wants next after each of its own, by how many came before; `[` or a literal is told apart where it stands. */
 const HEADER = ['', '.', 'register', '(', '', ','];
 
@@ -112,7 +134,11 @@ function commentEnd(text: Text, at: number): number {
 
   let index = at + 2;
   if (second === '/') {
-    for (let char = charAt(text, index); char !== '' && !BREAKS.includes(char); char = charAt(text, index)) {
+    for (
+      let char = charAt(text, index);
+      char !== '' && !BREAKS.includes(char);
+      char = charAt(text, index)
+    ) {
       index += 1;
     }
 
@@ -143,7 +169,7 @@ function walk(text: Text, from: number, visit: Visit): void {
   // The last token where the next one's meaning depends on it: a word, `.`, `=>`, or `params` for the `)` of a parameter list.
   let last = '';
   let classAt = 0;
-  const unclosed: Record<string, number> = { '"': 0, '\'': 0, '/': 0 };
+  const unclosed: Record<string, number> = { '"': 0, "'": 0, '/': 0 };
 
   const push = (frame: number) => {
     if (open.length > MAX_DEPTH) {
@@ -154,7 +180,7 @@ function walk(text: Text, from: number, visit: Visit): void {
     deferred += frame & BODY ? 1 : 0;
   };
   const pop = (): number => {
-    const frame = open.length > 1 ? open.pop() ?? 0 : 0;
+    const frame = open.length > 1 ? (open.pop() ?? 0) : 0;
     deferred -= (frame & BODY ? 1 : 0) + (frame & ARROW ? 1 : 0);
     classAt = classAt > open.length ? 0 : classAt;
     return frame;
@@ -204,7 +230,7 @@ function walk(text: Text, from: number, visit: Visit): void {
       // `for await (` is still a head.
       next = property ? '' : last === 'for' && word === 'await' ? last : word;
       classAt = next === 'class' ? open.length : classAt;
-    } else if (char === '"' || char === '\'') {
+    } else if (char === '"' || char === "'") {
       if (at >= (unclosed[char] ?? 0)) {
         const closed: number = stringEnd(text, at);
         end = closed > 0 ? closed : end;
@@ -229,7 +255,7 @@ function walk(text: Text, from: number, visit: Visit): void {
     } else if (char === '/') {
       const closed: number = divides || at < (unclosed[char] ?? 0) ? 0 : regexEnd(text, at);
       end = closed > 0 ? closed : end;
-      unclosed[char] = closed < 0 ? -closed : unclosed[char] ?? 0;
+      unclosed[char] = closed < 0 ? -closed : (unclosed[char] ?? 0);
       divides = closed > 0;
     } else if (char === '(' || char === '[' || char === '{') {
       const body = char === '{' && (last === 'params' || last === '=>' || classAt === open.length);
@@ -273,7 +299,10 @@ function walk(text: Text, from: number, visit: Visit): void {
 /** The end of a literal the token may be: a string, or a template with nothing to substitute. */
 function isLiteral(source: string, start: number, end: number): boolean {
   const first = source.charAt(start);
-  return end - start > 1 && (first === '"' || first === '\'' || (first === '`' && source.charAt(end - 1) === '`'));
+  return (
+    end - start > 1 &&
+    (first === '"' || first === "'" || (first === '`' && source.charAt(end - 1) === '`'))
+  );
 }
 
 /** Past the spaces from `at`. */
@@ -323,7 +352,11 @@ function linkedList(text: Text): number | undefined {
 
       const token = source.slice(start, Math.min(end, start + 'register'.length + 1));
       if ((state === 4 || state === 6) && token === '[') {
-        if (linked === undefined || level < linked.level || (level === linked.level && !linked.named)) {
+        if (
+          linked === undefined ||
+          level < linked.level ||
+          (level === linked.level && !linked.named)
+        ) {
           linked = { list: end, level, named: state === 6 };
         }
 
@@ -356,7 +389,7 @@ function mentionedList(text: Text): number | undefined {
     from = found + mention.length;
     let at = pastSpaces(text, from);
     const quote = charAt(text, at);
-    if (quote === '"' || quote === '\'') {
+    if (quote === '"' || quote === "'") {
       // A later mention brings a quote of its own, so no two of these scans cover the same characters for long.
       let char: string;
       do {
@@ -383,25 +416,34 @@ function mentionedList(text: Text): number | undefined {
 
 /** What a literal's text stands for. Only the escapes a build writes are read; another is refused and not guessed at. */
 function decoded(literal: string): string {
-  return literal.replace(ESCAPE, (_, hex: string | undefined, unit: string | undefined, point: string | undefined, other: string | undefined) => {
-    if (other !== undefined) {
-      // A line continuation, which a build writes when it limits its line length, stands for nothing.
-      if (other === '\r\n' || BREAKS.includes(other)) {
-        return '';
+  return literal.replace(
+    ESCAPE,
+    (
+      _,
+      hex: string | undefined,
+      unit: string | undefined,
+      point: string | undefined,
+      other: string | undefined,
+    ) => {
+      if (other !== undefined) {
+        // A line continuation, which a build writes when it limits its line length, stands for nothing.
+        if (other === '\r\n' || BREAKS.includes(other)) {
+          return '';
+        }
+
+        if (ITSELF.includes(other)) {
+          return other;
+        }
       }
 
-      if (ITSELF.includes(other)) {
-        return other;
+      const code = Number.parseInt(hex ?? unit ?? point ?? '', 16);
+      if (Number.isNaN(code) || code > 0x10ffff) {
+        throw new Error(UNREADABLE);
       }
-    }
 
-    const code = Number.parseInt(hex ?? unit ?? point ?? '', 16);
-    if (Number.isNaN(code) || code > 0x10FFFF) {
-      throw new Error(UNREADABLE);
-    }
-
-    return String.fromCodePoint(code);
-  });
+      return String.fromCodePoint(code);
+    },
+  );
 }
 
 /**
@@ -410,7 +452,10 @@ function decoded(literal: string): string {
  * name over 512 characters or with a control or format character, an escape that no build writes, a quote in the list that opens no literal, or more
  * than 10000 brackets open at once.
  */
-export function readDependencies(source: string, work: ReadingWork = { visited: 0 }): readonly string[] | undefined {
+export function readDependencies(
+  source: string,
+  work: ReadingWork = { visited: 0 },
+): readonly string[] | undefined {
   const text = { source, work };
   const list = linkedList(text) ?? mentionedList(text);
   if (list === undefined) {
@@ -437,7 +482,7 @@ export function readDependencies(source: string, work: ReadingWork = { visited: 
       }
 
       names.push(name);
-    } else if (end - start === 1 && (first === '"' || first === '\'')) {
+    } else if (end - start === 1 && (first === '"' || first === "'")) {
       // A quote that opens no literal (a raw line break in a name, a text cut short): the bundle does not parse.
       throw new Error(UNREADABLE);
     }

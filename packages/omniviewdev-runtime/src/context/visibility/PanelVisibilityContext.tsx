@@ -18,7 +18,17 @@ export function usePanelVisible(): boolean {
 /**
  * Says whether the panels drawn inside are shown. A panel is shown only when every surface around it says so: a surface that says it is shown inside one that says it is hidden is hidden still.
  */
-export function PanelVisibility({ visible, children }: { readonly visible: boolean; readonly children?: React.ReactNode }): React.ReactElement {
+export function PanelVisibility({
+  visible,
+  children,
+}: {
+  readonly visible: boolean;
+  readonly children?: React.ReactNode;
+}): React.ReactElement {
   const outer = usePanelVisible();
-  return <PanelVisibilityContext.Provider value={outer && visible}>{children}</PanelVisibilityContext.Provider>;
+  return (
+    <PanelVisibilityContext.Provider value={outer && visible}>
+      {children}
+    </PanelVisibilityContext.Provider>
+  );
 }

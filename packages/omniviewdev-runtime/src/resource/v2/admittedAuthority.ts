@@ -3,20 +3,34 @@
 
 const admitted = new Map<string, string>();
 const listeners = new Set<() => void>();
-const keyOf = (plugin: string, route: string, provider: string, type: string) => JSON.stringify([plugin, route, provider, type]);
+const keyOf = (plugin: string, route: string, provider: string, type: string) =>
+  JSON.stringify([plugin, route, provider, type]);
 
-export function noteAdmittedAuthority(plugin: string, route: string, provider: string, type: string, authority: string): void {
+export function noteAdmittedAuthority(
+  plugin: string,
+  route: string,
+  provider: string,
+  type: string,
+  authority: string,
+): void {
   const key = keyOf(plugin, route, provider, type);
   if (admitted.get(key) === authority) return;
   admitted.set(key, authority);
   for (const listener of listeners) listener();
 }
 
-export function admittedAuthority(plugin: string, route: string, provider: string, type: string): string | undefined {
+export function admittedAuthority(
+  plugin: string,
+  route: string,
+  provider: string,
+  type: string,
+): string | undefined {
   return admitted.get(keyOf(plugin, route, provider, type));
 }
 
 export function subscribeAdmittedAuthority(listener: () => void): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }

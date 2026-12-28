@@ -1,4 +1,10 @@
-import { BINDING_VERSION, type Binding, type BindingProjection, type ObjectBinding, type ProblemsBinding } from './binding';
+import {
+  BINDING_VERSION,
+  type Binding,
+  type BindingProjection,
+  type ObjectBinding,
+  type ProblemsBinding,
+} from './binding';
 import type { OpenRequest } from './client';
 import type { ViewOpen } from './store';
 
@@ -17,7 +23,8 @@ export function dataOf(value: unknown): unknown {
   let left = MOST_MEMBERS;
   let over = false;
   const take = (held: unknown, depth: number): unknown => {
-    if (typeof held !== 'object' || held === null) return typeof held === 'function' ? undefined : held;
+    if (typeof held !== 'object' || held === null)
+      return typeof held === 'function' ? undefined : held;
     const names = Object.keys(held);
     left -= names.length;
     over ||= left < 0 || depth >= MOST_DEPTH;
@@ -69,11 +76,20 @@ export function isComplete(binding: ConnectionBinding): boolean {
       return isText(binding.connection) && Array.isArray(binding.types);
     case 'object':
       // A handle is opened before its binding is (`handleBinding.ts`), so what comes here names its subject.
-      return 'subject' in binding && isText(binding.subject?.route?.connection) && isText(binding.subject.reference?.address?.type);
+      return (
+        'subject' in binding &&
+        isText(binding.subject?.route?.connection) &&
+        isText(binding.subject.reference?.address?.type)
+      );
     case 'read': {
       const { target } = binding;
-      return typeof target === 'object' && target !== null && isTextOrAbsent(target.route?.connection)
-        && (!target.reference || isText(target.reference.address?.type)) && isTextOrAbsent(target.typeTarget?.type);
+      return (
+        typeof target === 'object' &&
+        target !== null &&
+        isTextOrAbsent(target.route?.connection) &&
+        (!target.reference || isText(target.reference.address?.type)) &&
+        isTextOrAbsent(target.typeTarget?.type)
+      );
     }
   }
 }
@@ -82,20 +98,50 @@ export function isComplete(binding: ConnectionBinding): boolean {
  * What the store is asked to open for a binding. A reader of a binding holds no resolved target, so it gives the host no label for its records and no provider and authority to check the host's resolution against:
  * the host resolves the target itself, and answers the one it resolved (`ViewDataOpened.target`). The version of the format is written last, so that a value that came from elsewhere cannot name another.
  */
-export function bindingOpenOf(binding: ConnectionBinding, projection?: BindingProjection, contributor?: string): ViewOpen {
+export function bindingOpenOf(
+  binding: ConnectionBinding,
+  projection?: BindingProjection,
+  contributor?: string,
+): ViewOpen {
   const text = JSON.stringify({ ...binding, binding: BINDING_VERSION });
-  const request: OpenRequest = { binding: text, ...(projection === undefined ? {} : { projection: JSON.stringify(projection) }), ...(contributor === undefined ? {} : { contributor }) };
+  const request: OpenRequest = {
+    binding: text,
+    ...(projection === undefined ? {} : { projection: JSON.stringify(projection) }),
+    ...(contributor === undefined ? {} : { contributor }),
+  };
   switch (binding.source) {
     case 'resources':
     case 'schema':
-      return { request, pluginID: binding.plugin, resourceType: binding.type, connection: binding.connection };
+      return {
+        request,
+        pluginID: binding.plugin,
+        resourceType: binding.type,
+        connection: binding.connection,
+      };
     case 'counts':
-      return { request, pluginID: binding.plugin, resourceType: '', connection: binding.connection };
+      return {
+        request,
+        pluginID: binding.plugin,
+        resourceType: '',
+        connection: binding.connection,
+      };
     case 'object': {
       const { subject } = binding as ObjectBinding;
-      return { request, pluginID: binding.plugin, resourceType: subject.reference.address.type, connection: subject.route.connection };
+      return {
+        request,
+        pluginID: binding.plugin,
+        resourceType: subject.reference.address.type,
+        connection: subject.route.connection,
+      };
     }
     case 'read':
-      return { request, pluginID: binding.plugin, resourceType: binding.target.reference?.address.type ?? binding.target.typeTarget?.type ?? '', connection: binding.target.route?.connection, readAction: true };
+      return {
+        request,
+        pluginID: binding.plugin,
+        resourceType:
+          binding.target.reference?.address.type ?? binding.target.typeTarget?.type ?? '',
+        connection: binding.target.route?.connection,
+        readAction: true,
+      };
   }
 }

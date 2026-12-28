@@ -21,7 +21,7 @@ export type HostActionCatalog = {
  * Every descriptor is kept as the host declared it and carries its native pin.
  */
 export const GetHostActions = (): Promise<HostActionCatalog> =>
-  invokeAction<string>('ListHost').then(encoded => {
+  invokeAction<string>('ListHost').then((encoded) => {
     const { revision, entries } = decodeHostActionCatalog(encoded);
     if (!Number.isSafeInteger(revision) || revision < 0 || !Array.isArray(entries)) {
       throw new TypeError('Invalid host action catalog.');
@@ -38,8 +38,9 @@ export const GetHostActions = (): Promise<HostActionCatalog> =>
 
 /** An empty type discovers connection actions, or plugin actions if the route is also empty. */
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
-  invokeAction<string>('ListPinned', pluginID, route, type).then(encoded =>
+  invokeAction<string>('ListPinned', pluginID, route, type).then((encoded) =>
     decodePinnedActionCatalog(encoded).map(({ descriptor, digest }) => {
       descriptorDigests.set(descriptor, digest);
       return descriptor;
-    }));
+    }),
+  );

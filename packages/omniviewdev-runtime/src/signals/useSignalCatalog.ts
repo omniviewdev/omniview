@@ -6,7 +6,12 @@ import { Catalog } from '../bindings/github.com/omniviewdev/omniview/backend/pkg
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
-import { admitSubject, refusalOf, type AdmittedSubject, type SignalSubjectRequest } from './request';
+import {
+  admitSubject,
+  refusalOf,
+  type AdmittedSubject,
+  type SignalSubjectRequest,
+} from './request';
 import { useShared, type Running } from './store';
 
 /** One source's claim to a signal. Its texts are the source's own and untrusted. */
@@ -16,7 +21,12 @@ export interface SignalSourceClaim {
   readonly display: string;
   readonly stream: boolean;
   readonly minIntervalMs: number;
-  readonly source: { readonly pluginId?: string; readonly connectionId?: string; readonly providerId?: string; readonly native?: boolean };
+  readonly source: {
+    readonly pluginId?: string;
+    readonly connectionId?: string;
+    readonly providerId?: string;
+    readonly native?: boolean;
+  };
   readonly provider: { readonly pluginId: string; readonly connectionId: string };
   /** The plugin whose definition the signal is, where it is not the subject's plugin but one that is lent the subject's type. */
   readonly by?: string;
@@ -62,7 +72,20 @@ const loading: CatalogSnapshot = { ...idle, phase: 'loading' };
 const keyPrefix = 'catalog ';
 
 /** The declared members of a claim, copied: what the host sends beside them is no part of the runtime's contract. */
-function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider, by, status, message, dimensions, options }: SignalSourceClaim): SignalSourceClaim {
+function claimOf({
+  kind,
+  unit,
+  display,
+  stream,
+  minIntervalMs,
+  source,
+  provider,
+  by,
+  status,
+  message,
+  dimensions,
+  options,
+}: SignalSourceClaim): SignalSourceClaim {
   const { pluginId, connectionId, providerId, native } = source;
   return {
     kind,
@@ -80,7 +103,12 @@ function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider,
   };
 }
 
-const signalOf = (claim: SignalClaim): SignalClaim => ({ ...claimOf(claim), id: claim.id, alternatives: claim.alternatives.map(claimOf), alternativesCut: claim.alternativesCut });
+const signalOf = (claim: SignalClaim): SignalClaim => ({
+  ...claimOf(claim),
+  id: claim.id,
+  alternatives: claim.alternatives.map(claimOf),
+  alternativesCut: claim.alternativesCut,
+});
 
 /** The key holds the admitted subject whole. */
 function readCatalog(key: string, publish: (snapshot: CatalogSnapshot) => void): Running {
@@ -95,22 +123,28 @@ function readCatalog(key: string, publish: (snapshot: CatalogSnapshot) => void):
       held = loading;
       publish(held);
     }
-    void made.then((answer) => {
-      if (call === made) {
-        held = {
-          phase: 'ready',
-          error: undefined,
-          signals: ((answer?.signals ?? []) as unknown as readonly SignalClaim[]).map(signalOf),
-          failures: (answer?.failures ?? []).map(({ provider, class: of, message }) => ({ provider: { pluginId: provider.pluginId, connectionId: provider.connectionId }, class: of, message })),
-        };
-        publish(held);
-      }
-    }).catch((error: unknown) => {
-      if (call === made) {
-        held = { ...idle, phase: 'error', error: parseAppError(error) };
-        publish(held);
-      }
-    });
+    void made
+      .then((answer) => {
+        if (call === made) {
+          held = {
+            phase: 'ready',
+            error: undefined,
+            signals: ((answer?.signals ?? []) as unknown as readonly SignalClaim[]).map(signalOf),
+            failures: (answer?.failures ?? []).map(({ provider, class: of, message }) => ({
+              provider: { pluginId: provider.pluginId, connectionId: provider.connectionId },
+              class: of,
+              message,
+            })),
+          };
+          publish(held);
+        }
+      })
+      .catch((error: unknown) => {
+        if (call === made) {
+          held = { ...idle, phase: 'error', error: parseAppError(error) };
+          publish(held);
+        }
+      });
   };
 
   ask();
@@ -139,9 +173,12 @@ export function useSignalCatalog(subject: SignalSubjectRequest | undefined): Sig
 
   const key = asked === undefined ? undefined : `${keyPrefix}${JSON.stringify(asked)}`;
   const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, readCatalog);
-  return useMemo(() => ({
-    ...snapshot,
-    ...(refused === undefined ? {} : { phase: 'error' as const, error: refused }),
-    refresh,
-  }), [snapshot, refused, refresh]);
+  return useMemo(
+    () => ({
+      ...snapshot,
+      ...(refused === undefined ? {} : { phase: 'error' as const, error: refused }),
+      refresh,
+    }),
+    [snapshot, refused, refresh],
+  );
 }

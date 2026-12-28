@@ -4,20 +4,27 @@ import { readDependencies } from './imports';
 // What a bundle states about itself before it runs: the dependency list of its first `System.register`. The samples are what Rollup writes for the
 // `system` format (the plugin builds' output), minified and not, and what an old-shell bundle looks like to the new one.
 
-const MINIFIED = 'System.register(["react/compiler-runtime","@omniviewdev/kit","react","react/jsx-runtime"],(function(h,N){"use strict";return{setters:[],execute:(function(){})}}));';
+const MINIFIED =
+  'System.register(["react/compiler-runtime","@omniviewdev/kit","react","react/jsx-runtime"],(function(h,N){"use strict";return{setters:[],execute:(function(){})}}));';
 const READABLE = `System.register(['react', 'react/jsx-runtime', './chunk.js'], function (exports, module) {
   'use strict';
   return { setters: [], execute: function () {} };
 });`;
 
 const registration = (list: string) => `System.register([${list}],function(){});`;
-const quoted = (names: readonly string[]) => registration(names.map((name) => `'${name}'`).join(','));
+const quoted = (names: readonly string[]) =>
+  registration(names.map((name) => `'${name}'`).join(','));
 /** The whole message: nothing of the text that was refused is in it. */
 const REFUSED = /^The bundle's dependency list cannot be read\.$/;
 
 describe('the dependencies a bundle declares', () => {
   it('reads a minified registration', () => {
-    expect(readDependencies(MINIFIED)).toEqual(['react/compiler-runtime', '@omniviewdev/kit', 'react', 'react/jsx-runtime']);
+    expect(readDependencies(MINIFIED)).toEqual([
+      'react/compiler-runtime',
+      '@omniviewdev/kit',
+      'react',
+      'react/jsx-runtime',
+    ]);
   });
 
   it('reads single quotes, spaces and a local chunk', () => {
@@ -25,15 +32,24 @@ describe('the dependencies a bundle declares', () => {
   });
 
   it('reads a registration that follows other code', () => {
-    expect(readDependencies(`var __style = 1;\n${MINIFIED}`)).toEqual(['react/compiler-runtime', '@omniviewdev/kit', 'react', 'react/jsx-runtime']);
+    expect(readDependencies(`var __style = 1;\n${MINIFIED}`)).toEqual([
+      'react/compiler-runtime',
+      '@omniviewdev/kit',
+      'react',
+      'react/jsx-runtime',
+    ]);
   });
 
   it('reads an empty list', () => {
-    expect(readDependencies('System.register([],function(e){return{execute:function(){}}});')).toEqual([]);
+    expect(
+      readDependencies('System.register([],function(e){return{execute:function(){}}});'),
+    ).toEqual([]);
   });
 
   it('reads the dependencies of a named registration', () => {
-    expect(readDependencies('System.register("shared://react", ["a"], function(){});')).toEqual(['a']);
+    expect(readDependencies('System.register("shared://react", ["a"], function(){});')).toEqual([
+      'a',
+    ]);
   });
 
   it('answers nothing for a text that registers nothing', () => {
@@ -41,7 +57,9 @@ describe('the dependencies a bundle declares', () => {
   });
 
   it('passes over a mention that is not followed by a list', () => {
-    expect(readDependencies(`// System.register(name, deps) is the format\n${registration('"a"')}`)).toEqual(['a']);
+    expect(
+      readDependencies(`// System.register(name, deps) is the format\n${registration('"a"')}`),
+    ).toEqual(['a']);
   });
 
   it('reads a list over lines with a trailing comma', () => {
@@ -49,12 +67,16 @@ describe('the dependencies a bundle declares', () => {
   });
 
   it('reads a quote of the other kind and a bracket as part of a name', () => {
-    expect(readDependencies(registration(`"./it's.js", './[id].js'`))).toEqual(["./it's.js", './[id].js']);
+    expect(readDependencies(registration(`"./it's.js", './[id].js'`))).toEqual([
+      "./it's.js",
+      './[id].js',
+    ]);
   });
 });
 
 describe('the caps of a dependency list', () => {
-  const many = (count: number) => Array.from({ length: count }, (_, index) => `./c${String(index)}.js`);
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => `./c${String(index)}.js`);
 
   it('reads 256 names and refuses 257', () => {
     expect(readDependencies(quoted(many(256)))).toHaveLength(256);
@@ -149,10 +171,16 @@ describe('the work of reading', () => {
   const heading = [bar, '// File System', bar].join('\n');
 
   it.each([
-    ['a heading of slashes in a template, as a minified build keeps it', `System.register([],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`],
+    [
+      'a heading of slashes in a template, as a minified build keeps it',
+      `System.register([],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`,
+    ],
     ['the same heading as comments', `${heading}\n${registered}`],
     ['5000 slashes', `${'/'.repeat(5000)}\n${registered}`],
-    ['lines that name an address', `${'// see https://example.com//a//b\n'.repeat(2000)}${registered}`],
+    [
+      'lines that name an address',
+      `${'// see https://example.com//a//b\n'.repeat(2000)}${registered}`,
+    ],
     ['System many times in one comment', `/* ${'System '.repeat(20_000)}*/${registered}`],
     ['System many times before an unclosed comment', 'System/*'.repeat(8192)],
     ['regular expressions that do not close', `${'/['.repeat(32_768)}\n${registered}`],
@@ -166,7 +194,7 @@ describe('the work of reading', () => {
     try {
       readDependencies(source, work);
     } catch (refused) {
-      expect(refused).toEqual(new Error('The bundle\'s dependency list cannot be read.'));
+      expect(refused).toEqual(new Error("The bundle's dependency list cannot be read."));
     }
 
     expect(work.visited).toBeGreaterThan(0);
@@ -174,31 +202,46 @@ describe('the work of reading', () => {
   });
 
   it('reads the list of a bundle whose template holds a heading of slashes', () => {
-    expect(readDependencies(`System.register(["react"],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`)).toEqual(['react']);
+    expect(
+      readDependencies(
+        `System.register(["react"],function(e){return{execute:function(){e("doc",\`\n${heading}\n\`)}}});`,
+      ),
+    ).toEqual(['react']);
   });
 
   // A large bundle registers once, at its head, and may call other `register`s far into it: none of that is read.
   it('does not read past the last thing that could be a registration', () => {
-    expect(readDependencies(`${registered}\nvar a=${'['.repeat(10_001)};x.registerPoints();x.register();'BlinkMacSystemFont';'System settings'`)).toEqual(['a']);
+    expect(
+      readDependencies(
+        `${registered}\nvar a=${'['.repeat(10_001)};x.registerPoints();x.register();'BlinkMacSystemFont';'System settings'`,
+      ),
+    ).toEqual(['a']);
   });
 });
 
 describe('the nesting a text may hold', () => {
-  const nested = (depth: number) => `var a=${'['.repeat(depth)}${']'.repeat(depth)};\n${registration('"a"')}`;
+  const nested = (depth: number) =>
+    `var a=${'['.repeat(depth)}${']'.repeat(depth)};\n${registration('"a"')}`;
 
   it('is read to 10000 brackets and refused past them', () => {
     expect(readDependencies(nested(10_000))).toEqual(['a']);
     expect(() => readDependencies(nested(10_001))).toThrow(REFUSED);
     expect(() => readDependencies('System.register(['.repeat(20_000))).toThrow(REFUSED);
-    expect(() => readDependencies(registration(`${'['.repeat(10_001)}${']'.repeat(10_001)}`))).toThrow(REFUSED);
+    expect(() =>
+      readDependencies(registration(`${'['.repeat(10_001)}${']'.repeat(10_001)}`)),
+    ).toThrow(REFUSED);
   });
 });
 
 // Which registration it is follows SystemJS: `ui-next/plugins/loader/registration.test.ts` holds these readings against SystemJS itself.
 describe('the registration that is read', () => {
   it('is not one that a comment or a string mentions', () => {
-    expect(readDependencies(`/* System.register(["@acme/old"], fn) */\n${registration('"a"')}`)).toEqual(['a']);
-    expect(readDependencies(`var note = 'System.register([])';\n${registration('"a"')}`)).toEqual(['a']);
+    expect(
+      readDependencies(`/* System.register(["@acme/old"], fn) */\n${registration('"a"')}`),
+    ).toEqual(['a']);
+    expect(readDependencies(`var note = 'System.register([])';\n${registration('"a"')}`)).toEqual([
+      'a',
+    ]);
   });
 
   it('is the last anonymous one', () => {
@@ -206,19 +249,31 @@ describe('the registration that is read', () => {
   });
 
   it('is the first named one when there is one', () => {
-    expect(readDependencies(`System.register("x",["a"],f);System.register("y",["b"],f);${registration('"c"')}`)).toEqual(['a']);
+    expect(
+      readDependencies(
+        `System.register("x",["a"],f);System.register("y",["b"],f);${registration('"c"')}`,
+      ),
+    ).toEqual(['a']);
   });
 
   it('is not one inside another registration', () => {
-    expect(readDependencies('System.register(["a"],function(){return{execute:function(){System.register(["b"],f)}}});')).toEqual(['a']);
+    expect(
+      readDependencies(
+        'System.register(["a"],function(){return{execute:function(){System.register(["b"],f)}}});',
+      ),
+    ).toEqual(['a']);
   });
 
   it('is found over spaces and comments between its words', () => {
-    expect(readDependencies('System /* a */ . register // b\n ( /* c */ [ "a" ] , f)')).toEqual(['a']);
+    expect(readDependencies('System /* a */ . register // b\n ( /* c */ [ "a" ] , f)')).toEqual([
+      'a',
+    ]);
   });
 
   // With no registration in the code, the first mention is read, as it always was: a text that was refused for it stays refused.
   it('falls back to the first mention when the code registers nothing', () => {
-    expect(readDependencies('// System.register(["@acme/old"], fn)\nconsole.log(1)')).toEqual(['@acme/old']);
+    expect(readDependencies('// System.register(["@acme/old"], fn)\nconsole.log(1)')).toEqual([
+      '@acme/old',
+    ]);
   });
 });

@@ -8,15 +8,22 @@ import type { VisualStyle } from './types';
  * keys alone and re-renders only when one of them changes. To draw the visual, use the kit's `ResourceGlyph`, which reads the same store.
  */
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined {
-  const subscribe = useCallback((listener: () => void) => {
-    const stopOwn = key ? visualStore.subscribe(key, listener) : undefined;
-    const stopType = typeKey ? visualStore.subscribe(typeKey, listener) : undefined;
-    return () => {
-      stopOwn?.();
-      stopType?.();
-    };
-  }, [key, typeKey]);
-  const get = useCallback(() => (key ? visualStore.get(key) : undefined) ?? (typeKey ? visualStore.get(typeKey) : undefined), [key, typeKey]);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stopOwn = key ? visualStore.subscribe(key, listener) : undefined;
+      const stopType = typeKey ? visualStore.subscribe(typeKey, listener) : undefined;
+      return () => {
+        stopOwn?.();
+        stopType?.();
+      };
+    },
+    [key, typeKey],
+  );
+  const get = useCallback(
+    () =>
+      (key ? visualStore.get(key) : undefined) ?? (typeKey ? visualStore.get(typeKey) : undefined),
+    [key, typeKey],
+  );
   return useSyncExternalStore(subscribe, get, get);
 }
 

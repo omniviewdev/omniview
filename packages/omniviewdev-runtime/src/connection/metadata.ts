@@ -1,8 +1,22 @@
-export type ConnectionMetadataValue = null | boolean | number | string | ConnectionMetadataValue[] | { [key: string]: ConnectionMetadataValue };
-export interface ConnectionMetadataError { code: string; message: string }
+export type ConnectionMetadataValue =
+  | null
+  | boolean
+  | number
+  | string
+  | ConnectionMetadataValue[]
+  | { [key: string]: ConnectionMetadataValue };
+export interface ConnectionMetadataError {
+  code: string;
+  message: string;
+}
 export type ConnectionMetadataEntry =
   | { state: 'current'; value: ConnectionMetadataValue; observedAt: string }
-  | { state: 'stale'; value: ConnectionMetadataValue; observedAt: string; error?: ConnectionMetadataError }
+  | {
+      state: 'stale';
+      value: ConnectionMetadataValue;
+      observedAt: string;
+      error?: ConnectionMetadataError;
+    }
   | { state: 'unavailable'; error: ConnectionMetadataError };
 export interface ConnectionMetadataSnapshot {
   connectionID: string;
@@ -24,4 +38,3 @@ export interface ConnectionMetadataEnvelope {
   connectionID?: string;
   revision?: string;
 }
-

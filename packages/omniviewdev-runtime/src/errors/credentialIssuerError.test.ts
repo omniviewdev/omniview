@@ -39,6 +39,8 @@ describe('CREDENTIAL_ISSUER_UNAVAILABLE', () => {
       requestId: 'host-request',
       recovery: 'reconnect',
     };
-    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(envelope);
+    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(
+      envelope,
+    );
   });
 });

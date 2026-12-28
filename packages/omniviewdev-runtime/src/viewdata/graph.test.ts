@@ -17,8 +17,15 @@ const host = vi.hoisted(() => ({
   visible: vi.fn<(viewId: string, visible: boolean) => Promise<void>>(),
 }));
 
-vi.mock('./client', () => ({ DOCUMENT: 'document-one', Open: host.open, Sync: host.sync, Refresh: host.refresh, Visible: host.visible, Close: vi.fn() }));
-vi.mock('./store', async importOriginal => ({
+vi.mock('./client', () => ({
+  DOCUMENT: 'document-one',
+  Open: host.open,
+  Sync: host.sync,
+  Refresh: host.refresh,
+  Visible: host.visible,
+  Close: vi.fn(),
+}));
+vi.mock('./store', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listenToView: (viewId: string, _cursor: string, listener: (event: unknown) => void) => {
     host.emit = listener;
@@ -33,19 +40,51 @@ vi.mock('./store', async importOriginal => ({
 let reconnect: () => void;
 let link: (heard: 'up' | 'down') => void = () => undefined;
 vi.mock('../eventsReconnect', () => ({
-  onEventsReconnect: (listener: () => void) => { reconnect = listener; return () => undefined; },
-  observeEventsLink: (listener: (heard: 'up' | 'down') => void) => { link = listener; return () => undefined; },
+  onEventsReconnect: (listener: () => void) => {
+    reconnect = listener;
+    return () => undefined;
+  },
+  observeEventsLink: (listener: (heard: 'up' | 'down') => void) => {
+    link = listener;
+    return () => undefined;
+  },
 }));
 
-const READY: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
-const DENIED: DataState = { phase: 'denied', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' } };
-const GONE: DataState = { phase: 'not-found', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' } };
+const READY: DataState = {
+  phase: 'ready',
+  freshness: 'live',
+  coverage: 'complete',
+  source: { owner: 'graph', key: 'k' },
+};
+const DENIED: DataState = {
+  phase: 'denied',
+  freshness: 'stale',
+  coverage: 'unknown',
+  source: { owner: 'graph', key: 'k' },
+  error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' },
+};
+const GONE: DataState = {
+  phase: 'not-found',
+  freshness: 'stale',
+  coverage: 'unknown',
+  source: { owner: 'graph', key: 'k' },
+};
 
 let sequence = 0;
 /** The next event of the generation `generation` of the view, as the host tells it. */
-function told(kind: ViewDataEvent['kind'], generation: string, over: Partial<ViewDataEvent> = {}): void {
+function told(
+  kind: ViewDataEvent['kind'],
+  generation: string,
+  over: Partial<ViewDataEvent> = {},
+): void {
   sequence += 1;
-  host.emit?.({ viewId: 'v1', viewGeneration: generation, sequence: String(sequence), kind, ...over });
+  host.emit?.({
+    viewId: 'v1',
+    viewGeneration: generation,
+    sequence: String(sequence),
+    kind,
+    ...over,
+  });
 }
 
 /** The views a test opened: each is closed when the test ends, as the panel that holds one closes it, so that none keeps listening to the window for the tests after it. */
@@ -57,7 +96,8 @@ async function open(read: GraphRead): Promise<GraphViewClient> {
 }
 
 /** The first page of a feed that a view holds. */
-const firstPageOf = (data: unknown): unknown => (typeof data === 'object' && data !== null && 'first' in data ? data.first : undefined);
+const firstPageOf = (data: unknown): unknown =>
+  typeof data === 'object' && data !== null && 'first' in data ? data.first : undefined;
 
 let hidden = false;
 const hide = (now: boolean): void => {
@@ -91,12 +131,18 @@ describe('a graph view', () => {
     view.subscribe(changed);
     expect(view.getSnapshot().state.phase).toBe('loading');
 
-    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } }, state: READY });
+    told('answer', 'g1', {
+      graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } },
+      state: READY,
+    });
     const first = view.getSnapshot();
     expect(first.data).toEqual({ nodes: [{ id: 1 }] });
     expect(first.state).toEqual(READY);
 
-    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } }, state: READY });
+    told('answer', 'g1', {
+      graph: { read: 'neighbourhood', answer: { nodes: [{ id: 1 }] } },
+      state: READY,
+    });
     expect(view.getSnapshot()).toBe(first);
     expect(changed).toHaveBeenCalledTimes(1);
     expect(host.sync).toHaveBeenCalledTimes(1);
@@ -108,7 +154,9 @@ describe('a graph view', () => {
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
     expect(view.getSnapshot().answers).toBe(1);
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
-    expect(view.getSnapshot().answers, 'an equal answer while steadily ready changes nothing').toBe(1);
+    expect(view.getSnapshot().answers, 'an equal answer while steadily ready changes nothing').toBe(
+      1,
+    );
     told('status', 'g1', { state: { ...READY, freshness: 'stale' } });
     told('status', 'g1', { state: READY });
     told('status', 'g1', { state: { ...READY, phase: 'replaced' } });
@@ -118,7 +166,10 @@ describe('a graph view', () => {
     expect(view.getSnapshot().answers, 'an equal answer after a non-ready state is fresh').toBe(2);
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
     expect(view.getSnapshot().answers).toBe(3);
-    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: GONE });
+    told('answer', 'g1', {
+      graph: { read: 'changes', answer: { changes: [{ at: '2' }] } },
+      state: GONE,
+    });
     expect(view.getSnapshot().answers, 'a subject that is gone withholds its answer').toBe(3);
     expect(view.getSnapshot().data).toBeUndefined();
   });
@@ -126,7 +177,9 @@ describe('a graph view', () => {
   it('counts a delta that the host tells before the `ready` of a recovery, judging it by its own event', async () => {
     const view = await open('changes');
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
-    told('status', 'g1', { state: { ...READY, phase: 'unavailable', freshness: 'stale', coverage: 'unknown' } });
+    told('status', 'g1', {
+      state: { ...READY, phase: 'unavailable', freshness: 'stale', coverage: 'unknown' },
+    });
     expect(view.getSnapshot().answers).toBe(1);
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
     expect(view.getSnapshot().answers).toBe(2);
@@ -140,9 +193,15 @@ describe('a graph view', () => {
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '2' } } });
 
-    expect(view.getSnapshot().data).toEqual({ first: { changes: [] }, deltas: [{ at: '1' }, { at: '2' }] });
+    expect(view.getSnapshot().data).toEqual({
+      first: { changes: [] },
+      deltas: [{ at: '1' }, { at: '2' }],
+    });
 
-    told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [{ at: '1' }] } }, state: READY });
+    told('answer', 'g1', {
+      graph: { read: 'changes', answer: { changes: [{ at: '1' }] } },
+      state: READY,
+    });
     expect(view.getSnapshot().data).toEqual({ first: { changes: [{ at: '1' }] }, deltas: [] });
   });
 
@@ -159,15 +218,37 @@ describe('a graph view', () => {
 
   it('waits for a new generation after a reset, and takes the first event of the next as the new beginning', async () => {
     const view = await open('neighbourhood');
-    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
+    told('answer', 'g1', {
+      graph: { read: 'neighbourhood', answer: { nodes: [1] } },
+      state: READY,
+    });
 
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '2', kind: 'reset', reset: { reason: 'resync' } });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g1',
+      sequence: '2',
+      kind: 'reset',
+      reset: { reason: 'resync' },
+    });
     expect(view.getSnapshot().state.phase).toBe('loading');
     // An event of the generation that was reset is not the next: the view waits for the first of another.
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '3', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [9] } } });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g1',
+      sequence: '3',
+      kind: 'answer',
+      graph: { read: 'neighbourhood', answer: { nodes: [9] } },
+    });
     expect(view.getSnapshot().data).toEqual({ nodes: [1] });
 
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g2', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [2] } }, state: READY });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g2',
+      sequence: '1',
+      kind: 'answer',
+      graph: { read: 'neighbourhood', answer: { nodes: [2] } },
+      state: READY,
+    });
     expect(view.getSnapshot().data).toEqual({ nodes: [2] });
     expect(view.getSnapshot().state).toEqual(READY);
   });
@@ -177,8 +258,21 @@ describe('a graph view', () => {
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [1] } }, state: READY });
     const before = view.getSnapshot();
 
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '2', kind: 'reset', reset: { reason: 'resync' } });
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g2', sequence: '1', kind: 'answer', graph: { read: 'changes', answer: { changes: [1] } }, state: READY });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g1',
+      sequence: '2',
+      kind: 'reset',
+      reset: { reason: 'resync' },
+    });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g2',
+      sequence: '1',
+      kind: 'answer',
+      graph: { read: 'changes', answer: { changes: [1] } },
+      state: READY,
+    });
     const after = view.getSnapshot();
 
     expect(after.data).toEqual(before.data);
@@ -186,10 +280,16 @@ describe('a graph view', () => {
     expect(after.state).toEqual(READY);
   });
 
-  it('closes the host\'s view once, and hears nothing of it afterwards', async () => {
+  it("closes the host's view once, and hears nothing of it afterwards", async () => {
     const view = await open('neighbourhood');
     await view.close();
-    host.emit?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [] } } });
+    host.emit?.({
+      viewId: 'v1',
+      viewGeneration: 'g1',
+      sequence: '1',
+      kind: 'answer',
+      graph: { read: 'neighbourhood', answer: { nodes: [] } },
+    });
 
     expect(host.close).toHaveBeenCalledTimes(1);
     expect(host.emit).toBeUndefined();
@@ -200,15 +300,21 @@ describe('what the host withholds', () => {
   it.each([
     ['a denial', DENIED],
     ['an object that is gone', GONE],
-  ] as const)('clears the answer for %s: what the view held is no longer the reader\'s, and a reader that comes late is told nothing of it', async (_name, state) => {
-    const view = await open('neighbourhood');
-    told('answer', 'g1', { graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
-    expect(view.getSnapshot().data).toEqual({ nodes: [1] });
+  ] as const)(
+    "clears the answer for %s: what the view held is no longer the reader's, and a reader that comes late is told nothing of it",
+    async (_name, state) => {
+      const view = await open('neighbourhood');
+      told('answer', 'g1', {
+        graph: { read: 'neighbourhood', answer: { nodes: [1] } },
+        state: READY,
+      });
+      expect(view.getSnapshot().data).toEqual({ nodes: [1] });
 
-    told('status', 'g1', { state });
-    expect(view.getSnapshot().data).toBeUndefined();
-    expect(view.getSnapshot().state.phase).toBe(state.phase);
-  });
+      told('status', 'g1', { state });
+      expect(view.getSnapshot().data).toBeUndefined();
+      expect(view.getSnapshot().state.phase).toBe(state.phase);
+    },
+  );
 
   it('accepts a retained denial when the host dropped answer 1 and retired the view', async () => {
     const view = await open('neighbourhood');
@@ -217,7 +323,14 @@ describe('what the host withholds', () => {
     expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 0 });
     expect(host.sync).toHaveBeenCalledTimes(1);
     expect(host.listening.has('v1')).toBe(false);
-    late?.({ viewId: 'v1', viewGeneration: 'g1', sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [1] } }, state: READY });
+    late?.({
+      viewId: 'v1',
+      viewGeneration: 'g1',
+      sequence: '1',
+      kind: 'answer',
+      graph: { read: 'neighbourhood', answer: { nodes: [1] } },
+      state: READY,
+    });
     expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 0 });
   });
 
@@ -231,7 +344,12 @@ describe('what the host withholds', () => {
 
     host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c2' });
     await view.refresh();
-    told('answer', 'g2', { viewId: 'v2', sequence: '1', graph: { read: 'changes', answer: { changes: [{ at: '2' }] } }, state: READY });
+    told('answer', 'g2', {
+      viewId: 'v2',
+      sequence: '1',
+      graph: { read: 'changes', answer: { changes: [{ at: '2' }] } },
+      state: READY,
+    });
     expect(view.getSnapshot().data).toEqual({ first: { changes: [{ at: '2' }] }, deltas: [] });
   });
 });
@@ -240,8 +358,21 @@ describe('a view that failed', () => {
   /** Tells events out of order until the view gives up asking the host for the view again. */
   const exhaust = (): void => {
     for (let round = 0; round < 4; round += 1) {
-      host.emit?.({ viewId: 'v1', viewGeneration: `g${String(round)}`, sequence: '1', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [round] } }, state: READY });
-      host.emit?.({ viewId: 'v1', viewGeneration: `g${String(round)}`, sequence: '5', kind: 'answer', graph: { read: 'neighbourhood', answer: { nodes: [round] } } });
+      host.emit?.({
+        viewId: 'v1',
+        viewGeneration: `g${String(round)}`,
+        sequence: '1',
+        kind: 'answer',
+        graph: { read: 'neighbourhood', answer: { nodes: [round] } },
+        state: READY,
+      });
+      host.emit?.({
+        viewId: 'v1',
+        viewGeneration: `g${String(round)}`,
+        sequence: '5',
+        kind: 'answer',
+        graph: { read: 'neighbourhood', answer: { nodes: [round] } },
+      });
     }
   };
 
@@ -274,9 +405,17 @@ describe('a view that failed', () => {
     const view = await open('changes');
     const failed = { viewId: 'v2', pullCursor: 'c2' };
     const next = { viewId: 'v3', pullCursor: 'c3' };
-    host.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.refresh.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
     host.open.mockResolvedValueOnce(failed).mockResolvedValueOnce(next);
-    host.sync.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'Sync failed.' });
+    host.sync.mockRejectedValueOnce({
+      code: 'UNAVAILABLE',
+      title: 'Unavailable',
+      message: 'Sync failed.',
+    });
     const { promise: closing, resolve: release } = Promise.withResolvers<void>();
     host.close.mockResolvedValueOnce(undefined).mockReturnValueOnce(closing);
 
@@ -290,7 +429,11 @@ describe('a view that failed', () => {
     await vi.runAllTimersAsync();
     await recovering;
     expect([...host.listening]).toEqual(['v3']);
-    told('answer', 'g3', { viewId: 'v3', graph: { read: 'changes', answer: { nodes: [3] } }, state: READY });
+    told('answer', 'g3', {
+      viewId: 'v3',
+      graph: { read: 'changes', answer: { nodes: [3] } },
+      state: READY,
+    });
     expect(view.getSnapshot().data).toEqual({ first: { nodes: [3] }, deltas: [] });
     await view.close();
     expect(host.close).toHaveBeenLastCalledWith(next);
@@ -304,13 +447,17 @@ describe('a view that failed', () => {
     expect(host.refresh).toHaveBeenCalledTimes(1);
     expect(host.open).toHaveBeenCalledTimes(1);
 
-    host.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.refresh.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
     await view.refresh();
     expect(host.open).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('the panel\'s visibility', () => {
+describe("the panel's visibility", () => {
   it('is told to the host when it changes, for the view that is open, and for no view that was closed', async () => {
     const view = await open('neighbourhood');
     expect(host.visible).not.toHaveBeenCalled();
@@ -339,12 +486,27 @@ describe('the panel\'s visibility', () => {
     expect(host.visible.mock.calls).toEqual([['v1', false]]);
     pending.resolve();
     await Promise.all([hiding, showing]);
-    expect(host.visible.mock.calls).toEqual([['v1', false], ['v1', true]]);
+    expect(host.visible.mock.calls).toEqual([
+      ['v1', false],
+      ['v1', true],
+    ]);
   });
 
   describe('that the host is too busy to read', () => {
-    const BUSY: DataState = { phase: 'failed', freshness: 'stale', coverage: 'unknown', source: { owner: 'graph', key: 'k' }, error: { code: 'RESOURCE_LIMIT', class: 'busy', message: 'Too many graph requests are running.' } };
-    beforeEach(() => { vi.useFakeTimers(); });
+    const BUSY: DataState = {
+      phase: 'failed',
+      freshness: 'stale',
+      coverage: 'unknown',
+      source: { owner: 'graph', key: 'k' },
+      error: {
+        code: 'RESOURCE_LIMIT',
+        class: 'busy',
+        message: 'Too many graph requests are running.',
+      },
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
 
     it('is asked for again by itself, and keeps what it holds meanwhile', async () => {
       // No random part, so that the wait ends when its number says.
@@ -352,7 +514,10 @@ describe('the panel\'s visibility', () => {
       const view = await open('info');
       told('answer', 'g1', { graph: { read: 'info', answer: { recording: true } }, state: READY });
       told('status', 'g1', { state: BUSY });
-      expect(view.getSnapshot()).toMatchObject({ data: { recording: true }, state: { phase: 'loading' } });
+      expect(view.getSnapshot()).toMatchObject({
+        data: { recording: true },
+        state: { phase: 'loading' },
+      });
       expect(view.getSnapshot().state.error).toBeUndefined();
       await vi.advanceTimersByTimeAsync(99);
       expect(host.refresh).not.toHaveBeenCalled();
@@ -390,10 +555,23 @@ describe('the panel\'s visibility', () => {
   it('says of a denied reopen that it is not shared, where the host says so', async () => {
     const view = await open('changes');
     await view.visible(false);
-    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
-    host.open.mockRejectedValueOnce({ type: 'resource', title: 'Not shared', status: 403, detail: 'Not shared.', code: 'GRANT_DENIED' });
+    host.visible.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
+    host.open.mockRejectedValueOnce({
+      type: 'resource',
+      title: 'Not shared',
+      status: 403,
+      detail: 'Not shared.',
+      code: 'GRANT_DENIED',
+    });
     await view.visible(true);
-    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'GRANT_DENIED', reason: 'not_lent' } });
+    expect(view.getSnapshot().state).toMatchObject({
+      phase: 'denied',
+      error: { code: 'GRANT_DENIED', reason: 'not_lent' },
+    });
   });
 
   it('clears both the first page and deltas when the host denies a reopen after a hidden close', async () => {
@@ -402,8 +580,16 @@ describe('the panel\'s visibility', () => {
     told('answer', 'g1', { graph: { read: 'changes', answer: { changes: [] } }, state: READY });
     told('delta', 'g1', { graph: { read: 'changes', delta: { at: '1' } } });
     await view.visible(false);
-    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
-    host.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Denied', message: 'Not permitted.' });
+    host.visible.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
+    host.open.mockRejectedValueOnce({
+      code: 'FORBIDDEN',
+      title: 'Denied',
+      message: 'Not permitted.',
+    });
     await view.visible(true);
     expect(view.getSnapshot()).toEqual({ data: undefined, state: DENIED, answers: 2 });
     expect(host.listening.size).toBe(0);
@@ -411,7 +597,10 @@ describe('the panel\'s visibility', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     hide(false);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(host.open, 'one initial open and one refusal, no automatic retries').toHaveBeenCalledTimes(2);
+    expect(
+      host.open,
+      'one initial open and one refusal, no automatic retries',
+    ).toHaveBeenCalledTimes(2);
   });
 
   it('says what it holds is stale while the events connection is down, and until the view is built again', async () => {
@@ -423,11 +612,15 @@ describe('the panel\'s visibility', () => {
     expect(view.getSnapshot().state).toMatchObject({ phase: 'ready', freshness: 'stale' });
     expect(view.getSnapshot().data).toBeDefined();
     link('up');
-    expect(view.getSnapshot().state.freshness, 'what was told while it was down is not known').toBe('stale');
+    expect(view.getSnapshot().state.freshness, 'what was told while it was down is not known').toBe(
+      'stale',
+    );
 
     host.open.mockResolvedValueOnce({ viewId: 'v1', pullCursor: 'c1' });
     reconnect();
-    await vi.waitFor(() => { expect(host.listening.has('v1')).toBe(true); });
+    await vi.waitFor(() => {
+      expect(host.listening.has('v1')).toBe(true);
+    });
     sequence = 0;
     told('answer', 'two', { graph: { read: 'changes', answer: { nodes: [] } }, state: READY });
     expect(view.getSnapshot().state).toMatchObject({ phase: 'ready', freshness: 'live' });
@@ -435,7 +628,10 @@ describe('the panel\'s visibility', () => {
 
   it('names its document when it opens a view, and lets go of the view when the page goes', async () => {
     await open('neighbourhood');
-    expect(host.open.mock.calls[0]?.[0]).toMatchObject({ binding: '{}', document: expect.stringMatching(/\S{8,}/) as unknown });
+    expect(host.open.mock.calls[0]?.[0]).toMatchObject({
+      binding: '{}',
+      document: expect.stringMatching(/\S{8,}/) as unknown,
+    });
     expect(host.listening.size).toBe(1);
 
     window.dispatchEvent(new Event('pagehide'));
@@ -467,30 +663,56 @@ describe('the panel\'s visibility', () => {
 
   it('opens the view again when the host closed it for a window that stayed hidden, and keeps what it held until the host answers', async () => {
     const view = await open('neighbourhood');
-    told('answer', 'one', { graph: { read: 'neighbourhood', answer: { nodes: ['a'] } }, state: READY });
+    told('answer', 'one', {
+      graph: { read: 'neighbourhood', answer: { nodes: ['a'] } },
+      state: READY,
+    });
     hide(true);
-    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.visible.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
     host.open.mockResolvedValueOnce({ viewId: 'v2', pullCursor: 'c1' });
 
     hide(false);
-    await vi.waitFor(() => { expect(host.open).toHaveBeenCalledTimes(2); });
+    await vi.waitFor(() => {
+      expect(host.open).toHaveBeenCalledTimes(2);
+    });
     expect(host.sync).toHaveBeenLastCalledWith('v2');
-    expect(view.getSnapshot().data, 'what the view held is shown while the host answers').toEqual({ nodes: ['a'] });
+    expect(view.getSnapshot().data, 'what the view held is shown while the host answers').toEqual({
+      nodes: ['a'],
+    });
     expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale' });
   });
 
   it('does not open the view again for a failed answer that is not the loss of the view, or for a window that is hidden', async () => {
     await open('neighbourhood');
-    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    host.visible.mockRejectedValueOnce({
+      code: 'UNAVAILABLE',
+      title: 'Unavailable',
+      message: 'The host is busy.',
+    });
     hide(true);
     await Promise.resolve();
-    host.visible.mockRejectedValueOnce({ code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' });
+    host.visible.mockRejectedValueOnce({
+      code: 'UNAVAILABLE',
+      title: 'Unavailable',
+      message: 'The host is busy.',
+    });
     hide(false);
     await Promise.resolve();
-    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.visible.mockRejectedValueOnce({
+      code: 'NOT_FOUND',
+      title: 'Not found',
+      message: 'Source view not found.',
+    });
     hide(true);
     await Promise.resolve();
 
-    expect(host.open, 'only a window that is shown asks for the view again, and only when the host does not know it').toHaveBeenCalledTimes(1);
+    expect(
+      host.open,
+      'only a window that is shown asks for the view again, and only when the host does not know it',
+    ).toHaveBeenCalledTimes(1);
   });
 });

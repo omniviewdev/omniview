@@ -1,12 +1,20 @@
 import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useGraphSignalDemand, type GraphSignalDemand, type GraphSignalSubject } from './useGraphSignalDemand';
+import {
+  useGraphSignalDemand,
+  type GraphSignalDemand,
+  type GraphSignalSubject,
+} from './useGraphSignalDemand';
 
 const empty: GraphSignalDemand = { subjects: [], measures: [] };
 const measures = ['latency'];
 
-function subject(id: string, connection = 'route-a', incarnation = 'instance-1'): GraphSignalSubject {
+function subject(
+  id: string,
+  connection = 'route-a',
+  incarnation = 'instance-1',
+): GraphSignalSubject {
   return {
     id,
     resource: {
@@ -14,7 +22,13 @@ function subject(id: string, connection = 'route-a', incarnation = 'instance-1')
       addressKey: id,
       route: { connection },
       reference: {
-        address: { provider: 'inventory', authority: 'account', type: 'objects', scope: [], id: `object-${id}` },
+        address: {
+          provider: 'inventory',
+          authority: 'account',
+          type: 'objects',
+          scope: [],
+          id: `object-${id}`,
+        },
         incarnation,
       },
     },
@@ -28,11 +42,16 @@ type Props = {
 };
 
 function renderDemand(initialProps: Props, wrapper?: typeof StrictMode) {
-  return renderHook(({ subjects, measures, enabled }: Props) => useGraphSignalDemand(subjects, measures, enabled), { initialProps, ...(wrapper === undefined ? {} : { wrapper }) });
+  return renderHook(
+    ({ subjects, measures, enabled }: Props) => useGraphSignalDemand(subjects, measures, enabled),
+    { initialProps, ...(wrapper === undefined ? {} : { wrapper }) },
+  );
 }
 
 function advance(ms: number): void {
-  act(() => { vi.advanceTimersByTime(ms); });
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
 }
 
 const idsOf = (demand: GraphSignalDemand): readonly string[] => demand.subjects.map(({ id }) => id);
@@ -73,7 +92,11 @@ describe('what a publication holds', () => {
   });
 
   it('holds only what the latest call named: a node that left the view is not in the next publication', () => {
-    const { result, rerender } = renderDemand({ subjects: [subject('a'), subject('b'), subject('c')], measures, enabled: true });
+    const { result, rerender } = renderDemand({
+      subjects: [subject('a'), subject('b'), subject('c')],
+      measures,
+      enabled: true,
+    });
     advance(120);
     expect(idsOf(result.current)).toEqual(['a', 'b', 'c']);
 
@@ -84,10 +107,16 @@ describe('what a publication holds', () => {
   });
 
   it('selects 256 subjects in id order after removing duplicates', () => {
-    const unique = Array.from({ length: 260 }, (_, index) => subject(`node-${String(index).padStart(3, '0')}`));
+    const unique = Array.from({ length: 260 }, (_, index) =>
+      subject(`node-${String(index).padStart(3, '0')}`),
+    );
     const preferred = unique.slice(0, 256);
     const duplicates = [...preferred].reverse().flatMap((member) => [member, subject(member.id)]);
-    const { result, rerender } = renderDemand({ subjects: [...duplicates, ...unique.slice(256)], measures, enabled: true });
+    const { result, rerender } = renderDemand({
+      subjects: [...duplicates, ...unique.slice(256)],
+      measures,
+      enabled: true,
+    });
 
     advance(120);
     expect(result.current).toEqual({ subjects: preferred, measures });
@@ -99,7 +128,9 @@ describe('what a publication holds', () => {
 
   it('keeps the first 256 distinct subjects in view, not the 256 with the smallest ids', () => {
     // The caller lists node-256 first and node-000 last. The 257th in view is the one that is left out, although its id sorts first.
-    const inView = Array.from({ length: 257 }, (_, index) => subject(`node-${String(256 - index).padStart(3, '0')}`));
+    const inView = Array.from({ length: 257 }, (_, index) =>
+      subject(`node-${String(256 - index).padStart(3, '0')}`),
+    );
     const { result } = renderDemand({ subjects: inView, measures, enabled: true });
 
     advance(120);
@@ -112,14 +143,22 @@ describe('what a publication holds', () => {
 
   it('holds each metric id once, in order, and never the empty id', () => {
     const subjects = [subject('first')];
-    const { result } = renderDemand({ subjects, measures: ['throughput', '', 'latency', 'throughput'], enabled: true });
+    const { result } = renderDemand({
+      subjects,
+      measures: ['throughput', '', 'latency', 'throughput'],
+      enabled: true,
+    });
 
     advance(120);
     expect(result.current).toEqual({ subjects, measures: ['latency', 'throughput'] });
   });
 
   it('asks for nothing when the only metric id is empty', () => {
-    const { result } = renderDemand({ subjects: [subject('first')], measures: [''], enabled: true });
+    const { result } = renderDemand({
+      subjects: [subject('first')],
+      measures: [''],
+      enabled: true,
+    });
 
     expect(vi.getTimerCount()).toBe(0);
     advance(500);
@@ -144,7 +183,11 @@ describe('what a publication holds', () => {
   });
 
   it('neither publishes nor arms another timer for a render that asks the same', () => {
-    const { result, rerender } = renderDemand({ subjects: [subject('same')], measures, enabled: true });
+    const { result, rerender } = renderDemand({
+      subjects: [subject('same')],
+      measures,
+      enabled: true,
+    });
     for (let render = 0; render < 10; render += 1) {
       rerender({ subjects: [subject('same')], measures: [...measures], enabled: true });
     }
@@ -164,7 +207,11 @@ describe('what a publication holds', () => {
 
 describe('how often a publication is made', () => {
   it('publishes at 250 ms even when the viewport keeps changing', () => {
-    const { result, rerender } = renderDemand({ subjects: [subject('first')], measures, enabled: true });
+    const { result, rerender } = renderDemand({
+      subjects: [subject('first')],
+      measures,
+      enabled: true,
+    });
     advance(100);
     rerender({ subjects: [subject('second')], measures, enabled: true });
     advance(100);
@@ -205,29 +252,36 @@ describe('how often a publication is made', () => {
     { pattern: 'never goes quiet', every: 40, least: 2 },
     // Quiet for just long enough after each change: only the 250 ms between publications holds them back.
     { pattern: 'goes quiet after each change', every: 130, least: 3 },
-  ])('publishes at most once per 250 ms, and still publishes, when the viewport $pattern', ({ every, least }) => {
-    const { result, rerender } = renderDemand({ subjects: [subject('n-0')], measures, enabled: true });
-    const published: number[] = [];
-    let seen = result.current;
-    // The fake clock moves a millisecond at a time, so that each publication is seen at the millisecond it was made.
-    for (let ms = 1; ms <= 800; ms += 1) {
-      if ((ms - 1) % every === every - 1) {
-        rerender({ subjects: [subject(`n-${String(ms)}`)], measures, enabled: true });
+  ])(
+    'publishes at most once per 250 ms, and still publishes, when the viewport $pattern',
+    ({ every, least }) => {
+      const { result, rerender } = renderDemand({
+        subjects: [subject('n-0')],
+        measures,
+        enabled: true,
+      });
+      const published: number[] = [];
+      let seen = result.current;
+      // The fake clock moves a millisecond at a time, so that each publication is seen at the millisecond it was made.
+      for (let ms = 1; ms <= 800; ms += 1) {
+        if ((ms - 1) % every === every - 1) {
+          rerender({ subjects: [subject(`n-${String(ms)}`)], measures, enabled: true });
+        }
+        advance(1);
+        if (result.current !== seen) {
+          seen = result.current;
+          published.push(ms);
+        }
       }
-      advance(1);
-      if (result.current !== seen) {
-        seen = result.current;
-        published.push(ms);
-      }
-    }
 
-    expect(published.length).toBeGreaterThanOrEqual(least);
-    // The change at 0 is published no later than 250 ms after it.
-    expect(published[0]).toBeLessThanOrEqual(250);
-    for (let index = 1; index < published.length; index += 1) {
-      expect((published[index] ?? 0) - (published[index - 1] ?? 0)).toBeGreaterThanOrEqual(250);
-    }
-  });
+      expect(published.length).toBeGreaterThanOrEqual(least);
+      // The change at 0 is published no later than 250 ms after it.
+      expect(published[0]).toBeLessThanOrEqual(250);
+      for (let index = 1; index < published.length; index += 1) {
+        expect((published[index] ?? 0) - (published[index - 1] ?? 0)).toBeGreaterThanOrEqual(250);
+      }
+    },
+  );
 });
 
 describe('when nothing is published', () => {
@@ -236,58 +290,69 @@ describe('when nothing is published', () => {
       setVisibility('hidden');
     }
     const requested = { subjects: [subject('first')], measures };
-    const { result } = renderDemand(mode === 'hidden' ? { ...requested, enabled: true } : requested);
+    const { result } = renderDemand(
+      mode === 'hidden' ? { ...requested, enabled: true } : requested,
+    );
 
     expect(vi.getTimerCount()).toBe(0);
     advance(500);
     expect(result.current).toEqual(empty);
   });
 
-  it.each(['disabled', 'hidden'] as const)('revokes demand when %s and restarts without stale subjects', (mode) => {
-    const original = { subjects: [subject('same')], measures };
-    const queued = { ...original, subjects: [...original.subjects, subject('leaving')] };
-    const latest = { subjects: [subject('same', 'route-b', 'instance-2')], measures: ['throughput'] };
-    const { result, rerender } = renderDemand({ ...original, enabled: true });
-    advance(120);
-    expect(result.current).toEqual(original);
-    advance(1);
-    rerender({ ...queued, enabled: true });
-    advance(100);
+  it.each(['disabled', 'hidden'] as const)(
+    'revokes demand when %s and restarts without stale subjects',
+    (mode) => {
+      const original = { subjects: [subject('same')], measures };
+      const queued = { ...original, subjects: [...original.subjects, subject('leaving')] };
+      const latest = {
+        subjects: [subject('same', 'route-b', 'instance-2')],
+        measures: ['throughput'],
+      };
+      const { result, rerender } = renderDemand({ ...original, enabled: true });
+      advance(120);
+      expect(result.current).toEqual(original);
+      advance(1);
+      rerender({ ...queued, enabled: true });
+      advance(100);
 
-    if (mode === 'disabled') {
-      rerender({ ...queued, enabled: false });
-    } else {
-      setVisibility('hidden');
-    }
-    expect(result.current).toEqual(empty);
-    expect(vi.getTimerCount()).toBe(0);
-    rerender({ ...latest, enabled: mode !== 'disabled' });
-    advance(100);
-    expect(result.current).toEqual(empty);
+      if (mode === 'disabled') {
+        rerender({ ...queued, enabled: false });
+      } else {
+        setVisibility('hidden');
+      }
+      expect(result.current).toEqual(empty);
+      expect(vi.getTimerCount()).toBe(0);
+      rerender({ ...latest, enabled: mode !== 'disabled' });
+      advance(100);
+      expect(result.current).toEqual(empty);
 
-    if (mode === 'disabled') {
-      rerender({ ...latest, enabled: true });
-    } else {
-      setVisibility('visible');
-    }
-    // The old publication was due before the fresh quiet period ends.
-    advance(119);
-    expect(result.current).toEqual(empty);
-    advance(1);
-    expect(result.current).toEqual(latest);
-  });
+      if (mode === 'disabled') {
+        rerender({ ...latest, enabled: true });
+      } else {
+        setVisibility('visible');
+      }
+      // The old publication was due before the fresh quiet period ends.
+      advance(119);
+      expect(result.current).toEqual(empty);
+      advance(1);
+      expect(result.current).toEqual(latest);
+    },
+  );
 
-  it.each(['subjects', 'measures'] as const)('revokes published demand when %s becomes empty', (field) => {
-    const original = { subjects: [subject('first')], measures };
-    const { result, rerender } = renderDemand({ ...original, enabled: true });
-    advance(120);
-    expect(result.current).toEqual(original);
+  it.each(['subjects', 'measures'] as const)(
+    'revokes published demand when %s becomes empty',
+    (field) => {
+      const original = { subjects: [subject('first')], measures };
+      const { result, rerender } = renderDemand({ ...original, enabled: true });
+      advance(120);
+      expect(result.current).toEqual(original);
 
-    rerender({ ...original, [field]: [], enabled: true });
-    expect(result.current).toEqual(empty);
-    advance(250);
-    expect(result.current).toEqual(empty);
-  });
+      rerender({ ...original, [field]: [], enabled: true });
+      expect(result.current).toEqual(empty);
+      advance(250);
+      expect(result.current).toEqual(empty);
+    },
+  );
 
   it('cancels pending work on unmount and gives a new mount only its own demand', () => {
     const old = renderDemand({ subjects: [subject('same')], measures, enabled: true });
@@ -295,7 +360,10 @@ describe('when nothing is published', () => {
     old.unmount();
     expect(vi.getTimerCount()).toBe(0);
 
-    const latest = { subjects: [subject('same', 'route-b', 'instance-2')], measures: ['throughput'] };
+    const latest = {
+      subjects: [subject('same', 'route-b', 'instance-2')],
+      measures: ['throughput'],
+    };
     const { result } = renderDemand({ ...latest, enabled: true });
     advance(119);
     expect(result.current).toEqual(empty);

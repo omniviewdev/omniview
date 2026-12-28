@@ -7,7 +7,14 @@ import * as ViewData from './client';
 import { openSourceDenial } from './failure';
 import { freshAnswers } from './freshness';
 import { busyWait, retryWait } from './retry';
-import { failedState, loadingState, ownState, refusedState, withdraws, type DataState } from './state';
+import {
+  failedState,
+  loadingState,
+  ownState,
+  refusedState,
+  withdraws,
+  type DataState,
+} from './state';
 import { closeHostView, listenToView, viewVisibility } from './store';
 
 /** What a graph view holds now: the answer (a feed's `{ first, deltas }`), and the one state of its binding. An equal delivery is the same object. */
@@ -40,7 +47,8 @@ const MAX_RESYNCS = 3;
 const RESYNC_WINDOW_MS = 10_000;
 
 /** The states in which the host tells nothing of what it withheld: what the view held is no longer the reader's to hold. */
-const withholds = (state: DataState): boolean => state.phase === 'denied' || state.phase === 'not-found';
+const withholds = (state: DataState): boolean =>
+  state.phase === 'denied' || state.phase === 'not-found';
 
 /**
  * Opens a view of a graph binding at the host and keeps what it tells: the answer of the read, in full each time it differs from the last, or for a feed its first page and then each delta of the watch, in order. The view is built in generations, as a
@@ -48,7 +56,11 @@ const withholds = (state: DataState): boolean => state.phase === 'denied' || sta
  * events come on the one topic of the window, told apart by the id of the view, through the one listener of the window (`listenToView`). What a state of the host withholds (a denial, a subject that is gone) clears what the view holds, and the
  * panel's visibility is told to the host (`Visible`): the host closes the view of a window that stays hidden for 5 s, and the view is opened again when the window is shown.
  */
-export async function openGraphView(request: ViewData.OpenRequest, read: GraphRead, signal: AbortSignal): Promise<GraphViewClient> {
+export async function openGraphView(
+  request: ViewData.OpenRequest,
+  read: GraphRead,
+  signal: AbortSignal,
+): Promise<GraphViewClient> {
   const feed = read === 'changes' || read === 'history';
   const asking: ViewData.OpenRequest = { ...request, document: ViewData.DOCUMENT };
   let opened: ViewDataOpened = await ViewData.Open(asking, signal);
@@ -75,7 +87,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   let askingAgain: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
-  const dataNow = (): unknown => (first === undefined ? undefined : feed ? { first, deltas } : first);
+  const dataNow = (): unknown =>
+    first === undefined ? undefined : feed ? { first, deltas } : first;
   const stateNow = (): DataState => {
     if (failed) return failedState('INTERNAL', hostState ?? loadingState);
     if (closed) return ownState('idle', hostState);
@@ -90,8 +103,21 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   function publish(opens = false, delivered = false) {
     const data = opens ? dataNow() : replaceEqualDeep(snapshot.data, dataNow());
     const state = replaceEqualDeep(snapshot.state, stateNow());
-    const next: GraphSnapshot = { data, state, answers: fresh.applied({ accepted: delivered, changed: data !== snapshot.data, phase: state.phase }) };
-    if (next.data === snapshot.data && next.state === snapshot.state && next.answers === snapshot.answers) return;
+    const next: GraphSnapshot = {
+      data,
+      state,
+      answers: fresh.applied({
+        accepted: delivered,
+        changed: data !== snapshot.data,
+        phase: state.phase,
+      }),
+    };
+    if (
+      next.data === snapshot.data &&
+      next.state === snapshot.state &&
+      next.answers === snapshot.answers
+    )
+      return;
     snapshot = next;
     for (const listener of [...listeners]) listener();
   }
@@ -135,14 +161,16 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
 
   const visibility = viewVisibility(() => reopen());
   let panelShown = true;
-  const visibilityChanged = () => visibility.visible(panelShown && (typeof document === 'undefined' || !document.hidden));
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
+  const visibilityChanged = () =>
+    visibility.visible(panelShown && (typeof document === 'undefined' || !document.hidden));
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', visibilityChanged);
 
   function resync() {
     if (closed || failed || !unsubscribe) return;
     awaiting = true;
     const now = Date.now();
-    resyncs = resyncs.filter(time => now - time < RESYNC_WINDOW_MS);
+    resyncs = resyncs.filter((time) => now - time < RESYNC_WINDOW_MS);
     if (resyncs.length >= MAX_RESYNCS) {
       fail();
       return;
@@ -182,7 +210,13 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     }
     let opens = false;
     if (awaiting) {
-      if ((event.kind !== 'answer' && event.kind !== 'status') || event.sequence !== '1' || !event.viewGeneration || event.viewGeneration === generation) return;
+      if (
+        (event.kind !== 'answer' && event.kind !== 'status') ||
+        event.sequence !== '1' ||
+        !event.viewGeneration ||
+        event.viewGeneration === generation
+      )
+        return;
       generation = event.viewGeneration;
       sequence = BigInt(0);
       awaiting = behind = false;
@@ -190,7 +224,11 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       deltas = [];
       opens = true;
     }
-    if (!/^[1-9][0-9]*$/.test(event.sequence) || event.viewGeneration !== generation || BigInt(event.sequence) !== sequence + BigInt(1)) {
+    if (
+      !/^[1-9][0-9]*$/.test(event.sequence) ||
+      event.viewGeneration !== generation ||
+      BigInt(event.sequence) !== sequence + BigInt(1)
+    ) {
       resync();
       return;
     }
@@ -203,7 +241,12 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
         delivers = true;
         break;
       case 'delta':
-        if (!feed || first === undefined || event.graph?.delta === undefined || deltas.length >= MAX_DELTAS) {
+        if (
+          !feed ||
+          first === undefined ||
+          event.graph?.delta === undefined ||
+          deltas.length >= MAX_DELTAS
+        ) {
           resync();
           return;
         }
@@ -233,7 +276,13 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
   }
 
   async function reopen(explicit = false): Promise<void> {
-    if (closed || denied || (!explicit && (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))) return;
+    if (
+      closed ||
+      denied ||
+      (!explicit &&
+        (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))
+    )
+      return;
     recovery ??= (async () => {
       const stopped = stopView();
       failed = false;
@@ -259,12 +308,20 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           if (closed || denied) return;
           const refusal = openSourceDenial(error);
           if (refusal) {
-            deny(refusal.notLent ? refusedState(parseAppError(error), refusal) : failedState(refusal.cause.code, hostState));
+            deny(
+              refusal.notLent
+                ? refusedState(parseAppError(error), refusal)
+                : failedState(refusal.cause.code, hostState),
+            );
             return;
           }
           // Release this listener and its window slot before attempting another open, even on the last failure.
           await stopView();
-          const delay = retryWait(error, attempt, !!replacement && parseAppError(error).code === 'NOT_FOUND');
+          const delay = retryWait(
+            error,
+            attempt,
+            !!replacement && parseAppError(error).code === 'NOT_FOUND',
+          );
           if (closed || denied) return;
           if (delay === undefined) {
             fail();
@@ -272,25 +329,35 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
           }
           awaiting = true;
           publish();
-          await new Promise<void>((resolve) => { setTimeout(resolve, delay); });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, delay);
+          });
         }
       }
-    })().finally(() => { recovery = undefined; });
+    })().finally(() => {
+      recovery = undefined;
+    });
     return recovery;
   }
 
   listen(opened);
   visibility.attach(opened.viewId);
   void visibilityChanged();
-  const stopReconnect = onEventsReconnect(() => { void reopen(); });
+  const stopReconnect = onEventsReconnect(() => {
+    void reopen();
+  });
   const stopLink = observeEventsLink((heard) => {
     if (heard !== 'down') return;
     behind = true;
     publish();
   });
   // A page that goes (a reload, a closed window) lets go of its view, and one that comes back from the page cache opens another.
-  const pageGone = () => { void stopView(); };
-  const pageBack = (event: PageTransitionEvent) => { if (event.persisted) void reopen(); };
+  const pageGone = () => {
+    void stopView();
+  };
+  const pageBack = (event: PageTransitionEvent) => {
+    if (event.persisted) void reopen();
+  };
   if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', pageGone);
     window.addEventListener('pageshow', pageBack);
@@ -302,7 +369,8 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
       window.removeEventListener('pagehide', pageGone);
       window.removeEventListener('pageshow', pageBack);
     }
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', visibilityChanged);
   };
   try {
     await ViewData.Sync(opened.viewId);
@@ -316,7 +384,12 @@ export async function openGraphView(request: ViewData.OpenRequest, read: GraphRe
     }
   }
   return {
-    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     getSnapshot: () => snapshot,
     visible(shown) {
       panelShown = shown;

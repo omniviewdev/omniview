@@ -58,13 +58,19 @@ describe('the visual store', () => {
     vi.useRealTimers();
   });
 
-  it('keeps a record\'s visuals and its parts\', one object per style id, and a record without visuals clears what an earlier one set', () => {
+  it("keeps a record's visuals and its parts', one object per style id, and a record without visuals clears what an earlier one set", () => {
     const { host } = fakeHost();
     const store = new VisualStore(host);
     const pod = resourceVisualKey('pod-a');
     const app = resourceVisualKey('pod-a', ['container', 'app']);
     const sidecar = resourceVisualKey('pod-a', ['container', 'sidecar']);
-    store.admit('pod-a', { self: style(1, { icon: 'layers' }), parts: { 'container/app': style(2, { src: '/_visuals/a.png' }), 'container/sidecar': style(1, { icon: 'layers' }) } });
+    store.admit('pod-a', {
+      self: style(1, { icon: 'layers' }),
+      parts: {
+        'container/app': style(2, { src: '/_visuals/a.png' }),
+        'container/sidecar': style(1, { icon: 'layers' }),
+      },
+    });
     expect(store.get(pod)).toEqual({ id: 1, icon: 'layers' });
     expect(store.get(sidecar)).toBe(store.get(pod));
     expect(Object.isFrozen(store.get(pod))).toBe(true);
@@ -112,17 +118,32 @@ describe('the visual store', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('hears the topic before it asks for the defaults, replaces them on each snapshot, and follows the topic\'s changes', async () => {
-    const fake = fakeHost({ epoch: 'e1', types: { 'type:k/pods': style(10, { icon: 'box' }), 'conn:k/dev': style(11, { tone: 'teal' }) } });
+  it("hears the topic before it asks for the defaults, replaces them on each snapshot, and follows the topic's changes", async () => {
+    const fake = fakeHost({
+      epoch: 'e1',
+      types: {
+        'type:k/pods': style(10, { icon: 'box' }),
+        'conn:k/dev': style(11, { tone: 'teal' }),
+      },
+    });
     const store = new VisualStore(fake.host);
     store.subscribe('type:k/pods', vi.fn());
     store.watch('res:x');
-    expect(fake.host.listen.mock.invocationCallOrder[0]).toBeLessThan(fake.host.types.mock.invocationCallOrder[0]);
+    expect(fake.host.listen.mock.invocationCallOrder[0]).toBeLessThan(
+      fake.host.types.mock.invocationCallOrder[0],
+    );
     await settle();
     expect(store.get('type:k/pods')?.icon).toBe('box');
     expect(store.get('conn:k/dev')?.tone).toBe('teal');
 
-    fake.tell({ epoch: 'e1', set: [['type:k/pods', style(12, { icon: 'layers' })], ['res:x', style(13)]], clear: ['conn:k/dev'] });
+    fake.tell({
+      epoch: 'e1',
+      set: [
+        ['type:k/pods', style(12, { icon: 'layers' })],
+        ['res:x', style(13)],
+      ],
+      clear: ['conn:k/dev'],
+    });
     expect(store.get('type:k/pods')?.icon).toBe('layers');
     expect(store.get('res:x')?.id).toBe(13);
     expect(store.get('conn:k/dev')).toBeUndefined();
@@ -191,9 +212,16 @@ describe('the visual store', () => {
   it('keeps newer sets and clears while accepting untouched defaults from an in-flight snapshot', async () => {
     const key = typeVisualKey('alpha', 'item');
     const removed = typeVisualKey('alpha', 'disabled');
-    const previous = style(1, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] } });
-    const current = style(2, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 4 }] } });
-    const fake = fakeHost({ epoch: 'e1', types: { [key]: previous, [removed]: previous, 'conn:alpha/dev': style(3) } });
+    const previous = style(1, {
+      graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] },
+    });
+    const current = style(2, {
+      graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 4 }] },
+    });
+    const fake = fakeHost({
+      epoch: 'e1',
+      types: { [key]: previous, [removed]: previous, 'conn:alpha/dev': style(3) },
+    });
     const store = new VisualStore(fake.host);
     store.subscribe(key, vi.fn());
     fake.tell({ epoch: 'e1', set: [[key, current]], clear: [removed] });
@@ -210,7 +238,9 @@ describe('the visual store', () => {
 
   it('does not restore a stale graph when the first delta is from a restarted host', async () => {
     const key = typeVisualKey('alpha', 'item');
-    const old = style(1, { graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] } });
+    const old = style(1, {
+      graph: { types: [{ target: { provider: 'alpha', type: '*' }, tier: 1 }] },
+    });
     const fake = fakeHost({ epoch: 'e1', types: { [key]: old } });
     const store = new VisualStore(fake.host);
     store.subscribe(key, vi.fn());
@@ -220,13 +250,19 @@ describe('the visual store', () => {
     expect(store.get(key)).toStrictEqual({ id: 1, icon: 'box' });
   });
 
-  it('drops what the host told of an old epoch and reads the defaults again, but sets again what the window\'s records said', async () => {
+  it("drops what the host told of an old epoch and reads the defaults again, but sets again what the window's records said", async () => {
     const fake = fakeHost({ epoch: 'e1', types: {} });
     const store = new VisualStore(fake.host);
     store.admit('pod-a', { self: style(1, { icon: 'layers' }) });
     store.watch('res:b');
     store.watch('res:c');
-    fake.tell({ epoch: 'e1', set: [['res:b', style(2)], ['res:unheld', style(3)]] });
+    fake.tell({
+      epoch: 'e1',
+      set: [
+        ['res:b', style(2)],
+        ['res:unheld', style(3)],
+      ],
+    });
     expect(store.get(resourceVisualKey('pod-a'))?.icon).toBe('layers');
     expect(store.get('res:b')?.id).toBe(2);
     // A key nothing holds is not kept.
@@ -248,7 +284,7 @@ describe('the visual store', () => {
     expect(store.get('type:k/pods')?.icon).toBe('box');
   });
 
-  it('keeps a resource\'s visuals while a view lists it or a watch holds it, and a bounded number of those only a read told of', () => {
+  it("keeps a resource's visuals while a view lists it or a watch holds it, and a bounded number of those only a read told of", () => {
     const { host } = fakeHost();
     const store = new VisualStore(host);
     store.hold('pod-a');
@@ -272,7 +308,13 @@ describe('the visual store', () => {
   it('counts watches, sends them in batches of at most 1024 once the snapshot is read, takes the answer (parts included, a default cleared), resends after a reconnect and lets go on release', async () => {
     const fake = fakeHost();
     fake.host.watch.mockImplementation(async (keys) => ({
-      bindings: keys.includes('res:pod') ? [['res:pod', style(1)], ['res:pod#container/app', style(2)], ['res:node', null]] : [],
+      bindings: keys.includes('res:pod')
+        ? [
+            ['res:pod', style(1)],
+            ['res:pod#container/app', style(2)],
+            ['res:node', null],
+          ]
+        : [],
       skipped: keys.filter((key) => key.startsWith('res:skip')),
     }));
     const store = new VisualStore(fake.host);
@@ -326,7 +368,8 @@ describe('the visual store', () => {
   it('watches a described thing, and keeps the last ones that scrolled away', async () => {
     const { host, paint } = fakeHost();
     const store = new VisualStore(host);
-    const key = (name: string) => describedVisualKey('kubernetes', 'helm:releases', { chart: name });
+    const key = (name: string) =>
+      describedVisualKey('kubernetes', 'helm:releases', { chart: name });
     const logo = style(7, { src: '/_visuals/a.png', mode: 'image' });
     host.watch.mockResolvedValue({ bindings: [[key('redis'), logo]] });
     const read = vi.fn();
@@ -363,8 +406,22 @@ describe('the visual store', () => {
   });
 
   it('names a described thing by its facts alone, whatever their order', () => {
-    const key = describedVisualKey('kubernetes', 'helm:releases', { chartIcon: 'https://icons.dev/a.svg', chart: 'redis', chartSources: ['https://a.dev'], chartRepository: undefined });
-    expect(key).toBe('like:kubernetes/helm:releases?{"chart":"redis","chartIcon":"https://icons.dev/a.svg","chartSources":["https://a.dev"]}');
-    expect(describedVisualKey('kubernetes', 'helm:releases', { chartSources: ['https://a.dev'], chart: 'redis', chartIcon: 'https://icons.dev/a.svg', other: '' })).toBe(key);
+    const key = describedVisualKey('kubernetes', 'helm:releases', {
+      chartIcon: 'https://icons.dev/a.svg',
+      chart: 'redis',
+      chartSources: ['https://a.dev'],
+      chartRepository: undefined,
+    });
+    expect(key).toBe(
+      'like:kubernetes/helm:releases?{"chart":"redis","chartIcon":"https://icons.dev/a.svg","chartSources":["https://a.dev"]}',
+    );
+    expect(
+      describedVisualKey('kubernetes', 'helm:releases', {
+        chartSources: ['https://a.dev'],
+        chart: 'redis',
+        chartIcon: 'https://icons.dev/a.svg',
+        other: '',
+      }),
+    ).toBe(key);
   });
 });
