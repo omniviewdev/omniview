@@ -79,7 +79,7 @@ function check() {
   );
   refuse(
     notOnMain.filter((file) => existsSync(file)),
-    'lists files in notOnMain that are here now. Format each and remove it, or move it to pending:',
+    'lists files in notOnMain that are here now. Move each to pending, or format it (OXFMT_NEW_FILES=1) and remove it:',
   );
   refuse(
     grown(since, [...pending, ...notOnMain].map(listedPath)),

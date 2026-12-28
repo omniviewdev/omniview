@@ -227,7 +227,8 @@
     "ui-next/shell/updates/notices.ts",
     "ui-next/shell/updates/testing.ts",
     "ui-next/shell/updates/types.ts",
-    "ui-next/shell/updates/words.ts"
+    "ui-next/shell/updates/words.ts",
+    "ui-next/shell/updates/ChannelSwitch.tsx"
   ],
   "notOnMain": [
     ".changeset/connection-gone.md",
@@ -268,7 +269,6 @@
     "ui-next/shell/core/tabs/recent.test.ts",
     "ui-next/shell/core/tabs/restate.ts",
     "ui-next/shell/panel/AllSessions.tsx",
-    "ui-next/shell/panel/SessionLead.tsx",
-    "ui-next/shell/updates/ChannelSwitch.tsx"
+    "ui-next/shell/panel/SessionLead.tsx"
   ]
 }
