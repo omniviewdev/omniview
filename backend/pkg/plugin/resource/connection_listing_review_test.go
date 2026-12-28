@@ -136,3 +136,15 @@ func TestAHoldOfAReplacedPluginSaysNothing(t *testing.T) {
 	defer ctrl.connsMu.RUnlock()
 	assert.Empty(t, ctrl.startFailures["p1"])
 }
+
+// A stop ends the generation before it takes its rows and then the plugin: what gives up in between puts no row back.
+func TestAListThatIsGivenUpDuringAStopPutsNoRowBack(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", lockScopeProvider("route"))
+	generation := ctrl.plugins["p1"]
+	held := []types.Connection{{ID: "route", Name: "route"}}
+	generation.cancel()
+	delete(ctrl.connections, "p1")
+	ctrl.settleFailedList("p1", generation, true, held, held)
+	assert.Empty(t, ctrl.connections["p1"])
+}

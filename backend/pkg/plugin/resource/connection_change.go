@@ -431,7 +431,8 @@ func (c *controller) connectionListChanged(pluginID string) {
 func (c *controller) settleFailedList(pluginID string, generation *pluginState, keep bool, held, listed []types.Connection) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	if c.plugins[pluginID] != generation {
+	// A stop ends the generation before it takes its rows and then the plugin: nothing is put back in between.
+	if c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
 		return
 	}
 	c.keepRefusedLogins(pluginID)

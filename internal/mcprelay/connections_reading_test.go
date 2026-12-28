@@ -95,3 +95,15 @@ func TestAListThatComesWhileItIsReadIsSaidToHaveBeenReading(t *testing.T) {
 	assert.True(t, failed)
 	assert.Equal(t, refusalStillReading, text)
 }
+
+// A list that comes while a call chooses its connection is not said to have held none: whether it was still to come is asked first.
+func TestAListThatComesWhileAConnectionIsChosenIsSaidToHaveBeenReading(t *testing.T) {
+	h := hubRig(t)
+	session := h.connect(t, nil)
+	h.hub.reading = []string{"kubernetes"}
+	h.hub.stateHook = func() { h.hub.reading = nil }
+
+	text, failed := callNow(t, session, &mcp.CallToolParams{Name: "kubernetes_delete_resource", Arguments: map[string]any{actions.MCPConnectionID: "no-such", "name": "cm"}})
+	require.True(t, failed)
+	assert.Equal(t, refusalStillReading, text)
+}
