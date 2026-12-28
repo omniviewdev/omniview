@@ -1867,10 +1867,12 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	// the one a window offers to give back.
 	for i, conn := range conns {
 		cs, isAnswered, err := read.ask(ctx, reading, pluginID, conn, isSilent)
+		if !isAnswered && !isSilent {
+			isSilent, unanswered = true, conn
+			// A start that began while the plugin was asked is answered without it.
+			cs, isAnswered, err = read.ask(ctx, reading, pluginID, conn, isSilent)
+		}
 		if !isAnswered {
-			if !isSilent {
-				isSilent, unanswered = true, conn
-			}
 			cs, err = read.silent(pluginID, conn), nil
 		}
 		if err != nil {

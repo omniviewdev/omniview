@@ -210,3 +210,25 @@ func TestAPluginWhoseConnectionsAreChangingCostsItsOwnRows(t *testing.T) {
 		})
 	}
 }
+
+// A start that begins while the plugin is asked for a state it never says is said to be connecting, not to have failed.
+func TestAStartThatBeginsDuringASilentReadIsSaidToBeConnecting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			ctrl.ExpectStart("hung", id)
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}}
+		registerMockPlugin(ctrl, "hung", provider)
+		ctrl.connections["hung"] = []types.Connection{{ID: "one", Name: "one"}}
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		require.Len(t, states["hung"], 1)
+		assert.Equal(t, types.ConnectionStatusPending, states["hung"][0].Readiness)
+		assert.Nil(t, states["hung"][0].ReadinessError)
+		time.Sleep(silenceFollowTimeout) // The plugin is asked once more, and then given up.
+		synctest.Wait()
+	})
+}
