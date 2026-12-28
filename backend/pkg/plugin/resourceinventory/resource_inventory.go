@@ -1,4 +1,5 @@
-package main
+// Package resourceinventory sets up the background resource inventory of the host.
+package resourceinventory
 
 import (
 	"context"
@@ -15,7 +16,7 @@ import (
 
 const inventoryDisabledMessage = "background resource inventory disabled"
 
-func configureResourceInventory(state *appstate.Service, ctrl resource.Controller, log logging.Logger) (func(context.Context) (func(), error), func()) {
+func Configure(state *appstate.Service, ctrl resource.Controller, log logging.Logger) (func(context.Context) (func(), error), func()) {
 	return startInventorySetup(func() (inventoryAttach, func()) {
 		return openResourceInventory(state, ctrl, log)
 	})

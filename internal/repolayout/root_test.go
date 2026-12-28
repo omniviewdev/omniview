@@ -10,7 +10,7 @@ import (
 )
 
 // The length of testdata/root_go_files.txt. Lower it with every removed line; never raise it.
-const maxRootGoFiles = 107
+const maxRootGoFiles = 103
 
 // The root is `package main`: the composition of the host, not a place for features. testdata/root_go_files.txt lists the files that are
 // there today, and it only gets shorter.
