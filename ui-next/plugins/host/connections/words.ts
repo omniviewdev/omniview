@@ -73,13 +73,19 @@ export function faceOf({ state, face }: Pick<HostConnection, 'state' | 'face'>):
  * The one line a person may be shown about a failure: `text` trimmed, when it is a single plain line of at most 200 characters; else `fallback`. A text with a line break, a stack frame, the word `goroutine`,
  * one that starts like a payload (`{` or `[`), a blank one and one that is longer is never shown.
  */
-export function safeReason(text: string | undefined, fallback: string): string {
-  const line = typeof text === 'string' ? connectionSentence(text.trim()) : '';
+export function plainLine(text: string | undefined, fallback: string): string {
+  const line = typeof text === 'string' ? text.trim() : '';
   if (line === '' || line.length > REASON_LIMIT || line.startsWith('{') || line.startsWith('[') || NOT_A_LINE.test(line)) {
     return fallback;
   }
 
   return line;
+}
+
+/** `plainLine` of a failure of a connection, in a connection's own words where the host's sentence is of any operation. Of nothing else: a port forward has words of its own. */
+export function safeReason(text: string | undefined, fallback: string): string {
+  // The host can send what is no text.
+  return plainLine(typeof text === 'string' ? connectionSentence(text) : undefined, fallback);
 }
 
 /**

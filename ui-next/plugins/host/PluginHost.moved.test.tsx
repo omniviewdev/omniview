@@ -179,8 +179,8 @@ describe('a page of a connection that now points at another cluster', () => {
 
     await user.click(await only.findByRole('button', { name: 'Reconnect' }));
 
-    // The sentence of an error that says nothing of itself; the host's own refusals say theirs.
-    await only.findByText(/Port forwards on it are stopped\. The operation could not be completed\./);
+    // An error that says nothing of itself says what did not happen; the host's own refusals say theirs.
+    await only.findByText(/Port forwards on it are stopped\. The connection was not reconnected\./);
     expect(only.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
   });
 
