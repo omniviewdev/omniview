@@ -15,7 +15,7 @@ export type SwatchOption<Color extends string = DataColor> = {
   readonly disabledReason?: string | undefined;
 };
 
-type SwatchChoices<Color extends string> = {
+export type SwatchPickerProps<Color extends DataColor | KindTileTone = DataColor> = {
   /** The accessible name of the group when no `Field` names it. Inside a `Field` the Field's label names it. */
   readonly label?: string | undefined;
   readonly options: ReadonlyArray<SwatchOption<Color>>;
@@ -30,16 +30,9 @@ type SwatchChoices<Color extends string> = {
   readonly auto?:
     | { readonly color: Color; readonly label: string; readonly onSelect: () => void }
     | undefined;
-};
-
-export type SwatchPickerProps = (
-  | (SwatchChoices<DataColor> & {
-      /** `data` (default) is the data palette; `tone` the eight tones of a visual (`KindTileTone`). */
-      readonly palette?: 'data' | undefined;
-    })
-  | (SwatchChoices<KindTileTone> & { readonly palette: 'tone' })
-) &
-  DataAttributes;
+  /** `data` (default) is the data palette; `tone` the eight tones of a visual (`KindTileTone`). */
+  readonly palette?: 'data' | 'tone' | undefined;
+} & DataAttributes;
 
 /**
  * A choice of one colour out of a few, as a row of swatches: a radiogroup of native buttons with the radio role. The chosen swatch has a ring
@@ -50,12 +43,15 @@ export type SwatchPickerProps = (
  * @category Pickers
  * @icon paintbrush
  */
-export function SwatchPicker(props: SwatchPickerProps) {
-  // The two palettes differ in their names only; inside, a colour is its name.
-  const { label, options, value, onValueChange, auto, palette, ...rest } =
-    props as SwatchChoices<string> & {
-      readonly palette?: 'data' | 'tone' | undefined;
-    } & DataAttributes;
+export function SwatchPicker<Color extends DataColor | KindTileTone = DataColor>({
+  label,
+  options,
+  value,
+  onValueChange,
+  auto,
+  palette,
+  ...rest
+}: SwatchPickerProps<Color>) {
   const control = useFieldControl({
     label,
     invalid: undefined,
@@ -64,9 +60,9 @@ export function SwatchPicker(props: SwatchPickerProps) {
   });
   const base = useId();
   // The swatch the focus last was on is the Tab stop while the focus stays in the group; once it leaves, the chosen swatch is the stop again.
-  const [focused, setFocused] = useState<string | null>(null);
+  const [focused, setFocused] = useState<Color | '' | null>(null);
 
-  const all: ReadonlyArray<SwatchOption<string> & { readonly auto?: boolean }> =
+  const all: ReadonlyArray<SwatchOption<Color> & { readonly auto?: boolean }> =
     auto === undefined
       ? options
       : [{ color: auto.color, label: auto.label, auto: true }, ...options];
