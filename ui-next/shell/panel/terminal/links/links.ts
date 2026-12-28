@@ -12,12 +12,18 @@ export function followWords(platform: Platform): string {
 }
 
 /** What a file link copies: its path, with the line and the column when the text gave them (`/work/src/a.go:12:3`). */
-export function copiedText(link: { readonly path: string; readonly line?: number | undefined; readonly col?: number | undefined }): string {
+export function copiedText(link: {
+  readonly path: string;
+  readonly line?: number | undefined;
+  readonly col?: number | undefined;
+}): string {
   if (link.line === undefined) {
     return link.path;
   }
 
-  return link.col === undefined ? `${link.path}:${String(link.line)}` : `${link.path}:${String(link.line)}:${String(link.col)}`;
+  return link.col === undefined
+    ? `${link.path}:${String(link.line)}`
+    : `${link.path}:${String(link.line)}:${String(link.col)}`;
 }
 
 /** What a hover on a file link says: the click copies the path until an editor opens files (#696 step 5), and the words name that click as `followWords` names the web link's. */
@@ -35,19 +41,27 @@ export function revealWords(platform: Platform, manager: string): string {
 }
 
 /** Where in a file a link goes, as a hover says it: `line 12, column 3`, `line 12`, or nothing when the text gave no line. */
-export function positionWords(link: { readonly line?: number | undefined; readonly col?: number | undefined }): string | undefined {
+export function positionWords(link: {
+  readonly line?: number | undefined;
+  readonly col?: number | undefined;
+}): string | undefined {
   if (link.line === undefined) {
     return undefined;
   }
 
-  return link.col === undefined ? `line ${String(link.line)}` : `line ${String(link.line)}, column ${String(link.col)}`;
+  return link.col === undefined
+    ? `line ${String(link.line)}`
+    : `line ${String(link.line)}, column ${String(link.col)}`;
 }
 
 /**
  * Whether a click follows the link it is on. The emulator gives a click on a link to the host as it came, whatever keys were held: the host asks for Command on a Mac and Control elsewhere (VS Code's test, `isMacintosh ?
  * event.metaKey : event.ctrlKey`). Control with a click on a Mac is the secondary click, so it is not the modifier there.
  */
-export function followsWith(event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>, platform: Platform): boolean {
+export function followsWith(
+  event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>,
+  platform: Platform,
+): boolean {
   return platform === 'mac' ? event.metaKey : event.ctrlKey;
 }
 
@@ -99,7 +113,10 @@ const DEFAULT_PORT: Readonly<Record<string, string>> = { 'http:': '80', 'https:'
 
 /** A host name as the address parser gives it, without the brackets of an IPv6 address and without the dot that ends a fully qualified name. */
 function bare(hostname: string): string {
-  return hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  return hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
 }
 
 /**
@@ -109,14 +126,14 @@ function bare(hostname: string): string {
 function isLoopback(hostname: string): boolean {
   const host = bare(hostname);
   return (
-    host === 'localhost'
-    || host.endsWith('.localhost')
-    || /^127\.\d+\.\d+\.\d+$/.test(host)
-    || host === '0.0.0.0'
-    || host === '::'
-    || host === '::1'
-    || /^::ffff:(7f[0-9a-f]{2}|0):[0-9a-f]+$/.test(host)
-    || host === '::ffff:0:0'
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    /^127\.\d+\.\d+\.\d+$/.test(host) ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1' ||
+    /^::ffff:(7f[0-9a-f]{2}|0):[0-9a-f]+$/.test(host) ||
+    host === '::ffff:0:0'
   );
 }
 
@@ -138,7 +155,10 @@ export function isOwnServer(uri: string, own: Origin): boolean {
     return false;
   }
 
-  if (address.protocol !== own.protocol || (address.port || DEFAULT_PORT[address.protocol]) !== (own.port || DEFAULT_PORT[own.protocol])) {
+  if (
+    address.protocol !== own.protocol ||
+    (address.port || DEFAULT_PORT[address.protocol]) !== (own.port || DEFAULT_PORT[own.protocol])
+  ) {
     return false;
   }
 

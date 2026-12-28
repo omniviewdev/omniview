@@ -12,8 +12,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-
-const done = (id: string, extra: Partial<TerminalFinished> = {}): TerminalFinished => ({ id, exit: 0, durationMs: 20_000, timeMs: 1_000, ...extra });
+const done = (id: string, extra: Partial<TerminalFinished> = {}): TerminalFinished => ({
+  id,
+  exit: 0,
+  durationMs: 20_000,
+  timeMs: 1_000,
+  ...extra,
+});
 
 function rig(options: TerminalSessionsOptions = {}) {
   const store = createPanelStore({ now: () => 1_000, newId: () => 'store-1' });
@@ -39,12 +44,20 @@ describe('a command that finished (`finished`)', () => {
   it('is told to the window once for each command, with the session it finished in, in the order the feed said them', () => {
     const { sessions, calls } = told();
     const feed = fakeTerminalFeed();
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     expect(calls).toEqual([]);
     const first = done('c1');
     feed.set({ finished: first });
     feed.set({ finished: done('c2', { exit: 2 }) });
-    expect(calls.map(([session, finished]) => [session, finished.id])).toEqual([[opened?.id, 'c1'], [opened?.id, 'c2']]);
+    expect(calls.map(([session, finished]) => [session, finished.id])).toEqual([
+      [opened?.id, 'c1'],
+      [opened?.id, 'c2'],
+    ]);
     expect(calls[0]?.[1]).toBe(first);
   });
 
@@ -73,20 +86,30 @@ describe('a command that finished (`finished`)', () => {
   it('is not told of a session that was closed: its feed is let go of and says nothing to the window', () => {
     const { sessions, calls } = told();
     const feed = fakeTerminalFeed();
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     opened?.close();
     feed.set({ finished: done('c1') });
     expect(calls).toEqual([]);
   });
 
-  it('is one warning when the window\'s listener throws, and the session goes on following its feed', () => {
+  it("is one warning when the window's listener throws, and the session goes on following its feed", () => {
     const { store, sessions, warn } = rig({
       finished: () => {
         throw new Error('the notice could not be made');
       },
     });
     const feed = fakeTerminalFeed();
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     feed.set({ finished: done('c1') });
     expect(warn).toHaveBeenCalledTimes(1);
     feed.set({ state: 'ended' });
@@ -103,20 +126,39 @@ describe('which terminal of a session a command finished in', () => {
         calls.push([finished.id, generation]);
         expect(session).not.toBe('');
       },
-      restart: (_made, session) => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: session, open: () => next }),
+      restart: (_made, session) => ({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: session,
+        open: () => next,
+      }),
     });
     const first = fakeTerminalFeed({ restart: { id: 'old' } });
-    const opened = r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => first });
+    const opened = r.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => first,
+    });
     first.set({ finished: done('c2') });
     first.set({ state: 'ended' });
     expect(r.sessions.restart(opened?.id ?? '')).toBe(true);
     next.set({ finished: done('c2', { timeMs: 2 }) });
-    expect(calls).toEqual([['c2', 0], ['c2', 1]]);
+    expect(calls).toEqual([
+      ['c2', 0],
+      ['c2', 1],
+    ]);
   });
 
   it('is kept with the request to show a command, and is 0 when none is given', () => {
     const r = rig();
-    const opened = r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() });
+    const opened = r.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed(),
+    });
     const id = opened?.id ?? '';
     r.sessions.requestJump(id, 'c1', 2);
     expect(r.sessions.jumpGeneration(id)).toBe(2);
@@ -127,10 +169,15 @@ describe('which terminal of a session a command finished in', () => {
   });
 });
 
-describe('the request to move a terminal\'s view to a command (`requestJump`)', () => {
+describe("the request to move a terminal's view to a command (`requestJump`)", () => {
   function jumps() {
     const r = rig();
-    const opened = r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() });
+    const opened = r.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed(),
+    });
     const heard = vi.fn<() => void>();
     r.sessions.subscribeJumps(heard);
     return { ...r, id: opened?.id ?? '', heard, opened };
@@ -147,7 +194,7 @@ describe('the request to move a terminal\'s view to a command (`requestJump`)', 
     expect(sessions.pendingJump(id)).toBeUndefined();
   });
 
-  it('is replaced by a later request for the session, and is the session\'s own: another session has none', () => {
+  it("is replaced by a later request for the session, and is the session's own: another session has none", () => {
     const { sessions, id } = jumps();
     sessions.requestJump(id, 'c1');
     sessions.requestJump(id, 'c2');

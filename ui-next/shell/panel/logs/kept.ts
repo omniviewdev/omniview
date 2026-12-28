@@ -22,12 +22,16 @@ export type LogKeep = {
 const KEY = 'omniview.logs.open';
 
 /** The keep of this window. Whatever the storage does (it may be refused, or full), a log goes on: it is not followed again after a reload, and that is all. */
-export function sessionLogKeep(scope: { readonly sessionStorage: Pick<Storage, 'getItem' | 'setItem'> }): LogKeep {
+export function sessionLogKeep(scope: {
+  readonly sessionStorage: Pick<Storage, 'getItem' | 'setItem'>;
+}): LogKeep {
   return {
     read: () => {
       try {
         // Only this file writes the key.
-        return (JSON.parse(scope.sessionStorage.getItem(KEY) ?? '{}', (name, value: unknown) => (name === 'sinceTime' && typeof value === 'string' ? new Date(value) : value)) ?? {}) as Record<SessionId, KeptLog>;
+        return (JSON.parse(scope.sessionStorage.getItem(KEY) ?? '{}', (name, value: unknown) =>
+          name === 'sinceTime' && typeof value === 'string' ? new Date(value) : value,
+        ) ?? {}) as Record<SessionId, KeptLog>;
       } catch {
         return {};
       }

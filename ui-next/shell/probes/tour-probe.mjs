@@ -29,10 +29,17 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
-import { NATIVE_VIEWPORTS, buildFixtures, open as openPage, serveFixtures, sleep } from './harness.mjs';
+import {
+  NATIVE_VIEWPORTS,
+  buildFixtures,
+  open as openPage,
+  serveFixtures,
+  sleep,
+} from './harness.mjs';
 
 /** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
-const open = (browser, url, viewport, options = {}) => openPage(browser, url, viewport, { native: true, ...options });
+const open = (browser, url, viewport, options = {}) =>
+  openPage(browser, url, viewport, { native: true, ...options });
 import { NAMES_COUNTS, NAMES_LABELS } from './names.mjs';
 import { TEXT_CASES } from './strip-text-cases.mjs';
 
@@ -41,24 +48,49 @@ const sidebarReference = JSON.parse(readFileSync(path.join(here, 'mock-sidebar.j
 const textReference = JSON.parse(readFileSync(path.join(here, 'mock-strip-text.json'), 'utf8'));
 // The negative controls: one perturbation of the page, which the probe must see, in the section it is for. With NEGATIVE_CONTROL the exit code is 0 when it did.
 const PERTURBATIONS = {
-  'slot-wide': { section: 'names', expected: /^names .*: the room a label is given beside its count differs from the mock's/ },
-  'names-no-tip': { section: 'names', expected: /^names .*: a label that is cut does not say its whole name when it is pointed at/ },
-  'title-cut': { section: 'titles', expected: /^titles .*: the tail of "storage\/backups\/2026-11-20\/archive\.tar"/ },
-  'twin-lone': { section: 'twins', expected: /^twins .*: a tab that reads like no other draws a scope/ },
-  'twin-hidden': { section: 'twins', expected: /^twins .*: tabs that read alike do not tell themselves apart/ },
-  'memory-lost': { section: 'memory', expected: /^memory .*: the sidebar does not come back as the user left it/ },
+  'slot-wide': {
+    section: 'names',
+    expected: /^names .*: the room a label is given beside its count differs from the mock's/,
+  },
+  'names-no-tip': {
+    section: 'names',
+    expected: /^names .*: a label that is cut does not say its whole name when it is pointed at/,
+  },
+  'title-cut': {
+    section: 'titles',
+    expected: /^titles .*: the tail of "storage\/backups\/2026-11-20\/archive\.tar"/,
+  },
+  'twin-lone': {
+    section: 'twins',
+    expected: /^twins .*: a tab that reads like no other draws a scope/,
+  },
+  'twin-hidden': {
+    section: 'twins',
+    expected: /^twins .*: tabs that read alike do not tell themselves apart/,
+  },
+  'memory-lost': {
+    section: 'memory',
+    expected: /^memory .*: the sidebar does not come back as the user left it/,
+  },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 /** The control whose assertion is left out (ASSERTION_OFF): its perturbation must pass undetected. */
 const REMOVE = process.env.ASSERTION_OFF ?? '';
-if (REMOVE !== '' && PERTURBATIONS[REMOVE] === undefined) throw new Error(`ASSERTION_OFF must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+if (REMOVE !== '' && PERTURBATIONS[REMOVE] === undefined)
+  throw new Error(`ASSERTION_OFF must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 /** ONLY=<section> runs that one section alone. */
 const ONLY = process.env.ONLY ?? '';
 const SECTION_NAMES = ['names', 'titles', 'twins', 'memory'];
-if (ONLY !== '' && !SECTION_NAMES.includes(ONLY)) throw new Error(`ONLY must be one of ${SECTION_NAMES.join(', ')}`);
-const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
-const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
+if (ONLY !== '' && !SECTION_NAMES.includes(ONLY))
+  throw new Error(`ONLY must be one of ${SECTION_NAMES.join(', ')}`);
+const engineNames = (
+  process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')
+).split(',');
+const viewportNames = (
+  process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')
+).split(',');
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -67,7 +99,8 @@ const report = { names: {}, titles: {}, twins: {}, memory: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 const fixtureUrl = (origin, query) => `${origin}/shell/probes/fixture.html?${query}`;
-const hostUrl = (origin, query = '') => `${origin}/shell/probes/host-fixture.html${query === '' ? '' : `?${query}`}`;
+const hostUrl = (origin, query = '') =>
+  `${origin}/shell/probes/host-fixture.html${query === '' ? '' : `?${query}`}`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 /** The rows of the sidebar of `?case=names`, by the id of their entry: the row, the glyph, the label's box (the room it was given) and the width of its text, whether it is cut, the count's slot and the digits in it. Code that runs in the page. */
@@ -87,7 +120,22 @@ const READ_NAMES = () => {
       const digits = document.createRange();
       if (slot !== null) digits.selectNodeContents(slot);
       const digitsBox = digits.getBoundingClientRect();
-      return [row.getAttribute('data-ov-id'), { row: rect(row), glyph: rect(row.querySelector('[data-ov-part="glyph"]')), label: rect(label), text: r2(range.getBoundingClientRect().width), cut: label.scrollWidth > label.clientWidth, slot: rect(slot), digits: slot === null ? null : [r2(digitsBox.x), r2(digitsBox.y), r2(digitsBox.width), r2(digitsBox.height)], countText: slot === null ? null : slot.textContent.trim() }];
+      return [
+        row.getAttribute('data-ov-id'),
+        {
+          row: rect(row),
+          glyph: rect(row.querySelector('[data-ov-part="glyph"]')),
+          label: rect(label),
+          text: r2(range.getBoundingClientRect().width),
+          cut: label.scrollWidth > label.clientWidth,
+          slot: rect(slot),
+          digits:
+            slot === null
+              ? null
+              : [r2(digitsBox.x), r2(digitsBox.y), r2(digitsBox.width), r2(digitsBox.height)],
+          countText: slot === null ? null : slot.textContent.trim(),
+        },
+      ];
     }),
   );
   return { sidebar: rect(document.querySelector('[data-shell-region="sidebar"]')), rows };
@@ -102,19 +150,42 @@ const READ_NAMES = () => {
  */
 async function names(browser, engine, viewportName, viewport, origin) {
   const where = `names ${engine} ${viewportName}`;
-  const cases = NAMES_LABELS.flatMap((label, l) => NAMES_COUNTS.map(({ value, approximate }, c) => ({ id: `${String(l)}-${String(c)}`, label, count: approximate ? { value, approximate } : value })));
-  const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=names&names=${encodeURIComponent(JSON.stringify(cases))}`), viewport);
+  const cases = NAMES_LABELS.flatMap((label, l) =>
+    NAMES_COUNTS.map(({ value, approximate }, c) => ({
+      id: `${String(l)}-${String(c)}`,
+      label,
+      count: approximate ? { value, approximate } : value,
+    })),
+  );
+  const { page, context, errors } = await open(
+    browser,
+    fixtureUrl(origin, `case=names&names=${encodeURIComponent(JSON.stringify(cases))}`),
+    viewport,
+  );
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   // The perturbations of the controls, laid over the page once it is drawn: the slot held at four characters of the row's type (as before S3), and a label that carries no clip marker.
-  if (CONTROL === 'slot-wide') await page.addStyleTag({ content: '[data-ov-part="count"] { min-inline-size: 4ch !important; font-size: var(--ov-fs-13) !important; }' });
-  if (CONTROL === 'names-no-tip') await page.evaluate(() => document.querySelectorAll('[data-shell-region="sidebar"] [data-ov-clip]').forEach((element) => element.removeAttribute('data-ov-clip')));
+  if (CONTROL === 'slot-wide')
+    await page.addStyleTag({
+      content:
+        '[data-ov-part="count"] { min-inline-size: 4ch !important; font-size: var(--ov-fs-13) !important; }',
+    });
+  if (CONTROL === 'names-no-tip')
+    await page.evaluate(() =>
+      document
+        .querySelectorAll('[data-shell-region="sidebar"] [data-ov-clip]')
+        .forEach((element) => element.removeAttribute('data-ov-clip')),
+    );
   await sleep(250);
   const got = await page.evaluate(READ_NAMES);
   const mock = sidebarReference.data[engine][viewportName];
   report.names[`${engine} ${viewportName}`] = { got, mock: mock.rows };
   const near = (a, b) => Math.abs(a - b) <= 1;
   const text = (value) => `${value.toFixed(2)} px`;
-  if (!near(got.sidebar?.[2] ?? 0, mock.sidebar[2])) fail(where, `the sidebar is ${text(got.sidebar?.[2] ?? 0)} wide, the mock's is ${text(mock.sidebar[2])}`);
+  if (!near(got.sidebar?.[2] ?? 0, mock.sidebar[2]))
+    fail(
+      where,
+      `the sidebar is ${text(got.sidebar?.[2] ?? 0)} wide, the mock's is ${text(mock.sidebar[2])}`,
+    );
   // The widest count of three characters the mock draws, which is what the slot holds: the digits of "~12" are the one a window shows most.
   const widest = NAMES_COUNTS.findIndex(({ approximate }) => approximate === true);
   const wanted = sidebarReference.data[engine][viewportName].rows[`0-${String(widest)}`].count[2];
@@ -135,22 +206,44 @@ async function names(browser, engine, viewportName, viewport, origin) {
         ['the row', s.row[2], m.row[2]],
         ['the glyph', from(s.glyph, s.row), from(m.glyph, m.row)],
         ['the label', from(s.label, s.row), from(m.label, m.row)],
-        ['the label\'s text', s.text, m.text],
-        ['the digits\' end', s.row[0] + s.row[2] - (s.digits[0] + s.digits[2]), m.row[0] + m.row[2] - (m.count[0] + m.count[2])],
+        ["the label's text", s.text, m.text],
+        [
+          "the digits' end",
+          s.row[0] + s.row[2] - (s.digits[0] + s.digits[2]),
+          m.row[0] + m.row[2] - (m.count[0] + m.count[2]),
+        ],
       ];
-      for (const [name, here_, there] of parts) if (!near(here_, there)) fail(where, `${name} of ${row} sits ${text(here_)} in, the mock's ${text(there)}`);
+      for (const [name, here_, there] of parts)
+        if (!near(here_, there))
+          fail(where, `${name} of ${row} sits ${text(here_)} in, the mock's ${text(there)}`);
       // The label and the slot of its count share the row as the mock's label and count do: what the slot holds is what the label has less.
-      if (!near(s.label[2] + s.slot[2], m.label[2] + m.count[2])) fail(where, `the label and the count of ${row} do not share the row as the mock's do: ${text(s.label[2])} and ${text(s.slot[2])} against ${text(m.label[2])} and ${text(m.count[2])}`);
+      if (!near(s.label[2] + s.slot[2], m.label[2] + m.count[2]))
+        fail(
+          where,
+          `the label and the count of ${row} do not share the row as the mock's do: ${text(s.label[2])} and ${text(s.slot[2])} against ${text(m.label[2])} and ${text(m.count[2])}`,
+        );
       slots.push(s.slot[2]);
       if (REMOVE !== 'slot-wide') {
         // A count that fills the slot (three characters) leaves the label the room it has in the mock, and so cuts it when the mock's is cut and not when it is not.
-        if (c >= 2 && s.cut !== m.cut) fail(where, `the room a label is given beside its count differs from the mock's: ${row} is ${s.cut ? '' : 'not '}cut here and ${m.cut ? '' : 'not '}cut in the mock (room ${text(s.label[2])}, the mock's ${text(m.label[2])})`);
+        if (c >= 2 && s.cut !== m.cut)
+          fail(
+            where,
+            `the room a label is given beside its count differs from the mock's: ${row} is ${s.cut ? '' : 'not '}cut here and ${m.cut ? '' : 'not '}cut in the mock (room ${text(s.label[2])}, the mock's ${text(m.label[2])})`,
+          );
       }
     }
   }
   // The slot is held at one width for every count that fits it, and that width is the mock's widest count of three characters and no more: a label is given the room that is left.
-  if (new Set(slots.map((width) => width.toFixed(2))).size !== 1) fail(where, `the slot of a count is not held at one width whatever the count: ${[...new Set(slots.map(text))].join(', ')}`);
-  if (REMOVE !== 'slot-wide' && !(slots[0] >= wanted - 0.01 && slots[0] <= wanted + 2)) fail(where, `the room a label is given beside its count differs from the mock's: the slot holds ${text(slots[0] ?? 0)}, the mock's widest count of three characters is ${text(wanted)}`);
+  if (new Set(slots.map((width) => width.toFixed(2))).size !== 1)
+    fail(
+      where,
+      `the slot of a count is not held at one width whatever the count: ${[...new Set(slots.map(text))].join(', ')}`,
+    );
+  if (REMOVE !== 'slot-wide' && !(slots[0] >= wanted - 0.01 && slots[0] <= wanted + 2))
+    fail(
+      where,
+      `the room a label is given beside its count differs from the mock's: the slot holds ${text(slots[0] ?? 0)}, the mock's widest count of three characters is ${text(wanted)}`,
+    );
 
   // A label that is cut says its whole name when it is pointed at, and one that is not says nothing: the kit's tooltip, the mock's clipped-cell tip (it measures when the pointer arrives, never in advance).
   const tipped = async (id, wait) => {
@@ -164,17 +257,28 @@ async function names(browser, engine, viewportName, viewport, origin) {
     } catch {
       return null;
     }
-    return page.evaluate(() => document.querySelector('[role=tooltip]:popover-open')?.textContent ?? null);
+    return page.evaluate(
+      () => document.querySelector('[role=tooltip]:popover-open')?.textContent ?? null,
+    );
   };
   const cutId = `${String(NAMES_LABELS.length - 1)}-${String(widest)}`;
   const fitId = `0-${String(widest)}`;
   if (REMOVE !== 'names-no-tip') {
-    if (got.rows[cutId]?.cut !== true) fail(where, `the probe has no label that is cut to point at: ${cutId}`);
+    if (got.rows[cutId]?.cut !== true)
+      fail(where, `the probe has no label that is cut to point at: ${cutId}`);
     const said = await tipped(cutId, 3000);
-    if (said === null || !said.includes(NAMES_LABELS.at(-1))) fail(where, `a label that is cut does not say its whole name when it is pointed at: ${JSON.stringify(said)}`);
+    if (said === null || !said.includes(NAMES_LABELS.at(-1)))
+      fail(
+        where,
+        `a label that is cut does not say its whole name when it is pointed at: ${JSON.stringify(said)}`,
+      );
   }
   const quiet = await tipped(fitId, 900);
-  if (quiet !== null) fail(where, `a label that is not cut says something when it is pointed at (${JSON.stringify(quiet)}): a tip never repeats what is drawn`);
+  if (quiet !== null)
+    fail(
+      where,
+      `a label that is not cut says something when it is pointed at (${JSON.stringify(quiet)}): a tip never repeats what is drawn`,
+    );
   await page.mouse.move(1, 1);
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
@@ -204,35 +308,70 @@ const READ_TEXT = () => {
     const qualifier = content.children[1] ?? null;
     // The mock's content box is the room its title and qualifier have; this one reserves the close control's 24 px as padding at its end, which is not room for text.
     const room = rect(content);
-    if (room !== null) room[2] = r2(room[2] - parseFloat(getComputedStyle(content).paddingInlineEnd));
+    if (room !== null)
+      room[2] = r2(room[2] - parseFloat(getComputedStyle(content).paddingInlineEnd));
     // A title that says its kind is in two parts of its own: the name (its head and tail) and the kind, which is in the one line of the title or on the clipped second.
     const second = title.children[1] ?? null;
     const kinded = second !== null && second.textContent.startsWith(' · ');
     const end = kinded ? (head.children[1] ?? null) : null;
     const box = title.getBoundingClientRect();
-    const kind = !kinded ? null : {
-      whole: second.getBoundingClientRect().top >= box.bottom - 0.5 || second.getBoundingClientRect().right <= box.right + 0.5,
-      tail: end === null ? '' : end.textContent,
-      // Room in the head that its own letters do not fill, where the head is not cut: a space inside a name.
-      gap: end === null || head.children[0].scrollWidth > head.children[0].clientWidth ? 0 : r2(head.children[0].getBoundingClientRect().width - textWidth(head.children[0])),
-      tailWhole: end === null || (end.scrollWidth <= end.clientWidth + 1 && end.getBoundingClientRect().right <= box.right + 0.5),
+    const kind = !kinded
+      ? null
+      : {
+          whole:
+            second.getBoundingClientRect().top >= box.bottom - 0.5 ||
+            second.getBoundingClientRect().right <= box.right + 0.5,
+          tail: end === null ? '' : end.textContent,
+          // Room in the head that its own letters do not fill, where the head is not cut: a space inside a name.
+          gap:
+            end === null || head.children[0].scrollWidth > head.children[0].clientWidth
+              ? 0
+              : r2(head.children[0].getBoundingClientRect().width - textWidth(head.children[0])),
+          tailWhole:
+            end === null ||
+            (end.scrollWidth <= end.clientWidth + 1 &&
+              end.getBoundingClientRect().right <= box.right + 0.5),
+        };
+    return {
+      kind,
+      whole: title.hasAttribute('data-whole'),
+      face: rect(face),
+      lead: rect(button.querySelector('svg')),
+      content: room,
+      title: rect(title),
+      head: rect(head),
+      headCut: head.scrollWidth > head.clientWidth,
+      headText: textWidth(head),
+      tail: rect(tail),
+      tailText: tail === null ? null : textWidth(tail.firstElementChild),
+      qualifier: rect(qualifier),
+      qualifierText: qualifier === null ? null : qualifier.textContent,
     };
-    return { kind, whole: title.hasAttribute('data-whole'), face: rect(face), lead: rect(button.querySelector('svg')), content: room, title: rect(title), head: rect(head), headCut: head.scrollWidth > head.clientWidth, headText: textWidth(head), tail: rect(tail), tailText: tail === null ? null : textWidth(tail.firstElementChild), qualifier: rect(qualifier), qualifierText: qualifier === null ? null : qualifier.textContent };
   });
 };
 
 /** The tabs of a case, as the fixture opens them (`?case=titles`): read the same way, in the same font, as the mock's. */
 async function readText(browser, engine, viewport, origin, pages, perturb) {
-  const { page, context, errors } = await open(browser, fixtureUrl(origin, `case=titles&pages=${encodeURIComponent(JSON.stringify(pages))}`), viewport);
+  const { page, context, errors } = await open(
+    browser,
+    fixtureUrl(origin, `case=titles&pages=${encodeURIComponent(JSON.stringify(pages))}`),
+    viewport,
+  );
   // The shell keeps a track for the scope beside the strip, and more window actions than the mock's (138 px, #1562): both are given back, whatever the actions are now, so the strip has the room the mock's strip was read with.
-  const more = await page.evaluate(() => document.querySelector('[data-shell-part="actions"]').getBoundingClientRect().width - 138);
-  await page.addStyleTag({ content: `[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; margin-inline-end: -${String(more)}px; }` });
+  const more = await page.evaluate(
+    () => document.querySelector('[data-shell-part="actions"]').getBoundingClientRect().width - 138,
+  );
+  await page.addStyleTag({
+    content: `[data-shell-part="scopeTrack"] { flex: 0 0 0 !important; margin-inline-end: -${String(more)}px; }`,
+  });
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
   if (perturb !== undefined) await page.evaluate(perturb);
   await sleep(200);
   const got = await page.evaluate(READ_TEXT);
   // A face is as tall as the strip that holds it (32 px since #1816, 28 px in the mock), about the same centre line.
-  const faceHeight = await page.evaluate(() => document.querySelector('[role=tablist]').getBoundingClientRect().height);
+  const faceHeight = await page.evaluate(
+    () => document.querySelector('[role=tablist]').getBoundingClientRect().height,
+  );
   await context.close();
   return { got, faceHeight, errors };
 }
@@ -246,16 +385,36 @@ function textDifferences(mock, got, faceHeight) {
       problems.push(`${name}: ${a === null ? 'the mock draws none' : 'the shell draws none'}`);
       return;
     }
-    for (const k of [0, 1, 2, 3]) if (Math.abs(a[k] - b[k]) > 1) problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]}`);
+    for (const k of [0, 1, 2, 3])
+      if (Math.abs(a[k] - b[k]) > 1)
+        problems.push(`${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]}`);
   };
   const [x, y, w, h] = mock.face;
   near('face', [x, y - (faceHeight - h) / 2, w, faceHeight], got.face);
-  for (const part of ['lead', 'content', 'title', 'head', 'tail']) near(part, mock[part], got[part]);
+  for (const part of ['lead', 'content', 'title', 'head', 'tail'])
+    near(part, mock[part], got[part]);
   // Beside a short name drawn whole the shell's qualifier box is as wide as its text, or what is left (decisions.md A34); the mock's holds five characters' room. Its place and its words are held to the mock's.
-  near('qualifier', mock.qualifier, got.whole && got.qualifier !== null && mock.qualifier !== null ? got.qualifier.with(2, mock.qualifier[2]) : got.qualifier);
-  if (mock.headCut !== got.headCut) problems.push(`the head is ${got.headCut ? '' : 'not '}cut, the mock's is ${mock.headCut ? '' : 'not '}cut`);
-  for (const part of ['headText', 'tailText']) if ((mock[part] === null) !== (got[part] === null) || (mock[part] !== null && Math.abs(mock[part] - got[part]) > 1)) problems.push(`${part}: mock ${String(mock[part])} shell ${String(got[part])}`);
-  if (mock.qualifierText !== got.qualifierText) problems.push(`the qualifier reads ${JSON.stringify(got.qualifierText)}, the mock's ${JSON.stringify(mock.qualifierText)}`);
+  near(
+    'qualifier',
+    mock.qualifier,
+    got.whole && got.qualifier !== null && mock.qualifier !== null
+      ? got.qualifier.with(2, mock.qualifier[2])
+      : got.qualifier,
+  );
+  if (mock.headCut !== got.headCut)
+    problems.push(
+      `the head is ${got.headCut ? '' : 'not '}cut, the mock's is ${mock.headCut ? '' : 'not '}cut`,
+    );
+  for (const part of ['headText', 'tailText'])
+    if (
+      (mock[part] === null) !== (got[part] === null) ||
+      (mock[part] !== null && Math.abs(mock[part] - got[part]) > 1)
+    )
+      problems.push(`${part}: mock ${String(mock[part])} shell ${String(got[part])}`);
+  if (mock.qualifierText !== got.qualifierText)
+    problems.push(
+      `the qualifier reads ${JSON.stringify(got.qualifierText)}, the mock's ${JSON.stringify(mock.qualifierText)}`,
+    );
   return problems;
 }
 
@@ -266,13 +425,33 @@ function textDifferences(mock, got, faceHeight) {
  * loses its start. That is the design; a tab's tooltip carries the whole identity ("Preserve full identity despite visual truncation", S17).
  */
 async function titles(browser, engine, viewportName, viewport, origin) {
-  for (const { id, pages } of [...TEXT_CASES.filter(({ id: name }) => !name.startsWith('twin') && name !== 'lone-scoped'), GENERATED, SHORT_TWINS, ...HYPHENED]) {
+  for (const { id, pages } of [
+    ...TEXT_CASES.filter(({ id: name }) => !name.startsWith('twin') && name !== 'lone-scoped'),
+    GENERATED,
+    SHORT_TWINS,
+    ...HYPHENED,
+  ]) {
     const where = `titles ${engine} ${viewportName} ${id}`;
     // A title that says its kind is drawn by the shell's own rule (decisions.md A34) and the mock's is not: it is held to that rule below and not to the mock.
     const kinded = pages.some((page) => page.title.includes(' · '));
-    const perturb = CONTROL === 'title-cut' ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab] > :nth-child(2) > :first-child > :nth-child(2)').forEach((tail) => tail.remove()) : undefined;
+    const perturb =
+      CONTROL === 'title-cut'
+        ? () =>
+            document
+              .querySelectorAll(
+                '[data-shell-part="tab"] [role=tab] > :nth-child(2) > :first-child > :nth-child(2)',
+              )
+              .forEach((tail) => tail.remove())
+        : undefined;
     const mock = textReference.data[engine][viewportName][id];
-    const { got, faceHeight, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
+    const { got, faceHeight, errors } = await readText(
+      browser,
+      engine,
+      viewport,
+      origin,
+      pages,
+      perturb,
+    );
     report.titles[`${engine} ${viewportName} ${id}`] = { got, mock };
     if (mock !== undefined && got.length !== mock.length) {
       fail(where, `the shell draws ${got.length} tabs, the mock ${mock.length}`);
@@ -281,14 +460,32 @@ async function titles(browser, engine, viewportName, viewport, origin) {
     got.forEach((tab, index) => {
       if (tab.kind === null) return;
       const subject = `"${pages[index].title}"`;
-      if (tab.kind.gap > 1) fail(where, `a name that fits has a space of ${String(tab.kind.gap)} px in it: ${subject}`);
-      if (!tab.kind.whole) fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
-      if (tab.kind.tail.includes('·') || !pages[index].title.split(' · ')[0].endsWith(tab.kind.tail) || !tab.kind.tailWhole) fail(where, `the end of ${subject} that is kept is not the whole end of its name: ${JSON.stringify(tab.kind)}`);
+      if (tab.kind.gap > 1)
+        fail(where, `a name that fits has a space of ${String(tab.kind.gap)} px in it: ${subject}`);
+      if (!tab.kind.whole)
+        fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
+      if (
+        tab.kind.tail.includes('·') ||
+        !pages[index].title.split(' · ')[0].endsWith(tab.kind.tail) ||
+        !tab.kind.tailWhole
+      )
+        fail(
+          where,
+          `the end of ${subject} that is kept is not the whole end of its name: ${JSON.stringify(tab.kind)}`,
+        );
     });
-    if (id === GENERATED.id && got[0].kind?.tail !== '2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "2kqp"`);
+    if (id === GENERATED.id && got[0].kind?.tail !== '2kqp')
+      fail(
+        where,
+        `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "2kqp"`,
+      );
     if (id === SHORT_TWINS.id) {
       for (const tab of got.slice(0, 2)) {
-        if (tab.headCut || tab.title[0] + tab.title[2] > tab.content[0] + tab.content[2] + 0.5) fail(where, `a twin's short name is cut: ${JSON.stringify({ title: tab.title, content: tab.content })}`);
+        if (tab.headCut || tab.title[0] + tab.title[2] > tab.content[0] + tab.content[2] + 0.5)
+          fail(
+            where,
+            `a twin's short name is cut: ${JSON.stringify({ title: tab.title, content: tab.content })}`,
+          );
         if (tab.qualifierText === null) fail(where, 'a twin does not say which it is');
       }
     }
@@ -299,7 +496,12 @@ async function titles(browser, engine, viewportName, viewport, origin) {
         const subject = `"${pages[index].title}"`;
         for (const problem of textDifferences(mock[index], tab, faceHeight)) {
           // A control that takes the tail away is seen as the tail of the demo's own title not being drawn.
-          fail(where, problem.startsWith('tail') || problem.startsWith('tailText') ? `the tail of ${subject} is not where the mock's is: ${problem}` : `the title ${subject} is not cut as the mock's is: ${problem}`);
+          fail(
+            where,
+            problem.startsWith('tail') || problem.startsWith('tailText')
+              ? `the tail of ${subject} is not where the mock's is: ${problem}`
+              : `the title ${subject} is not cut as the mock's is: ${problem}`,
+          );
         }
       });
     }
@@ -307,10 +509,21 @@ async function titles(browser, engine, viewportName, viewport, origin) {
     // title is one part when it has twelve graphemes or fewer.
     if (REMOVE !== 'title-cut') {
       const first = got[0];
-      if (pages.length === 1 && Math.abs(first.face[2] - 208) > 0.01) fail(where, `the face is ${first.face[2]} px wide, wanted 208 (S17a: equal faces, 208 px at most, whatever the title)`);
-      if (pages.length === 12 && first.face[2] < 135.99) fail(where, `the face is ${first.face[2]} px wide, wanted 136 at the least`);
-      const graphemes = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(pages[0].title)].length;
-      if (!kinded && (graphemes <= 12) !== (first.tail === null)) fail(where, `a title of ${graphemes} graphemes has ${first.tail === null ? 'no tail' : 'a tail'}: twelve or fewer is one part, longer is a head and a tail`);
+      if (pages.length === 1 && Math.abs(first.face[2] - 208) > 0.01)
+        fail(
+          where,
+          `the face is ${first.face[2]} px wide, wanted 208 (S17a: equal faces, 208 px at most, whatever the title)`,
+        );
+      if (pages.length === 12 && first.face[2] < 135.99)
+        fail(where, `the face is ${first.face[2]} px wide, wanted 136 at the least`);
+      const graphemes = [
+        ...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(pages[0].title),
+      ].length;
+      if (!kinded && graphemes <= 12 !== (first.tail === null))
+        fail(
+          where,
+          `a title of ${graphemes} graphemes has ${first.tail === null ? 'no tail' : 'a tail'}: twelve or fewer is one part, longer is a head and a tail`,
+        );
       if (id === 'short' && first.headCut) fail(where, 'a short title is cut');
     }
     for (const error of errors) fail(`errors ${where}`, error);
@@ -318,13 +531,28 @@ async function titles(browser, engine, viewportName, viewport, origin) {
 }
 
 /** A title as a page that names no resource publishes it, on a strip full enough to cut it: no mock draws it, as the rule is the shell's own (decisions.md A34). */
-const GENERATED = { id: 'generated', pages: [{ title: 'orders-worker-7d9f8b6c5-x2kqp · Worker' }, ...Array.from({ length: 7 }, (_, index) => ({ title: `Page ${String(index + 2)}` }))] };
+const GENERATED = {
+  id: 'generated',
+  pages: [
+    { title: 'orders-worker-7d9f8b6c5-x2kqp · Worker' },
+    ...Array.from({ length: 7 }, (_, index) => ({ title: `Page ${String(index + 2)}` })),
+  ],
+};
 
 /** Names whose head is narrower than the three characters a cut head keeps, on a lone tab with room for them whole. */
-const HYPHENED = ['ska-worker · Node', 'ill-worker · Node'].map((title, index) => ({ id: `hyphened-${String(index)}`, pages: [{ title }] }));
+const HYPHENED = ['ska-worker · Node', 'ill-worker · Node'].map((title, index) => ({
+  id: `hyphened-${String(index)}`,
+  pages: [{ title }],
+}));
 
 /** Two tabs of one short name in two places, on a crowded strip: the name is drawn whole and its qualifier has what is left. */
-const SHORT_TWINS = { id: 'short-twins', pages: [...['blue', 'lime'].map((scope) => ({ title: 'web-0 · Worker', scope })), ...Array.from({ length: 6 }, (_, index) => ({ title: `Page ${String(index + 3)}` }))] };
+const SHORT_TWINS = {
+  id: 'short-twins',
+  pages: [
+    ...['blue', 'lime'].map((scope) => ({ title: 'web-0 · Worker', scope })),
+    ...Array.from({ length: 6 }, (_, index) => ({ title: `Page ${String(index + 3)}` })),
+  ],
+};
 
 /** The qualifier each tab of a twin case draws, in the order of its tabs: what tells twins apart, and nothing on a tab that reads like no other. */
 const QUALIFIERS = {
@@ -341,34 +569,66 @@ const QUALIFIERS = {
  * before the title does (it keeps room for five characters at least, from a content width of 64 px). Every part of every tab is where the mock's is and the qualifier reads as the mock's does.
  */
 async function twins(browser, engine, viewportName, viewport, origin) {
-  for (const { id, pages } of TEXT_CASES.filter(({ id: name }) => name.startsWith('twin') || name === 'lone-scoped')) {
+  for (const { id, pages } of TEXT_CASES.filter(
+    ({ id: name }) => name.startsWith('twin') || name === 'lone-scoped',
+  )) {
     const where = `twins ${engine} ${viewportName} ${id}`;
     // The perturbations of the controls: a tab that has no twin draws a scope of its own, and twins that draw none.
     const perturb =
       CONTROL === 'twin-lone'
-        ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab]').forEach((button) => button.children[1].children.length === 1 && button.children[1].insertAdjacentHTML('beforeend', '<span>north</span>'))
+        ? () =>
+            document
+              .querySelectorAll('[data-shell-part="tab"] [role=tab]')
+              .forEach(
+                (button) =>
+                  button.children[1].children.length === 1 &&
+                  button.children[1].insertAdjacentHTML('beforeend', '<span>north</span>'),
+              )
         : CONTROL === 'twin-hidden'
-          ? () => document.querySelectorAll('[data-shell-part="tab"] [role=tab]').forEach((button) => button.children[1].children[1]?.remove())
+          ? () =>
+              document
+                .querySelectorAll('[data-shell-part="tab"] [role=tab]')
+                .forEach((button) => button.children[1].children[1]?.remove())
           : undefined;
     const mock = textReference.data[engine][viewportName][id];
-    const { got, faceHeight, errors } = await readText(browser, engine, viewport, origin, pages, perturb);
+    const { got, faceHeight, errors } = await readText(
+      browser,
+      engine,
+      viewport,
+      origin,
+      pages,
+      perturb,
+    );
     report.twins[`${engine} ${viewportName} ${id}`] = { got, mock };
     if (got.length !== mock.length) {
       fail(where, `the shell draws ${got.length} tabs, the mock ${mock.length}`);
       continue;
     }
     // With the assertion of a twin control left out (ASSERTION_OFF) the tabs are not compared with the mock's and that control's explicit check is not made: its perturbation must then pass.
-    if (REMOVE !== 'twin-lone' && REMOVE !== 'twin-hidden' && !pages.some((page) => page.title.includes(' · '))) {
+    if (
+      REMOVE !== 'twin-lone' &&
+      REMOVE !== 'twin-hidden' &&
+      !pages.some((page) => page.title.includes(' · '))
+    ) {
       got.forEach((tab, index) => {
-        for (const problem of textDifferences(mock[index], tab, faceHeight)) fail(where, `tab ${index + 1}: ${problem}`);
+        for (const problem of textDifferences(mock[index], tab, faceHeight))
+          fail(where, `tab ${index + 1}: ${problem}`);
       });
     }
     // What the spec says, whatever the mock does: the qualifier each tab draws is the one the case names (so that a shell and a mock that both draw nothing are not taken for agreeing).
     const drawn = got.map((tab) => tab.qualifierText);
     const wanted = QUALIFIERS[id];
     wanted.forEach((qualifier, index) => {
-      if (qualifier === null && drawn[index] !== null && REMOVE !== 'twin-lone') fail(where, `a tab that reads like no other draws a scope: tab ${index + 1} says ${JSON.stringify(drawn[index])}`);
-      if (qualifier !== null && drawn[index] !== qualifier && REMOVE !== 'twin-hidden') fail(where, `tabs that read alike do not tell themselves apart: tab ${index + 1} says ${JSON.stringify(drawn[index])}, wanted ${JSON.stringify(qualifier)}`);
+      if (qualifier === null && drawn[index] !== null && REMOVE !== 'twin-lone')
+        fail(
+          where,
+          `a tab that reads like no other draws a scope: tab ${index + 1} says ${JSON.stringify(drawn[index])}`,
+        );
+      if (qualifier !== null && drawn[index] !== qualifier && REMOVE !== 'twin-hidden')
+        fail(
+          where,
+          `tabs that read alike do not tell themselves apart: tab ${index + 1} says ${JSON.stringify(drawn[index])}, wanted ${JSON.stringify(qualifier)}`,
+        );
     });
     for (const error of errors) fail(`errors ${where}`, error);
   }
@@ -383,24 +643,53 @@ async function twins(browser, engine, viewportName, viewport, origin) {
  */
 async function memory(browser, engine, viewportName, viewport, origin) {
   const where = `memory ${engine} ${viewportName}`;
-  const { page, context, errors } = await open(browser, hostUrl(origin, 'groups=2&dataMs=50&nodesMs=50&loadMs=50&inventoryMs=20'), viewport);
-  await page.waitForSelector('[role=treeitem][data-ov-id="gadgets"], [role=treeitem][data-ov-id="widgets"]');
-  const state = () => page.evaluate(() => Object.fromEntries(['group', 'second'].map((id) => [id, document.querySelector(`[role=treeitem][data-ov-id="${id}"]`)?.getAttribute('aria-expanded') ?? null])));
+  const { page, context, errors } = await open(
+    browser,
+    hostUrl(origin, 'groups=2&dataMs=50&nodesMs=50&loadMs=50&inventoryMs=20'),
+    viewport,
+  );
+  await page.waitForSelector(
+    '[role=treeitem][data-ov-id="gadgets"], [role=treeitem][data-ov-id="widgets"]',
+  );
+  const state = () =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        ['group', 'second'].map((id) => [
+          id,
+          document
+            .querySelector(`[role=treeitem][data-ov-id="${id}"]`)
+            ?.getAttribute('aria-expanded') ?? null,
+        ]),
+      ),
+    );
   const told = () => page.evaluate(() => (window.__sidebarOpen ?? []).at(-1) ?? null);
   const group = page.locator('[role=treeitem][data-ov-id="group"]');
   const second = page.locator('[role=treeitem][data-ov-id="second"]');
   const before = await state();
-  if (before.group !== 'true' || before.second !== 'false') fail(where, `the sidebar does not start with the page's group open and the other closed: ${JSON.stringify(before)}`);
+  if (before.group !== 'true' || before.second !== 'false')
+    fail(
+      where,
+      `the sidebar does not start with the page's group open and the other closed: ${JSON.stringify(before)}`,
+    );
   await second.click();
   await group.click();
   const left = await state();
-  if (left.group !== 'false' || left.second !== 'true') fail(where, `the user's clicks did not open the second group and close the first: ${JSON.stringify(left)}`);
-  if (JSON.stringify(await told()) !== JSON.stringify(['second'])) fail(where, `the host was not told that only the second group is open: ${JSON.stringify(await told())}`);
+  if (left.group !== 'false' || left.second !== 'true')
+    fail(
+      where,
+      `the user's clicks did not open the second group and close the first: ${JSON.stringify(left)}`,
+    );
+  if (JSON.stringify(await told()) !== JSON.stringify(['second']))
+    fail(
+      where,
+      `the host was not told that only the second group is open: ${JSON.stringify(await told())}`,
+    );
 
   // The plugin's interface leaves: the sidebar's tree is gone (and with it the plugin's hook, which is told nothing while it is not running).
   await page.evaluate(() => window.__plugin.unload('alpha'));
   await page.waitForSelector('[role=tree]', { state: 'detached', timeout: 10_000 });
-  if ((await page.getByRole('tab', { name: 'Widgets' }).count()) !== 1) fail(where, 'the tab left with the plugin');
+  if ((await page.getByRole('tab', { name: 'Widgets' }).count()) !== 1)
+    fail(where, 'the tab left with the plugin');
   // And comes back: the same sidebar, with no reload of the window.
   await page.evaluate(() => window.__plugin.reload('alpha'));
   await page.waitForSelector('[role=tree]', { timeout: 10_000 });
@@ -413,11 +702,27 @@ async function memory(browser, engine, viewportName, viewport, origin) {
   await sleep(150);
   const after = await state();
   if (REMOVE !== 'memory-lost') {
-    if (after.group !== 'false' || after.second !== 'true') fail(where, `the sidebar does not come back as the user left it: ${JSON.stringify(after)}, wanted the second group open and the first closed`);
-    if (JSON.stringify(await told()) !== JSON.stringify(['second'])) fail(where, `the sidebar does not come back as the user left it: the host was told ${JSON.stringify(await told())}, wanted the second group`);
+    if (after.group !== 'false' || after.second !== 'true')
+      fail(
+        where,
+        `the sidebar does not come back as the user left it: ${JSON.stringify(after)}, wanted the second group open and the first closed`,
+      );
+    if (JSON.stringify(await told()) !== JSON.stringify(['second']))
+      fail(
+        where,
+        `the sidebar does not come back as the user left it: the host was told ${JSON.stringify(await told())}, wanted the second group`,
+      );
   }
-  report.memory[`${engine} ${viewportName}`] = { before, left, after, told: await page.evaluate(() => window.__sidebarOpen ?? []) };
-  if (SHOTS && CONTROL === '') await page.screenshot({ path: path.join(SHOTS, `sidebar-after-restart-${engine}-${viewportName}.png`) });
+  report.memory[`${engine} ${viewportName}`] = {
+    before,
+    left,
+    after,
+    told: await page.evaluate(() => window.__sidebarOpen ?? []),
+  };
+  if (SHOTS && CONTROL === '')
+    await page.screenshot({
+      path: path.join(SHOTS, `sidebar-after-restart-${engine}-${viewportName}.png`),
+    });
   for (const error of errors) fail(`errors ${where}`, error);
   await context.close();
 }
@@ -427,12 +732,16 @@ const production = await serveFixtures(buildFixtures('production'));
 const SECTIONS = { names, titles, twins, memory };
 
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium' ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] }) : ENGINES[engineName].launch());
+  const browser = await (engineName === 'chromium'
+    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
+    : ENGINES[engineName].launch());
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     // A control runs the one section it is for; ONLY runs the one a developer names; otherwise every section runs.
-    const wanted = CONTROL !== '' ? [PERTURBATIONS[CONTROL].section] : ONLY !== '' ? [ONLY] : SECTION_NAMES;
-    for (const name of wanted) await SECTIONS[name](browser, engineName, viewportName, viewport, production.origin);
+    const wanted =
+      CONTROL !== '' ? [PERTURBATIONS[CONTROL].section] : ONLY !== '' ? [ONLY] : SECTION_NAMES;
+    for (const name of wanted)
+      await SECTIONS[name](browser, engineName, viewportName, viewport, production.origin);
     console.log(engineName, viewportName, 'done');
   }
   await browser.close();
@@ -442,12 +751,20 @@ production.server.close();
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
-  console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${failures.length} differences\n${failures.map((line) => `  ${line}`).join('\n')}`);
-  console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${detected.length} differences, e.g. ${detected[0]})` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${failures.length} other failures)`);
+  console.log(
+    `\nwhat the probe saw with the perturbation "${CONTROL}": ${failures.length} differences\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
+  console.log(
+    detected.length > 0
+      ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${detected.length} differences, e.g. ${detected[0]})`
+      : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${failures.length} other failures)`,
+  );
   process.exit(detected.length > 0 ? 0 : 1);
 }
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 console.log('\ntour probe: no failures');

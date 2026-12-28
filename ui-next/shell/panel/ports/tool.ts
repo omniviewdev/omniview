@@ -8,7 +8,8 @@ import type { ToolInput } from '../../core/panel';
 export const PORTS_TOOL_ID = 'ports';
 
 /** The glyph the design wants if the registry has it, else the nearest it has: the day the registry knows the name this is the name, with nothing else to change (`terminal/tool.ts` does the same for its glyph). */
-const prefer = (wanted: string, fallback: IconName): IconName => (isIconName(wanted) ? wanted : fallback);
+const prefer = (wanted: string, fallback: IconName): IconName =>
+  isIconName(wanted) ? wanted : fallback;
 
 /** The tool's glyph: the mock's `LuCable`; the registry's nearest is the network. */
 export const PORTS_ICON: IconName = prefer('cable', 'network');
@@ -21,7 +22,15 @@ export const AGAIN_ICON: IconName = prefer('rotate-cw', 'refresh');
 export const OPEN_ICON: IconName = prefer('external-link', 'globe');
 
 /** What the panel registers for it: the mock's words, glyph and place (Terminal 10, Logs 20, Ports 25, Problems 30, Operations 40). */
-export const PORTS_TOOL: ToolInput = { id: PORTS_TOOL_ID, label: 'Ports', icon: PORTS_ICON, order: 25 };
+export const PORTS_TOOL: ToolInput = {
+  id: PORTS_TOOL_ID,
+  label: 'Ports',
+  icon: PORTS_ICON,
+  order: 25,
+};
 
 /** What the tool says when the host lists no forward: how one arrives, in the mock's words, and no button (a forward starts from a resource, so the tool has no start of its own). */
-export const PORTS_EMPTY = { title: 'No forwarded ports', hint: 'Forward a port of a resource to this computer.' } as const;
+export const PORTS_EMPTY = {
+  title: 'No forwarded ports',
+  hint: 'Forward a port of a resource to this computer.',
+} as const;

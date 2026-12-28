@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import styles from './AccessibleView.module.css';
 import type { ReaderSession } from './readerSession';
 import { ACCESSIBLE_VIEW_HINT, ACCESSIBLE_VIEW_LABEL } from './words';
@@ -19,15 +29,24 @@ export type AccessibleView = {
 
 export type UseAccessibleViewOptions = {
   /** What the view reads: the screen's text of the buffer (`TerminalScreen.scrollback`) and the way to put the keyboard back in the emulator (`TerminalScreen.focus`). */
-  readonly screen: { readonly scrollback: () => Promise<string | undefined>; readonly focus: () => boolean };
+  readonly screen: {
+    readonly scrollback: () => Promise<string | undefined>;
+    readonly focus: () => boolean;
+  };
   /** The body is on screen. A body that is not has no view: a view that is open when it is hidden is closed, and keeps nothing of the keyboard. */
   readonly visible: boolean;
   /** The session the screen's chord opens the view through: bound while this hook lives. Absent: only `open` opens it. */
   readonly session?: ReaderSession | undefined;
 };
 
-export function useAccessibleView({ screen, visible, session }: UseAccessibleViewOptions): AccessibleView {
-  const [opened, setOpened] = useState<{ readonly text: string; readonly generation: number } | undefined>(undefined);
+export function useAccessibleView({
+  screen,
+  visible,
+  session,
+}: UseAccessibleViewOptions): AccessibleView {
+  const [opened, setOpened] = useState<
+    { readonly text: string; readonly generation: number } | undefined
+  >(undefined);
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
@@ -95,7 +114,8 @@ export function useAccessibleView({ screen, visible, session }: UseAccessibleVie
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
-      const chord = event.code === 'F2' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+      const chord =
+        event.code === 'F2' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
       if ((event.key === 'Escape' && plain) || chord) {
         // What closes the view is the view's: the shell's own Escape moves the keyboard to the page, and the window's chords do not see it.
         event.preventDefault();
@@ -119,8 +139,22 @@ export function useAccessibleView({ screen, visible, session }: UseAccessibleVie
 
   const element =
     opened === undefined ? null : (
-      <div ref={root} className={styles.reader} data-shell-part="terminalReader" onKeyDown={onKeyDown} onBlur={onBlur}>
-        <textarea ref={field} className={styles.text} readOnly spellCheck={false} value={opened.text} aria-label={ACCESSIBLE_VIEW_LABEL} aria-describedby={hintId} />
+      <div
+        ref={root}
+        className={styles.reader}
+        data-shell-part="terminalReader"
+        onKeyDown={onKeyDown}
+        onBlur={onBlur}
+      >
+        <textarea
+          ref={field}
+          className={styles.text}
+          readOnly
+          spellCheck={false}
+          value={opened.text}
+          aria-label={ACCESSIBLE_VIEW_LABEL}
+          aria-describedby={hintId}
+        />
         <span id={hintId} className={styles.hint}>
           {ACCESSIBLE_VIEW_HINT}
         </span>

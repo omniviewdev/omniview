@@ -7,7 +7,10 @@ import { askDataSources, takeAsk } from './ask';
 import { source, tabStrip, world, type World } from '../testing';
 
 beforeAll(() => {
-  const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const dialog = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -39,9 +42,20 @@ const ABOUT = { plugin: 'beta', connection: 'b-1' };
 
 async function open(over: World = {}) {
   const made = world(over);
-  const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+  const page = createDataSourcesPage({
+    client: made.client,
+    credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client,
+    limit: () => () => undefined,
+  });
   const window = tabStrip();
-  render(<page.Page {...({ connections: { store: fakeConnections([connection('beta', 'b-1', 'East')]).source }, tabs: window.tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(
+    <page.Page
+      {...({
+        connections: { store: fakeConnections([connection('beta', 'b-1', 'East')]).source },
+        tabs: window.tabs,
+      } as unknown as Parameters<typeof page.Page>[0])}
+    />,
+  );
   await flush();
   return made;
 }
@@ -60,7 +74,9 @@ describe('the way in from a chart, on the page', () => {
 
     expect(screen.getByRole('heading', { name: 'What do you want to connect?' })).toBeTruthy();
     await choose();
-    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://metrics.example' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), {
+      target: { value: 'https://metrics.example' },
+    });
     await click('Test');
     await click('Next');
     expect(screen.getByRole('checkbox', { name: 'East' })).toBeChecked();
@@ -97,7 +113,11 @@ describe('the way in from a chart, on the page', () => {
   });
 
   it('opens the source that it is asked to', async () => {
-    askDataSources({ kind: 'open', target: { plugin: 'alpha', connection: 'default' }, id: 'ds-1' });
+    askDataSources({
+      kind: 'open',
+      target: { plugin: 'alpha', connection: 'default' },
+      id: 'ds-1',
+    });
     await open({ saved: [source('ds-1', 'Prod metrics')] });
 
     expect(screen.getByRole('region', { name: 'Prod metrics' })).toBeTruthy();

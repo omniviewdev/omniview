@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const css = await readFile(path.join(import.meta.dirname, 'WindowSurface.module.css'), 'utf8');
-const HIDDEN = '.window[data-visible=\'false\']';
+const HIDDEN = ".window[data-visible='false']";
 
 // jsdom computes no cascade layers and the host reads no CSS from a test: what the host's runtime looks for in the window's stylesheet is read here as text. The Wails runtime finds the regions that move the window by
 // `--wails-draggable` in the computed style (the top row's own test reads it the same way): the caption moves the window, and Close, the one control in it, does not.
@@ -14,7 +14,7 @@ const block = (selector: string): string => {
   return css.slice(start, css.indexOf('}', start));
 };
 
-describe('the Settings window\'s stylesheet', () => {
+describe("the Settings window's stylesheet", () => {
   it('makes the caption the region that moves the window, and the controls in it not', () => {
     expect(block('.caption')).toContain('--wails-draggable: drag;');
     expect(block('.caption button')).toContain('--wails-draggable: no-drag;');

@@ -3,7 +3,7 @@ import { parseChord } from '../chords';
 import { systemChords, systemConflict } from './systemChords';
 
 describe('the chords the platform keeps', () => {
-  it('are in the grammar, and are a Mac\'s alone', () => {
+  it("are in the grammar, and are a Mac's alone", () => {
     for (const { chord } of systemChords('mac')) {
       expect(parseChord(chord), chord).toBeDefined();
     }

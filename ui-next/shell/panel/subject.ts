@@ -9,13 +9,22 @@ import type { ModifierEvent } from '../core/tabs';
 export type Subject =
   | { readonly kind: 'plugin'; readonly plugin: string }
   | { readonly kind: 'connection'; readonly plugin: string; readonly connection: string }
-  | { readonly kind: 'host'; readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined }
   | {
-    readonly kind: 'resource';
-    readonly plugin: string;
-    readonly connection: string;
-    readonly address: { readonly provider: string; readonly type: string; readonly id: string; readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }> };
-  };
+      readonly kind: 'host';
+      readonly page: string;
+      readonly params?: Readonly<Record<string, string>> | undefined;
+    }
+  | {
+      readonly kind: 'resource';
+      readonly plugin: string;
+      readonly connection: string;
+      readonly address: {
+        readonly provider: string;
+        readonly type: string;
+        readonly id: string;
+        readonly scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>;
+      };
+    };
 
 /** Opens a subject. `event` is the click or the key that chose it: its modifiers pick the disposition (smart open, a background tab, a new tab); `undefined` is the plain one. */
 export type OpenSubject = (subject: Subject, event: ModifierEvent | undefined) => void;

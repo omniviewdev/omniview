@@ -26,15 +26,30 @@ export function Toasts() {
   const layer = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const events = useStack(layer, store, count);
-  const still = useStill(layer, items.map(({ key }) => key));
+  const still = useStill(
+    layer,
+    items.map(({ key }) => key),
+  );
   const place = usePlacement(layer, host, items, announcer.announce, store, events.giveBack);
   const moved = place.mode === 'moved' ? place : undefined;
   return (
     <>
-      <div ref={layer} className={styles.layer} data-notices-part="layer" aria-live="polite" aria-atomic="false" onPointerOver={events.onPointerOver} onPointerOut={(event) => {
-        events.onPointerOut(event);
-        still.onPointerOut(event);
-      }} onPointerDownCapture={still.onPointerDown} onClickCapture={still.onClick} onFocus={events.onFocus} onBlur={events.onBlur}>
+      <div
+        ref={layer}
+        className={styles.layer}
+        data-notices-part="layer"
+        aria-live="polite"
+        aria-atomic="false"
+        onPointerOver={events.onPointerOver}
+        onPointerOut={(event) => {
+          events.onPointerOut(event);
+          still.onPointerOut(event);
+        }}
+        onPointerDownCapture={still.onPointerDown}
+        onClickCapture={still.onClick}
+        onFocus={events.onFocus}
+        onBlur={events.onBlur}
+      >
         {count === 0 ? null : (
           <div
             ref={host}
@@ -45,10 +60,19 @@ export function Toasts() {
             data-shell-region={place.mode === 'yield' ? undefined : 'toasts'}
             data-place={place.mode === 'default' ? undefined : place.mode}
             inert={place.mode === 'yield'}
-            style={{ '--_right': moved === undefined ? undefined : `${String(moved.right)}px`, '--_bottom': moved === undefined ? undefined : `${String(moved.bottom)}px`, '--_w': moved === undefined ? undefined : `${String(moved.w)}px` }}
+            style={{
+              '--_right': moved === undefined ? undefined : `${String(moved.right)}px`,
+              '--_bottom': moved === undefined ? undefined : `${String(moved.bottom)}px`,
+              '--_w': moved === undefined ? undefined : `${String(moved.w)}px`,
+            }}
           >
             {items.map((item, index) => (
-              <Toast key={item.key} item={item} first={index === 0} late={still.late.has(item.key)} />
+              <Toast
+                key={item.key}
+                item={item}
+                first={index === 0}
+                late={still.late.has(item.key)}
+              />
             ))}
           </div>
         )}

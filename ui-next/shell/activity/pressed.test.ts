@@ -11,13 +11,16 @@ it('opens what was pressed before the window was there, and each press after', a
   let press = () => undefined as void;
   const stopped = vi.fn();
   const opened: Array<string | undefined> = [];
-  const stop = followPresses({
-    take: async () => answers.shift() ?? { open: false },
-    subscribe: (listener) => {
-      press = listener;
-      return stopped;
+  const stop = followPresses(
+    {
+      take: async () => answers.shift() ?? { open: false },
+      subscribe: (listener) => {
+        press = listener;
+        return stopped;
+      },
     },
-  }, (run) => opened.push(run));
+    (run) => opened.push(run),
+  );
   await settled();
   expect(opened).toEqual(['a']);
 
@@ -42,7 +45,10 @@ it('opens what was pressed before the window was there, and each press after', a
 it('opens nothing where the host does not answer', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const open = vi.fn();
-  followPresses({ take: async () => Promise.reject(new Error('no')), subscribe: () => vi.fn() }, open);
+  followPresses(
+    { take: async () => Promise.reject(new Error('no')), subscribe: () => vi.fn() },
+    open,
+  );
   await settled();
   expect(open).not.toHaveBeenCalled();
   expect(warn).toHaveBeenCalledOnce();

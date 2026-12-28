@@ -9,10 +9,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { goToPage, openFixture, sleep, WINDOW_SIZES } from './settings-lib.mjs';
 
-const OLD_PNG = process.env.OLD_PNG ?? '/Users/joshuapare/Notes/omniview/ui-migration/status/ST1-assets/old-settings-general-webkit.png';
+const OLD_PNG =
+  process.env.OLD_PNG ??
+  '/Users/joshuapare/Notes/omniview/ui-migration/status/ST1-assets/old-settings-general-webkit.png';
 const enc = (value) => encodeURIComponent(JSON.stringify(value));
 const still = async (page) => {
-  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.evaluate(
+    () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+  );
   await page.mouse.move(2, 2);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await sleep(300);
@@ -23,9 +27,18 @@ async function beside(env, file, figures) {
   const context = await env.browser.newContext({ viewport: { width: 400, height: 300 } });
   try {
     const page = await context.newPage();
-    const images = figures.map(({ label, buffer }) => `<figure style="margin:0"><img style="display:block;max-width:none" src="data:image/png;base64,${buffer.toString('base64')}"><figcaption style="font:600 14px system-ui;color:#ddd;padding:6px 0">${label}</figcaption></figure>`).join('');
-    await page.setContent(`<body style="margin:0;padding:12px;background:#111;display:flex;gap:12px;align-items:flex-start">${images}</body>`);
-    await page.waitForFunction(() => [...document.images].every((image) => image.complete && image.naturalWidth > 0));
+    const images = figures
+      .map(
+        ({ label, buffer }) =>
+          `<figure style="margin:0"><img style="display:block;max-width:none" src="data:image/png;base64,${buffer.toString('base64')}"><figcaption style="font:600 14px system-ui;color:#ddd;padding:6px 0">${label}</figcaption></figure>`,
+      )
+      .join('');
+    await page.setContent(
+      `<body style="margin:0;padding:12px;background:#111;display:flex;gap:12px;align-items:flex-start">${images}</body>`,
+    );
+    await page.waitForFunction(() =>
+      [...document.images].every((image) => image.complete && image.naturalWidth > 0),
+    );
     await page.screenshot({ path: file, fullPage: true });
   } finally {
     await context.close();
@@ -37,8 +50,14 @@ export async function shotsSection(env) {
   const out = (name) => path.join(env.shots, name);
 
   // The window beside the original.
-  const win = await openFixture(env, `case=window&plugins=installed&request=${enc({ requestId: 1, target: '/settings?category=general', visible: true })}`, { viewport: WINDOW_SIZES.preferred, fonts: 'none' });
-  await win.page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]');
+  const win = await openFixture(
+    env,
+    `case=window&plugins=installed&request=${enc({ requestId: 1, target: '/settings?category=general', visible: true })}`,
+    { viewport: WINDOW_SIZES.preferred, fonts: 'none' },
+  );
+  await win.page.waitForSelector(
+    '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+  );
   await win.page.locator('[data-ov-id="plugin/acme"]').waitFor();
   await still(win.page);
   const windowPng = await win.page.screenshot({ path: out('probe-window.png') });
@@ -47,11 +66,17 @@ export async function shotsSection(env) {
   await still(win.page);
   await win.page.screenshot({ path: out('probe-window-appearance.png') });
   await win.context.close();
-  if (existsSync(OLD_PNG)) await beside(env, out('probe-window-vs-old.png'), [{ label: 'the original application (WebKit, 1060 x 639)', buffer: readFileSync(OLD_PNG) }, { label: 'the new Settings window at its preferred size (WebKit)', buffer: windowPng }]);
+  if (existsSync(OLD_PNG))
+    await beside(env, out('probe-window-vs-old.png'), [
+      { label: 'the original application (WebKit, 1060 x 639)', buffer: readFileSync(OLD_PNG) },
+      { label: 'the new Settings window at its preferred size (WebKit)', buffer: windowPng },
+    ]);
 
   // The sheet over the shell.
   const values = enc({ 'terminal.shellIntegration': false });
-  const sheet = await openFixture(env, `case=sheet&plugins=installed&values=${values}`, { fonts: 'none' });
+  const sheet = await openFixture(env, `case=sheet&plugins=installed&values=${values}`, {
+    fonts: 'none',
+  });
   await sheet.page.locator('[data-shell-part="settings"]').click();
   await sheet.page.waitForSelector('dialog[open] [data-settings-row]');
   await sheet.page.locator('[data-ov-id="plugin/acme"]').waitFor();
@@ -77,7 +102,10 @@ export async function shotsSection(env) {
       await sleep(2000);
       await still(page);
       const mockPng = await page.screenshot({ path: out('probe-mock-settings.png') });
-      await beside(env, out('probe-page-vs-mock.png'), [{ label: 'the mock\'s Settings tab, Terminal (WebKit, 1440 x 900)', buffer: mockPng }, { label: 'the new sheet, Terminal (WebKit, 1440 x 900)', buffer: sheetPng }]);
+      await beside(env, out('probe-page-vs-mock.png'), [
+        { label: "the mock's Settings tab, Terminal (WebKit, 1440 x 900)", buffer: mockPng },
+        { label: 'the new sheet, Terminal (WebKit, 1440 x 900)', buffer: sheetPng },
+      ]);
     } finally {
       await context.close();
     }
@@ -90,7 +118,10 @@ export async function shotsSection(env) {
     ['could not load', 'case=sheet&host=down', '[data-settings-state="failed"]'],
     ['nothing to show', 'case=sheet&host=empty', '[data-settings-state="empty"]'],
   ]) {
-    const opened = await openFixture(env, query, { viewport: { width: 1100, height: 700 }, fonts: 'none' });
+    const opened = await openFixture(env, query, {
+      viewport: { width: 1100, height: 700 },
+      fonts: 'none',
+    });
     await opened.page.locator('[data-shell-part="settings"]').click();
     await opened.page.waitForSelector(`dialog[open] ${ready}`);
     await still(opened.page);

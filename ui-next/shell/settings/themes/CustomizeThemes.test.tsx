@@ -18,17 +18,32 @@ const host = vi.hoisted(() => ({
   ExportUserTheme: vi.fn<(id: string, revision: string, json: unknown) => Promise<string>>(),
 }));
 vi.mock('../../../appearance', () => ({ useThemePreview: () => host.preview }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/themeservice', () => host);
+vi.mock(
+  '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/themeservice',
+  () => host,
+);
 
 const installed = {
-  schema: 'omniview.theme/v1', contract: 3, id: 'palette', name: 'Palette', variants: [
-    { id: 'night', name: 'Night', scheme: 'dark', extends: 'builtin:void', colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } },
+  schema: 'omniview.theme/v1',
+  contract: 3,
+  id: 'palette',
+  name: 'Palette',
+  variants: [
+    {
+      id: 'night',
+      name: 'Night',
+      scheme: 'dark',
+      extends: 'builtin:void',
+      colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' },
+    },
   ],
 } as const satisfies CompileThemeFamily;
 const installedID = 'plugin:demo/palette/night';
 
 class TestSheet {
-  replaceSync(_rule: string) { /* jsdom cannot install a constructed stylesheet. */ }
+  replaceSync(_rule: string) {
+    /* jsdom cannot install a constructed stylesheet. */
+  }
 }
 
 beforeEach(() => {
@@ -51,7 +66,15 @@ function detachedCatalog() {
 
 async function customize(catalog: ThemeCatalog, id: string, onCloseSettings?: () => void) {
   host.preview = { catalog, committed: () => id, preview: vi.fn(), commit: vi.fn() };
-  render(onCloseSettings ? <Sheet title="Settings" onClose={onCloseSettings}><CustomizeThemes /></Sheet> : <CustomizeThemes />);
+  render(
+    onCloseSettings ? (
+      <Sheet title="Settings" onClose={onCloseSettings}>
+        <CustomizeThemes />
+      </Sheet>
+    ) : (
+      <CustomizeThemes />
+    ),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
   const editor = screen.getByRole('dialog', { name: 'Customize theme' });
   await within(editor).findByRole('textbox', { name: 'Theme name' });
@@ -69,7 +92,9 @@ function openRole(role: string) {
 
 function galleryColor(role: string, color: string) {
   const gallery = screen.getByRole('region', { name: 'Theme gallery' });
-  expect(gallery.querySelector('style')).toHaveTextContent(new RegExp(`--ov-${role}:\\s*${color};`, 'i'));
+  expect(gallery.querySelector('style')).toHaveTextContent(
+    new RegExp(`--ov-${role}:\\s*${color};`, 'i'),
+  );
 }
 
 describe('Customize theme', () => {
@@ -94,16 +119,22 @@ describe('Customize theme', () => {
     fireEvent.click(editor.getByRole('button', { name: 'Add palette color' }));
     for (const role of ['hover-row', 'hover-toolbar']) {
       openRole(role);
-      fireEvent.change(editor.getByRole('combobox', { name: `Palette for ${role}` }), { target: { value: 'gleam' } });
+      fireEvent.change(editor.getByRole('combobox', { name: `Palette for ${role}` }), {
+        target: { value: 'gleam' },
+      });
     }
 
     input('Color for palette gleam', '#355677');
     galleryColor('hover-row', '#355677');
     galleryColor('hover-toolbar', '#355677');
-    expect(editor.getByRole('button', { name: 'hover-toolbar' })).toHaveAccessibleDescription(/This theme · gleam/);
-    expect(catalog.getDefinition(installedID)?.colors['hover-toolbar']).toBe(base.colors['hover-toolbar']);
+    expect(editor.getByRole('button', { name: 'hover-toolbar' })).toHaveAccessibleDescription(
+      /This theme · gleam/,
+    );
+    expect(catalog.getDefinition(installedID)?.colors['hover-toolbar']).toBe(
+      base.colors['hover-toolbar'],
+    );
 
-    host.SaveUserTheme.mockImplementation(async json => {
+    host.SaveUserTheme.mockImplementation(async (json) => {
       const family = JSON.parse(json) as CompileThemeFamily;
       return { id: family.id, revision: 'saved-1', family };
     });
@@ -112,8 +143,14 @@ describe('Customize theme', () => {
     const [json, revision] = host.SaveUserTheme.mock.calls[0];
     expect(revision).toBe('');
     expect(JSON.parse(json)).toMatchObject({
-      name: 'One of my themes', palette: { gleam: '#355677' },
-      variants: [{ extends: `theme:${installedID}`, colors: { 'hover-row': '{palette.gleam}', 'hover-toolbar': '{palette.gleam}' } }],
+      name: 'One of my themes',
+      palette: { gleam: '#355677' },
+      variants: [
+        {
+          extends: `theme:${installedID}`,
+          colors: { 'hover-row': '{palette.gleam}', 'hover-toolbar': '{palette.gleam}' },
+        },
+      ],
     });
   });
 
@@ -139,7 +176,11 @@ describe('Customize theme', () => {
     const catalog = detachedCatalog();
     catalog.replace('demo', [installed]);
     host.preview = { catalog, committed: () => installedID, preview: vi.fn(), commit: vi.fn() };
-    const page = (mode: 'visible' | 'hidden') => <Activity mode={mode}><CustomizeThemes /></Activity>;
+    const page = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <CustomizeThemes />
+      </Activity>
+    );
     const view = render(page('visible'));
     fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
     await screen.findByRole('textbox', { name: 'Theme name' });
@@ -162,7 +203,7 @@ describe('Customize theme', () => {
     galleryColor('data-purple', original);
     input('Color for data-purple', '#C596F6');
 
-    host.SaveUserTheme.mockImplementation(async json => {
+    host.SaveUserTheme.mockImplementation(async (json) => {
       const family = JSON.parse(json) as CompileThemeFamily;
       return { id: family.id, revision: 'saved', family };
     });
@@ -174,9 +215,18 @@ describe('Customize theme', () => {
 
   it('opens the committed personal variant, uses its revision, and keeps a conflicted edit until discarded', async () => {
     const family = {
-      ...installed, id: 'custom', name: 'My shades', variants: [
+      ...installed,
+      id: 'custom',
+      name: 'My shades',
+      variants: [
         { id: 'first', name: 'First', scheme: 'dark', extends: 'builtin:void' },
-        { id: 'second', name: 'Second', scheme: 'dark', extends: 'builtin:void', colors: { 'hover-row': '#2A3744' } },
+        {
+          id: 'second',
+          name: 'Second',
+          scheme: 'dark',
+          extends: 'builtin:void',
+          colors: { 'hover-row': '#2A3744' },
+        },
       ],
     } as const satisfies CompileThemeFamily;
     const record = { id: family.id, revision: 'prior', family };
@@ -188,9 +238,13 @@ describe('Customize theme', () => {
     expect(editor.getByRole('combobox', { name: 'Variant' })).toHaveValue('second');
     openRole('hover-row');
     input('Color for hover-row', '#567891');
-    host.SaveUserTheme.mockRejectedValue(new Error('user_theme_conflict: The theme changed. Reopen it before saving.'));
+    host.SaveUserTheme.mockRejectedValue(
+      new Error('user_theme_conflict: The theme changed. Reopen it before saving.'),
+    );
     fireEvent.click(editor.getByRole('button', { name: 'Save theme' }));
-    expect(await editor.findByRole('alert')).toHaveTextContent('The theme changed. Reopen it before saving.');
+    expect(await editor.findByRole('alert')).toHaveTextContent(
+      'The theme changed. Reopen it before saving.',
+    );
     expect(host.SaveUserTheme.mock.calls[0]?.[1]).toBe('prior');
     expect(editor.getByRole('textbox', { name: 'Color for hover-row' })).toHaveValue('#567891');
 
@@ -214,13 +268,21 @@ describe('Customize theme', () => {
   it('renames and deletes only the saved family, with confirmation and new revisions', async () => {
     const family = { ...installed, id: 'custom', name: 'Original' };
     host.ListUserThemes.mockResolvedValue([{ id: family.id, revision: 'r1', family }]);
-    host.RenameUserTheme.mockImplementation(async (id, name) => ({ id, revision: 'r2', family: { ...family, name } }));
+    host.RenameUserTheme.mockImplementation(async (id, name) => ({
+      id,
+      revision: 'r2',
+      family: { ...family, name },
+    }));
     host.DeleteUserTheme.mockResolvedValue(undefined);
     const editor = await customize(detachedCatalog(), 'void');
-    fireEvent.change(editor.getByRole('combobox', { name: 'Personal theme' }), { target: { value: family.id } });
+    fireEvent.change(editor.getByRole('combobox', { name: 'Personal theme' }), {
+      target: { value: family.id },
+    });
     fireEvent.click(editor.getByRole('button', { name: 'Rename' }));
     const rename = within(screen.getByRole('dialog', { name: 'Rename theme' }));
-    fireEvent.change(rename.getByRole('textbox', { name: 'Theme name' }), { target: { value: 'Renamed' } });
+    fireEvent.change(rename.getByRole('textbox', { name: 'Theme name' }), {
+      target: { value: 'Renamed' },
+    });
     fireEvent.click(rename.getByRole('button', { name: 'Rename theme' }));
     await editor.findByText('Theme renamed.');
     expect(host.RenameUserTheme).toHaveBeenCalledWith('custom', 'Renamed', 'r1');
@@ -228,10 +290,18 @@ describe('Customize theme', () => {
     expect(editor.getByRole('textbox', { name: 'Theme name' })).toHaveValue('Renamed');
 
     fireEvent.click(editor.getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete theme' })).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Delete theme' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
     expect(host.DeleteUserTheme).not.toHaveBeenCalled();
     fireEvent.click(editor.getByRole('button', { name: 'Delete' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete theme' })).getByRole('button', { name: 'Delete theme' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Delete theme' })).getByRole('button', {
+        name: 'Delete theme',
+      }),
+    );
     await editor.findByText('Theme deleted.');
     expect(host.DeleteUserTheme).toHaveBeenCalledWith('custom', 'r2');
     expect(editor.queryByRole('option', { name: 'Renamed' })).not.toBeInTheDocument();
@@ -244,7 +314,10 @@ describe('Customize theme', () => {
     const editor = await customize(catalog, 'void');
     openRole('fg-over-accent');
     input('Color for fg-over-accent', base.colors.accent);
-    const fix = editor.getByRole('button', { name: 'Fix lightness', description: 'fg-over-accent / accent · Needs 4.5:1' });
+    const fix = editor.getByRole('button', {
+      name: 'Fix lightness',
+      description: 'fg-over-accent / accent · Needs 4.5:1',
+    });
     const pair = fix.closest('li')!;
     expect(within(pair).getByText(/WCAG 1\.00:1.*Error/)).toBeInTheDocument();
     expect(within(pair).getByText(/APCA Lc 0\.0/)).toBeInTheDocument();
@@ -252,7 +325,9 @@ describe('Customize theme', () => {
     fireEvent.click(fix);
     expect(within(pair).getByText(/Pass/)).toBeInTheDocument();
     galleryColor('accent', base.colors.accent);
-    expect(editor.getByRole('textbox', { name: 'Color for fg-over-accent' })).not.toHaveValue(base.colors.accent);
+    expect(editor.getByRole('textbox', { name: 'Color for fg-over-accent' })).not.toHaveValue(
+      base.colors.accent,
+    );
   });
 
   it('exports the saved revision and not the colors currently being edited', async () => {
@@ -270,17 +345,27 @@ describe('Customize theme', () => {
     const [id, revision, portable] = host.ExportUserTheme.mock.calls[0];
     expect(id).toBe('custom');
     expect(revision).toBe('export-r1');
-    expect(portable).toMatchObject({ variants: [{ colors: { 'hover-row': catalog.getDefinition('void')!.colors['hover-row'] } }] });
+    expect(portable).toMatchObject({
+      variants: [{ colors: { 'hover-row': catalog.getDefinition('void')!.colors['hover-row'] } }],
+    });
     galleryColor('hover-row', '#112233');
   });
 
   it('shows the contrast pairs that prevent a saved theme from being exported', async () => {
     vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: vi.fn() } } });
     const family = {
-      ...installed, id: 'custom', name: 'Void copy',
+      ...installed,
+      id: 'custom',
+      name: 'Void copy',
       variants: [
         { id: 'night', name: 'Night', scheme: 'dark', extends: 'builtin:void' },
-        { id: 'unreadable', name: 'Unreadable', scheme: 'dark', extends: 'variant:night', colors: { 'border-control': '#191A1C' } },
+        {
+          id: 'unreadable',
+          name: 'Unreadable',
+          scheme: 'dark',
+          extends: 'variant:night',
+          colors: { 'border-control': '#191A1C' },
+        },
       ],
     } as const satisfies CompileThemeFamily;
     host.ListUserThemes.mockResolvedValue([{ id: family.id, revision: 'export-r1', family }]);
@@ -290,20 +375,27 @@ describe('Customize theme', () => {
 
     fireEvent.click(editor.getByRole('button', { name: 'Export theme' }));
 
-    expect(await editor.findByRole('alert')).toHaveTextContent(/Cannot export this theme:.*unreadable \(border-control \/ bg-island\)/);
+    expect(await editor.findByRole('alert')).toHaveTextContent(
+      /Cannot export this theme:.*unreadable \(border-control \/ bg-island\)/,
+    );
     expect(host.ExportUserTheme).not.toHaveBeenCalled();
   });
 
   it('offers the system eyedropper when supported and preserves the opacity of a sampled role', async () => {
     const pick = vi.fn().mockResolvedValue({ sRGBHex: '#317DB5' });
-    vi.stubGlobal('EyeDropper', class {
-      open = pick;
-    });
+    vi.stubGlobal(
+      'EyeDropper',
+      class {
+        open = pick;
+      },
+    );
     const editor = await customize(detachedCatalog(), 'void');
     openRole('hover-row');
     input('Color for hover-row', '#12345680');
     fireEvent.click(editor.getByRole('button', { name: 'Pick from screen' }));
-    await waitFor(() => expect(editor.getByRole('textbox', { name: 'Color for hover-row' })).toHaveValue('#317DB580'));
+    await waitFor(() =>
+      expect(editor.getByRole('textbox', { name: 'Color for hover-row' })).toHaveValue('#317DB580'),
+    );
     galleryColor('hover-row', '#317DB580');
   });
 });

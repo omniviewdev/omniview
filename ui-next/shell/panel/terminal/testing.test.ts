@@ -5,7 +5,7 @@ import { fakeChannels, fakeTerminalFeed, goneError } from './testing';
 // one, and nothing typed after the feed was closed or the session is over is taken), while `typed` is the record of every call that was made. A fake that counted more would let a test pass on a rule the real feed does
 // not keep.
 
-describe('the fake feed\'s count of what was typed (`inputs`)', () => {
+describe("the fake feed's count of what was typed (`inputs`)", () => {
   it('counts each write that has something typed in it, and not an empty one, while `typed` records every call', () => {
     const feed = fakeTerminalFeed();
     feed.write('l');
@@ -48,7 +48,21 @@ describe('the fake feed\'s count of what was typed (`inputs`)', () => {
 describe('the fake terminal channel', () => {
   const connected = () => {
     const channels = fakeChannels();
-    const events = { ready: vi.fn(), output: vi.fn(), gap: vi.fn(), ended: vi.fn(), applied: vi.fn(), marks: vi.fn(), title: vi.fn(), takenOver: vi.fn(), closeRefused: vi.fn(), released: vi.fn(), unsupported: vi.fn(), notFound: vi.fn(), closed: vi.fn() };
+    const events = {
+      ready: vi.fn(),
+      output: vi.fn(),
+      gap: vi.fn(),
+      ended: vi.fn(),
+      applied: vi.fn(),
+      marks: vi.fn(),
+      title: vi.fn(),
+      takenOver: vi.fn(),
+      closeRefused: vi.fn(),
+      released: vi.fn(),
+      unsupported: vi.fn(),
+      notFound: vi.fn(),
+      closed: vi.fn(),
+    };
     const link = channels.connect('term-1', 7, events);
     return { channels, events, link, stream: channels.stream() };
   };
@@ -58,7 +72,18 @@ describe('the fake terminal channel', () => {
     expect(stream.id).toBe('term-1');
     expect(stream.fromOffset).toBe(7);
     stream.ready({ start: 3, end: 9, lost: 1, size: { cols: 100, rows: 30 } });
-    expect(events.ready).toHaveBeenCalledWith(expect.objectContaining({ v: 2, input_applied: 0, start: 3, end: 9, lost: 1, size: { cols: 100, rows: 30 }, start_size: { cols: 100, rows: 30 }, ended: null }));
+    expect(events.ready).toHaveBeenCalledWith(
+      expect.objectContaining({
+        v: 2,
+        input_applied: 0,
+        start: 3,
+        end: 9,
+        lost: 1,
+        size: { cols: 100, rows: 30 },
+        start_size: { cols: 100, rows: 30 },
+        ended: null,
+      }),
+    );
   });
 
   it('records the close the feed sends on the stream, and says close-refused to it without ending it', () => {
@@ -77,12 +102,18 @@ describe('the fake terminal channel', () => {
     link.resize(90, 30);
     link.input(new TextEncoder().encode('\r'));
     link.detach();
-    expect(stream.sent().map((frame) => frame.kind)).toEqual(['ack', 'input', 'resize', 'input', 'detach']);
+    expect(stream.sent().map((frame) => frame.kind)).toEqual([
+      'ack',
+      'input',
+      'resize',
+      'input',
+      'detach',
+    ]);
     expect(stream.typed()).toBe('ls\r');
     expect(stream.acks()).toEqual([0]);
   });
 
-  it('is over after each end the host can send, and after the feed closed it: the feed\'s frames are dropped and counted, and the test\'s throw', () => {
+  it("is over after each end the host can send, and after the feed closed it: the feed's frames are dropped and counted, and the test's throw", () => {
     for (const end of ['ended', 'unsupported', 'notFound', 'drop'] as const) {
       const { link, stream } = connected();
       stream[end]();
@@ -105,7 +136,7 @@ describe('the fake terminal channel', () => {
     }).toThrow('over');
   });
 
-  it('keeps a stream the host took the terminal from open as a watcher: the test may send it released or ended and nothing else, and the feed\'s frames are still recorded', () => {
+  it("keeps a stream the host took the terminal from open as a watcher: the test may send it released or ended and nothing else, and the feed's frames are still recorded", () => {
     const { link, events, stream } = connected();
     stream.takenOver();
     expect(events.takenOver).toHaveBeenCalledTimes(1);
@@ -152,7 +183,7 @@ describe('the fake terminal channel', () => {
     }).toThrow('holds');
   });
 
-  it('says what the host says to the feed: output as bytes, a gap, the end typed, the host\'s ends', () => {
+  it("says what the host says to the feed: output as bytes, a gap, the end typed, the host's ends", () => {
     const { events, stream } = connected();
     stream.output(4, 'hi');
     stream.gap(6, 20);
@@ -169,14 +200,26 @@ describe('the fake terminal channel', () => {
   });
 
   it('answers its calls with what the test gave, and records them', async () => {
-    const channels = fakeChannels({ create: () => ({ shell: { name: 'fish' } }), busy: () => ({ state: 'busy' }), listed: () => ({ attached: true }), list: () => [{ id: 'a' }] });
+    const channels = fakeChannels({
+      create: () => ({ shell: { name: 'fish' } }),
+      busy: () => ({ state: 'busy' }),
+      listed: () => ({ attached: true }),
+      list: () => [{ id: 'a' }],
+    });
     expect(await channels.create('a', { cols: 80, rows: 24 })).toEqual({ shell: { name: 'fish' } });
     expect(await channels.busy('a')).toEqual({ state: 'busy' });
     expect(await channels.listed('a')).toEqual({ attached: true });
     expect(await channels.list()).toEqual([{ id: 'a' }]);
     await channels.close('a');
     await channels.dismiss('a');
-    expect(channels.calls().map((call) => call.kind)).toEqual(['create', 'busy', 'listed', 'list', 'close', 'dismiss']);
+    expect(channels.calls().map((call) => call.kind)).toEqual([
+      'create',
+      'busy',
+      'listed',
+      'list',
+      'close',
+      'dismiss',
+    ]);
     expect(channels.isGone(goneError())).toBe(true);
     expect(channels.isGone(new Error('x'))).toBe(false);
   });

@@ -135,7 +135,9 @@ export function createHeldOutput(): HeldOutput {
         compact();
       }
 
-      return placed.length === 0 ? { chunks: taking, bytes } : { chunks: taking, bytes, marks: placed };
+      return placed.length === 0
+        ? { chunks: taking, bytes }
+        : { chunks: taking, bytes, marks: placed };
     },
     bytes: () => held,
     clear: () => {

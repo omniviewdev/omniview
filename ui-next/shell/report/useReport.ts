@@ -2,7 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ImageCodec } from './images/codec';
 import { SOFT_OUTPUT_BYTES } from './images/inspect';
 import { categoryOf, missing, withLiteral } from './model';
-import type { CaptureClient, CaptureStatus, Draft, Form, LaunchClient, Prepared, Preview, Receipt, ReportClient, SaveResult, Support } from './types';
+import type {
+  CaptureClient,
+  CaptureStatus,
+  Draft,
+  Form,
+  LaunchClient,
+  Prepared,
+  Preview,
+  Receipt,
+  ReportClient,
+  SaveResult,
+  Support,
+} from './types';
 import { useAttachments } from './useAttachments';
 import { useHeldDraft } from '../useHeldDraft';
 
@@ -15,18 +27,38 @@ export type Send =
   | { readonly phase: 'review'; readonly prepared: Prepared }
   | { readonly phase: 'uploading'; readonly bytes: number; readonly prepared: Prepared }
   | { readonly phase: 'sent'; readonly receipt: Receipt; readonly bytes: number }
-  | { readonly phase: 'failed'; readonly message: string; readonly uncertain: boolean; readonly prepared: Prepared | undefined }
+  | {
+      readonly phase: 'failed';
+      readonly message: string;
+      readonly uncertain: boolean;
+      readonly prepared: Prepared | undefined;
+    }
   | { readonly phase: 'cancelled'; readonly prepared: Prepared | undefined };
 
 /** The details beyond the form, as the person typed them. */
 export type Details = Omit<Support, 'images'> & { readonly contact: boolean };
 
-const NO_DETAILS: Details = { expected: '', frequency: '', impact: '', email: '', priorReport: '', allowAI: false, contact: false };
+const NO_DETAILS: Details = {
+  expected: '',
+  frequency: '',
+  impact: '',
+  email: '',
+  priorReport: '',
+  allowAI: false,
+  contact: false,
+};
 
-export type PreviewState = { readonly id: string; readonly title: string; readonly preview: Preview | undefined; readonly error: string | undefined };
+export type PreviewState = {
+  readonly id: string;
+  readonly title: string;
+  readonly preview: Preview | undefined;
+  readonly error: string | undefined;
+};
 
 function messageOf(error: unknown): string {
-  return error instanceof Error && error.message !== '' ? error.message : 'The host could not do that.';
+  return error instanceof Error && error.message !== ''
+    ? error.message
+    : 'The host could not do that.';
 }
 
 /** Where the slowness capture is, as the Slow category shows it: the retro capture of "it was slow just now", a recording in progress, a recording done. */
@@ -47,7 +79,12 @@ const EMPTY: Form = { category: 'bug', title: '', description: '', steps: '', pl
  * The window's state: the host's draft and the form the person fills in. The host holds the draft (the collected, redacted items); the form is held here and goes with each action, so
  * typing asks the host nothing. A change that needs the items collected again (the category, the plugin, a text to hide) asks for a rebuild, and only the answer to the newest ask is kept.
  */
-export function useReport(client: ReportClient, launches: LaunchClient, capture: CaptureClient, codec: ImageCodec) {
+export function useReport(
+  client: ReportClient,
+  launches: LaunchClient,
+  capture: CaptureClient,
+  codec: ImageCodec,
+) {
   const [draft, setDraft] = useState<Draft>();
   const [form, setForm] = useState<Form>(EMPTY);
   const [crashId, setCrashId] = useState('');
@@ -63,7 +100,16 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   const newest = useRef(0);
   const current = useRef(draft);
   const attempt = useRef(0);
-  const frozen = useRef<{ readonly form: Form; readonly extra: Support; readonly draft: Draft | undefined; readonly content: readonly unknown[]; readonly prepared: Prepared } | undefined>(undefined);
+  const frozen = useRef<
+    | {
+        readonly form: Form;
+        readonly extra: Support;
+        readonly draft: Draft | undefined;
+        readonly content: readonly unknown[];
+        readonly prepared: Prepared;
+      }
+    | undefined
+  >(undefined);
   const extra = useMemo<Support>(
     () => ({
       expected: details.expected.trim(),
@@ -78,11 +124,22 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   );
   // What a person typed or added that is in no bundle and was not sent: it is asked about before the window goes. A launch of the window starts the draft over and keeps the text, so what left
   // is remembered by its words and pictures, not by the state of the send.
-  const texts = [form.title, form.description, form.steps, extra.expected, extra.email, extra.priorReport];
+  const texts = [
+    form.title,
+    form.description,
+    form.steps,
+    extra.expected,
+    extra.email,
+    extra.priorReport,
+  ];
   const content: readonly unknown[] = [...texts, attachments.pictures];
   const [left, setLeft] = useState<readonly unknown[]>();
   const written = texts.some((text) => text.trim() !== '') || attachments.pictures.length > 0;
-  useHeldDraft(written && !(left !== undefined && content.every((part, index) => part === left[index])) ? 'Report a problem' : undefined);
+  useHeldDraft(
+    written && !(left !== undefined && content.every((part, index) => part === left[index]))
+      ? 'Report a problem'
+      : undefined,
+  );
   const latest = useRef({ form, extra, draft, content });
   useLayoutEffect(() => {
     current.current = draft;
@@ -133,7 +190,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   useEffect(() => {
     let live = true;
     let seen = -1;
-    const start = (launch: { readonly requestId: number; readonly category: string; readonly plugin: string; readonly crashId: string }): void => {
+    const start = (launch: {
+      readonly requestId: number;
+      readonly category: string;
+      readonly plugin: string;
+      readonly crashId: string;
+    }): void => {
       if (!live || launch.requestId === seen) {
         return;
       }
@@ -166,7 +228,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
   }, [ask, client, launches, takeRetro]);
 
   const rebuild = useCallback(
-    async (change: { category?: string; plugin?: string; hideMore?: readonly string[]; crashId?: string }): Promise<void> => {
+    async (change: {
+      category?: string;
+      plugin?: string;
+      hideMore?: readonly string[];
+      crashId?: string;
+    }): Promise<void> => {
       const base = current.current;
       if (base === undefined) {
         return;
@@ -201,7 +268,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
 
     let live = true;
     const endRecording = (status: CaptureStatus): void => {
-      setSlowness({ phase: 'done', windowSeconds: status.windowSeconds, notes: status.notes, error: undefined });
+      setSlowness({
+        phase: 'done',
+        windowSeconds: status.windowSeconds,
+        notes: status.notes,
+        error: undefined,
+      });
       void again.current({});
     };
 
@@ -230,18 +302,34 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     };
   }, [capture, recording]);
 
-  const locked = send.phase === 'preparing' || send.phase === 'review' || send.phase === 'uploading' || ((send.phase === 'failed' || send.phase === 'cancelled') && send.prepared !== undefined);
+  const locked =
+    send.phase === 'preparing' ||
+    send.phase === 'review' ||
+    send.phase === 'uploading' ||
+    ((send.phase === 'failed' || send.phase === 'cancelled') && send.prepared !== undefined);
 
   const edit = useCallback((change: Partial<Form>): void => {
     setForm((before) => ({ ...before, ...change }));
     setOutcome(undefined);
-    setSend((now) => (now.phase === 'idle' || now.phase === 'sent' || ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined) ? { phase: 'idle' } : now));
+    setSend((now) =>
+      now.phase === 'idle' ||
+      now.phase === 'sent' ||
+      ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined)
+        ? { phase: 'idle' }
+        : now,
+    );
   }, []);
 
   const detail = useCallback((change: Partial<Details>): void => {
     setDetails((before) => ({ ...before, ...change }));
     setOutcome(undefined);
-    setSend((now) => (now.phase === 'idle' || now.phase === 'sent' || ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined) ? { phase: 'idle' } : now));
+    setSend((now) =>
+      now.phase === 'idle' ||
+      now.phase === 'sent' ||
+      ((now.phase === 'failed' || now.phase === 'cancelled') && now.prepared === undefined)
+        ? { phase: 'idle' }
+        : now,
+    );
   }, []);
 
   return {
@@ -258,7 +346,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     record: async (): Promise<void> => {
       try {
         const status = await capture.start(form.plugin);
-        setSlowness({ phase: 'recording', windowSeconds: status.windowSeconds, notes: status.notes, error: undefined });
+        setSlowness({
+          phase: 'recording',
+          windowSeconds: status.windowSeconds,
+          notes: status.notes,
+          error: undefined,
+        });
       } catch (cause: unknown) {
         setSlowness((now) => ({ ...now, error: messageOf(cause) }));
       }
@@ -267,7 +360,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
     stopRecording: async (): Promise<void> => {
       try {
         const status = await capture.stop();
-        setSlowness({ phase: 'done', windowSeconds: status.windowSeconds, notes: status.notes, error: undefined });
+        setSlowness({
+          phase: 'done',
+          windowSeconds: status.windowSeconds,
+          notes: status.notes,
+          error: undefined,
+        });
         await rebuild({});
       } catch (cause: unknown) {
         setSlowness((now) => ({ ...now, phase: 'done', error: messageOf(cause) }));
@@ -323,9 +421,13 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
       setPreview({ id, title, preview: undefined, error: undefined });
       try {
         const loaded = await client.preview(id);
-        setPreview((now) => (now?.id === id ? { id, title, preview: loaded, error: undefined } : now));
+        setPreview((now) =>
+          now?.id === id ? { id, title, preview: loaded, error: undefined } : now,
+        );
       } catch (cause: unknown) {
-        setPreview((now) => (now?.id === id ? { id, title, preview: undefined, error: messageOf(cause) } : now));
+        setPreview((now) =>
+          now?.id === id ? { id, title, preview: undefined, error: messageOf(cause) } : now,
+        );
       }
     },
     closePreview: (): void => {
@@ -358,7 +460,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
         setSend({ phase: 'review', prepared });
       } catch (cause: unknown) {
         if (mine === attempt.current) {
-          setSend({ phase: 'failed', message: messageOf(cause), uncertain: false, prepared: undefined });
+          setSend({
+            phase: 'failed',
+            message: messageOf(cause),
+            uncertain: false,
+            prepared: undefined,
+          });
         }
       }
     },
@@ -382,7 +489,12 @@ export function useReport(client: ReportClient, launches: LaunchClient, capture:
         }
       } catch (cause: unknown) {
         if (mine === attempt.current) {
-          setSend({ phase: 'failed', message: messageOf(cause), uncertain: true, prepared: held.prepared });
+          setSend({
+            phase: 'failed',
+            message: messageOf(cause),
+            uncertain: true,
+            prepared: held.prepared,
+          });
         }
       }
     },

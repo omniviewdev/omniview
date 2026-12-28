@@ -12,7 +12,10 @@ const repo = path.resolve(here, '../../..');
 const outDir = path.resolve(process.argv[2] ?? '');
 const mode = process.argv[3] === 'development' ? 'development' : 'production';
 
-const loaded = await loadConfigFromFile({ command: 'build', mode }, path.join(repo, 'vite.config.ts'));
+const loaded = await loadConfigFromFile(
+  { command: 'build', mode },
+  path.join(repo, 'vite.config.ts'),
+);
 if (loaded === null) throw new Error('vite.config.ts not found');
 await build(
   mergeConfig(loaded.config, {
@@ -23,7 +26,17 @@ await build(
       outDir,
       emptyOutDir: true,
       ...(mode === 'development' ? { minify: false } : {}),
-      rollupOptions: { input: ['fixture.html', 'host-fixture.html', 'palette-fixture.html', 'palette-plugins-fixture.html', 'notices-fixture.html', 'problems-operations-fixture.html', 'activity-notice-fixture.html'].map((name) => path.join(here, name)) },
+      rollupOptions: {
+        input: [
+          'fixture.html',
+          'host-fixture.html',
+          'palette-fixture.html',
+          'palette-plugins-fixture.html',
+          'notices-fixture.html',
+          'problems-operations-fixture.html',
+          'activity-notice-fixture.html',
+        ].map((name) => path.join(here, name)),
+      },
     },
   }),
 );

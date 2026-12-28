@@ -62,5 +62,7 @@ export type PaletteBindings = {
    * The commands the top row draws a button for, left of Search, in order, and the function that runs one as the palette's row does (an answer that says why it could not is said in the live region). Absent, or no item: the row has no such button.
    * The shell knows no page: the host names the commands.
    */
-  readonly windowCommands?: { readonly items: readonly WindowCommand[]; readonly run: (id: string) => void } | undefined;
+  readonly windowCommands?:
+    | { readonly items: readonly WindowCommand[]; readonly run: (id: string) => void }
+    | undefined;
 };

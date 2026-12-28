@@ -19,7 +19,13 @@ export type WindowKindScreenProps = {
  * no such window and the shell is drawn at once, with no wait; in a native window the page asks which it is and draws nothing until the host has answered (the shell's own first frame waits for the same window service's answer
  * about its session, so this adds no wait of its own that the shell was not already in). A window that cannot be told what it is draws the shell.
  */
-export function WindowKindScreen({ native, resolve, settings, report, children }: WindowKindScreenProps) {
+export function WindowKindScreen({
+  native,
+  resolve,
+  settings,
+  report,
+  children,
+}: WindowKindScreenProps) {
   const [kind, setKind] = useState<WindowKind | undefined>(native ? undefined : 'other');
   useEffect(() => {
     if (!native) {

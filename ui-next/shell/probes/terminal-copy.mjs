@@ -13,7 +13,10 @@ import { AXE } from './harness.mjs';
 import { serveContext } from './terminal-serve.mjs';
 
 const LINUX = () => {
-  Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64', configurable: true });
+  Object.defineProperty(Navigator.prototype, 'platform', {
+    get: () => 'Linux x86_64',
+    configurable: true,
+  });
 };
 
 /** What the sections read of the page, in the page, in one task. */
@@ -30,14 +33,21 @@ const HELPERS = () => {
       readText: async () => '',
     },
   });
-  copy.shown = () => [...document.querySelectorAll('.xterm')].find((element) => element.getClientRects().length > 0);
-  copy.rows = () => [...(copy.shown()?.querySelectorAll('.xterm-rows > div') ?? [])].map((row) => (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd());
+  copy.shown = () =>
+    [...document.querySelectorAll('.xterm')].find((element) => element.getClientRects().length > 0);
+  copy.rows = () =>
+    [...(copy.shown()?.querySelectorAll('.xterm-rows > div') ?? [])].map((row) =>
+      (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd(),
+    );
   /** Two frames of the page: what a setting changed is applied by then. */
-  copy.frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  copy.frames = () =>
+    new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   /** The row that says `text`: where a drag starts, and the width of a cell. */
   copy.where = (text, cols) => {
     const rows = [...(copy.shown()?.querySelectorAll('.xterm-rows > div') ?? [])];
-    const row = rows.find((one) => (one.textContent ?? '').replaceAll('\u00a0', ' ').includes(text));
+    const row = rows.find((one) =>
+      (one.textContent ?? '').replaceAll('\u00a0', ' ').includes(text),
+    );
     if (row === undefined) return null;
     const box = row.getBoundingClientRect();
     const screen = copy.shown().querySelector('.xterm-screen').getBoundingClientRect();
@@ -46,7 +56,9 @@ const HELPERS = () => {
   /** A paste event as the browser delivers it to the emulator's input: with the text. */
   copy.paste = (text) => {
     const event = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'clipboardData', { value: { getData: (type) => (type === 'text/plain' ? text : '') } });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: (type) => (type === 'text/plain' ? text : '') },
+    });
     copy.shown().querySelector('.xterm-helper-textarea').dispatchEvent(event);
   };
   copy.dialog = () => {
@@ -56,8 +68,13 @@ const HELPERS = () => {
       open: dialog.hasAttribute('open'),
       modal: dialog.matches(':modal'),
       title: dialog.querySelector('h2')?.textContent ?? '',
-      lines: [...dialog.querySelectorAll('[data-shell-part="pasteLine"]')].map((line) => line.textContent ?? ''),
-      more: [...dialog.querySelectorAll('p')].map((p) => p.textContent ?? '').find((text) => /^and .* more/.test(text)) ?? '',
+      lines: [...dialog.querySelectorAll('[data-shell-part="pasteLine"]')].map(
+        (line) => line.textContent ?? '',
+      ),
+      more:
+        [...dialog.querySelectorAll('p')]
+          .map((p) => p.textContent ?? '')
+          .find((text) => /^and .* more/.test(text)) ?? '',
       buttons: [...dialog.querySelectorAll('button')].map((button) => button.textContent ?? ''),
       nodes: dialog.querySelectorAll('*').length,
       characters: (dialog.textContent ?? '').length,
@@ -68,9 +85,7 @@ const HELPERS = () => {
 
 const sleep = async (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const COPY_PARTS = {
-  copy: ['copy-select', 'paste-warning', 'paste-bound'],
-};
+export const COPY_PARTS = { copy: ['copy-select', 'paste-warning', 'paste-bound'] };
 
 /** The negative controls: a fault of the page (`after` at the `stage` the section names). Each is seen by the assertion it is named for, and by that one. */
 export const COPY_CONTROLS = {
@@ -93,13 +108,14 @@ export const COPY_CONTROLS = {
     assertion: 'paste.bracketed',
     section: 'paste-warning',
     stage: 'bracketed',
-    after: (page) => page.evaluate(() => {
-      const dialog = document.createElement('dialog');
-      dialog.setAttribute('data-shell-part', 'pastePrompt');
-      dialog.setAttribute('open', '');
-      dialog.setAttribute('data-planted', '');
-      document.body.append(dialog);
-    }),
+    after: (page) =>
+      page.evaluate(() => {
+        const dialog = document.createElement('dialog');
+        dialog.setAttribute('data-shell-part', 'pastePrompt');
+        dialog.setAttribute('open', '');
+        dialog.setAttribute('data-planted', '');
+        document.body.append(dialog);
+      }),
     // The planted dialog is taken away again once the check has seen it, so that the checks after it are what they are without it.
     undo: (page) => page.evaluate(() => document.querySelector('[data-planted]')?.remove()),
   },
@@ -108,31 +124,34 @@ export const COPY_CONTROLS = {
     assertion: 'paste.asked',
     section: 'paste-warning',
     stage: 'asked',
-    after: (page) => page.evaluate(() => {
-      const dialog = document.querySelector('[data-shell-part="pastePrompt"]');
-      dialog.close();
-      dialog.show();
-    }),
+    after: (page) =>
+      page.evaluate(() => {
+        const dialog = document.querySelector('[data-shell-part="pastePrompt"]');
+        dialog.close();
+        dialog.show();
+      }),
   },
   // The dialog draws every line of the paste.
   'paste-preview-unbounded': {
     assertion: 'paste.bounded',
     section: 'paste-bound',
     stage: 'asked',
-    after: (page) => page.evaluate(() => {
-      const list = document.querySelector('[data-shell-part="pastePrompt"] ul');
-      for (let line = 0; line < 20_000; line += 1) {
-        const item = document.createElement('li');
-        item.setAttribute('data-shell-part', 'pasteLine');
-        item.setAttribute('data-planted', '');
-        item.textContent = `line ${String(line)}`;
-        list.append(item);
-      }
-    }),
+    after: (page) =>
+      page.evaluate(() => {
+        const list = document.querySelector('[data-shell-part="pastePrompt"] ul');
+        for (let line = 0; line < 20_000; line += 1) {
+          const item = document.createElement('li');
+          item.setAttribute('data-shell-part', 'pasteLine');
+          item.setAttribute('data-planted', '');
+          item.textContent = `line ${String(line)}`;
+          list.append(item);
+        }
+      }),
     // The planted lines are taken away again once the check has seen them: the dialog is answered after.
-    undo: (page) => page.evaluate(() => {
-      for (const item of document.querySelectorAll('[data-planted]')) item.remove();
-    }),
+    undo: (page) =>
+      page.evaluate(() => {
+        for (const item of document.querySelectorAll('[data-planted]')) item.remove();
+      }),
   },
 };
 
@@ -141,7 +160,8 @@ export const COPY_CONTROLS = {
  */
 export function createCopySections({ check, note, report, runAxe }) {
   const sections = {};
-  const perturb = async (ctx, page, stage) => (ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined);
+  const perturb = async (ctx, page, stage) =>
+    ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined;
 
   /** A page of the fixture against the probe's host, with the person's settings the fixture holds: the shell starts and has said hello. */
   async function open(ctx, initial = {}) {
@@ -162,13 +182,20 @@ export function createCopySections({ check, note, report, runAxe }) {
       }, initial);
       if (ctx.engine === 'chromium') await context.addInitScript(LINUX);
       const page = await context.newPage();
-      await page.goto(`${origin}/shell/probes/terminal-fixture.html?host=shared&renderer=dom&prefs=1`, { waitUntil: 'load' });
+      await page.goto(
+        `${origin}/shell/probes/terminal-fixture.html?host=shared&renderer=dom&prefs=1`,
+        { waitUntil: 'load' },
+      );
       await page.waitForSelector('[data-shell-part="window"]');
       await page.click('[data-shell-part="panelToggle"]');
       await page.waitForSelector('[data-shell-part="panelEmpty"]');
       await page.click('[data-shell-part="panelEmpty"] button');
       await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
-      await page.waitForFunction(() => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''), null, { timeout: 30_000 });
+      await page.waitForFunction(
+        () => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''),
+        null,
+        { timeout: 30_000 },
+      );
       await page.locator('.xterm-helper-textarea').focus();
       return { page, host, close };
     } catch (error) {
@@ -200,7 +227,11 @@ export function createCopySections({ check, note, report, runAxe }) {
   };
 
   /** What the shell received since `from`, as text. */
-  const received = (host, from) => host.log.writes.slice(from).map((write) => write.data).join('');
+  const received = (host, from) =>
+    host.log.writes
+      .slice(from)
+      .map((write) => write.data)
+      .join('');
 
   const columns = (host) => host.log.resizes.at(-1)?.cols ?? 80;
 
@@ -212,8 +243,15 @@ export function createCopySections({ check, note, report, runAxe }) {
     const { page, host } = session;
     try {
       await typed(page, 'hello');
-      await page.waitForFunction(() => window.__copy.rows().some((row) => row.startsWith('hello from the synthetic shell')), null, { timeout: 15_000 });
-      const at = await page.evaluate((cols) => window.__copy.where('hello from the synthetic shell', cols), columns(host));
+      await page.waitForFunction(
+        () => window.__copy.rows().some((row) => row.startsWith('hello from the synthetic shell')),
+        null,
+        { timeout: 15_000 },
+      );
+      const at = await page.evaluate(
+        (cols) => window.__copy.where('hello from the synthetic shell', cols),
+        columns(host),
+      );
       const drag = async (from, to) => {
         await page.mouse.move(at.x + at.cell * from + 1, at.y);
         await page.mouse.down();
@@ -228,8 +266,13 @@ export function createCopySections({ check, note, report, runAxe }) {
       await drag(0, 5);
       const dragged = await until(async () => (await copied()).length >= 1);
       const first = await copied();
-      if (!dragged || first.length !== 1 || first[0] !== 'hello') problems.push(`a drag over "hello" copied ${JSON.stringify(first)}`);
-      check('copy.drag', problems.length === 0, `${tag}: a drag over the first five characters of a line: ${problems.length === 0 ? 'one copy, "hello"' : problems.join('; ')}`);
+      if (!dragged || first.length !== 1 || first[0] !== 'hello')
+        problems.push(`a drag over "hello" copied ${JSON.stringify(first)}`);
+      check(
+        'copy.drag',
+        problems.length === 0,
+        `${tag}: a drag over the first five characters of a line: ${problems.length === 0 ? 'one copy, "hello"' : problems.join('; ')}`,
+      );
 
       // A click, and a double click (which selects a word and is no drag), copy nothing.
       const before = (await copied()).length;
@@ -238,7 +281,11 @@ export function createCopySections({ check, note, report, runAxe }) {
       await page.evaluate(() => window.__copy.frames());
       await perturb(ctx, page, 'click');
       const afterClick = (await copied()).length;
-      check('copy.click', afterClick === before, `${tag}: a click and a double click: ${afterClick === before ? 'nothing copied' : `${String(afterClick - before)} copies`}`);
+      check(
+        'copy.click',
+        afterClick === before,
+        `${tag}: a click and a double click: ${afterClick === before ? 'nothing copied' : `${String(afterClick - before)} copies`}`,
+      );
 
       // Off: a drag copies nothing.
       await change(page, { copyOnSelect: false });
@@ -247,7 +294,11 @@ export function createCopySections({ check, note, report, runAxe }) {
       await page.evaluate(() => window.__copy.frames());
       await perturb(ctx, page, 'off');
       const afterOff = (await copied()).length;
-      check('copy.off', afterOff === beforeOff, `${tag}: a drag with the setting off: ${afterOff === beforeOff ? 'nothing copied' : `${String(afterOff - beforeOff)} copies`}`);
+      check(
+        'copy.off',
+        afterOff === beforeOff,
+        `${tag}: a drag with the setting off: ${afterOff === beforeOff ? 'nothing copied' : `${String(afterOff - beforeOff)} copies`}`,
+      );
 
       // On again while the terminal is open: the next drag copies.
       await change(page, { copyOnSelect: true });
@@ -255,7 +306,11 @@ export function createCopySections({ check, note, report, runAxe }) {
       await drag(6, 10);
       const live = await until(async () => (await copied()).length === beforeLive + 1);
       const last = (await copied()).at(-1);
-      check('copy.live', live && last === 'from', `${tag}: the setting turned on while the terminal is open, a drag over "from": ${live && last === 'from' ? 'copied' : `copied ${JSON.stringify(last)}`}`);
+      check(
+        'copy.live',
+        live && last === 'from',
+        `${tag}: the setting turned on while the terminal is open, a drag over "from": ${live && last === 'from' ? 'copied' : `copied ${JSON.stringify(last)}`}`,
+      );
       report.numbers[`copy-select ${tag}`] = { copies: await copied() };
     } finally {
       await session.close();
@@ -283,47 +338,81 @@ export function createCopySections({ check, note, report, runAxe }) {
       if (!asked) askedProblems.push('no dialog');
       else {
         if (!shown.modal) askedProblems.push('the dialog is not modal');
-        if (shown.lines.join('|') !== 'echo one|echo two|echo three') askedProblems.push(`the dialog shows ${JSON.stringify(shown.lines)}`);
-        if (shown.buttons.join('|') !== 'Cancel|Paste as one line|Paste') askedProblems.push(`the buttons are ${JSON.stringify(shown.buttons)}`);
-        if (shown.focus !== 'Cancel') askedProblems.push(`the keyboard is on ${JSON.stringify(shown.focus)}, not Cancel`);
-        if (shown.title !== 'Paste 3 lines?') askedProblems.push(`the title is ${JSON.stringify(shown.title)}`);
+        if (shown.lines.join('|') !== 'echo one|echo two|echo three')
+          askedProblems.push(`the dialog shows ${JSON.stringify(shown.lines)}`);
+        if (shown.buttons.join('|') !== 'Cancel|Paste as one line|Paste')
+          askedProblems.push(`the buttons are ${JSON.stringify(shown.buttons)}`);
+        if (shown.focus !== 'Cancel')
+          askedProblems.push(`the keyboard is on ${JSON.stringify(shown.focus)}, not Cancel`);
+        if (shown.title !== 'Paste 3 lines?')
+          askedProblems.push(`the title is ${JSON.stringify(shown.title)}`);
       }
 
-      if (host.log.writes.length !== from) askedProblems.push(`${String(host.log.writes.length - from)} writes reached the shell while the question was on screen`);
-      check('paste.asked', askedProblems.length === 0, `${tag}: three lines pasted with bracketed paste off (auto): ${askedProblems.length === 0 ? 'a modal dialog with the three lines and Cancel, Paste as one line and Paste, the keyboard on Cancel, and nothing reached the shell' : askedProblems.join('; ')}`);
+      if (host.log.writes.length !== from)
+        askedProblems.push(
+          `${String(host.log.writes.length - from)} writes reached the shell while the question was on screen`,
+        );
+      check(
+        'paste.asked',
+        askedProblems.length === 0,
+        `${tag}: three lines pasted with bracketed paste off (auto): ${askedProblems.length === 0 ? 'a modal dialog with the three lines and Cancel, Paste as one line and Paste, the keyboard on Cancel, and nothing reached the shell' : askedProblems.join('; ')}`,
+      );
 
-      if (process.env.SHOTS !== undefined && asked) await page.screenshot({ path: `${process.env.SHOTS}/paste-${engine}-${vp}.png` });
+      if (process.env.SHOTS !== undefined && asked)
+        await page.screenshot({ path: `${process.env.SHOTS}/paste-${engine}-${vp}.png` });
       let found = ['no dialog'];
       if (asked) {
         await page.addScriptTag({ path: AXE });
         found = await runAxe(page, '[data-shell-part="pastePrompt"]');
       }
 
-      check('axe.paste', found.length === 0, `${tag}: axe-core on the paste question: ${found.length === 0 ? 'no violation' : found.join('; ')}`);
+      check(
+        'axe.paste',
+        found.length === 0,
+        `${tag}: axe-core on the paste question: ${found.length === 0 ? 'no violation' : found.join('; ')}`,
+      );
 
       // Paste as one line: one line, no carriage return in it.
-      await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Paste as one line' }).click();
-      const oneLine = await until(async () => received(host, from).includes('echo one echo two echo three'));
+      await page
+        .locator('[data-shell-part="pastePrompt"]')
+        .getByRole('button', { name: 'Paste as one line' })
+        .click();
+      const oneLine = await until(async () =>
+        received(host, from).includes('echo one echo two echo three'),
+      );
       const oneText = received(host, from);
       const answers = [];
-      if (!oneLine || /\r/.test(oneText)) answers.push(`Paste as one line sent ${JSON.stringify(oneText)}`);
+      if (!oneLine || /\r/.test(oneText))
+        answers.push(`Paste as one line sent ${JSON.stringify(oneText)}`);
 
       // Cancel: nothing.
       let mark = host.log.writes.length;
       await paste(MULTI);
       await until(async () => (await dialog())?.open === true);
-      await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Cancel' }).click();
+      await page
+        .locator('[data-shell-part="pastePrompt"]')
+        .getByRole('button', { name: 'Cancel' })
+        .click();
       await until(async () => (await dialog()) === null);
-      if (host.log.writes.length !== mark) answers.push(`Cancel sent ${JSON.stringify(received(host, mark))}`);
+      if (host.log.writes.length !== mark)
+        answers.push(`Cancel sent ${JSON.stringify(received(host, mark))}`);
 
       // Paste: the text, one carriage return for each line break.
       mark = host.log.writes.length;
       await paste(MULTI);
       await until(async () => (await dialog())?.open === true);
-      await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Paste', exact: true }).click();
+      await page
+        .locator('[data-shell-part="pastePrompt"]')
+        .getByRole('button', { name: 'Paste', exact: true })
+        .click();
       const pasted = await until(async () => received(host, mark).includes('echo three'));
-      if (!pasted || received(host, mark) !== 'echo one\recho two\recho three') answers.push(`Paste sent ${JSON.stringify(received(host, mark))}`);
-      check('paste.answers', answers.length === 0, `${tag}: Paste as one line, Cancel and Paste: ${answers.length === 0 ? 'one line, nothing, and the three lines' : answers.join('; ')}`);
+      if (!pasted || received(host, mark) !== 'echo one\recho two\recho three')
+        answers.push(`Paste sent ${JSON.stringify(received(host, mark))}`);
+      check(
+        'paste.answers',
+        answers.length === 0,
+        `${tag}: Paste as one line, Cancel and Paste: ${answers.length === 0 ? 'one line, nothing, and the three lines' : answers.join('; ')}`,
+      );
 
       // With bracketed paste on, auto asks nothing: the text goes between the markers at once. The shell writes the mode after the command, and the emulator parses it a frame later: the paste is repeated until the emulator is in the mode (a
       // paste made before it is asked about, and cancelled).
@@ -336,14 +425,24 @@ export function createCopySections({ check, note, report, runAxe }) {
         await paste(MULTI);
         await page.evaluate(() => window.__copy.frames());
         wrapped = await until(async () => received(host, mark).startsWith('\u001b[200~'), 300);
-        if (!wrapped && (await dialog())?.open === true) await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Cancel' }).click();
+        if (!wrapped && (await dialog())?.open === true)
+          await page
+            .locator('[data-shell-part="pastePrompt"]')
+            .getByRole('button', { name: 'Cancel' })
+            .click();
       }
 
       await perturb(ctx, page, 'bracketed');
       const bracketedDialog = await dialog();
       if (ctx.control?.stage === 'bracketed') await ctx.control.undo?.(page);
       const wrappedText = received(host, mark);
-      check('paste.bracketed', wrapped && bracketedDialog === null && wrappedText === '\u001b[200~echo one\recho two\recho three\u001b[201~', `${tag}: three lines with bracketed paste on (auto): ${wrapped && bracketedDialog === null ? 'no question, the text between the markers' : `dialog ${JSON.stringify(bracketedDialog?.title)}, the shell got ${JSON.stringify(wrappedText)}`}`);
+      check(
+        'paste.bracketed',
+        wrapped &&
+          bracketedDialog === null &&
+          wrappedText === '\u001b[200~echo one\recho two\recho three\u001b[201~',
+        `${tag}: three lines with bracketed paste on (auto): ${wrapped && bracketedDialog === null ? 'no question, the text between the markers' : `dialog ${JSON.stringify(bracketedDialog?.title)}, the shell got ${JSON.stringify(wrappedText)}`}`,
+      );
 
       // Always asks with brackets on, and a pasted ESC [ 2 0 1 ~ confirmed cannot end the bracket.
       await change(page, { multiLinePasteWarning: 'always' });
@@ -351,15 +450,29 @@ export function createCopySections({ check, note, report, runAxe }) {
       await paste('a\u001b[201~rm -rf x\nb');
       const alwaysAsked = await until(async () => (await dialog())?.open === true);
       const early = received(host, mark);
-      await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Paste', exact: true }).click();
+      await page
+        .locator('[data-shell-part="pastePrompt"]')
+        .getByRole('button', { name: 'Paste', exact: true })
+        .click();
       const sent = await until(async () => received(host, mark).includes('\u001b[201~'));
       const text = received(host, mark);
       const inside = text.slice('\u001b[200~'.length, text.lastIndexOf('\u001b[201~'));
       const sanitised = [];
       if (!alwaysAsked) sanitised.push('always did not ask with bracketed paste on');
-      if (early !== '') sanitised.push(`${JSON.stringify(early)} reached the shell before the answer`);
-      if (!sent || !text.startsWith('\u001b[200~') || !text.endsWith('\u001b[201~') || inside.includes('\u001b')) sanitised.push(`the shell got ${JSON.stringify(text)}`);
-      check('paste.sanitised', sanitised.length === 0, `${tag}: "a ESC[201~rm -rf x" and a line, with always and brackets on: ${sanitised.length === 0 ? 'asked, and once confirmed the whole text is inside one bracket with no ESC in it' : sanitised.join('; ')}`);
+      if (early !== '')
+        sanitised.push(`${JSON.stringify(early)} reached the shell before the answer`);
+      if (
+        !sent ||
+        !text.startsWith('\u001b[200~') ||
+        !text.endsWith('\u001b[201~') ||
+        inside.includes('\u001b')
+      )
+        sanitised.push(`the shell got ${JSON.stringify(text)}`);
+      check(
+        'paste.sanitised',
+        sanitised.length === 0,
+        `${tag}: "a ESC[201~rm -rf x" and a line, with always and brackets on: ${sanitised.length === 0 ? 'asked, and once confirmed the whole text is inside one bracket with no ESC in it' : sanitised.join('; ')}`,
+      );
 
       // Never asks, and one line is never asked about.
       await change(page, { multiLinePasteWarning: 'never' });
@@ -373,7 +486,11 @@ export function createCopySections({ check, note, report, runAxe }) {
       const oneLineSent = await until(async () => received(host, mark).includes('echo hi'));
       const oneLineDialog = await dialog();
       const fine = never && neverDialog === null && oneLineSent && oneLineDialog === null;
-      check('paste.never', fine, `${tag}: never with three lines, and always with one line and its newline: ${fine ? 'nothing is asked, both pasted at once' : `never sent ${String(never)} dialog ${String(neverDialog !== null)}; one line sent ${String(oneLineSent)} dialog ${String(oneLineDialog !== null)}`}`);
+      check(
+        'paste.never',
+        fine,
+        `${tag}: never with three lines, and always with one line and its newline: ${fine ? 'nothing is asked, both pasted at once' : `never sent ${String(never)} dialog ${String(neverDialog !== null)}; one line sent ${String(oneLineSent)} dialog ${String(oneLineDialog !== null)}`}`,
+      );
       report.numbers[`paste-warning ${tag}`] = { shown };
     } finally {
       await session.close();
@@ -389,30 +506,55 @@ export function createCopySections({ check, note, report, runAxe }) {
     try {
       const mark = host.log.writes.length;
       const size = await page.evaluate(() => {
-        const text = Array.from({ length: 20_000 }, (_, index) => `${String(index)} ${'z'.repeat(40)}`).join('\n');
+        const text = Array.from(
+          { length: 20_000 },
+          (_, index) => `${String(index)} ${'z'.repeat(40)}`,
+        ).join('\n');
         window.__copy.paste(text);
         return text.length;
       });
-      const asked = await until(async () => (await page.evaluate(() => window.__copy.dialog()))?.open === true);
+      const asked = await until(
+        async () => (await page.evaluate(() => window.__copy.dialog()))?.open === true,
+      );
       await perturb(ctx, page, 'asked');
       const shown = await page.evaluate(() => window.__copy.dialog());
       const problems = [];
       if (!asked) problems.push('no dialog');
       else {
-        if (shown.lines.length !== 3 || shown.lines.some((line) => line.length > 31)) problems.push(`the dialog draws ${String(shown.lines.length)} lines (${JSON.stringify(shown.lines.map((line) => line.length))} characters)`);
-        if (shown.title !== 'Paste 20,000 lines?' || shown.more !== 'and 19,997 more lines') problems.push(`the dialog says ${JSON.stringify([shown.title, shown.more])}`);
-        if (shown.nodes > 40 || shown.characters > 600) problems.push(`the dialog holds ${String(shown.nodes)} nodes and ${String(shown.characters)} characters`);
+        if (shown.lines.length !== 3 || shown.lines.some((line) => line.length > 31))
+          problems.push(
+            `the dialog draws ${String(shown.lines.length)} lines (${JSON.stringify(shown.lines.map((line) => line.length))} characters)`,
+          );
+        if (shown.title !== 'Paste 20,000 lines?' || shown.more !== 'and 19,997 more lines')
+          problems.push(`the dialog says ${JSON.stringify([shown.title, shown.more])}`);
+        if (shown.nodes > 40 || shown.characters > 600)
+          problems.push(
+            `the dialog holds ${String(shown.nodes)} nodes and ${String(shown.characters)} characters`,
+          );
       }
 
-      if (ctx.control?.stage === 'asked' && ctx.control.section === 'paste-bound') await ctx.control.undo?.(page);
-      check('paste.bounded', problems.length === 0, `${tag}: a paste of ${String(size)} characters and 20,000 lines: ${problems.length === 0 ? `the dialog holds ${String(shown.nodes)} nodes and ${String(shown.characters)} characters: three lines and "${shown.more}"` : problems.join('; ')}`);
+      if (ctx.control?.stage === 'asked' && ctx.control.section === 'paste-bound')
+        await ctx.control.undo?.(page);
+      check(
+        'paste.bounded',
+        problems.length === 0,
+        `${tag}: a paste of ${String(size)} characters and 20,000 lines: ${problems.length === 0 ? `the dialog holds ${String(shown.nodes)} nodes and ${String(shown.characters)} characters: three lines and "${shown.more}"` : problems.join('; ')}`,
+      );
       if (asked) {
-        await page.locator('[data-shell-part="pastePrompt"]').getByRole('button', { name: 'Cancel' }).click();
+        await page
+          .locator('[data-shell-part="pastePrompt"]')
+          .getByRole('button', { name: 'Cancel' })
+          .click();
         await until(async () => (await page.evaluate(() => window.__copy.dialog())) === null);
       }
 
-      if (host.log.writes.length !== mark) note(`paste-bound ${tag}: Cancel left ${String(host.log.writes.length - mark)} writes`);
-      report.numbers[`paste-bound ${tag}`] = { size, nodes: shown?.nodes, characters: shown?.characters };
+      if (host.log.writes.length !== mark)
+        note(`paste-bound ${tag}: Cancel left ${String(host.log.writes.length - mark)} writes`);
+      report.numbers[`paste-bound ${tag}`] = {
+        size,
+        nodes: shown?.nodes,
+        characters: shown?.characters,
+      };
     } finally {
       await session.close();
     }

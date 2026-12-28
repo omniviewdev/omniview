@@ -21,7 +21,11 @@ export type FileSink = {
  * Makes the sink of a file with this name and this type. `size` says about how many characters the file will have: a route that must know before it begins (a dialog that comes first, a write that takes the file whole) asks it, and it reads
  * every row, so a route that has no use for it does not. The person closing the dialog is no failure: the route answers no sink, and nothing is said of it. A route that cannot save the file rejects, with the reason as one sentence for the note.
  */
-export type SaveRoute = (name: string, type: string, size: () => number) => Promise<FileSink | undefined>;
+export type SaveRoute = (
+  name: string,
+  type: string,
+  size: () => number,
+) => Promise<FileSink | undefined>;
 
 /** How long the object address of a download lives after the click, in ms: a browser may start the download after the click that asked for it. */
 const REVOKE_AFTER_MS = 30_000;
@@ -91,21 +95,30 @@ function filtersOf(name: string): SaveDialog['filters'] {
   }
 
   const extension = name.slice(dot + 1);
-  return [{ displayName: `${extension.toUpperCase()} files (*.${extension})`, pattern: `*.${extension}` }];
+  return [
+    { displayName: `${extension.toUpperCase()} files (*.${extension})`, pattern: `*.${extension}` },
+  ];
 }
 
 /** The name a path ends in, whichever separator the host's platform uses. */
-const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+const baseName = (path: string): string =>
+  path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
 /** The native window's route: the host's save dialog, then the host's one write of the joined parts (see the header). `limit` is the most characters it takes. */
 export function nativeSave(host: NativeSaveHost, limit = NATIVE_SAVE_MAX_CHARS): SaveRoute {
   return async (name, _type, size) => {
     const chars = size();
     if (chars > limit) {
-      throw new Error(`it has about ${chars.toLocaleString('en-US')} characters, and this window can save at most ${limit.toLocaleString('en-US')} in one write`);
+      throw new Error(
+        `it has about ${chars.toLocaleString('en-US')} characters, and this window can save at most ${limit.toLocaleString('en-US')} in one write`,
+      );
     }
 
-    const path = await host.dialog({ title: SAVE_TITLE, defaultFilename: name, filters: filtersOf(name) });
+    const path = await host.dialog({
+      title: SAVE_TITLE,
+      defaultFilename: name,
+      filters: filtersOf(name),
+    });
     if (path === '') {
       return undefined;
     }

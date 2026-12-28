@@ -4,12 +4,16 @@ import { createViewFiles } from './viewFiles';
 const listing = (revision: number) => ({ revision, views: [], refused: [], pending: [] });
 
 it('reads at once, again after a change, and keeps the newer of two answers', async () => {
-  const asked: Array<{ answer: (value: ReturnType<typeof listing>) => void; refuse: (reason: Error) => void }> = [];
+  const asked: Array<{
+    answer: (value: ReturnType<typeof listing>) => void;
+    refuse: (reason: Error) => void;
+  }> = [];
   let changed = () => undefined as void;
   const files = createViewFiles({
-    list: async () => new Promise((answer, refuse) => {
-      asked.push({ answer, refuse });
-    }),
+    list: async () =>
+      new Promise((answer, refuse) => {
+        asked.push({ answer, refuse });
+      }),
     subscribe: (heard) => {
       changed = heard;
     },
@@ -39,8 +43,14 @@ it('reads at once, again after a change, and keeps the newer of two answers', as
 });
 
 it('holds no view where the host could not be read, so that no page waits, and takes the next answer', async () => {
-  const answers: Array<Promise<ReturnType<typeof listing>>> = [Promise.reject(new Error('no')), Promise.resolve(listing(0))];
-  const files = createViewFiles({ list: async () => answers.shift() ?? listing(0), subscribe: () => undefined });
+  const answers: Array<Promise<ReturnType<typeof listing>>> = [
+    Promise.reject(new Error('no')),
+    Promise.resolve(listing(0)),
+  ];
+  const files = createViewFiles({
+    list: async () => answers.shift() ?? listing(0),
+    subscribe: () => undefined,
+  });
   await vi.waitFor(() => {
     expect(files.getSnapshot()?.views).toEqual([]);
   });
@@ -55,16 +65,18 @@ it('marks what it holds as out of date from a change until the last read of it h
   const asked: Array<(value: ReturnType<typeof listing>) => void> = [];
   let changed = () => undefined as void;
   const files = createViewFiles({
-    list: async () => new Promise((answer) => {
-      asked.push(answer);
-    }),
+    list: async () =>
+      new Promise((answer) => {
+        asked.push(answer);
+      }),
     subscribe: (heard) => {
       changed = heard;
     },
   });
-  const turn = async () => new Promise((done) => {
-    setTimeout(done);
-  });
+  const turn = async () =>
+    new Promise((done) => {
+      setTimeout(done);
+    });
   await turn();
   asked[0]?.(listing(1));
   await turn();
@@ -83,7 +95,9 @@ it('marks what it holds as out of date from a change until the last read of it h
 
 it('asks again for a later reader where every read so far has failed, a change between them or not', async () => {
   let changed = () => undefined as void;
-  const list = vi.fn(async (): Promise<ReturnType<typeof listing>> => Promise.reject(new Error('no')));
+  const list = vi.fn(async (): Promise<ReturnType<typeof listing>> =>
+    Promise.reject(new Error('no')),
+  );
   const files = createViewFiles({
     list,
     subscribe: (heard) => {

@@ -25,17 +25,28 @@ import { PARTS, readNavStates, readParts, readStyles } from './settings-targets.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const THEMES = { void: null, light: 'light' };
 const started = Date.now();
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   // No MOCK_URL: serve the mock here, from a CommonJS copy of its server.js with `root` set to the mock directory, on a port the system gives.
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-settings-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
   const port = await new Promise((resolve) => {
     const probe = createServer();
     probe.listen(0, '127.0.0.1', () => {
@@ -43,7 +54,10 @@ if (url === undefined) {
       probe.close(() => resolve(free));
     });
   });
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: 'ignore',
+  });
   url = `http://127.0.0.1:${port}/`;
   await sleep(1500);
 }
@@ -80,19 +94,35 @@ async function open(browser, viewport) {
 const data = {};
 let failed = false;
 for (const [engineName, engine] of Object.entries(ENGINES)) {
-  const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+  const browser = await engine.launch(
+    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+  );
   data[engineName] = {};
   for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
     data[engineName][viewportName] = {};
     for (const [themeName, themeValue] of Object.entries(THEMES)) {
       const page = await open(browser, viewport);
-      await page.evaluate((value) => (value === null ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', value)), themeValue);
+      await page.evaluate(
+        (value) =>
+          value === null
+            ? document.documentElement.removeAttribute('data-theme')
+            : document.documentElement.setAttribute('data-theme', value),
+        themeValue,
+      );
       await sleep(400);
       const record = {};
       record.parts = await readParts(page, PARTS, 'mock');
       record.styles = await readStyles(page, PARTS, 'mock');
       record.navStates = await readNavStates(page, 'mock');
-      for (const name of ['heading', 'title', 'subtitle', 'list', 'row', 'navFirst', 'navSelected']) {
+      for (const name of [
+        'heading',
+        'title',
+        'subtitle',
+        'list',
+        'row',
+        'navFirst',
+        'navSelected',
+      ]) {
         if (record.parts[name].length === 0) {
           console.log('MISSING', engineName, viewportName, themeName, name);
           failed = true;
@@ -101,7 +131,10 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
       for (const [state, script] of Object.entries(STATES)) {
         await page.evaluate(script);
         await sleep(300);
-        record[state] = { parts: await readParts(page, PARTS, 'mock'), styles: await readStyles(page, PARTS, 'mock') };
+        record[state] = {
+          parts: await readParts(page, PARTS, 'mock'),
+          styles: await readStyles(page, PARTS, 'mock'),
+        };
         if (record[state].parts.stateStack.length === 0 && state !== 'loading') {
           console.log('MISSING', engineName, viewportName, themeName, state);
           failed = true;

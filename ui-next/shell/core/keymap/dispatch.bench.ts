@@ -7,7 +7,14 @@ import { createKeymap } from './keymap';
 const rows = thousandRows();
 const keymap = createKeymap({ platform: 'other', nativeWindow: true, defaults: rows });
 const hit = eventOf(rows.at(-1)?.chord ?? '');
-const miss = { code: 'KeyZ', key: 'z', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
+const miss = {
+  code: 'KeyZ',
+  key: 'z',
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  metaKey: false,
+};
 
 describe('one keydown against 1,000 bindings', () => {
   test('a key that is bound', async ({ bench }) => {

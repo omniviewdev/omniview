@@ -20,25 +20,38 @@ export type KnownSources = ReadonlyMap<string, KnownSource>;
 /** The most sources the view remembers. Past it the oldest that the feed does not list any more are forgotten, and a source the feed lists is never forgotten. */
 export const KNOWN_MAX = 1000;
 
-const knownOf = (listed: LogSourceListing): KnownSource => ({ label: nameOf(listed), labels: listed.labels, removed: listed.state === 'removed' });
+const knownOf = (listed: LogSourceListing): KnownSource => ({
+  label: nameOf(listed),
+  labels: listed.labels,
+  removed: listed.state === 'removed',
+});
 
-function sameLabels(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
+function sameLabels(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
   if (a === b) {
     return true;
   }
 
   const left = Object.entries(a ?? {});
   const right = b ?? {};
-  return left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value);
+  return (
+    left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value)
+  );
 }
 
-const sameKnown = (a: KnownSource, b: KnownSource): boolean => a.label === b.label && a.removed === b.removed && sameLabels(a.labels, b.labels);
+const sameKnown = (a: KnownSource, b: KnownSource): boolean =>
+  a.label === b.label && a.removed === b.removed && sameLabels(a.labels, b.labels);
 
 /**
  * What the view remembers of the sources the feed lists: each new source, and what changed of one it knew (its name, its values, whether it is gone from the catalog; it keeps its place). The same map when the listing adds
  * and changes nothing. Past `KNOWN_MAX` it forgets the oldest source that the listing does not hold, and never one that it does.
  */
-export function grownKnown(known: KnownSources, listing: readonly LogSourceListing[]): KnownSources {
+export function grownKnown(
+  known: KnownSources,
+  listing: readonly LogSourceListing[],
+): KnownSources {
   let grown: Map<string, KnownSource> | undefined;
   for (const listed of listing) {
     const now = knownOf(listed);
@@ -92,7 +105,11 @@ export type ViewInput = {
 };
 
 /** A source as a selection judges it: the view knows it by its id, its name and its values of the dimensions, and takes it to be in the default set (a source that streams was selected, and a pin names it whatever its set). */
-const rowOf = (id: string, label: string, labels: Readonly<Record<string, string>> | undefined): PagedPickerRow => ({ id, label, values: labels, default: true });
+const rowOf = (
+  id: string,
+  label: string,
+  labels: Readonly<Record<string, string>> | undefined,
+): PagedPickerRow => ({ id, label, values: labels, default: true });
 
 /**
  * The ids of the listed sources the strip shows as on. Live: the sources the feed says the selection takes, with what the person turned on and off since (`overlay`) shown first; a source that is gone from the catalog is on
@@ -102,7 +119,11 @@ export function shownIds(input: ViewInput): ReadonlySet<string> {
   const { listing, live, overlay, reader, view } = input;
   const ids = new Set<string>();
   for (const listed of listing) {
-    const on = !live ? selectionMatchesRow(view, rowOf(listed.id, nameOf(listed), listed.labels)) : listed.state === 'removed' ? !reader.has(listed.id) : (overlay.get(listed.id) ?? selectedOf(listed));
+    const on = !live
+      ? selectionMatchesRow(view, rowOf(listed.id, nameOf(listed), listed.labels))
+      : listed.state === 'removed'
+        ? !reader.has(listed.id)
+        : (overlay.get(listed.id) ?? selectedOf(listed));
     if (on) {
       ids.add(listed.id);
     }
@@ -138,7 +159,11 @@ export function hiddenIds(input: ViewInput, shown: ReadonlySet<string>): Readonl
 
   const judge = live ? selection : view;
   for (const [id, source] of known) {
-    if (!states.has(id) && !(live && source.removed) && !selectionMatchesRow(judge, rowOf(id, source.label, source.labels))) {
+    if (
+      !states.has(id) &&
+      !(live && source.removed) &&
+      !selectionMatchesRow(judge, rowOf(id, source.label, source.labels))
+    ) {
       hidden.add(id);
     }
   }

@@ -23,7 +23,8 @@ async function opened(plugins: readonly InventoryEntry[], entries?: FakeEntries)
 }
 
 const rowButton = (): HTMLElement => screen.getByRole('button');
-const part = (name: string): HTMLElement | null => rowButton().querySelector<HTMLElement>(`[data-pl-part="${name}"]`);
+const part = (name: string): HTMLElement | null =>
+  rowButton().querySelector<HTMLElement>(`[data-pl-part="${name}"]`);
 
 const STATES: ReadonlyArray<readonly [StateKind, Patch, string]> = [
   ['running', { phase: 'Running' }, ''],
@@ -38,39 +39,49 @@ const STATES: ReadonlyArray<readonly [StateKind, Patch, string]> = [
 ];
 
 describe('what a row says of each state', () => {
-  it.each(STATES)('a plugin that is %s: its state, its word, and the line it goes on with', async (kind, patch, word) => {
-    const { model } = await opened([inventoryEntry('alpha', patch)]);
-    render(<Row model={model} id="alpha" selected={false} />);
+  it.each(STATES)(
+    'a plugin that is %s: its state, its word, and the line it goes on with',
+    async (kind, patch, word) => {
+      const { model } = await opened([inventoryEntry('alpha', patch)]);
+      render(<Row model={model} id="alpha" selected={false} />);
 
-    expect(rowButton()).toHaveAttribute('data-pl-state', kind);
-    expect(rowButton()).toHaveAttribute('data-pl-id', 'alpha');
-    if (word === '') {
-      expect(part('row-chip')).toBeNull();
-    } else {
-      expect(part('row-chip')).toHaveTextContent(word);
-    }
+      expect(rowButton()).toHaveAttribute('data-pl-state', kind);
+      expect(rowButton()).toHaveAttribute('data-pl-id', 'alpha');
+      if (word === '') {
+        expect(part('row-chip')).toBeNull();
+      } else {
+        expect(part('row-chip')).toHaveTextContent(word);
+      }
 
-    if (kind === 'failed') {
-      // The line is the host's sentence for the failure, in place of the description.
-      expect(part('row-sentence')).toHaveTextContent(model.row('alpha')?.state.sentence ?? 'no sentence');
-      expect(part('row-line2')).not.toHaveTextContent('The alpha plugin.');
-    } else {
-      expect(part('row-sentence')).toBeNull();
-      expect(part('row-line2')).toHaveTextContent('Fixture Labs · The alpha plugin.');
-    }
-  });
+      if (kind === 'failed') {
+        // The line is the host's sentence for the failure, in place of the description.
+        expect(part('row-sentence')).toHaveTextContent(
+          model.row('alpha')?.state.sentence ?? 'no sentence',
+        );
+        expect(part('row-line2')).not.toHaveTextContent('The alpha plugin.');
+      } else {
+        expect(part('row-sentence')).toBeNull();
+        expect(part('row-line2')).toHaveTextContent('Fixture Labs · The alpha plugin.');
+      }
+    },
+  );
 
   it('says the sentence of a plugin whose build failed, after its chip', async () => {
     const { model } = await opened([inventoryEntry('alpha', { phase: 'BuildFailed' })]);
     render(<Row model={model} id="alpha" selected={false} />);
 
     expect(part('row-chip')).toHaveTextContent('Build failed');
-    expect(part('row-sentence')).toHaveTextContent(model.row('alpha')?.state.sentence ?? 'no sentence');
+    expect(part('row-sentence')).toHaveTextContent(
+      model.row('alpha')?.state.sentence ?? 'no sentence',
+    );
     expect(part('row-sentence')?.previousElementSibling).toBe(part('row-chip'));
   });
 
   it('says the name, then the version, and hides its tile from assistive technology: the name beside it says what it is', async () => {
-    const { model } = await opened([inventoryEntry('alpha', {}), inventoryEntry('beta', { metadata: { version: '' } })]);
+    const { model } = await opened([
+      inventoryEntry('alpha', {}),
+      inventoryEntry('beta', { metadata: { version: '' } }),
+    ]);
     const { unmount } = render(<Row model={model} id="alpha" selected={false} />);
 
     expect(part('row-name')).toHaveTextContent('Alpha');
@@ -86,14 +97,16 @@ describe('what a row says of each state', () => {
   });
 
   it('says what a manifest has when it leaves out the publisher or the description, and keeps the line', async () => {
-    const { model } = await opened([inventoryEntry('alpha', { metadata: { author: null, description: '' } })]);
+    const { model } = await opened([
+      inventoryEntry('alpha', { metadata: { author: null, description: '' } }),
+    ]);
     render(<Row model={model} id="alpha" selected={false} />);
 
     expect(part('row-line2')).toBeInTheDocument();
     expect(part('row-line2')).toHaveTextContent(/^$/);
   });
 
-  it('marks its two lines as the ones that may be cut, so the host\'s tip gives the whole text', async () => {
+  it("marks its two lines as the ones that may be cut, so the host's tip gives the whole text", async () => {
     const { model } = await opened([inventoryEntry('alpha', {})]);
     render(<Row model={model} id="alpha" selected={false} />);
 
@@ -109,7 +122,7 @@ describe('what a row says of each state', () => {
 });
 
 describe('the tile', () => {
-  it('is the shared tile at 24 px, with the host\'s own glyph and no hue for a plugin whose interface has not loaded', async () => {
+  it("is the shared tile at 24 px, with the host's own glyph and no hue for a plugin whose interface has not loaded", async () => {
     const { model } = await opened([inventoryEntry('alpha', {})]);
     render(<Row model={model} id="alpha" selected={false} />);
 
@@ -122,7 +135,14 @@ describe('the tile', () => {
   });
 
   it('says the glyph and the hue the rail has for a plugin whose interface has loaded', async () => {
-    const entries = fakeEntries([{ id: 'alpha', name: 'Alpha', phase: 'ready', contribution: acme({ rail: { label: 'Alpha', icon: 'server', order: 1 } }) }]);
+    const entries = fakeEntries([
+      {
+        id: 'alpha',
+        name: 'Alpha',
+        phase: 'ready',
+        contribution: acme({ rail: { label: 'Alpha', icon: 'server', order: 1 } }),
+      },
+    ]);
     const { model } = await opened([inventoryEntry('alpha', {})], entries);
     render(<Row model={model} id="alpha" selected={false} />);
 
@@ -130,11 +150,16 @@ describe('the tile', () => {
     expect(part('row-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'server');
   });
 
-  it('is the plugin\'s own icon when the host serves one, wherever its interface is, and the glyph where the icon cannot be loaded', async () => {
-    const { model } = await opened([inventoryEntry('alpha', { iconUrl: '/_/plugins/alpha/icon?v=0123' })]);
+  it("is the plugin's own icon when the host serves one, wherever its interface is, and the glyph where the icon cannot be loaded", async () => {
+    const { model } = await opened([
+      inventoryEntry('alpha', { iconUrl: '/_/plugins/alpha/icon?v=0123' }),
+    ]);
     render(<Row model={model} id="alpha" selected={false} />);
 
-    expect(part('row-tile')?.querySelector('img')).toHaveAttribute('src', '/_/plugins/alpha/icon?v=0123');
+    expect(part('row-tile')?.querySelector('img')).toHaveAttribute(
+      'src',
+      '/_/plugins/alpha/icon?v=0123',
+    );
     expect(part('row-tile')?.querySelector('svg')).toBeNull();
     expect(part('row-tile')).toHaveAttribute('aria-hidden', 'true');
 
@@ -144,7 +169,7 @@ describe('the tile', () => {
   });
 });
 
-describe('what the tile says of the plugin\'s state', () => {
+describe("what the tile says of the plugin's state", () => {
   // The icon stays whatever the state is: the state is a badge on it. A plugin that runs, or that the person turned off, is its own icon and nothing more.
   const ICON = '/_/plugins/alpha/icon?v=0123';
   const BADGES: ReadonlyArray<readonly [string, Patch, string | null]> = [
@@ -159,13 +184,18 @@ describe('what the tile says of the plugin\'s state', () => {
     ['build failed', { phase: 'BuildFailed' }, 'error'],
   ];
 
-  it.each(BADGES)('a plugin that is %s keeps its own icon and has the badge %s', async (_state, patch, role) => {
-    const { model } = await opened([inventoryEntry('alpha', { ...patch, iconUrl: ICON })]);
-    render(<Row model={model} id="alpha" selected={false} />);
+  it.each(BADGES)(
+    'a plugin that is %s keeps its own icon and has the badge %s',
+    async (_state, patch, role) => {
+      const { model } = await opened([inventoryEntry('alpha', { ...patch, iconUrl: ICON })]);
+      render(<Row model={model} id="alpha" selected={false} />);
 
-    expect(part('row-tile')?.querySelector('img')).toHaveAttribute('src', ICON);
-    expect(part('row-tile')?.querySelector('[data-ov-role]')?.getAttribute('data-ov-role') ?? null).toBe(role);
-  });
+      expect(part('row-tile')?.querySelector('img')).toHaveAttribute('src', ICON);
+      expect(
+        part('row-tile')?.querySelector('[data-ov-role]')?.getAttribute('data-ov-role') ?? null,
+      ).toBe(role);
+    },
+  );
 
   it('puts the badge on the glyph of a plugin that has no icon, as it does on an icon', async () => {
     const { model } = await opened([inventoryEntry('alpha', { phase: 'Failed' })]);
@@ -180,7 +210,10 @@ describe('choosing a row', () => {
   const choose = async (patch: Patch = {}) => {
     const { model } = await opened([inventoryEntry('alpha', patch)]);
     const select = vi.fn<PluginsModel['select']>();
-    return { select, view: render(<Row model={{ ...model, select }} id="alpha" selected={false} />) };
+    return {
+      select,
+      view: render(<Row model={{ ...model, select }} id="alpha" selected={false} />),
+    };
   };
 
   it('chooses its plugin on a click', async () => {

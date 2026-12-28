@@ -8,7 +8,10 @@ export const CENTRE_WIDTH = 420;
 export type Place = { readonly x: number; readonly bottom: number; readonly max: number };
 
 /** The window's size as the document says it: what a popover is placed in. */
-const viewport = (): { readonly width: number; readonly height: number } => ({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight });
+const viewport = (): { readonly width: number; readonly height: number } => ({
+  width: document.documentElement.clientWidth,
+  height: document.documentElement.clientHeight,
+});
 
 /**
  * The mock's `placePopover` (shell-widgets.js), for an invoker at the bottom of the window: 4 px above it, its right edge on the invoker's when the invoker is in the right half (else its left edge), 8 px from the
@@ -19,7 +22,11 @@ export function placeAbove(invoker: Element, width: number = CENTRE_WIDTH): Plac
   const box = invoker.getBoundingClientRect();
   const wide = Math.min(width, across - 16);
   const edge = box.left + box.width / 2 > across / 2 ? box.right - wide : box.left;
-  return { x: Math.round(Math.max(8, Math.min(edge, across - 8 - wide))), bottom: Math.round(down - box.top + 4), max: Math.max(120, Math.round(box.top - 12)) };
+  return {
+    x: Math.round(Math.max(8, Math.min(edge, across - 8 - wide))),
+    bottom: Math.round(down - box.top + 4),
+    max: Math.max(120, Math.round(box.top - 12)),
+  };
 }
 
 /** Puts a popover in the top layer. One that is open already (a development build mounts an effect twice) is left as it is. */
@@ -35,12 +42,15 @@ export function showPopover(element: HTMLElement): void {
 export const ROW = '[data-notices-part="row"]';
 export const TOGGLE = '[data-notices-part="rowToggle"]';
 
-export const rowsOf = (list: ParentNode): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(ROW)];
+export const rowsOf = (list: ParentNode): HTMLElement[] => [
+  ...list.querySelectorAll<HTMLElement>(ROW),
+];
 
 export const idOf = (row: Element): string => row.getAttribute('data-notices-id') ?? '';
 
 /** The row an element is in, or `null`. */
-export const rowOf = (node: EventTarget | null): HTMLElement | null => (node instanceof Element ? node.closest<HTMLElement>(ROW) : null);
+export const rowOf = (node: EventTarget | null): HTMLElement | null =>
+  node instanceof Element ? node.closest<HTMLElement>(ROW) : null;
 
 /**
  * Exactly one row's controls are tab stops: the current row's (its title, its buttons), and no other row's (the mock's `syncRoving`). A row is one stop of the list and Tab goes through its own controls and on; the

@@ -23,13 +23,30 @@ function setup(clock: ManualClock) {
 }
 
 function source(id: string, search: Provider['search'], local?: true): AsyncSource {
-  const owner: Owner = { provider: id, plugin: id.split(':')[0] ?? id, pluginName: 'Stack', section: `${id}:section` };
-  const provider: Provider = { id, plugin: owner.plugin, section: { id: 'section', title: 'Resources' }, search, local };
+  const owner: Owner = {
+    provider: id,
+    plugin: id.split(':')[0] ?? id,
+    pluginName: 'Stack',
+    section: `${id}:section`,
+  };
+  const provider: Provider = {
+    id,
+    plugin: owner.plugin,
+    section: { id: 'section', title: 'Resources' },
+    search,
+    local,
+  };
   return { id, provider, owner, pluginName: 'Stack', title: id, limit: 20 };
 }
 
 /** A provider that takes `ms` of the clock and answers with `rows(query)`, recording each call. */
-function slow(clock: ManualClock, ms: number, rows: (query: string) => readonly Candidate[], calls: Call[] = [], honour = true): Provider['search'] {
+function slow(
+  clock: ManualClock,
+  ms: number,
+  rows: (query: string) => readonly Candidate[],
+  calls: Call[] = [],
+  honour = true,
+): Provider['search'] {
   return async (query, _scope, signal) => {
     calls.push({ query, signal, at: clock.now() });
     return after(clock, ms, rows(query), honour ? signal : undefined);
@@ -43,7 +60,9 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner } = setup(clock);
     const calls: Call[] = [];
-    runner.begin({ query: 'cart', scope }, [source('stack:a', slow(clock, 300, named, calls))], { immediate: false });
+    runner.begin({ query: 'cart', scope }, [source('stack:a', slow(clock, 300, named, calls))], {
+      immediate: false,
+    });
     expect(runner.answers().map((a) => a.state)).toEqual(['pending']);
     expect(runner.pending()).toBe(1);
     await clock.advance(149);
@@ -66,7 +85,9 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner } = setup(clock);
     const calls: Call[] = [];
-    runner.begin({ query: '', scope }, [source('stack:a', slow(clock, 10, named, calls))], { immediate: true });
+    runner.begin({ query: '', scope }, [source('stack:a', slow(clock, 10, named, calls))], {
+      immediate: true,
+    });
     await clock.advance(0);
     expect(calls).toHaveLength(1);
   });
@@ -75,7 +96,11 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const local = source('host:index', slow(clock, 10, named), true);
-    const sources = [source('stack:early', slow(clock, 10, named)), local, source('stack:late', slow(clock, 40, named))];
+    const sources = [
+      source('stack:early', slow(clock, 10, named)),
+      local,
+      source('stack:late', slow(clock, 40, named)),
+    ];
     runner.begin({ query: 'car', scope }, sources, { immediate: false });
     await clock.advance(34);
     expect(runner.answers().map((item) => item.state)).toEqual(['pending', 'ready', 'pending']);
@@ -85,7 +110,11 @@ describe('the runner', () => {
     expect(changes).toEqual([]);
     await clock.advance(30);
     expect(changes).toEqual([190]);
-    expect(runner.answers().map((item) => item.rows[0]?.title)).toEqual(['car-api', 'car-api', 'car-api']);
+    expect(runner.answers().map((item) => item.rows[0]?.title)).toEqual([
+      'car-api',
+      'car-api',
+      'car-api',
+    ]);
   });
 
   it('asks once for fifty keystrokes: each one moves the debounce, and no superseded request is ever made', async () => {
@@ -111,7 +140,10 @@ describe('the runner', () => {
     const { runner, changes } = setup(clock);
     const honoured: Call[] = [];
     const ignored: Call[] = [];
-    const sources = [source('stack:honours', slow(clock, 300, named, honoured)), source('stack:ignores', slow(clock, 300, named, ignored, false))];
+    const sources = [
+      source('stack:honours', slow(clock, 300, named, honoured)),
+      source('stack:ignores', slow(clock, 300, named, ignored, false)),
+    ];
     runner.begin({ query: 'ca', scope }, sources, { immediate: false });
     await clock.advance(150);
     expect(honoured).toHaveLength(1);
@@ -160,10 +192,12 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner } = setup(clock);
     const started: number[] = [];
-    const sources = Array.from({ length: 6 }, (_, index) => source(`p${String(index)}:x`, async (query, _scope, signal) => {
-      started.push(index);
-      return after(clock, 100, named(query), signal);
-    }));
+    const sources = Array.from({ length: 6 }, (_, index) =>
+      source(`p${String(index)}:x`, async (query, _scope, signal) => {
+        started.push(index);
+        return after(clock, 100, named(query), signal);
+      }),
+    );
     runner.begin({ query: 'car', scope }, sources, { immediate: false });
     await clock.advance(150);
     expect(started).toEqual([0, 1, 2, 3]);
@@ -181,10 +215,12 @@ describe('the runner', () => {
     const ignored: Call[] = [];
     const running: AbortSignal[] = [];
     const queued: Call[] = [];
-    const stuck = Array.from({ length: 3 }, (_, index) => source(`stuck${String(index)}:x`, async (_query, _scope, signal) => {
-      running.push(signal);
-      return new Promise<never>(() => undefined);
-    }));
+    const stuck = Array.from({ length: 3 }, (_, index) =>
+      source(`stuck${String(index)}:x`, async (_query, _scope, signal) => {
+        running.push(signal);
+        return new Promise<never>(() => undefined);
+      }),
+    );
     const sources = [
       source('host:index', slow(clock, 10, named), true),
       source('stack:ignores', slow(clock, 5500, named, ignored, false)),
@@ -200,7 +236,12 @@ describe('the runner', () => {
     expect(changes).toEqual([5150]);
     expect(runner.pending()).toBe(0);
     expect(runner.answers()[0]?.rows[0]?.title).toBe('car-api');
-    expect(runner.answers().slice(1).map(({ state }) => state)).toEqual(Array.from({ length: 5 }, () => 'timeout'));
+    expect(
+      runner
+        .answers()
+        .slice(1)
+        .map(({ state }) => state),
+    ).toEqual(Array.from({ length: 5 }, () => 'timeout'));
     expect(runner.answers()[1]).toMatchObject({ word: 'Timed out', ms: 5000, rows: [] });
     expect(runner.answers()[1]?.message).toContain('5 seconds');
     expect(runner.answers()[5]).toMatchObject({ word: 'Timed out', ms: 0, rows: [] });
@@ -227,7 +268,11 @@ describe('the runner', () => {
     const queued = Promise.withResolvers<readonly Candidate[]>();
     const calls: Call[] = [];
     const siblings = Array.from({ length: 3 }, (_, index) =>
-      source(`stack:${String(index)}`, slow(clock, 4750, () => named(`sibling-${String(index)}`))));
+      source(
+        `stack:${String(index)}`,
+        slow(clock, 4750, () => named(`sibling-${String(index)}`)),
+      ),
+    );
     const sources = [
       source('host:index', async () => local.promise, true),
       ...siblings,
@@ -252,7 +297,12 @@ describe('the runner', () => {
     await clock.flush();
     expect(changes).toEqual([5151]);
     expect(runner.answers()[4]).toMatchObject({ state: 'timeout', rows: [] });
-    expect(runner.answers().slice(1, 4).map((sibling) => sibling.rows[0]?.title)).toEqual(['sibling-0-api', 'sibling-1-api', 'sibling-2-api']);
+    expect(
+      runner
+        .answers()
+        .slice(1, 4)
+        .map((sibling) => sibling.rows[0]?.title),
+    ).toEqual(['sibling-0-api', 'sibling-1-api', 'sibling-2-api']);
     await clock.advance(300);
     expect(changes).toEqual([5151]);
   });
@@ -264,7 +314,11 @@ describe('the runner', () => {
       source('stack:throws', () => {
         throw new Error('boom');
       }),
-      source('stack:rejects', async () => Promise.reject(Object.assign(new Error('Service is starting. Try again.'), { word: 'Starting' }))),
+      source('stack:rejects', async () =>
+        Promise.reject(
+          Object.assign(new Error('Service is starting. Try again.'), { word: 'Starting' }),
+        ),
+      ),
       source('stack:nonsense', async () => Promise.resolve('hello' as never)),
       source('stack:fine', slow(clock, 10, named)),
     ];
@@ -272,11 +326,19 @@ describe('the runner', () => {
     await clock.advance(200);
     const [throws, rejects, nonsense, fine] = runner.answers();
     expect(throws).toMatchObject({ state: 'error', word: 'Unavailable', message: 'boom' });
-    expect(rejects).toMatchObject({ state: 'error', word: 'Starting', message: 'Service is starting. Try again.' });
+    expect(rejects).toMatchObject({
+      state: 'error',
+      word: 'Starting',
+      message: 'Service is starting. Try again.',
+    });
     expect(nonsense?.state).toBe('error');
     expect(fine).toMatchObject({ state: 'ready' });
     expect(fine?.rows).toHaveLength(1);
-    expect(errors.map((e) => e.where)).toEqual(['search() of stack:throws', 'search() of stack:rejects', 'search() of stack:nonsense']);
+    expect(errors.map((e) => e.where)).toEqual([
+      'search() of stack:throws',
+      'search() of stack:rejects',
+      'search() of stack:nonsense',
+    ]);
     expect(runner.pending()).toBe(0);
     expect(changes).toEqual([160]);
   });
@@ -303,16 +365,22 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const retried: number[] = [];
-    const sources = Array.from({ length: 5 }, (_, index) => source(`stack:${String(index)}`, async (query, _scope, signal) => {
-      if (clock.now() === 0) {
-        throw new Error('down');
-      }
+    const sources = Array.from({ length: 5 }, (_, index) =>
+      source(`stack:${String(index)}`, async (query, _scope, signal) => {
+        if (clock.now() === 0) {
+          throw new Error('down');
+        }
 
-      retried.push(index);
-      return after(clock, 10, named(query), signal);
-    }));
+        retried.push(index);
+        return after(clock, 10, named(query), signal);
+      }),
+    );
     const fine: Call[] = [];
-    runner.begin({ query: 'car', scope }, [...sources, source('stack:fine', slow(clock, 10, named, fine))], { immediate: true });
+    runner.begin(
+      { query: 'car', scope },
+      [...sources, source('stack:fine', slow(clock, 10, named, fine))],
+      { immediate: true },
+    );
     await clock.advance(10);
     expect(changes).toEqual([10]);
     expect(runner.retryAll()).toBe(5);
@@ -330,7 +398,9 @@ describe('the runner', () => {
   it('keeps at most the first twenty rows, says how many there were, and drops the invalid and the duplicates (S71)', async () => {
     const clock = manualClock();
     const { runner } = setup(clock);
-    const list: unknown[] = Array.from({ length: 5000 }, (_, index) => resource(`r${String(index)}`, `cart-${String(index)}`));
+    const list: unknown[] = Array.from({ length: 5000 }, (_, index) =>
+      resource(`r${String(index)}`, `cart-${String(index)}`),
+    );
     list.splice(1, 0, null, { id: 'bad', kind: 'planet', title: 'x' }, resource('r0', 'cart-0'));
     const big = source('stack:big', async () => Promise.resolve(answer(list as Candidate[])));
     runner.begin({ query: 'cart', scope }, [big], { immediate: false });
@@ -340,19 +410,34 @@ describe('the runner', () => {
     expect(done).toMatchObject({ state: 'limited', limited: 5003, invalid: 2 });
   });
 
-  it('says a provider\'s own words: partial results, a message, no live updates', async () => {
+  it("says a provider's own words: partial results, a message, no live updates", async () => {
     const clock = manualClock();
     const { runner } = setup(clock);
-    const extra: ProviderAnswer = { rows: named('car'), partial: true, live: false, message: 'One connection did not answer.' };
-    runner.begin({ query: 'car', scope }, [source('stack:partial', async () => Promise.resolve(extra))], { immediate: false });
+    const extra: ProviderAnswer = {
+      rows: named('car'),
+      partial: true,
+      live: false,
+      message: 'One connection did not answer.',
+    };
+    runner.begin(
+      { query: 'car', scope },
+      [source('stack:partial', async () => Promise.resolve(extra))],
+      { immediate: false },
+    );
     await clock.advance(200);
-    expect(runner.answers()[0]).toMatchObject({ state: 'partial', live: false, message: 'One connection did not answer.' });
+    expect(runner.answers()[0]).toMatchObject({
+      state: 'partial',
+      live: false,
+      message: 'One connection did not answer.',
+    });
   });
 
   it('waits for an ordinary slow source without intermediate notifications', async () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
-    runner.begin({ query: 'car', scope }, [source('stack:slow', slow(clock, 4700, named))], { immediate: false });
+    runner.begin({ query: 'car', scope }, [source('stack:slow', slow(clock, 4700, named))], {
+      immediate: false,
+    });
     await clock.advance(4849);
     expect(changes).toEqual([]);
     await clock.advance(1);
@@ -364,7 +449,11 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const local = source('host:index', async () => new Promise<never>(() => undefined), true);
-    runner.begin({ query: 'car', scope }, [local, source('stack:later', slow(clock, 4900, named))], { immediate: false });
+    runner.begin(
+      { query: 'car', scope },
+      [local, source('stack:later', slow(clock, 4900, named))],
+      { immediate: false },
+    );
     await clock.advance(5024);
     expect(runner.answers().map(({ state }) => state)).toEqual(['timeout', 'pending']);
     expect(changes).toEqual([]);
@@ -377,11 +466,15 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const calls: Call[] = [];
-    const local = source('host:index', async (query, _scope, signal) => {
-      calls.push({ query, signal, at: clock.now() });
-      const attempt = calls.length;
-      return after(clock, attempt === 2 ? 500 : 10, named(`${query}-${String(attempt)}`));
-    }, true);
+    const local = source(
+      'host:index',
+      async (query, _scope, signal) => {
+        calls.push({ query, signal, at: clock.now() });
+        const attempt = calls.length;
+        return after(clock, attempt === 2 ? 500 : 10, named(`${query}-${String(attempt)}`));
+      },
+      true,
+    );
     runner.begin({ query: 'car', scope }, [local], { immediate: true });
     await clock.advance(10);
     expect(changes).toEqual([10]);
@@ -403,7 +496,11 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const calls: Call[] = [];
-    runner.begin({ query: 'car', scope }, [source('stack:old', slow(clock, 300, named, calls, false))], { immediate: true });
+    runner.begin(
+      { query: 'car', scope },
+      [source('stack:old', slow(clock, 300, named, calls, false))],
+      { immediate: true },
+    );
     await clock.advance(50);
     runner.begin({ query: '', scope }, [], { immediate: false });
     expect(changes).toEqual([50]);
@@ -436,7 +533,9 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const calls: Call[] = [];
-    runner.begin({ query: 'car', scope }, [source('stack:a', slow(clock, 300, named, calls))], { immediate: false });
+    runner.begin({ query: 'car', scope }, [source('stack:a', slow(clock, 300, named, calls))], {
+      immediate: false,
+    });
     await clock.advance(200);
     runner.stop();
     expect(calls[0]?.signal.aborted).toBe(true);
@@ -451,7 +550,9 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner } = setup(clock);
     const calls: Call[] = [];
-    const sources = Array.from({ length: 5 }, (_, index) => source(`p${String(index)}:x`, slow(clock, 1000, named, calls)));
+    const sources = Array.from({ length: 5 }, (_, index) =>
+      source(`p${String(index)}:x`, slow(clock, 1000, named, calls)),
+    );
     runner.begin({ query: 'a', scope }, sources, { immediate: true });
     await clock.advance(1);
     expect(runner.inFlight()).toBe(4);

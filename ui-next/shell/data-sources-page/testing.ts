@@ -1,38 +1,124 @@
 import { vi } from 'vitest';
-import type { Binding, CatalogSignal, Catalogue, Datasource, DatasourcesClient, Form, FoundObject, FoundSource, Health, Idle, Preference, Provider, SignIn, Target, TestResult } from './types';
+import type {
+  Binding,
+  CatalogSignal,
+  Catalogue,
+  Datasource,
+  DatasourcesClient,
+  Form,
+  FoundObject,
+  FoundSource,
+  Health,
+  Idle,
+  Preference,
+  Provider,
+  SignIn,
+  Target,
+  TestResult,
+} from './types';
 
 // The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
 
 const slot = [{ name: 'token', origins: [] }];
-const field = (name: string, display: string, type: string, required = false) => ({ name, display, help: '', type, required, choices: [] });
+const field = (name: string, display: string, type: string, required = false) => ({
+  name,
+  display,
+  help: '',
+  type,
+  required,
+  choices: [],
+});
 
 /** A form with two products, as a plugin built with them answers. */
 export const TYPED: Form = {
-  fields: [field('url', 'Address', 'url', true), field('username', 'User name', 'string'), field('datasource_uid', 'Data source UID', 'string'), field('allow_insecure_http', 'Allow plain HTTP', 'boolean')],
+  fields: [
+    field('url', 'Address', 'url', true),
+    field('username', 'User name', 'string'),
+    field('datasource_uid', 'Data source UID', 'string'),
+    field('allow_insecure_http', 'Allow plain HTTP', 'boolean'),
+  ],
   credentialSlots: slot,
   types: [
-    { id: 'metrics', name: 'Metrics server', description: 'A metrics server you run.', icon: 'database', kinds: ['series', 'numeric'], fields: [{ name: 'url', required: true, help: 'Where it answers.', example: 'https://metrics.example' }, { name: 'username', required: false, help: '', example: '' }, { name: 'allow_insecure_http', required: false, help: '', example: '' }], credentialSlots: ['token'], signInRequired: false, triesSignIn: true },
-    { id: 'cloud', name: 'Metrics cloud', description: 'Hosted metrics.', icon: 'cloud', kinds: ['series'], fields: [{ name: 'url', required: true, help: '', example: '' }, { name: 'datasource_uid', required: true, help: '', example: '' }], credentialSlots: ['token'], signInRequired: true, triesSignIn: true },
+    {
+      id: 'metrics',
+      name: 'Metrics server',
+      description: 'A metrics server you run.',
+      icon: 'database',
+      kinds: ['series', 'numeric'],
+      fields: [
+        {
+          name: 'url',
+          required: true,
+          help: 'Where it answers.',
+          example: 'https://metrics.example',
+        },
+        { name: 'username', required: false, help: '', example: '' },
+        { name: 'allow_insecure_http', required: false, help: '', example: '' },
+      ],
+      credentialSlots: ['token'],
+      signInRequired: false,
+      triesSignIn: true,
+    },
+    {
+      id: 'cloud',
+      name: 'Metrics cloud',
+      description: 'Hosted metrics.',
+      icon: 'cloud',
+      kinds: ['series'],
+      fields: [
+        { name: 'url', required: true, help: '', example: '' },
+        { name: 'datasource_uid', required: true, help: '', example: '' },
+      ],
+      credentialSlots: ['token'],
+      signInRequired: true,
+      triesSignIn: true,
+    },
   ],
 };
 
 /** A form of a plugin built before products. */
 export const PLAIN: Form = {
-  fields: [field('url', 'URL', 'url', true), { ...field('kind', 'Kind', 'choice'), choices: ['one', 'two'] }, field('plain', 'Allow plain HTTP', 'boolean')],
+  fields: [
+    field('url', 'URL', 'url', true),
+    { ...field('kind', 'Kind', 'choice'), choices: ['one', 'two'] },
+    field('plain', 'Allow plain HTTP', 'boolean'),
+  ],
   credentialSlots: slot,
 };
 
-export const FIXED: Provider = { pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] };
+export const FIXED: Provider = {
+  pluginId: 'alpha',
+  name: 'Alpha',
+  connections: [{ connection: 'default', name: 'Built in' }],
+};
 /** A plugin whose connections are listed as its resources' and that takes no datasource. */
 export const NATIVE: Provider = { pluginId: 'beta', name: 'Beta', connections: [] };
 
-export const source = (id: string, name: string, type = 'metrics', url = 'https://a.example', credentialSlot = 'token'): Datasource => ({ id, name, type, credentialSlot, settings: [{ name: 'url', value: url }] });
+export const source = (
+  id: string,
+  name: string,
+  type = 'metrics',
+  url = 'https://a.example',
+  credentialSlot = 'token',
+): Datasource => ({ id, name, type, credentialSlot, settings: [{ name: 'url', value: url }] });
 
 export const PASSED: TestResult = {
   ok: true,
   issues: [],
-  checks: [{ step: 'answered', result: 'passed', milliseconds: 34 }, { step: 'signedIn', result: 'passed' }, { step: 'hasData', result: 'passed' }],
-  sample: { name: 'CPU in use', unit: 'cores', value: 2.9, points: [{ time: 1_000_000, value: 2 }, { time: 2_000_000, value: 2.9 }] },
+  checks: [
+    { step: 'answered', result: 'passed', milliseconds: 34 },
+    { step: 'signedIn', result: 'passed' },
+    { step: 'hasData', result: 'passed' },
+  ],
+  sample: {
+    name: 'CPU in use',
+    unit: 'cores',
+    value: 2.9,
+    points: [
+      { time: 1_000_000, value: 2 },
+      { time: 2_000_000, value: 2.9 },
+    ],
+  },
 };
 
 export type World = {
@@ -84,7 +170,15 @@ export function world(over: World = {}) {
     notRunning: async () => over.notRunning ?? [],
     settings: async (target: Target) => {
       if (target.plugin === NATIVE.pluginId) {
-        throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'No datasources.' }));
+        throw new Error(
+          JSON.stringify({
+            type: 'about:blank',
+            code: 'UNSUPPORTED',
+            title: 'Unsupported',
+            status: 501,
+            detail: 'No datasources.',
+          }),
+        );
       }
 
       return over.formOf?.[target.plugin] ?? over.form ?? TYPED;
@@ -101,47 +195,108 @@ export function world(over: World = {}) {
       saved = saved.filter((each) => each.id !== id);
     }),
     test: vi.fn(async (_target: Target, _datasource: Datasource) => PASSED),
-    trySource: vi.fn(async (_target: Target, datasource: Datasource, signIn: SignIn | null, _signal?: AbortSignal) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn))),
-    setUp: vi.fn(async (_target: Target, datasource: Datasource, _signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target }>, signal?: AbortSignal) => {
-      await over.setUp?.(datasource, signal);
-      const made = { ...datasource, id: 'ds-new' };
-      saved = [...saved, made];
-      for (const each of share) {
-        bindings.set(keyOf(each.about), [...(bindings.get(keyOf(each.about)) ?? []), { provider: { pluginId: 'alpha', connection: 'default' }, datasource: made.id, values: [] }]);
-      }
+    trySource: vi.fn(
+      async (
+        _target: Target,
+        datasource: Datasource,
+        signIn: SignIn | null,
+        _signal?: AbortSignal,
+      ) => (over.tried === undefined ? PASSED : over.tried(datasource, signIn)),
+    ),
+    setUp: vi.fn(
+      async (
+        _target: Target,
+        datasource: Datasource,
+        _signIn: SignIn | null,
+        share: ReadonlyArray<{ readonly about: Target }>,
+        signal?: AbortSignal,
+      ) => {
+        await over.setUp?.(datasource, signal);
+        const made = { ...datasource, id: 'ds-new' };
+        saved = [...saved, made];
+        for (const each of share) {
+          bindings.set(keyOf(each.about), [
+            ...(bindings.get(keyOf(each.about)) ?? []),
+            {
+              provider: { pluginId: 'alpha', connection: 'default' },
+              datasource: made.id,
+              values: [],
+            },
+          ]);
+        }
 
-      return made;
-    }),
+        return made;
+      },
+    ),
     bindings: async (about: Target) => bindings.get(keyOf(about)) ?? [],
     addBinding: vi.fn(async (about: Target, provider: Target, datasource: string) => {
-      bindings.set(keyOf(about), [...(bindings.get(keyOf(about)) ?? []), { provider: { pluginId: provider.plugin, connection: provider.connection }, datasource, values: [] }]);
+      bindings.set(keyOf(about), [
+        ...(bindings.get(keyOf(about)) ?? []),
+        {
+          provider: { pluginId: provider.plugin, connection: provider.connection },
+          datasource,
+          values: [],
+        },
+      ]);
     }),
     removeBinding: vi.fn(async (about: Target, _provider: Target, datasource: string) => {
-      bindings.set(keyOf(about), (bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource));
+      bindings.set(
+        keyOf(about),
+        (bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource),
+      );
     }),
     saved: async () => ({
-      bindings: [...bindings].flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
-      preferences: Object.entries(over.preferences ?? {}).flatMap(([key, list]) => list.map((each) => ({ ...each, about: aboutOf(key) }))),
+      bindings: [...bindings].flatMap(([key, list]) =>
+        list.map((each) => ({ ...each, about: aboutOf(key) })),
+      ),
+      preferences: Object.entries(over.preferences ?? {}).flatMap(([key, list]) =>
+        list.map((each) => ({ ...each, about: aboutOf(key) })),
+      ),
     }),
     refusal: async (_target: Target, datasource: Datasource) => over.refusal?.(datasource) ?? null,
     setPreference: vi.fn(async () => undefined),
     catalogue: async (about: Target): Promise<Catalogue> => {
-      const answer = over.catalogue === undefined ? over.signals ?? [] : await over.catalogue(about);
-      return 'signals' in answer ? answer : { signals: answer, fills: over.fills ?? [], failures: [] };
+      const answer =
+        over.catalogue === undefined ? (over.signals ?? []) : await over.catalogue(about);
+      return 'signals' in answer
+        ? answer
+        : { signals: answer, fills: over.fills ?? [], failures: [] };
     },
     health: async () => health,
     found: vi.fn(async (target: Target) => {
       if (over.unread?.includes(keyOf(target)) === true) {
-        throw new Error(JSON.stringify({ type: 'about:blank', code: 'FAILED', title: 'Failed', status: 500, detail: 'Not read.' }));
+        throw new Error(
+          JSON.stringify({
+            type: 'about:blank',
+            code: 'FAILED',
+            title: 'Failed',
+            status: 500,
+            detail: 'Not read.',
+          }),
+        );
       }
 
       const answer = over.found?.[keyOf(target)];
       if (answer === undefined) {
-        throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'Not known.' }));
+        throw new Error(
+          JSON.stringify({
+            type: 'about:blank',
+            code: 'UNSUPPORTED',
+            title: 'Unsupported',
+            status: 501,
+            detail: 'Not known.',
+          }),
+        );
       }
 
-      const sources = answer.filter((each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`));
-      return { sources, more: over.more?.includes(keyOf(target)) === true, hidden: answer.length - sources.length };
+      const sources = answer.filter(
+        (each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`),
+      );
+      return {
+        sources,
+        more: over.more?.includes(keyOf(target)) === true,
+        hidden: answer.length - sources.length,
+      };
     }),
     showFound: vi.fn(async (target: Target) => {
       for (const each of hidden) {
@@ -201,7 +356,10 @@ export function world(over: World = {}) {
 
 /** The window's tabs, as far as the page reads them: whether one of them holds it. */
 export function tabStrip() {
-  let state: { order: string[]; tabs: Record<string, unknown> } = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } };
+  let state: { order: string[]; tabs: Record<string, unknown> } = {
+    order: ['t'],
+    tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } },
+  };
   const listeners = new Set<() => void>();
   let unsaved = false;
   return {

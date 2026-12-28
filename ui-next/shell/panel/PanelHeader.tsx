@@ -37,7 +37,13 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
           <span className={styles.separator} aria-hidden="true" data-shell-part="panelSeparator" />
           <div className={styles.sessions} data-shell-part="panelSessions">
             <SessionTabs tool={tool} prefix={prefix} controls={controls} />
-            {add === undefined ? null : <NewSession label={add.label} onStart={add.start} {...(add.menu === undefined ? {} : { menu: add.menu })} />}
+            {add === undefined ? null : (
+              <NewSession
+                label={add.label}
+                onStart={add.start}
+                {...(add.menu === undefined ? {} : { menu: add.menu })}
+              />
+            )}
           </div>
         </>
       ) : null}
@@ -48,7 +54,9 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
             label="Maximize panel"
             pressed={maximized}
             variant="ghost"
-            {...tip(`${maximized ? 'Restore panel size' : 'Maximize panel'}${maximize === undefined ? '' : `\n${maximize.text}`}`)}
+            {...tip(
+              `${maximized ? 'Restore panel size' : 'Maximize panel'}${maximize === undefined ? '' : `\n${maximize.text}`}`,
+            )}
             onClick={() => {
               togglePanelMaximized(store);
             }}

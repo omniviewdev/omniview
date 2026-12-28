@@ -31,7 +31,17 @@ export default function ReportWindow({ client, launches, capture, images }: Repo
   return <Window client={report} launches={window} capture={slowness} codec={codec} />;
 }
 
-function Window({ client, launches, capture, codec }: { readonly client: ReportClient; readonly launches: LaunchClient; readonly capture: CaptureClient; readonly codec: ImageCodec }) {
+function Window({
+  client,
+  launches,
+  capture,
+  codec,
+}: {
+  readonly client: ReportClient;
+  readonly launches: LaunchClient;
+  readonly capture: CaptureClient;
+  readonly codec: ImageCodec;
+}) {
   const report = useReport(client, launches, capture, codec);
   return <ReportView report={report} codec={codec} />;
 }

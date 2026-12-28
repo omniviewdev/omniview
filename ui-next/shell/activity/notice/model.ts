@@ -31,11 +31,18 @@ const isPerson = ({ actorLabel }: Operation): boolean => actorLabel === 'You';
 const isAgent = ({ actorLabel }: Operation): boolean => actorLabel?.startsWith('Agent') === true;
 
 /** A member of a batch is told by its batch, unless it went on after it. */
-export const isMember = ({ batch }: Operation): boolean => batch?.kind === 'child' && batch.outlived !== true;
+export const isMember = ({ batch }: Operation): boolean =>
+  batch?.kind === 'child' && batch.outlived !== true;
 
 /** What a run is in the bell's list, or `undefined` for one that needs nothing. The same runs that the bar counts: the times below are of the toasts alone. */
 export const listedAs = (row: Operation): Exclude<NoticeClass, 'look' | 'ended'> | undefined =>
-  isMember(row) ? undefined : row.asks === true ? 'asks' : isOpenFailure(row) && hasRun(row) && (row.state === 'failed' || row.state === 'unknown') ? row.state : undefined;
+  isMember(row)
+    ? undefined
+    : row.asks === true
+      ? 'asks'
+      : isOpenFailure(row) && hasRun(row) && (row.state === 'failed' || row.state === 'unknown')
+        ? row.state
+        : undefined;
 
 /** What a toast tells of a run as, or `undefined` for one that has none. */
 export function classOf(row: Operation): NoticeClass | undefined {
@@ -60,11 +67,25 @@ export function classOf(row: Operation): NoticeClass | undefined {
     return took >= NOTICE_TIMES.failure || (isPerson(row) && row.ofAction) ? row.state : undefined;
   }
 
-  return row.state === 'succeeded' && isPerson(row) && took >= NOTICE_TIMES.success ? 'ended' : undefined;
+  return row.state === 'succeeded' && isPerson(row) && took >= NOTICE_TIMES.success
+    ? 'ended'
+    : undefined;
 }
 
-const WORDS = { failed: 'Failed', unknown: 'Outcome unknown', asks: 'Needs an answer', look: 'Stalled', ended: 'Succeeded' } as const satisfies Record<NoticeClass, string>;
-const SEVERITIES = { failed: 'error', unknown: 'warning', asks: 'warning', look: 'warning', ended: 'success' } as const satisfies Record<NoticeClass, Severity>;
+const WORDS = {
+  failed: 'Failed',
+  unknown: 'Outcome unknown',
+  asks: 'Needs an answer',
+  look: 'Stalled',
+  ended: 'Succeeded',
+} as const satisfies Record<NoticeClass, string>;
+const SEVERITIES = {
+  failed: 'error',
+  unknown: 'warning',
+  asks: 'warning',
+  look: 'warning',
+  ended: 'success',
+} as const satisfies Record<NoticeClass, Severity>;
 
 /** What a message that needs a look is in the bell's list. */
 export function saidOf(row: Operation): Omit<RunRow, 'actions'> {
@@ -74,7 +95,9 @@ export function saidOf(row: Operation): Omit<RunRow, 'actions'> {
     from: row.source,
     pile: row.told?.pile,
     title: nameOf(row),
-    detail: [row.target, row.message].filter((part) => part !== undefined && part !== '').join(': '),
+    detail: [row.target, row.message]
+      .filter((part) => part !== undefined && part !== '')
+      .join(': '),
     details: row.raw,
     severity: row.told?.severity,
     initiator: 'system',
@@ -90,8 +113,13 @@ export function saidOf(row: Operation): Omit<RunRow, 'actions'> {
 export function said(row: Operation, kind: NoticeClass): Omit<RunRow, 'actions'> {
   const { batch } = row;
   const partial = isPartial(row) ? faceOf(row) : undefined;
-  const word = batch?.kind === 'parent' && batch.states.failed > 0 ? `${String(batch.states.failed)} of ${String(batch.total)} failed` : partial?.word ?? WORDS[kind];
-  const stands = [word, row.source.isHost ? '' : row.source.name, row.target ?? ''].filter((part) => part !== '').join(' · ');
+  const word =
+    batch?.kind === 'parent' && batch.states.failed > 0
+      ? `${String(batch.states.failed)} of ${String(batch.total)} failed`
+      : (partial?.word ?? WORDS[kind]);
+  const stands = [word, row.source.isHost ? '' : row.source.name, row.target ?? '']
+    .filter((part) => part !== '')
+    .join(' · ');
   return {
     id: row.attempt?.id ?? row.id,
     source: sourceOf(row),

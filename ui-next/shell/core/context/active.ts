@@ -1,7 +1,12 @@
 import type { Location, Tab, TabId, TabsState } from '../tabs/types';
 
 /** The page on screen: the tab, the visit that shows it, and where it is. */
-export type ActivePage = { readonly tabId: TabId; readonly visit: number; readonly location: Location; readonly tab: Tab };
+export type ActivePage = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly location: Location;
+  readonly tab: Tab;
+};
 
 /**
  * The one reader of the tab on screen: every reader of "the page the person is on" asks this, so that the window works it out once. It answers `before` itself while the tab on screen, its visit, its location and the tab are the same objects,
@@ -20,7 +25,12 @@ export function activePageOf(state: TabsState, before?: ActivePage): ActivePage 
   }
 
   const visit = state.activeVisit;
-  if (before?.tabId === tabId && before.visit === visit && before.location === tab.location && before.tab === tab) {
+  if (
+    before?.tabId === tabId &&
+    before.visit === visit &&
+    before.location === tab.location &&
+    before.tab === tab
+  ) {
     return before;
   }
 

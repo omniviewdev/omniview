@@ -2,14 +2,25 @@ import { normaliseContext } from './context';
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
 import { normaliseSubject } from './subject';
-import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabMark, type TabRoute } from './types';
+import {
+  LIMITS,
+  type Crumb,
+  type CrumbInput,
+  type Description,
+  type Face,
+  type Route,
+  type Scope,
+  type TabMark,
+  type TabRoute,
+} from './types';
 
 // What a plugin says about a route, made into what a tab keeps: every field present, text trimmed, the scope label short (ch16 S10, S17, DM1).
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 /** Clips a label to `length` characters the way every label of a face is clipped: the cut ends with an ellipsis. */
-export const clip = (value: string, length: number): string => (value.length > length ? `${value.slice(0, length - 1).trimEnd()}…` : value);
+export const clip = (value: string, length: number): string =>
+  value.length > length ? `${value.slice(0, length - 1).trimEnd()}…` : value;
 
 /** The title a route gives itself when its plugin says none: the page's id, as a sentence. */
 function titleOf(route: TabRoute): string {
@@ -29,7 +40,12 @@ function scopeOf(value: unknown): Scope | undefined {
 
   const id = text(value.id) || text(value.label);
   // A label that is there and empty is a scope with no name a person could read: it stays empty. A label that is absent is the id.
-  return id === '' ? undefined : Object.freeze({ id, label: clip(typeof value.label === 'string' ? text(value.label) : id, LIMITS.scopeLabel) });
+  return id === ''
+    ? undefined
+    : Object.freeze({
+        id,
+        label: clip(typeof value.label === 'string' ? text(value.label) : id, LIMITS.scopeLabel),
+      });
 }
 
 function crumbOf(input: unknown): Crumb | undefined {
@@ -47,15 +63,28 @@ function markOf(value: unknown): TabMark | undefined {
     return undefined;
   }
 
-  const image = text(value.image), brand = text(value.brand);
-  return image === '' && brand === '' ? undefined : Object.freeze({ ...(image === '' ? {} : { image }), ...(brand === '' ? {} : { brand }) });
+  const image = text(value.image),
+    brand = text(value.brand);
+  return image === '' && brand === ''
+    ? undefined
+    : Object.freeze({ ...(image === '' ? {} : { image }), ...(brand === '' ? {} : { brand }) });
 }
 
 /** The face of a route from its plugin's description; `undefined` for the description when the plugin said nothing. */
 export function faceOf(route: TabRoute, description: Description | undefined): Face {
-  const source: Partial<Record<keyof Description, unknown>> = isObject(description) ? description : {};
-  const path = Array.isArray(source.path) ? (source.path as readonly CrumbInput[]).map((crumb) => crumbOf(crumb)).filter((crumb): crumb is Crumb => crumb !== undefined) : [];
-  const facets = Array.isArray(source.facets) ? [...new Set((source.facets as readonly unknown[]).map(text).filter((facet) => facet !== ''))].slice(0, LIMITS.facets) : [];
+  const source: Partial<Record<keyof Description, unknown>> = isObject(description)
+    ? description
+    : {};
+  const path = Array.isArray(source.path)
+    ? (source.path as readonly CrumbInput[])
+        .map((crumb) => crumbOf(crumb))
+        .filter((crumb): crumb is Crumb => crumb !== undefined)
+    : [];
+  const facets = Array.isArray(source.facets)
+    ? [
+        ...new Set((source.facets as readonly unknown[]).map(text).filter((facet) => facet !== '')),
+      ].slice(0, LIMITS.facets)
+    : [];
   const scope = scopeOf(source.scope);
   const pluginName = text(source.pluginName);
   const subject = normaliseSubject(source.subject);
@@ -70,10 +99,13 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     ...(scope ? { scope } : {}),
     path: Object.freeze(path),
     facets: Object.freeze(facets),
-    ...(typeof source.qualifier === 'string' ? { qualifier: clip(text(source.qualifier), LIMITS.qualifier) } : {}),
+    ...(typeof source.qualifier === 'string'
+      ? { qualifier: clip(text(source.qualifier), LIMITS.qualifier) }
+      : {}),
     pluginName,
     singleton: route.kind === undefined && source.singleton === true,
-    identity: route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
+    identity:
+      route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
     ...(subject === undefined ? {} : { subject }),
     ...(context === undefined ? {} : { context }),
   });
@@ -85,7 +117,13 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
  */
 export function keyOf(route: TabRoute, description: Description | undefined, face: Face): string {
   if (route.kind === 'extension-view') {
-    return JSON.stringify([route.kind, route.plugin, route.point, route.offer, route.connection ?? null]);
+    return JSON.stringify([
+      route.kind,
+      route.plugin,
+      route.point,
+      route.offer,
+      route.connection ?? null,
+    ]);
   }
 
   if (face.singleton) {
@@ -93,7 +131,10 @@ export function keyOf(route: TabRoute, description: Description | undefined, fac
   }
 
   const own = text(isObject(description) ? description.key : undefined);
-  const page = own === '' ? `${route.contribution}${paramsText(route.params) === '' ? '' : `?${paramsText(route.params)}`}` : own;
+  const page =
+    own === ''
+      ? `${route.contribution}${paramsText(route.params) === '' ? '' : `?${paramsText(route.params)}`}`
+      : own;
   return face.scope ? `${route.plugin}:${face.scope.id}:${page}` : `${route.plugin}:${page}`;
 }
 
@@ -124,8 +165,18 @@ export function savedFace(value: unknown, route: Route): Face {
  * plugin's now; only what the description lacks is kept, and the caller says the place is the same.
  */
 export function keepSaid(described: Face, held: Face): Face {
-  const visual = described.subject === undefined || described.subject.visual !== undefined ? undefined : held.subject?.visual;
-  const subject = visual === undefined ? undefined : normaliseSubject({ ...described.subject, visual });
+  const visual =
+    described.subject === undefined || described.subject.visual !== undefined
+      ? undefined
+      : held.subject?.visual;
+  const subject =
+    visual === undefined ? undefined : normaliseSubject({ ...described.subject, visual });
   const qualifier = described.qualifier === undefined ? held.qualifier : undefined;
-  return subject === undefined && qualifier === undefined ? described : Object.freeze({ ...described, ...(subject === undefined ? {} : { subject }), ...(qualifier === undefined ? {} : { qualifier }) });
+  return subject === undefined && qualifier === undefined
+    ? described
+    : Object.freeze({
+        ...described,
+        ...(subject === undefined ? {} : { subject }),
+        ...(qualifier === undefined ? {} : { qualifier }),
+      });
 }

@@ -16,13 +16,24 @@ export type SectionNode = {
 };
 
 /** The sections that hold any of a page's fields, and the groups they are nested in. Sections of other pages are left out. */
-export function sectionsOfPage(sections: readonly SectionSpec[], fields: readonly string[]): readonly SectionSpec[] {
+export function sectionsOfPage(
+  sections: readonly SectionSpec[],
+  fields: readonly string[],
+): readonly SectionSpec[] {
   const mine = new Set(fields);
-  const byId = new Map(sections.flatMap((section) => (section.id === undefined ? [] : [[section.id, section] as const])));
+  const byId = new Map(
+    sections.flatMap((section) =>
+      section.id === undefined ? [] : [[section.id, section] as const],
+    ),
+  );
   const keep = new Set<string>();
   for (const section of sections) {
     if (section.id !== undefined && section.fields.some((field) => mine.has(field.id))) {
-      for (let at: SectionSpec | undefined = section; at?.id !== undefined && !keep.has(at.id); at = at.parent === undefined ? undefined : byId.get(at.parent)) {
+      for (
+        let at: SectionSpec | undefined = section;
+        at?.id !== undefined && !keep.has(at.id);
+        at = at.parent === undefined ? undefined : byId.get(at.parent)
+      ) {
         keep.add(at.id);
       }
     }
@@ -33,7 +44,9 @@ export function sectionsOfPage(sections: readonly SectionSpec[], fields: readonl
 
 /** The declared groups as a tree, in the order the adapter gave them. */
 export function sectionTree(sections: readonly SectionSpec[]): readonly SectionNode[] {
-  const ids = new Set(sections.flatMap((section) => (section.id === undefined ? [] : [section.id])));
+  const ids = new Set(
+    sections.flatMap((section) => (section.id === undefined ? [] : [section.id])),
+  );
   const build = (section: SectionSpec): SectionNode => {
     const children = sections.filter((child) => child.parent === section.id).map(build);
     const own = section.fields.map((field) => field.id);
@@ -49,5 +62,7 @@ export function sectionTree(sections: readonly SectionSpec[]): readonly SectionN
     };
   };
 
-  return sections.filter((section) => section.parent === undefined || !ids.has(section.parent)).map(build);
+  return sections
+    .filter((section) => section.parent === undefined || !ids.has(section.parent))
+    .map(build);
 }

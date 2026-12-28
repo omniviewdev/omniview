@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Platform } from '../../../core/chords';
-import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHover, ResolvedFile } from '../engine';
+import type {
+  FileCandidates,
+  FileLinkHandler,
+  FileLinkHover,
+  LinkHover,
+  ResolvedFile,
+} from '../engine';
 import type { TerminalFeedHandle } from '../feed';
 import type { TerminalScreen } from '../screen';
 import type { TerminalSessions } from '../TerminalSessions';
@@ -16,7 +22,8 @@ import styles from './LinkTip.module.css';
 // the pointer leaving a link and then the same link, in one task, when it reads a row again with the pointer where it was (output on the row, a link that wraps onto the next row), so a leave forgets the dismissal only when the link is not
 // reported again before the task ends.
 
-export type TerminalLinksScreen = Pick<TerminalScreen, 'setLinks'> & Partial<Pick<TerminalScreen, 'setFileLinks' | 'directoryAt' | 'fileCandidatesInView'>>;
+export type TerminalLinksScreen = Pick<TerminalScreen, 'setLinks'> &
+  Partial<Pick<TerminalScreen, 'setFileLinks' | 'directoryAt' | 'fileCandidatesInView'>>;
 
 export type TerminalLinksOptions = {
   /** The screen of the session. Before there is one (`undefined`) there are no links. */
@@ -39,7 +46,9 @@ export type TerminalLinks = {
   /** The tooltip of the link the pointer is on, and nothing (no element, no node) while it is on none. Draw it anywhere in the body: it is a popover, and the window's. */
   readonly element: ReactNode;
   /** The file links in view, for the keyboard (`Open link` in the context menu): `warm` asks the host about the candidates of the lines in view, `inView` is what it found, as of the last `warm`. Absent: no file links. */
-  readonly files?: { readonly inView: () => readonly ResolvedFile[]; readonly warm: () => Promise<void> } | undefined;
+  readonly files?:
+    | { readonly inView: () => readonly ResolvedFile[]; readonly warm: () => Promise<void> }
+    | undefined;
 };
 
 type LinkTipProps = {
@@ -65,10 +74,7 @@ function sameLink(a: LinkHover | undefined, b: LinkHover | undefined): boolean {
 }
 
 /** The link whose tooltip Escape put away, and whether the emulator has said since that the pointer left it (and has not said the link again). */
-type Dismissed = {
-  readonly link: LinkHover;
-  left: boolean;
-};
+type Dismissed = { readonly link: LinkHover; left: boolean };
 
 /** The most candidates of a line the host is asked about: the matcher gives at most this many, and the page holds the cap itself. */
 const MAX_ASKED = 10;
@@ -76,7 +82,10 @@ const MAX_ASKED = 10;
 /** What the file links in view need of the body: the candidates of the lines in view, and how the host is asked about them. */
 type ViewSource = {
   readonly candidates: () => readonly FileCandidates[];
-  readonly resolve: (row: number, texts: readonly string[]) => Promise<ReadonlyArray<ResolvedFile | undefined>>;
+  readonly resolve: (
+    row: number,
+    texts: readonly string[],
+  ) => Promise<ReadonlyArray<ResolvedFile | undefined>>;
 };
 
 type ViewedFiles = {
@@ -100,7 +109,9 @@ function viewedFiles(): ViewedFiles {
         const found: ResolvedFile[] = [];
         const keys = new Set<string>();
         // One line after another, in the order of the lines (newest first).
-        const answers = await Promise.all(lines.map(async (line) => asked?.resolve(line.row, line.texts) ?? []));
+        const answers = await Promise.all(
+          lines.map(async (line) => asked?.resolve(line.row, line.texts) ?? []),
+        );
         for (const line of answers) {
           for (const one of line) {
             if (one !== undefined && !keys.has(keyOf(one))) {
@@ -123,7 +134,8 @@ function viewedFiles(): ViewedFiles {
 }
 
 /** The key of a file link: what two reports of the same link share (the emulator reports a link by this and where its first cell is). */
-const keyOf = (link: ResolvedFile): string => `file:${link.path}:${String(link.line ?? '')}:${String(link.col ?? '')}`;
+const keyOf = (link: ResolvedFile): string =>
+  `file:${link.path}:${String(link.line ?? '')}:${String(link.col ?? '')}`;
 
 /**
  * The tooltip: in the top layer, at the link's first cell, in the one polite live region that exists only while it is shown, so that what a hover says to the eye is said to a person who cannot see it, once, as it comes. It is mounted
@@ -156,7 +168,12 @@ function LinkTip({ x, y, words, primary, secondary }: LinkTipProps) {
   );
 }
 
-export function useTerminalLinks({ screen, sessions, platform, files }: TerminalLinksOptions): TerminalLinks {
+export function useTerminalLinks({
+  screen,
+  sessions,
+  platform,
+  files,
+}: TerminalLinksOptions): TerminalLinks {
   // Web links are made only where the window can open an address. The answer is the same every time.
   const linkable = sessions.canOpenExternal();
   // File links are made only for a terminal whose feed can ask the host what a candidate names (a terminal of a plugin runs somewhere else: no disk of this machine to look at).
@@ -211,7 +228,11 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
       },
       hover: (reported) => {
         // Only an address a click follows has a tooltip, which says that a click follows the link: a hyperlink the program writes (OSC 8) can name any scheme, where a printed address is a web address, and the host's own server is no link. Any other is no link here, as `activate` sees it.
-        report(reported !== undefined && latest.current.sessions.canFollow(reported.uri) ? reported : undefined);
+        report(
+          reported !== undefined && latest.current.sessions.canFollow(reported.uri)
+            ? reported
+            : undefined,
+        );
       },
     });
     return () => {
@@ -222,48 +243,64 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
   }, [screen, linkable, report]);
 
   /** Asks the host about candidates of one line: nothing while a program holds the foreground (the answer would be about this machine's disk and the row is about another), and at most `MAX_ASKED` of them. */
-  const resolve = useCallback(async (row: number, texts: readonly string[]): Promise<ReadonlyArray<ResolvedFile | undefined>> => {
-    const { files: current, screen: where } = latest.current;
-    const feed = current?.feed;
-    if (feed?.resolveLink === undefined || feed.busy === undefined) {
-      return [];
-    }
-
-    try {
-      // The host's own fact: the shell at its prompt. A program (ssh, a container exec), a command or a host that cannot say is no place to look for a path. Jobs below the shell (stopped, in the background) leave the
-      // foreground to the shell's prompt: the rule is about the foreground.
-      const held = await feed.busy();
-      if (held.state !== 'idle' && !(held.state === 'busy' && held.cause === 'children')) {
+  const resolve = useCallback(
+    async (
+      row: number,
+      texts: readonly string[],
+    ): Promise<ReadonlyArray<ResolvedFile | undefined>> => {
+      const { files: current, screen: where } = latest.current;
+      const feed = current?.feed;
+      if (feed?.resolveLink === undefined || feed.busy === undefined) {
         return [];
       }
-    } catch {
-      return [];
-    }
 
-    // The directory of the command that printed the row, as the shell proved it. A row of a shell with integration that no proven command owns is asked about nowhere: it would resolve against where the shell is now, and
-    // a file of the same name there is a wrong link (`RowDirectory`). A terminal with no integration is asked in where the shell is now (the empty directory), the documented fallback.
-    const place = where?.directoryAt?.(row) ?? { kind: 'shell' };
-    if (place.kind === 'unknown') {
-      return texts.slice(0, MAX_ASKED).map(() => undefined);
-    }
-
-    const directory = place.kind === 'known' ? place.path : '';
-    const ask = feed.resolveLink.bind(feed);
-    return Promise.all(
-      texts.slice(0, MAX_ASKED).map(async (text): Promise<ResolvedFile | undefined> => {
-        try {
-          const answer = await ask(directory, text);
-          if ((answer.kind === 'file' || answer.kind === 'dir') && answer.path !== undefined && answer.path !== '') {
-            return { path: answer.path, kind: answer.kind, ...(answer.line === undefined ? {} : { line: answer.line }), ...(answer.col === undefined ? {} : { col: answer.col }), rowDirectory: directory };
-          }
-        } catch {
-          // A question that failed is a question not answered: no link.
+      try {
+        // The host's own fact: the shell at its prompt. A program (ssh, a container exec), a command or a host that cannot say is no place to look for a path. Jobs below the shell (stopped, in the background) leave the
+        // foreground to the shell's prompt: the rule is about the foreground.
+        const held = await feed.busy();
+        if (held.state !== 'idle' && !(held.state === 'busy' && held.cause === 'children')) {
+          return [];
         }
+      } catch {
+        return [];
+      }
 
-        return undefined;
-      }),
-    );
-  }, []);
+      // The directory of the command that printed the row, as the shell proved it. A row of a shell with integration that no proven command owns is asked about nowhere: it would resolve against where the shell is now, and
+      // a file of the same name there is a wrong link (`RowDirectory`). A terminal with no integration is asked in where the shell is now (the empty directory), the documented fallback.
+      const place = where?.directoryAt?.(row) ?? { kind: 'shell' };
+      if (place.kind === 'unknown') {
+        return texts.slice(0, MAX_ASKED).map(() => undefined);
+      }
+
+      const directory = place.kind === 'known' ? place.path : '';
+      const ask = feed.resolveLink.bind(feed);
+      return Promise.all(
+        texts.slice(0, MAX_ASKED).map(async (text): Promise<ResolvedFile | undefined> => {
+          try {
+            const answer = await ask(directory, text);
+            if (
+              (answer.kind === 'file' || answer.kind === 'dir') &&
+              answer.path !== undefined &&
+              answer.path !== ''
+            ) {
+              return {
+                path: answer.path,
+                kind: answer.kind,
+                ...(answer.line === undefined ? {} : { line: answer.line }),
+                ...(answer.col === undefined ? {} : { col: answer.col }),
+                rowDirectory: directory,
+              };
+            }
+          } catch {
+            // A question that failed is a question not answered: no link.
+          }
+
+          return undefined;
+        }),
+      );
+    },
+    [],
+  );
 
   useEffect(() => {
     if (screen?.setFileLinks === undefined || !filable) {
@@ -274,7 +311,11 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
       held: (event) => followsWith(event, latest.current.platform),
       resolve,
       hover: (reported) => {
-        report(reported === undefined ? undefined : { uri: keyOf(reported), x: reported.x, y: reported.y, file: reported });
+        report(
+          reported === undefined
+            ? undefined
+            : { uri: keyOf(reported), x: reported.x, y: reported.y, file: reported },
+        );
       },
       activate: (link, event) => {
         const { platform: now, files: current } = latest.current;
@@ -317,9 +358,25 @@ export function useTerminalLinks({ screen, sessions, platform, files }: Terminal
 
   let element: ReactNode = null;
   if (hovered?.file !== undefined) {
-    element = <LinkTip x={hovered.x} y={hovered.y} words={revealWords(platform, files?.fileManager ?? 'file manager')} primary={hovered.file.path} secondary={positionWords(hovered.file)} />;
+    element = (
+      <LinkTip
+        x={hovered.x}
+        y={hovered.y}
+        words={revealWords(platform, files?.fileManager ?? 'file manager')}
+        primary={hovered.file.path}
+        secondary={positionWords(hovered.file)}
+      />
+    );
   } else if (hovered !== undefined) {
-    element = <LinkTip x={hovered.x} y={hovered.y} words={followWords(platform)} primary={hostOf(hovered.uri)} secondary={hovered.uri} />;
+    element = (
+      <LinkTip
+        x={hovered.x}
+        y={hovered.y}
+        words={followWords(platform)}
+        primary={hostOf(hovered.uri)}
+        secondary={hovered.uri}
+      />
+    );
   }
 
   return { element, ...(filable ? { files: viewed.api } : {}) };

@@ -15,7 +15,17 @@ const second: ActionIdentity = { pluginID: 'example', action: 'second', scope: '
 const third: ActionIdentity = { pluginID: 'example', action: 'third', scope: 'plugin' };
 
 const holding = (text: string): HostSnapshot => ({
-  categories: { keymap: { id: 'keymap', label: 'Keyboard', description: '', icon: '', settings: { bindings: { id: 'bindings', label: '', description: '', type: 'text', value: text } } } },
+  categories: {
+    keymap: {
+      id: 'keymap',
+      label: 'Keyboard',
+      description: '',
+      icon: '',
+      settings: {
+        bindings: { id: 'bindings', label: '', description: '', type: 'text', value: text },
+      },
+    },
+  },
 });
 
 /** A host client that answers every question with `text` and refuses every commit, as a host does that is told what it will not keep. */
@@ -33,11 +43,19 @@ function refusing(text: () => string, refused: () => void): HostDocumentClient {
 
 describe('what the store holds', () => {
   it('is the defaults alone until the host has answered, and while it cannot be asked', () => {
-    const document = createHostDocument(refusing(() => '{"version":2,"revision":0,"active":"omniview","schemes":[]}', () => undefined), KEYMAP_DOCUMENT);
+    const document = createHostDocument(
+      refusing(
+        () => '{"version":2,"revision":0,"active":"omniview","schemes":[]}',
+        () => undefined,
+      ),
+      KEYMAP_DOCUMENT,
+    );
     const bindings = createKeymapBindings(document, ENV);
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
     expect(bindings.getSnapshot().actions).toEqual([]);
-    expect(createKeymapBindings(undefined, ENV).getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
+    expect(
+      createKeymapBindings(undefined, ENV).getSnapshot().keymap.chordOf('host.panel.toggle'),
+    ).toBe('Mod+J');
   });
 
   it('is one object until the document changes, and a read that finds the same revision changes nothing', async () => {
@@ -76,7 +94,9 @@ describe('what a reset gives back', () => {
     expect(await bindings.resetCommand('host.panel.toggle')).toBe('collision');
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBeUndefined();
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.maximize')).toBe('Mod+J');
-    expect(bindings.getSnapshot().keymap.conflict('host.panel.toggle', ['global'], 'Mod+J')?.command).toBe('host.panel.maximize');
+    expect(
+      bindings.getSnapshot().keymap.conflict('host.panel.toggle', ['global'], 'Mod+J')?.command,
+    ).toBe('host.panel.maximize');
 
     expect(await bindings.resetCommand('host.panel.maximize')).toBeUndefined();
     expect(await bindings.resetCommand('host.panel.toggle')).toBeUndefined();
@@ -84,7 +104,7 @@ describe('what a reset gives back', () => {
     expect(bindings.getSnapshot().commands.size).toBe(0);
   });
 
-  it('is not refused for a chord that is only another platform\'s: a row of one platform is held to that platform', async () => {
+  it("is not refused for a chord that is only another platform's: a row of one platform is held to that platform", async () => {
     const { bindings } = await memoryBindings({ platform: 'mac' });
     // Focus Pane Above is Command Option Up on a Mac and has no row elsewhere; Control Option Up is another key on a Mac.
     expect(await bindings.clearCommand('host.panel.pane.up')).toBeUndefined();
@@ -124,10 +144,15 @@ describe('what the store writes', () => {
     expect(await bindings.setCommand('host.panel.toggle', 'Mod+Shift+Y')).toBeUndefined();
     // The first edit made a copy of the root scheme, which the second one found active and edited.
     expect(host.document().active).toBe('user-1');
-    expect(host.document().schemes[0]).toMatchObject({ id: 'user-1', title: 'Omniview copy', parent: 'omniview', bindings: [
-      { command: 'host.search', chords: ['Mod+Shift+K'] },
-      { command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] },
-    ] });
+    expect(host.document().schemes[0]).toMatchObject({
+      id: 'user-1',
+      title: 'Omniview copy',
+      parent: 'omniview',
+      bindings: [
+        { command: 'host.search', chords: ['Mod+Shift+K'] },
+        { command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] },
+      ],
+    });
     expect(host.commits()).toBe(2);
   });
 
@@ -136,19 +161,29 @@ describe('what the store writes', () => {
     host.write((latest) => withAction(latest, third, 'Mod+Shift+H', 'another-window'));
 
     // The first try is refused (the host is a revision ahead), the second is made on what it holds and is the one that counts.
-    expect(await bindings.acceptActions([{ identity: first, chord: 'Mod+Shift+D' }, { identity: second, chord: 'Mod+Shift+D' }]))
-      .toEqual({ saved: [first], skipped: [{ identity: second, problem: 'collision' }] });
-    expect(host.document().schemes[0]?.actions.map((entry) => entry.action)).toEqual(['third', 'first']);
+    expect(
+      await bindings.acceptActions([
+        { identity: first, chord: 'Mod+Shift+D' },
+        { identity: second, chord: 'Mod+Shift+D' },
+      ]),
+    ).toEqual({ saved: [first], skipped: [{ identity: second, problem: 'collision' }] });
+    expect(host.document().schemes[0]?.actions.map((entry) => entry.action)).toEqual([
+      'third',
+      'first',
+    ]);
   });
 
   it('writes nothing over a document of a version it does not read', async () => {
     const commit = vi.fn<HostDocumentClient['commit']>();
-    const document = createHostDocument({
-      snapshot: async () => holding('{"version":3,"revision":4,"bindings":[]}'),
-      commit,
-      onChanged: () => () => undefined,
-      onReconnect: () => () => undefined,
-    }, KEYMAP_DOCUMENT);
+    const document = createHostDocument(
+      {
+        snapshot: async () => holding('{"version":3,"revision":4,"bindings":[]}'),
+        commit,
+        onChanged: () => () => undefined,
+        onReconnect: () => () => undefined,
+      },
+      KEYMAP_DOCUMENT,
+    );
     const bindings = createKeymapBindings(document, ENV);
     await document.read();
 
@@ -161,15 +196,18 @@ describe('what the store writes', () => {
   it('says conflict, after a few tries, when another window keeps writing first', async () => {
     let revision = 0;
     let refusals = 0;
-    const document = createHostDocument(refusing(
-      () => {
-        revision += 2;
-        return JSON.stringify({ version: 2, revision, active: 'omniview', schemes: [] });
-      },
-      () => {
-        refusals += 1;
-      },
-    ), KEYMAP_DOCUMENT);
+    const document = createHostDocument(
+      refusing(
+        () => {
+          revision += 2;
+          return JSON.stringify({ version: 2, revision, active: 'omniview', schemes: [] });
+        },
+        () => {
+          refusals += 1;
+        },
+      ),
+      KEYMAP_DOCUMENT,
+    );
     const bindings = createKeymapBindings(document, ENV);
     await document.read();
 
@@ -184,7 +222,10 @@ describe('the schemes', () => {
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
 
     expect(await bindings.setScheme('jetbrains')).toBeUndefined();
-    expect(bindings.getSnapshot()).toMatchObject({ base: 'jetbrains', document: { active: 'jetbrains', schemes: [] } });
+    expect(bindings.getSnapshot()).toMatchObject({
+      base: 'jetbrains',
+      document: { active: 'jetbrains', schemes: [] },
+    });
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+Shift+F12');
     expect(bindings.getSnapshot().keymap.chordOf('host.tab.close')).toBe('Mod+W');
     expect(await bindings.setScheme('nowhere')).toBe('invalid');
@@ -196,11 +237,22 @@ describe('the schemes', () => {
 
     expect(await bindings.setCommand('host.panel.toggle', 'Mod+Shift+Y')).toBeUndefined();
     expect(await bindings.clearCommand('host.search')).toBeUndefined();
-    expect(host.document().schemes).toEqual([{
-      id: 'user-1', title: 'Visual Studio Code copy', parent: 'vscode', actions: [],
-      bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }, { command: 'host.search', chords: [] }],
-    }]);
-    expect(bindings.getSnapshot()).toMatchObject({ base: 'vscode', document: { active: 'user-1' } });
+    expect(host.document().schemes).toEqual([
+      {
+        id: 'user-1',
+        title: 'Visual Studio Code copy',
+        parent: 'vscode',
+        actions: [],
+        bindings: [
+          { command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] },
+          { command: 'host.search', chords: [] },
+        ],
+      },
+    ]);
+    expect(bindings.getSnapshot()).toMatchObject({
+      base: 'vscode',
+      document: { active: 'user-1' },
+    });
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+Shift+Y');
     expect(bindings.getSnapshot().keymap.chordOf('host.search')).toBeUndefined();
     expect(bindings.getSnapshot().keymap.chordOf('host.settings.open')).toBe('Mod+,');
@@ -209,29 +261,75 @@ describe('the schemes', () => {
   it('hold several chords for a command, each checked, and none for a command left unbound', async () => {
     const { bindings } = await memoryBindings({ platform: 'mac' });
 
-    expect(await bindings.setChords('host.panel.toggle', ['Mod+Shift+Y', 'Mod+Alt+Y'])).toBeUndefined();
+    expect(
+      await bindings.setChords('host.panel.toggle', ['Mod+Shift+Y', 'Mod+Alt+Y']),
+    ).toBeUndefined();
     const keymap = bindings.getSnapshot().keymap;
-    expect(keymap.bindings().filter((binding) => binding.command === 'host.panel.toggle').map((binding) => binding.chord)).toEqual(['Mod+Shift+Y', 'Mod+Alt+Y']);
+    expect(
+      keymap
+        .bindings()
+        .filter((binding) => binding.command === 'host.panel.toggle')
+        .map((binding) => binding.chord),
+    ).toEqual(['Mod+Shift+Y', 'Mod+Alt+Y']);
     expect(await bindings.setChords('host.panel.maximize', ['Mod+Alt+Y'])).toBe('collision');
     expect(await bindings.setChords('host.panel.maximize', ['nonsense'])).toBe('invalid');
     expect(await bindings.setChords('host.panel.toggle', [])).toBeUndefined();
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBeUndefined();
   });
 
-  it('run a choice that names its contexts in those, and in the command\'s own otherwise', async () => {
-    const host = memoryHost({ version: 2, active: 'mine', schemes: [{ id: 'mine', title: 'Mine', parent: 'omniview', actions: [], bindings: [{ command: 'host.tab.close', chords: ['Alt+Shift+9'], contexts: ['global'] }, { command: 'host.tab.next', chords: ['Alt+Shift+8'] }] }] });
+  it("run a choice that names its contexts in those, and in the command's own otherwise", async () => {
+    const host = memoryHost({
+      version: 2,
+      active: 'mine',
+      schemes: [
+        {
+          id: 'mine',
+          title: 'Mine',
+          parent: 'omniview',
+          actions: [],
+          bindings: [
+            { command: 'host.tab.close', chords: ['Alt+Shift+9'], contexts: ['global'] },
+            { command: 'host.tab.next', chords: ['Alt+Shift+8'] },
+          ],
+        },
+      ],
+    });
     const { bindings } = await memoryBindings({ host, platform: 'mac' });
-    const contexts = (command: string) => bindings.getSnapshot().keymap.bindings().filter((binding) => binding.command === command).map((binding) => binding.context);
+    const contexts = (command: string) =>
+      bindings
+        .getSnapshot()
+        .keymap.bindings()
+        .filter((binding) => binding.command === command)
+        .map((binding) => binding.context);
 
     expect(contexts('host.tab.close')).toEqual(['global']);
     expect(contexts('host.tab.next')).toEqual(['tabs']);
   });
 
   it('give a command back what the scheme it is based on gives it, and refuse while another command holds that chord', async () => {
-    const host = memoryHost({ version: 2, active: 'mine', schemes: [
-      { id: 'base', title: 'Base', parent: 'omniview', actions: [], bindings: [{ command: 'host.panel.toggle', chords: ['Alt+Shift+7'] }] },
-      { id: 'mine', title: 'Mine', parent: 'base', actions: [], bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }, { command: 'host.panel.maximize', chords: ['Alt+Shift+7'] }] },
-    ] });
+    const host = memoryHost({
+      version: 2,
+      active: 'mine',
+      schemes: [
+        {
+          id: 'base',
+          title: 'Base',
+          parent: 'omniview',
+          actions: [],
+          bindings: [{ command: 'host.panel.toggle', chords: ['Alt+Shift+7'] }],
+        },
+        {
+          id: 'mine',
+          title: 'Mine',
+          parent: 'base',
+          actions: [],
+          bindings: [
+            { command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] },
+            { command: 'host.panel.maximize', chords: ['Alt+Shift+7'] },
+          ],
+        },
+      ],
+    });
     const { bindings } = await memoryBindings({ host, platform: 'mac' });
 
     expect(await bindings.resetCommand('host.panel.toggle')).toBe('collision');
@@ -241,11 +339,27 @@ describe('the schemes', () => {
     expect(host.document().schemes.map((scheme) => scheme.bindings.length)).toEqual([1, 0]);
   });
 
-  it('take the active scheme\'s own choices away on a reset of everything, and nothing from the scheme it is based on', async () => {
-    const host = memoryHost({ version: 2, active: 'mine', schemes: [
-      { id: 'base', title: 'Base', parent: 'omniview', actions: [], bindings: [{ command: 'host.search', chords: ['Alt+Shift+6'] }] },
-      { id: 'mine', title: 'Mine', parent: 'base', actions: [], bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }] },
-    ] });
+  it("take the active scheme's own choices away on a reset of everything, and nothing from the scheme it is based on", async () => {
+    const host = memoryHost({
+      version: 2,
+      active: 'mine',
+      schemes: [
+        {
+          id: 'base',
+          title: 'Base',
+          parent: 'omniview',
+          actions: [],
+          bindings: [{ command: 'host.search', chords: ['Alt+Shift+6'] }],
+        },
+        {
+          id: 'mine',
+          title: 'Mine',
+          parent: 'base',
+          actions: [],
+          bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }],
+        },
+      ],
+    });
     const { bindings } = await memoryBindings({ host, platform: 'mac' });
 
     expect(await bindings.resetAll()).toBeUndefined();
@@ -254,7 +368,11 @@ describe('the schemes', () => {
   });
 
   it('copy, rename, delete, export and import a scheme, and answer invalid for what cannot be done', async () => {
-    const { bindings, host } = await memoryBindings({ host: memoryHost(customDocument({ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' })) });
+    const { bindings, host } = await memoryBindings({
+      host: memoryHost(
+        customDocument({ kind: 'command', command: 'host.panel.toggle', chord: 'Mod+Shift+Y' }),
+      ),
+    });
 
     expect(await bindings.duplicateScheme('custom')).toBeUndefined();
     expect(host.document().active).toBe('user-1');
@@ -267,7 +385,11 @@ describe('the schemes', () => {
     expect(host.document().schemes.map((scheme) => scheme.id)).toEqual(['custom']);
     expect(await bindings.deleteScheme('jetbrains')).toBe('invalid');
     expect(await bindings.importScheme(text)).toBeUndefined();
-    expect(host.document().schemes.at(-1)).toMatchObject({ title: 'Work', parent: 'omniview', bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }] });
+    expect(host.document().schemes.at(-1)).toMatchObject({
+      title: 'Work',
+      parent: 'omniview',
+      bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y'] }],
+    });
     expect(await bindings.importScheme('not a scheme')).toBe('invalid');
     expect(bindings.exportScheme('nowhere')).toBeUndefined();
   });

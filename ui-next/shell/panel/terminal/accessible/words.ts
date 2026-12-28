@@ -13,7 +13,9 @@ export const ACCESSIBLE_VIEW_CHORD = 'Alt+F2';
 export const ACCESSIBLE_VIEW_LABEL = 'Terminal scrollback, read only';
 
 /** What the view says of itself, which the text's description carries: that it is a copy, that it cannot be edited, and the key out. */
-export const ACCESSIBLE_VIEW_HINT = 'Read only copy of the terminal output as it was when this view opened. Press Escape to return to the terminal.';
+export const ACCESSIBLE_VIEW_HINT =
+  'Read only copy of the terminal output as it was when this view opened. Press Escape to return to the terminal.';
 
 /** What the terminal's own description says of the view, after the words about the screen reader mode: the chord and the command that open it. */
-export const accessibleViewWords = (platform: Platform): string => `To read the output as text, press ${chordGlyphs(ACCESSIBLE_VIEW_CHORD, platform)} to open the scrollback in a read only view, or run ${ACCESSIBLE_VIEW_COMMAND} from the command palette.`;
+export const accessibleViewWords = (platform: Platform): string =>
+  `To read the output as text, press ${chordGlyphs(ACCESSIBLE_VIEW_CHORD, platform)} to open the scrollback in a read only view, or run ${ACCESSIBLE_VIEW_COMMAND} from the command palette.`;

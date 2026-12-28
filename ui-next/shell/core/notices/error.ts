@@ -25,7 +25,8 @@ const CODE_OF_TYPE: Readonly<Record<string, string>> = Object.freeze({
   'omniview:action/declined': 'DECLINED',
 });
 
-const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= limit;
+const text = (value: unknown, limit: number): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= limit;
 
 /** The envelope, when it is the host's complete one: the same gate as the runtime's parser (a type, a title, a status of 100 to 599, a detail). */
 function readEnvelope(value: unknown): HostError | undefined {
@@ -34,7 +35,16 @@ function readEnvelope(value: unknown): HostError | undefined {
   }
 
   const { type, title, status, detail } = value;
-  if (!text(type, 256) || !text(title, 256) || typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599 || typeof detail !== 'string' || detail.length > 4096) {
+  if (
+    !text(type, 256) ||
+    !text(title, 256) ||
+    typeof status !== 'number' ||
+    !Number.isInteger(status) ||
+    status < 100 ||
+    status > 599 ||
+    typeof detail !== 'string' ||
+    detail.length > 4096
+  ) {
     return undefined;
   }
 
@@ -45,11 +55,15 @@ function readEnvelope(value: unknown): HostError | undefined {
     detail,
     code: text(value.code, 64) ? value.code : undefined,
     requestId: text(value.requestId, 256) ? value.requestId : undefined,
-    suggestions: Array.isArray(value.suggestions) ? value.suggestions.filter((item): item is string => text(item, 512)).slice(0, 8) : undefined,
+    suggestions: Array.isArray(value.suggestions)
+      ? value.suggestions.filter((item): item is string => text(item, 512)).slice(0, 8)
+      : undefined,
   };
 }
 
-const caller = (context: ErrorContext): Pick<NoticeInput, 'initiator' | 'actions' | 'key' | 'group' | 'target' | 'origin'> => ({
+const caller = (
+  context: ErrorContext,
+): Pick<NoticeInput, 'initiator' | 'actions' | 'key' | 'group' | 'target' | 'origin'> => ({
   initiator: context.initiator ?? 'user',
   actions: context.actions,
   key: context.key,
@@ -63,21 +77,36 @@ const caller = (context: ErrorContext): Pick<NoticeInput, 'initiator' | 'actions
  * class's and whose detail is the sentence. What a caller writes in its own words (`title`, `detail`) replaces them, except for the classes whose text is the host's. The diagnostics (behind a
  * disclosure and an explicit Copy) carry the class code and the request id for a person who has to ask for help, the whole sentence when the line had to cut it, and the host's suggestions.
  */
-export function noticeFromHostError(error: unknown, context: ErrorContext = {}): NoticeInput | undefined {
+export function noticeFromHostError(
+  error: unknown,
+  context: ErrorContext = {},
+): NoticeInput | undefined {
   const envelope = readEnvelope(error);
   if (envelope === undefined) {
-    return { severity: 'error', title: line(context.title, LIMITS.title) || GENERIC_TITLE, detail: line(context.detail, LIMITS.detail) || GENERIC_DETAIL, ...caller(context) };
+    return {
+      severity: 'error',
+      title: line(context.title, LIMITS.title) || GENERIC_TITLE,
+      detail: line(context.detail, LIMITS.detail) || GENERIC_DETAIL,
+      ...caller(context),
+    };
   }
 
   const code = envelope.code ?? CODE_OF_TYPE[envelope.type] ?? '';
   // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
-  if (code === 'CANCELLED' || code === 'DECLINED' || envelope.type === 'omniview:cancelled' || envelope.type === 'omniview:action/declined') {
+  if (
+    code === 'CANCELLED' ||
+    code === 'DECLINED' ||
+    envelope.type === 'omniview:cancelled' ||
+    envelope.type === 'omniview:action/declined'
+  ) {
     return undefined;
   }
 
-  const hostWords = HOST_TEXT.includes(code) || HOST_TEXT.includes(CODE_OF_TYPE[envelope.type] ?? '');
+  const hostWords =
+    HOST_TEXT.includes(code) || HOST_TEXT.includes(CODE_OF_TYPE[envelope.type] ?? '');
   const classTitle = envelope.title === 'Error' ? GENERIC_TITLE : envelope.title;
-  const title = line(hostWords ? classTitle : (context.title ?? classTitle), LIMITS.title) || GENERIC_TITLE;
+  const title =
+    line(hostWords ? classTitle : (context.title ?? classTitle), LIMITS.title) || GENERIC_TITLE;
   const sentence = line(hostWords ? envelope.detail : (context.detail ?? envelope.detail), 4096);
   const diagnostics = [
     sentence.length > LIMITS.detail ? sentence : '',

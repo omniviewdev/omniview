@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bound, connection, createTwin, fakeConnections, filled, stored } from '../credentials-page/testing';
+import {
+  bound,
+  connection,
+  createTwin,
+  fakeConnections,
+  filled,
+  stored,
+} from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
 import { PASSED, source, tabStrip, world, type World } from './testing';
 import type { Health } from './types';
@@ -9,7 +16,10 @@ import type { Health } from './types';
 // The Workbench layout and the switch: two arrangements of one page, over one state.
 
 beforeAll(() => {
-  const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const dialog = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -33,7 +43,16 @@ const flush = async () => {
 };
 
 const SAVED = [source('ds-1', 'Main'), source('ds-2', 'Second', 'metrics', 'https://b.example')];
-const DENIED: Health = { pluginId: 'alpha', connection: 'default', datasource: 'ds-2', lastGood: 0, since: 1, class: 'denied', stopped: [], unansweredSince: 0 };
+const DENIED: Health = {
+  pluginId: 'alpha',
+  connection: 'default',
+  datasource: 'ds-2',
+  lastGood: 0,
+  since: 1,
+  class: 'denied',
+  stopped: [],
+  unansweredSince: 0,
+};
 
 async function open(over: World = {}) {
   const made = world({ saved: SAVED, ...over });
@@ -41,18 +60,52 @@ async function open(over: World = {}) {
   const twin = createTwin({
     ...filled(Date.UTC(2026, 9, 1)),
     plugins: [{ id: 'alpha', name: 'alpha', running: true }],
-    credentials: { alpha: [stored({ id: 'cr-a', label: 'api token', type: 'core.bearer/v1', created: at, updated: at })] },
+    credentials: {
+      alpha: [
+        stored({
+          id: 'cr-a',
+          label: 'api token',
+          type: 'core.bearer/v1',
+          created: at,
+          updated: at,
+        }),
+      ],
+    },
     bindings: { alpha: [bound('ds-1', 'token', 'cr-a'), bound('ds-2', 'token', 'cr-a')] },
-    declarations: { alpha: { reason: '', maxLabelBytes: 64, types: [], slots: [{ name: 'token', title: 'API access', description: '', accepts: ['core.bearer/v1'] }] } },
+    declarations: {
+      alpha: {
+        reason: '',
+        maxLabelBytes: 64,
+        types: [],
+        slots: [
+          { name: 'token', title: 'API access', description: '', accepts: ['core.bearer/v1'] },
+        ],
+      },
+    },
   });
-  const page = createDataSourcesPage({ client: made.client, credentials: twin.client, limit: () => () => undefined });
+  const page = createDataSourcesPage({
+    client: made.client,
+    credentials: twin.client,
+    limit: () => () => undefined,
+  });
   const connections = fakeConnections([connection('beta', 'b-1', 'East')]);
-  const view = render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  const view = render(
+    <page.Page
+      {...({
+        connections: { store: connections.source },
+        tabs: tabStrip().tabs,
+      } as unknown as Parameters<typeof page.Page>[0])}
+    />,
+  );
   await flush();
   return { ...made, view };
 }
 
-const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen, role: 'button' | 'radio' = 'button') => {
+const click = async (
+  name: string | RegExp,
+  scope: Pick<typeof screen, 'getByRole'> = screen,
+  role: 'button' | 'radio' = 'button',
+) => {
   // As a keyboard does: what is pressed has the focus.
   const pressed = scope.getByRole(role, { name });
   pressed.focus();
@@ -69,9 +122,16 @@ const type = (label: RegExp, value: string) => {
 };
 
 const list = () => screen.getByRole('toolbar', { name: 'Sources' });
-const rows = () => within(list()).getAllByRole('button').map((row) => row.textContent);
-const current = () => within(list()).getAllByRole('button').find((row) => row.getAttribute('aria-current') === 'true')?.textContent;
-const commands = () => ['Add source', 'Refresh'].filter((name) => screen.queryByRole('button', { name }) !== null);
+const rows = () =>
+  within(list())
+    .getAllByRole('button')
+    .map((row) => row.textContent);
+const current = () =>
+  within(list())
+    .getAllByRole('button')
+    .find((row) => row.getAttribute('aria-current') === 'true')?.textContent;
+const commands = () =>
+  ['Add source', 'Refresh'].filter((name) => screen.queryByRole('button', { name }) !== null);
 
 describe('the Workbench', () => {
   it('lists what needs a person first, beside the first of it, and changes what is beside at a press', async () => {
@@ -103,17 +163,26 @@ describe('the Workbench', () => {
 
   it('keeps the address, the step, the sign-in and a running test through the switch in the middle of adding', async () => {
     let answer: () => void = () => undefined;
-    const { client } = await open({ tried: async () => new Promise((resolve) => {
-      answer = () => {
-        resolve(PASSED);
-      };
-    }) });
+    const { client } = await open({
+      tried: async () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(PASSED);
+          };
+        }),
+    });
     await click('Metrics server');
     type(/^Address/, 'https://metrics.example');
-    fireEvent.change(screen.getByRole('combobox', { name: /Sign in with/ }), { target: { value: 'saved:cr-a' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /Sign in with/ }), {
+      target: { value: 'saved:cr-a' },
+    });
     await to('Workbench');
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ }).value).toBe('https://metrics.example');
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Sign in with/ }).value).toBe('saved:cr-a');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ }).value).toBe(
+      'https://metrics.example',
+    );
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /Sign in with/ }).value).toBe(
+      'saved:cr-a',
+    );
     expect(current()).toBe('Metrics serverNot saved yet');
     expect(commands()).toEqual([]);
     await click('Test');
@@ -124,7 +193,9 @@ describe('the Workbench', () => {
       answer();
     });
     await flush();
-    expect(screen.getByRole('region', { name: 'Test' }).textContent).toContain('Metrics server works');
+    expect(screen.getByRole('region', { name: 'Test' }).textContent).toContain(
+      'Metrics server works',
+    );
     expect(client.trySource).toHaveBeenCalledTimes(1);
   });
 
@@ -138,7 +209,9 @@ describe('the Workbench', () => {
     await click('Test');
     const part = (name: string) => screen.getByRole('region', { name });
     expect(part('Choose a type').textContent).toBe('Choose a typeMetrics serverChange');
-    expect(part('Address and sign-in').textContent).toBe('Address and sign-inmetrics.exampleChange');
+    expect(part('Address and sign-in').textContent).toBe(
+      'Address and sign-inmetrics.exampleChange',
+    );
     await click('Next');
     expect(part('Test').textContent).toBe('TestPassedChange');
     await click('Save source');
@@ -165,7 +238,17 @@ describe('the Workbench', () => {
   });
 
   it('is one column where it is narrow, the list or what was chosen, with the way back', async () => {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 640, height: 800, top: 0, left: 0, right: 640, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 640,
+      height: 800,
+      top: 0,
+      left: 0,
+      right: 640,
+      bottom: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
     await open();
     await to('Workbench');
     expect(list()).toBeTruthy();
@@ -180,14 +263,20 @@ describe('the Workbench', () => {
   it('keeps how far a source was scrolled through the switch', async () => {
     await open();
     const offsets = new WeakMap<Element, number>();
-    vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function read(this: Element) {
+    vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function read(
+      this: Element,
+    ) {
       return offsets.get(this) ?? 0;
     });
-    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function write(this: Element, to: number) {
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function write(
+      this: Element,
+      to: number,
+    ) {
       offsets.set(this, to);
     });
     await click('Main');
-    const scroller = () => screen.getByRole('region', { name: 'Main' }).closest<HTMLElement>('[data-kept-scroll]')!;
+    const scroller = () =>
+      screen.getByRole('region', { name: 'Main' }).closest<HTMLElement>('[data-kept-scroll]')!;
     scroller().scrollTop = 240;
     fireEvent.scroll(scroller());
     await to('Workbench');
@@ -196,11 +285,24 @@ describe('the Workbench', () => {
 
   it('says that a question is open while one is, and that a source whose test was refused was not tested', async () => {
     let refuse: () => void = () => undefined;
-    const { client, asks } = await open({ tried: async () => new Promise((_, reject) => {
-      refuse = () => {
-        reject(new Error(JSON.stringify({ type: 'about:blank', code: 'FORBIDDEN', title: 'Forbidden', status: 403, detail: 'The change was not confirmed.' })));
-      };
-    }) });
+    const { client, asks } = await open({
+      tried: async () =>
+        new Promise((_, reject) => {
+          refuse = () => {
+            reject(
+              new Error(
+                JSON.stringify({
+                  type: 'about:blank',
+                  code: 'FORBIDDEN',
+                  title: 'Forbidden',
+                  status: 403,
+                  detail: 'The change was not confirmed.',
+                }),
+              ),
+            );
+          };
+        }),
+    });
     await click('Metrics server');
     type(/^Address/, 'https://metrics.example');
     await click('Test');
@@ -213,7 +315,9 @@ describe('the Workbench', () => {
       asks(true);
     });
     // Said by the title, over the page and not in its column, so that nothing moves when it comes and goes; and nothing is said to be checked before a yes.
-    expect(waiting()?.closest('[data-page-top]')?.querySelector('h1')?.textContent).toBe('Data sources');
+    expect(waiting()?.closest('[data-page-top]')?.querySelector('h1')?.textContent).toBe(
+      'Data sources',
+    );
     expect(steps()).toContain('Waiting for approval');
     expect(steps()).not.toContain('Checking');
     await act(async () => {
@@ -222,13 +326,15 @@ describe('the Workbench', () => {
     });
     await flush();
     expect(waiting()).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: /.*/ }).textContent).toBe('Metrics server was not tested');
+    expect(screen.getByRole('heading', { level: 2, name: /.*/ }).textContent).toBe(
+      'Metrics server was not tested',
+    );
     expect(screen.getByText('The change was not confirmed.')).toBeTruthy();
     expect(screen.queryByText(/did not pass/)).toBeNull();
     expect(client.trySource).toHaveBeenCalledTimes(1);
   });
 
-  it('says nothing of a question that another window\'s change asks', async () => {
+  it("says nothing of a question that another window's change asks", async () => {
     const { asks } = await open();
     await act(async () => {
       asks(true);
@@ -238,12 +344,15 @@ describe('the Workbench', () => {
 
   it('withdraws the question of a save with Cancel, and says no error of it', async () => {
     let given: AbortSignal | undefined;
-    const { client, asks } = await open({ setUp: async (_datasource, signal) => new Promise((_, reject) => {
-      given = signal;
-      signal?.addEventListener('abort', () => {
-        reject(new Error('cancelled'));
-      });
-    }) });
+    const { client, asks } = await open({
+      setUp: async (_datasource, signal) =>
+        new Promise((_, reject) => {
+          given = signal;
+          signal?.addEventListener('abort', () => {
+            reject(new Error('cancelled'));
+          });
+        }),
+    });
     await click('Metrics server');
     type(/^Address/, 'https://metrics.example');
     await click('Test');
@@ -270,6 +379,8 @@ describe('the Workbench', () => {
     await click('Metrics server');
     type(/^Address/, '  https://metrics.example \n');
     await click('Test');
-    expect(client.trySource.mock.calls[0]?.[1].settings).toEqual([{ name: 'url', value: 'https://metrics.example' }]);
+    expect(client.trySource.mock.calls[0]?.[1].settings).toEqual([
+      { name: 'url', value: 'https://metrics.example' },
+    ]);
   });
 });

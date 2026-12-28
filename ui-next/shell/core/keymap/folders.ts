@@ -27,7 +27,10 @@ export const PLUGINS_FOLDER = 'Plugins';
 function prefixOf(command: string, folders: Readonly<Record<string, string>>): string | undefined {
   let found: string | undefined;
   for (const prefix of Object.keys(folders)) {
-    if ((command === prefix || command.startsWith(`${prefix}.`)) && (found === undefined || prefix.length > found.length)) {
+    if (
+      (command === prefix || command.startsWith(`${prefix}.`)) &&
+      (found === undefined || prefix.length > found.length)
+    ) {
       found = prefix;
     }
   }
@@ -35,15 +38,24 @@ function prefixOf(command: string, folders: Readonly<Record<string, string>>): s
   return found;
 }
 
-const leaf = <R extends FolderRow>(row: R): FolderNode<R> => ({ id: `row:${row.id}`, label: row.title, row });
+const leaf = <R extends FolderRow>(row: R): FolderNode<R> => ({
+  id: `row:${row.id}`,
+  label: row.title,
+  row,
+});
 
-const byLabel = <R extends FolderRow>(left: FolderNode<R>, right: FolderNode<R>): number => left.label.localeCompare(right.label);
+const byLabel = <R extends FolderRow>(left: FolderNode<R>, right: FolderNode<R>): number =>
+  left.label.localeCompare(right.label);
 
 /**
  * The tree for a list of rows. Folders come in the order of `folders` and then `Other`, `Plugins` last; a folder with nothing in it is not drawn. Rows keep the order they were given in inside a host folder; a plugin's
  * folders and their rows are sorted by name. `plugins` names a plugin by its id (an id that is not in it names itself).
  */
-export function folderTree<R extends FolderRow>(rows: readonly R[], folders: Readonly<Record<string, string>>, plugins: ReadonlyMap<string, string> = new Map()): ReadonlyArray<FolderNode<R>> {
+export function folderTree<R extends FolderRow>(
+  rows: readonly R[],
+  folders: Readonly<Record<string, string>>,
+  plugins: ReadonlyMap<string, string> = new Map(),
+): ReadonlyArray<FolderNode<R>> {
   const hosted = new Map<string, Array<FolderNode<R>>>();
   const others: Array<FolderNode<R>> = [];
   const owned = new Map<string, R[]>();
@@ -101,8 +113,18 @@ export function folderTree<R extends FolderRow>(rows: readonly R[], folders: Rea
       }
     }
 
-    const nested = [...categories].map(([category, children]): FolderNode<R> => ({ id: `folder:plugin:${pluginID}:${category}`, label: category, children: children.toSorted(byLabel) })).toSorted(byLabel);
-    return { id: `folder:plugin:${pluginID}`, label: plugins.get(pluginID) ?? pluginID, children: [...nested, ...direct.toSorted(byLabel)] };
+    const nested = [...categories]
+      .map(([category, children]): FolderNode<R> => ({
+        id: `folder:plugin:${pluginID}:${category}`,
+        label: category,
+        children: children.toSorted(byLabel),
+      }))
+      .toSorted(byLabel);
+    return {
+      id: `folder:plugin:${pluginID}`,
+      label: plugins.get(pluginID) ?? pluginID,
+      children: [...nested, ...direct.toSorted(byLabel)],
+    };
   });
   if (owners.length > 0) {
     tree.push({ id: 'folder:plugins', label: PLUGINS_FOLDER, children: owners.toSorted(byLabel) });

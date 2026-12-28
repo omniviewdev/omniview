@@ -46,7 +46,19 @@ export type FindBarProps = {
   readonly ref?: Ref<HTMLDivElement> | undefined;
 };
 
-export function FindBar({ input, valid, unavailable, result, platform, onQuery, onToggle, onStep, onFind, onClose, ref }: FindBarProps) {
+export function FindBar({
+  input,
+  valid,
+  unavailable,
+  result,
+  platform,
+  onQuery,
+  onToggle,
+  onStep,
+  onFind,
+  onClose,
+  ref,
+}: FindBarProps) {
   // The keys of the bar are taken in the capture phase: the field clears its text on the first Escape and keeps the key, so a handler that waits for the key to come up to it never sees the Escape that should close the bar
   // (the mock closes it without clearing; so does VS Code). What the bar takes it also stops, so that the shell's own Escape, which moves the keyboard to the page, and the window's chords do not see it. The find chord is
   // taken here too: the bar is beside the terminal's screen and not in it, so the screen's key rules never see a key pressed in the bar, and a browser tab would answer the chord with its own find.
@@ -69,9 +81,23 @@ export function FindBar({ input, valid, unavailable, result, platform, onQuery, 
 
   return (
     <div className={styles.dock}>
-      <div ref={ref} className={styles.bar} role="search" aria-label={FIND_LABEL} data-shell-part="terminalFind" onKeyDownCapture={onKeyDownCapture}>
+      <div
+        ref={ref}
+        className={styles.bar}
+        role="search"
+        aria-label={FIND_LABEL}
+        data-shell-part="terminalFind"
+        onKeyDownCapture={onKeyDownCapture}
+      >
         <div className={styles.field}>
-          <SearchField label={FIND_LABEL} placeholder="Search output" value={input.query} onValueChange={onQuery} count={countText(result, valid, input.query, unavailable)} invalid={!valid} />
+          <SearchField
+            label={FIND_LABEL}
+            placeholder="Search output"
+            value={input.query}
+            onValueChange={onQuery}
+            count={countText(result, valid, input.query, unavailable)}
+            invalid={!valid}
+          />
         </div>
         <RovingGroup label={FIND_OPTIONS_LABEL} kind="row" gap={4} align="center">
           {FIND_FLAGS.map((flag) => (
@@ -105,7 +131,13 @@ export function FindBar({ input, valid, unavailable, result, platform, onQuery, 
               onStep('next');
             }}
           />
-          <IconButton icon="close" label="Close find" variant="ghost" {...tip(`Close find\n${chordGlyphs('Escape', platform)}`)} onClick={onClose} />
+          <IconButton
+            icon="close"
+            label="Close find"
+            variant="ghost"
+            {...tip(`Close find\n${chordGlyphs('Escape', platform)}`)}
+            onClick={onClose}
+          />
         </RovingGroup>
       </div>
     </div>

@@ -3,7 +3,13 @@
 // a label gets in the 244 px sidebar at a depth of two, beside a count: a label that fits in every room (Items), one that fits the room of a count of three characters and not the room the shell held before this step
 // (Resource definitions list, 137 px against 140.7 and 133.1), one that fits only the room of a short count (Ingress controller classes, 147 px), one that fits the room of a one-digit count and no other (Scaling policies
 // list entries, 152 px) and one that is cut in every room (Workload disruption budgets, 165 px).
-export const NAMES_LABELS = ['Items', 'Resource definitions list', 'Ingress controller classes', 'Scaling policies list entries', 'Workload disruption budgets'];
+export const NAMES_LABELS = [
+  'Items',
+  'Resource definitions list',
+  'Ingress controller classes',
+  'Scaling policies list entries',
+  'Workload disruption budgets',
+];
 
 /** The counts a row may carry: the text the mock is given and what the shell is given for it (an estimate is drawn with a tilde and named "about"). The last is the commonest count a window shows, an estimate of two digits. */
 export const NAMES_COUNTS = [

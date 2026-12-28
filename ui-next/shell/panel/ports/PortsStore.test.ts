@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT } from './api';
+import {
+  CHANGED_EVENT,
+  CLOSED_EVENT,
+  CONNECTION_EVENT,
+  CREATED_EVENT,
+  ENDED_EVENT,
+  STATE_CHANGE_EVENT,
+  UNLOADED_EVENT,
+} from './api';
 import { PLUGIN_STOPPED } from './ends';
 import { COPIED_MS, createPortsStore, type PortsStore } from './PortsStore';
 import { fakePorts, session, settle, type FakePorts } from './testing';
@@ -18,10 +26,12 @@ function mount(subscribe = true): Rig {
 }
 
 const ids = (store: PortsStore): string[] => store.getSnapshot().rows.map((row) => row.id);
-const words = (store: PortsStore): string[] => store.getSnapshot().rows.map((row) => `${row.id} ${row.stateWord}`);
+const words = (store: PortsStore): string[] =>
+  store.getSnapshot().rows.map((row) => `${row.id} ${row.stateWord}`);
 
 /** A session of a producer that states where the forward listens (`local_host`) on this computer: the only kind that Open in browser is offered for, and that Copy says an address for. */
-const listening = (id: string, patch: Record<string, unknown> = {}) => session(id, { local_host: '127.0.0.1', ...patch });
+const listening = (id: string, patch: Record<string, unknown> = {}) =>
+  session(id, { local_host: '127.0.0.1', ...patch });
 
 /** The store listened to, and its first read answered with these sessions. */
 async function ready(sessions: readonly unknown[], subscribe = true): Promise<Rig> {
@@ -46,7 +56,12 @@ describe('while nobody looks', () => {
     expect(fake.listed()).toBe(0);
     expect(fake.on()).toBe(0);
     expect(fake.names.listeners()).toBe(0);
-    expect(store.getSnapshot()).toMatchObject({ status: 'loading', rows: [], copied: undefined, announcement: undefined });
+    expect(store.getSnapshot()).toMatchObject({
+      status: 'loading',
+      rows: [],
+      copied: undefined,
+      announcement: undefined,
+    });
   });
 
   it('gives the same snapshot every time it is asked, until something changes: a component that reads it renders for nothing else', () => {
@@ -72,7 +87,10 @@ describe('a forward that ended by itself', () => {
     const { fake, store } = await ready([session('a'), session('b')]);
     const listed = fake.listed();
     fake.emit(CHANGED_EVENT, session('a', { reconnecting: true, reason: 'TUNNEL_LOST' }));
-    fake.emit(CHANGED_EVENT, session('b', { reconnecting: true, created_at: '2026-11-24T11:00:00Z' }));
+    fake.emit(
+      CHANGED_EVENT,
+      session('b', { reconnecting: true, created_at: '2026-11-24T11:00:00Z' }),
+    );
     expect(words(store)).toEqual(['a Reconnecting', 'b Running']);
     expect(store.getSnapshot().rows[0]).toMatchObject({ reason: 'The tunnel broke.' });
     fake.emit(CHANGED_EVENT, session('a'));
@@ -102,7 +120,10 @@ describe('a forward that ended by itself', () => {
     fake.restarts[0]?.done.reject(new Error('Nothing runs there.'));
     await settle();
     expect(words(store)).toEqual(['a Ended']);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ starting: undefined, reason: 'Couldn\'t start it again. Nothing runs there.' });
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      starting: undefined,
+      reason: "Couldn't start it again. Nothing runs there.",
+    });
     store.again('a');
     expect(fake.restarts).toHaveLength(2);
   });
@@ -130,8 +151,12 @@ describe('a forward that ended by itself', () => {
     await fake.closeFail(new Error('The plugin is busy.'));
     fake.restarts[0]?.done.reject(new Error('It was stopped while it started.'));
     await settle();
-    expect(store.getSnapshot().rows[0]).toMatchObject({ stateWord: 'Ended', starting: undefined, reason: 'Couldn\'t stop it. The plugin is busy.' });
-    expect(store.getSnapshot().announcement?.text).toBe('Couldn\'t stop port 8081 → :8080/TCP');
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      stateWord: 'Ended',
+      starting: undefined,
+      reason: "Couldn't stop it. The plugin is busy.",
+    });
+    expect(store.getSnapshot().announcement?.text).toBe("Couldn't stop port 8081 → :8080/TCP");
   });
 
   it('goes where the host has it no more', async () => {
@@ -143,7 +168,10 @@ describe('a forward that ended by itself', () => {
   });
 
   it('is removed, and not stopped: it stays Ended while the host answers, and the words say so', async () => {
-    const { fake, store } = await ready([session('a', { state: 'FAILED' }), session('b', { state: 'STOPPED' })]);
+    const { fake, store } = await ready([
+      session('a', { state: 'FAILED' }),
+      session('b', { state: 'STOPPED' }),
+    ]);
     store.stop('a');
     store.stop('b');
     store.again('a');
@@ -152,13 +180,19 @@ describe('a forward that ended by itself', () => {
     await fake.closeAnswer(0);
     expect(store.getSnapshot().announcement?.text).toBe('Removed port 8081 → :8080/TCP');
     await fake.closeFail(new Error('The plugin is busy.'), 1);
-    expect(store.getSnapshot().rows[0]?.reason).toBe('Couldn\'t remove it. The plugin is busy.');
-    expect(store.getSnapshot().announcement?.text).toBe('Couldn\'t remove port 8081 → :8080/TCP');
+    expect(store.getSnapshot().rows[0]?.reason).toBe("Couldn't remove it. The plugin is busy.");
+    expect(store.getSnapshot().announcement?.text).toBe("Couldn't remove port 8081 → :8080/TCP");
   });
 
   it('is removed with all the others that ended, a few at a time, and with one thing said', async () => {
-    const many = Array.from({ length: 20 }, (_, index) => session(`e${String(index)}`, { state: 'FAILED' }));
-    const { fake, store } = await ready([session('runs'), ...many, session('waits', { state: 'FAILED' })]);
+    const many = Array.from({ length: 20 }, (_, index) =>
+      session(`e${String(index)}`, { state: 'FAILED' }),
+    );
+    const { fake, store } = await ready([
+      session('runs'),
+      ...many,
+      session('waits', { state: 'FAILED' }),
+    ]);
     store.again('waits');
     store.removeEnded();
     store.removeEnded();
@@ -172,7 +206,10 @@ describe('a forward that ended by itself', () => {
     fake.frames.tick();
     expect(fake.closed()).toEqual(many.map(({ id }) => id));
     expect(ids(store)).toEqual(['runs', 'e0', 'waits']);
-    expect(store.getSnapshot().announcement).toEqual({ id: 1, text: 'Removed 19 ended forwards. Couldn\'t remove 1' });
+    expect(store.getSnapshot().announcement).toEqual({
+      id: 1,
+      text: "Removed 19 ended forwards. Couldn't remove 1",
+    });
   });
 
   it('is named to the host by when it was made, too: an id alone may be of a later forward', async () => {
@@ -189,7 +226,9 @@ describe('a forward that ended by itself', () => {
   });
 
   it('is not removed with the others where another forward took its id while it waited its turn', async () => {
-    const many = Array.from({ length: 12 }, (_, index) => session(`e${String(index)}`, { state: 'FAILED' }));
+    const many = Array.from({ length: 12 }, (_, index) =>
+      session(`e${String(index)}`, { state: 'FAILED' }),
+    );
     const { fake, store } = await ready(many);
     store.removeEnded();
     fake.emit(CREATED_EVENT, session('e10', { created_at: '2026-11-24T11:00:00Z' }));
@@ -221,15 +260,29 @@ describe('the first subscriber', () => {
     const { fake } = mount();
     expect(fake.listed()).toBe(1);
     expect(fake.on()).toBe(7);
-    for (const name of [CREATED_EVENT, CLOSED_EVENT, ENDED_EVENT, UNLOADED_EVENT, STATE_CHANGE_EVENT, CONNECTION_EVENT]) {
+    for (const name of [
+      CREATED_EVENT,
+      CLOSED_EVENT,
+      ENDED_EVENT,
+      UNLOADED_EVENT,
+      STATE_CHANGE_EVENT,
+      CONNECTION_EVENT,
+    ]) {
       expect(fake.handlers(name)).toBe(1);
     }
 
     expect(fake.names.listeners()).toBe(1);
   });
 
-  it('is told by event names that are the host\'s own', () => {
-    expect([CREATED_EVENT, CLOSED_EVENT, ENDED_EVENT, UNLOADED_EVENT, STATE_CHANGE_EVENT, CONNECTION_EVENT]).toEqual([
+  it("is told by event names that are the host's own", () => {
+    expect([
+      CREATED_EVENT,
+      CLOSED_EVENT,
+      ENDED_EVENT,
+      UNLOADED_EVENT,
+      STATE_CHANGE_EVENT,
+      CONNECTION_EVENT,
+    ]).toEqual([
       'core/networker/portforward/created',
       'core/networker/portforward/closed',
       'core/networker/portforward/ended',
@@ -311,7 +364,7 @@ describe('reading the list', () => {
     expect(ids(store)).toEqual(['first', 'late']);
   });
 
-  it('puts forwards made at the same moment in the order they were first seen, and keeps them there when the host lists them in another order: the host\'s list is in no order, and a row does not move when another changes', async () => {
+  it("puts forwards made at the same moment in the order they were first seen, and keeps them there when the host lists them in another order: the host's list is in no order, and a row does not move when another changes", async () => {
     const { fake, store } = await ready([session('b'), session('a'), session('c')]);
     expect(ids(store)).toEqual(['b', 'a', 'c']);
     fake.emit(CONNECTION_EVENT);
@@ -320,8 +373,16 @@ describe('reading the list', () => {
   });
 
   it('makes the row of a forward from what the host states: the resource, the mapping, the state in words', async () => {
-    const { store } = await ready([session('a', { state: 'PAUSED', local_port: 9000, remote_port: 80 })]);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ id: 'a', resource: 'res-a', mapping: 'port 9000 → :80/TCP', stateWord: 'Paused', reason: undefined });
+    const { store } = await ready([
+      session('a', { state: 'PAUSED', local_port: 9000, remote_port: 80 }),
+    ]);
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      id: 'a',
+      resource: 'res-a',
+      mapping: 'port 9000 → :80/TCP',
+      stateWord: 'Paused',
+      reason: undefined,
+    });
   });
 
   it('is ready with no row for a host that holds no forward, and for one that answers nothing', async () => {
@@ -364,7 +425,7 @@ describe('reading the list', () => {
     expect(ids(store)).toEqual(['a']);
   });
 
-  it('takes the host\'s answer for what a row is when the host says it changed: a read after a connection event shows what the connection\'s end did to a forward', async () => {
+  it("takes the host's answer for what a row is when the host says it changed: a read after a connection event shows what the connection's end did to a forward", async () => {
     const { fake, store } = await ready([session('a')]);
     expect(words(store)).toEqual(['a Running']);
     fake.emit(CONNECTION_EVENT);
@@ -416,7 +477,10 @@ describe('the events on forwards', () => {
     await fake.answer([session('a', { created_at: '2026-11-24T09:00:00Z' })]);
     expect(store.getSnapshot().status).toBe('loading');
     expect(fake.listed()).toBe(2);
-    await fake.answer([session('a', { created_at: '2026-11-24T09:00:00Z' }), session('b', { created_at: '2026-11-24T11:00:00Z' })]);
+    await fake.answer([
+      session('a', { created_at: '2026-11-24T09:00:00Z' }),
+      session('b', { created_at: '2026-11-24T11:00:00Z' }),
+    ]);
     expect(store.getSnapshot().status).toBe('ready');
     expect(ids(store)).toEqual(['a', 'b']);
   });
@@ -500,7 +564,10 @@ describe('a plugin that stops', () => {
     const { fake, store } = await ready([session('a'), session('b')]);
     fake.emit(UNLOADED_EVENT, stopped());
     expect(words(store)).toEqual(['a Ended', 'b Ended']);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ reason: PLUGIN_STOPPED, pluginStopped: true });
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      reason: PLUGIN_STOPPED,
+      pluginStopped: true,
+    });
     expect(fake.listed()).toBe(2);
   });
 
@@ -515,26 +582,38 @@ describe('a plugin that stops', () => {
     expect(store.getSnapshot().rows[0]?.starting).toBeUndefined();
     fake.emit(STATE_CHANGE_EVENT, { pluginID: 'acme', to: 'Running' });
     await fake.answer([gone('a')]);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ session: first?.session, stateWord: 'Ended', reason: PLUGIN_STOPPED, pluginStopped: false });
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      session: first?.session,
+      stateWord: 'Ended',
+      reason: PLUGIN_STOPPED,
+      pluginStopped: false,
+    });
     store.again('a');
     expect(store.getSnapshot().rows[0]?.starting).toBe(true);
   });
 
   it('leaves the forwards of another plugin as they are', async () => {
-    const other = { plugin_id: 'beta', connection_id: 'c', resource_id: 'db', resource_key: 'widgets' };
+    const other = {
+      plugin_id: 'beta',
+      connection_id: 'c',
+      resource_id: 'db',
+      resource_key: 'widgets',
+    };
     const { fake, store } = await ready([session('a'), session('b', { connection: other })]);
     fake.emit(UNLOADED_EVENT, stopped('beta'));
     expect(words(store)).toEqual(['a Running', 'b Ended']);
   });
 
   it('is not said of a forward that is of no plugin: a static target names none', async () => {
-    const { fake, store } = await ready([session('a', { connection_type: 'STATIC', connection: { address: 'db:5432' } })]);
+    const { fake, store } = await ready([
+      session('a', { connection_type: 'STATIC', connection: { address: 'db:5432' } }),
+    ]);
     fake.emit(UNLOADED_EVENT, stopped(''));
     fake.emit(UNLOADED_EVENT, stopped('acme'));
     expect(words(store)).toEqual(['a Running']);
   });
 
-  it('is deaf to an event that is not what the host says of a plugin that stopped: no id, a cause that is not one of the host\'s words', async () => {
+  it("is deaf to an event that is not what the host says of a plugin that stopped: no id, a cause that is not one of the host's words", async () => {
     const { fake, store } = await ready([session('a')]);
     fake.emit(UNLOADED_EVENT, { cause: 'crashed' });
     fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'bored' });
@@ -544,7 +623,7 @@ describe('a plugin that stops', () => {
     expect(fake.listed()).toBe(1);
   });
 
-  it('says every cause of the host\'s seven the same: the plugin is not there', async () => {
+  it("says every cause of the host's seven the same: the plugin is not there", async () => {
     for (const cause of ['crashed', 'reloaded', 'uninstalled', 'disabled', 'failed', 'timeout']) {
       const { fake, store } = await ready([session('a')]);
       fake.emit(UNLOADED_EVENT, stopped('acme', cause));
@@ -610,7 +689,9 @@ describe('Stop', () => {
     store.stop('a');
     fake.emit(CLOSED_EVENT, session('a', { state: 'STOPPED' }));
     expect(ids(store)).toEqual(['b']);
-    expect(store.getSnapshot().announcement).toMatchObject({ text: 'Stopped port 8081 → :8080/TCP' });
+    expect(store.getSnapshot().announcement).toMatchObject({
+      text: 'Stopped port 8081 → :8080/TCP',
+    });
     await fake.closeAnswer();
     expect(store.getSnapshot().announcement?.id).toBe(1);
   });
@@ -620,7 +701,10 @@ describe('Stop', () => {
     store.stop('a');
     await fake.closeAnswer();
     expect(ids(store)).toEqual([]);
-    expect(store.getSnapshot().announcement).toMatchObject({ id: 1, text: 'Stopped port 8081 → :8080/TCP' });
+    expect(store.getSnapshot().announcement).toMatchObject({
+      id: 1,
+      text: 'Stopped port 8081 → :8080/TCP',
+    });
     fake.emit(CLOSED_EVENT, session('a'));
     expect(store.getSnapshot().announcement?.id).toBe(1);
   });
@@ -630,15 +714,17 @@ describe('Stop', () => {
     store.stop('a');
     await fake.closeFail(new Error('The plugin is busy.'));
     expect(words(store)).toEqual(['a Running']);
-    expect(store.getSnapshot().rows[0]?.reason).toBe('Couldn\'t stop it. The plugin is busy.');
-    expect(store.getSnapshot().announcement).toMatchObject({ text: 'Couldn\'t stop port 8081 → :8080/TCP' });
+    expect(store.getSnapshot().rows[0]?.reason).toBe("Couldn't stop it. The plugin is busy.");
+    expect(store.getSnapshot().announcement).toMatchObject({
+      text: "Couldn't stop port 8081 → :8080/TCP",
+    });
   });
 
   it('says it could not stop with no more words when the host gives none', async () => {
     const { fake, store } = await ready([session('a')]);
     store.stop('a');
     await fake.closeFail(new Error(''));
-    expect(store.getSnapshot().rows[0]?.reason).toBe('Couldn\'t stop it.');
+    expect(store.getSnapshot().rows[0]?.reason).toBe("Couldn't stop it.");
   });
 
   it('tries again when Stop is pressed again, and the reason is gone while it does', async () => {
@@ -669,7 +755,10 @@ describe('Stop', () => {
   });
 
   it('stops a forward that has ended, which the host removes from its list: it is the only way off it', async () => {
-    const { fake, store } = await ready([session('a', { state: 'FAILED' }), session('b', { state: 'STOPPED' })]);
+    const { fake, store } = await ready([
+      session('a', { state: 'FAILED' }),
+      session('b', { state: 'STOPPED' }),
+    ]);
     store.stop('a');
     store.stop('b');
     expect(fake.closed()).toEqual(['a', 'b']);
@@ -701,7 +790,7 @@ describe('Stop', () => {
 });
 
 describe('Open in browser', () => {
-  it('opens the forward\'s own end on this computer, over http, for a forward that runs over TCP', async () => {
+  it("opens the forward's own end on this computer, over http, for a forward that runs over TCP", async () => {
     const { fake, store } = await ready([listening('a', { local_port: 3000 })]);
     fake.serve([listening('a', { local_port: 3000 })]);
     store.open('a');
@@ -710,7 +799,11 @@ describe('Open in browser', () => {
   });
 
   it('opens nothing for UDP, for a forward that does not run, or for one it does not hold', async () => {
-    const { fake, store } = await ready([session('udp', { protocol: 'UDP' }), session('paused', { state: 'PAUSED' }), session('failed', { state: 'FAILED' })]);
+    const { fake, store } = await ready([
+      session('udp', { protocol: 'UDP' }),
+      session('paused', { state: 'PAUSED' }),
+      session('failed', { state: 'FAILED' }),
+    ]);
     store.open('udp');
     store.open('paused');
     store.open('failed');
@@ -720,7 +813,17 @@ describe('Open in browser', () => {
   });
 
   it('opens nothing for a forward whose plugin stopped, or that is being stopped: neither runs', async () => {
-    const { fake, store } = await ready([session('a'), session('b', { connection: { plugin_id: 'beta', connection_id: 'c', resource_id: 'x', resource_key: 'widgets' } })]);
+    const { fake, store } = await ready([
+      session('a'),
+      session('b', {
+        connection: {
+          plugin_id: 'beta',
+          connection_id: 'c',
+          resource_id: 'x',
+          resource_key: 'widgets',
+        },
+      }),
+    ]);
     store.stop('a');
     fake.emit(UNLOADED_EVENT, { pluginID: 'beta', cause: 'crashed' });
     store.open('a');
@@ -735,19 +838,24 @@ describe('Open in browser', () => {
     fake.browser.reject = true;
     store.open('a');
     await settle();
-    expect(store.getSnapshot().announcement).toMatchObject({ text: 'Couldn\'t open 127.0.0.1:8081 in the browser' });
+    expect(store.getSnapshot().announcement).toMatchObject({
+      text: "Couldn't open 127.0.0.1:8081 in the browser",
+    });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('Copy', () => {
-  it('puts the forward\'s port on the clipboard, marks the row, says so aloud, and starts the one timer that takes the mark away', async () => {
+  it("puts the forward's port on the clipboard, marks the row, says so aloud, and starts the one timer that takes the mark away", async () => {
     const { fake, store } = await ready([session('a')]);
     fake.serve([session('a')]);
     store.copy('a');
     await settle();
     expect(fake.copied).toEqual(['8081']);
-    expect(store.getSnapshot()).toMatchObject({ copied: 'a', announcement: { id: 1, text: 'Port copied' } });
+    expect(store.getSnapshot()).toMatchObject({
+      copied: 'a',
+      announcement: { id: 1, text: 'Port copied' },
+    });
     expect(fake.timers()).toBe(1);
     fake.fire();
     expect(store.getSnapshot().copied).toBeUndefined();
@@ -777,12 +885,18 @@ describe('Copy', () => {
     fake.clipboard.works = false;
     store.copy('a');
     await settle();
-    expect(store.getSnapshot()).toMatchObject({ copied: undefined, announcement: { text: 'Couldn\'t copy the port' } });
+    expect(store.getSnapshot()).toMatchObject({
+      copied: undefined,
+      announcement: { text: "Couldn't copy the port" },
+    });
     expect(fake.timers()).toBe(0);
   });
 
   it('copies nothing for a forward that does not run, or that has no address, or that it does not hold', async () => {
-    const { fake, store } = await ready([session('paused', { state: 'PAUSED' }), session('auto', { local_port: 0 })]);
+    const { fake, store } = await ready([
+      session('paused', { state: 'PAUSED' }),
+      session('auto', { local_port: 0 }),
+    ]);
     store.copy('paused');
     store.copy('auto');
     store.copy('nobody');
@@ -845,10 +959,15 @@ describe('Copy', () => {
   });
 });
 
-describe('the connection\'s name', () => {
-  const named = { plugin_id: 'acme', connection_id: 'conn-1', resource_id: 'web', resource_key: 'widgets' };
+describe("the connection's name", () => {
+  const named = {
+    plugin_id: 'acme',
+    connection_id: 'conn-1',
+    resource_id: 'web',
+    resource_key: 'widgets',
+  };
 
-  it('is what the window knows for the connection, and a dash\'s worth of nothing when it knows none: never the id', async () => {
+  it("is what the window knows for the connection, and a dash's worth of nothing when it knows none: never the id", async () => {
     const { fake, store } = await ready([session('a', { connection: named })]);
     expect(store.getSnapshot().rows[0]?.connection).toBe('');
     fake.names.set('acme', 'conn-1', 'Staging');
@@ -867,8 +986,16 @@ describe('the connection\'s name', () => {
   });
 
   it('tells the subscribers when a name arrives, and changes only the rows of that connection', async () => {
-    const other = { plugin_id: 'acme', connection_id: 'conn-2', resource_id: 'web', resource_key: 'widgets' };
-    const { fake, store } = await ready([session('a', { connection: named }), session('b', { connection: other })]);
+    const other = {
+      plugin_id: 'acme',
+      connection_id: 'conn-2',
+      resource_id: 'web',
+      resource_key: 'widgets',
+    };
+    const { fake, store } = await ready([
+      session('a', { connection: named }),
+      session('b', { connection: other }),
+    ]);
     const [a, b] = store.getSnapshot().rows;
     fake.names.set('acme', 'conn-1', 'Staging');
     const [a2, b2] = store.getSnapshot().rows;
@@ -877,12 +1004,14 @@ describe('the connection\'s name', () => {
   });
 
   it('has no name for a static target, whatever the window knows', async () => {
-    const { fake, store } = await ready([session('a', { connection_type: 'STATIC', connection: { address: 'db:5432' } })]);
+    const { fake, store } = await ready([
+      session('a', { connection_type: 'STATIC', connection: { address: 'db:5432' } }),
+    ]);
     fake.names.set('', '', 'Nothing');
     expect(store.getSnapshot().rows[0]).toMatchObject({ connection: '', resource: 'db:5432' });
   });
 
-  it('is not asked of a window that has no names: a forward\'s connection is a dash', async () => {
+  it("is not asked of a window that has no names: a forward's connection is a dash", async () => {
     const fake = fakePorts();
     const store = createPortsStore({ ...fake.deps, names: undefined });
     store.subscribe(() => undefined);
@@ -914,7 +1043,7 @@ describe('a session that takes the id of another', () => {
     expect(store.getSnapshot().announcement).toBeUndefined();
   });
 
-  it('is not removed by the host\'s answer that it does not have the first session: that is a word about the first', async () => {
+  it("is not removed by the host's answer that it does not have the first session: that is a word about the first", async () => {
     const { fake, store } = await replaced();
     await fake.closeFail(new Error('gone'), 0);
     expect(words(store)).toEqual(['a Running']);
@@ -931,7 +1060,7 @@ describe('a session that takes the id of another', () => {
     expect(ids(store)).toEqual([]);
   });
 
-  it('is not closed by the host\'s word that the first session was closed', async () => {
+  it("is not closed by the host's word that the first session was closed", async () => {
     const { fake, store } = await replaced();
     fake.emit(CLOSED_EVENT, session('a'));
     expect(words(store)).toEqual(['a Running']);
@@ -1034,7 +1163,9 @@ describe('a burst of events, each handed over in a task of its own', () => {
     fake.deliver(CREATED_EVENT, session('a', { local_port: 9001 }));
     fake.frames.tick();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(store.getSnapshot().rows.map((row) => `${row.id} ${String(row.local)}`)).toEqual(['a 9001']);
+    expect(store.getSnapshot().rows.map((row) => `${row.id} ${String(row.local)}`)).toEqual([
+      'a 9001',
+    ]);
   });
 
   it('tells nobody when what a frame comes to is what was shown: a forward made and closed within it', async () => {
@@ -1120,7 +1251,9 @@ describe('a press is for the session its button was drawn for', () => {
   const later = '2026-11-24T12:00:00Z';
 
   /** `a` is shown; then the host says that another session took its id, and the frame that draws that one has not come: the button on the screen is the first session's. `seen` is which session that is. */
-  async function replaced(patch: Record<string, unknown> = {}): Promise<Rig & { readonly seen: number }> {
+  async function replaced(
+    patch: Record<string, unknown> = {},
+  ): Promise<Rig & { readonly seen: number }> {
     const rig = await ready([session('a')]);
     const seen = rig.store.getSnapshot().rows[0].session;
     rig.fake.deliver(CREATED_EVENT, session('a', { created_at: later, ...patch }));
@@ -1272,7 +1405,9 @@ describe('what is said aloud when forwards close in one frame', () => {
     fake.deliver(CLOSED_EVENT, session('b', { local_port: 8082 }));
     expect(store.getSnapshot()).toBe(shown);
     fake.frames.tick();
-    expect(store.getSnapshot().announcement?.text).toBe('Stopped port 8081 → :8080/TCP. Stopped port 8082 → :8080/TCP');
+    expect(store.getSnapshot().announcement?.text).toBe(
+      'Stopped port 8081 → :8080/TCP. Stopped port 8082 → :8080/TCP',
+    );
     expect(ids(store)).toEqual([]);
   });
 });
@@ -1281,10 +1416,16 @@ describe('a list that says nothing of when a forward was made', () => {
   const later = '2026-11-24T12:00:00Z';
 
   it('does not undo the time that is known: a row is not moved by a read that gives no time for it, and the rows stay in the order of the times', async () => {
-    const { fake, store } = await ready([session('a', { created_at: later }), session('b', { created_at: '2026-11-24T11:00:00Z' })]);
+    const { fake, store } = await ready([
+      session('a', { created_at: later }),
+      session('b', { created_at: '2026-11-24T11:00:00Z' }),
+    ]);
     expect(ids(store)).toEqual(['b', 'a']);
     fake.emit(CONNECTION_EVENT);
-    await fake.answer([session('a', { created_at: undefined }), session('b', { created_at: '2026-11-24T11:00:00Z' })]);
+    await fake.answer([
+      session('a', { created_at: undefined }),
+      session('b', { created_at: '2026-11-24T11:00:00Z' }),
+    ]);
     expect(ids(store)).toEqual(['b', 'a']);
   });
 
@@ -1543,7 +1684,7 @@ describe('before Open in browser or Copy acts', () => {
   });
 
   describe('Copy', () => {
-    it('writes what it knows inside the press, before the host answers: the write needs the gesture of the press, which the host\'s answer would outlast', async () => {
+    it("writes what it knows inside the press, before the host answers: the write needs the gesture of the press, which the host's answer would outlast", async () => {
       const { fake, store } = await ready([listening('a')]);
       store.copy('a');
       expect(fake.copied).toEqual(['127.0.0.1:8081']);
@@ -1558,7 +1699,10 @@ describe('before Open in browser or Copy acts', () => {
       expect(store.getSnapshot().copied).toBeUndefined();
       expect(store.getSnapshot().announcement).toBeUndefined();
       await fake.answer([listening('a')]);
-      expect(store.getSnapshot()).toMatchObject({ copied: 'a', announcement: { text: 'Address copied' } });
+      expect(store.getSnapshot()).toMatchObject({
+        copied: 'a',
+        announcement: { text: 'Address copied' },
+      });
       expect(fake.timers()).toBe(1);
     });
 
@@ -1577,7 +1721,7 @@ describe('before Open in browser or Copy acts', () => {
       fake.clipboard.works = false;
       store.copy('a');
       await fake.answer([listening('a', { state: 'FAILED' })]);
-      expect(store.getSnapshot().announcement?.text).toBe('Couldn\'t copy the address');
+      expect(store.getSnapshot().announcement?.text).toBe("Couldn't copy the address");
       expect(store.getSnapshot().copied).toBeUndefined();
     });
   });
@@ -1630,16 +1774,23 @@ describe('a plugin that runs again while the events connection is down', () => {
     const gone = session('a', { state: 'FAILED', reason: 'PLUGIN_STOPPED' });
     fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     await fake.answer([gone]);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ pluginStopped: true, reason: PLUGIN_STOPPED });
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      pluginStopped: true,
+      reason: PLUGIN_STOPPED,
+    });
     fake.reconnected.fire();
     await fake.answer([gone, session('b', { local_port: 9000 })]);
     expect(words(store)).toEqual(['a Ended', 'b Running']);
-    expect(store.getSnapshot().rows[0]).toMatchObject({ pluginStopped: false, reason: PLUGIN_STOPPED });
+    expect(store.getSnapshot().rows[0]).toMatchObject({
+      pluginStopped: false,
+      reason: PLUGIN_STOPPED,
+    });
   });
 });
 
 describe('where a forward listens, as the producer states it', () => {
-  const hosted = (host: string, patch: Record<string, unknown> = {}): Record<string, unknown> => session('a', { local_port: 3000, local_host: host, ...patch });
+  const hosted = (host: string, patch: Record<string, unknown> = {}): Record<string, unknown> =>
+    session('a', { local_port: 3000, local_host: host, ...patch });
   const plain = (): Record<string, unknown> => session('a', { local_port: 3000 });
 
   it('never opens a forward whose host is not stated: Open in browser is unavailable, the host is not asked and nothing is opened', async () => {
@@ -1660,40 +1811,55 @@ describe('where a forward listens, as the producer states it', () => {
     ['::1%lo', 'http://[::1]:3000'],
     ['localhost', 'http://localhost:3000'],
     ['LOCALHOST', 'http://localhost:3000'],
-  ])('opens a forward that listens on this computer, %s, with one call at the address a browser here reaches it at, %s, once the host has said that it still runs', async (host, url) => {
-    const { fake, store } = await ready([hosted(host)]);
-    fake.serve([hosted(host)]);
-    store.open('a');
-    await settle();
-    expect(fake.opened).toEqual([url]);
-  });
+  ])(
+    'opens a forward that listens on this computer, %s, with one call at the address a browser here reaches it at, %s, once the host has said that it still runs',
+    async (host, url) => {
+      const { fake, store } = await ready([hosted(host)]);
+      fake.serve([hosted(host)]);
+      store.open('a');
+      await settle();
+      expect(fake.opened).toEqual([url]);
+    },
+  );
 
-  it.each(['0.0.0.0', '::', '::ffff:0.0.0.0', '10.0.0.7', 'fe80::1%en0'])('does not open a forward that listens beyond this computer, %s: the host is not asked and nothing is opened', async (host) => {
-    const { fake, store } = await ready([hosted(host)]);
-    store.open('a');
-    await settle();
-    expect(fake.listed()).toBe(1);
-    expect(fake.opened).toEqual([]);
-  });
+  it.each(['0.0.0.0', '::', '::ffff:0.0.0.0', '10.0.0.7', 'fe80::1%en0'])(
+    'does not open a forward that listens beyond this computer, %s: the host is not asked and nothing is opened',
+    async (host) => {
+      const { fake, store } = await ready([hosted(host)]);
+      store.open('a');
+      await settle();
+      expect(fake.listed()).toBe(1);
+      expect(fake.opened).toEqual([]);
+    },
+  );
 
-  it.each(['127.0.0.1:8080', ' localhost', 'forward.example.com', '[::1]'])('reads %j as no host: the forward is not opened, and Copy writes the port', async (host) => {
-    const { fake, store } = await ready([hosted(host)]);
-    fake.serve([hosted(host)]);
-    store.open('a');
-    store.copy('a');
-    await settle();
-    expect(fake.opened).toEqual([]);
-    expect(fake.copied).toEqual(['3000']);
-  });
+  it.each(['127.0.0.1:8080', ' localhost', 'forward.example.com', '[::1]'])(
+    'reads %j as no host: the forward is not opened, and Copy writes the port',
+    async (host) => {
+      const { fake, store } = await ready([hosted(host)]);
+      fake.serve([hosted(host)]);
+      store.open('a');
+      store.copy('a');
+      await settle();
+      expect(fake.opened).toEqual([]);
+      expect(fake.copied).toEqual(['3000']);
+    },
+  );
 
-  it.each(['0.0.0.0', '::', '::ffff:0.0.0.0', '10.0.0.7'])('copies the port alone for a forward that listens beyond this computer, %s, and says Port copied', async (host) => {
-    const { fake, store } = await ready([hosted(host)]);
-    fake.serve([hosted(host)]);
-    store.copy('a');
-    expect(fake.copied).toEqual(['3000']);
-    await settle();
-    expect(store.getSnapshot()).toMatchObject({ copied: 'a', announcement: { text: 'Port copied' } });
-  });
+  it.each(['0.0.0.0', '::', '::ffff:0.0.0.0', '10.0.0.7'])(
+    'copies the port alone for a forward that listens beyond this computer, %s, and says Port copied',
+    async (host) => {
+      const { fake, store } = await ready([hosted(host)]);
+      fake.serve([hosted(host)]);
+      store.copy('a');
+      expect(fake.copied).toEqual(['3000']);
+      await settle();
+      expect(store.getSnapshot()).toMatchObject({
+        copied: 'a',
+        announcement: { text: 'Port copied' },
+      });
+    },
+  );
 
   it('copies the port alone for a forward whose host is not stated, and says Port copied', async () => {
     const { fake, store } = await ready([plain()]);
@@ -1701,7 +1867,10 @@ describe('where a forward listens, as the producer states it', () => {
     store.copy('a');
     expect(fake.copied).toEqual(['3000']);
     await settle();
-    expect(store.getSnapshot()).toMatchObject({ copied: 'a', announcement: { text: 'Port copied' } });
+    expect(store.getSnapshot()).toMatchObject({
+      copied: 'a',
+      announcement: { text: 'Port copied' },
+    });
   });
 
   it.each([
@@ -1709,14 +1878,20 @@ describe('where a forward listens, as the producer states it', () => {
     ['::1', '[::1]:3000'],
     ['localhost', 'localhost:3000'],
     ['::ffff:127.0.0.1', '[::ffff:127.0.0.1]:3000'],
-  ])('copies host and port, as stated, for a forward that listens on this computer, %s, and says Address copied', async (host, text) => {
-    const { fake, store } = await ready([hosted(host)]);
-    fake.serve([hosted(host)]);
-    store.copy('a');
-    expect(fake.copied).toEqual([text]);
-    await settle();
-    expect(store.getSnapshot()).toMatchObject({ copied: 'a', announcement: { text: 'Address copied' } });
-  });
+  ])(
+    'copies host and port, as stated, for a forward that listens on this computer, %s, and says Address copied',
+    async (host, text) => {
+      const { fake, store } = await ready([hosted(host)]);
+      fake.serve([hosted(host)]);
+      store.copy('a');
+      expect(fake.copied).toEqual([text]);
+      await settle();
+      expect(store.getSnapshot()).toMatchObject({
+        copied: 'a',
+        announcement: { text: 'Address copied' },
+      });
+    },
+  );
 
   it('says that it could not copy the port, or the address, by what it copied', async () => {
     const bare = await ready([plain()]);
@@ -1724,29 +1899,32 @@ describe('where a forward listens, as the producer states it', () => {
     bare.fake.clipboard.works = false;
     bare.store.copy('a');
     await settle();
-    expect(bare.store.getSnapshot().announcement?.text).toBe('Couldn\'t copy the port');
+    expect(bare.store.getSnapshot().announcement?.text).toBe("Couldn't copy the port");
     const beyond = await ready([hosted('0.0.0.0')]);
     beyond.fake.serve([hosted('0.0.0.0')]);
     beyond.fake.clipboard.works = false;
     beyond.store.copy('a');
     await settle();
-    expect(beyond.store.getSnapshot().announcement?.text).toBe('Couldn\'t copy the port');
+    expect(beyond.store.getSnapshot().announcement?.text).toBe("Couldn't copy the port");
     const stated = await ready([hosted('127.0.0.1')]);
     stated.fake.serve([hosted('127.0.0.1')]);
     stated.fake.clipboard.works = false;
     stated.store.copy('a');
     await settle();
-    expect(stated.store.getSnapshot().announcement?.text).toBe('Couldn\'t copy the address');
+    expect(stated.store.getSnapshot().announcement?.text).toBe("Couldn't copy the address");
   });
 
   it.each([
     [undefined, 'Stopped port 3000 → :8080/TCP'],
     ['127.0.0.1', 'Stopped 127.0.0.1:3000 → :8080/TCP'],
     ['0.0.0.0', 'Stopped 0.0.0.0:3000 → :8080/TCP'],
-  ])('names a forward by what the producer states when it says that one was stopped (host %s)', async (host, said) => {
-    const { fake, store } = await ready([host === undefined ? plain() : hosted(host)]);
-    store.stop('a');
-    await fake.closeAnswer(0);
-    expect(store.getSnapshot().announcement?.text).toBe(said);
-  });
+  ])(
+    'names a forward by what the producer states when it says that one was stopped (host %s)',
+    async (host, said) => {
+      const { fake, store } = await ready([host === undefined ? plain() : hosted(host)]);
+      store.stop('a');
+      await fake.closeAnswer(0);
+      expect(store.getSnapshot().announcement?.text).toBe(said);
+    },
+  );
 });

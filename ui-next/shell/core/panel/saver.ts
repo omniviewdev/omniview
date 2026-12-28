@@ -7,7 +7,10 @@ import type { PanelState, PersistedPanel } from './types';
 // commits the height once, on release, so a drag makes one write, and ten changes inside 400 ms make one.
 
 export type PanelSaverOptions = {
-  readonly store: { readonly getSnapshot: () => PanelState; readonly subscribe: (listener: () => void) => () => void };
+  readonly store: {
+    readonly getSnapshot: () => PanelState;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   /** Receives the document to save. */
   readonly write: (value: PersistedPanel) => void;
   /** Quiet time after the last change before the write. Default 400 ms. */

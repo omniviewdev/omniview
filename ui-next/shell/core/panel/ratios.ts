@@ -70,8 +70,18 @@ export function fitRatios(ratios: readonly number[], min: number): readonly numb
  * The shares after the sash between pane `boundary` and the next is dragged to `position` (a share of the whole): the two panes it divides share what they had, neither below `min`; the others do not move.
  * A boundary that is not there, a position that is not a number, or two panes that cannot both have `min` change nothing (the same array).
  */
-export function moveBoundary(ratios: readonly number[], boundary: number, position: number, min: number): readonly number[] {
-  if (!Number.isInteger(boundary) || boundary < 0 || boundary + 1 >= ratios.length || Number.isNaN(position)) {
+export function moveBoundary(
+  ratios: readonly number[],
+  boundary: number,
+  position: number,
+  min: number,
+): readonly number[] {
+  if (
+    !Number.isInteger(boundary) ||
+    boundary < 0 ||
+    boundary + 1 >= ratios.length ||
+    Number.isNaN(position)
+  ) {
     return ratios;
   }
 

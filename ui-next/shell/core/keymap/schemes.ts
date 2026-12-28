@@ -34,18 +34,21 @@ export type BuiltinScheme = {
 /** The scheme every other one derives from, and the one the window answers when nothing else is chosen. */
 export const ROOT_SCHEME = 'omniview';
 
-const builtinOf = (file: BuiltinFile): BuiltinScheme => Object.freeze({
-  id: file.id,
-  title: file.title,
-  parent: file.parent,
-  commands: file.commands ?? {},
-  folders: file.folders ?? {},
-  bindings: file.bindings,
-  unbound: new Set(file.unbound ?? []),
-});
+const builtinOf = (file: BuiltinFile): BuiltinScheme =>
+  Object.freeze({
+    id: file.id,
+    title: file.title,
+    parent: file.parent,
+    commands: file.commands ?? {},
+    folders: file.folders ?? {},
+    bindings: file.bindings,
+    unbound: new Set(file.unbound ?? []),
+  });
 
 /** The built-in schemes in the order a page lists them, the root first. */
-export const BUILTIN_SCHEMES: readonly BuiltinScheme[] = Object.freeze([omniview, macos, vscode, jetbrains].map((file) => builtinOf(file as unknown as BuiltinFile)));
+export const BUILTIN_SCHEMES: readonly BuiltinScheme[] = Object.freeze(
+  [omniview, macos, vscode, jetbrains].map((file) => builtinOf(file as unknown as BuiltinFile)),
+);
 
 const BUILTIN = new Map(BUILTIN_SCHEMES.map((scheme) => [scheme.id, scheme]));
 
@@ -56,20 +59,30 @@ export const builtinScheme = (id: string): BuiltinScheme | undefined => BUILTIN.
 /** The scheme followed by its ancestors, the root last. */
 function chainOf(id: string): readonly BuiltinScheme[] {
   const chain: BuiltinScheme[] = [];
-  for (let next = BUILTIN.get(id); next !== undefined; next = next.parent === undefined ? undefined : BUILTIN.get(next.parent)) {
+  for (
+    let next = BUILTIN.get(id);
+    next !== undefined;
+    next = next.parent === undefined ? undefined : BUILTIN.get(next.parent)
+  ) {
     chain.push(next);
   }
 
   return chain;
 }
 
-const ROWS = new Map<string, { readonly rows: readonly DefaultRow[]; readonly owners: ReadonlyMap<string, string> }>();
+const ROWS = new Map<
+  string,
+  { readonly rows: readonly DefaultRow[]; readonly owners: ReadonlyMap<string, string> }
+>();
 
 /**
  * The effective rows of a built-in scheme: for each command, the rows of the nearest scheme of its chain that binds or unbinds it, in the root's order with the commands a child adds after them. `owners` says which scheme
  * decided each command (an unbound command has an owner and no rows).
  */
-function resolved(id: string): { readonly rows: readonly DefaultRow[]; readonly owners: ReadonlyMap<string, string> } {
+function resolved(id: string): {
+  readonly rows: readonly DefaultRow[];
+  readonly owners: ReadonlyMap<string, string>;
+} {
   let held = ROWS.get(id);
   if (held === undefined) {
     const chain = chainOf(id);
@@ -90,8 +103,13 @@ function resolved(id: string): { readonly rows: readonly DefaultRow[]; readonly 
       }
     }
 
-    const rows = order.flatMap((command) => chain[owner.get(command) ?? 0].bindings.filter((row) => row.command === command));
-    held = { rows: Object.freeze(rows), owners: new Map([...owner].map(([command, index]) => [command, chain[index].id])) };
+    const rows = order.flatMap((command) =>
+      chain[owner.get(command) ?? 0].bindings.filter((row) => row.command === command),
+    );
+    held = {
+      rows: Object.freeze(rows),
+      owners: new Map([...owner].map(([command, index]) => [command, chain[index].id])),
+    };
     ROWS.set(id, held);
   }
 
@@ -122,12 +140,27 @@ export function builtinFolders(id: string): Readonly<Record<string, string>> {
 }
 
 /** What a page lists of a scheme to choose from. `parent` is what it is based on. */
-export type SchemeInfo = { readonly id: string; readonly title: string; readonly parent: string | undefined; readonly builtin: boolean };
+export type SchemeInfo = {
+  readonly id: string;
+  readonly title: string;
+  readonly parent: string | undefined;
+  readonly builtin: boolean;
+};
 
 export function schemeList(document: KeymapDocument): readonly SchemeInfo[] {
   return [
-    ...BUILTIN_SCHEMES.map(({ id, title, parent }): SchemeInfo => ({ id, title, parent, builtin: true })),
-    ...document.schemes.map(({ id, title, parent }): SchemeInfo => ({ id, title, parent, builtin: false })),
+    ...BUILTIN_SCHEMES.map(({ id, title, parent }): SchemeInfo => ({
+      id,
+      title,
+      parent,
+      builtin: true,
+    })),
+    ...document.schemes.map(({ id, title, parent }): SchemeInfo => ({
+      id,
+      title,
+      parent,
+      builtin: false,
+    })),
   ];
 }
 
@@ -152,10 +185,16 @@ export type Resolution = {
 };
 
 const SAME_ACTION = (left: ActionEntry, right: ActionEntry): boolean =>
-  left.pluginID === right.pluginID && left.action === right.action && left.scope === right.scope && left.resourceType === right.resourceType;
+  left.pluginID === right.pluginID &&
+  left.action === right.action &&
+  left.scope === right.scope &&
+  left.resourceType === right.resourceType;
 
 /** The user schemes from `id` upward, nearest first, and the built-in scheme the last of them derives from. */
-export function chainFrom(document: KeymapDocument, id: string): { readonly chain: readonly UserScheme[]; readonly base: string } {
+export function chainFrom(
+  document: KeymapDocument,
+  id: string,
+): { readonly chain: readonly UserScheme[]; readonly base: string } {
   const chain: UserScheme[] = [];
   let next = id;
   for (;;) {
@@ -203,11 +242,26 @@ export type RowEnv = { readonly platform: Platform; readonly nativeWindow: boole
  * The chords of a command's rows that this window answers, in the order it shows them: the app window's own, and in a browser tab the alternates (each falling back to the other kind); a chord that only the native
  * menu answers is not one of them. Rows of the other platform are not this one's.
  */
-export function chordsOfRows(rows: readonly DefaultRow[], { platform, nativeWindow }: RowEnv): readonly string[] {
-  const fits = rows.filter((row) => (row.platform ?? platform) === platform && row.menuOnly !== true);
-  const natives = fits.filter((row) => row.alternate !== true && (row.window === undefined || (row.window === 'app') === nativeWindow));
+export function chordsOfRows(
+  rows: readonly DefaultRow[],
+  { platform, nativeWindow }: RowEnv,
+): readonly string[] {
+  const fits = rows.filter(
+    (row) => (row.platform ?? platform) === platform && row.menuOnly !== true,
+  );
+  const natives = fits.filter(
+    (row) =>
+      row.alternate !== true &&
+      (row.window === undefined || (row.window === 'app') === nativeWindow),
+  );
   const alternates = fits.filter((row) => row.alternate === true);
-  const shown = nativeWindow ? (natives.length === 0 ? alternates : natives) : (alternates.length === 0 ? natives : alternates);
+  const shown = nativeWindow
+    ? natives.length === 0
+      ? alternates
+      : natives
+    : alternates.length === 0
+      ? natives
+      : alternates;
   return [...new Set(shown.map((row) => row.chord))];
 }
 
@@ -227,7 +281,8 @@ export type ResolvedRow = {
   readonly unbound: boolean;
 };
 
-const contextsOfRows = (rows: readonly DefaultRow[]): readonly Context[] => (rows.length === 0 ? ['global'] : [...new Set(rows.map((row) => row.context))]);
+const contextsOfRows = (rows: readonly DefaultRow[]): readonly Context[] =>
+  rows.length === 0 ? ['global'] : [...new Set(rows.map((row) => row.context))];
 
 /** Every host command of the active scheme, resolved: the base scheme's commands and any that its chain adds or unbinds, in that order. */
 export function resolveRows(document: KeymapDocument, env: RowEnv): readonly ResolvedRow[] {
@@ -244,22 +299,35 @@ export function resolveRows(document: KeymapDocument, env: RowEnv): readonly Res
     }
   }
 
-  const titleOf = (id: string): string => BUILTIN.get(id)?.title ?? document.schemes.find((scheme) => scheme.id === id)?.title ?? id;
+  const titleOf = (id: string): string =>
+    BUILTIN.get(id)?.title ?? document.schemes.find((scheme) => scheme.id === id)?.title ?? id;
   const commands = [...new Set([...byCommand.keys(), ...owners.keys(), ...choices.keys()])];
   return commands.map((command): ResolvedRow => {
     const defaults = byCommand.get(command) ?? [];
     const choice = choices.get(command);
     if (choice !== undefined) {
       return {
-        command, title: titles[command], chords: choice.chords, contexts: choice.contexts ?? contextsOfRows(defaults),
-        source: choice.source, sourceTitle: titleOf(choice.source), customized: true, unbound: choice.chords.length === 0,
+        command,
+        title: titles[command],
+        chords: choice.chords,
+        contexts: choice.contexts ?? contextsOfRows(defaults),
+        source: choice.source,
+        sourceTitle: titleOf(choice.source),
+        customized: true,
+        unbound: choice.chords.length === 0,
       };
     }
 
     const chords = chordsOfRows(defaults, env);
     const source = owners.get(command) ?? base;
     return {
-      command, title: titles[command], chords, contexts: contextsOfRows(defaults), source, sourceTitle: titleOf(source), customized: false,
+      command,
+      title: titles[command],
+      chords,
+      contexts: contextsOfRows(defaults),
+      source,
+      sourceTitle: titleOf(source),
+      customized: false,
       unbound: defaults.length === 0,
     };
   });

@@ -21,7 +21,8 @@ async function mount(host: FakeHost) {
   return { updates, user: userEvent.setup() };
 }
 
-const button = (name: string, where?: 'footer') => (where === undefined ? screen : within(screen.getByRole('group'))).getByRole('button', { name });
+const button = (name: string, where?: 'footer') =>
+  (where === undefined ? screen : within(screen.getByRole('group'))).getByRole('button', { name });
 
 describe('the Software update dialog', () => {
   it('says the app is up to date, with its channel and when it was checked', async () => {
@@ -36,8 +37,19 @@ describe('the Software update dialog', () => {
   });
 
   it('lists what is new, twelve at first, and offers the download', async () => {
-    const changes = Array.from({ length: 14 }, (_, index) => ({ sha: `sha${index}`, subject: `<b>change ${index}</b>` }));
-    const host = fakeHost(available({ changes, changesPartial: true, compareUrl: 'https://example.test/compare', releaseUrl: 'https://example.test/release', size: 1024 * 1024 }));
+    const changes = Array.from({ length: 14 }, (_, index) => ({
+      sha: `sha${index}`,
+      subject: `<b>change ${index}</b>`,
+    }));
+    const host = fakeHost(
+      available({
+        changes,
+        changesPartial: true,
+        compareUrl: 'https://example.test/compare',
+        releaseUrl: 'https://example.test/release',
+        size: 1024 * 1024,
+      }),
+    );
     const { user } = await mount(host);
     const list = screen.getByRole('region', { name: 'What’s new' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(12);
@@ -47,18 +59,35 @@ describe('the Software update dialog', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(14);
     await user.click(button('Compare on GitHub'));
     await user.click(button('Release notes'));
-    expect(host.client.openURL.mock.calls).toEqual([['https://example.test/compare'], ['https://example.test/release']]);
+    expect(host.client.openURL.mock.calls).toEqual([
+      ['https://example.test/compare'],
+      ['https://example.test/release'],
+    ]);
     await user.click(button('Download'));
     expect(host.client.download).toHaveBeenCalledOnce();
     expect(button('Later')).toBeInTheDocument();
   });
 
   it('names the other channel of a switch, and restarts to switch', async () => {
-    const host = fakeHost(wireStatus({ state: 'downloading', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+    const host = fakeHost(
+      wireStatus({
+        state: 'downloading',
+        channel: 'feature-ui-next',
+        switchTarget: 'stable',
+        availableVersion: '1.1.0',
+      }),
+    );
     const { user } = await mount(host);
     expect(screen.getByText('Stable channel')).toBeInTheDocument();
     act(() => {
-      host.changed(wireStatus({ state: 'ready', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+      host.changed(
+        wireStatus({
+          state: 'ready',
+          channel: 'feature-ui-next',
+          switchTarget: 'stable',
+          availableVersion: '1.1.0',
+        }),
+      );
     });
     expect(screen.getByText('Stable 1.1.0 is ready. Restart to switch.')).toBeInTheDocument();
     await user.click(button('Restart to switch'));
@@ -66,9 +95,14 @@ describe('the Software update dialog', () => {
   });
 
   it('lists first what a person can notice, and everything on Show all', async () => {
-    const changes = ['feat: a', 'chore(deps)!: b', 'fix(ui): c', 'docs: d', 'plain e'].map((subject) => ({ sha: subject, subject }));
+    const changes = ['feat: a', 'chore(deps)!: b', 'fix(ui): c', 'docs: d', 'plain e'].map(
+      (subject) => ({ sha: subject, subject }),
+    );
     const { user } = await mount(fakeHost(available({ changes })));
-    const listed = () => within(screen.getByRole('region', { name: 'What’s new' })).getAllByRole('listitem').map((item) => item.textContent);
+    const listed = () =>
+      within(screen.getByRole('region', { name: 'What’s new' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
     expect(listed()).toEqual(['feat: a', 'fix(ui): c', 'plain e']);
     expect(screen.getByRole('status')).toHaveTextContent('An update is available.');
     await user.click(button('Show all 5'));
@@ -85,7 +119,9 @@ describe('the Software update dialog', () => {
     const host = fakeHost(available({ state: 'downloading' }));
     const { user } = await mount(host);
     host.emit('wails:updater:download-progress', { written: 512, total: 1024 });
-    expect(await screen.findByRole('progressbar', { name: 'Downloading the update' })).toHaveAttribute('aria-valuenow', '50');
+    expect(
+      await screen.findByRole('progressbar', { name: 'Downloading the update' }),
+    ).toHaveAttribute('aria-valuenow', '50');
     expect(screen.getByText('512 B of 1 KiB · 50%')).toBeInTheDocument();
     expect(button('Restart to update')).toHaveAttribute('aria-disabled', 'true');
     button('Cancel download').focus();
@@ -97,7 +133,10 @@ describe('the Software update dialog', () => {
     expect(button('Close', 'footer')).toHaveFocus();
   });
 
-  it.each([['verifying', 'Verifying the download'], ['installing', 'Preparing the update']])('holds Restart to update while %s', async (state, label) => {
+  it.each([
+    ['verifying', 'Verifying the download'],
+    ['installing', 'Preparing the update'],
+  ])('holds Restart to update while %s', async (state, label) => {
     await mount(fakeHost(available({ state })));
     expect(screen.getByRole('progressbar', { name: label })).toBeInTheDocument();
     expect(button('Restart to update')).toHaveAttribute('aria-disabled', 'true');
@@ -136,7 +175,9 @@ describe('the Software update dialog', () => {
   });
 
   it('shows the failure of this window over the host’s older one', async () => {
-    const host = fakeHost(available({ state: 'ready', error: 'An earlier update was rolled back.' }));
+    const host = fakeHost(
+      available({ state: 'ready', error: 'An earlier update was rolled back.' }),
+    );
     host.client.restart.mockRejectedValueOnce(new Error('The swap helper did not start.'));
     const { user } = await mount(host);
     await user.click(button('Restart to update'));
@@ -155,11 +196,22 @@ describe('the Software update dialog', () => {
     expect(await screen.findByText('Omniview is up to date.')).toBeInTheDocument();
   });
 
-  it.each([[true, 'Copied'], [false, 'Couldn’t copy. Select the command and copy it.']])('says whether the command was copied (%s)', async (works, said) => {
-    const host = fakeHost(available({ installProblem: 'Another account owns the app.', installation: { manager: 'homebrew', package: 'omniview' } }));
+  it.each([
+    [true, 'Copied'],
+    [false, 'Couldn’t copy. Select the command and copy it.'],
+  ])('says whether the command was copied (%s)', async (works, said) => {
+    const host = fakeHost(
+      available({
+        installProblem: 'Another account owns the app.',
+        installation: { manager: 'homebrew', package: 'omniview' },
+      }),
+    );
     const { user } = await mount(host);
     // After `userEvent.setup`, which puts a clipboard of its own on the navigator.
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => (works ? undefined : Promise.reject(new Error('refused'))) } });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => (works ? undefined : Promise.reject(new Error('refused'))) },
+    });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
     await user.click(screen.getByRole('button', { name: /Copy/ }));
     expect(await screen.findByText(said)).toBeInTheDocument();
@@ -173,22 +225,38 @@ describe('the Software update dialog', () => {
   });
 
   it('offers the installer and the Homebrew command when the app cannot replace itself', async () => {
-    const host = fakeHost(available({ installProblem: 'The app is owned by another account.', installerUrl: 'https://example.test/app.dmg', installation: { manager: 'homebrew', package: 'omniview' } }));
+    const host = fakeHost(
+      available({
+        installProblem: 'The app is owned by another account.',
+        installerUrl: 'https://example.test/app.dmg',
+        installation: { manager: 'homebrew', package: 'omniview' },
+      }),
+    );
     const { user } = await mount(host);
     expect(screen.getByText('The app is owned by another account.')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Homebrew command' })).toHaveValue('brew upgrade --cask omniviewdev/tap/omniview');
+    expect(screen.getByRole('textbox', { name: 'Homebrew command' })).toHaveValue(
+      'brew upgrade --cask omniviewdev/tap/omniview',
+    );
     await user.click(button('Download installer'));
     expect(host.client.openURL).toHaveBeenCalledWith('https://example.test/app.dmg');
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
   it('says updating a Homebrew copy here is fine', async () => {
-    await mount(fakeHost(wireStatus({ installation: { manager: 'homebrew', package: 'omniview' } })));
-    expect(screen.getByText('Homebrew installed this copy. Updating here is fine.')).toBeInTheDocument();
+    await mount(
+      fakeHost(wireStatus({ installation: { manager: 'homebrew', package: 'omniview' } })),
+    );
+    expect(
+      screen.getByText('Homebrew installed this copy. Updating here is fine.'),
+    ).toBeInTheDocument();
   });
 
   it('says why a build does not update', async () => {
-    await mount(fakeHost(wireStatus({ state: 'unconfigured', unsupportedReason: 'The server manages updates.' })));
+    await mount(
+      fakeHost(
+        wireStatus({ state: 'unconfigured', unsupportedReason: 'The server manages updates.' }),
+      ),
+    );
     expect(screen.getByText('The server manages updates.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
   });
@@ -231,24 +299,45 @@ describe('the Software update dialog', () => {
   });
 
   /** An error as the host's binding rejects with it. */
-  const refusal = (type: string, title: string, detail: string, status = 422) => new Error(JSON.stringify({ type, title, detail, status }));
+  const refusal = (type: string, title: string, detail: string, status = 422) =>
+    new Error(JSON.stringify({ type, title, detail, status }));
 
   /** A host of two plugins in which `alpha`, listed first, installs only once `beta` is updated, and every try of it starts `beta` again, which changes what its offer is bound to. */
   function borrowingHost() {
     const host = fakeHost();
     const revisions = { alpha: 1, beta: 1 };
     const done = new Set<string>();
-    const offer = (pluginID: 'alpha' | 'beta', name: string) => ({ ...gadgetUpdate, pluginID, name, registry: 'Main', release: { previousRevision: revisions[pluginID] } });
-    host.client.pluginUpdates.mockImplementation(async () => ({ available: [offer('alpha', 'Alpha'), offer('beta', 'Beta')].filter(({ pluginID }) => !done.has(pluginID)) }));
+    const offer = (pluginID: 'alpha' | 'beta', name: string) => ({
+      ...gadgetUpdate,
+      pluginID,
+      name,
+      registry: 'Main',
+      release: { previousRevision: revisions[pluginID] },
+    });
+    host.client.pluginUpdates.mockImplementation(async () => ({
+      available: [offer('alpha', 'Alpha'), offer('beta', 'Beta')].filter(
+        ({ pluginID }) => !done.has(pluginID),
+      ),
+    }));
     host.client.install.mockImplementation(async (pluginID, release) => {
       const id = pluginID as 'alpha' | 'beta';
       if ((release as { previousRevision: number }).previousRevision !== revisions[id]) {
-        throw refusal('omniview:plugin/selection-changed', 'Installed plugin changed', 'Review the current installed version.', 409);
+        throw refusal(
+          'omniview:plugin/selection-changed',
+          'Installed plugin changed',
+          'Review the current installed version.',
+          409,
+        );
       }
 
       if (id === 'alpha' && !done.has('beta')) {
         revisions.beta += 1;
-        throw refusal('omniview:plugin/load-failed', 'Failed to load plugin after install', 'raw text of a process', 500);
+        throw refusal(
+          'omniview:plugin/load-failed',
+          'Failed to load plugin after install',
+          'raw text of a process',
+          500,
+        );
       }
 
       done.add(id);
@@ -282,7 +371,9 @@ describe('the Software update dialog', () => {
 
   it('names the plugin it is at and how many are left', async () => {
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+    };
     host.client.install.mockImplementation(async () => new Promise(() => undefined));
     const { section, warned } = await pressUpdateAll(host);
     await vi.waitFor(() => expect(section).toHaveTextContent('Updating Cog. 2 left.'));
@@ -291,32 +382,97 @@ describe('the Software update dialog', () => {
 
   it('shows the registry and the channel of each update', async () => {
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, registry: 'Team registry', channel: 'feature-new' }] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, registry: 'Team registry', channel: 'feature-new' }],
+    };
     const { updates } = await mount(host);
     await updates.check();
-    expect(await screen.findByRole('region', { name: 'Plugins' })).toHaveTextContent('Team registry · new');
+    expect(await screen.findByRole('region', { name: 'Plugins' })).toHaveTextContent(
+      'Team registry · new',
+    );
     expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('Waiting');
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 1 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 1 activity'));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent(
+        'Waiting for 1 activity',
+      ),
+    );
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsForTabs: 1 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for unsaved changes in 1 place'));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent(
+        'Waiting for unsaved changes in 1 place',
+      ),
+    );
     expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('operation');
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 2, waitsForTabs: 3 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 2 activities and unsaved changes in 3 places'));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent(
+        'Waiting for 2 activities and unsaved changes in 3 places',
+      ),
+    );
   });
 
   it.each([
-    ['a package whose signature is wrong', refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid. Nothing was installed.'), 'Package verification failed', 'The package signature is not valid. Nothing was installed.'],
-    ['a release that is in, with its cleanup left', refusal('omniview:plugin/committed-cleanup-pending', 'Plugin committed; backup cleanup pending', 'candidate commit is confirmed; recovery files at /state/stage', 500), 'Release applied; cleanup pending', 'The host installed the selected release. Installation cleanup remains.'],
-    ['an error whose sentence is not the host’s own', refusal('omniview:plugin/install-failed', 'Plugin archive rollback requires recovery', 'open https://signed.example/?token=x', 500), 'Plugin archive rollback requires recovery', ''],
-    ['a release for an older Omniview', refusal('omniview:plugin/incompatible', 'Cog 2.0.0 is for an older Omniview', 'Nothing was installed.'), 'Cog 2.0.0 is for an older Omniview', 'Nothing was installed.'],
-    ['a plugin whose owner still needs its update', refusal('omniview:plugin/owner-update-needed', 'Update not installed', 'This plugin needs the Cedar update first.'), 'Update not installed', 'This plugin needs the Cedar update first.'],
+    [
+      'a package whose signature is wrong',
+      refusal(
+        'omniview:plugin/verification-failed',
+        'Package verification failed',
+        'The package signature is not valid. Nothing was installed.',
+      ),
+      'Package verification failed',
+      'The package signature is not valid. Nothing was installed.',
+    ],
+    [
+      'a release that is in, with its cleanup left',
+      refusal(
+        'omniview:plugin/committed-cleanup-pending',
+        'Plugin committed; backup cleanup pending',
+        'candidate commit is confirmed; recovery files at /state/stage',
+        500,
+      ),
+      'Release applied; cleanup pending',
+      'The host installed the selected release. Installation cleanup remains.',
+    ],
+    [
+      'an error whose sentence is not the host’s own',
+      refusal(
+        'omniview:plugin/install-failed',
+        'Plugin archive rollback requires recovery',
+        'open https://signed.example/?token=x',
+        500,
+      ),
+      'Plugin archive rollback requires recovery',
+      '',
+    ],
+    [
+      'a release for an older Omniview',
+      refusal(
+        'omniview:plugin/incompatible',
+        'Cog 2.0.0 is for an older Omniview',
+        'Nothing was installed.',
+      ),
+      'Cog 2.0.0 is for an older Omniview',
+      'Nothing was installed.',
+    ],
+    [
+      'a plugin whose owner still needs its update',
+      refusal(
+        'omniview:plugin/owner-update-needed',
+        'Update not installed',
+        'This plugin needs the Cedar update first.',
+      ),
+      'Update not installed',
+      'This plugin needs the Cedar update first.',
+    ],
   ])('says of %s what the host says, and no more', async (_case, error, title, detail) => {
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+    };
     host.client.install.mockImplementation(async (id) => {
       if (id === 'cog') {
         throw error;
@@ -336,7 +492,12 @@ describe('the Software update dialog', () => {
     host.client.install.mockImplementation(async (id) => {
       host.held.plugins = { available: id === 'cog' ? [gadgetUpdate] : [] };
       if (id === 'cog') {
-        throw refusal('omniview:plugin/selection-changed', 'Installed plugin changed', 'Review the current installed version.', 409);
+        throw refusal(
+          'omniview:plugin/selection-changed',
+          'Installed plugin changed',
+          'Review the current installed version.',
+          409,
+        );
       }
     });
     const { section, warned } = await pressUpdateAll(host);
@@ -349,11 +510,18 @@ describe('the Software update dialog', () => {
     const host = fakeHost();
     host.held.plugins = {
       available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
-      failed: [{ pluginID: 'cog', name: 'Cog', message: 'The registry did not answer in time.' }, { pluginID: 'sprocket', name: 'Sprocket', message: 'The signature did not match.' }],
+      failed: [
+        { pluginID: 'cog', name: 'Cog', message: 'The registry did not answer in time.' },
+        { pluginID: 'sprocket', name: 'Sprocket', message: 'The signature did not match.' },
+      ],
     };
     host.client.install.mockImplementation(async (id) => {
       if (id === 'cog') {
-        throw refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid.');
+        throw refusal(
+          'omniview:plugin/verification-failed',
+          'Package verification failed',
+          'The package signature is not valid.',
+        );
       }
     });
     const { section, warned } = await pressUpdateAll(host);
@@ -366,10 +534,15 @@ describe('the Software update dialog', () => {
 
   it('gives the focus to Close when the press’s button goes and nothing was updated', async () => {
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+    };
     const { updates, user } = await mount(host);
     await updates.check();
-    const press = within(await screen.findByRole('region', { name: 'Plugins' })).getByRole('button', { name: 'Update 2 plugins' });
+    const press = within(await screen.findByRole('region', { name: 'Plugins' })).getByRole(
+      'button',
+      { name: 'Update 2 plugins' },
+    );
     // Both were updated elsewhere since the list was read.
     host.held.plugins = {};
     await user.click(press);
@@ -387,35 +560,54 @@ describe('the Software update dialog', () => {
 
   it('makes the plugin update the main button where the app has nothing to take', async () => {
     const host = fakeHost(wireStatus({ state: 'error', error: 'The feed could not be read.' }));
-    host.held.plugins = { available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }] };
+    host.held.plugins = {
+      available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }],
+    };
     const { updates } = await mount(host);
     await updates.check();
 
-    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute('data-ov-variant', 'primary');
+    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute(
+      'data-ov-variant',
+      'primary',
+    );
     expect(button('Try again', 'footer')).toHaveAttribute('data-ov-variant', 'secondary');
   });
 
-  it('keeps the app\'s own update as the main button where there is one', async () => {
+  it("keeps the app's own update as the main button where there is one", async () => {
     const host = fakeHost(available());
-    host.held.plugins = { available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }] };
+    host.held.plugins = {
+      available: [gadgetUpdate, { ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }],
+    };
     const { updates } = await mount(host);
     await updates.check();
 
-    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute('data-ov-variant', 'secondary');
+    expect(await screen.findByRole('button', { name: 'Update 2 plugins' })).toHaveAttribute(
+      'data-ov-variant',
+      'secondary',
+    );
     expect(button('Download', 'footer')).toHaveAttribute('data-ov-variant', 'primary');
   });
 
   it('says that no release is published on the channel, and that nothing failed', async () => {
     await mount(fakeHost(wireStatus({ state: 'up-to-date', unpublished: true })));
 
-    expect(screen.getByText('No release is published on the Stable channel yet.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No release is published on the Stable channel yet.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/failed|up to date/)).toBeNull();
     expect(button('Check for updates', 'footer')).toBeInTheDocument();
   });
 
   it('says what stands in the way of a release, with nothing to press', async () => {
     const host = fakeHost();
-    host.held.plugins.blocked = [{ pluginID: 'cog', name: 'Cog', version: '2.0.0', message: '2.0.0 has no build for this computer.' }];
+    host.held.plugins.blocked = [
+      {
+        pluginID: 'cog',
+        name: 'Cog',
+        version: '2.0.0',
+        message: '2.0.0 has no build for this computer.',
+      },
+    ];
     const { updates } = await mount(host);
     await updates.check();
     const section = await screen.findByRole('region', { name: 'Plugins' });

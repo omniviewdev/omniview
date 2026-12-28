@@ -4,7 +4,11 @@ const USED = 'ov.sources.used:';
 /** By what was found (`Found.keys`), the source it became (`Source.key`). */
 export function readUsed(): ReadonlyMap<string, string> {
   try {
-    return new Map(Object.entries({ ...window.localStorage }).filter(([key]) => key.startsWith(USED)).map(([key, value]) => [key.slice(USED.length), value]));
+    return new Map(
+      Object.entries({ ...window.localStorage })
+        .filter(([key]) => key.startsWith(USED))
+        .map(([key, value]) => [key.slice(USED.length), value]),
+    );
   } catch {
     return new Map();
   }

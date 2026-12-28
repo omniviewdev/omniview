@@ -16,7 +16,10 @@ const card = (props: Partial<ChoiceCardProps> = {}): ChoiceCardProps => ({
   ...props,
 });
 
-const described = (element: HTMLElement) => (element.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent);
+const described = (element: HTMLElement) =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent);
 
 describe('ChoiceCard', () => {
   it('is a button named by its title, and described by whose it is, what it is and what it gives', () => {
@@ -50,7 +53,7 @@ describe('ChoiceCard', () => {
   });
 
   // The product's name is a claim: however long it is, whose claim it is keeps its own line.
-  it('keeps the plugin\'s own name on a line that the product\'s name does not share', () => {
+  it("keeps the plugin's own name on a line that the product's name does not share", () => {
     render(<ChoiceCard {...card({ title: 'Grafana Cloud official source '.repeat(8) })} />);
     const note = screen.getByText('Grafana plugin');
     // A row of the card's column, as the description is, and not a neighbour of the title in one row.
@@ -60,7 +63,11 @@ describe('ChoiceCard', () => {
   it('cuts the long text of a plugin with a tip, and keeps it whole for a screen reader', () => {
     const long = 'x'.repeat(400);
     render(<ChoiceCard {...card({ title: long, note: long, description: long })} />);
-    expect([...screen.getByRole('button').querySelectorAll('[data-ov-clip]')].filter((element) => element.textContent === long)).toHaveLength(3);
+    expect(
+      [...screen.getByRole('button').querySelectorAll('[data-ov-clip]')].filter(
+        (element) => element.textContent === long,
+      ),
+    ).toHaveLength(3);
   });
 
   // WebKit leaves a button with no tabindex out of the Tab order.

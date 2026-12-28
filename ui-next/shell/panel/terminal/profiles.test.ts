@@ -2,13 +2,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SettingsChange } from '../../settings/model/types';
 
 const changedClient = vi.hoisted(() => ({
-  onChanged: vi.fn<(listener: (change: SettingsChange) => void) => void>(), off: vi.fn(), list: vi.fn(async () => Promise.resolve([])),
+  onChanged: vi.fn<(listener: (change: SettingsChange) => void) => void>(),
+  off: vi.fn(),
+  list: vi.fn(async () => Promise.resolve([])),
 }));
-vi.mock('../../settings/runtime', () => ({ runtimeClient: () => ({ onChanged: (listener: (change: SettingsChange) => void) => {
-  changedClient.onChanged(listener); return changedClient.off;
-} }) }));
-vi.mock('@omniviewdev/runtime/api', () => ({ ExecClient: { ListTerminalShells: changedClient.list } }));
-import { appShellList, createShellList, launchOf, shellMenu, shellsOf, type ShellChoice } from './profiles';
+vi.mock('../../settings/runtime', () => ({
+  runtimeClient: () => ({
+    onChanged: (listener: (change: SettingsChange) => void) => {
+      changedClient.onChanged(listener);
+      return changedClient.off;
+    },
+  }),
+}));
+vi.mock('@omniviewdev/runtime/api', () => ({
+  ExecClient: { ListTerminalShells: changedClient.list },
+}));
+import {
+  appShellList,
+  createShellList,
+  launchOf,
+  shellMenu,
+  shellsOf,
+  type ShellChoice,
+} from './profiles';
 
 // The shells of this machine as the page offers them: what the host lists (`ListTerminalShells`), kept for as long as something listens, asked again when the settings change (the host decides which shell is the default, so
 // a change of `terminal.defaultShell` is asked of the host and not worked out here), and drawn as the items of the `+`'s menu.
@@ -33,11 +49,18 @@ function rig(answer: () => Promise<unknown> = async () => Promise.resolve([BASH,
       };
     },
   });
-  return { shells, list, warn, off, listeners, changed: () => {
-    listeners.forEach((listener) => {
-      listener(); 
-    }); 
-  } };
+  return {
+    shells,
+    list,
+    warn,
+    off,
+    listeners,
+    changed: () => {
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+  };
 }
 
 const turns = async () => {
@@ -55,13 +78,28 @@ describe('what the host lists', () => {
   });
 
   it('leaves out what is not a shell with a name and a path, and an answer that is not a list is no shells', () => {
-    expect(shellsOf([{ name: 'bash' }, { path: '/bin/sh' }, { name: '', path: '/bin/x' }, null, 'zsh', 3, BASH]).map((choice) => choice.profile.path)).toEqual(['/bin/bash']);
+    expect(
+      shellsOf([
+        { name: 'bash' },
+        { path: '/bin/sh' },
+        { name: '', path: '/bin/x' },
+        null,
+        'zsh',
+        3,
+        BASH,
+      ]).map((choice) => choice.profile.path),
+    ).toEqual(['/bin/bash']);
     expect(shellsOf(undefined)).toEqual([]);
     expect(shellsOf({ shells: [BASH] })).toEqual([]);
   });
 
-  it('never marks a default the host did not mark: a shell is the default by the host\'s word only', () => {
-    expect(shellsOf([{ name: 'bash', path: '/bin/bash' }, { name: 'zsh', path: '/usr/bin/zsh', default: 'yes' }]).map((choice) => choice.isDefault)).toEqual([false, false]);
+  it("never marks a default the host did not mark: a shell is the default by the host's word only", () => {
+    expect(
+      shellsOf([
+        { name: 'bash', path: '/bin/bash' },
+        { name: 'zsh', path: '/usr/bin/zsh', default: 'yes' },
+      ]).map((choice) => choice.isDefault),
+    ).toEqual([false, false]);
   });
 });
 
@@ -95,7 +133,13 @@ describe('the list the page keeps', () => {
   });
 
   it('asks the host again when the settings change, and the default is the one the host marks now', async () => {
-    const answers = [[BASH, ZSH], [{ ...BASH, default: true }, { ...ZSH, default: false }]];
+    const answers = [
+      [BASH, ZSH],
+      [
+        { ...BASH, default: true },
+        { ...ZSH, default: false },
+      ],
+    ];
     const r = rig(async () => Promise.resolve(answers.shift()));
     r.shells.subscribe(() => undefined);
     await turns();
@@ -108,9 +152,12 @@ describe('the list the page keeps', () => {
 
   it('keeps the answer to the last question when an earlier one comes in late', async () => {
     const held: Array<(answer: unknown) => void> = [];
-    const r = rig(async () => new Promise((resolve) => {
-      held.push(resolve); 
-    }));
+    const r = rig(
+      async () =>
+        new Promise((resolve) => {
+          held.push(resolve);
+        }),
+    );
     r.shells.subscribe(() => undefined);
     r.changed();
     expect(held).toHaveLength(2);
@@ -137,7 +184,9 @@ describe('the list the page keeps', () => {
 
   it('says so and keeps what it had when the host cannot answer', async () => {
     let fail = false;
-    const r = rig(async () => (fail ? Promise.reject(new Error('no host')) : Promise.resolve([BASH])));
+    const r = rig(async () =>
+      fail ? Promise.reject(new Error('no host')) : Promise.resolve([BASH]),
+    );
     r.shells.subscribe(() => undefined);
     await turns();
     fail = true;
@@ -155,7 +204,11 @@ describe('the menu of the `+`', () => {
     const items = shellMenu(choices, () => undefined);
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ kind: 'action', label: 'bash', metadata: '/bin/bash' });
-    expect(items[1]).toMatchObject({ kind: 'action', label: 'zsh', metadata: { text: 'Default  /usr/bin/zsh', icon: 'check' } });
+    expect(items[1]).toMatchObject({
+      kind: 'action',
+      label: 'zsh',
+      metadata: { text: 'Default  /usr/bin/zsh', icon: 'check' },
+    });
   });
 
   it('opens the profile of the item that was chosen', () => {
@@ -177,7 +230,9 @@ describe('the menu of the `+`', () => {
 
 describe('what a profile asks of the host', () => {
   it('is its path first and its arguments after it, with its directory and environment when it has them', () => {
-    expect(launchOf({ name: 'zsh', path: '/usr/bin/zsh', args: ['-f'], cwd: '/work', env: { A: '1' } })).toEqual({ command: ['/usr/bin/zsh', '-f'], cwd: '/work', env: { A: '1' } });
+    expect(
+      launchOf({ name: 'zsh', path: '/usr/bin/zsh', args: ['-f'], cwd: '/work', env: { A: '1' } }),
+    ).toEqual({ command: ['/usr/bin/zsh', '-f'], cwd: '/work', env: { A: '1' } });
   });
 
   it('says nothing of a directory or an environment it has none of', () => {
@@ -209,7 +264,7 @@ describe('the list of the app', () => {
     expect(changedClient.off).toHaveBeenCalledTimes(1);
   });
 
-  it('refreshes the terminal profiles for commits of the terminal category, not for a plugin\'s settings or another category\'s', async () => {
+  it("refreshes the terminal profiles for commits of the terminal category, not for a plugin's settings or another category's", async () => {
     changedClient.onChanged.mockClear();
     changedClient.list.mockClear();
     const stop = appShellList().subscribe(() => undefined);
@@ -268,7 +323,9 @@ describe('the list of the app when the settings client cannot be loaded', () => 
     const { fresh, warn } = await lost();
     const stop = fresh().subscribe(() => undefined);
     await afterLoad();
-    expect(warn.mock.calls.map(([message]) => message)).toEqual(['[terminal] the settings could not be listened to, so the shells are not asked for again when they change']);
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      '[terminal] the settings could not be listened to, so the shells are not asked for again when they change',
+    ]);
     stop();
   });
 

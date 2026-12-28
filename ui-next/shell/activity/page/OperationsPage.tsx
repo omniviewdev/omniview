@@ -16,7 +16,17 @@ import { useSeen } from '../useSeen';
 import styles from './OperationsPage.module.css';
 import { runOf } from './route';
 
-function RunPage({ id, operations, open, finding }: { readonly id: string; readonly operations: Operations; readonly open: OpenSubject; readonly finding: DrawFinding }) {
+function RunPage({
+  id,
+  operations,
+  open,
+  finding,
+}: {
+  readonly id: string;
+  readonly operations: Operations;
+  readonly open: OpenSubject;
+  readonly finding: DrawFinding;
+}) {
   const [opened, setOpened] = useState<FindingRef | null>(null);
   const { rows, messages } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const [stopping, setStopping] = useState<Operation>();
@@ -25,7 +35,10 @@ function RunPage({ id, operations, open, finding }: { readonly id: string; reado
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   useSeen(operations, page);
   const told = useRun(operations, row);
-  const run = useMemo(() => told ?? (row === undefined ? undefined : runOfBatch(row, rows)), [told, row, rows]);
+  const run = useMemo(
+    () => told ?? (row === undefined ? undefined : runOfBatch(row, rows)),
+    [told, row, rows],
+  );
   if (row === undefined) {
     return <EmptyBody title={`No such ${OPERATIONS_WORDS.one}`} />;
   }
@@ -33,12 +46,21 @@ function RunPage({ id, operations, open, finding }: { readonly id: string; reado
   return (
     <div ref={setPage} className={styles.page}>
       <RunView row={row} run={run} commands={commands} />
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, rows)} operations={operations} onClose={() => {
-        setStopping(undefined);
-      }} />}
-      {opened === null ? null : finding(opened, () => {
-        setOpened(null);
-      })}
+      {stopping === undefined ? null : (
+        <StopQuestion
+          row={stopping}
+          ended={hasEnded(stopping, rows)}
+          operations={operations}
+          onClose={() => {
+            setStopping(undefined);
+          }}
+        />
+      )}
+      {opened === null
+        ? null
+        : finding(opened, () => {
+            setOpened(null);
+          })}
     </div>
   );
 }
@@ -50,5 +72,14 @@ export default function OperationsPage({ tabs, tabId, runs }: HostPageProps) {
     return null;
   }
 
-  return id === undefined ? <OperationsBody operations={runs.model} open={runs.open} finding={runs.finding} leftOpen={runs.leftOpen} /> : <RunPage key={id} id={id} operations={runs.model} open={runs.open} finding={runs.finding} />;
+  return id === undefined ? (
+    <OperationsBody
+      operations={runs.model}
+      open={runs.open}
+      finding={runs.finding}
+      leftOpen={runs.leftOpen}
+    />
+  ) : (
+    <RunPage key={id} id={id} operations={runs.model} open={runs.open} finding={runs.finding} />
+  );
 }
