@@ -1,4 +1,10 @@
-import type { CodeEditorMarker, RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
+import type {
+  CodeEditorMarker,
+  RangePresetValue,
+  TimeBand,
+  TimeBucket,
+  TimeSpan,
+} from '@omniviewdev/kit';
 import type {
   GraphActionRun,
   GraphActionRunsResult,
@@ -30,7 +36,12 @@ import type {
   GraphHistoryResult,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { GraphBinding, RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
+import type {
+  GraphBinding,
+  RecordedWhen,
+  VersionDetail,
+  VersionRows,
+} from '@omniviewdev/runtime/api';
 import type { DataState, GraphLens } from '@omniviewdev/runtime/ui/v2';
 import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
@@ -69,7 +80,12 @@ export type HistoryPort = {
  * A resource a find matched: its address, the host's key for it (what the window's visual store is keyed by) and how it stands now compared with the time that was read: `live` when it still exists. `removed`: it did not exist at the time that
  * was read and had existed before (a find that asked for the removed resources): when its last state ended, as far as the history knows (`after`: the start of the gap it ended in, when the host noticed it only after a gap).
  */
-export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: RecordedWhen | undefined };
+export type Found = {
+  readonly address: ResourceAddress;
+  readonly addressKey: string;
+  readonly state: GraphHistoryNodeState;
+  readonly removed: RecordedWhen | undefined;
+};
 
 /** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with, and the provider that serves them (what the address of a resource names). */
 export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<string, string> };
@@ -77,9 +93,7 @@ export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<str
 export type KindsPort = (plugin: string, connection: string) => Cancellable<Kinds>;
 
 /** The timer the model runs on, so that a test chooses when it fires: one-shot only, since nothing the page reads is read by the clock. It answers the function that cancels it. */
-export type Timers = {
-  readonly after: (ms: number, run: () => void) => () => void;
-};
+export type Timers = { readonly after: (ms: number, run: () => void) => () => void };
 
 /** What the hub says of a connection, as the page follows it: the answer changes when the host connects it, records it, clears it or records another kind of it. */
 export type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
@@ -97,7 +111,12 @@ export type VersionsBinding = Extract<GraphBinding, { readonly read: 'history' }
  * What the page asks the host to keep it told of while it is attached. The page binds each of them (`useGraphBinding`) and says what they answer (`GraphModel.hearInfo`, `hearFeed`, `hearGraph`, `hearDetails`): the model holds no watch, no follower and no timer of its own, and a page that is
  * not attached follows nothing.
  */
-export type Follows = { readonly info: InfoBinding | undefined; readonly feed: FeedBinding | undefined; readonly graph: NeighbourhoodBinding | undefined; readonly details: VersionsBinding | undefined };
+export type Follows = {
+  readonly info: InfoBinding | undefined;
+  readonly feed: FeedBinding | undefined;
+  readonly graph: NeighbourhoodBinding | undefined;
+  readonly details: VersionsBinding | undefined;
+};
 
 /** What a binding says: its answer, and the one state it is in. */
 export type Heard<Answer> = { readonly data: Answer | undefined; readonly state: DataState };
@@ -123,7 +142,12 @@ export type Choice = {
 export type ConnectionsView =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed' }
-  | { readonly kind: 'ready'; readonly choices: readonly Choice[]; readonly current: Choice | undefined; readonly nothingRecorded: boolean };
+  | {
+      readonly kind: 'ready';
+      readonly choices: readonly Choice[];
+      readonly current: Choice | undefined;
+      readonly nothingRecorded: boolean;
+    };
 
 /** Whether the history can be read for the connection, and why not when it cannot. */
 export type Access =
@@ -144,7 +168,12 @@ export type Access =
   | { readonly kind: 'clearing' }
   /** Recording is on, and the host follows no kind with this connection: each kind it planned is one it will not record, or one the connection's own access does not let it read. Nothing is recorded with the connection, and what other connections to the same system recorded is not read with it, so nothing will be shown until that changes. The kinds are listed with their state. */
   | { readonly kind: 'unrecordable'; readonly recording: GraphHistoryRecording }
-  | { readonly kind: 'ready'; readonly recording: GraphHistoryRecording; readonly historyStart: string; readonly depth: number };
+  | {
+      readonly kind: 'ready';
+      readonly recording: GraphHistoryRecording;
+      readonly historyStart: string;
+      readonly depth: number;
+    };
 
 /** What was read of the neighbourhood, and when. */
 export type GraphData = {
@@ -219,7 +248,14 @@ export type FinderResults =
   | { readonly kind: 'idle' }
   | { readonly kind: 'waiting'; readonly state: GraphHistoryTypeState }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphCoverage; readonly scanCut: boolean; readonly pages: number }
+  | {
+      readonly kind: 'ready';
+      readonly found: readonly Found[];
+      readonly more: FinderMore;
+      readonly coverage: GraphCoverage;
+      readonly scanCut: boolean;
+      readonly pages: number;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 export type FinderView = {
@@ -250,7 +286,12 @@ export type VersionsMore =
 export type VersionsView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly versions: readonly GraphVersion[]; readonly more: VersionsMore; readonly scanCut: boolean }
+  | {
+      readonly kind: 'ready';
+      readonly versions: readonly GraphVersion[];
+      readonly more: VersionsMore;
+      readonly scanCut: boolean;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem }
   /** The host has no history of this resource. */
   | { readonly kind: 'absent'; readonly problem: Problem };
@@ -266,13 +307,13 @@ export type GapsView =
 export type ActionsView =
   | { readonly kind: 'idle' | 'unavailable' | 'loading' | 'failed' }
   | {
-    readonly kind: 'ready';
-    readonly runs: readonly GraphActionRun[];
-    readonly more: 'end' | 'available' | 'reading' | 'failed';
-    /** Older pages are held until an explicit refresh or an invalidation of the read's scope. */
-    readonly browsing: boolean;
-    readonly refresh: 'idle' | 'reading' | 'failed';
-  };
+      readonly kind: 'ready';
+      readonly runs: readonly GraphActionRun[];
+      readonly more: 'end' | 'available' | 'reading' | 'failed';
+      /** Older pages are held until an explicit refresh or an invalidation of the read's scope. */
+      readonly browsing: boolean;
+      readonly refresh: 'idle' | 'reading' | 'failed';
+    };
 
 /** The versions, gaps and selected row of the History view, and the action runs of that row's incarnation. */
 export type HistoryView = {
@@ -299,7 +340,11 @@ export type CompareView =
 export type CompareDetail =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly before: GraphVersion | undefined; readonly after: GraphVersion | undefined }
+  | {
+      readonly kind: 'ready';
+      readonly before: GraphVersion | undefined;
+      readonly after: GraphVersion | undefined;
+    }
   | { readonly kind: 'failed' };
 
 /**
@@ -360,7 +405,11 @@ export type CatalogView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   /** `stale`: it was read again and that failed, and what is listed is the list read before. */
-  | { readonly kind: 'ready'; readonly catalog: GraphCatalogResult; readonly stale: Problem | undefined }
+  | {
+      readonly kind: 'ready';
+      readonly catalog: GraphCatalogResult;
+      readonly stale: Problem | undefined;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 /** What the Query view is: the statement in the editor, what came of running it, and what the history holds. */
@@ -414,4 +463,7 @@ export type QueryState = {
   readonly provider: string;
 };
 
-export type InspectorView = { readonly selection: Selection; readonly details: Details | undefined };
+export type InspectorView = {
+  readonly selection: Selection;
+  readonly details: Details | undefined;
+};

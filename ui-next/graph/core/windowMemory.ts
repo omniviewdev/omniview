@@ -54,7 +54,9 @@ export function createWindowMemory(): WindowMemory {
       ran: (text) => {
         const held = normalised(text);
         if (held.trim() !== '' && ran[0] !== held) {
-          changed([held, ...ran.filter((statement) => statement !== held)].slice(0, RECENT_STATEMENTS));
+          changed(
+            [held, ...ran.filter((statement) => statement !== held)].slice(0, RECENT_STATEMENTS),
+          );
         }
       },
       clear: () => {
@@ -78,7 +80,13 @@ export function createWindowMemory(): WindowMemory {
         return;
       }
 
-      recent.set(connection, [{ address, addressKey: key }, ...held.filter((entry) => entry.addressKey !== key)].slice(0, RECENT_MOST));
+      recent.set(
+        connection,
+        [{ address, addressKey: key }, ...held.filter((entry) => entry.addressKey !== key)].slice(
+          0,
+          RECENT_MOST,
+        ),
+      );
     },
   };
 }

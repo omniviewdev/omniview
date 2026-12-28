@@ -64,7 +64,12 @@ export function utf8Length(s: string): number {
 
     if (c < 0x800) {
       n += 1;
-    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+    } else if (
+      c >= 0xd800 &&
+      c <= 0xdbff &&
+      i + 1 < s.length &&
+      (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+    ) {
       n += 2; // a surrogate pair: two code units, four bytes
       i++;
     } else {
@@ -91,7 +96,15 @@ export class Batcher {
   #draining = false;
   /** The retained record waiting for a flush, and whether it has already failed once. */
   #retained: (Queued & { readonly retried: boolean }) | undefined;
-  readonly #st: BatcherStats = { queued: 0, bytes: 0, dropped: 0, sentRecords: 0, sentBatches: 0, failedBatches: 0, failedRecords: 0 };
+  readonly #st: BatcherStats = {
+    queued: 0,
+    bytes: 0,
+    dropped: 0,
+    sentRecords: 0,
+    sentBatches: 0,
+    failedBatches: 0,
+    failedRecords: 0,
+  };
 
   constructor(opts: BatcherOptions) {
     this.#o = {
@@ -247,7 +260,11 @@ export class Batcher {
         this.#failures = Math.min(this.#failures + 1, 4);
         this.#st.failedBatches++;
         // A retained record that has not failed before waits for the next flush; the rest of the batch is dropped.
-        const retry = retained !== undefined && !retained.retried && this.#retained === undefined && this.#o.level() !== 'off';
+        const retry =
+          retained !== undefined &&
+          !retained.retried &&
+          this.#retained === undefined &&
+          this.#o.level() !== 'off';
         if (retry) {
           this.#retained = { ...retained, retried: true };
         }
@@ -264,40 +281,42 @@ export class Batcher {
       p = Promise.reject(new Error('ingest threw'));
     }
 
-    this.#inFlight = Promise.resolve(p).then(
-      () => {
-        done(true);
-      },
-      () => {
-        done(false);
-      },
-    ).finally(() => {
-      this.#inFlight = undefined;
-      const again = this.#again;
-      this.#again = false;
-      if (this.#o.level() === 'off') {
-        return; // switched off while in flight: no follow-up work
-      }
-
-      if (this.#failures === 0) {
-        if (again || truncated || this.length >= this.#o.flushAtCount) {
-          this.#flushSoon();
-        } else if (this.length > 0 || this.#retained !== undefined) {
-          this.markDirty();
+    this.#inFlight = Promise.resolve(p)
+      .then(
+        () => {
+          done(true);
+        },
+        () => {
+          done(false);
+        },
+      )
+      .finally(() => {
+        this.#inFlight = undefined;
+        const again = this.#again;
+        this.#again = false;
+        if (this.#o.level() === 'off') {
+          return; // switched off while in flight: no follow-up work
         }
 
-        return;
-      }
+        if (this.#failures === 0) {
+          if (again || truncated || this.length >= this.#o.flushAtCount) {
+            this.#flushSoon();
+          } else if (this.length > 0 || this.#retained !== undefined) {
+            this.markDirty();
+          }
 
-      // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host. A
-      // size flush or an interval armed while the batch was in flight used the old delay: re-arm at the backed-off one.
-      // `again` alone (an aggregate's interval fell due in flight, nothing queued) still needs that interval.
-      const armed = this.#timer !== undefined || this.#soon !== undefined;
-      this.#cancelTimers();
-      if (again || armed || this.length > 0 || this.#retained !== undefined) {
-        this.markDirty();
-      }
-    });
+          return;
+        }
+
+        // After a failure, wait for the backed-off interval instead of firing the rest of the queue at a struggling host. A
+        // size flush or an interval armed while the batch was in flight used the old delay: re-arm at the backed-off one.
+        // `again` alone (an aggregate's interval fell due in flight, nothing queued) still needs that interval.
+        const armed = this.#timer !== undefined || this.#soon !== undefined;
+        this.#cancelTimers();
+        if (again || armed || this.length > 0 || this.#retained !== undefined) {
+          this.markDirty();
+        }
+      });
     return this.#inFlight;
   }
 
@@ -319,7 +338,11 @@ export class Batcher {
 
   stats(): Readonly<BatcherStats> {
     const retained = this.#retained === undefined ? 0 : 1;
-    return { ...this.#st, queued: this.length + retained, bytes: this.#bytes + (this.#retained?.size ?? 0) };
+    return {
+      ...this.#st,
+      queued: this.length + retained,
+      bytes: this.#bytes + (this.#retained?.size ?? 0),
+    };
   }
 
   /**
@@ -335,7 +358,10 @@ export class Batcher {
         continue;
       }
 
-      if (this.#o.level() === 'off' || (flushed && this.length === 0 && this.#droppedPending === 0 && this.#retained === undefined)) {
+      if (
+        this.#o.level() === 'off' ||
+        (flushed && this.length === 0 && this.#droppedPending === 0 && this.#retained === undefined)
+      ) {
         return;
       }
 

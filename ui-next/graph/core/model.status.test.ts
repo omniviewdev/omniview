@@ -3,7 +3,22 @@ import { graphLenses } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { deltaOf } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
-import { address, edge, HOST_FACTS, info, keyOf, neighbourhood, node, nodeChange, opened, REQUEST, settle, STATUS_SINCE, world, type World } from '../testing';
+import {
+  address,
+  edge,
+  HOST_FACTS,
+  info,
+  keyOf,
+  neighbourhood,
+  node,
+  nodeChange,
+  opened,
+  REQUEST,
+  settle,
+  STATUS_SINCE,
+  world,
+  type World,
+} from '../testing';
 
 // The host's setting `graph.liveStatus` decides whether a page asks for the status of the resources it shows and draws it. It is off until a person turns it on. Off, the page asks for no status fact and draws none: nothing of
 // live status runs. On, the page reads the current graph with `status` and `statusRole`, draws only what that read said, and never moves a node for it. A flow asks for the facts that the host says as chips of its own (`HOST_FACTS`) whatever the setting says, and for the
@@ -18,14 +33,25 @@ const ASKED = [...FACTS, ...HOST_FACTS, STATUS_SINCE];
 const instant = (after: number): string => String((1_700_000_000_000 + after) * 1_000);
 
 const answer = (after: number, role?: StatusRole, word = WORD) => ({
-  ...neighbourhood([
-    { ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { team: 'East' } },
-    { ...node('sprockets', 's1', 1, 'live', CHECKOUT), attributes: { team: 'East', ...(role === undefined ? {} : { status: word, statusRole: role }) } },
-  ], [edge(0, 1)]),
+  ...neighbourhood(
+    [
+      { ...node('widgets', 'w1', 0, 'live', CHECKOUT), attributes: { team: 'East' } },
+      {
+        ...node('sprockets', 's1', 1, 'live', CHECKOUT),
+        attributes: {
+          team: 'East',
+          ...(role === undefined ? {} : { status: word, statusRole: role }),
+        },
+      },
+    ],
+    [edge(0, 1)],
+  ),
   settled: instant(after),
 });
-const modified = (after: number) => nodeChange('modified', instant(after), 'sprockets', 's1', '', CHECKOUT);
-const statusOf = (made: World) => made.model.getSnapshot().scene?.nodes.find(({ id }) => id === SUBJECT)?.status;
+const modified = (after: number) =>
+  nodeChange('modified', instant(after), 'sprockets', 's1', '', CHECKOUT);
+const statusOf = (made: World) =>
+  made.model.getSnapshot().scene?.nodes.find(({ id }) => id === SUBJECT)?.status;
 
 /** A page that draws a flow, and was told the setting is on before its first read. */
 async function live() {
@@ -50,9 +76,15 @@ describe('live graph status', () => {
     await settle();
 
     expect(statusOf(made)).toBeUndefined();
-    expect(made.model.getSnapshot().scene?.byId.get(SUBJECT)?.attributes, 'nor do the details of the resource hold what was not asked for').toEqual({ team: 'East' });
+    expect(
+      made.model.getSnapshot().scene?.byId.get(SUBJECT)?.attributes,
+      'nor do the details of the resource hold what was not asked for',
+    ).toEqual({ team: 'East' });
     made.bindings.more(deltaOf({ nodes: [modified(2_000)] }));
-    expect(calls.every(({ request }) => request.attributes === undefined), 'no read asked for it').toBe(true);
+    expect(
+      calls.every(({ request }) => request.attributes === undefined),
+      'no read asked for it',
+    ).toBe(true);
   });
 
   it('asks for no status in rings, which draw none, and asks for it once the page draws a flow', async () => {
@@ -72,7 +104,9 @@ describe('live graph status', () => {
     expect(statusOf(made)).toEqual({ role: 'error', label: WORD });
 
     made.model.setProjection(undefined, false, 'rings');
-    expect(calls[2]?.request, 'and for none when it draws rings again').not.toHaveProperty('attributes');
+    expect(calls[2]?.request, 'and for none when it draws rings again').not.toHaveProperty(
+      'attributes',
+    );
     calls[2]?.resolve(answer(3_000, 'error'));
     await settle();
     expect(statusOf(made)).toBeUndefined();
@@ -85,12 +119,17 @@ describe('live graph status', () => {
     calls[0]?.resolve(answer(1_000));
     await settle();
     made.model.setProjection(undefined, false, 'flow');
-    expect(calls[1]?.request.attributes, 'a flow asks for the facts of the host alone while the setting is off').toEqual(HOST_FACTS);
+    expect(
+      calls[1]?.request.attributes,
+      'a flow asks for the facts of the host alone while the setting is off',
+    ).toEqual(HOST_FACTS);
     const before = made.model.getSnapshot().scene;
     expect(statusOf(made)).toBeUndefined();
 
     made.model.setLiveStatus(true);
-    expect(calls[1]?.cancelled(), 'and the binding that asks for the status replaces it').toBe(true);
+    expect(calls[1]?.cancelled(), 'and the binding that asks for the status replaces it').toBe(
+      true,
+    );
     expect(calls[2]?.request.attributes).toEqual(ASKED);
     calls[2]?.resolve(answer(2_000, 'attention'));
     await settle();
@@ -98,7 +137,12 @@ describe('live graph status', () => {
     const after = made.model.getSnapshot().scene;
     expect(statusOf(made)).toEqual({ role: 'attention', label: WORD });
     expect(after?.nodes.map(({ id }) => id)).toEqual(before?.nodes.map(({ id }) => id));
-    expect(after).toMatchObject({ centreId: before?.centreId, direction: before?.direction, groups: before?.groups, edges: before?.edges });
+    expect(after).toMatchObject({
+      centreId: before?.centreId,
+      direction: before?.direction,
+      groups: before?.groups,
+      edges: before?.edges,
+    });
     expect(calls).toHaveLength(3);
   });
 
@@ -137,8 +181,14 @@ describe('live graph status', () => {
     expect(held?.request.attributes).toEqual(ASKED);
     made.model.setLiveStatus(false);
     expect(held?.cancelled()).toBe(true);
-    expect(statusOf(made), 'nothing is drawn from the read that was answered before').toBeUndefined();
-    expect(calls[4]?.request.attributes, 'and the binding that replaces it asks for the status of none').toEqual(HOST_FACTS);
+    expect(
+      statusOf(made),
+      'nothing is drawn from the read that was answered before',
+    ).toBeUndefined();
+    expect(
+      calls[4]?.request.attributes,
+      'and the binding that replaces it asks for the status of none',
+    ).toEqual(HOST_FACTS);
     calls[4]?.resolve(answer(4_000));
     await settle();
 
@@ -192,7 +242,9 @@ describe('live graph status', () => {
     made.host.calls.info[0]?.resolve(info());
     await settle();
 
-    expect(made.host.calls.neighbourhood.map(({ request }) => [request.at, request.attributes])).toEqual([
+    expect(
+      made.host.calls.neighbourhood.map(({ request }) => [request.at, request.attributes]),
+    ).toEqual([
       [at, ['zone', ...HOST_FACTS]],
       ['', [...FACTS, 'zone', ...HOST_FACTS, STATUS_SINCE]],
     ]);
@@ -203,7 +255,10 @@ describe('live graph status', () => {
     const made = await opened();
     expect(made.model.getSnapshot().animate, 'off by default').toBe(false);
     made.model.setLiveStatus(true);
-    expect(made.model.getSnapshot().animate, 'rings draw no status and play no motion, whatever the setting says').toBe(false);
+    expect(
+      made.model.getSnapshot().animate,
+      'rings draw no status and play no motion, whatever the setting says',
+    ).toBe(false);
     made.model.setProjection(undefined, false, 'flow');
     expect(made.model.getSnapshot().animate).toBe(true);
     made.model.setLiveStatus(false);

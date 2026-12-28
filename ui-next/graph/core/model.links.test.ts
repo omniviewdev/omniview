@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { STATUS_LINE } from '../words';
-import { address, COMPLETE, edge, farNode, keyEdge, neighbourhood, node, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
+import {
+  address,
+  COMPLETE,
+  edge,
+  farNode,
+  keyEdge,
+  neighbourhood,
+  node,
+  opened,
+  PLUGIN,
+  REQUEST,
+  settle,
+  type World,
+} from '../testing';
 import { MAX_NODES } from './model';
 import { compareMarksOf, sayOf, statusLineOf } from './present';
 
@@ -10,7 +23,10 @@ import { compareMarksOf, sayOf, statusLineOf } from './present';
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = address('widgets', 'w1', CHECKOUT);
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+const READ = neighbourhood(
+  [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+  [edge(0, 1)],
+);
 const TARGET = { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE } };
 const EARLIER = '1699990000000000';
 
@@ -31,7 +47,10 @@ async function followed(options: Parameters<typeof opened>[0] = {}) {
 }
 
 /** The binding of the feed of the resource that is shown, apart from the feed of the connection. */
-const feedOf = (made: World) => made.bindings.held('changes').find((binding) => typeof binding.request === 'object' && 'target' in binding.request);
+const feedOf = (made: World) =>
+  made.bindings
+    .held('changes')
+    .find((binding) => typeof binding.request === 'object' && 'target' in binding.request);
 
 describe('the links the page asks for', () => {
   it('names none on an untouched page: the hub’s default applies', async () => {
@@ -43,20 +62,33 @@ describe('the links the page asks for', () => {
     ]);
   });
 
-  it.each(['off', 'all'] as const)('asks for %s once it is chosen, in one read of the graph that ends the one before', async (mode) => {
-    const made = await opened();
-    made.model.setLinks(mode);
+  it.each(['off', 'all'] as const)(
+    'asks for %s once it is chosen, in one read of the graph that ends the one before',
+    async (mode) => {
+      const made = await opened();
+      made.model.setLinks(mode);
 
-    expect(made.model.getSnapshot().ui.links).toBe(mode);
-    expect(made.host.calls.neighbourhood).toHaveLength(2);
-    expect(made.host.calls.neighbourhood[1]?.request).toEqual({ target: TARGET, at: '', up: 2, down: 2, relationships: [], maxNodes: MAX_NODES, links: mode });
-  });
+      expect(made.model.getSnapshot().ui.links).toBe(mode);
+      expect(made.host.calls.neighbourhood).toHaveLength(2);
+      expect(made.host.calls.neighbourhood[1]?.request).toEqual({
+        target: TARGET,
+        at: '',
+        up: 2,
+        down: 2,
+        relationships: [],
+        maxNodes: MAX_NODES,
+        links: mode,
+      });
+    },
+  );
 
   it('reads once for each choice, none for the one it already holds, and leaves out the default when it is chosen again', async () => {
     const made = await followed();
     const before = made.host.calls.neighbourhood.length;
     made.model.setLinks('strong');
-    expect(made.host.calls.neighbourhood, 'the choice that stands is no new read').toHaveLength(before);
+    expect(made.host.calls.neighbourhood, 'the choice that stands is no new read').toHaveLength(
+      before,
+    );
 
     made.model.setLinks('off');
     expect(made.host.calls.neighbourhood).toHaveLength(before + 1);
@@ -101,7 +133,9 @@ describe('the links the page asks for', () => {
     }
 
     expect(made.host.calls.changes.at(-1)?.request).toMatchObject({ target: TARGET, links: 'off' });
-    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([{ links: 'off' }]);
+    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([
+      { links: 'off' },
+    ]);
   });
 
   it('is read by the host again for a change under the weak links, as under any other', async () => {
@@ -112,7 +146,9 @@ describe('the links the page asks for', () => {
       await settle();
     }
 
-    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([{ links: 'all' }]);
+    expect(made.bindings.held('neighbourhood').map(({ request }) => request)).toMatchObject([
+      { links: 'all' },
+    ]);
     const before = made.host.calls.neighbourhood.length;
     made.signal({ data: true });
     expect(made.host.calls.neighbourhood).toHaveLength(before + 1);
@@ -120,10 +156,15 @@ describe('the links the page asks for', () => {
   });
 
   it('is asked at both times of a comparison and of the changes between them', async () => {
-    const made = await opened({ params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' }, memory: { links: 'all' } });
+    const made = await opened({
+      params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' },
+      memory: { links: 'all' },
+    });
 
     expect(made.host.calls.neighbourhood.map((call) => call.request.links)).toEqual(['all', 'all']);
-    expect(made.host.calls.changes.find((call) => call.request.limit === 0)?.request.links).toBe('all');
+    expect(made.host.calls.changes.find((call) => call.request.limit === 0)?.request.links).toBe(
+      'all',
+    );
   });
 
   it('draws what the hub answered for the choice and nothing of the answer before it', async () => {
@@ -141,7 +182,9 @@ describe('a resource that a link brought from another plugin', () => {
 
   async function selected() {
     const made = await opened();
-    made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR], [keyEdge(0, 1)]));
+    made.host.calls.neighbourhood[0]?.resolve(
+      neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR], [keyEdge(0, 1)]),
+    );
     await settle();
     made.model.select({ kind: 'node', id: FAR.resource.addressKey });
     return made;
@@ -150,7 +193,11 @@ describe('a resource that a link brought from another plugin', () => {
   it('has its versions read from the connection that holds it, not from the one the page is about', async () => {
     const made = await selected();
 
-    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({ pluginID: 'orbit', route: { connection: 'east' }, reference: { address: { id: 'lb-1' } } });
+    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({
+      pluginID: 'orbit',
+      route: { connection: 'east' },
+      reference: { address: { id: 'lb-1' } },
+    });
   });
 
   it('does not make the History view about a resource of another connection: the page keeps its own', async () => {
@@ -164,33 +211,56 @@ describe('a resource that a link brought from another plugin', () => {
     const made = await selected();
     await settle();
 
-    expect(made.host.calls.coverage.at(-1)?.request.units?.map((unit) => unit.type)).toEqual(['widgets']);
+    expect(made.host.calls.coverage.at(-1)?.request.units?.map((unit) => unit.type)).toEqual([
+      'widgets',
+    ]);
   });
 });
 
 describe('a choice of links, while a comparison and the axis are drawn', () => {
   const ROUTE = { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' };
   const FAR_ONE = farNode('orbit', 'east', 'balancers', 'lb-1', 1);
-  const BOTH = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), FAR_ONE], [keyEdge(0, 1)]);
+  const BOTH = neighbourhood(
+    [node('widgets', 'w1', 0, 'live', CHECKOUT), FAR_ONE],
+    [keyEdge(0, 1)],
+  );
 
   async function compared(): Promise<World> {
     const made = await opened({ params: ROUTE });
     made.host.calls.neighbourhood[0]?.resolve(BOTH);
     made.host.calls.neighbourhood[1]?.resolve(BOTH);
-    made.host.calls.changes.find((call) => call.request.limit === 0)?.resolve({ nodes: [{ kind: 'modified', at: '1699995000000000', atGap: '', resource: FAR_ONE.resource }], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    made.host.calls.changes
+      .find((call) => call.request.limit === 0)
+      ?.resolve({
+        nodes: [
+          { kind: 'modified', at: '1699995000000000', atGap: '', resource: FAR_ONE.resource },
+        ],
+        edges: [],
+        next: '',
+        coverage: COMPLETE,
+        truncation: { truncated: false, causes: [] },
+      });
     await settle();
     return made;
   }
 
   it('reads both times and the changes between them once for it, in the mode', async () => {
     const made = await compared();
-    const before = { hoods: made.host.calls.neighbourhood.length, changes: made.host.calls.changes.length };
+    const before = {
+      hoods: made.host.calls.neighbourhood.length,
+      changes: made.host.calls.changes.length,
+    };
     made.model.setLinks('off');
     made.model.setLinks('off');
 
     expect(made.host.calls.neighbourhood).toHaveLength(before.hoods + 2);
-    expect(made.host.calls.neighbourhood.slice(-2).map((call) => call.request.links)).toEqual(['off', 'off']);
-    expect(made.host.calls.changes.slice(before.changes).filter((call) => call.request.limit === 0)).toHaveLength(1);
+    expect(made.host.calls.neighbourhood.slice(-2).map((call) => call.request.links)).toEqual([
+      'off',
+      'off',
+    ]);
+    expect(
+      made.host.calls.changes.slice(before.changes).filter((call) => call.request.limit === 0),
+    ).toHaveLength(1);
   });
 
   it('reads the versions of a changed resource of another connection from the connection that holds it', async () => {
@@ -198,12 +268,22 @@ describe('a choice of links, while a comparison and the axis are drawn', () => {
     made.model.select({ kind: 'node', id: FAR_ONE.resource.addressKey });
     await settle();
 
-    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({ pluginID: 'orbit', route: { connection: 'east' } });
+    expect(made.host.calls.history.at(-1)?.request.target).toMatchObject({
+      pluginID: 'orbit',
+      route: { connection: 'east' },
+    });
   });
 
   it('reads the changes of the axis again once for it, from the start of the range', async () => {
     const made = await followed();
-    made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] }, settled: SETTLED });
+    made.host.calls.changes[0]?.resolve({
+      nodes: [],
+      edges: [],
+      next: '',
+      coverage: COMPLETE,
+      truncation: { truncated: false, causes: [] },
+      settled: SETTLED,
+    });
     await settle();
     const before = made.host.calls.changes.filter((call) => call.request.limit !== 0).length;
     made.model.setLinks('all');
@@ -218,15 +298,28 @@ describe('a choice of links, while a comparison and the axis are drawn', () => {
 describe('the status line of a read with links', () => {
   const marksOf = (made: World): readonly string[] => {
     const state = made.model.getSnapshot();
-    return statusLineOf(state, sayOf('utc', 'UTC', state.now)).flatMap((item) => ('badge' in item ? [item.badge.label] : []));
+    return statusLineOf(state, sayOf('utc', 'UTC', state.now)).flatMap((item) =>
+      'badge' in item ? [item.badge.label] : [],
+    );
   };
 
   it('says by one mark that the links are not all known while the hub says a connection is still being listed, and names no connection', async () => {
     const made = await opened();
-    made.host.calls.neighbourhood[0]?.resolve({ ...READ, coverage: { ...COMPLETE, indexing: [{ plugin: 'other', connection: 'east', type: 'gadgets', state: 'listing' }, { plugin: 'other', connection: 'west', type: 'gadgets', state: 'cold' }] } });
+    made.host.calls.neighbourhood[0]?.resolve({
+      ...READ,
+      coverage: {
+        ...COMPLETE,
+        indexing: [
+          { plugin: 'other', connection: 'east', type: 'gadgets', state: 'listing' },
+          { plugin: 'other', connection: 'west', type: 'gadgets', state: 'cold' },
+        ],
+      },
+    });
     await settle();
 
-    expect(marksOf(made).filter((label) => label === STATUS_LINE.marks.linksIndexing.label)).toHaveLength(1);
+    expect(
+      marksOf(made).filter((label) => label === STATUS_LINE.marks.linksIndexing.label),
+    ).toHaveLength(1);
   });
 
   it('says nothing of the probable links being old while they are chosen: the hub tells a change that only they make, as it does of the sure ones', async () => {
@@ -238,14 +331,27 @@ describe('the status line of a read with links', () => {
   });
 
   it('says nothing of it of a comparison that ends now either', async () => {
-    const made = await opened({ params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' }, memory: { links: 'all' } });
+    const made = await opened({
+      params: { ...paramsOf(REQUEST), at: EARLIER, compare: 'live' },
+      memory: { links: 'all' },
+    });
     made.host.calls.neighbourhood[0]?.resolve(READ);
     made.host.calls.neighbourhood[1]?.resolve(READ);
-    made.host.calls.changes.find((call) => call.request.limit === 0)?.resolve({ nodes: [], edges: [], next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    made.host.calls.changes
+      .find((call) => call.request.limit === 0)
+      ?.resolve({
+        nodes: [],
+        edges: [],
+        next: '',
+        coverage: COMPLETE,
+        truncation: { truncated: false, causes: [] },
+      });
     await settle();
 
     const state = made.model.getSnapshot();
-    expect(compareMarksOf(state, sayOf('utc', 'UTC', state.now)).map((mark) => mark.label)).not.toContain('Probable as read');
+    expect(
+      compareMarksOf(state, sayOf('utc', 'UTC', state.now)).map((mark) => mark.label),
+    ).not.toContain('Probable as read');
   });
 
   it('says nothing of it when the hub says every type is listed', async () => {

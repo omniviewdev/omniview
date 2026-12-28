@@ -6,7 +6,10 @@ import { OFFERED_COLUMN } from './linkedColumns';
 // the form in which the choice is kept for the host to give back (`PageMemory`): plain data, written only by `keepSort` and read only by `keptSort`, which trusts nothing it reads.
 
 /** Whether `column` names a column of the table that sorts: one that declares a sort key. A column with none has no sort button, and a name that is no column is none. */
-export function sortsBy<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, column: string): boolean {
+export function sortsBy<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  column: string,
+): boolean {
   return columns.some((candidate) => candidate.id === column && candidate.sortKey !== undefined);
 }
 
@@ -15,7 +18,11 @@ export function sortsBy<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, col
  * column that does not sort is skipped and not an error: a plugin that came back with other columns, or one that wrote a default for a column it has not given a key yet, is drawn as a list was drawn before.
  * The sort it gives back is the one it was given, so a caller that compares sorts by identity sees no change.
  */
-export function sortInForce<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, chosen: DataTableSort | undefined, fallback: DataTableSort | undefined): DataTableSort | undefined {
+export function sortInForce<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  chosen: DataTableSort | undefined,
+  fallback: DataTableSort | undefined,
+): DataTableSort | undefined {
   if (chosen !== undefined && sortsBy(columns, chosen.column)) {
     return chosen;
   }
@@ -24,14 +31,21 @@ export function sortInForce<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>,
 }
 
 /** The sort the person chose, read back from what the host held for the page: nothing unless it is a column and a direction, of a column that sorts now or of one that another plugin adds, which may come after the page does. */
-export function keptSort<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, kept: unknown): DataTableSort | undefined {
+export function keptSort<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  kept: unknown,
+): DataTableSort | undefined {
   const sort = typeof kept === 'object' && kept !== null && 'sort' in kept ? kept.sort : undefined;
   if (typeof sort !== 'object' || sort === null || !('column' in sort) || !('direction' in sort)) {
     return undefined;
   }
 
   const { column, direction } = sort;
-  return typeof column === 'string' && (direction === 'ascending' || direction === 'descending') && (sortsBy(columns, column) || column.startsWith(OFFERED_COLUMN)) ? { column, direction } : undefined;
+  return typeof column === 'string' &&
+    (direction === 'ascending' || direction === 'descending') &&
+    (sortsBy(columns, column) || column.startsWith(OFFERED_COLUMN))
+    ? { column, direction }
+    : undefined;
 }
 
 /** What the page writes once the person chose `sort`: what the host held, with the sort set in it, so that whatever else the host keeps for the tab stays. A value that is no record is started again. */

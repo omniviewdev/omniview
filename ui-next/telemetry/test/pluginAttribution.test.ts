@@ -19,14 +19,16 @@ import { FakeTime, RecordingRecorder, seqRandom } from './fakes';
 
 // The manifest's `telemetry.ui` block as the SDK writes it (plugin-sdk config.UITelemetrySpec): lists, and attribute keys in full.
 const MANIFEST: PluginTelemetryManifest = {
-  spans: [{
-    name: 'widgets.load',
-    attributes: [
-      { key: 'plugin.mode', type: 'enum', values: ['watch', 'list'] },
-      { key: 'plugin.pages', type: 'int', min: 0, max: 100 },
-      { key: 'plugin.cached', type: 'bool' },
-    ],
-  }],
+  spans: [
+    {
+      name: 'widgets.load',
+      attributes: [
+        { key: 'plugin.mode', type: 'enum', values: ['watch', 'list'] },
+        { key: 'plugin.pages', type: 'int', min: 0, max: 100 },
+        { key: 'plugin.cached', type: 'bool' },
+      ],
+    },
+  ],
   events: [{ name: 'drawer.opened' }],
   metrics: [
     { name: 'cache.miss', instrument: 'counter' },
@@ -46,7 +48,13 @@ function setup(enabled = true) {
   let on = enabled;
   let epoch = 0;
   const factory = createPluginTelemetryFactory({
-    recorder: rec, clock: time, contexts, ids: new IdGenerator(seqRandom(11)), enabled: () => on, epoch: () => epoch, defineMetric: (n, d) => defined.push([n, d]),
+    recorder: rec,
+    clock: time,
+    contexts,
+    ids: new IdGenerator(seqRandom(11)),
+    enabled: () => on,
+    epoch: () => epoch,
+    defineMetric: (n, d) => defined.push([n, d]),
   });
   // Like index.ts: switching off bumps the epoch.
   const setOn = (v: boolean) => {
@@ -60,14 +68,25 @@ function setup(enabled = true) {
   return { time, rec, contexts, factory, defined, setOn };
 }
 
-const rejected = (rec: RecordingRecorder, reason: string) => rec.countOf(METRIC.PLUGIN_REJECTED, (a) => a[ATTR.TELEMETRY_REASON] === reason);
+const rejected = (rec: RecordingRecorder, reason: string) =>
+  rec.countOf(METRIC.PLUGIN_REJECTED, (a) => a[ATTR.TELEMETRY_REASON] === reason);
 
 test('the host stamps the plugin id; a plugin cannot set or spoof it', () => {
   const { rec, factory } = setup();
   const t = factory.forPlugin('acme', MANIFEST);
-  t.recordSpan('widgets.load', { 'plugin.mode': 'watch', [ATTR.PLUGIN_ID]: 'someone-else', 'omniview.outcome': 'success' }, 1, 2, false);
+  t.recordSpan(
+    'widgets.load',
+    { 'plugin.mode': 'watch', [ATTR.PLUGIN_ID]: 'someone-else', 'omniview.outcome': 'success' },
+    1,
+    2,
+    false,
+  );
   const span = rec.spans[0];
-  assert.equal(span.name, 'plugin.acme.widgets.load', 'namespaced: cannot collide with host or other plugins');
+  assert.equal(
+    span.name,
+    'plugin.acme.widgets.load',
+    'namespaced: cannot collide with host or other plugins',
+  );
   assert.deepEqual(span.attrs, { 'plugin.mode': 'watch', [ATTR.PLUGIN_ID]: 'acme' });
   assert.ok(Object.isFrozen(t));
 });
@@ -84,7 +103,13 @@ test('only declared names, declared attribute keys and declared values are accep
   t.recordSpan('widgets.load', { 'plugin.pages': 101 }, 1, 2, false); // out of range
   t.recordSpan('widgets.load', { 'plugin.pages': 1.5 }, 1, 2, false); // not an int
   t.recordSpan('widgets.load', { 'plugin.cached': 'yes' }, 1, 2, false); // not a bool
-  t.recordSpan('widgets.load', { 'plugin.mode': 'list', 'plugin.pages': 3, 'plugin.cached': true }, 1, 2, true);
+  t.recordSpan(
+    'widgets.load',
+    { 'plugin.mode': 'list', 'plugin.pages': 3, 'plugin.cached': true },
+    1,
+    2,
+    true,
+  );
   t.event('drawer.opened');
   t.count('cache.miss', 2);
   t.observe('decode.ms', 7);
@@ -92,13 +117,27 @@ test('only declared names, declared attribute keys and declared values are accep
   assert.equal(rejected(rec, 'bad_attribute'), 6);
   assert.equal(rec.spans.length, 1);
   assert.equal(rec.spans[0].status, 'error');
-  assert.deepEqual(rec.spans[0].attrs, { 'plugin.mode': 'list', 'plugin.pages': 3, 'plugin.cached': true, [ATTR.PLUGIN_ID]: 'acme' });
-  assert.deepEqual(rec.events.map((e) => e.name), ['plugin.acme.drawer.opened']);
-  assert.deepEqual(rec.counts.filter((c) => c.name.startsWith('plugin.')).map((c) => [c.name, c.value]), [['plugin.acme.cache.miss', 2]]);
-  assert.deepEqual(rec.hist.map((h) => [h.name, h.value, h.attrs[ATTR.PLUGIN_ID]]), [['plugin.acme.decode.ms', 7, 'acme']]);
+  assert.deepEqual(rec.spans[0].attrs, {
+    'plugin.mode': 'list',
+    'plugin.pages': 3,
+    'plugin.cached': true,
+    [ATTR.PLUGIN_ID]: 'acme',
+  });
+  assert.deepEqual(
+    rec.events.map((e) => e.name),
+    ['plugin.acme.drawer.opened'],
+  );
+  assert.deepEqual(
+    rec.counts.filter((c) => c.name.startsWith('plugin.')).map((c) => [c.name, c.value]),
+    [['plugin.acme.cache.miss', 2]],
+  );
+  assert.deepEqual(
+    rec.hist.map((h) => [h.name, h.value, h.attrs[ATTR.PLUGIN_ID]]),
+    [['plugin.acme.decode.ms', 7, 'acme']],
+  );
 });
 
-test('declared metrics are registered under the plugin, a histogram without bounds with its unit\'s defaults', () => {
+test("declared metrics are registered under the plugin, a histogram without bounds with its unit's defaults", () => {
   const { factory, defined } = setup();
   factory.forPlugin('acme', MANIFEST);
   assert.deepEqual(defined, [
@@ -108,7 +147,10 @@ test('declared metrics are registered under the plugin, a histogram without boun
     ['plugin.acme.cache.miss', { instrument: 'counter', unit: '1' }],
   ]);
   for (const bounds of Object.values(DEFAULT_BOUNDS)) {
-    assert.ok(bounds.length <= 20 && bounds.every((b, i) => i === 0 || b > bounds[i - 1]), 'defaults are what the SDK would accept');
+    assert.ok(
+      bounds.length <= 20 && bounds.every((b, i) => i === 0 || b > bounds[i - 1]),
+      'defaults are what the SDK would accept',
+    );
   }
 
   assert.deepEqual(defaultBounds('s'), DEFAULT_BOUNDS.s);
@@ -127,7 +169,13 @@ test('the page checks the block again and leaves out each declaration it cannot 
       { name: 'bad.enum', attributes: [{ key: 'plugin.mode', type: 'enum', values: [] }] },
       { name: 'free.text', attributes: [{ key: 'plugin.text', type: 'string' }] },
       { name: 'bad.int', attributes: [{ key: 'plugin.n', type: 'int', min: 5, max: 1 }] },
-      { name: 'repeated.key', attributes: [{ key: 'plugin.a', type: 'bool' }, { key: 'plugin.a', type: 'bool' }] },
+      {
+        name: 'repeated.key',
+        attributes: [
+          { key: 'plugin.a', type: 'bool' },
+          { key: 'plugin.a', type: 'bool' },
+        ],
+      },
     ],
     metrics: [
       { name: 'unordered', instrument: 'histogram', bounds: [10, 1] },
@@ -171,15 +219,27 @@ test('per-plugin token bucket, and a host cap over what the loader asks', () => 
   t.event('drawer.opened');
   t.event('drawer.opened');
   assert.equal(rec.events.length, 6, 'one token per second');
-  const greedy = factory.forPlugin('greedy', { events: [{ name: 'e' }] }, { perSecond: 1e6, burst: 1e6 });
+  const greedy = factory.forPlugin(
+    'greedy',
+    { events: [{ name: 'e' }] },
+    { perSecond: 1e6, burst: 1e6 },
+  );
   for (let i = 0; i < 1000; i++) {
     greedy.event('e');
   }
 
-  assert.equal(rec.events.filter((e) => e.name === 'plugin.greedy.e').length, 200, 'host max burst');
+  assert.equal(
+    rec.events.filter((e) => e.name === 'plugin.greedy.e').length,
+    200,
+    'host max burst',
+  );
   const other = factory.forPlugin('quiet', { events: [{ name: 'e' }] });
   other.event('e');
-  assert.equal(rec.events.at(-1)!.name, 'plugin.quiet.e', 'one plugin exhausting its bucket does not starve another');
+  assert.equal(
+    rec.events.at(-1)!.name,
+    'plugin.quiet.e',
+    'one plugin exhausting its bucket does not starve another',
+  );
 });
 
 test('telemetry is issued only for valid ids; a page loaded again supersedes the old handle', () => {
@@ -192,7 +252,11 @@ test('telemetry is issued only for valid ids; a page loaded again supersedes the
   first.event('drawer.opened');
   second.event('drawer.opened');
   second.event('reloaded');
-  assert.deepEqual(rec.events.map((e) => e.name), ['plugin.acme.reloaded'], 'the old handle records nothing; the new one has the new block');
+  assert.deepEqual(
+    rec.events.map((e) => e.name),
+    ['plugin.acme.reloaded'],
+    'the old handle records nothing; the new one has the new block',
+  );
   assert.equal(rejected(rec, 'undeclared'), 1, 'the old handle counts nothing either');
 });
 
@@ -248,7 +312,11 @@ test('a span is fenced to the enabled period it began in', () => {
   setOn(false);
   setOn(true);
   acrossSwitch.end();
-  assert.equal(rec.spans.length, 0, 'begun before an off → on switch: not recorded in the new period');
+  assert.equal(
+    rec.spans.length,
+    0,
+    'begun before an off → on switch: not recorded in the new period',
+  );
 
   const same = t.startSpan('widgets.load');
   time.advance(500);
@@ -280,10 +348,21 @@ test('source dispatches retain the initiating interaction across awaits, without
   };
   const uninstall = transport.installFetchInterceptor(host);
   let epoch = 0;
-  const tracer = { contexts, ids, clock, transport, enabled: () => true, epoch: () => epoch, allow: BINDING_ALLOW_LIST };
+  const tracer = {
+    contexts,
+    ids,
+    clock,
+    transport,
+    enabled: () => true,
+    epoch: () => epoch,
+    allow: BINDING_ALLOW_LIST,
+  };
   const adapt = adaptRuntimeSpans({
-    ...tracer, tracer, recorder,
-    sourceTelemetryKind: (id, type) => id === 'acme' && type === 'native:widgets' ? 'widget' : undefined,
+    ...tracer,
+    tracer,
+    recorder,
+    sourceTelemetryKind: (id, type) =>
+      id === 'acme' && type === 'native:widgets' ? 'widget' : undefined,
   });
   const input = { traceId: ids.traceId(), spanId: ids.spanId(), sampled: false };
   contexts.setAmbient(input, 1);
@@ -296,7 +375,13 @@ test('source dispatches retain the initiating interaction across awaits, without
   assert.equal(contexts.active(), undefined);
   contexts.setAmbient({ ...input, traceId: ids.traceId() }, 100);
   await source.call('Sync', invoke);
-  source.finish('frontend.source_view.sync', { [ATTR.OUTCOME]: 'error', [ATTR.ERROR_TYPE]: 'unknown' }, clock.now() - 10, clock.now(), true);
+  source.finish(
+    'frontend.source_view.sync',
+    { [ATTR.OUTCOME]: 'error', [ATTR.ERROR_TYPE]: 'unknown' },
+    clock.now() - 10,
+    clock.now(),
+    true,
+  );
   const [open, sync, failure] = recorder.spans;
   assert.equal(failure.status, 'error');
   assert.equal(failure.traceId, input.traceId);
@@ -322,19 +407,62 @@ test('runtime hook spans are mapped onto the contract; the host plugin id wins o
   const rec = new RecordingRecorder();
   const contexts = new ContextManager(() => time.now());
   let current: string | undefined = 'acme';
-  const adapt = adaptRuntimeSpans({ recorder: rec, contexts, ids: new IdGenerator(seqRandom(2)), enabled: () => true, currentPlugin: () => current });
-  adapt('frontend.resource.call', { operation: 'get', plugin_id: 'acme', resource_type: 'apps::v1::Deployment', outcome: 'failure', error_class: 'NOT_FOUND' }, 1, 5, true);
-  adapt('frontend.resource.call', { operation: 'get', plugin_id: 'argocd', resource_type: 'argoproj.io::v1alpha1::Application', outcome: 'success', error_class: 'none' }, 1, 5, false);
+  const adapt = adaptRuntimeSpans({
+    recorder: rec,
+    contexts,
+    ids: new IdGenerator(seqRandom(2)),
+    enabled: () => true,
+    currentPlugin: () => current,
+  });
+  adapt(
+    'frontend.resource.call',
+    {
+      operation: 'get',
+      plugin_id: 'acme',
+      resource_type: 'apps::v1::Deployment',
+      outcome: 'failure',
+      error_class: 'NOT_FOUND',
+    },
+    1,
+    5,
+    true,
+  );
+  adapt(
+    'frontend.resource.call',
+    {
+      operation: 'get',
+      plugin_id: 'argocd',
+      resource_type: 'argoproj.io::v1alpha1::Application',
+      outcome: 'success',
+      error_class: 'none',
+    },
+    1,
+    5,
+    false,
+  );
   current = undefined;
   adapt('frontend.logs.session', { outcome: 'canceled', plugin_id: 'x' }, 1, 2, false);
   assert.deepEqual(rec.spans[0].attrs, {
-    'omniview.frontend.operation': 'get', [ATTR.OUTCOME]: 'error', [ATTR.ERROR_TYPE]: 'not_found', [ATTR.ATTRIBUTED_PLUGIN]: 'acme',
+    'omniview.frontend.operation': 'get',
+    [ATTR.OUTCOME]: 'error',
+    [ATTR.ERROR_TYPE]: 'not_found',
+    [ATTR.ATTRIBUTED_PLUGIN]: 'acme',
   });
-  assert.ok(!Object.keys(rec.spans[1].attrs).some((key) => key.includes('resource')), 'the resource type is never recorded, not even as a class');
+  assert.ok(
+    !Object.keys(rec.spans[1].attrs).some((key) => key.includes('resource')),
+    'the resource type is never recorded, not even as a class',
+  );
   assert.equal(rec.spans[1].attrs[ATTR.ATTRIBUTED_PLUGIN], 'acme');
   assert.equal(rec.spans[1].attrs[ATTR.ERROR_TYPE], undefined);
   assert.equal(rejected(rec, 'plugin_id_mismatch'), 1);
-  assert.equal(rec.spans[2].attrs[ATTR.ATTRIBUTED_PLUGIN], undefined, 'no host attribution, no claimed id either');
-  assert.ok(!JSON.stringify(rec.spans).includes('Deployment') && !JSON.stringify(rec.spans).includes('argoproj'), 'raw kinds never recorded');
+  assert.equal(
+    rec.spans[2].attrs[ATTR.ATTRIBUTED_PLUGIN],
+    undefined,
+    'no host attribution, no claimed id either',
+  );
+  assert.ok(
+    !JSON.stringify(rec.spans).includes('Deployment') &&
+      !JSON.stringify(rec.spans).includes('argoproj'),
+    'raw kinds never recorded',
+  );
 });
-

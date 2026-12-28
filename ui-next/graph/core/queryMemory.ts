@@ -1,6 +1,10 @@
 import type { PageMemory } from '../../page';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
-import { ensurePageStateLineage, pageStateLineage, type PageStateLineage } from '../../shell/core/tabs/resolve';
+import {
+  ensurePageStateLineage,
+  pageStateLineage,
+  type PageStateLineage,
+} from '../../shell/core/tabs/resolve';
 import { LIMITS } from '../../shell/core/tabs/types';
 import { normalised } from './diagnostic';
 import { keptDrafts, type Drafts } from './parameters';
@@ -21,16 +25,24 @@ type Held = { readonly tabs: readonly Draft[]; readonly active: string };
 // The tabs that do not fit the state are kept by that lineage: no statement, key or value is kept in a route or outlives its entry.
 const overflow = new WeakMap<PageStateLineage, Held>();
 
-const encoded = (tabs: readonly Draft[]) => tabs.map(({ id, statement, params }) => ({ id, statement, params: Object.entries(params) }));
+const encoded = (tabs: readonly Draft[]) =>
+  tabs.map(({ id, statement, params }) => ({ id, statement, params: Object.entries(params) }));
 
 function draftOf(value: unknown): Draft | undefined {
-  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.statement !== 'string' || !Array.isArray(value.params)) {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.statement !== 'string' ||
+    !Array.isArray(value.params)
+  ) {
     return undefined;
   }
 
   const entries: readonly unknown[] = value.params;
   // Names are values, not keys of page state: the tab reserves keys such as `constructor`.
-  return entries.every((pair): pair is [string, string] => isStrings(pair) && pair.length === 2) ? { id: value.id, statement: value.statement, params: Object.fromEntries(entries) } : undefined;
+  return entries.every((pair): pair is [string, string] => isStrings(pair) && pair.length === 2)
+    ? { id: value.id, statement: value.statement, params: Object.fromEntries(entries) }
+    : undefined;
 }
 
 function heldOf(tabs: readonly Draft[], active: unknown): Held {
@@ -53,10 +65,18 @@ export function readQuery(state: Readonly<Record<string, unknown>>): Held {
   }
 
   const listed: readonly unknown[] = Array.isArray(state.statementTabs) ? state.statementTabs : [];
-  return heldOf(listed.flatMap((value) => draftOf(value) ?? []), state.statementTab);
+  return heldOf(
+    listed.flatMap((value) => draftOf(value) ?? []),
+    state.statementTab,
+  );
 }
 
-export function writeQuery(memory: PageMemory, state: Readonly<Record<string, unknown>>, tabs: readonly Draft[], active: string): void {
+export function writeQuery(
+  memory: PageMemory,
+  state: Readonly<Record<string, unknown>>,
+  tabs: readonly Draft[],
+  active: string,
+): void {
   const inline = { ...state, statementTabs: encoded(tabs), statementTab: active };
   if (fitsUtf8(JSON.stringify(inline), LIMITS.pageStateBytes)) {
     memory.write(inline);
@@ -65,11 +85,19 @@ export function writeQuery(memory: PageMemory, state: Readonly<Record<string, un
 
   // A change to the drafts alone must create a fresh saved view: a history entry may still share the old one. The state holds the first tabs that fit, so that what it holds is the same with or without its lineage.
   const before = memory.read();
-  const revision = isPlainObject(before) && typeof before.queryRevision === 'number' ? before.queryRevision + 1 : 1;
+  const revision =
+    isPlainObject(before) && typeof before.queryRevision === 'number'
+      ? before.queryRevision + 1
+      : 1;
   const base = { ...state, statementTab: active, queryRevision: revision };
   const inlined: Draft[] = [];
   for (const tab of tabs) {
-    if (!fitsUtf8(JSON.stringify({ ...base, statementTabs: encoded([...inlined, tab]) }), LIMITS.pageStateBytes)) {
+    if (
+      !fitsUtf8(
+        JSON.stringify({ ...base, statementTabs: encoded([...inlined, tab]) }),
+        LIMITS.pageStateBytes,
+      )
+    ) {
       break;
     }
 
@@ -79,7 +107,11 @@ export function writeQuery(memory: PageMemory, state: Readonly<Record<string, un
   memory.write({ ...base, statementTabs: encoded(inlined) });
   const saved = memory.read();
   if (saved !== before && isPlainObject(saved)) {
-    const kept = tabs.map((tab): Draft => (fitsUtf8(normalised(tab.statement), STATEMENT_BYTES) ? { ...tab, params: keptDrafts(tab.params, Object.entries(tab.params)) } : { ...tab, statement: '', params: {} }));
+    const kept = tabs.map((tab): Draft =>
+      fitsUtf8(normalised(tab.statement), STATEMENT_BYTES)
+        ? { ...tab, params: keptDrafts(tab.params, Object.entries(tab.params)) }
+        : { ...tab, statement: '', params: {} },
+    );
     overflow.set(ensurePageStateLineage(saved), heldOf(kept, active));
   }
 }

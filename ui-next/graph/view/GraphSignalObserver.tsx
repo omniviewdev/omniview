@@ -1,9 +1,25 @@
 import type { GraphChip } from '@omniviewdev/kit';
-import { useGraphSignalDemand, useMetricCatalog, useMetricObservation, type GraphSignalSubject } from '@omniviewdev/runtime/api';
+import {
+  useGraphSignalDemand,
+  useMetricCatalog,
+  useMetricObservation,
+  type GraphSignalSubject,
+} from '@omniviewdev/runtime/api';
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  bySignalId, graphSignalGroups, graphSignalPlan, graphSignalValues, NO_VALUES, sameSignalSubject, signalChipId, visibleSignalSubjects,
-  type GraphSignalChoice, type GraphSignalThresholds, type GraphSignalValues, type SignalBatch, type SignalGroup,
+  bySignalId,
+  graphSignalGroups,
+  graphSignalPlan,
+  graphSignalValues,
+  NO_VALUES,
+  sameSignalSubject,
+  signalChipId,
+  visibleSignalSubjects,
+  type GraphSignalChoice,
+  type GraphSignalThresholds,
+  type GraphSignalValues,
+  type SignalBatch,
+  type SignalGroup,
 } from './graphSignalValues';
 
 export type { GraphSignalChoice, GraphSignalThresholds } from './graphSignalValues';
@@ -51,9 +67,12 @@ function useReport<K, V>(submit: Submit<K, V> | undefined, key: K, report: V | u
   useLayoutEffect(() => {
     submit?.(key, report);
   }, [submit, key, report]);
-  useLayoutEffect(() => () => {
-    submit?.(key, undefined);
-  }, [submit, key]);
+  useLayoutEffect(
+    () => () => {
+      submit?.(key, undefined);
+    },
+    [submit, key],
+  );
 }
 
 type BatchProps = {
@@ -65,9 +84,16 @@ type BatchProps = {
 
 function ObserveBatch({ group, batch, thresholds, submit }: BatchProps) {
   const { results, catalog, error } = useMetricObservation({
-    ...group.owner, targets: batch.targets, metricIDs: batch.metricIDs, shape: 'current', intervalMs: REFRESH_MS,
+    ...group.owner,
+    targets: batch.targets,
+    metricIDs: batch.metricIDs,
+    shape: 'current',
+    intervalMs: REFRESH_MS,
   });
-  const values = useMemo(() => graphSignalValues(batch, { results, catalog, error }, thresholds), [batch, results, catalog, error, thresholds]);
+  const values = useMemo(
+    () => graphSignalValues(batch, { results, catalog, error }, thresholds),
+    [batch, results, catalog, error, thresholds],
+  );
   useReport(submit, batch, values.size ? values : undefined);
   return null;
 }
@@ -82,9 +108,20 @@ type GroupProps = {
   readonly choices: Submit<string, readonly GraphSignalChoice[]> | undefined;
 };
 
-function ObserveGroup({ group, measures, thresholds, visible, selected, submit, choices }: GroupProps) {
+function ObserveGroup({
+  group,
+  measures,
+  thresholds,
+  visible,
+  selected,
+  submit,
+  choices,
+}: GroupProps) {
   const { data, isSuccess } = useMetricCatalog(group.owner);
-  const plan = useMemo(() => graphSignalPlan(group, isSuccess ? data : null, measures), [group, isSuccess, data, measures]);
+  const plan = useMemo(
+    () => graphSignalPlan(group, isSuccess ? data : null, measures),
+    [group, isSuccess, data, measures],
+  );
   useReport(choices, group.key, plan.choices.length ? plan.choices : undefined);
   return plan.batches.map((batch, index) => {
     if (selected && !batch.metricIDs.some((id) => selected.has(signalChipId(id)))) {
@@ -93,7 +130,15 @@ function ObserveGroup({ group, measures, thresholds, visible, selected, submit, 
 
     for (const { id } of batch.byToken.values()) {
       if (visible.has(id)) {
-        return <ObserveBatch key={index} group={group} batch={batch} thresholds={thresholds} submit={submit} />;
+        return (
+          <ObserveBatch
+            key={index}
+            group={group}
+            batch={batch}
+            thresholds={thresholds}
+            submit={submit}
+          />
+        );
       }
     }
 
@@ -102,7 +147,12 @@ function ObserveGroup({ group, measures, thresholds, visible, selected, submit, 
 }
 
 /** Mask departures immediately without reopening a batch on each pan. Keep rows whose rendered values did not change. */
-function shownValues(previous: GraphSignalValues, reports: ReadonlyMap<SignalBatch, GraphSignalValues>, visible: ReadonlyMap<string, GraphSignalSubject>, selected: ReadonlySet<string> | undefined): GraphSignalValues {
+function shownValues(
+  previous: GraphSignalValues,
+  reports: ReadonlyMap<SignalBatch, GraphSignalValues>,
+  visible: ReadonlyMap<string, GraphSignalSubject>,
+  selected: ReadonlySet<string> | undefined,
+): GraphSignalValues {
   if (!reports.size || !visible.size) {
     return NO_VALUES;
   }
@@ -117,16 +167,27 @@ function shownValues(previous: GraphSignalValues, reports: ReadonlyMap<SignalBat
         continue;
       }
 
-      const chips = selected && !row.every(({ id }) => selected.has(id)) ? row.filter(({ id }) => selected.has(id)) : row;
+      const chips =
+        selected && !row.every(({ id }) => selected.has(id))
+          ? row.filter(({ id }) => selected.has(id))
+          : row;
       if (!chips.length) {
         continue;
       }
 
       const old = previous.get(subject.id);
-      if (old?.length === chips.length && chips.every((chip, index) => {
-        const before = old[index];
-        return before?.id === chip.id && before.text === chip.text && before.tip === chip.tip && before.tone === chip.tone;
-      })) {
+      if (
+        old?.length === chips.length &&
+        chips.every((chip, index) => {
+          const before = old[index];
+          return (
+            before?.id === chip.id &&
+            before.text === chip.text &&
+            before.tip === chip.tip &&
+            before.tone === chip.tone
+          );
+        })
+      ) {
         rows.push([subject.id, old]);
       } else {
         rows.push([subject.id, chips]);
@@ -139,16 +200,32 @@ function shownValues(previous: GraphSignalValues, reports: ReadonlyMap<SignalBat
     return previous;
   }
 
-  return rows.length ? new Map(rows.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : NO_VALUES;
+  return rows.length ? new Map(rows.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : NO_VALUES;
 }
 
 /** Headless: only the runtime owns collection, sample expiry and lease cleanup. The caller supplies live, on-screen nodes. */
-export function GraphSignalObserver({ subjects, measures, thresholds, enabled, onValues, onChoices }: Props) {
+export function GraphSignalObserver({
+  subjects,
+  measures,
+  thresholds,
+  enabled,
+  onValues,
+  onChoices,
+}: Props) {
   const demand = useGraphSignalDemand(subjects, measures, enabled);
   const groups = useMemo(() => graphSignalGroups(demand.subjects), [demand.subjects]);
-  const visible = useMemo(() => visibleSignalSubjects(demand.subjects, subjects), [demand.subjects, subjects]);
-  const selected = useMemo(() => measures === 'catalog' ? undefined : new Set(measures.map(signalChipId)), [measures]);
-  const active = useMemo(() => groups.filter((group) => group.subjects.some(({ id }) => visible.has(id))), [groups, visible]);
+  const visible = useMemo(
+    () => visibleSignalSubjects(demand.subjects, subjects),
+    [demand.subjects, subjects],
+  );
+  const selected = useMemo(
+    () => (measures === 'catalog' ? undefined : new Set(measures.map(signalChipId))),
+    [measures],
+  );
+  const active = useMemo(
+    () => groups.filter((group) => group.subjects.some(({ id }) => visible.has(id))),
+    [groups, visible],
+  );
   const [reports, submit] = useReports<SignalBatch, GraphSignalValues>();
   const [catalogs, choices] = useReports<string, readonly GraphSignalChoice[]>();
   const delivered = useRef(NO_VALUES);
@@ -179,7 +256,10 @@ export function GraphSignalObserver({ subjects, measures, thresholds, enabled, o
 
     const next = [...all.values()].sort(bySignalId).slice(0, MAX_CHOICES);
     const old = offered.current;
-    if (old.length !== next.length || next.some(({ id, name }, index) => id !== old[index]?.id || name !== old[index]?.name)) {
+    if (
+      old.length !== next.length ||
+      next.some(({ id, name }, index) => id !== old[index]?.id || name !== old[index]?.name)
+    ) {
       offered.current = next;
       onChoices(next);
     }
@@ -196,12 +276,25 @@ export function GraphSignalObserver({ subjects, measures, thresholds, enabled, o
       onChoices?.(NO_CHOICES);
     }
   });
-  useLayoutEffect(() => () => {
-    release();
-  }, []);
+  useLayoutEffect(
+    () => () => {
+      release();
+    },
+    [],
+  );
 
-  return active.length ? active.map((group) => (
-    <ObserveGroup key={group.key} group={group} measures={demand.measures} thresholds={thresholds} visible={visible} selected={selected}
-      submit={submit} choices={onChoices ? choices : undefined} />
-  )) : null;
+  return active.length
+    ? active.map((group) => (
+        <ObserveGroup
+          key={group.key}
+          group={group}
+          measures={demand.measures}
+          thresholds={thresholds}
+          visible={visible}
+          selected={selected}
+          submit={submit}
+          choices={onChoices ? choices : undefined}
+        />
+      ))
+    : null;
 }

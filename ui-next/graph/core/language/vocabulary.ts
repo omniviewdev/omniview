@@ -2,7 +2,11 @@
 // and the completion are made from. A name here is the language's word and is never translated; the page's words are `words.ts`.
 
 /** A function or a procedure: its name, the arguments it takes as they are written after it, and the text that takes its place when it is completed, as a template (the caret goes where `$0` is) when it is not `name($0)`. */
-export type Callable = { readonly name: string; readonly arguments: string; readonly snippet?: string };
+export type Callable = {
+  readonly name: string;
+  readonly arguments: string;
+  readonly snippet?: string;
+};
 
 /** The functions of a statement. `count` stands alone in a `RETURN`, or beside `type(r)`; the others return a value for a row. */
 export const FUNCTIONS: readonly Callable[] = [
@@ -15,7 +19,7 @@ export const FUNCTIONS: readonly Callable[] = [
   { name: 'relationships', arguments: '(p)' },
   { name: 'count', arguments: '(n)' },
   { name: 'now', arguments: '()', snippet: 'now()' },
-  { name: 'duration', arguments: '(\'PT1H\')', snippet: 'duration(\'${1:PT1H}\')' },
+  { name: 'duration', arguments: "('PT1H')", snippet: "duration('${1:PT1H}')" },
   { name: 'shortestPath', arguments: '(path)' },
 ];
 
@@ -41,7 +45,17 @@ export const FACETS: readonly string[] = ['populations', 'edgeTypes', 'labelKeys
 export const TESTABLE: readonly string[] = ['kind', 'scope', 'name', 'labels', 'attrs'];
 
 /** The properties of a node a row may return and a condition of a pattern may not test (`keys` can only be tested with `IN`: `'ip:10.4.7.21' IN n.keys`). */
-export const RETURN_ONLY: readonly string[] = ['keys', 'valid_from', 'valid_to', 'end_reason', 'incarnation', 'event_time', 'end_event_time', 'source_revision', 'stub'];
+export const RETURN_ONLY: readonly string[] = [
+  'keys',
+  'valid_from',
+  'valid_to',
+  'end_reason',
+  'incarnation',
+  'event_time',
+  'end_event_time',
+  'source_revision',
+  'stub',
+];
 
 /** The properties of a relationship a row may return. None of them can be tested or ordered by. */
 export const EDGE_PROPERTIES: readonly string[] = ['label', 'origin', 'valid_from', 'valid_to'];
@@ -58,4 +72,6 @@ export const COLUMNS: Readonly<Record<string, 'node' | 'rel'>> = {
 };
 
 /** The functions by the name a statement writes them with, in any case: the language reads a word as a keyword or a function without regard to case. */
-export const FUNCTION_NAMES: ReadonlySet<string> = new Set(FUNCTIONS.map((one) => one.name.toLowerCase()));
+export const FUNCTION_NAMES: ReadonlySet<string> = new Set(
+  FUNCTIONS.map((one) => one.name.toLowerCase()),
+);

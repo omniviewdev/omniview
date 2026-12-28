@@ -53,7 +53,7 @@ function boot(levels: ReturnType<typeof feed>['levels']) {
   return { time, env, fetchHost, own, ingested, level, booted };
 }
 
-test('starts off, before the host answers: no listeners, no rAF, no timers, the page\'s own fetch, nothing sent', async () => {
+test("starts off, before the host answers: no listeners, no rAF, no timers, the page's own fetch, nothing sent", async () => {
   const f = feed();
   const b = boot(f.levels);
   assert.equal(b.level(), 'off');
@@ -112,10 +112,18 @@ test('a missing, failed or unknown answer is off', async () => {
 test('dispose stops following the host and frees Call.ByID; a second boot while one stands does not stack tracers', async () => {
   const f = feed();
   const b = boot(f.levels);
-  const second = bootUiTelemetry({ ingest: async () => undefined, levels: feed().levels, install: { env: new FakeEnv(new FakeTime()), fetchHost: { fetch: () => undefined } } });
+  const second = bootUiTelemetry({
+    ingest: async () => undefined,
+    levels: feed().levels,
+    install: { env: new FakeEnv(new FakeTime()), fetchHost: { fetch: () => undefined } },
+  });
   assert.equal(second.tracing, false);
   await second.dispose();
-  assert.equal(installCallTracer((byID) => byID).installed, false, 'the first install still holds Call.ByID');
+  assert.equal(
+    installCallTracer((byID) => byID).installed,
+    false,
+    'the first install still holds Call.ByID',
+  );
 
   await b.booted.dispose();
   booted = undefined;

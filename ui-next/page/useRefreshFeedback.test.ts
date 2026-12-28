@@ -14,7 +14,11 @@ afterEach(() => {
 const instant = async (): Promise<void> => undefined;
 
 /** A read that ends when the test says so, either way. */
-type Deferred = { readonly read: () => Promise<void>; readonly end: () => void; readonly fail: (reason: unknown) => void };
+type Deferred = {
+  readonly read: () => Promise<void>;
+  readonly end: () => void;
+  readonly fail: (reason: unknown) => void;
+};
 
 function deferred(): Deferred {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -22,9 +26,13 @@ function deferred(): Deferred {
 }
 
 const setup = (refresh: () => Promise<void>, failed = false) =>
-  renderHook((props: { readonly failed: boolean }) => useRefreshFeedback({ title: 'Items', refresh, failed: props.failed }), { initialProps: { failed } });
+  renderHook(
+    (props: { readonly failed: boolean }) =>
+      useRefreshFeedback({ title: 'Items', refresh, failed: props.failed }),
+    { initialProps: { failed } },
+  );
 
-describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the page header says so)', () => {
+describe("useRefreshFeedback (the user's own Refresh is felt; the slot of the page header says so)", () => {
   it('is quiet at rest: the slot is declared and holds nothing, and nothing is announced', () => {
     const { result } = setup(instant);
     expect(result.current.operation).toBeNull();
@@ -41,7 +49,12 @@ describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the p
     });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(result.current.felt).toBe(true);
-    expect(result.current.operation).toMatchObject({ title: 'Refresh Items', state: 'running', text: 'Refreshing…', progress: 'indeterminate' });
+    expect(result.current.operation).toMatchObject({
+      title: 'Refresh Items',
+      state: 'running',
+      text: 'Refreshing…',
+      progress: 'indeterminate',
+    });
     expect(result.current.operation?.actions).toBeUndefined();
     expect(result.current.announcement).toBe('Refreshing Items');
   });
@@ -59,7 +72,11 @@ describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the p
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(result.current.operation).toMatchObject({ title: 'Refresh Items', state: 'succeeded', text: 'Updated' });
+    expect(result.current.operation).toMatchObject({
+      title: 'Refresh Items',
+      state: 'succeeded',
+      text: 'Updated',
+    });
     expect(result.current.felt).toBe(false);
     expect(result.current.announcement).toBe('Items refreshed');
   });
@@ -92,7 +109,7 @@ describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the p
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('clears when it is dismissed, by the Dismiss button or by the presenter\'s own clock', async () => {
+  it("clears when it is dismissed, by the Dismiss button or by the presenter's own clock", async () => {
     const { result } = setup(instant);
     act(() => {
       result.current.ask();
@@ -140,9 +157,11 @@ describe('useRefreshFeedback (the user\'s own Refresh is felt; the slot of the p
   });
 
   it('does not revive a completed read during its felt wait when returning to its scope', async () => {
-    const { result, rerender } = renderHook((scope: string) => useRefreshFeedback({
-      title: 'Items', refresh: instant, failed: false, scope,
-    }), { initialProps: 'east' });
+    const { result, rerender } = renderHook(
+      (scope: string) =>
+        useRefreshFeedback({ title: 'Items', refresh: instant, failed: false, scope }),
+      { initialProps: 'east' },
+    );
     await act(async () => {
       result.current.ask();
       await vi.advanceTimersByTimeAsync(0);
@@ -186,7 +205,7 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
     vi.restoreAllMocks();
   });
 
-  it('waits thirty seconds for a read: as long as the host waits for a plugin\'s bundle, and the person has no way to cancel it', () => {
+  it("waits thirty seconds for a read: as long as the host waits for a plugin's bundle, and the person has no way to cancel it", () => {
     expect(REFRESH_LIMIT_MS).toBe(30_000);
   });
 
@@ -203,11 +222,20 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
     });
 
     expect(result.current.felt).toBe(false);
-    expect(result.current.operation).toMatchObject({ title: 'Refresh Items', state: 'failed', text: 'Refresh did not finish' });
-    expect(result.current.operation?.actions).toMatchObject([{ id: 'retry', label: 'Retry', kind: 'retry' }]);
+    expect(result.current.operation).toMatchObject({
+      title: 'Refresh Items',
+      state: 'failed',
+      text: 'Refresh did not finish',
+    });
+    expect(result.current.operation?.actions).toMatchObject([
+      { id: 'retry', label: 'Retry', kind: 'retry' },
+    ]);
     expect(result.current.announcement).toBe('Items did not refresh');
     expect(vi.getTimerCount()).toBe(0);
-    expect(console.error).toHaveBeenCalledWith('[page] the refresh of Items was rejected', expect.any(Error));
+    expect(console.error).toHaveBeenCalledWith(
+      '[page] the refresh of Items was rejected',
+      expect.any(Error),
+    );
   });
 
   it('says it the same way when the read throws before it returns a promise', async () => {
@@ -220,8 +248,14 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
     });
 
     expect(result.current.felt).toBe(false);
-    expect(result.current.operation).toMatchObject({ state: 'failed', text: 'Refresh did not finish' });
-    expect(console.error).toHaveBeenCalledWith('[page] the refresh of Items threw', expect.any(Error));
+    expect(result.current.operation).toMatchObject({
+      state: 'failed',
+      text: 'Refresh did not finish',
+    });
+    expect(console.error).toHaveBeenCalledWith(
+      '[page] the refresh of Items threw',
+      expect.any(Error),
+    );
   });
 
   it('takes a read that returns no promise for a read that is over, as an instant one is: felt, then updated', async () => {
@@ -251,11 +285,19 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
     });
 
     expect(result.current.felt).toBe(false);
-    expect(result.current.operation).toMatchObject({ title: 'Refresh Items', state: 'failed', text: 'Refresh did not finish' });
-    expect(result.current.operation?.actions).toMatchObject([{ id: 'retry', label: 'Retry', kind: 'retry' }]);
+    expect(result.current.operation).toMatchObject({
+      title: 'Refresh Items',
+      state: 'failed',
+      text: 'Refresh did not finish',
+    });
+    expect(result.current.operation?.actions).toMatchObject([
+      { id: 'retry', label: 'Retry', kind: 'retry' },
+    ]);
     expect(result.current.announcement).toBe('Items did not refresh');
     expect(vi.getTimerCount()).toBe(0);
-    expect(console.error).toHaveBeenCalledWith('[page] the refresh of Items did not answer in 30 s');
+    expect(console.error).toHaveBeenCalledWith(
+      '[page] the refresh of Items did not answer in 30 s',
+    );
   });
 
   it('does not give up on a read that answers in time, however long it took: it is updated as a slow read is', async () => {
@@ -344,7 +386,10 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
       await vi.advanceTimersByTimeAsync(FELT_MS * 2);
     });
 
-    expect(result.current.operation).toMatchObject({ state: 'failed', text: 'Refresh did not finish' });
+    expect(result.current.operation).toMatchObject({
+      state: 'failed',
+      text: 'Refresh did not finish',
+    });
     expect(result.current.felt).toBe(false);
   });
 
@@ -402,7 +447,10 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
 });
 
 describe('useRefreshFeedback with acknowledge false (a page whose own state is the acknowledgement)', () => {
-  const quiet = (refresh: () => Promise<void>) => renderHook(() => useRefreshFeedback({ title: 'Items', refresh, failed: false, acknowledge: false }));
+  const quiet = (refresh: () => Promise<void>) =>
+    renderHook(() =>
+      useRefreshFeedback({ title: 'Items', refresh, failed: false, acknowledge: false }),
+    );
 
   it('says "Refreshing…" while the read runs, and nothing once it ended well, though the end is announced politely', async () => {
     const { result } = quiet(instant);
@@ -436,7 +484,9 @@ describe('useRefreshFeedback with acknowledge false (a page whose own state is t
   });
 
   it('acknowledges with "Updated" when it is not asked to be quiet: the default is every list\'s', async () => {
-    const { result } = renderHook(() => useRefreshFeedback({ title: 'Items', refresh: instant, failed: false, acknowledge: true }));
+    const { result } = renderHook(() =>
+      useRefreshFeedback({ title: 'Items', refresh: instant, failed: false, acknowledge: true }),
+    );
     act(() => {
       result.current.ask();
     });

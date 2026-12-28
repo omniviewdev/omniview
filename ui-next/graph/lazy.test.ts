@@ -23,17 +23,35 @@ const EAGER: readonly string[] = [
 
 /** The relative specifiers that a file's text imports or re-exports from at load time, read with the compiler's own parser: a statement that names a module, whichever its quotes, lines or form, unless the whole statement is a type. */
 function staticImportsOf(text: string): string[] {
-  const source = ts.createSourceFile('file.tsx', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(
+    'file.tsx',
+    text,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.TSX,
+  );
   return source.statements.flatMap((statement) => {
-    const named = ts.isImportDeclaration(statement) ? statement.importClause?.isTypeOnly !== true : ts.isExportDeclaration(statement) && !statement.isTypeOnly;
-    const specifier = (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) ? statement.moduleSpecifier : undefined;
-    return named && specifier !== undefined && ts.isStringLiteral(specifier) && specifier.text.startsWith('.') ? [specifier.text] : [];
+    const named = ts.isImportDeclaration(statement)
+      ? statement.importClause?.isTypeOnly !== true
+      : ts.isExportDeclaration(statement) && !statement.isTypeOnly;
+    const specifier =
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)
+        ? statement.moduleSpecifier
+        : undefined;
+    return named &&
+      specifier !== undefined &&
+      ts.isStringLiteral(specifier) &&
+      specifier.text.startsWith('.')
+      ? [specifier.text]
+      : [];
   });
 }
 
 function resolved(from: string, specifier: string): string | undefined {
   const base = path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier));
-  return [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base].find((candidate) => /\.tsx?$/.test(candidate) && existsSync(path.join(root, candidate)));
+  return [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base].find(
+    (candidate) => /\.tsx?$/.test(candidate) && existsSync(path.join(root, candidate)),
+  );
 }
 
 /** Every file that `files` reach through static imports of relative paths. */
@@ -64,24 +82,32 @@ describe('the reading of static imports', () => {
       'import a from "./double";',
       'import { b,',
       '  c } from "./lines";',
-      'import \'./effect\';',
-      'export * from \'./star\';',
+      "import './effect';",
+      "export * from './star';",
       'export { d } from "./reexport";',
-      'import e, { type F } from \'./mixed\';',
-      'import * as g from \'./everything\';',
-      '/* import h from \'./commented\'; */',
+      "import e, { type F } from './mixed';",
+      "import * as g from './everything';",
+      "/* import h from './commented'; */",
       'const note = "import i from \'./quoted\'";',
     ].join('\n');
 
-    expect(staticImportsOf(text).sort()).toEqual(['./double', './effect', './everything', './lines', './mixed', './reexport', './star']);
+    expect(staticImportsOf(text).sort()).toEqual([
+      './double',
+      './effect',
+      './everything',
+      './lines',
+      './mixed',
+      './reexport',
+      './star',
+    ]);
   });
 
   it('leaves what the bundler does not load with the file: types and dynamic imports', () => {
     const text = [
-      'import type { A } from \'./type\';',
+      "import type { A } from './type';",
       'import { type B } from "./only-types";',
-      'export type { C } from \'./type-export\';',
-      'const later = async () => import(\'./dynamic\');',
+      "export type { C } from './type-export';",
+      "const later = async () => import('./dynamic');",
     ].join('\n');
 
     // `import { type B }` is kept as a side-effect import by `verbatimModuleSyntax`, so it is read as one: the check errs towards the entry holding more.
@@ -89,7 +115,7 @@ describe('the reading of static imports', () => {
   });
 });
 
-describe('the window\'s entry', () => {
+describe("the window's entry", () => {
   const held = [...closureOf(ENTRIES)].filter((file) => file.startsWith('ui-next/graph/')).sort();
 
   it('holds the registration of the Graph page and its route, and none of its body', () => {
@@ -97,7 +123,9 @@ describe('the window\'s entry', () => {
   });
 
   it('reaches the body only through a dynamic import', () => {
-    expect(readFileSync(path.join(root, 'ui-next/graph/index.ts'), 'utf8')).toMatch(/lazyBody\(async \(\) => import\('\.\/body'\)\)/);
+    expect(readFileSync(path.join(root, 'ui-next/graph/index.ts'), 'utf8')).toMatch(
+      /lazyBody\(async \(\) => import\('\.\/body'\)\)/,
+    );
     expect(closureOf(['ui-next/graph/body.ts'])).toContain('ui-next/graph/view/GraphPage.tsx');
   });
 });

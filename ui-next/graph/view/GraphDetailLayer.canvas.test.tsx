@@ -3,7 +3,18 @@ import type { GraphExplanation, GraphNode } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GraphSnapshot } from '../core/model';
-import { address, COMPLETE, edge, info, keyOf, neighbourhood, node, settle, world, type World } from '../testing';
+import {
+  address,
+  COMPLETE,
+  edge,
+  info,
+  keyOf,
+  neighbourhood,
+  node,
+  settle,
+  world,
+  type World,
+} from '../testing';
 import { deferred, type Deferred } from '../../testing/graphDouble';
 import { CANVAS } from '../words';
 import { GraphDetailLayer, LiveMeasures, useGraphDetail } from './GraphDetailLayer';
@@ -11,7 +22,12 @@ import { GraphDetailLayer, LiveMeasures, useGraphDetail } from './GraphDetailLay
 // The layer with the kit's own canvas under it: a rest of the pointer on a card or a line of a flow opens what the page says of it, and the cards in view are what the signals are asked about. The pointer, the clock and the geometry are the test's, as the kit's own tests have
 // them (jsdom has no layout). The observer is replaced by a part that keeps what it was asked.
 
-const asked = vi.hoisted(() => ({ props: [] as Array<{ readonly enabled: boolean; readonly subjects: ReadonlyArray<{ readonly id: string }> }> }));
+const asked = vi.hoisted(() => ({
+  props: [] as Array<{
+    readonly enabled: boolean;
+    readonly subjects: ReadonlyArray<{ readonly id: string }>;
+  }>,
+}));
 vi.mock('./GraphSignalObserver', () => ({
   GraphSignalObserver: (props: (typeof asked.props)[number]) => {
     asked.props.push(props);
@@ -40,7 +56,9 @@ const hover = (target: Element): void => {
 
 // jsdom needs the browser's popover visibility and keyboard focus behaviour, as the kit's tests give it.
 const popoverMethods = ['showPopover', 'hidePopover'] as const;
-const popoverDescriptors = popoverMethods.map((method) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, method));
+const popoverDescriptors = popoverMethods.map((method) =>
+  Object.getOwnPropertyDescriptor(HTMLElement.prototype, method),
+);
 const matches = Element.prototype.matches;
 
 beforeEach(() => {
@@ -85,16 +103,26 @@ afterEach(() => {
   });
 });
 
-type Live = World & { readonly detach: () => void; readonly explained: ReadonlyArray<Deferred<GraphExplanation>>; readonly nodes: readonly GraphNode[] };
+type Live = World & {
+  readonly detach: () => void;
+  readonly explained: ReadonlyArray<Deferred<GraphExplanation>>;
+  readonly nodes: readonly GraphNode[];
+};
 
 /** A flow of live status that the host answered: the centre says a status, findings and the facts of the host, and owns one resource. */
 async function live(explain = false): Promise<Live> {
   const explained: Array<Deferred<GraphExplanation>> = [];
-  const made = world(explain ? { explain: () => {
-    const call = deferred<GraphExplanation>();
-    explained.push(call);
-    return call;
-  } } : {});
+  const made = world(
+    explain
+      ? {
+          explain: () => {
+            const call = deferred<GraphExplanation>();
+            explained.push(call);
+            return call;
+          },
+        }
+      : {},
+  );
   made.model.setProjection(undefined, false, 'flow');
   made.model.setLiveStatus(true);
   const detach = made.attach();
@@ -106,7 +134,10 @@ async function live(explain = false): Promise<Live> {
     findings: { count: 2, severity: 'warning' },
   });
   const nodes: readonly GraphNode[] = [centre, node('sprockets', 's1', 1)];
-  made.host.calls.neighbourhood[0]?.resolve({ ...neighbourhood(nodes, [STORED]), settled: instant(START) });
+  made.host.calls.neighbourhood[0]?.resolve({
+    ...neighbourhood(nodes, [STORED]),
+    settled: instant(START),
+  });
   await settle();
   return { ...made, detach, explained, nodes };
 }
@@ -168,12 +199,17 @@ it('keeps the card open through a change of the picture, and says what the pictu
   hover(within(graph()).getByRole('img', { name: /^w1\b/u }));
   expect(screen.getByRole('dialog', { name: 'w1, details' }).textContent).not.toContain('Review');
 
-  const centre = Object.assign({}, node('widgets', 'w1', 0, 'live', CHECKOUT), { attributes: { status: 'Review required', statusRole: 'attention' } });
+  const centre = Object.assign({}, node('widgets', 'w1', 0, 'live', CHECKOUT), {
+    attributes: { status: 'Review required', statusRole: 'attention' },
+  });
   // The card follows the model, so what the model does while it is open is done inside `act`, as any change of a store that is drawn.
   await act(async () => {
     made.advance(1_500);
     made.signal({ data: true });
-    const changed = { ...neighbourhood([centre, node('sprockets', 's1', 1)], [STORED]), settled: instant(START + 2_000) };
+    const changed = {
+      ...neighbourhood([centre, node('sprockets', 's1', 1)], [STORED]),
+      settled: instant(START + 2_000),
+    };
     // The graph is read at the end of the gap, for the first page of its feed, and again for the change: both say what the picture says after it.
     made.host.calls.neighbourhood.at(-1)?.resolve(changed);
     await vi.advanceTimersByTimeAsync(0);
@@ -183,7 +219,10 @@ it('keeps the card open through a change of the picture, and says what the pictu
     await settle();
   });
   view.rerender(draw(made));
-  expect(screen.getByRole('dialog', { name: 'w1, details' }).textContent, 'the card follows the model it was opened over').toContain('Review required');
+  expect(
+    screen.getByRole('dialog', { name: 'w1, details' }).textContent,
+    'the card follows the model it was opened over',
+  ).toContain('Review required');
   view.unmount();
   made.detach();
 });
@@ -207,12 +246,25 @@ it('opens the card of a line with its facts, and reads why it links its ends onl
   await act(async () => {
     await task.promise;
   });
-  expect(screen.getByRole('dialog', { name: 'w1 owns s1, details' }), 'unfolding the explanation does not close the card').toBe(preview);
+  expect(
+    screen.getByRole('dialog', { name: 'w1 owns s1, details' }),
+    'unfolding the explanation does not close the card',
+  ).toBe(preview);
   await act(async () => {
-    made.explained[0]?.resolve({ related: true, nodes: [...made.nodes], edges: [{ ...STORED, label: '' }], coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    made.explained[0]?.resolve({
+      related: true,
+      nodes: [...made.nodes],
+      edges: [{ ...STORED, label: '' }],
+      coverage: COMPLETE,
+      truncation: { truncated: false, causes: [] },
+    });
     await Promise.resolve();
   });
-  expect(within(screen.getByRole('dialog', { name: 'w1 owns s1, details' })).getByText('Declared by a resource and recorded')).toBeDefined();
+  expect(
+    within(screen.getByRole('dialog', { name: 'w1 owns s1, details' })).getByText(
+      'Declared by a resource and recorded',
+    ),
+  ).toBeDefined();
   view.unmount();
   made.detach();
 });
@@ -226,7 +278,11 @@ it('reports the cards in view to the layer, which asks the signals about them al
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'From catalog', hidden: true }));
   const latest = () => asked.props.at(-1);
   expect(latest()?.enabled).toBe(true);
-  expect(latest()?.subjects.map(({ id }) => id).sort()).toEqual([CENTRE, CHILD].sort());
+  expect(
+    latest()
+      ?.subjects.map(({ id }) => id)
+      .sort(),
+  ).toEqual([CENTRE, CHILD].sort());
 
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   act(() => {

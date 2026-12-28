@@ -47,12 +47,29 @@ type Pending = {
   latency?: number;
 };
 
-export type InteractionStats = { measured: number; dropped: number; source: 'event_timing' | 'raf'; pending: number };
+export type InteractionStats = {
+  measured: number;
+  dropped: number;
+  source: 'event_timing' | 'raf';
+  pending: number;
+};
 
-const ET_NAMES: Readonly<Record<string, Kind>> = { pointerdown: 'pointer', pointerup: 'pointer', click: 'pointer', keydown: 'key', keyup: 'key' };
+const ET_NAMES: Readonly<Record<string, Kind>> = {
+  pointerdown: 'pointer',
+  pointerup: 'pointer',
+  click: 'pointer',
+  keydown: 'key',
+  keyup: 'key',
+};
 
 export class InteractionLatency {
-  readonly #o: InteractionOptions & { ambientMs: number; slowSpanMs: number; eventTimingThreshold: number; matchWindowMs: number; giveUpMs: number };
+  readonly #o: InteractionOptions & {
+    ambientMs: number;
+    slowSpanMs: number;
+    eventTimingThreshold: number;
+    matchWindowMs: number;
+    giveUpMs: number;
+  };
   readonly #cleanups: Array<() => void> = [];
   #observer: PerfObserverLike | undefined;
   #pending: Pending[] = [];
@@ -69,7 +86,14 @@ export class InteractionLatency {
   readonly #stats: InteractionStats = { measured: 0, dropped: 0, source: 'raf', pending: 0 };
 
   constructor(opts: InteractionOptions) {
-    this.#o = { ambientMs: 1000, slowSpanMs: 200, eventTimingThreshold: 16, matchWindowMs: 1000, giveUpMs: 2000, ...opts };
+    this.#o = {
+      ambientMs: 1000,
+      slowSpanMs: 200,
+      eventTimingThreshold: 16,
+      matchWindowMs: 1000,
+      giveUpMs: 2000,
+      ...opts,
+    };
   }
 
   retainOnError(parent: TraceContext): void {
@@ -91,19 +115,33 @@ export class InteractionLatency {
     const { env } = this.#o;
     const opts = { capture: true, passive: true };
     this.#cleanups.push(
-      env.on('window', 'pointerdown', (e) => {
-        this.#onInput('pointer', e);
-      }, opts),
-      env.on('window', 'keydown', (e) => {
-        this.#onInput('key', e);
-      }, opts),
+      env.on(
+        'window',
+        'pointerdown',
+        (e) => {
+          this.#onInput('pointer', e);
+        },
+        opts,
+      ),
+      env.on(
+        'window',
+        'keydown',
+        (e) => {
+          this.#onInput('key', e);
+        },
+        opts,
+      ),
     );
     if (!this.#o.disableEventTiming && supports(env, 'event') && env.PerformanceObserver) {
       this.#stats.source = 'event_timing';
       this.#observer = new env.PerformanceObserver((list) => {
         this.#onEntries(list.getEntries());
       });
-      this.#observer.observe({ type: 'event', durationThreshold: this.#o.eventTimingThreshold, buffered: false });
+      this.#observer.observe({
+        type: 'event',
+        durationThreshold: this.#o.eventTimingThreshold,
+        buffered: false,
+      });
     }
   }
 
@@ -149,10 +187,17 @@ export class InteractionLatency {
     const { env } = this.#o;
     const now = env.now();
     // Event.timeStamp is a DOMHighResTimeStamp on the performance.now() base in every engine we ship; guard against an epoch value.
-    const ts = typeof e.timeStamp === 'number' && e.timeStamp > 0 && e.timeStamp <= now + 1 ? e.timeStamp : now;
+    const ts =
+      typeof e.timeStamp === 'number' && e.timeStamp > 0 && e.timeStamp <= now + 1
+        ? e.timeStamp
+        : now;
     let ctx: TraceContext | undefined;
     if (this.#o.contexts && this.#o.ids) {
-      ctx = { traceId: this.#o.ids.traceId(), spanId: this.#o.ids.spanId(), sampled: this.#o.sample ? this.#o.sample() : true };
+      ctx = {
+        traceId: this.#o.ids.traceId(),
+        spanId: this.#o.ids.spanId(),
+        sampled: this.#o.sample ? this.#o.sample() : true,
+      };
       if (!ctx.sampled) {
         this.#unsampled.set(ctx, 'pending');
       }
@@ -223,7 +268,9 @@ export class InteractionLatency {
       }
 
       // Same event: the entry's startTime is the event's timeStamp.
-      let p = this.#pending.find((x) => x.latency === undefined && x.kind === kind && Math.abs(x.t0 - e.startTime) < 1);
+      let p = this.#pending.find(
+        (x) => x.latency === undefined && x.kind === kind && Math.abs(x.t0 - e.startTime) < 1,
+      );
       if (!p && e.interactionId) {
         p = this.#pending.find((x) => x.interactionId === e.interactionId);
       }
@@ -300,10 +347,21 @@ export class InteractionLatency {
 
   #record(p: Pending, latency: number, source: 'raf' | 'event_timing'): void {
     const { recorder, clock, env } = this.#o;
-    const attrs = { [ATTR.INTERACTION_TYPE]: p.kind, [ATTR.UI_SURFACE]: p.surface, [ATTR.MEASURE_SOURCE]: source };
-    const kept = p.ctx !== undefined && (p.ctx.sampled || latency >= this.#o.slowSpanMs || this.#unsampled.get(p.ctx) === 'error');
+    const attrs = {
+      [ATTR.INTERACTION_TYPE]: p.kind,
+      [ATTR.UI_SURFACE]: p.surface,
+      [ATTR.MEASURE_SOURCE]: source,
+    };
+    const kept =
+      p.ctx !== undefined &&
+      (p.ctx.sampled || latency >= this.#o.slowSpanMs || this.#unsampled.get(p.ctx) === 'error');
     // The span below is kept, so the point can name it as its exemplar.
-    recorder.histogram(METRIC.INTERACTION_LATENCY, latency, attrs, kept ? { traceId: p.ctx.traceId, spanId: p.ctx.spanId } : undefined);
+    recorder.histogram(
+      METRIC.INTERACTION_LATENCY,
+      latency,
+      attrs,
+      kept ? { traceId: p.ctx.traceId, spanId: p.ctx.spanId } : undefined,
+    );
     this.#stats.measured++;
     if (p.ctx) {
       const startMs = clock.now() - (env.now() - p.t0);
@@ -314,7 +372,14 @@ export class InteractionLatency {
         startMs,
         endMs: startMs + latency,
         status: 'ok',
-        attrs: { ...attrs, [ATTR.SAMPLING_REASON]: p.ctx.sampled ? 'head' : latency >= this.#o.slowSpanMs ? 'slow' : 'error' },
+        attrs: {
+          ...attrs,
+          [ATTR.SAMPLING_REASON]: p.ctx.sampled
+            ? 'head'
+            : latency >= this.#o.slowSpanMs
+              ? 'slow'
+              : 'error',
+        },
       };
       if (kept) {
         this.#unsampled.delete(p.ctx);

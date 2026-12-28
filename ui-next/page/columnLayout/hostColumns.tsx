@@ -1,7 +1,18 @@
-import { ColumnChooser, tip, type ColumnChooserColumn, type DataTableLayout } from '@omniviewdev/kit';
+import {
+  ColumnChooser,
+  tip,
+  type ColumnChooserColumn,
+  type DataTableLayout,
+} from '@omniviewdev/kit';
 import { useContext, useMemo, type ReactNode } from 'react';
 import { columnsReason } from '../ColumnsSeat';
-import { ColumnLayoutsContext, useColumnLayout, useColumnLayoutUnreadable, useColumnLayoutWait, type ColumnLayoutBinding } from './useColumnLayout';
+import {
+  ColumnLayoutsContext,
+  useColumnLayout,
+  useColumnLayoutUnreadable,
+  useColumnLayoutWait,
+  type ColumnLayoutBinding,
+} from './useColumnLayout';
 
 // The tables the host draws for itself, which no plugin owns (the panel's Problems and Operations, the Extensions page, the Credentials and Connections lists), keep the columns a person chose in the store of an owner of their own, under a scope
 // of their own, as a plugin's lists do in the store of the plugin (`store.ts`). This is how such a table meets it: the binding for a list page (`useHostColumnLayout`), and, for a table the host lays out itself, what the table draws, what it
@@ -29,7 +40,10 @@ export const HOST_SCOPES = {
 /** What a list page is told of where the choices of one of the host's lists are kept: the host's store and the list's scope. `undefined` where the window keeps none. The same binding for as long as the window and the scope are. */
 export function useHostColumnLayout(scope: string): ColumnLayoutBinding | undefined {
   const layouts = useContext(ColumnLayoutsContext);
-  return useMemo(() => (layouts === undefined ? undefined : { store: layouts.of(HOST_OWNER), scope }), [layouts, scope]);
+  return useMemo(
+    () => (layouts === undefined ? undefined : { store: layouts.of(HOST_OWNER), scope }),
+    [layouts, scope],
+  );
 }
 
 /** Where the Columns command stands: `lane`, the labelled button at the end of a toolbar lane; `tools`, the icon command of a column of tools. */
@@ -53,7 +67,11 @@ const NOTHING = (): void => undefined;
  * `columns`, which says why it cannot change anything while the host's answer is late or cannot be read; and the wait for the first read. A table re-rendering for another reason (a tick of its rows) is handed the same layout, the same function and
  * the same command: it is drawn again only when ITS scope's content changes (`useColumnLayout`).
  */
-export function useHostColumns(scope: string, columns: readonly ColumnChooserColumn[], seat: HostColumnsSeat = 'lane'): HostColumns {
+export function useHostColumns(
+  scope: string,
+  columns: readonly ColumnChooserColumn[],
+  seat: HostColumnsSeat = 'lane',
+): HostColumns {
   const binding = useHostColumnLayout(scope);
   const { layout, onLayoutChange } = useColumnLayout(binding);
   const unreadable = useColumnLayoutUnreadable(binding);
