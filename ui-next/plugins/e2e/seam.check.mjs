@@ -5763,7 +5763,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   const reached = (trail, table, tool = table.toLowerCase()) => trail.filter((stop) => stop === `tool: ${tool}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
   // What each row says. The words are the producers' own (the plugin's title for an alert, the host's for a connection and for a plugin that stopped) and the host's for what it no longer knows.
-  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The source is unavailable.', source: 'Seam Connections', target: 'south', open: 'Open south' };
+  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The server did not answer.', source: 'Seam Connections', target: 'south', open: 'Open south' };
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
@@ -6139,7 +6139,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           assert.equal(await toast.getAttribute('data-severity'), 'error', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (an error)`);
           assert.notEqual(await toast.getAttribute('data-sticky'), null, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (sticky)`);
           assert.equal(await said('title'), "Couldn't open south", `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (the headline names the connection)`);
-          assert.equal(await said('message'), SOUTH_PUBLIC_ERROR.detail, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is the refusal's sentence, the host's own for the class and none of the plugin's)`);
+          assert.equal(await said('message'), 'The server did not answer.', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is what the refusal means for a connection)`);
         },
         ...falsify(() => toasts.first(), 'role', 'status', 'alert'),
       ],

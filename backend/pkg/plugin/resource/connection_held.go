@@ -3,6 +3,8 @@ package resource
 import (
 	"cmp"
 	"context"
+	"sync/atomic"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -53,6 +55,82 @@ func (c *controller) CancelStart(pluginID, connectionID string) {
 type runningStart struct {
 	cancel context.CancelFunc
 	failed *apperror.AppError
+	// waits says that the plugin waited for a login when it was last asked, and login that this goes on so long that it waits for a person.
+	waits, login *atomic.Bool
+	// answered says that the plugin answered the start as connected: its login is done, whatever an earlier question still says.
+	answered *atomic.Bool
+}
+
+const (
+	// loginAskedEvery is how often a plugin is asked whether the start that runs waits for a login, and loginAskedFirst how often while the start
+	// is younger than loginAskedEvery: most logins open then, and nobody can be asked once the plugin has died.
+	loginAskedEvery = time.Second
+	loginAskedFirst = loginAskedEvery / 10
+	// loginToldAfter is how long a login goes on until the windows are told. One without a person, as of a cloud's own program, is done before.
+	loginToldAfter = 9 * time.Second
+	// goneWithin is how long after a failed start its plugin can be found to have died: the answer fails first.
+	goneWithin     = 500 * time.Millisecond
+	goneAskedEvery = 10 * time.Millisecond
+)
+
+// watchLogin asks the plugin that until ctx ends, for whoever the start is made: once the plugin has died nobody can say. The windows read
+// their list when a login begins to be told and when it ends. Whoever sees the browser of a login has to find who asks for it, also where
+// nobody pressed.
+func (c *controller) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
+	ticks := time.NewTicker(loginAskedFirst)
+	defer ticks.Stop()
+	begun, isYoung := time.Now(), true
+	var since time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticks.C:
+		}
+		if isYoung && time.Since(begun) >= loginAskedEvery {
+			isYoung = false
+			ticks.Reset(loginAskedEvery)
+		}
+		asking, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+		status, err := provider.GetConnectionStatus(asking, connectionID)
+		cancel()
+		if ctx.Err() != nil || err != nil {
+			continue
+		}
+		waits := status.Status == types.ConnectionStatusPending && status.WaitsFor == types.ConnectionWaitsForLogin
+		if start.waits.Swap(waits) != waits {
+			since = time.Now()
+		}
+		told := waits && time.Since(since) >= loginToldAfter
+		if start.login.Swap(told) != told {
+			c.emitConnectionSync(pluginID)
+		}
+	}
+}
+
+// gone says that the process of the generation has ended, or ends just now.
+func (s *pluginState) gone() bool {
+	for deadline := time.Now().Add(goneWithin); s.ctx.Err() == nil && (s.backend == nil || !s.backend.Exited()); time.Sleep(goneAskedEvery) {
+		if time.Now().After(deadline) {
+			// It can be dead and not reaped yet: a login program that it started holds its output open.
+			return s.backend != nil && !s.backend.Healthy()
+		}
+	}
+	return true
+}
+
+// loginOpen says that a login of the connection is under way, told or not: of a start that runs, or of a connection that is up.
+func (c *controller) loginOpen(pluginID, connectionID string) bool {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	start, runs := running.(runningStart)
+	return runs && start.waits.Load() && !start.answered.Load() || c.LoginPending(pluginID, connectionID)
+}
+
+// startWaitsForLogin says that a start of the connection runs whose login waits for a person.
+func (c *controller) startWaitsForLogin(pluginID, connectionID string) bool {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	start, runs := running.(runningStart)
+	return runs && start.login.Load() && !start.answered.Load()
 }
 
 // StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.

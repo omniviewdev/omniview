@@ -462,7 +462,7 @@ export class ConnectionState {
     "readinessSince"?: string | null;
 
     /**
-     * Pending: the connection is started, and its last check was not done: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+     * Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
      */
     "pending"?: string;
 
