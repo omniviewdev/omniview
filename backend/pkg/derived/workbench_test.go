@@ -3,6 +3,7 @@ package derived
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -128,7 +129,7 @@ func TestTheCatalogIsReadWhileTheStoreChanges(t *testing.T) {
 	var changes sync.WaitGroup
 	changes.Go(func() {
 		for i := range 200 {
-			h.upsert(nil, item{typ: "pods", id: fmt.Sprint(i % 50), labels: map[string]string{"n": fmt.Sprint(i)}, parts: []resourcev2.DerivedPart{container("one", "web")}})
+			h.upsert(nil, item{typ: "pods", id: strconv.Itoa(i % 50), labels: map[string]string{"n": strconv.Itoa(i)}, parts: []resourcev2.DerivedPart{container("one", "web")}})
 		}
 	})
 	for range 20 {
@@ -246,7 +247,7 @@ func BenchmarkCatalog(b *testing.B) {
 	h.packs(visuals.Pack{ID: packID, Plugin: fixtureProvider, Rules: rules})
 	for i := range 50_000 {
 		image := fmt.Sprintf("registry.example/product-%d", i%400)
-		h.upsert(nil, item{typ: []string{"pods", "replicasets", "deployments", "configmaps"}[i%4], id: fmt.Sprint(i), ns: "default", facts: map[string]resourcev2.FactValue{"primaryImage": str(image)},
+		h.upsert(nil, item{typ: []string{"pods", "replicasets", "deployments", "configmaps"}[i%4], id: strconv.Itoa(i), ns: "default", facts: map[string]resourcev2.FactValue{"primaryImage": str(image)},
 			parts: []resourcev2.DerivedPart{container("app", image), container("proxy", "registry.example/mesh")}})
 	}
 	b.ReportAllocs()

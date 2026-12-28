@@ -192,5 +192,7 @@ func TestVisualTypeStylesAreGuardedAndSalvaged(t *testing.T) {
 	damaged := `{"version":2,"revision":4,"rules":[` + validVisualRule + `],"types":[` + good + `],"later":1}`
 	values, changed := MigrateResourceVisuals(assets)(map[string]any{"configuration": damaged})
 	require.True(t, changed)
-	require.JSONEq(t, document(4, good), values["configuration"].(string))
+	salvaged, ok := values["configuration"].(string)
+	require.True(t, ok, "the salvaged document is text")
+	require.JSONEq(t, document(4, good), salvaged)
 }

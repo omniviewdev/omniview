@@ -110,9 +110,35 @@ func sameButFacts(a, b *visuals.Rule) bool {
 
 // run counts over everything the store holds.
 func (c *matchCount) run(e *Engine) {
-	var named []namedEntity
-	byType := map[typeKey][]*entity{}
+	named, byType := e.countable()
+	for i := range named {
+		c.named(&named[i])
+	}
+	copies := make([]entity, countChunk)
+	for key, list := range byType {
+		c.countType(key, len(list))
+		of := c.typeBuckets(key)
+		for start := 0; start < len(list); start += countChunk {
+			chunk := list[start:min(start+countChunk, len(list))]
+			e.copyFacts(copies, chunk)
+			for i := range chunk {
+				if !copies[i].deleted {
+					c.entity(of, &copies[i])
+				}
+			}
+		}
+	}
+}
+
+// countable is a copy of the connections and folders, and the resources by type.
+func (e *Engine) countable() ([]namedEntity, map[typeKey][]*entity) {
 	e.mu.RLock()
+	defer e.mu.RUnlock()
+	named := make([]namedEntity, 0, len(e.named))
+	for _, n := range e.named {
+		named = append(named, *n)
+	}
+	byType := make(map[typeKey][]*entity, len(e.byType))
 	for key, members := range e.byType {
 		list := make([]*entity, 0, len(members))
 		for n := range members {
@@ -122,39 +148,28 @@ func (c *matchCount) run(e *Engine) {
 		}
 		byType[key] = list
 	}
-	for _, n := range e.named {
-		named = append(named, *n)
-	}
-	e.mu.RUnlock()
+	return named, byType
+}
 
-	for i := range named {
-		c.item++
-		for _, counted := range c.all() {
-			buckets := counted.set.conns
-			if named[i].kind == visuals.TargetFolder {
-				buckets = counted.set.folders
-			}
-			c.match(counted, single(buckets[named[i].plugin]), &named[i])
-		}
+// copyFacts copies what a rule reads of each entity of chunk.
+func (e *Engine) copyFacts(copies []entity, chunk []*entity) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for i, n := range chunk {
+		at := &copies[i]
+		at.provider, at.typ, at.scope, at.name, at.labels = n.provider, n.typ, n.scope, n.name, n.labels
+		at.hasLabels, at.facts, at.checks, at.deleted = n.hasLabels, n.facts, n.checks, n.deleted
 	}
-	copies := make([]entity, countChunk)
-	for key, list := range byType {
-		c.countType(key, len(list))
-		of := c.typeBuckets(key)
-		for start := 0; start < len(list); start += countChunk {
-			chunk := list[start:min(start+countChunk, len(list))]
-			e.mu.RLock()
-			for i, n := range chunk {
-				at := &copies[i]
-				at.provider, at.typ, at.scope, at.name, at.labels, at.hasLabels, at.facts, at.checks, at.deleted = n.provider, n.typ, n.scope, n.name, n.labels, n.hasLabels, n.facts, n.checks, n.deleted
-			}
-			e.mu.RUnlock()
-			for i := range chunk {
-				if !copies[i].deleted {
-					c.entity(of, &copies[i])
-				}
-			}
+}
+
+func (c *matchCount) named(n *namedEntity) {
+	c.item++
+	for _, counted := range c.all() {
+		buckets := counted.set.conns
+		if n.kind == visuals.TargetFolder {
+			buckets = counted.set.folders
 		}
+		c.match(counted, single(buckets[n.plugin]), n)
 	}
 }
 
