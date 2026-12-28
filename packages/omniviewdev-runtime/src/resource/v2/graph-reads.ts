@@ -1,6 +1,15 @@
 import { ResolveTarget } from './client';
-import type { GraphCatalogResult, GraphCatalogRequest, GraphStatementRequest, GraphStatementResult } from './graph-history';
-import { withCurrentAuthority, type Cancellable, type GraphHistoryReads } from './graph-history-authority';
+import type {
+  GraphCatalogResult,
+  GraphCatalogRequest,
+  GraphStatementRequest,
+  GraphStatementResult,
+} from './graph-history';
+import {
+  withCurrentAuthority,
+  type Cancellable,
+  type GraphHistoryReads,
+} from './graph-history-authority';
 import * as GraphQueryClient from './graph-query-client';
 
 // The reads of the graph history that a window makes, made once: `GraphQueryClient`'s calls under the names the window's pages read them by, each answering the client's own promise that can be cancelled, and every read that names a resource made with

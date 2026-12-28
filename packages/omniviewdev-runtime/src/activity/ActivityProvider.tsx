@@ -2,18 +2,25 @@ import React from 'react';
 import { parseAppError } from '../errors/parseAppError';
 import { onEventsReconnect } from '../eventsReconnect';
 import { activityClient } from './client';
-import { ActivityActionsContext, ActivityContext, type ActivityActionsValue, type ActivityContextValue } from './context';
+import {
+  ActivityActionsContext,
+  ActivityContext,
+  type ActivityActionsValue,
+  type ActivityContextValue,
+} from './context';
 import { ActivityStore, captureReconnectSnapshot, connectActivityStore } from './store';
 import type { NotificationOptions } from './types';
 
-export type ActivityProviderProps = {
-  children: React.ReactNode;
-};
+export type ActivityProviderProps = { children: React.ReactNode };
 
 /** Mount once above consumers. Host owns work; this bridge owns observation only. */
 export function ActivityProvider({ children }: ActivityProviderProps) {
   const [store] = React.useState(() => new ActivityStore());
-  const { records } = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const { records } = React.useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
   // The provider cannot observe the service: a subscription or a heartbeat failed, and none has made it good.
   const [unavailable, setUnavailable] = React.useState<string>();
 
@@ -47,11 +54,14 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
     const refreshCaller = (applySnapshot = store.captureSnapshot(), retryOnFailure = true) => {
       const read = ++reconnectRead;
       reconnectReadFailed = false;
-      void activityClient.snapshot().then((snapshot) => {
-        if (!stopped) applySnapshot(snapshot);
-      }, () => {
-        if (!stopped && retryOnFailure && read === reconnectRead) reconnectReadFailed = true;
-      });
+      void activityClient.snapshot().then(
+        (snapshot) => {
+          if (!stopped) applySnapshot(snapshot);
+        },
+        () => {
+          if (!stopped && retryOnFailure && read === reconnectRead) reconnectReadFailed = true;
+        },
+      );
     };
     // The sentence of a lease the host did not renew, or nothing when it did.
     const renew = async () => {
@@ -98,22 +108,25 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
       stopReconnect();
     };
   }, [store]);
-  const actions = React.useMemo<ActivityActionsValue>(() => ({
-    notify: async ({ title, severity, details }: NotificationOptions, plugin?: string) => {
-      try {
-        const record = await activityClient.publishMessage({
-          presentation: { title, details },
-          severity,
-          ...(plugin === undefined ? {} : { source: { pluginID: plugin } }),
-        });
-        store.applyRecord(record);
-        return record;
-      } catch {
-        // The notice tells of a failure that its caller holds as well; a host that takes none is told of by `unavailable`.
-        return undefined;
-      }
-    },
-  }), [store]);
+  const actions = React.useMemo<ActivityActionsValue>(
+    () => ({
+      notify: async ({ title, severity, details }: NotificationOptions, plugin?: string) => {
+        try {
+          const record = await activityClient.publishMessage({
+            presentation: { title, details },
+            severity,
+            ...(plugin === undefined ? {} : { source: { pluginID: plugin } }),
+          });
+          store.applyRecord(record);
+          return record;
+        } catch {
+          // The notice tells of a failure that its caller holds as well; a host that takes none is told of by `unavailable`.
+          return undefined;
+        }
+      },
+    }),
+    [store],
+  );
   const value = React.useMemo<ActivityContextValue>(
     () => ({ records, unavailable, readTexts: store.readTexts }),
     [records, unavailable, store],

@@ -1,5 +1,17 @@
-import type { ActionCancellation, ActionEffect, ActionOrigin, ActionOutcome, ActionScope } from '../action/types';
-import type { AccessRoute, ActionRequest, ResourceReference, TypeActionTarget, Value } from '../resource/v2/domain';
+import type {
+  ActionCancellation,
+  ActionEffect,
+  ActionOrigin,
+  ActionOutcome,
+  ActionScope,
+} from '../action/types';
+import type {
+  AccessRoute,
+  ActionRequest,
+  ResourceReference,
+  TypeActionTarget,
+  Value,
+} from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 export type ActivityProgress =
@@ -20,7 +32,9 @@ export type ResourceNavigationIntent = {
   reference: ResourceReference;
   representation: string;
 };
-type ProposalOf<Request> = Request extends ActionRequest ? Omit<Request, 'expectedDescriptor' | 'operationId'> : never;
+type ProposalOf<Request> = Request extends ActionRequest
+  ? Omit<Request, 'expectedDescriptor' | 'operationId'>
+  : never;
 export type ResourceActionProposal = ProposalOf<ActionRequest>;
 export type ResourceActionIntent = { pluginID: string; request: ResourceActionProposal };
 export type ActivityAction =
@@ -56,7 +70,14 @@ export interface ActionPin {
   scope: ActionScope;
   digest: string;
 }
-export type ActivityRunState = 'waiting' | 'running' | 'blocked' | 'done' | 'failed' | 'unknown' | 'skipped';
+export type ActivityRunState =
+  | 'waiting'
+  | 'running'
+  | 'blocked'
+  | 'done'
+  | 'failed'
+  | 'unknown'
+  | 'skipped';
 export type ActivityPhase = {
   id: string;
   title: string;
@@ -183,7 +204,11 @@ export type ActivityRecord = {
   visibility: { collapsed: boolean; toastDismissed: boolean; read: boolean };
 };
 export type ActivitySnapshot = { revision: number; records: ActivityRecord[] };
-export type ActivityChange = { revision: number; records?: ActivityRecord[]; removedIds?: string[] };
+export type ActivityChange = {
+  revision: number;
+  records?: ActivityRecord[];
+  removedIds?: string[];
+};
 export type ActivitySubscription = { id: string; snapshot: ActivitySnapshot };
 export type ActivitySpec = {
   presentation: ActivityPresentation;
@@ -204,8 +229,4 @@ export type StartResourceActionRequest = {
   request: ActionRequest;
   presentation: ActivityPresentation;
 };
-export type NotificationOptions = {
-  title: string;
-  severity: ActivitySeverity;
-  details?: string;
-};
+export type NotificationOptions = { title: string; severity: ActivitySeverity; details?: string };

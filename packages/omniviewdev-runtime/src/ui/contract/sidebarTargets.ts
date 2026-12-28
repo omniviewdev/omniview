@@ -14,7 +14,12 @@ export type Params = Readonly<Record<string, string>>;
 
 /** What a leaf opens: a page with the parameters it opens with (a place of the plugin, in a connection it may name), or one of the plugin's connections. */
 export type LeafTarget =
-  | { readonly kind: 'page'; readonly page: string; readonly params: Params; /** The connection the page is opened in, when the leaf names it. */ readonly connection?: string }
+  | {
+      readonly kind: 'page';
+      readonly page: string;
+      readonly params: Params;
+      /** The connection the page is opened in, when the leaf names it. */ readonly connection?: string;
+    }
   | { readonly kind: 'connection'; readonly key: string };
 
 /** What a leaf opens, or the problem with how it says so (a sentence that starts with the member, as admission's do). */
@@ -32,10 +37,19 @@ type Fields = {
   readonly tone?: unknown;
 };
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
 
 /** The roles of the kit's `Status`, as a table the compiler holds complete: a role the kit gains is a type error here until it is listed. */
-const ROLES: Readonly<Record<StatusRole, true>> = { healthy: true, running: true, progress: true, attention: true, error: true, stopped: true, info: true };
+const ROLES: Readonly<Record<StatusRole, true>> = {
+  healthy: true,
+  running: true,
+  progress: true,
+  attention: true,
+  error: true,
+  stopped: true,
+  info: true,
+};
 
 const BAD_PARAMS = 'params is not an object of text values';
 
@@ -65,7 +79,9 @@ function paramsOf(params: unknown): Params | string {
     }
   }
 
-  return kept.length === entries.length ? (params as Params) : Object.freeze(Object.fromEntries(kept));
+  return kept.length === entries.length
+    ? (params as Params)
+    : Object.freeze(Object.fromEntries(kept));
 }
 
 /**
@@ -80,7 +96,12 @@ export function readTarget(node: SidebarNodeV1): TargetRead {
     }
 
     if (page === undefined) {
-      return params === undefined ? { target: { kind: 'connection', key: connection } } : { problem: 'connection is given with params and no page: a leaf opens the plugin\'s home in a connection, or a page it names' };
+      return params === undefined
+        ? { target: { kind: 'connection', key: connection } }
+        : {
+            problem:
+              "connection is given with params and no page: a leaf opens the plugin's home in a connection, or a page it names",
+          };
     }
   }
 
@@ -93,7 +114,14 @@ export function readTarget(node: SidebarNodeV1): TargetRead {
     return { problem: read };
   }
 
-  return { target: { kind: 'page', page: typeof page === 'string' ? page : String(id), params: read, ...(connection === undefined ? {} : { connection }) } };
+  return {
+    target: {
+      kind: 'page',
+      page: typeof page === 'string' ? page : String(id),
+      params: read,
+      ...(connection === undefined ? {} : { connection }),
+    },
+  };
 }
 
 /** Whether a badge is one the shell can draw: a role of the kit's `Status` and the words for it. */
@@ -107,14 +135,19 @@ export function validStatus(status: unknown): status is ShellRowStatus {
 }
 
 /** Whether a colour is one of the kit's data palette. */
-export const validTone = (tone: unknown): tone is DataColor => typeof tone === 'string' && (DATA_COLORS as readonly string[]).includes(tone);
+export const validTone = (tone: unknown): tone is DataColor =>
+  typeof tone === 'string' && (DATA_COLORS as readonly string[]).includes(tone);
 
 /** What is not valid in how a row is dressed (its `status` and its `tone`), in the sentences admission uses: each starts with the member. */
 export function dressProblems(node: SidebarNodeV1): readonly string[] {
   const { status, tone } = node as Fields;
   return [
-    ...(status === undefined || validStatus(status) ? [] : ['status is not { role, label }: a role of the kit\'s Status and a label']),
-    ...(tone === undefined || validTone(tone) ? [] : [`tone is not a colour of the kit's data palette: ${DATA_COLORS.join(', ')}`]),
+    ...(status === undefined || validStatus(status)
+      ? []
+      : ["status is not { role, label }: a role of the kit's Status and a label"]),
+    ...(tone === undefined || validTone(tone)
+      ? []
+      : [`tone is not a colour of the kit's data palette: ${DATA_COLORS.join(', ')}`]),
   ];
 }
 
@@ -147,7 +180,11 @@ export function dressed(node: SidebarNodeV1): SidebarNodeV1 {
 }
 
 /** The static nodes of every tree of a sidebar: its main tree's, then each pane's. */
-export const skeletonOf = ({ nodes, panes }: Pick<SidebarV1, 'nodes' | 'panes'>): readonly SidebarNodeV1[] => (panes === undefined ? nodes : [...nodes, ...panes.flatMap((pane) => pane.nodes ?? [])]);
+export const skeletonOf = ({
+  nodes,
+  panes,
+}: Pick<SidebarV1, 'nodes' | 'panes'>): readonly SidebarNodeV1[] =>
+  panes === undefined ? nodes : [...nodes, ...panes.flatMap((pane) => pane.nodes ?? [])];
 
 /** The leaf of a tree with this id: `undefined` for a group and for an id the tree does not hold. */
 export function leafOf(nodes: readonly SidebarNodeV1[], id: string): SidebarNodeV1 | undefined {
@@ -169,11 +206,19 @@ export function leafOf(nodes: readonly SidebarNodeV1[], id: string): SidebarNode
 
 const sameParams = (a: Params, b: Params): boolean => {
   const names = Object.keys(a);
-  return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && a[name] === b[name]);
+  return (
+    names.length === Object.keys(b).length &&
+    names.every((name) => Object.hasOwn(b, name) && a[name] === b[name])
+  );
 };
 
 /** The leaf of one tree that fits a page, and whether it has the page's very parameters (`exact`) or names none. The first of each in the order the tree draws them. */
-function fitOf(nodes: readonly SidebarNodeV1[], page: string, params: Params, connection: string | undefined): { readonly id: string; readonly exact: boolean } | undefined {
+function fitOf(
+  nodes: readonly SidebarNodeV1[],
+  page: string,
+  params: Params,
+  connection: string | undefined,
+): { readonly id: string; readonly exact: boolean } | undefined {
   let plain: string | undefined;
   const visit = (siblings: readonly SidebarNodeV1[]): string | undefined => {
     for (const node of siblings) {
@@ -187,7 +232,12 @@ function fitOf(nodes: readonly SidebarNodeV1[], page: string, params: Params, co
       }
 
       const read = readTarget(node);
-      if (!('target' in read) || read.target.kind !== 'page' || read.target.page !== page || (read.target.connection !== undefined && read.target.connection !== connection)) {
+      if (
+        !('target' in read) ||
+        read.target.kind !== 'page' ||
+        read.target.page !== page ||
+        (read.target.connection !== undefined && read.target.connection !== connection)
+      ) {
         continue;
       }
 
@@ -204,17 +254,31 @@ function fitOf(nodes: readonly SidebarNodeV1[], page: string, params: Params, co
   };
 
   const exact = visit(nodes);
-  return exact === undefined ? plain === undefined ? undefined : { id: plain, exact: false } : { id: exact, exact: true };
+  return exact === undefined
+    ? plain === undefined
+      ? undefined
+      : { id: plain, exact: false }
+    : { id: exact, exact: true };
 }
 
 /**
  * The leaf that is the page on screen, by its id: the leaf that opens this page with these very parameters; where none does, the leaf of the page that names no parameters (a page opened with a parameter nobody listed, and a list under an
  * object's page, whose own parameters are the object's); else none. A leaf that opens a connection is never the page on screen, and neither is one that opens nothing. A leaf that names the connection of its page is it in that `connection` alone. The first of the leaves that fit, in the order the tree draws them.
  */
-export const currentOf = (nodes: readonly SidebarNodeV1[], page: string, params: Params, connection?: string): string | undefined => fitOf(nodes, page, params, connection)?.id;
+export const currentOf = (
+  nodes: readonly SidebarNodeV1[],
+  page: string,
+  params: Params,
+  connection?: string,
+): string | undefined => fitOf(nodes, page, params, connection)?.id;
 
 /** The one current leaf of several trees, by the place of its tree: the first that opens the page with its very parameters, else the first of the page that names none. An id is unique in its own tree alone. */
-export function currentIn(trees: ReadonlyArray<readonly SidebarNodeV1[]>, page: string, params: Params, connection?: string): { readonly at: number; readonly id: string } | undefined {
+export function currentIn(
+  trees: ReadonlyArray<readonly SidebarNodeV1[]>,
+  page: string,
+  params: Params,
+  connection?: string,
+): { readonly at: number; readonly id: string } | undefined {
   const fits = trees.flatMap((nodes, at) => {
     const fit = fitOf(nodes, page, params, connection);
     return fit === undefined ? [] : [{ at, ...fit }];

@@ -4,26 +4,58 @@ import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
 import type { ReactNode } from 'react';
 import { PluginContext } from '../../context/plugins/PluginContext';
 
-const transport = vi.hoisted(() => ({ get: vi.fn(), refresh: vi.fn(), listener: undefined as undefined | ((event: { data: unknown }) => void), subscriptions: 0 }));
-vi.mock('../../resource/v2/client', () => ({ GetConnectionMetadata: transport.get, RefreshConnectionMetadata: transport.refresh }));
-vi.mock('@wailsio/runtime', () => ({ Events: { On: (_name: string, listener: typeof transport.listener) => {
-  transport.listener = listener;
-  transport.subscriptions++;
-  return () => { transport.listener = undefined; };
-} } }));
+const transport = vi.hoisted(() => ({
+  get: vi.fn(),
+  refresh: vi.fn(),
+  listener: undefined as undefined | ((event: { data: unknown }) => void),
+  subscriptions: 0,
+}));
+vi.mock('../../resource/v2/client', () => ({
+  GetConnectionMetadata: transport.get,
+  RefreshConnectionMetadata: transport.refresh,
+}));
+vi.mock('@wailsio/runtime', () => ({
+  Events: {
+    On: (_name: string, listener: typeof transport.listener) => {
+      transport.listener = listener;
+      transport.subscriptions++;
+      return () => {
+        transport.listener = undefined;
+      };
+    },
+  },
+}));
 import { useConnectionMetadata } from './useConnectionMetadata';
 
-function envelope(revision = '1', connectionID = 'cluster', registrationID = 'one'): ConnectionMetadataEnvelope {
-  return { pluginID: 'plugin', registrationID, supported: true, transportAvailable: true, snapshot: {
-    connectionID, generation: 'generation', revision, active: true, refreshing: false,
-    entries: { version: { state: 'current', value: revision, observedAt: '2026-10-31T00:00:00Z' } },
-  } };
+function envelope(
+  revision = '1',
+  connectionID = 'cluster',
+  registrationID = 'one',
+): ConnectionMetadataEnvelope {
+  return {
+    pluginID: 'plugin',
+    registrationID,
+    supported: true,
+    transportAvailable: true,
+    snapshot: {
+      connectionID,
+      generation: 'generation',
+      revision,
+      active: true,
+      refreshing: false,
+      entries: {
+        version: { state: 'current', value: revision, observedAt: '2026-10-31T00:00:00Z' },
+      },
+    },
+  };
 }
 function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 async function emit(data: ConnectionMetadataEnvelope) {
-  await act(async () => { transport.listener?.({ data }); });
+  await act(async () => {
+    transport.listener?.({ data });
+  });
 }
 beforeEach(() => {
   transport.get.mockReset().mockResolvedValue(envelope());
@@ -34,7 +66,10 @@ afterEach(cleanup);
 
 describe('connection metadata consumers', () => {
   it('shares reads and subscription without acquiring observations', async () => {
-    const hook = renderHook(() => [useConnectionMetadata('plugin', 'cluster'), useConnectionMetadata('plugin', 'cluster')]);
+    const hook = renderHook(() => [
+      useConnectionMetadata('plugin', 'cluster'),
+      useConnectionMetadata('plugin', 'cluster'),
+    ]);
     await waitFor(() => expect(hook.result.current[0].snapshot?.revision).toBe('1'));
     expect(transport.get).toHaveBeenCalledTimes(1);
     expect(transport.subscriptions).toBe(1);
@@ -46,7 +81,9 @@ describe('connection metadata consumers', () => {
 
   it('rejects delayed gets behind events using lossless decimal ordering', async () => {
     const delayed = deferred<ConnectionMetadataEnvelope>();
-    transport.get.mockReturnValueOnce(delayed.promise).mockResolvedValue(envelope('9007199254740993'));
+    transport.get
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValue(envelope('9007199254740993'));
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     await waitFor(() => expect(transport.get).toHaveBeenCalledTimes(1));
     await emit(envelope('9007199254740993'));
@@ -58,8 +95,15 @@ describe('connection metadata consumers', () => {
 
   it('fences route changes and isolates opaque plugin and connection IDs', async () => {
     const delayed = deferred<ConnectionMetadataEnvelope>();
-    transport.get.mockImplementation((pluginID: string, connectionID: string) => pluginID === 'a/b' ? delayed.promise : Promise.resolve({ ...envelope('2', connectionID), pluginID }));
-    const hook = renderHook(({ pluginID, connectionID }) => useConnectionMetadata(pluginID, connectionID), { initialProps: { pluginID: 'a/b', connectionID: 'c' } });
+    transport.get.mockImplementation((pluginID: string, connectionID: string) =>
+      pluginID === 'a/b'
+        ? delayed.promise
+        : Promise.resolve({ ...envelope('2', connectionID), pluginID }),
+    );
+    const hook = renderHook(
+      ({ pluginID, connectionID }) => useConnectionMetadata(pluginID, connectionID),
+      { initialProps: { pluginID: 'a/b', connectionID: 'c' } },
+    );
     await waitFor(() => expect(transport.get).toHaveBeenCalledTimes(1));
     hook.rerender({ pluginID: 'a', connectionID: 'b/c' });
     await waitFor(() => expect(hook.result.current.snapshot?.connectionID).toBe('b/c'));
@@ -71,11 +115,21 @@ describe('connection metadata consumers', () => {
   it('retires registrations and keeps facts display-only until reconnect resynchronizes', async () => {
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     await waitFor(() => expect(hook.result.current.transportAvailable).toBe(true));
-    await emit({ pluginID: 'plugin', registrationID: 'one', supported: true, transportAvailable: false });
+    await emit({
+      pluginID: 'plugin',
+      registrationID: 'one',
+      supported: true,
+      transportAvailable: false,
+    });
     expect(hook.result.current.snapshot?.revision).toBe('1');
     const resync = deferred<ConnectionMetadataEnvelope>();
     transport.get.mockReturnValueOnce(resync.promise);
-    await emit({ pluginID: 'plugin', registrationID: 'two', supported: true, transportAvailable: true });
+    await emit({
+      pluginID: 'plugin',
+      registrationID: 'two',
+      supported: true,
+      transportAvailable: true,
+    });
     expect(hook.result.current.snapshot).toBeUndefined();
     expect(hook.result.current.transportAvailable).toBe(false);
     await emit(envelope('999', 'cluster', 'one'));
@@ -102,7 +156,12 @@ describe('connection metadata consumers', () => {
   });
 
   it('distinguishes unsupported, empty, and failed reads', async () => {
-    transport.get.mockResolvedValueOnce({ pluginID: 'plugin', registrationID: 'one', supported: false, transportAvailable: true });
+    transport.get.mockResolvedValueOnce({
+      pluginID: 'plugin',
+      registrationID: 'one',
+      supported: false,
+      transportAvailable: true,
+    });
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     await waitFor(() => expect(hook.result.current.supported).toBe(false));
     await act(async () => hook.result.current.refresh());
@@ -123,7 +182,12 @@ describe('connection metadata consumers', () => {
   });
 
   it('preserves available transport for provider-wide unsupported metadata', async () => {
-    const unsupported: ConnectionMetadataEnvelope = { pluginID: 'plugin', registrationID: 'one', supported: false, transportAvailable: true };
+    const unsupported: ConnectionMetadataEnvelope = {
+      pluginID: 'plugin',
+      registrationID: 'one',
+      supported: false,
+      transportAvailable: true,
+    };
     transport.get.mockResolvedValueOnce(unsupported);
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     await waitFor(() => expect(hook.result.current.supported).toBe(false));
@@ -142,7 +206,9 @@ describe('connection metadata consumers', () => {
     const delayed = deferred<ConnectionMetadataEnvelope>();
     transport.refresh.mockReturnValueOnce(delayed.promise);
     let pending!: Promise<void>;
-    act(() => { pending = hook.result.current.refresh(); });
+    act(() => {
+      pending = hook.result.current.refresh();
+    });
     await waitFor(() => expect(transport.refresh).toHaveBeenCalledTimes(1));
     await emit(envelope('2'));
     await act(async () => {
@@ -155,11 +221,20 @@ describe('connection metadata consumers', () => {
     expect(hook.result.current.isLoading).toBe(false);
   });
 
-  it.each(['NOT_FOUND', 'FORBIDDEN', 'UNAUTHORIZED', 'UNAVAILABLE', 'CONNECTION_ERROR', 'INTERNAL'])('keeps live watch transport available after a %s unary error', async code => {
+  it.each([
+    'NOT_FOUND',
+    'FORBIDDEN',
+    'UNAUTHORIZED',
+    'UNAVAILABLE',
+    'CONNECTION_ERROR',
+    'INTERNAL',
+  ])('keeps live watch transport available after a %s unary error', async (code) => {
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     await waitFor(() => expect(hook.result.current.transportAvailable).toBe(true));
     const snapshot = hook.result.current.snapshot;
-    const failure = new Error(JSON.stringify({ code, title: 'Operation failed', message: 'Connection request failed.' }));
+    const failure = new Error(
+      JSON.stringify({ code, title: 'Operation failed', message: 'Connection request failed.' }),
+    );
     transport.refresh.mockRejectedValueOnce(failure);
     await act(async () => hook.result.current.refresh());
     expect(hook.result.current.error).toBe(failure);
@@ -189,7 +264,9 @@ describe('connection metadata consumers', () => {
       pending = hook.result.current.refresh();
       hook.unmount();
     });
-    await act(async () => { await pending; });
+    await act(async () => {
+      await pending;
+    });
     expect(transport.get).toHaveBeenCalledTimes(1);
     expect(transport.refresh).not.toHaveBeenCalled();
   });
@@ -197,7 +274,14 @@ describe('connection metadata consumers', () => {
   it('does not invoke a deferred get from a retired transport epoch', async () => {
     const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
     act(() => {
-      transport.listener?.({ data: { pluginID: 'plugin', registrationID: 'one', supported: true, transportAvailable: false } });
+      transport.listener?.({
+        data: {
+          pluginID: 'plugin',
+          registrationID: 'one',
+          supported: true,
+          transportAvailable: false,
+        },
+      });
     });
     await act(async () => {});
     expect(transport.get).not.toHaveBeenCalled();
@@ -211,9 +295,18 @@ describe('connection metadata consumers', () => {
     let pending!: Promise<void>;
     act(() => {
       pending = hook.result.current.refresh();
-      transport.listener?.({ data: { pluginID: 'plugin', registrationID: 'one', supported: true, transportAvailable: false } });
+      transport.listener?.({
+        data: {
+          pluginID: 'plugin',
+          registrationID: 'one',
+          supported: true,
+          transportAvailable: false,
+        },
+      });
     });
-    await act(async () => { await pending; });
+    await act(async () => {
+      await pending;
+    });
     expect(transport.refresh).not.toHaveBeenCalled();
     expect(hook.result.current.transportAvailable).toBe(false);
     expect(hook.result.current.isLoading).toBe(false);
@@ -222,7 +315,10 @@ describe('connection metadata consumers', () => {
 
 it('makes disabled reads and retired route refresh actions inert', async () => {
   const initialProps: { id: string | undefined } = { id: undefined };
-  const hook = renderHook(({ id }: { id: string | undefined }) => useConnectionMetadata('plugin', id), { initialProps });
+  const hook = renderHook(
+    ({ id }: { id: string | undefined }) => useConnectionMetadata('plugin', id),
+    { initialProps },
+  );
   expect(hook.result.current.supported).toBeUndefined();
   await act(async () => hook.result.current.refresh());
   expect(transport.get).not.toHaveBeenCalled();
@@ -237,9 +333,13 @@ it('makes disabled reads and retired route refresh actions inert', async () => {
 });
 
 it('uses plugin context identity instead of an explicit upstream plugin name', async () => {
-  transport.get.mockImplementation((pluginID: string, id: string) => Promise.resolve({ ...envelope('1', id), pluginID }));
+  transport.get.mockImplementation((pluginID: string, id: string) =>
+    Promise.resolve({ ...envelope('1', id), pluginID }),
+  );
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <PluginContext.Provider value={{ pluginId: 'plugin-dev', meta: {} as never, settings: {} }}>{children}</PluginContext.Provider>
+    <PluginContext.Provider value={{ pluginId: 'plugin-dev', meta: {} as never, settings: {} }}>
+      {children}
+    </PluginContext.Provider>
   );
   const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'), { wrapper });
   await waitFor(() => expect(hook.result.current.snapshot).toBeDefined());
@@ -250,7 +350,12 @@ it('recovers equal-revision replay only after a connection-scoped read resynchro
   const hook = renderHook(() => useConnectionMetadata('plugin', 'cluster'));
   await waitFor(() => expect(hook.result.current.transportAvailable).toBe(true));
   const snapshot = hook.result.current.snapshot;
-  await emit({ pluginID: 'plugin', registrationID: 'one', supported: true, transportAvailable: false });
+  await emit({
+    pluginID: 'plugin',
+    registrationID: 'one',
+    supported: true,
+    transportAvailable: false,
+  });
   const resync = deferred<ConnectionMetadataEnvelope>();
   transport.get.mockReturnValueOnce(resync.promise);
   await emit(envelope('1'));

@@ -1,12 +1,5 @@
-type DiagnosticRuntimeIdentity = {
-  windowName: string | null;
-  identityError: string | null;
-};
-type RuntimeRegistration = {
-  windowName: string;
-  token: string;
-  pending?: boolean;
-};
+type DiagnosticRuntimeIdentity = { windowName: string | null; identityError: string | null };
+type RuntimeRegistration = { windowName: string; token: string; pending?: boolean };
 type RegistrationClient = {
   Register(): Promise<RuntimeRegistration>;
   Unregister(token: string): Promise<void>;
@@ -57,7 +50,10 @@ export function createDiagnosticRuntimeIdentity() {
 
 export const diagnosticRuntimeIdentity = createDiagnosticRuntimeIdentity();
 
-export function registerDiagnosticRuntime(client: RegistrationClient, identity = diagnosticRuntimeIdentity) {
+export function registerDiagnosticRuntime(
+  client: RegistrationClient,
+  identity = diagnosticRuntimeIdentity,
+) {
   const owner = identity.begin();
   const deadline = Date.now() + 5000;
   let disposed = false;

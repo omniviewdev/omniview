@@ -3,7 +3,12 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityProvider } from './ActivityProvider';
 import { useActivities, useNotifications } from './context';
-import type { ActivityChange, ActivityRecord, ActivitySnapshot, ActivitySubscription } from './types';
+import type {
+  ActivityChange,
+  ActivityRecord,
+  ActivitySnapshot,
+  ActivitySubscription,
+} from './types';
 
 const native = vi.hoisted(() => ({
   heartbeat: vi.fn(),
@@ -44,10 +49,12 @@ function record(id: string, task = false): ActivityRecord {
     ...(task ? { task: { state: 'running' as const, cancellation: 'available' as const } } : {}),
   };
 }
-const publish = (item: ActivityRecord) => act(() => listener({ revision: item.revision, records: [item] }));
+const publish = (item: ActivityRecord) =>
+  act(() => listener({ revision: item.revision, records: [item] }));
 /** What the window holds: each record's title, and whether it offers to be cancelled. */
 const shown = () => activities.records.map(({ id }) => id);
-const cancellation = (id: string) => activities.records.find((item) => item.id === id)?.task?.cancellation;
+const cancellation = (id: string) =>
+  activities.records.find((item) => item.id === id)?.task?.cancellation;
 
 function Reader() {
   activities = useActivities();
@@ -55,7 +62,12 @@ function Reader() {
   return <output aria-label="unavailable">{activities.unavailable}</output>;
 }
 const unavailable = () => screen.getByLabelText('unavailable').textContent;
-const mount = () => render(<ActivityProvider><Reader /></ActivityProvider>);
+const mount = () =>
+  render(
+    <ActivityProvider>
+      <Reader />
+    </ActivityProvider>,
+  );
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -63,7 +75,10 @@ beforeEach(() => {
   revision = 0;
   native.heartbeat.mockResolvedValue(undefined);
   native.unsubscribe.mockResolvedValue(undefined);
-  native.subscribe.mockImplementation(async () => ({ id: 'view', snapshot: { revision, records: [...records] } }));
+  native.subscribe.mockImplementation(async () => ({
+    id: 'view',
+    snapshot: { revision, records: [...records] },
+  }));
   native.attach.mockImplementation(async () => ({ revision, records: [...records] }));
   native.listen.mockImplementation((_id, callback) => {
     listener = callback;
@@ -84,7 +99,12 @@ describe('what the provider holds', () => {
       renders++;
       return null;
     }
-    render(<ActivityProvider><Notifier /><Reader /></ActivityProvider>);
+    render(
+      <ActivityProvider>
+        <Notifier />
+        <Reader />
+      </ActivityProvider>,
+    );
     await waitFor(() => expect(native.attach).toHaveBeenCalled());
     await act(async () => {});
     const settled = renders;
@@ -94,15 +114,29 @@ describe('what the provider holds', () => {
   });
 
   it('holds the record of a notice at once, and answers undefined when the host refused it', async () => {
-    native.publishMessage.mockImplementationOnce(async (spec) => ({ ...record(spec.presentation.title), presentation: spec.presentation }));
+    native.publishMessage.mockImplementationOnce(async (spec) => ({
+      ...record(spec.presentation.title),
+      presentation: spec.presentation,
+    }));
     mount();
     await waitFor(() => expect(native.attach).toHaveBeenCalled());
-    await act(async () => { await notifications.notify({ title: 'Installation failed', severity: 'error', details: 'compiler error <unsafe>' }); });
-    expect(native.publishMessage).toHaveBeenCalledExactlyOnceWith({ presentation: { title: 'Installation failed', details: 'compiler error <unsafe>' }, severity: 'error' });
+    await act(async () => {
+      await notifications.notify({
+        title: 'Installation failed',
+        severity: 'error',
+        details: 'compiler error <unsafe>',
+      });
+    });
+    expect(native.publishMessage).toHaveBeenCalledExactlyOnceWith({
+      presentation: { title: 'Installation failed', details: 'compiler error <unsafe>' },
+      severity: 'error',
+    });
     expect(shown()).toEqual(['Installation failed']);
 
     native.publishMessage.mockRejectedValueOnce(new Error('refused'));
-    await expect(notifications.notify({ title: 'Another', severity: 'error' })).resolves.toBeUndefined();
+    await expect(
+      notifications.notify({ title: 'Another', severity: 'error' }),
+    ).resolves.toBeUndefined();
     expect(shown()).toEqual(['Installation failed']);
   });
 });
@@ -121,7 +155,9 @@ describe('what the provider says of a failure, and when it stops', () => {
 
   /** A failure as a call of the host rejects with it: the envelope the provider reads its sentence from. */
   function refused(detail: string) {
-    return new Error(JSON.stringify({ type: 'urn:omniview:test:refused', title: 'Refused', status: 503, detail }));
+    return new Error(
+      JSON.stringify({ type: 'urn:omniview:test:refused', title: 'Refused', status: 503, detail }),
+    );
   }
   /** Lets every promise the provider waits on settle and React commit what they set. No timer moves. */
   async function settle() {
@@ -264,46 +300,66 @@ describe("when the page's events socket opens", () => {
     expect(native.subscribe).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['attempt', 'batch'] as const)('removes scoped %s Cancel even if reconnect cannot read a snapshot', async (kind) => {
-    const scoped: ActivityRecord = {
-      ...record('Scoped work', true),
-      ...(kind === 'batch' ? { batchSize: 2 } : {
-        retryRootId: 'Scoped work',
-        attempt: 1,
-        action: { id: 'run', label: 'Run', streaming: true, effect: 'write', scope: 'type', digest: 'a'.repeat(64) },
-      }),
-      task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
-    };
-    const ordinary = record('Ordinary work', true);
-    records = [scoped, ordinary];
-    mount();
-    await waitFor(() => expect(cancellation('Scoped work')).toBe('available'));
-    expect(cancellation('Ordinary work')).toBe('available');
+  it.each(['attempt', 'batch'] as const)(
+    'removes scoped %s Cancel even if reconnect cannot read a snapshot',
+    async (kind) => {
+      const scoped: ActivityRecord = {
+        ...record('Scoped work', true),
+        ...(kind === 'batch'
+          ? { batchSize: 2 }
+          : {
+              retryRootId: 'Scoped work',
+              attempt: 1,
+              action: {
+                id: 'run',
+                label: 'Run',
+                streaming: true,
+                effect: 'write',
+                scope: 'type',
+                digest: 'a'.repeat(64),
+              },
+            }),
+        task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+      };
+      const ordinary = record('Ordinary work', true);
+      records = [scoped, ordinary];
+      mount();
+      await waitFor(() => expect(cancellation('Scoped work')).toBe('available'));
+      expect(cancellation('Ordinary work')).toBe('available');
 
-    const refresh = Promise.withResolvers<ActivitySnapshot>();
-    native.snapshot.mockReturnValueOnce(refresh.promise);
-    open();
-    expect(cancellation('Scoped work')).toBe('unsupported');
-    const replayGrant = () => {
-      publish({ ...scoped, revision: ++revision });
+      const refresh = Promise.withResolvers<ActivitySnapshot>();
+      native.snapshot.mockReturnValueOnce(refresh.promise);
+      open();
       expect(cancellation('Scoped work')).toBe('unsupported');
-    };
-    replayGrant();
-    await act(async () => { refresh.reject(new Error('The host is not there.')); });
-    replayGrant();
-    expect(cancellation('Ordinary work')).toBe('available');
+      const replayGrant = () => {
+        publish({ ...scoped, revision: ++revision });
+        expect(cancellation('Scoped work')).toBe('unsupported');
+      };
+      replayGrant();
+      await act(async () => {
+        refresh.reject(new Error('The host is not there.'));
+      });
+      replayGrant();
+      expect(cancellation('Ordinary work')).toBe('available');
 
-    const withdrawn: ActivityRecord = { ...scoped, revision, task: { state: 'running', cancellation: 'unsupported' } };
-    const newOwner = {
-      ...scoped,
-      ...(kind === 'attempt' ? { retryRootId: 'New work' } : {}),
-      id: 'New work', revision: ++revision, presentation: { title: 'New work' },
-    };
-    records = [withdrawn, ordinary, newOwner];
-    open();
-    await waitFor(() => expect(cancellation('New work')).toBe('available'));
-    expect(cancellation('Scoped work')).toBe('unsupported');
-  });
+      const withdrawn: ActivityRecord = {
+        ...scoped,
+        revision,
+        task: { state: 'running', cancellation: 'unsupported' },
+      };
+      const newOwner = {
+        ...scoped,
+        ...(kind === 'attempt' ? { retryRootId: 'New work' } : {}),
+        id: 'New work',
+        revision: ++revision,
+        presentation: { title: 'New work' },
+      };
+      records = [withdrawn, ordinary, newOwner];
+      open();
+      await waitFor(() => expect(cancellation('New work')).toBe('available'));
+      expect(cancellation('Scoped work')).toBe('unsupported');
+    },
+  );
 
   it('reads once more when Ready arrives above a slow reconnect snapshot', async () => {
     mount();
@@ -316,25 +372,37 @@ describe("when the page's events socket opens", () => {
       ...record('New stream', true),
       retryRootId: 'New stream',
       attempt: 1,
-      action: { id: 'run', label: 'Run', streaming: true, effect: 'write', scope: 'type', digest: 'a'.repeat(64) },
+      action: {
+        id: 'run',
+        label: 'Run',
+        streaming: true,
+        effect: 'write',
+        scope: 'type',
+        digest: 'a'.repeat(64),
+      },
       task: { state: 'starting', cancellation: 'unsupported' },
     };
     open();
     const ready: ActivityRecord = {
-      ...starting, revision: ++revision,
+      ...starting,
+      revision: ++revision,
       task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
     };
     publish(ready);
     expect(cancellation('New stream')).toBe('unsupported');
 
-    await act(async () => { initialRead.resolve({ revision: starting.revision, records: [starting] }); });
+    await act(async () => {
+      initialRead.resolve({ revision: starting.revision, records: [starting] });
+    });
     expect(cancellation('New stream')).toBe('unsupported');
 
     const next = record('Next stream', true);
     publish({ ...ready, ...next, retryRootId: next.id, task: ready.task });
     expect(cancellation('Next stream')).toBe('available');
 
-    await act(async () => { followUp.resolve({ revision: ready.revision, records: [ready] }); });
+    await act(async () => {
+      followUp.resolve({ revision: ready.revision, records: [ready] });
+    });
     expect(cancellation('New stream')).toBe('available');
     expect(cancellation('Next stream')).toBe('available');
     expect(native.snapshot).toHaveBeenCalledTimes(2);

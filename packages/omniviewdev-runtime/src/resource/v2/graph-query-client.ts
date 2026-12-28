@@ -46,11 +46,15 @@ export function History(request: GraphHistoryRequest): CancellablePromise<GraphH
   return Call.ByName(`${service}.History`, request);
 }
 /** Terminal action runs linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first. */
-export function actionRuns(request: GraphActionRunsRequest): CancellablePromise<GraphActionRunsResult> {
+export function actionRuns(
+  request: GraphActionRunsRequest,
+): CancellablePromise<GraphActionRunsResult> {
   return Call.ByName(`${service}.ActionRuns`, request);
 }
 /** The resources around one resource at an instant. */
-export function Neighbourhood(request: GraphNeighbourhoodRequest): CancellablePromise<GraphNeighbourhood> {
+export function Neighbourhood(
+  request: GraphNeighbourhoodRequest,
+): CancellablePromise<GraphNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
 }
 /**
@@ -92,7 +96,9 @@ export function Coverage(request: GraphCoverageRequest): CancellablePromise<Grap
   return Call.ByName(`${service}.Coverage`, request);
 }
 /** One read-only statement over what the caller may read. */
-export function Statement(request: GraphStatementRequest): CancellablePromise<GraphStatementResult> {
+export function Statement(
+  request: GraphStatementRequest,
+): CancellablePromise<GraphStatementResult> {
   return Call.ByName(`${service}.Statement`, request);
 }
 /** The types, relationships and label keys the history of a connection holds. */

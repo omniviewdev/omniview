@@ -34,7 +34,12 @@ export type VisualHost = {
 };
 
 /** A resource the window's records told of: its key, its parts' keys by `<category>/<name>`, what its last record said, and how many views list it. */
-type Entity = { readonly key: VisualKey; parts: Map<string, VisualKey> | undefined; visuals: HostRecordVisuals | undefined; views: number };
+type Entity = {
+  readonly key: VisualKey;
+  parts: Map<string, VisualKey> | undefined;
+  visuals: HostRecordVisuals | undefined;
+  views: number;
+};
 
 /** Watches and unwatches wait this long, so a tab that remounts asks nothing. */
 const WATCH_DELAY_MS = 50;
@@ -55,15 +60,23 @@ const encoder = new TextEncoder();
 const ofOneThing = (key: VisualKey): boolean => key.startsWith('res:') || key.startsWith('like:');
 
 /** A key the host takes (a UTF-16 unit is at most three bytes of UTF-8). */
-const fitsHost = (key: VisualKey): boolean => key.length * 3 <= KEY_BYTES || encoder.encode(key).byteLength <= KEY_BYTES;
+const fitsHost = (key: VisualKey): boolean =>
+  key.length * 3 <= KEY_BYTES || encoder.encode(key).byteLength <= KEY_BYTES;
 
 function noop() {}
 
 function isStyle(value: unknown): value is VisualStyle {
-  return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number';
+  return (
+    typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number'
+  );
 }
 
-const sameStyle = (a: VisualStyle, b: VisualStyle): boolean => a.icon === b.icon && a.src === b.src && a.mode === b.mode && a.tone === b.tone && a.identity === b.identity;
+const sameStyle = (a: VisualStyle, b: VisualStyle): boolean =>
+  a.icon === b.icon &&
+  a.src === b.src &&
+  a.mode === b.mode &&
+  a.tone === b.tone &&
+  a.identity === b.identity;
 
 /** A `[key, style]` pair of the wire: its key and style, or nothing. A style that is `null` is the default: the key is cleared. */
 function pairOf(value: unknown): readonly [VisualKey, VisualStyle | undefined] | undefined {
@@ -272,7 +285,12 @@ export class VisualStore {
   #entity(addressKey: string): Entity {
     let entity = this.#entities.get(addressKey);
     if (entity === undefined) {
-      entity = { key: resourceVisualKey(addressKey), parts: undefined, visuals: undefined, views: 0 };
+      entity = {
+        key: resourceVisualKey(addressKey),
+        parts: undefined,
+        visuals: undefined,
+        views: 0,
+      };
       this.#entities.set(addressKey, entity);
       this.#owners.set(entity.key, addressKey);
     }
@@ -389,7 +407,10 @@ export class VisualStore {
   #partsOf(key: VisualKey): VisualKey[] {
     const addressKey = this.#owners.get(key);
     const entity = addressKey === undefined ? undefined : this.#entities.get(addressKey);
-    return [...(entity?.key === key ? (entity.parts?.values() ?? []) : []), ...(this.#covered.get(key) ?? [])];
+    return [
+      ...(entity?.key === key ? (entity.parts?.values() ?? []) : []),
+      ...(this.#covered.get(key) ?? []),
+    ];
   }
 
   #set(key: VisualKey, wire: VisualStyle): void {
@@ -421,7 +442,10 @@ export class VisualStore {
 
   #intern(key: VisualKey, wire: VisualStyle): VisualStyle {
     const held = this.#byId.get(wire.id);
-    const graph = wire.graph !== undefined && key.startsWith('type:') ? graphHints(wire.graph, held?.graph) : undefined;
+    const graph =
+      wire.graph !== undefined && key.startsWith('type:')
+        ? graphHints(wire.graph, held?.graph)
+        : undefined;
     if (held !== undefined && held.graph === graph && sameStyle(held, wire)) {
       return held;
     }
@@ -584,7 +608,12 @@ export class VisualStore {
   }
 
   readonly #receive = (delta: unknown): void => {
-    if (typeof delta !== 'object' || delta === null || !('epoch' in delta) || typeof delta.epoch !== 'string') {
+    if (
+      typeof delta !== 'object' ||
+      delta === null ||
+      !('epoch' in delta) ||
+      typeof delta.epoch !== 'string'
+    ) {
       return;
     }
 
@@ -677,45 +706,52 @@ export class VisualStore {
 
     for (const batch of batches(add)) {
       const epoch = this.#epoch;
-      this.#host.watch(batch).then((answer) => {
-        if (this.#epoch !== epoch) {
-          return;
-        }
-
-        const read = typeof answer === 'object' && answer !== null ? answer : {};
-        const skipped = new Set<unknown>('skipped' in read && Array.isArray(read.skipped) ? read.skipped : []);
-        // A key the host did not follow is asked for again with the next change or reconnect.
-        for (const key of batch) {
-          if (skipped.has(key)) {
-            this.#sent.delete(key);
+      this.#host.watch(batch).then(
+        (answer) => {
+          if (this.#epoch !== epoch) {
+            return;
           }
-        }
 
-        const answered = new Set<VisualKey>();
-        for (const entry of 'bindings' in read && Array.isArray(read.bindings) ? read.bindings : []) {
-          const pair = pairOf(entry);
-          if (pair !== undefined) {
-            answered.add(pair[0]);
-            this.#told(pair[0], pair[1]);
+          const read = typeof answer === 'object' && answer !== null ? answer : {};
+          const skipped = new Set<unknown>(
+            'skipped' in read && Array.isArray(read.skipped) ? read.skipped : [],
+          );
+          // A key the host did not follow is asked for again with the next change or reconnect.
+          for (const key of batch) {
+            if (skipped.has(key)) {
+              this.#sent.delete(key);
+            }
           }
-        }
 
-        // A resource's key the answer leaves out has the default, and so has each part of it the window knows of that the answer leaves out.
-        for (const key of batch) {
-          if (ofOneThing(key) && !skipped.has(key)) {
-            for (const part of [key, ...this.#partsOf(key)]) {
-              if (!answered.has(part)) {
-                this.#clear(part);
+          const answered = new Set<VisualKey>();
+          for (const entry of 'bindings' in read && Array.isArray(read.bindings)
+            ? read.bindings
+            : []) {
+            const pair = pairOf(entry);
+            if (pair !== undefined) {
+              answered.add(pair[0]);
+              this.#told(pair[0], pair[1]);
+            }
+          }
+
+          // A resource's key the answer leaves out has the default, and so has each part of it the window knows of that the answer leaves out.
+          for (const key of batch) {
+            if (ofOneThing(key) && !skipped.has(key)) {
+              for (const part of [key, ...this.#partsOf(key)]) {
+                if (!answered.has(part)) {
+                  this.#clear(part);
+                }
               }
             }
           }
-        }
-      }, () => {
-        // Only this batch is lost: it is asked for again with the next change or reconnect.
-        for (const key of batch) {
-          this.#sent.delete(key);
-        }
-      });
+        },
+        () => {
+          // Only this batch is lost: it is asked for again with the next change or reconnect.
+          for (const key of batch) {
+            this.#sent.delete(key);
+          }
+        },
+      );
     }
 
     for (const batch of batches(remove)) {
