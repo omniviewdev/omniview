@@ -23,11 +23,15 @@ function isStrictPascalCase(name) {
 }
 
 /** No leading, trailing or doubled underscore. */
-const underscoresSeparate = (name) => !name.startsWith('_') && !name.endsWith('_') && !name.includes('__');
+const underscoresSeparate = (name) =>
+  !name.startsWith('_') && !name.endsWith('_') && !name.includes('__');
 
-const isCamelCase = (name) => name === '' || (name[0] === name[0].toLowerCase() && !name.includes('_'));
-const isUpperCase = (name) => name === '' || (name === name.toUpperCase() && underscoresSeparate(name));
-const isSnakeCase = (name) => name === '' || (name === name.toLowerCase() && underscoresSeparate(name));
+const isCamelCase = (name) =>
+  name === '' || (name[0] === name[0].toLowerCase() && !name.includes('_'));
+const isUpperCase = (name) =>
+  name === '' || (name === name.toUpperCase() && underscoresSeparate(name));
+const isSnakeCase = (name) =>
+  name === '' || (name === name.toLowerCase() && underscoresSeparate(name));
 
 /** A value name: one leading `_` or `__` (GraphQL type names, React internals) and one trailing `_` are set aside first. */
 function trimmed(name) {
@@ -43,14 +47,18 @@ function* bound(pattern) {
   if (pattern.type === 'Identifier') yield pattern;
   else if (pattern.type === 'AssignmentPattern') yield* bound(pattern.left);
   else if (pattern.type === 'RestElement') yield* bound(pattern.argument);
-  else if (pattern.type === 'ArrayPattern') for (const element of pattern.elements) yield* bound(element);
+  else if (pattern.type === 'ArrayPattern')
+    for (const element of pattern.elements) yield* bound(element);
   else if (pattern.type === 'ObjectPattern') {
-    for (const property of pattern.properties) yield* bound(property.type === 'RestElement' ? property.argument : property.value);
+    for (const property of pattern.properties)
+      yield* bound(property.type === 'RestElement' ? property.argument : property.value);
   }
 }
 
 const isFunctionValue = (node) =>
-  node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression' || node?.type === 'TSEmptyBodyFunctionExpression';
+  node?.type === 'ArrowFunctionExpression' ||
+  node?.type === 'FunctionExpression' ||
+  node?.type === 'TSEmptyBodyFunctionExpression';
 
 export const namingConvention = {
   meta: {
@@ -66,7 +74,10 @@ export const namingConvention = {
     /** `node` is an identifier, a private identifier or a literal key. */
     function value(node, wireKey = false) {
       if (!node) return;
-      const name = node.type === 'Identifier' || node.type === 'PrivateIdentifier' ? node.name : String(node.value);
+      const name =
+        node.type === 'Identifier' || node.type === 'PrivateIdentifier'
+          ? node.name
+          : String(node.value);
       if (NOT_AN_IDENTIFIER.test(name)) return;
       const rest = trimmed(name);
       // A payload for the Go backend has snake_case JSON fields (`resource_key`, `tail_lines`).
@@ -75,7 +86,8 @@ export const namingConvention = {
     }
 
     function type(node) {
-      if (node && !isStrictPascalCase(node.name)) context.report({ node, messageId: 'type', data: { name: node.name } });
+      if (node && !isStrictPascalCase(node.name))
+        context.report({ node, messageId: 'type', data: { name: node.name } });
     }
 
     const member = (node) => {
@@ -117,7 +129,11 @@ export const namingConvention = {
       TSEnumDeclaration: named,
       TSTypeParameter(node) {
         // `T`, `K` and a descriptive `TValue` pass on the same test as any type; a mapped type's key is not a declaration.
-        if (node.parent.type === 'TSTypeParameterDeclaration' && !/^T$|^[A-Z][a-zA-Z]+$/.test(node.name.name)) type(node.name);
+        if (
+          node.parent.type === 'TSTypeParameterDeclaration' &&
+          !/^T$|^[A-Z][a-zA-Z]+$/.test(node.name.name)
+        )
+          type(node.name);
       },
     };
   },
@@ -126,15 +142,39 @@ export const namingConvention = {
 // Signatures, then static members, then fields, then the constructor, then methods; within each, public before protected before private.
 const ORDER = [
   'signature',
-  ...['static-field', 'static-method'].flatMap((kind) => ['public', 'protected', 'private'].map((access) => `${access}-${kind}`)),
-  'static-field', 'static-method',
-  ...['public', 'protected'].flatMap((access) => ['decorated', 'instance', 'abstract', undefined].map((scope) => [access, scope, 'field'].filter(Boolean).join('-'))),
-  'private-decorated-field', 'private-instance-field', 'private-field',
-  'instance-field', 'abstract-field', 'decorated-field', 'field',
-  'public-constructor', 'protected-constructor', 'private-constructor', 'constructor',
-  ...['public', 'protected'].flatMap((access) => ['decorated', 'instance', 'abstract', undefined].map((scope) => [access, scope, 'method'].filter(Boolean).join('-'))),
-  'private-decorated-method', 'private-instance-method', 'private-method',
-  'instance-method', 'abstract-method', 'decorated-method', 'method',
+  ...['static-field', 'static-method'].flatMap((kind) =>
+    ['public', 'protected', 'private'].map((access) => `${access}-${kind}`),
+  ),
+  'static-field',
+  'static-method',
+  ...['public', 'protected'].flatMap((access) =>
+    ['decorated', 'instance', 'abstract', undefined].map((scope) =>
+      [access, scope, 'field'].filter(Boolean).join('-'),
+    ),
+  ),
+  'private-decorated-field',
+  'private-instance-field',
+  'private-field',
+  'instance-field',
+  'abstract-field',
+  'decorated-field',
+  'field',
+  'public-constructor',
+  'protected-constructor',
+  'private-constructor',
+  'constructor',
+  ...['public', 'protected'].flatMap((access) =>
+    ['decorated', 'instance', 'abstract', undefined].map((scope) =>
+      [access, scope, 'method'].filter(Boolean).join('-'),
+    ),
+  ),
+  'private-decorated-method',
+  'private-instance-method',
+  'private-method',
+  'instance-method',
+  'abstract-method',
+  'decorated-method',
+  'method',
 ];
 const RANK = new Map(ORDER.map((name, index) => [name, index]));
 
@@ -151,7 +191,10 @@ function memberKind(node) {
     case 'TSAbstractPropertyDefinition':
       return 'field';
     case 'PropertyDefinition':
-      return node.value?.type === 'FunctionExpression' || node.value?.type === 'ArrowFunctionExpression' ? 'method' : 'field';
+      return node.value?.type === 'FunctionExpression' ||
+        node.value?.type === 'ArrowFunctionExpression'
+        ? 'method'
+        : 'field';
     case 'TSIndexSignature':
       return 'signature';
     default:
@@ -162,15 +205,22 @@ function memberKind(node) {
 /** The place of a member in ORDER. Only a class member has an access and a scope. */
 function rankOf(node, inClass) {
   // An overload without a body says nothing about order.
-  if (node.type === 'MethodDefinition' && node.value.type === 'TSEmptyBodyFunctionExpression') return undefined;
+  if (node.type === 'MethodDefinition' && node.value.type === 'TSEmptyBodyFunctionExpression')
+    return undefined;
   const kind = memberKind(node);
   if (kind === undefined) return undefined;
   const groups = [];
   if (inClass && kind !== 'signature') {
-    const access = node.accessibility ?? (node.key?.type === 'PrivateIdentifier' ? '#private' : 'public');
-    if (node.decorators?.length > 0 && kind !== 'constructor') groups.push(`${access}-decorated-${kind}`, `decorated-${kind}`);
+    const access =
+      node.accessibility ?? (node.key?.type === 'PrivateIdentifier' ? '#private' : 'public');
+    if (node.decorators?.length > 0 && kind !== 'constructor')
+      groups.push(`${access}-decorated-${kind}`, `decorated-${kind}`);
     if (kind !== 'constructor') {
-      const scope = node.static ? 'static' : node.type.startsWith('TSAbstract') ? 'abstract' : 'instance';
+      const scope = node.static
+        ? 'static'
+        : node.type.startsWith('TSAbstract')
+          ? 'abstract'
+          : 'instance';
       groups.push(`${access}-${scope}-${kind}`, `${scope}-${kind}`);
     }
     groups.push(`${access}-${kind}`);
@@ -197,7 +247,11 @@ export const memberOrdering = {
         if (rank === undefined) continue;
         if (rank < highest) {
           const name = member.key?.name ?? member.key?.value ?? memberKind(member);
-          context.report({ node: member, messageId: 'order', data: { name: String(name), group: ORDER[highest].replaceAll('-', ' ') } });
+          context.report({
+            node: member,
+            messageId: 'order',
+            data: { name: String(name), group: ORDER[highest].replaceAll('-', ' ') },
+          });
         } else {
           highest = rank;
         }

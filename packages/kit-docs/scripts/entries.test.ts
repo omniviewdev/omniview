@@ -6,7 +6,14 @@ import { kitEntries, kitSpecifiers, partEntries, ROOT } from './entries.ts';
 const kit = join(import.meta.dirname, '../../kit');
 
 test('every module the Kit publishes is an entry, and the stylesheet is only a name', () => {
-  assert.deepEqual(kitEntries(kit).map(({ specifier }) => specifier).sort(), kitSpecifiers(kit).filter((name) => !name.endsWith('.css')).sort());
+  assert.deepEqual(
+    kitEntries(kit)
+      .map(({ specifier }) => specifier)
+      .sort(),
+    kitSpecifiers(kit)
+      .filter((name) => !name.endsWith('.css'))
+      .sort(),
+  );
 });
 
 test('a part is imported from the entry that holds it', () => {

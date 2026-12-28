@@ -3,7 +3,13 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { configureWorkspaceOutput, configureWorkspaceServer, workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from '../src/workspace';
+import {
+  configureWorkspaceOutput,
+  configureWorkspaceServer,
+  workspaceViteCacheDirectory,
+  workspaceVitePort,
+  workspaceViteRoots,
+} from '../src/workspace';
 import type { UserConfig } from 'vite';
 
 test('selected filesystem roots are explicit canonical directories', () => {
@@ -14,7 +20,9 @@ test('selected filesystem roots are explicit canonical directories', () => {
     for (const raw of ['[]', '{}', '["/"]', '["../sibling"]', '["/tmp/*"]']) {
       assert.throws(() => workspaceViteRoots(raw));
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('managed HMR ports are actual integer listener ports', () => {
@@ -32,10 +40,22 @@ test('managed plugin rejects a conflicting websocket listener before server star
   process.env.OMNIVIEW_VITE_ALLOWED_ROOTS = JSON.stringify([root]);
   process.env.OMNIVIEW_VITE_PORT = '18080';
   try {
-    for (const hmr of [false, { port: 18081, clientPort: 18080 }, { clientPort: 18081 }, { host: '0.0.0.0' }, { protocol: 'wss' }]) {
-      assert.throws(() => configureWorkspaceServer({ server: { port: 18080, hmr } }), /HMR conflicts with its owned loopback endpoint/);
+    for (const hmr of [
+      false,
+      { port: 18081, clientPort: 18080 },
+      { clientPort: 18081 },
+      { host: '0.0.0.0' },
+      { protocol: 'wss' },
+    ]) {
+      assert.throws(
+        () => configureWorkspaceServer({ server: { port: 18080, hmr } }),
+        /HMR conflicts with its owned loopback endpoint/,
+      );
     }
-    assert.throws(() => configureWorkspaceServer({ server: { port: 18081 } }), /port conflicts with its owned workspace lease/);
+    assert.throws(
+      () => configureWorkspaceServer({ server: { port: 18081 } }),
+      /port conflicts with its owned workspace lease/,
+    );
     const matching: UserConfig = {
       server: { port: 18080, hmr: { port: 18080, clientPort: 18080 } },
     };
@@ -66,7 +86,9 @@ test('managed cache is existing canonical storage, not a relative default', () =
     for (const raw of ['', '.', '../cache', path.parse(root).root, path.join(root, 'missing')]) {
       assert.throws(() => workspaceViteCacheDirectory(raw));
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('plugin build uses controlled output and refuses conflicting caller destinations', () => {
@@ -77,7 +99,10 @@ test('plugin build uses controlled output and refuses conflicting caller destina
     const matching: UserConfig = { root, build: { outDir: 'dist' } };
     configureWorkspaceOutput(matching);
     assert.equal(matching.build?.outDir, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY);
-    assert.throws(() => configureWorkspaceOutput({ root, build: { outDir: 'foreign distribution' } }), /distribution path conflicts/);
+    assert.throws(
+      () => configureWorkspaceOutput({ root, build: { outDir: 'foreign distribution' } }),
+      /distribution path conflicts/,
+    );
   } finally {
     if (previousOutput === undefined) delete process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY;
     else process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = previousOutput;

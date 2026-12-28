@@ -13,7 +13,11 @@ export function useFullPreview() {
     const frame = element.querySelector('iframe')!;
     // Isolate this branch of the app, not Kit's top-layer menus. Restore only nodes we changed.
     const background: HTMLElement[] = [];
-    for (let current: HTMLElement = element; current.parentElement && current.id !== 'root'; current = current.parentElement) {
+    for (
+      let current: HTMLElement = element;
+      current.parentElement && current.id !== 'root';
+      current = current.parentElement
+    ) {
       for (const sibling of current.parentElement.children) {
         if (sibling !== current && sibling instanceof HTMLElement && !sibling.inert) {
           sibling.inert = true;
@@ -24,7 +28,8 @@ export function useFullPreview() {
     toggle.focus({ preventScroll: true });
     const close = () => setInlineHeight(undefined);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
       // A native dialog or popover inside the example gets the first Escape.
       if (event.view?.document.querySelector(':modal, :popover-open')) return;
       event.preventDefault();
@@ -46,5 +51,10 @@ export function useFullPreview() {
     };
   }, [full]);
 
-  return { stage, full, inlineHeight, toggle: () => setInlineHeight(full ? undefined : stage.current?.offsetHeight) };
+  return {
+    stage,
+    full,
+    inlineHeight,
+    toggle: () => setInlineHeight(full ? undefined : stage.current?.offsetHeight),
+  };
 }

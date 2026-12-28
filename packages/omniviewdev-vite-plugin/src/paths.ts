@@ -6,4 +6,5 @@ export const slashed = (file: string): string => file.replaceAll('\\', '/');
 export const samePath = (a: string, b: string): boolean => slashed(a) === slashed(b);
 
 /** Whether a file is inside an installed package. */
-export const inNodeModules = (file: string): boolean => slashed(file).split('/').includes('node_modules');
+export const inNodeModules = (file: string): boolean =>
+  slashed(file).split('/').includes('node_modules');

@@ -21,7 +21,8 @@ const FIRST_BUILD_WAIT_MS = 1500;
 const PAGE_WAIT_MS = 60_000;
 /** What the window may be told of a failed build: a message, never the whole log. */
 const ERROR_LIMIT = 2000;
-const WINDOW_ORIGIN = /^(?:https?:\/\/(?:[^/:]+\.)?localhost(?::\d+)?|https?:\/\/127\.0\.0\.1(?::\d+)?|https?:\/\/\[::1\](?::\d+)?|wails:\/\/localhost)$/;
+const WINDOW_ORIGIN =
+  /^(?:https?:\/\/(?:[^/:]+\.)?localhost(?::\d+)?|https?:\/\/127\.0\.0\.1(?::\d+)?|https?:\/\/\[::1\](?::\d+)?|wails:\/\/localhost)$/;
 const ASSETS = ['extensions.v2.json', 'extensions.js', 'views.js'] as const;
 const ANSI = /\u001B\[[0-9;]*[A-Za-z]/g;
 /** The page build reads a file once it has not changed for this long, looked at this often (see `PageBuild`). */
@@ -35,7 +36,11 @@ const WRITE_SLACK_MS = 25;
  * would otherwise be taken for one that was, at every build and every compile for as long as its date stands.
  */
 function writtenSince(saw: { readonly mtimeMs: number } | undefined, since: number): boolean {
-  return saw !== undefined && saw.mtimeMs >= since - WRITE_SLACK_MS && saw.mtimeMs <= Date.now() + WRITE_SLACK_MS;
+  return (
+    saw !== undefined &&
+    saw.mtimeMs >= since - WRITE_SLACK_MS &&
+    saw.mtimeMs <= Date.now() + WRITE_SLACK_MS
+  );
 }
 
 /** The watcher of the page build has this long to start a build for a file that changed, and then the page is built again from the files. A save makes it start within a tenth of that. */
@@ -43,7 +48,11 @@ const WATCHER_GRACE_MS = 1500;
 
 type PageState =
   | { readonly status: 'building' }
-  | { readonly status: 'ready'; readonly version: string; readonly files: ReadonlyMap<string, Uint8Array> }
+  | {
+      readonly status: 'ready';
+      readonly version: string;
+      readonly files: ReadonlyMap<string, Uint8Array>;
+    }
   | { readonly status: 'error'; readonly version: string; readonly message: string };
 
 const sha = (...parts: Array<string | Uint8Array>): string => {
@@ -58,13 +67,20 @@ const sha = (...parts: Array<string | Uint8Array>): string => {
 
 /** One bounded line for a person: the first line of a message, without the plugin that raised it and the project's own directory. */
 function oneLine(message: string, root: string): string {
-  const first = (message.replace(ANSI, '').split('\n')[0] ?? '').replace(/^\[[^\]]+\]\s*/, '').split(`${root}${path.sep}`).join('').split(`${slashed(root)}/`).join('');
+  const first = (message.replace(ANSI, '').split('\n')[0] ?? '')
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .split(`${root}${path.sep}`)
+    .join('')
+    .split(`${slashed(root)}/`)
+    .join('');
   return first.length > ERROR_LIMIT ? `${first.slice(0, ERROR_LIMIT)}…` : first;
 }
 
 function describeError(error: RollupError, root: string): string {
   const where = error.loc?.file ?? error.id;
-  const place = where ? ` (${path.relative(root, where)}${error.loc ? `:${error.loc.line}:${error.loc.column}` : ''})` : '';
+  const place = where
+    ? ` (${path.relative(root, where)}${error.loc ? `:${error.loc.line}:${error.loc.column}` : ''})`
+    : '';
   const text = `${oneLine(error.message, root)}${place}`;
   return text.length > ERROR_LIMIT ? `${text.slice(0, ERROR_LIMIT)}…` : text;
 }
@@ -79,15 +95,17 @@ class PageBuild {
   private started: Promise<void> | undefined;
   private state: PageState = { status: 'building' };
   private captured: Map<string, Uint8Array> | undefined;
-  private sourceMaps: {
-    readonly version: string;
-    readonly latest: ReadonlyMap<string, Uint8Array>;
-    readonly previous: ReadonlyMap<string, Uint8Array> | undefined;
-  } | undefined;
+  private sourceMaps:
+    | {
+        readonly version: string;
+        readonly latest: ReadonlyMap<string, Uint8Array>;
+        readonly previous: ReadonlyMap<string, Uint8Array> | undefined;
+      }
+    | undefined;
 
   private settle: (() => void) | undefined;
   // `new Promise`, not `Promise.withResolvers`: this package's lib is ES2023 and a plugin's own Node may be older than 22.
-  private readonly settled = new Promise<void>(resolve => {
+  private readonly settled = new Promise<void>((resolve) => {
     this.settle = resolve;
   });
 
@@ -101,12 +119,19 @@ class PageBuild {
   private suspectedSince: number | undefined;
   private restarting = false;
 
-  constructor(private readonly server: ViteDevServer, private readonly root: string) {}
+  constructor(
+    private readonly server: ViteDevServer,
+    private readonly root: string,
+  ) {}
 
   start(): void {
     this.started ??= this.run().catch((error: unknown) => {
       this.building = false;
-      this.publish({ status: 'error', version: sha('error', String(error)), message: error instanceof Error ? error.message : String(error) });
+      this.publish({
+        status: 'error',
+        version: sha('error', String(error)),
+        message: error instanceof Error ? error.message : String(error),
+      });
     });
   }
 
@@ -122,7 +147,7 @@ class PageBuild {
   async firstResult(ms: number): Promise<boolean> {
     this.start();
     let timer: NodeJS.Timeout | undefined;
-    const expired = new Promise<false>(resolve => {
+    const expired = new Promise<false>((resolve) => {
       timer = setTimeout(() => {
         resolve(false);
       }, ms);
@@ -143,7 +168,10 @@ class PageBuild {
       return;
     }
 
-    if (!this.touched && ![...this.depends].some(([file, before]) => stampOf(file)?.stamp !== before)) {
+    if (
+      !this.touched &&
+      ![...this.depends].some(([file, before]) => stampOf(file)?.stamp !== before)
+    ) {
       this.suspectedSince = undefined;
       return;
     }
@@ -183,9 +211,11 @@ class PageBuild {
    * reads thousands of them, which a developer does not save (the watcher says when an install changes one).
    */
   private remember(files: readonly string[]): void {
-    const seen = new Map(files.filter(file => !inNodeModules(file)).map(file => [file, stampOf(file)] as const));
+    const seen = new Map(
+      files.filter((file) => !inNodeModules(file)).map((file) => [file, stampOf(file)] as const),
+    );
     this.depends = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
-    this.touched = [...seen.values()].some(saw => writtenSince(saw, this.began));
+    this.touched = [...seen.values()].some((saw) => writtenSince(saw, this.began));
     this.suspectedSince = undefined;
   }
 
@@ -195,8 +225,13 @@ class PageBuild {
     }
 
     const failure = next.status === 'error' ? next.message : undefined;
-    if (failure !== undefined && (this.state.status !== 'error' || this.state.message !== failure)) {
-      this.server.config.logger.error(`[omniview] the page failed to build: ${failure}`, { timestamp: true });
+    if (
+      failure !== undefined &&
+      (this.state.status !== 'error' || this.state.message !== failure)
+    ) {
+      this.server.config.logger.error(`[omniview] the page failed to build: ${failure}`, {
+        timestamp: true,
+      });
     }
 
     // Keep maps from the latest two successful versions, even if the current build fails.
@@ -256,7 +291,11 @@ class PageBuild {
         reportCompressedSize: false,
         // Rollup's file watcher (chokidar) reports at most one change of a file for each 50 ms and sends no trailing one: a second save that lands while the page is being rebuilt from the first is never reported, and the
         // page stays as the first save left it. It also reports a file the moment it is first written, which can be half of it. Waiting for a file to stop changing answers both: every save is then a change.
-        watch: { chokidar: { awaitWriteFinish: { stabilityThreshold: WRITE_STABLE_MS, pollInterval: WRITE_POLL_MS } } },
+        watch: {
+          chokidar: {
+            awaitWriteFinish: { stabilityThreshold: WRITE_STABLE_MS, pollInterval: WRITE_POLL_MS },
+          },
+        },
       },
     });
     const watcher = result as RollupWatcher;
@@ -266,7 +305,7 @@ class PageBuild {
     }
 
     this.watcher = watcher;
-    watcher.on('event', event => {
+    watcher.on('event', (event) => {
       switch (event.code) {
         case 'BUNDLE_START':
           this.began = Date.now();
@@ -278,7 +317,11 @@ class PageBuild {
           this.remember(event.result.watchFiles);
           if (this.captured) {
             const files = this.captured;
-            const version = sha(...[...files].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([name, bytes]) => [name, bytes]));
+            const version = sha(
+              ...[...files]
+                .sort(([a], [b]) => (a < b ? -1 : 1))
+                .flatMap(([name, bytes]) => [name, bytes]),
+            );
             this.publish({ status: 'ready', version, files });
           }
 
@@ -340,7 +383,10 @@ function projectSources(root: string): string[] {
 }
 
 /** What a compile gave: the extension files (the last good ones while the source does not compile) and, when it does not compile, why, in one line. */
-type Compiled = { readonly assets: Readonly<Record<string, string>>; readonly failure: string | undefined };
+type Compiled = {
+  readonly assets: Readonly<Record<string, string>>;
+  readonly failure: string | undefined;
+};
 
 /** The extension files of the project, compiled by the compiler the build uses and kept until a file it read changes. */
 class ExtensionCompile {
@@ -352,7 +398,11 @@ class ExtensionCompile {
   private good: Record<string, string> = {};
   private reported = '';
 
-  constructor(private readonly server: ViteDevServer, private readonly root: string, private readonly compiles: () => boolean) {
+  constructor(
+    private readonly server: ViteDevServer,
+    private readonly root: string,
+    private readonly compiles: () => boolean,
+  ) {
     server.watcher.on('all', (_event, file) => {
       if (this.invalidates(path.resolve(file))) {
         this.stale = true;
@@ -396,7 +446,12 @@ class ExtensionCompile {
       return true;
     }
 
-    return this.last?.failure !== undefined && inside(this.root, file) && !inNodeModules(file) && (SOURCE.test(file) || path.basename(file) === 'plugin.yaml');
+    return (
+      this.last?.failure !== undefined &&
+      inside(this.root, file) &&
+      !inNodeModules(file) &&
+      (SOURCE.test(file) || path.basename(file) === 'plugin.yaml')
+    );
   }
 
   private async run(): Promise<Compiled> {
@@ -413,10 +468,12 @@ class ExtensionCompile {
         read.add(path.resolve(this.root, '../plugin.yaml'));
         writeRequiresFile(this.root);
         // Role modules are what an installed package ships: the host links them for no development renderer, so they carry the production JSX runtime.
-        const files = await prepareExtensions(this.root, descriptor, false, file => {
+        const files = await prepareExtensions(this.root, descriptor, false, (file) => {
           read.add(path.resolve(file));
         });
-        this.good = Object.fromEntries(ASSETS.filter(name => files.has(name)).map(name => [name, files.get(name) ?? '']));
+        this.good = Object.fromEntries(
+          ASSETS.filter((name) => files.has(name)).map((name) => [name, files.get(name) ?? '']),
+        );
         this.reported = '';
       } catch (error) {
         // The last good files stand: a source that does not compile yet does not take its contributions away.
@@ -424,7 +481,10 @@ class ExtensionCompile {
         failure = oneLine(message, this.root);
         if (message !== this.reported) {
           this.reported = message;
-          this.server.config.logger.error(`[omniview] the extension files failed to build, and the last good ones are kept: ${message}`, { timestamp: true });
+          this.server.config.logger.error(
+            `[omniview] the extension files failed to build, and the last good ones are kept: ${message}`,
+            { timestamp: true },
+          );
         }
 
         for (const file of projectSources(this.root)) {
@@ -438,17 +498,23 @@ class ExtensionCompile {
     }
 
     const compiled: Compiled = { assets: this.good, failure };
-    const seen = new Map([...read].map(file => [file, stampOf(file)] as const));
+    const seen = new Map([...read].map((file) => [file, stampOf(file)] as const));
     this.last = compiled;
     this.read = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
     // A file written while the compile ran may have been read before the write or after it: the next ask compiles again.
-    this.stale ||= [...seen.values()].some(saw => writtenSince(saw, started));
+    this.stale ||= [...seen.values()].some((saw) => writtenSince(saw, started));
     this.server.watcher.add([...read]);
     return compiled;
   }
 }
 
-function send(response: ServerResponse, request: IncomingMessage, status: number, type: string, body: Uint8Array | string): void {
+function send(
+  response: ServerResponse,
+  request: IncomingMessage,
+  status: number,
+  type: string,
+  body: Uint8Array | string,
+): void {
   const origin = request.headers.origin;
   if (typeof origin === 'string' && WINDOW_ORIGIN.test(origin)) {
     response.setHeader('Access-Control-Allow-Origin', origin);
@@ -462,7 +528,11 @@ function send(response: ServerResponse, request: IncomingMessage, status: number
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
-const TYPES: Readonly<Record<string, string>> = { '.js': 'application/javascript', '.map': 'application/json', '.css': 'text/css' };
+const TYPES: Readonly<Record<string, string>> = {
+  '.js': 'application/javascript',
+  '.map': 'application/json',
+  '.css': 'text/css',
+};
 
 /**
  * What a dev server of the Omniview preset answers for the host, under /__omniview:
@@ -476,7 +546,11 @@ const TYPES: Readonly<Record<string, string>> = { '.js': 'application/javascript
  * Vite refuses a request whose Host header it does not allow before this middleware sees it, and answers a cross-origin read with its own CORS headers; this answers the host's window,
  * `wails://localhost` included, with its own origin.
  */
-export function attachExtensionDevServer(server: ViteDevServer, entry: string, compiles: () => boolean): () => Promise<void> {
+export function attachExtensionDevServer(
+  server: ViteDevServer,
+  entry: string,
+  compiles: () => boolean,
+): () => Promise<void> {
   const root = realpathSync(server.config.root);
   const extensions = new ExtensionCompile(server, root, compiles);
   const page = new PageBuild(server, root);
@@ -522,38 +596,78 @@ export function attachExtensionDevServer(server: ViteDevServer, entry: string, c
           }
 
           // A failed compile of the extension files is a state of the page, as a failed build of it is: another version, which the window loads and is told the failure on.
-          pageVersion = failure === undefined ? state.version : sha(state.version, 'extensions', failure);
+          pageVersion =
+            failure === undefined ? state.version : sha(state.version, 'extensions', failure);
         }
 
-        send(response, request, 200, 'application/json', JSON.stringify({ page: withPage, pageVersion, assets }));
+        send(
+          response,
+          request,
+          200,
+          'application/json',
+          JSON.stringify({ page: withPage, pageVersion, assets }),
+        );
         return;
       }
 
       if (!hasPage() || !(await page.firstResult(PAGE_WAIT_MS))) {
-        send(response, request, hasPage() ? 503 : 404, 'text/plain', hasPage() ? 'The page is still building.' : 'This project has no page.');
+        send(
+          response,
+          request,
+          hasPage() ? 503 : 404,
+          'text/plain',
+          hasPage() ? 'The page is still building.' : 'This project has no page.',
+        );
         return;
       }
 
       const state = page.current();
       if (state.status === 'error') {
-        send(response, request, 500, 'application/json', JSON.stringify({ error: `The page failed to build: ${state.message}` }));
+        send(
+          response,
+          request,
+          500,
+          'application/json',
+          JSON.stringify({ error: `The page failed to build: ${state.message}` }),
+        );
         return;
       }
 
       if (failure !== undefined) {
-        send(response, request, 500, 'application/json', JSON.stringify({ error: `The extension files failed to build: ${failure}` }));
+        send(
+          response,
+          request,
+          500,
+          'application/json',
+          JSON.stringify({ error: `The extension files failed to build: ${failure}` }),
+        );
         return;
       }
 
-      const file = state.status === 'ready' ? state.files.get(decodeURIComponent(url.pathname.slice(PAGE.length))) : undefined;
+      const file =
+        state.status === 'ready'
+          ? state.files.get(decodeURIComponent(url.pathname.slice(PAGE.length)))
+          : undefined;
       if (file === undefined) {
         send(response, request, 404, 'text/plain', 'Not found');
         return;
       }
 
-      send(response, request, 200, TYPES[path.extname(url.pathname)] ?? 'application/octet-stream', file);
+      send(
+        response,
+        request,
+        200,
+        TYPES[path.extname(url.pathname)] ?? 'application/octet-stream',
+        file,
+      );
     })().catch((error: unknown) => {
-      send(response, request, 500, 'text/plain', error instanceof Error ? error.message : String(error));
+      send(
+        response,
+        request,
+        500,
+        'text/plain',
+        error instanceof Error ? error.message : String(error),
+      );
     });
   });
 

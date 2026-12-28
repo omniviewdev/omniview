@@ -8,7 +8,15 @@ import { useAppearance } from './appearance';
 import { ComponentPage } from './ComponentPage';
 import { useJSON, usePartFile } from './data';
 import { Header, PrimaryNav, ResourceLinks, type SiteLink, type SiteLinks } from './Header';
-import { ComponentRail, NavDrawer, indexNav, noNav, openNavDrawer, pageHref, type PartPlacement } from './LibraryFinder';
+import {
+  ComponentRail,
+  NavDrawer,
+  indexNav,
+  noNav,
+  openNavDrawer,
+  pageHref,
+  type PartPlacement,
+} from './LibraryFinder';
 import { pagePath } from './links';
 import { NotFound } from './NotFound';
 import { PageSkeleton } from './PageSkeleton';
@@ -41,13 +49,25 @@ function siteLinks(nav: NavFile, { part, placement, example, sectionId }: Curren
   const pinned = `revisions/${revision}`;
   const foundations = nav.sections.find((section) => section.id === 'foundations')?.pages[0];
   const primary: SiteLink[] = [
-    { id: 'components', label: 'Components', to: pagePath('overview', 'components'), current: sectionId === 'components' },
-    { id: 'foundations', label: 'Foundations', to: foundations ? pageHref(foundations) : '', current: sectionId === 'foundations' },
+    {
+      id: 'components',
+      label: 'Components',
+      to: pagePath('overview', 'components'),
+      current: sectionId === 'components',
+    },
+    {
+      id: 'foundations',
+      label: 'Foundations',
+      to: foundations ? pageHref(foundations) : '',
+      current: sectionId === 'foundations',
+    },
     { id: 'guides', label: 'Guides', to: pagePath('overview'), current: sectionId === 'start' },
   ];
   return {
     primary: revision ? primary : [],
-    storybook: siteHref(part && placement && example ? storyPath(placement, example) : 'storybook/'),
+    storybook: siteHref(
+      part && placement && example ? storyPath(placement, example) : 'storybook/',
+    ),
     github: `${repository}/tree/${revision || 'main'}/packages/kit${part ? `/src/components/${part}` : ''}`,
     source: `${repository}/tree/${revision || 'main'}/packages/kit`,
     api: siteHref(`${pinned}/api.md`),
@@ -61,26 +81,55 @@ function App() {
   const navResult = useJSON<NavFile>(siteURL('nav.json').href, { fresh: true });
   const nav = navResult && 'data' in navResult ? navResult.data : undefined;
   const placements = useMemo(() => indexNav(nav ?? noNav), [nav]);
-  const entries = useMemo(() => (nav ?? noNav).sections.flatMap((section) => section.categories.flatMap((category) => category.parts)), [nav]);
-  const sitePages = useMemo(() => (nav ?? noNav).sections.flatMap((section) => section.pages.map((page) => ({ ...page, sectionId: section.id, section: section.label }))), [nav]);
-  const directory = useMemo((): PartDirectory => ({
-    names: new Set(entries.filter(({ hidden }) => hidden !== 'all').map(({ part }) => part)),
-    slugs: new Map(entries.map(({ part, slug }) => [part, slug])),
-  }), [entries]);
+  const entries = useMemo(
+    () =>
+      (nav ?? noNav).sections.flatMap((section) =>
+        section.categories.flatMap((category) => category.parts),
+      ),
+    [nav],
+  );
+  const sitePages = useMemo(
+    () =>
+      (nav ?? noNav).sections.flatMap((section) =>
+        section.pages.map((page) => ({ ...page, sectionId: section.id, section: section.label })),
+      ),
+    [nav],
+  );
+  const directory = useMemo(
+    (): PartDirectory => ({
+      names: new Set(entries.filter(({ hidden }) => hidden !== 'all').map(({ part }) => part)),
+      slugs: new Map(entries.map(({ part, slug }) => [part, slug])),
+    }),
+    [entries],
+  );
   // The parts a reader pages through, in the order of the sidebar.
-  const order = useMemo(() => entries.filter(({ hidden }) => !hidden).map(({ part }) => part), [entries]);
+  const order = useMemo(
+    () => entries.filter(({ hidden }) => !hidden).map(({ part }) => part),
+    [entries],
+  );
 
   const location = useLocation();
-  const resolved = useMemo(() => nav ? resolveLocation(location, entries, sitePages) : undefined, [nav, location, entries, sitePages]);
+  const resolved = useMemo(
+    () => (nav ? resolveLocation(location, entries, sitePages) : undefined),
+    [nav, location, entries, sitePages],
+  );
   const part = resolved?.kind === 'component' ? resolved.part : undefined;
-  const sitePage = resolved?.kind === 'page' ? sitePages.find(({ id }) => id === resolved.id) : undefined;
+  const sitePage =
+    resolved?.kind === 'page' ? sitePages.find(({ id }) => id === resolved.id) : undefined;
   const missing = resolved?.kind === 'missing' ? resolved.name : undefined;
   const loaded = usePartFile(part, nav?.revision ?? '');
   const hero = loaded && 'data' in loaded ? loaded.data.primary : undefined;
   const placement = part ? placements.get(part) : undefined;
   // The components of the overview, which the header's Components and a breadcrumb point at, are of the components' section; the rest of it is the guide.
-  const sectionId = placement?.sectionId ?? (sitePage?.id === 'overview' && /^#(?:components$|category-)/.test(location.hash) ? 'components' : sitePage?.sectionId);
-  const links = useMemo(() => siteLinks(nav ?? noNav, { part, placement, example: hero, sectionId }), [nav, part, placement, hero, sectionId]);
+  const sectionId =
+    placement?.sectionId ??
+    (sitePage?.id === 'overview' && /^#(?:components$|category-)/.test(location.hash)
+      ? 'components'
+      : sitePage?.sectionId);
+  const links = useMemo(
+    () => siteLinks(nav ?? noNav, { part, placement, example: hero, sectionId }),
+    [nav, part, placement, hero, sectionId],
+  );
 
   const [searching, setSearching] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -95,7 +144,13 @@ function App() {
   }, [resolved]);
 
   useEffect(() => {
-    document.title = part ? pageTitle(placement?.label ?? part) : sitePage ? sitePage.title : missing !== undefined ? pageTitle(missing.includes('/') ? 'Page not found' : 'Component not found') : SITE_NAME;
+    document.title = part
+      ? pageTitle(placement?.label ?? part)
+      : sitePage
+        ? sitePage.title
+        : missing !== undefined
+          ? pageTitle(missing.includes('/') ? 'Page not found' : 'Component not found')
+          : SITE_NAME;
   }, [part, placement, sitePage, missing]);
 
   // A page of this app opens without a reload; a file (Markdown, Storybook) is a navigation of the browser's.
@@ -105,15 +160,27 @@ function App() {
   }, []);
 
   const sections = <PrimaryNav className="site-sections" links={links.primary} />;
-  const rail = { nav: nav ?? noNav, part, pageId: sitePage?.id, onSelect: go, heading: sections } as const;
+  const rail = {
+    nav: nav ?? noNav,
+    part,
+    pageId: sitePage?.id,
+    onSelect: go,
+    heading: sections,
+  } as const;
 
   return (
     <>
-      <a className="skip-link" href="#main" onClick={(event) => {
-        event.preventDefault();
-        const target = document.getElementById('page-title') ?? document.getElementById('main');
-        target?.focus();
-      }}>Skip to content</a>
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          const target = document.getElementById('page-title') ?? document.getElementById('main');
+          target?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <Header
         revision={nav?.revision ?? ''}
         version={nav?.version ?? ''}
@@ -124,26 +191,55 @@ function App() {
       />
       <main id="main" className="shell main-shell" tabIndex={-1}>
         <ComponentRail {...rail} />
-        {navResult && 'error' in navResult ? <p className="load-status" role="alert">The component list is unavailable.</p>
-          : missing !== undefined ? <NotFound name={missing} parts={entries.filter(({ hidden }) => hidden !== 'all')} />
-          : nav && part ? (
-            <ComponentPage
-              key={part}
-              part={part}
-              revision={nav.revision}
-              loaded={loaded}
+        {navResult && 'error' in navResult ? (
+          <p className="load-status" role="alert">
+            The component list is unavailable.
+          </p>
+        ) : missing !== undefined ? (
+          <NotFound name={missing} parts={entries.filter(({ hidden }) => hidden !== 'all')} />
+        ) : nav && part ? (
+          <ComponentPage
+            key={part}
+            part={part}
+            revision={nav.revision}
+            loaded={loaded}
+            placements={placements}
+            directory={directory}
+            order={order}
+          />
+        ) : nav && sitePage ? (
+          <Suspense
+            fallback={
+              <article className="doc">
+                <PageSkeleton />
+              </article>
+            }
+          >
+            <SitePageView
+              key={sitePage.id}
+              nav={nav}
+              page={sitePage}
+              section={sitePage.section}
               placements={placements}
               directory={directory}
-              order={order}
             />
-          ) : nav && sitePage ? (
-            <Suspense fallback={<article className="doc"><PageSkeleton /></article>}>
-              <SitePageView key={sitePage.id} nav={nav} page={sitePage} section={sitePage.section} placements={placements} directory={directory} />
-            </Suspense>
-          ) : <article className="doc"><PageSkeleton /></article>}
+          </Suspense>
+        ) : (
+          <article className="doc">
+            <PageSkeleton />
+          </article>
+        )}
       </main>
       <NavDrawer {...rail} drawer={drawer} footer={<ResourceLinks links={links} />} />
-      {nav && <SearchDialog open={searching} onClose={() => setSearching(false)} revision={nav.revision} placements={placements} onGo={go} />}
+      {nav && (
+        <SearchDialog
+          open={searching}
+          onClose={() => setSearching(false)}
+          revision={nav.revision}
+          placements={placements}
+          onGo={go}
+        />
+      )}
     </>
   );
 }
@@ -153,7 +249,9 @@ function Root() {
   const { theme, density, textSize } = useAppearance();
   useEffect(() => {
     // The browser's own chrome takes the window's colour.
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--ov-bg-window').trim();
+    const color = getComputedStyle(document.documentElement)
+      .getPropertyValue('--ov-bg-window')
+      .trim();
     if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
   }, [theme]);
   return (
