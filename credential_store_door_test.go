@@ -114,7 +114,7 @@ func credentialImportAllowances() []importAllowance {
 		"erasure that an uninstall of the plugin left owed before it hands out a view, and refuses while it cannot: a package that opens " +
 		"the store or its key itself reads what an uninstalled plugin's records left to whoever installs the same plugin ID again. Go " +
 		"through the door: wireCredentialStore returns the records."
-	const hostOnly = "The package holds how the host asks a person and ends: only the host's composition uses it. Declare the interface " +
+	const hostOnly = "The package holds how the host asks a person, ends and replaces itself: only the host's composition uses it. Declare the interface " +
 		"you need where you need it, and let main give it to you."
 	return []importAllowance{
 		{
@@ -157,6 +157,12 @@ func credentialImportAllowances() []importAllowance {
 		},
 		{
 			pkg:        "backend/pkg/signalshost",
+			why:        hostOnly,
+			production: map[string]string{".": "the composition of the host"},
+			tests:      map[string]string{},
+		},
+		{
+			pkg:        "backend/pkg/update",
 			why:        hostOnly,
 			production: map[string]string{".": "the composition of the host"},
 			tests:      map[string]string{},
@@ -213,7 +219,7 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
-		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost"},
+		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost", modulePath + "backend/pkg/update"},
 		"credential_store.go":                              {storeImportPath, keyImportPath, "fmt"},
 		"credential_store_test.go":                         {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed.go":            {storeImportPath, keyImportPath},

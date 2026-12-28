@@ -247,6 +247,11 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/exec.ServiceWrapper.ChannelTerminalRevealFile",
 		plugin + "/exec.ServiceWrapper.ListChannelTerminals",
 		plugin + "/exec.ServiceWrapper.DismissChannelTerminal",
+		// Deleting a channel's data, and replacing the app that runs.
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.DeleteChannelData",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Restart",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.SwitchChannel",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download",
 		// Arbitrary file write and native dialogs on the host.
 		"main.AppService.WriteFileContent",
 		"main.AppService.OpenExternalURL",
