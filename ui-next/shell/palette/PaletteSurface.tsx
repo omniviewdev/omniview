@@ -107,15 +107,26 @@ export function PaletteSurface() {
     field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
 
-  // How many rows of the list are on screen, from its first: read only when a group that comes late could stand above one that is there.
-  useLayoutEffect(() => store.setShown(() => {
-    const box = results.current;
-    if (box === null) {
-      return Number.POSITIVE_INFINITY;
+  // The row of the results that was drawn as active last. A commit, not a publish, is what drew it.
+  const drawnActive = useRef('');
+  useLayoutEffect(() => {
+    if (state.view === 'results') {
+      drawnActive.current = state.active;
     }
+  }, [state.view, state.active]);
 
-    const { bottom } = box.getBoundingClientRect();
-    return [...box.querySelectorAll('[data-palette-row]')].filter((row) => row.getBoundingClientRect().top < bottom).length;
+  // What the store asks about the list as drawn. Its rows on screen, from its first, are read only when a group that comes late could stand above one that is there.
+  useLayoutEffect(() => store.setShown({
+    rows: () => {
+      const box = results.current;
+      if (box === null) {
+        return Number.POSITIVE_INFINITY;
+      }
+
+      const { bottom } = box.getBoundingClientRect();
+      return [...box.querySelectorAll('[data-palette-row]')].filter((row) => row.getBoundingClientRect().top < bottom).length;
+    },
+    active: () => drawnActive.current,
   }), [store]);
 
   // The list of another search starts at its top, where its first row is.
