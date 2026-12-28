@@ -711,8 +711,12 @@
   }
 
   /* The current row has the fill of a checked one. Where rows have checkboxes a bar at its start tells them apart: a shape, not a colour alone. */
-  .row[aria-current='true']:has(> .cell[data-ov-kind='select']) > .cell:first-child {
+  .row[aria-current='true']:not(:focus-visible):has(> .cell[data-ov-kind='select']) > .cell:first-child {
     box-shadow: inset 2px 0 0 var(--ov-fg);
+  }
+
+  .row[aria-current='true']:not(:focus-visible):dir(rtl):has(> .cell[data-ov-kind='select']) > .cell:first-child {
+    box-shadow: inset -2px 0 0 var(--ov-fg);
   }
 
   /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never

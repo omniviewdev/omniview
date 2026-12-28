@@ -99,6 +99,7 @@
 
   /* The title and the meta ask for no room of their own: they share what the state leaves, the title first, up to their words. So the state is never shrunk while either has any. */
   .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > .heading {
+    min-width: 3ch;
     flex: 1000 1 0%;
     max-width: max-content;
   }
@@ -108,10 +109,29 @@
     max-width: max-content;
   }
 
+  /* Beside a mark the meta is the owner's name, and starts from a few letters of it. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark) > .meta {
+    flex-basis: 7ch;
+  }
+
+  /* The room the state never takes: a title of up to 7 characters whole, a longer one at least that (in the least room, a few characters of title and state both), the mark, the count and, beside a mark, as much of the owner's name. Past that the state is cut. */
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark) {
+    --_mark: calc(16px + var(--ov-spacing-8));
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> [data-ov-part='count-box']) {
+    --_count: calc(4ch + var(--ov-spacing-8));
+  }
+
+  .lane > [data-ov-part='group']:has(> [data-ov-part='status']):has(> .mark):has(> .meta) {
+    --_meta: calc(7ch + var(--ov-spacing-8));
+  }
+
   .lane > [data-ov-part='group']:has(> [data-ov-part='status']) > [data-ov-part='status'] {
     display: block;
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: 0 1000 auto;
+    max-width: max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)));
+    min-width: min(7ch, 100%);
     overflow: hidden;
     text-overflow: ellipsis;
   }

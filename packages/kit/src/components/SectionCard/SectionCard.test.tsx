@@ -729,8 +729,8 @@ describe('SectionCard status in a narrow lane', () => {
     });
     expect(rule(`${lane} > .meta`)).toMatchObject({ flex: '1 1 0%', 'max-width': 'max-content' });
     expect(rule(`${lane} > [data-ov-part='status']`)).toMatchObject({
-      flex: '0 1 auto',
-      'min-width': '0',
+      flex: '0 1000 auto',
+      'min-width': 'min(7ch, 100%)',
       overflow: 'hidden',
       'text-overflow': 'ellipsis',
     });
@@ -739,5 +739,25 @@ describe('SectionCard status in a narrow lane', () => {
     );
     const status = container.querySelector('[data-ov-part="status"]')!;
     expect(status.getAttribute('data-ov-clip')).toBe('');
+  });
+});
+
+describe('SectionCard beside a long status', () => {
+  const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
+
+  it('keeps room for the title, and for the owner’s name beside a mark: the state is cut first beyond that', () => {
+    expect(rule(`${lane} > [data-ov-part='status']`)['max-width']).toBe(
+      'max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)))',
+    );
+    // In the least room neither goes: a few characters of each stay.
+    expect(rule(`${lane} > [data-ov-part='status']`)['min-width']).toBe('min(7ch, 100%)');
+    expect(rule(`${lane} > .heading`)['min-width']).toBe('3ch');
+    expect(rule(`${lane}:has(> .mark)`)['--_mark']).toBe('calc(16px + var(--ov-spacing-8))');
+    expect(rule(`${lane}:has(> [data-ov-part='count-box'])`)['--_count']).toBeDefined();
+    expect(rule(`${lane}:has(> .mark):has(> .meta)`)['--_meta']).toBe(
+      'calc(7ch + var(--ov-spacing-8))',
+    );
+    // As a basis, not a minimum: in less than the least room it still yields, and nothing leaves the card.
+    expect(rule(`${lane}:has(> .mark) > .meta`)['flex-basis']).toBe('7ch');
   });
 });
