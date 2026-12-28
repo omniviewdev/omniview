@@ -91,43 +91,11 @@ jobs:
 
 
   publish-updates:
-    runs-on: [omniview]
     needs: [check-changes, build, check-homebrew]
     if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.check-changes.outputs.should_build == 'true' }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: nightly-macos-dmg
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: nightly-macos-update-zip
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: nightly-linux-binary
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: nightly-windows-binary
-          path: dist
-      - name: Publish signed update
-        shell: bash
-        env:
-          UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
-          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
-          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          node build/updater/publish-to-update-service.mjs --channel nightly \
-            --version "${{ needs.check-changes.outputs.nightly_version }}" --dir dist \
-            --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+    uses: ./.github/workflows/publish-update.yml
+    secrets:
+      RELEASE_PUBLISHER_TOKEN: ${{ secrets.RELEASE_PUBLISHER_TOKEN }}
 
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* nightly packages

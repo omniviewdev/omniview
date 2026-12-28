@@ -78,43 +78,11 @@ jobs:
 
 
   publish-updates:
-    runs-on: [omniview]
     needs: [build, check-homebrew]
     if: ${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-dmg
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-update-zip
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux-binary
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-binary
-          path: dist
-      - name: Publish signed update
-        shell: bash
-        env:
-          UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
-          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
-          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \
-            --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+    uses: ./.github/workflows/publish-update.yml
+    secrets:
+      RELEASE_PUBLISHER_TOKEN: ${{ secrets.RELEASE_PUBLISHER_TOKEN }}
 
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* packages after platform and Homebrew checks
