@@ -140,7 +140,7 @@ The contracts are `../status/T1-go.md` and `../status/T2-go.md`; this is the dig
 
 | Rule | Where it is written |
 |---|---|
-| **Flow control is required.** A terminal UI turns it on with its first `AckTerminal` (zero bytes is fine) and acknowledges every byte it parses, dropped bytes included; the host pauses the pty at 1 MiB unacknowledged and resumes at 256 KiB. Never acknowledge a replay or a duplicate that was dropped by offset. | `T1-go.md` 2.8.6; `T2-go.md` 2.4 rules 5 and 6; `T2a.md` |
+| **Flow control is required.** A terminal UI turns it on with its first `AckTerminal` (zero bytes is fine) and acknowledges every byte it parses, dropped bytes included; the host pauses the pty at 1 MiB unacknowledged and resumes at 256 KiB. Never acknowledge a replay or a duplicate that was dropped by offset. | `T1-go.md` 2.8.6; `T2-go.md` 2.4 rules 5 and 6; row T2a |
 | **Input is numbered.** Count 1, 2, 3 for writes and resizes together; the host applies them in `seq` order whatever order they arrive in; `INPUT_BACKLOG` (429) took no number, send it again; a reattached page continues from `Attached.next_input_seq`, never from the listed number and never from 1. | `T1-go.md` 2.4; `T2-go.md` 2.4 rule 9 |
 | **One CLOSE, last.** A typed `End` (`exited`, `signaled`, `closed` with `closed_by`, `failed`), exactly once, after the last output; `closed` wins over what the process died of. A process that holds the pty open does not keep the session alive: the drain is capped at 3 s (`drain_capped`). | `T1-go.md` 2.2 |
 | **The busy fact has three states.** `idle` (the shell holds the foreground), `busy{name,pgid}`, `unknown{reason}`: ask on `unknown`. It is a pull, no polling. | `T1-go.md` 2.3 |
