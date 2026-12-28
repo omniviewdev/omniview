@@ -49,22 +49,30 @@ function base() {
 /** A list entry as a path: without the root slash and the trailing glob. */
 const listedPath = (entry) => entry.replace(/^\//, '').replace(/\/\*\*$/, '');
 
-/** Every path that the list of `commit` names. */
-const listAt = (commit) =>
-  Object.values(JSON.parse(git('show', `${commit}:${PENDING}`)))
-    .flat()
-    .map(listedPath);
+/** Every entry of the list of `commit`. */
+const listAt = (commit) => Object.values(JSON.parse(git('show', `${commit}:${PENDING}`))).flat();
 
-/** What the list names now and did not at `since`. A listed file that was renamed keeps its place. */
+/**
+ * The entries that the list did not cover at `since`. A listed file that was renamed keeps its place, and so does a
+ * file that was in a listed folder, when the folder leaves the list and the file stays on it.
+ */
 function grown(since, entries) {
   // The change that adds the list has nothing to compare with.
   if (!succeeds('cat-file', '-e', `${since}:${PENDING}`)) return [];
-  const had = new Set(listAt(since));
+  const before = listAt(since);
+  const had = new Set(before.map(listedPath));
+  const folders = before
+    .filter((entry) => entry.endsWith('/**'))
+    .map((entry) => `${listedPath(entry)}/`);
+  const covered = (file) =>
+    had.has(file) ||
+    (folders.some((folder) => file.startsWith(folder)) &&
+      succeeds('cat-file', '-e', `${since}:${file}`));
   const records = paths('diff', '--name-status', '--find-renames', '--diff-filter=R', since);
   for (let index = 0; index < records.length; index += 3) {
     if (had.has(records[index + 1])) had.add(records[index + 2]);
   }
-  return entries.filter((entry) => !had.has(entry));
+  return entries.map(listedPath).filter((file) => !covered(file));
 }
 
 function check() {
@@ -82,7 +90,7 @@ function check() {
     'lists files in notOnMain that are here now. Move each to pending, or format it (OXFMT_NEW_FILES=1) and remove it:',
   );
   refuse(
-    grown(since, [...pending, ...notOnMain].map(listedPath)),
+    grown(since, [...pending, ...notOnMain]),
     'only shrinks. Format these instead of listing them:',
   );
 
@@ -136,10 +144,7 @@ function pure(ref) {
     const file = records[index + 1];
     if (status !== 'M' || from !== to) problems.push(`${file}: added, deleted or its mode changed`);
     else if (file === PENDING) {
-      const list = (commit) =>
-        Object.values(JSON.parse(git('show', `${commit}:${PENDING}`))).flat();
-      const had = new Set(list(before));
-      if (list(ref).some((entry) => !had.has(entry))) problems.push(`${file}: an entry was added`);
+      if (grown(before, listAt(ref)).length > 0) problems.push(`${file}: an entry was added`);
     } else if (!/\/api\/[^/]+\.api\.md$/.test(file)) formatted.push(file); // API reports are regenerated; CI checks them
   }
 

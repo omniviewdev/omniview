@@ -102,9 +102,16 @@ test('the list may not grow, and a file it expects from a branch may not stay on
   write('pending/two.ts', 'export const two = { a: 1 };\n');
   git('update-ref', 'refs/remotes/origin/main', commit());
   const list = (notOnMain, pending = ['pending/**']) =>
-    write('oxfmt.pending.json', `${JSON.stringify({ pending, notOnMain })}\n`);
-  list([], ['pending/**', 'pending/two.ts']);
-  assert.match(run().stderr, /only shrinks[^]*pending\/two\.ts/);
+    write('oxfmt.pending.json', `${JSON.stringify({ pending, notOnMain }, null, 2)}\n`);
+  // Listing a file by name would take it out of the rule for new files.
+  write('pending/added.ts', 'export const added = {a:1};\n');
+  list([], ['pending/**', 'pending/added.ts']);
+  assert.match(run().stderr, /only shrinks[^]*pending\/added\.ts/);
+  // The folder leaves the list and a file that was in it stays on: that is not growth.
+  write('pending/added.ts', 'export const added = { a: 1 };\n');
+  list([], ['pending/old.ts']);
+  check('write'); // the list file itself is formatted too
+  assert.equal(run().status, 0, run().stderr);
   list(['pending/old.ts']);
   assert.match(run().stderr, /notOnMain that are here now[^]*pending\/old\.ts/);
 });
