@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeNotices } from '../../shell/core/notices/testing';
-import type { AgentAccessRow } from '../../shell/settings/model/agentAccess';
-import { agentRow } from '../../shell/settings/model/testing';
+import { makeNotices } from '../../../shell/core/notices/testing';
+import type { AgentAccessRow } from '../../../shell/settings/model/agentAccess';
+import { agentRow } from '../../../shell/settings/model/testing';
 import { watchAgentAccessNotice } from './agentAccessNotice';
 
 // The notice while a saved rule of another id keeps agents out of a connection: the person did not make that choice on the connection they see, so they are told, with the way to the page. Invented names (Acme, east).

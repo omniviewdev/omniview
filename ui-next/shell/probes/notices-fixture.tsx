@@ -15,7 +15,7 @@
 // controller (`&centre=1`), `window.__commits` every commit of the shell's tree (React's Profiler; the probe builds this entry with the development build of React DOM for the counts), `window.__announced` what the model and the
 // view asked the two live regions to say, in order (`{ kind: 'polite' | 'assertive', text }`: the seam; what the DOM carried is the probe's own recorder, installed before this script runs), `window.__centre` how many times the
 // summary toast's Show asked for the centre, `window.__errors` what the model reported of a plugin's code that threw.
-// Wired as the host wires it (ui-next/plugins/host/notices.ts): while the palette is open the stack waits (`hold('modal')`), and when it closes the stack comes back.
+// Wired as the host wires it (ui-next/plugins/host/notices/notices.ts): while the palette is open the stack waits (`hold('modal')`), and when it closes the stack comes back.
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { Button, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
@@ -70,7 +70,7 @@ Reflect.set(window, '__errors', errors);
 const clock = CASE === 'clock' ? manualClock() : undefined;
 Reflect.set(window, '__clock', clock);
 
-// The window's notification centre, when the case has one (`&centre=1`): the controller the bell and the summary toast's Show share, as the host makes it (ui-next/plugins/host/notices.ts).
+// The window's notification centre, when the case has one (`&centre=1`): the controller the bell and the summary toast's Show share, as the host makes it (ui-next/plugins/host/notices/notices.ts).
 const control = params.get('centre') === '1' ? createCentre() : undefined;
 Reflect.set(window, '__centreControl', control);
 
@@ -237,7 +237,7 @@ for (const source of sources) {
 Reflect.set(window, '__palette', palette);
 const paletteBindings: PaletteBindings = { store: palette, announcer: paletteAnnouncer, opening: () => ({}) };
 
-// While the palette is open the stack waits (ch16 S89a), and it comes back when the palette closes: the host's own wiring (ui-next/plugins/host/notices.ts, `attach`).
+// While the palette is open the stack waits (ch16 S89a), and it comes back when the palette closes: the host's own wiring (ui-next/plugins/host/notices/notices.ts, `attach`).
 let held = false;
 palette.subscribe(() => {
   const open = palette.getSnapshot().open;

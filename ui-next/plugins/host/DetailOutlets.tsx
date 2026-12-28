@@ -22,7 +22,7 @@ import type { LinkedWant } from './extensions/extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensions/extensionMenu';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensions/extensionMenuNavigation';
-import { contributorMark, contributorName, contributorSignature } from './notices';
+import { contributorMark, contributorName, contributorSignature } from './notices/notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';

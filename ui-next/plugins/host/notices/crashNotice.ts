@@ -1,4 +1,4 @@
-import type { NoticesStore } from '../../shell';
+import type { NoticesStore } from '../../../shell';
 
 // The host's word that Omniview quit unexpectedly (`internal/telemetry/crashsend`, event `crash/notice`, plans/05 section 2.5). The host decides which of three it is from the consent level and telemetry.crash_auto_send; the page words it:
 //

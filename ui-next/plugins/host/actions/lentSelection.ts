@@ -11,7 +11,7 @@ import { bindingLabel } from '../detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { asksUpdate, chosenReference } from '../extensions/extensionMenu';
-import { contributorName } from '../notices';
+import { contributorName } from '../notices/notices';
 import { needOf, resourceFacts } from '../resourceFacts';
 import { rowOutletOf, useRowOffers } from '../rowOffers';
 import { awayOf } from '../serverAway';

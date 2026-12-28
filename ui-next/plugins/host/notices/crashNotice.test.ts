@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeNotices } from '../../shell/core/notices/testing';
+import { makeNotices } from '../../../shell/core/notices/testing';
 import { CRASH_NOTICES, crashNoticeOf, watchCrashNotices, type CrashNoticeHost, type CrashSendResult } from './crashNotice';
 
 // What the host tells the window about the crash reports of earlier launches, per consent level (plans/05 section 2.5). The host decides the kind; the window words it and runs the answers.
