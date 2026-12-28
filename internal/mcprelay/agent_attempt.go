@@ -172,6 +172,8 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		recordCtx := context.WithoutCancel(ctx)
 		_, _ = r.beginAgentAttempt(recordCtx, attempt, r.authority.confirmation(recordCtx, false))
 	}
+	// The write is over before its record says so: who reads there that it ended, and asks for the same change, is not told that it runs.
+	r.requests.ran(asks)
 	r.finishAgentAttempt(ctx, attempt, err)
 	return result, err
 }

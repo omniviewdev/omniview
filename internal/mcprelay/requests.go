@@ -206,6 +206,13 @@ func (r *requests) begin(call *agentCall) error {
 	return nil
 }
 
+// ran says that the write of a call is over, though the call has not left.
+func (r *requests) ran(call *agentCall) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	call.runs = false
+}
+
 // moved ends the questions that wait about a connection.
 func (r *requests) moved(plugin, connection string, why error) {
 	r.mu.Lock()
