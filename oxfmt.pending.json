@@ -1,14 +1,7 @@
 {
   "pending": [
-    "ui-next/**",
-    "ui-next/graph/core/model.ts",
-    "ui-next/graph/testing.ts",
-    "ui-next/page/DetailPage.test.tsx",
-    "ui-next/page/DetailPage.tsx",
-    "ui-next/page/ListPage.test.tsx",
-    "ui-next/page/ListPage.tsx",
-    "ui-next/page/refresh.ts",
-    "ui-next/page/signIn.ts",
+    "ui-next/shell/**",
+    "ui-next/plugins/**",
     "ui-next/plugins/README.md",
     "ui-next/plugins/e2e/seam.check.mjs",
     "ui-next/plugins/host/pages/Held.tsx",
@@ -223,7 +216,15 @@
     "packages/kit/src/components/SectionCard/SectionCard.test.tsx",
     "packages/kit/src/components/Status/Status.examples.tsx",
     "packages/kit/src/components/Status/Status.test.tsx",
-    "packages/kit/src/components/Status/Status.tsx"
+    "packages/kit/src/components/Status/Status.tsx",
+    "ui-next/graph/core/model.ts",
+    "ui-next/graph/testing.ts",
+    "ui-next/page/DetailPage.test.tsx",
+    "ui-next/page/DetailPage.tsx",
+    "ui-next/page/ListPage.test.tsx",
+    "ui-next/page/ListPage.tsx",
+    "ui-next/page/listFilters.ts",
+    "ui-next/page/signIn.ts"
   ],
   "notOnMain": [
     ".changeset/connection-gone.md",
