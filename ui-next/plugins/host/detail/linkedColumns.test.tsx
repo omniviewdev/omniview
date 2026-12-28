@@ -3,7 +3,7 @@ import type { GraphLinked, GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2
 import { LinkProvider, type ResourceLinkHandler } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createDrawnRows, ROWS_REST_MS } from '../../../page/drawnRows';
 import { useLinkedColumns } from './linkedColumns';
 import type { WindowGraph } from '../relationships/graphHost';
@@ -274,6 +274,12 @@ const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 
   };
   return answer as never;
 };
+
+// The columns load their reader when one is first shown. A cold run transforms it then, which on a loaded machine took
+// most of the first test's time limit: load it before the tests.
+beforeAll(async () => {
+  await import('./rowReads');
+});
 
 beforeEach(() => {
   pages = undefined;
