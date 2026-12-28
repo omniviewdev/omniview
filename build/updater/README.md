@@ -47,4 +47,6 @@ The publisher streams each file to compute its SHA-256, signs a manifest binding
 
 The immutable envelope is stored at `releases/<channel>/<version>/manifest.json`, and activation copies its exact bytes to `channels/<channel>.json`. Payload URLs use `https://updates.omniview.dev/releases/<channel>/<version>/<filename>`. Keep signing seeds and the publish token secret. Rotate keys in the service and desktop trust configuration together with CI signing keys.
 
+The feature, nightly and stable workflows also tell the update service where a build stands: `node build/updater/report-build.mjs <state> [failedJob]`, with the state `building`, `uploading`, `failed`, `cancelled` or `finished`. It reads `UPDATE_SERVICE_URL`, `UPDATE_SERVICE_PUBLISH_TOKEN`, `CHANNEL` and `VERSION`, and the run from GitHub's own variables. A report never fails a build: the script always exits 0, and prints a notice or a warning when the report was not taken.
+
 Run focused tests with `node --test build/updater/*.test.mjs`.
