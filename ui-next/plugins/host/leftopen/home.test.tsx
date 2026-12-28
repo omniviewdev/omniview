@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLeftOpen, type LeftOpenApi } from '../../../shell/activity/leftopen/model';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { PluginSource } from '../context/contributions';
-import { Home } from '../Home';
-import { HomeContent } from '../homePage';
+import { Home } from '../home/Home';
+import { HomeContent } from '../home/homePage';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
 

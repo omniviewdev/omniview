@@ -1,4 +1,4 @@
-// What the Home page costs with TWO HUNDRED connections (HM2), measured in the page the way a person meets it: the real Home content (`HomeContent`, ui-next/plugins/host/homePage.tsx) over a fake host (home-fixture.tsx: a connection store whose
+// What the Home page costs with TWO HUNDRED connections (HM2), measured in the page the way a person meets it: the real Home content (`HomeContent`, ui-next/plugins/host/home/homePage.tsx) over a fake host (home-fixture.tsx: a connection store whose
 // connections the page can change, recents, actions that record the calls, one plugin) inside the real kit's theme, menu host and tooltip host, in WebKit and Chromium at 1440 x 900 (decision A15; no count here depends on the size of the window).
 //
 //   env -i HOME="$HOME" PATH="$PATH" FONT_DELAY_MS=40 node ui-next/shell/probes/home-perf-probe.mjs      (the wrapper CI runs: scripts/ci/probe-units/home.mjs says why there is one)      CONTROLS=1 lists the negative controls

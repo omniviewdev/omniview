@@ -16,7 +16,7 @@ import { acme } from '../testing';
 import type { ContributedColumns } from './detail/contributedColumns';
 import type { GraphSource } from './relationships/graphHost';
 import type { ContributedList } from './detail/useContributedColumns';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from './PluginHost';

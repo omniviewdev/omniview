@@ -6,7 +6,7 @@ import { admitOrThrow } from '../../contract/admit';
 import { acme } from '../../testing';
 import { ConnectionNames } from '../connections/connectionName';
 import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
-import { connection, connectionStore } from '../homeTesting';
+import { connection, connectionStore } from '../home/homeTesting';
 import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from '../hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';

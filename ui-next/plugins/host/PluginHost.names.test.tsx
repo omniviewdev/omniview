@@ -6,7 +6,7 @@ import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';

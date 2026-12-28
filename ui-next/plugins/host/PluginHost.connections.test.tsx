@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';

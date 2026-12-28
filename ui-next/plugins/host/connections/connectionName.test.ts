@@ -7,7 +7,7 @@ import type { FrameV1, ScopeDimensionV1, ShellScopeFace } from '@omniviewdev/run
 import { acme } from '../../testing';
 import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from '../context/contributions';
-import { connection, connectionStore } from '../homeTesting';
+import { connection, connectionStore } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../context/published';
 

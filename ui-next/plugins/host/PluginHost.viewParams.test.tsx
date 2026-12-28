@@ -13,7 +13,7 @@ import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import type { StateRecord } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

@@ -1,7 +1,7 @@
 import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
-import type { ModifierEvent } from '../../shell';
-import { useLongStart } from './pages/longStart';
+import type { ModifierEvent } from '../../../shell';
+import { useLongStart } from '../pages/longStart';
 import styles from './Home.module.css';
 
 // The Home page (HM1, HM2; ch16 S8, S9, S34), as far as the new window has a source and a destination for its parts: a panel of the plugins you can open, one of the connections used last (Recent) and one of the

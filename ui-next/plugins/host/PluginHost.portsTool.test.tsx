@@ -5,7 +5,7 @@ import { createPanelStore, restorePanel, type PanelStore, type PortsDeps } from 
 import { fakePorts, session, settle, type FakePorts } from '../../shell/panel/ports/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

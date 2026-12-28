@@ -1,6 +1,6 @@
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 import type { ConnectionHistoryApi, ConnectionsApi, StartStatus, StateRecord } from './api';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';

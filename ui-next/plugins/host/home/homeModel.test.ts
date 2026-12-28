@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { LoadFailure } from '../loader/failure';
-import type { RecentConnection } from './connections';
+import type { LoadFailure } from '../../loader/failure';
+import type { RecentConnection } from '../connections';
 import { homeConnectionsOf, homeEntriesOf, homeIdOf, RECENT_SHOWN, type HomeModel } from './homeModel';
 import { connection, readyEntry } from './homeTesting';
-import type { PluginEntry } from '../loader/pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 // What Home says of the connections (homeModel.ts), made from what the window knows: the plugins, the connections the store listed and the ones used last. Nothing here draws or reads a store.
 

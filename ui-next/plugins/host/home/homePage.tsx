@@ -1,18 +1,18 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { LeftOpen } from '../../shell/activity/leftopen/model';
-import { PlacementBoundary } from '../../page/PlacementBoundary';
-import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../shell';
-import type { OpenHow } from '../../shell/core/tabs';
-import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
-import type { PluginSource } from './context/contributions';
-import type { OpenSubject } from '../../shell/panel/subject';
+import type { LeftOpen } from '../../../shell/activity/leftopen/model';
+import { PlacementBoundary } from '../../../page/PlacementBoundary';
+import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
+import type { OpenHow } from '../../../shell/core/tabs';
+import type { ConnectionsState, HostConnections, RecentConnection } from '../connections';
+import type { PluginSource } from '../context/contributions';
+import type { OpenSubject } from '../../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
-import type HomeLeftOpen from './leftopen/HomeLeftOpen';
-import type HomeResolved from './problems/HomeResolved';
-import type { HostProblems } from './problems/store';
-import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
+import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
+import type HomeResolved from '../problems/HomeResolved';
+import type { HostProblems } from '../problems/store';
+import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from '../hostPages';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
 // cannot differ. It reads what the window knows (the plugins, the connections, the ones used last), shapes it for the page (`homeModel.ts`), and decides what a choice means; `Home` draws what it is given. A window with no connection
@@ -88,7 +88,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   const [Card, setCard] = useState<typeof HomeResolved>();
   useEffect(() => {
     if (some) {
-      import('./problems/HomeResolved').then((module) => {
+      import('../problems/HomeResolved').then((module) => {
         const { default: card } = module;
         setCard(() => card);
       }).catch(() => undefined);
@@ -100,7 +100,7 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
   const [LeftCard, setLeftCard] = useState<typeof HomeLeftOpen>();
   useEffect(() => {
     if (anyLeft) {
-      import('./leftopen/HomeLeftOpen').then((module) => {
+      import('../leftopen/HomeLeftOpen').then((module) => {
         const { default: card } = module;
         setLeftCard(() => card);
       }).catch(() => undefined);

@@ -3,7 +3,7 @@ import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
 import { NAME_MAX } from './connectionName';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 import { createConnectionsStore, type ConnectionsStore, type ConnectionsStoreOptions, type Hold } from './store';
 import type { ConnectOutcome, ConnectionState } from './types';
 import { DETAIL_MAX } from './words';

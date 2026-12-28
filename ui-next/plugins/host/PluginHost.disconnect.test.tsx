@@ -6,7 +6,7 @@ import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { ConnectionQuestion } from './connections/ConnectionQuestion';
 import { createQuestions } from './connections/questions';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 

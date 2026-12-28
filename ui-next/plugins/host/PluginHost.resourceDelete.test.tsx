@@ -27,7 +27,7 @@ import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
 import { hostCatalogWithDelete, hostDeleteEntry } from './actions/hostCatalogTesting';
 import type { ConnectionsApi } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import type { HostRoute } from './pages/route';

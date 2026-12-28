@@ -11,7 +11,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '..
 import type { ConnectionsApi } from './connections';
 import { describeDetail } from './context/contributions';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import { pluginSource, readyEntry, unusedVerbs } from './homeTesting';
+import { pluginSource, readyEntry, unusedVerbs } from './home/homeTesting';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';
 

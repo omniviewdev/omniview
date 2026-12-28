@@ -19,7 +19,7 @@ import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNaviga
 import type { ShellOrigin } from './panel/resourceShells';
 import { ServesGate } from './extensions/ServesGate';
 import { connectionComing, useSidebarMount } from './pages/sidebarMount';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
 import '../../shell/tabs/AllTabs';
