@@ -1,6 +1,6 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import type { ReportCategory } from './palette';
+import type { ReportCategory } from './palette/palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
@@ -45,7 +45,7 @@ import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/b
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './window/railLayout';
-import { observedResourceTransport, startEstateInventory } from './resourceSearch';
+import { observedResourceTransport, startEstateInventory } from './palette/resourceSearch';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './window/useInstalledPlugins';
 import { windowViewFiles } from './viewFiles';

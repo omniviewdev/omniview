@@ -1,8 +1,8 @@
-import { quitsByChord } from '../../shell/chords/useQuitChord';
+import { quitsByChord } from '../../../shell/chords/useQuitChord';
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
-import type { Intent, Updates } from '../../shell/updates/store';
-import type { ThemePreview } from '../../appearance';
-import type { ChromeBindings } from '../../shell/chrome/types';
+import type { Intent, Updates } from '../../../shell/updates/store';
+import type { ThemePreview } from '../../../appearance';
+import type { ChromeBindings } from '../../../shell/chrome/types';
 import {
   ACCESSIBLE_VIEW_CHORD,
   ACCESSIBLE_VIEW_COMMAND,
@@ -41,44 +41,44 @@ import {
   type Route,
   type ShellSidebar,
   type TabsStore,
-} from '../../shell';
+} from '../../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
-import type { WindowCommand } from '../../shell/palette/host';
-import type { AcceptedAction, KeymapBindings } from '../../shell/chords/bindings';
+import type { WindowCommand } from '../../../shell/palette/host';
+import type { AcceptedAction, KeymapBindings } from '../../../shell/chords/bindings';
 import { chordGlyphs } from '@omniviewdev/kit';
-import { shortcutText } from '../../shell/core/keymap/shortcuts';
-import { defaultKeymap, PAGE_SEARCH_KEY, type Keymap } from '../../shell/core/keymap/keymap';
-import { activePageIn } from '../../shell/core/context';
-import type { TabRoute } from '../../shell/core/tabs';
-import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
-import { openable } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
-import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { readKeywords } from '../contract/sidebarKeywords';
+import { shortcutText } from '../../../shell/core/keymap/shortcuts';
+import { defaultKeymap, PAGE_SEARCH_KEY, type Keymap } from '../../../shell/core/keymap/keymap';
+import { activePageIn } from '../../../shell/core/context';
+import type { TabRoute } from '../../../shell/core/tabs';
+import { KEYMAP_SETTINGS_TARGET } from '../../../shell/settings/model/target';
+import { openable } from '../../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { readTarget } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { readKeywords } from '../../contract/sidebarKeywords';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ActionHost } from './actions/host';
-import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from './actions/project/chords';
-import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
-import { followActive, triggerAction } from './actions/run';
-import type { ActionItemV1 } from './actions/types';
-import { laneNameOf, type ConnectionNames } from './connectionName';
-import { disconnectLabel } from './connections/picker';
-import type { ConnectionVerbs, HostConnections } from './connections';
-import type { HostConnection } from './connections/types';
-import { faceOf } from './connections/words';
-import { connectionOf, objectOf, placeOf, routeKey, type PluginSource } from './contributions';
-import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
-import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
-import { layoutOn, PAGES_WITH_LAYOUTS } from './layout/pageLayouts';
-import type { PageLayoutStore } from '../../page/columnLayout';
-import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './extensions/slotSwitch';
+import type { ActionHost } from '../actions/host';
+import { actionChordKey, KEYMAP_PROBLEMS, projectChords } from '../actions/project/chords';
+import { ACCEPT_PALETTE_ACTION, findPaletteAction, PREVIEW_PALETTE_ACTION, projectPalette, RUN_PALETTE_ACTION } from '../actions/project/palette';
+import { followActive, triggerAction } from '../actions/run';
+import type { ActionItemV1 } from '../actions/types';
+import { laneNameOf, type ConnectionNames } from '../connectionName';
+import { disconnectLabel } from '../connections/picker';
+import type { ConnectionVerbs, HostConnections } from '../connections';
+import type { HostConnection } from '../connections/types';
+import { faceOf } from '../connections/words';
+import { connectionOf, objectOf, placeOf, routeKey, type PluginSource } from '../contributions';
+import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
+import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
+import { layoutOn, PAGES_WITH_LAYOUTS } from '../layout/pageLayouts';
+import type { PageLayoutStore } from '../../../page/columnLayout';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from '../extensions/slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
-import type { PluginEntry } from './pluginStore';
-import type { Published } from './published';
-import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
+import type { PluginEntry } from '../pluginStore';
+import type { Published } from '../published';
+import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from '../rail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
-import type { TabNavigation } from './window/useViewNavigation';
-import { DATA_SOURCES_PAGE } from '../../shell/data-sources-page/route';
+import type { TabNavigation } from '../window/useViewNavigation';
+import { DATA_SOURCES_PAGE } from '../../../shell/data-sources-page/route';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */
 export type ReportCategory = 'bug' | 'slow';
@@ -134,7 +134,7 @@ export type HostPaletteDeps = {
   /** The window's bottom panel. Absent: there is no panel to toggle. */
   readonly panel: PanelStore | undefined;
   readonly platform: 'mac' | 'other';
-  /** The layouts chosen for pages (`layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
+  /** The layouts chosen for pages (`../layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
   readonly pageLayouts?: PageLayoutStore | undefined;
   /** What the top row's Data sources button follows (`WindowCommand.needs`). Absent: the button says nothing of the sources. */
   readonly sourceNeeds?: WindowCommand['needs'];
@@ -181,7 +181,7 @@ export type HostPaletteDeps = {
   readonly report?: ((problem: PaletteProblem) => void) | undefined;
   /** What the window knows of the connections of its plugins and what choosing one does (HM1). Absent: the window has none, and no row offers one. */
   readonly connections?: HostConnections | undefined;
-  /** What asks before a connection is disconnected (`connections/verbs.ts`). Absent: nothing here disconnects. */
+  /** What asks before a connection is disconnected (`../connections/verbs.ts`). Absent: nothing here disconnects. */
   readonly verbs?: ConnectionVerbs | undefined;
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
@@ -215,7 +215,7 @@ export type HostPalette = PaletteBindings & {
   readonly run: (command: PaletteCommandRef) => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
   /** The commands of the host a person can bind a chord to: every command the palette registers now, as the Keyboard page lists them. Commands a plugin contributes are not among them. */
   readonly commands: () => ReadonlyArray<{ readonly id: string; readonly title: string }>;
-  /** Tells the palette which bars the window draws once the code that draws them is read (`placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
+  /** Tells the palette which bars the window draws once the code that draws them is read (`../placements/chrome.ts`), and none when it goes: Customize layout is listed for each bar that has something to arrange, and for none before. */
   readonly seat: (bars: ChromeBindings | undefined) => void;
   /** Tells the palette the sidebar that is on screen and the plugin it is of: with panes, there is a command that goes to each and one that resets their sizes. */
   readonly showPanes: (owner: string | undefined, sidebar: ShellSidebar | undefined) => void;

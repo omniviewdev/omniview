@@ -2,10 +2,10 @@ import { scoreExactTextMatch } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
 import type { GraphFindRequest, GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
 import { ErrorTypes, parseAppError, resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
-import type { PaletteCandidate } from '../../shell';
-import { LIMITS } from '../../shell/core/palette/types';
-import { recordsConnection } from '../../shell/settings/model/recordedConnections';
-import type { HostConnection } from './connections/types';
+import type { PaletteCandidate } from '../../../shell';
+import { LIMITS } from '../../../shell/core/palette/types';
+import { recordsConnection } from '../../../shell/settings/model/recordedConnections';
+import type { HostConnection } from '../connections/types';
 import { IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import type { ObservedTarget, ResolveTarget } from './resourceSearch';
 

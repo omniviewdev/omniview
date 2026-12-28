@@ -12,7 +12,7 @@ import (
 )
 
 // EventCommand is the event of an item that runs a command of the new shell. Its data is the id of a host command
-// (ui-next/plugins/host/palette.ts). It is sent to the window the item was chosen in alone, which runs it: the host knows
+// (ui-next/plugins/host/palette/palette.ts). It is sent to the window the item was chosen in alone, which runs it: the host knows
 // which that is, and the page does not while the menu bar holds the keyboard.
 const EventCommand = "menu/command"
 

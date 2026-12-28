@@ -7,7 +7,7 @@ import { activePageOf } from '../../shell/core/context/active';
 import { installDialog } from '../../shell/palette/testing';
 import { acme, startedOn } from '../testing';
 import * as context from './context';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
