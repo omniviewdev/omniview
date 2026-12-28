@@ -1,5 +1,4 @@
-// What a table's demand is, apart from what reads it: which cells are mounted, when that is published, what the host is asked for, and which cells still await an answer. `useTableSignalDemand` and the metric hook it follows
-// (`useTableMetricObservation`) both use it.
+// What a table's demand is, apart from what reads it: which cells are mounted, when that is published, what the host is asked for, and which cells still await an answer. `useTableSignalDemand` uses it.
 
 import type { HostRecord } from '../resource/v2/host';
 import { targetIdentity } from '../hooks/metric/targetIdentity';

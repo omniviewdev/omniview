@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityRecord } from '../activity/types';
 import { ErrorTypes } from '../errors/types';
 import type { ActionRequest } from '../resource/v2/domain';
-import { decodeActionDescriptor } from './catalogJSON';
+import { decodePinnedActionCatalog } from './catalogJSON';
 import { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch, withdrawDeleteBatch } from './hostClient';
 import type { ConfirmExtensionCommandRequest, DeleteBatchResult } from './hostTypes';
 import { startResourceAction } from './tracked';
@@ -17,10 +17,10 @@ const route = { connection: 'route/雪' };
 const deleteToken = '1796601600000.a9f08d14-3210-4f61-a3ba-49d07d978586';
 const reference = { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' }, incarnation: 'original/3' };
 const second = { ...reference, address: { ...reference.address, id: 'worker-04' }, incarnation: 'original/4' };
-const descriptor = decodeActionDescriptor(`{
+const [{ descriptor }] = decodePinnedActionCatalog(`[{"digest":"d","descriptor":{
   "id":"resize","label":"Resize","description":"","icon":"","scope":"instance","effect":"write","streaming":false,"bulk":true,
   "paramsSchema":{"type":"object","properties":{"size":{"type":"integer","maximum":18446744073709551615}}}
-}`);
+}}]`);
 const request: ActionRequest = {
   route, reference, action: descriptor.id, expectedDescriptor: descriptor,
   input: { kind: 'map', value: { size: { kind: 'uint64', value: '18446744073709551615' }, offset: { kind: 'double', value: -0 } } },

@@ -141,10 +141,8 @@ const componentTests = [
   'ui-next/**/*.{spec,test}.{ts,tsx}',
   'consent-ui/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',
-  'packages/omniviewdev-runtime/src/context/plugins/PluginContextProvider.test.tsx',
   'packages/omniviewdev-runtime/src/hooks/connection/useConnectionMetadata.test.tsx',
   'packages/omniviewdev-runtime/src/hooks/connection/useConnections.test.tsx',
-  'packages/omniviewdev-runtime/src/hooks/data/usePluginData.test.tsx',
 ];
 
 // The files that stay in the `forks` pool, each with its reason. Vitest starts the files of a project in the order of the project names, so these start before everything in `vm`.

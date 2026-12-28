@@ -53,8 +53,7 @@ type OpenRequest struct {
 	Projection string `json:"projection,omitempty"`
 	// Document names the document of the window that asks: a window that reloads is another document under the same owner, and an arm that holds views retires those of the document before.
 	Document string `json:"document,omitempty"`
-	// TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
-	// does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
+	// TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
 	TargetID string `json:"targetId,omitempty"`
 	// ExpectedProvider and ExpectedAuthority pin a previously resolved target. A mismatch requires the page to resolve it again. A reader that gives a TargetID holds a resolved target,
 	// and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.

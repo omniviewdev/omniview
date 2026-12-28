@@ -1,16 +1,9 @@
 import type {
-  AppError,
-  AppErrorAction,
-  AppErrorProviderAccess,
-  AppErrorShellAttempt,
-  AppErrorShellReason,
-  AppErrorShellSource,
+  AppError, AppErrorAction, AppErrorProviderAccess, AppErrorShellAttempt, AppErrorShellReason, AppErrorShellSource,
 } from './types';
 import { ErrorTypes } from './types';
 import { classIn, classOf } from './failureClass';
-import { openExternalURLOrReport } from '../openExternal';
-import { navigateActivePage } from '../context/windows/activePageNavigator';
-import type { DiagnosticAction, NotificationOptions } from '../activity/types';
+import type { NotificationOptions } from '../activity/types';
 
 /** Canonical resource classifications mirror backend/pkg/apperror/resource.go. */
 const resourceCodes: Record<string, readonly [string, number, AppError['recovery']]> = {
@@ -326,45 +319,6 @@ export function isCancelledError(error: unknown): boolean {
   return parseAppError(error).type === ErrorTypes.CANCELLED;
 }
 
-/** Convert supported diagnostic intents to trusted, same-session callbacks. */
-export function actionToNotification(action: AppErrorAction): DiagnosticAction | undefined {
-  switch (action.type) {
-    case 'navigate':
-      return {
-        label: action.label,
-        onClick: () => {
-          navigateActivePage((action.target ?? '/').replace(/^#/, ''));
-        },
-      };
-    case 'open-url': {
-      // Only browser-safe documentation URLs may become executable UI callbacks.
-      let target: URL;
-      try {
-        target = new URL(action.target ?? '');
-      } catch {
-        return undefined;
-      }
-      if (target.protocol !== 'https:' && target.protocol !== 'http:') return undefined;
-      return {
-        label: action.label,
-        onClick: () => {
-          void openExternalURLOrReport(target.href, (error) => {
-            console.warn('The host could not open the address of an error action', error);
-          });
-        },
-      };
-    }
-    case 'copy':
-      return {
-        label: action.label,
-        onClick: () => navigator.clipboard.writeText(action.target ?? ''),
-      };
-    case 'retry':
-      // A caller with a real retry operation can supply its callback to notify.
-      return undefined;
-  }
-}
-
 type NotifyFn = (options: NotificationOptions) => unknown;
 
 function notificationFields(appErr: AppError, contextMessage?: string): NotificationOptions {
@@ -375,14 +329,7 @@ function notificationFields(appErr: AppError, contextMessage?: string): Notifica
       appErr.detail,
       ...(appErr.suggestions?.map((suggestion) => `• ${suggestion}`) ?? []),
     ].join('\n'),
-    actions: appErr.actions?.flatMap((action) => actionToNotification(action) ?? []),
   };
-}
-
-/** Show a safe diagnostic notification, suppressing cancellation outcomes. */
-export function showAppError(notify: NotifyFn, error: unknown, contextMessage?: string): void {
-  if (isCancelledError(error)) return;
-  void notify(notificationFields(parseAppError(error), contextMessage));
 }
 
 /** Create an error callback using the object notification API. */

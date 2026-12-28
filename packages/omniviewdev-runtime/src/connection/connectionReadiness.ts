@@ -1,9 +1,6 @@
 import { Events, System } from '@wailsio/runtime';
 import {
-  CheckConnection,
-  ConnectConnection,
-  StartConnection,
-  StopConnection,
+  CheckConnection, ConnectConnection, StartConnection,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import type { Connection, ConnectionStatus } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { parseAppError } from '../errors/parseAppError';
@@ -76,7 +73,6 @@ type Entry = {
   generation: number;
   operation?: Operation;
   starts: Set<number>;
-  stop?: Promise<Connection>;
   /** When a held error last checked at a word of the host (`heal`), and the check that a word it was too soon for owes. */
   healedAt?: number;
   healLater?: ReturnType<typeof setTimeout>;
@@ -401,7 +397,6 @@ function listen() {
       if (!fromHost(sender)) return;
       const entry = entries.get(JSON.stringify([data.pluginID, data.connectionID]));
       if (!entry || unavailablePlugins.has(data.pluginID)) return;
-      if (entry.stop && data.status !== 'DISCONNECTED') return;
       // An invalidated start can still emit its final event before its RPC settles.
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
       // The start of this window has an answer of its own.
@@ -513,7 +508,6 @@ async function startsAnew(entry: Entry, version: number): Promise<boolean> {
  * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
  */
 function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind, start?: typeof StartConnection): Promise<ConnectionStatus> {
-  if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
     publish(entry, { phase: 'error', message: unavailable, connection: entry.snapshot.connection });
@@ -662,7 +656,7 @@ export function withActionConnectionReady<T>(
 }
 
 function freshConnected(entry: Entry): boolean {
-  if (entry.snapshot.phase !== 'connected' || entry.snapshot.silent || entry.stop || entry.operation || entry.starts.size
+  if (entry.snapshot.phase !== 'connected' || entry.snapshot.silent || entry.operation || entry.starts.size
     || unavailablePlugins.has(entry.pluginID) || entry.heardAt === undefined
     || entry.actionEventsEpoch !== actionEventsEpoch) return false;
   // Browsers can miss the closure of an initial socket that predated observation. Only desktop Wails has a native event bridge.
@@ -795,45 +789,6 @@ export function captureConnectionReadiness(pluginID: string, connectionID: strin
     const generation = entry.generation;
     return { generation, current: () => entries.get(key) === entry && readyGeneration(entry, generation, undefined) && !entry.snapshot.silent };
   }
-}
-
-/** Preserve useConnection's status return value while sharing explicit starts. */
-export async function startConnectionWithReadiness(pluginID: string, connectionID: string): Promise<ConnectionStatus> {
-  const entry = getEntry(pluginID, connectionID);
-  const release = retain(entry);
-  try { return await run(entry, 'start'); }
-  finally { release(); }
-}
-
-/** Block consumers immediately, including while a previous check/start is pending. */
-export function stopConnectionWithReadiness(pluginID: string, connectionID: string): Promise<Connection> {
-  const entry = getEntry(pluginID, connectionID);
-  if (entry.stop) return entry.stop;
-  const release = retain(entry);
-  const stop = Promise.resolve().then(() => StopConnection(pluginID, connectionID)).then(
-    (connection) => {
-      invalidate(entry, { phase: 'disconnected', connection });
-      return connection;
-    },
-    (error: unknown) => {
-      invalidate(entry, failureSnapshot(error, entry.snapshot.connection));
-      throw error;
-    },
-  ).finally(() => {
-    entry.stop = undefined;
-    release();
-  });
-  entry.stop = stop;
-  invalidate(entry, { phase: 'disconnected', message: 'Disconnecting. Wait for the connection to stop before reconnecting.', connection: entry.snapshot.connection });
-  return stop;
-}
-
-export function invalidateConnectionReadiness(pluginID: string, connectionID: string, removed = false) {
-  const entry = entries.get(JSON.stringify([pluginID, connectionID]));
-  if (!entry) return;
-  recordReadinessInvalidation(pluginID);
-  invalidate(entry, { phase: removed ? 'not-found' : 'checking', connection: removed ? undefined : entry.snapshot.connection });
-  if (!removed && entry.users) void run(entry, 'check').catch(() => {});
 }
 
 /**

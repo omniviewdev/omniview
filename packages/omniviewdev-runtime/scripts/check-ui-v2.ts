@@ -1,15 +1,15 @@
 /**
- * Run after the build: the curated entry `@omniviewdev/runtime/ui/v2` must be what its manifest says, and nothing of the previous UI library may be
+ * Run after the build: the curated entry `@omniviewdev/runtime/ui/v2` must be what its manifest says, and no UI library beside the kit may be
  * reachable from it, in any form a plugin meets it in:
  *
  *   - `exports["./ui/v2"]` names its three targets, and each exists
  *   - source: `src/ui/v2.ts` and every file it imports
  *   - declarations: `dist/ui-v2/ui/v2.d.ts` (what a plugin's type check reads) and everything it imports; the main program's own `dist/ui/v2.d.ts`,
- *     which would name the main barrel, is not written
+ *     which would name the host\'s own entry, is not written
  *   - scripts: `dist/ui/v2.js` and `dist/ui/v2.cjs` with the chunks they import (what a plugin's test run loads)
  *
  * Each form may import React, the data client's own dependencies and nothing else (`ALLOWED`), so a new dependency of the entry is a decision made
- * here. `ui-v2-graph.ts` holds the crawler and its own tests, among them the probe that this check fails on the whole barrel.
+ * here. `ui-v2-graph.ts` holds the crawler and its own tests, among them the probe that this check can fail.
  *
  *   node scripts/check-ui-v2.ts          after `pnpm run build`
  */
@@ -50,7 +50,7 @@ for (const target of Object.values(entry)) {
 }
 
 if (existsSync(path.join(dist, 'ui/v2.d.ts'))) {
-  problems.push('dist/ui/v2.d.ts exists: the main program emitted it, and its declarations may name the main barrel (tsconfig.ui-v2.json emits the entry\'s)');
+  problems.push('dist/ui/v2.d.ts exists: the main program emitted it, and its declarations may name the host\'s own entry (tsconfig.ui-v2.json emits the entry\'s)');
 }
 
 const forms: ReadonlyArray<{ readonly name: string; readonly entry: string; readonly allowed: readonly string[] }> = [
