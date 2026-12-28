@@ -2,7 +2,8 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   DataTable: {
-    summary: 'Compare records in a virtualized native table with sticky headers, predictable row heights, and optional sorting and selection.',
+    summary:
+      'Compare records in a virtualized native table with sticky headers, predictable row heights, and optional sorting and selection.',
     guidance: [
       'Name the scroll region with label. Use stable getRowKey values and keep the columns array stable across renders.',
       'Use fit="id" for the column that names each record and provide text for sampled widths on id and flex columns. Use lines={2} for a second metadata line.',
@@ -14,7 +15,8 @@ export const entries = {
     ],
   },
   DataView: {
-    summary: 'Compose a collection workspace with fixed controls and counts around one scrolling results body.',
+    summary:
+      'Compose a collection workspace with fixed controls and counts around one scrolling results body.',
     guidance: [
       'Use a plural label such as “Jobs.” It names the scroll region and appears in loading, empty, and failure messages.',
       'Use loading for the first load: the header, strip, toolbar, table header and footer stay, and only the rows are placeholders. Render the toolbar in every state: its SearchField and ListFilterBar take pending from the DataView, so they are in place and unavailable while the rows load, and nothing is passed to them. When the rows of an earlier read are on screen, keep them in the ready state and say "Refreshing…" in the footer status instead of loading.',
@@ -24,11 +26,12 @@ export const entries = {
     ],
   },
   LogView: {
-    summary: 'Follow a bounded stream of log lines with find, level filtering, and a status strip for stream state and dropped lines.',
+    summary:
+      'Follow a bounded stream of log lines with find, level filtering, and a status strip for stream state and dropped lines.',
     guidance: [
       'Give each session a distinct label and a stable LogFeed with one reader. Replacing the feed starts with an empty buffer.',
       'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete. It also holds no more than 32 Mi characters of line text, whatever maxLines says, and counts what that drops the same way.',
-      'A feed that has a line\'s time as a number passes atUs, microseconds since the Unix epoch, and may leave timestamp empty: the view orders by the number, shows its clock and writes it in the tip.',
+      "A feed that has a line's time as a number passes atUs, microseconds since the Unix epoch, and may leave timestamp empty: the view orders by the number, shows its clock and writes it in the tip.",
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
       'A feed whose access ended says revoked in its snapshot: the view lets go of its lines, source names and copies at once. A writer of LogViewRows asks revoked() and gives up its file.',
@@ -38,7 +41,8 @@ export const entries = {
     ],
   },
   CollectionFooter: {
-    summary: 'Show the result count, optional selection count, and a note when available width hides columns.',
+    summary:
+      'Show the result count, optional selection count, and a note when available width hides columns.',
     guidance: [
       'Pass shown after filtering, with exact for a known whole count, estimate for an approximation, or unknown for a partially loaded collection.',
       'With unknown totals, pass loaded when more items have loaded than are shown. Supply the singular noun and plural explicitly.',
@@ -47,7 +51,8 @@ export const entries = {
     ],
   },
   ListRows: {
-    summary: 'Present a short list of titles with optional detail, leading glyphs, and aligned trailing metadata.',
+    summary:
+      'Present a short list of titles with optional detail, leading glyphs, and aligned trailing metadata.',
     guidance: [
       'Give the list a label such as “Recent warnings” and each row a stable id. The component renders nothing for an empty array.',
       'Keep title and detail brief: both clip to one line. Give to for a row that opens a thing, onActivate for a command and panel for what the row has no room for: the whole row is then the control. to takes a page, a resource, or the handle of a linked row.',
@@ -56,7 +61,8 @@ export const entries = {
     ],
   },
   ProblemList: {
-    summary: 'List the problems a tool found in one thing: the severity, what is wrong in the tool’s words, and where it is.',
+    summary:
+      'List the problems a tool found in one thing: the severity, what is wrong in the tool’s words, and where it is.',
     guidance: [
       'Give the list a label such as “Problems of orders-api” and each problem a stable id: a row is kept by it, so a problem that is still there keeps its row and its text selection when the list is read again.',
       'Pass message as plain text in the tool’s own words: it wraps and is never cut. Pass location as a path with its line and column: it gives way at its start when it does not fit, so the file and the place stay.',
@@ -74,7 +80,8 @@ export const entries = {
     ],
   },
   BrandMark: {
-    summary: 'Mark a kind that is one brand’s product with the brand’s own mark, or with its glyph where the kit has no mark for the brand.',
+    summary:
+      'Mark a kind that is one brand’s product with the brand’s own mark, or with its glyph where the kit has no mark for the brand.',
     guidance: [
       'Pass the brand id the view maps the kind to as brand, and the kind’s icon and tone as the fallback. An id the kit has no mark for, or none, draws the same tile as KindTile, so a kind is never left without a visual.',
       'Only brands whose guideline lets a product show the mark are in BRAND_MARK_IDS (docs/ui-next/brand-marks). Never recolour, crop, outline or place another mark on it, and never use it for a generic kind such as a plain login or a connection string.',
@@ -83,7 +90,8 @@ export const entries = {
     ],
   },
   PluginIcon: {
-    summary: 'Draw a plugin by its own image, with a fallback glyph and the state it is in as a badge on the icon.',
+    summary:
+      'Draw a plugin by its own image, with a fallback glyph and the state it is in as a badge on the icon.',
     guidance: [
       'Pass the address the host serves the plugin’s icon at as src, and the glyph that stands for the plugin until it has an image as fallback. A missing or unloadable image draws the fallback in the same box.',
       'Use tint for the tile in a list or a header, and tone to give the fallback glyph a hue. The plugin’s own image keeps its colors and takes neither.',
@@ -92,7 +100,8 @@ export const entries = {
     ],
   },
   ResourceGlyph: {
-    summary: 'Draw the glyph the host resolved for a resource, its type, a connection, or a folder, with a fixed icon as the fallback.',
+    summary:
+      'Draw the glyph the host resolved for a resource, its type, a connection, or a folder, with a fixed icon as the fallback.',
     guidance: [
       'Pass the object key as visual, its type key as type, and an icon as fallback. The object visual wins, then the type default, then the fallback.',
       'Wrap the window in one VisualSourceProvider that reads the host store. Without a provider, every glyph draws its fallback.',
@@ -101,17 +110,14 @@ export const entries = {
     ],
   },
   QuickFilters: {
-    summary: 'Offer a short, mutually exclusive set of counted filters, with an automatic All option.',
+    summary: 'Deprecated, gone with 0.38: a strip of counted filters.',
     guidance: [
-      'Name the group for what it filters, such as “Job state.” Use user-facing labels for filters and set selected to null for All.',
-      'Compute counts in the caller. Omit unknown counts; zero is a real count and leaves the chip muted.',
-      'The group takes one tab stop. Left and Right move focus, Home and End jump to the ends, and activation calls onSelect.',
-      'Use SearchField for free text or Select for a long list of options. QuickFilters does not apply the filter or change selection itself.',
-      'Set compact where there is no room for a chip for each filter, such as the heading of a section beside its search: the strip is one row-size button that says the filter in force and its count, and opens the window’s menu of All and the filters, each with its count. It needs the window’s MenuHost.',
+      'Use ListFilterInspector or ListFilterBar to filter a list, Select for one choice beside other controls, and SegmentedControl to switch a view.',
     ],
   },
   FilterList: {
-    summary: 'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',
+    summary:
+      'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',
     guidance: [
       'Pass groups, each with an id, a heading and its choices, and name the whole list with label. The caller owns every checked state: onChange reports the group, the choice and the state asked for, and nothing changes until the caller says so.',
       'Name a choice in the user’s words and pass visual (a VisualRef) to draw the glyph the window resolved for what it stands for, the same one a row or a node draws. Counts are the caller’s: omit one that is not known, because zero is a count and prints as 0.',
@@ -120,7 +126,8 @@ export const entries = {
     ],
   },
   KeyValue: {
-    summary: 'Show labeled facts about one item in a native description list that reflows with its own width.',
+    summary:
+      'Show labeled facts about one item in a native description list that reflows with its own width.',
     guidance: [
       'Use columns for up to three pairs across and wide for a value that needs the full width. Use mono for IDs or selectors.',
       'Omit unavailable values to get a dash with an accessible name such as “No owner.” Keep explicit values such as 0.',
@@ -129,7 +136,8 @@ export const entries = {
     ],
   },
   Matrix: {
-    summary: 'Rows and columns are things, and each cell is one mark of how a row relates to a column.',
+    summary:
+      'Rows and columns are things, and each cell is one mark of how a row relates to a column.',
     guidance: [
       'Give the matrix a label for what it relates and a corner that names the rows. Rows and columns are headers with stable ids, and cell is called with the two ids for every pair on every render, so keep it cheap and free of effects.',
       'A mark has a label in words, which is its accessible name and its tip, a glyph and a short text for the eye, and a tone for a state. A state is never colour alone: choose glyphs that differ. Return null for no relation and the cell is a dash.',
@@ -138,7 +146,8 @@ export const entries = {
     ],
   },
   PipelineTree: {
-    summary: 'Inspect nested stages and their results, with a count of issues inside collapsed branches.',
+    summary:
+      'Inspect nested stages and their results, with a count of issues inside collapsed branches.',
     guidance: [
       'Use one stable id per row, unique across the run. Provide the native status word, its role and an optional visual and elapsed time. Mark the actual issue, not each of its ancestors.',
       'Own collapsedIds and accept updates from onCollapsedIdsChange. The outline reveals the selected path without changing your saved folds. While the keyboard is in the tree, a selection from another view waits to scroll until focus leaves.',
@@ -147,16 +156,18 @@ export const entries = {
     ],
   },
   ObjectTree: {
-    summary: 'Show an object as a tree of its fields, with search, copy and an optional field model, for a record the page did not shape.',
+    summary:
+      'Show an object as a tree of its fields, with search, copy and an optional field model, for a record the page did not shape.',
     guidance: [
-      'Pass the value and a label. The value may be any JavaScript value from anywhere: the tree reads it once into a snapshot of its own within OBJECT_TREE_BUDGETS (50,000 entries, 64 levels, 4 MiB of text) and never reads it again. It reads own enumerable data members only and runs none of the value\'s code: a getter is [accessor], a member that holds a group above it is [circular], and what is over a budget is [not shown: N more], or [not shown] once a budget is spent. A Proxy runs its traps when it is read; a trap that throws makes that member [unreadable]. The read is kept for the value\'s identity: pass the same value until it changes, not a new object on every render.',
+      "Pass the value and a label. The value may be any JavaScript value from anywhere: the tree reads it once into a snapshot of its own within OBJECT_TREE_BUDGETS (50,000 entries, 64 levels, 4 MiB of text) and never reads it again. It reads own enumerable data members only and runs none of the value's code: a getter is [accessor], a member that holds a group above it is [circular], and what is over a budget is [not shown: N more], or [not shown] once a budget is spent. A Proxy runs its traps when it is read; a trap that throws makes that member [unreadable]. The read is kept for the value's identity: pass the same value until it changes, not a new object on every render.",
       'A value is one line, cut with … after 160 characters, with line breaks as ↵ and control and bidi formatting characters as escapes. A value JSON cannot hold (a bigint, NaN, a date, a typed array, a function, a symbol) is drawn and copied as one stated text.',
       'Pass field(path) to show what a schema says of each field: its type, a star when it is required, a lock when it is read-only and a tip. A field it does not describe carries a quiet mark. Give an array of objects listKeys to draw it as a table. Keep the function stable.',
       'The tree reaches no clipboard: onCopy gets the JSON Pointer of a path or the whole value, and the caller writes it. Put a MenuHost above it for the row menu.',
     ],
   },
   PathTree: {
-    summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
+    summary:
+      'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [
       'Give the tree a label and rows that have absolute paths. A line is drawn for each segment of a path, nested and indented under its parent with a guide for each level; nothing is folded into one label. A row that names the root (“/”) puts the whole tree under it, and the whole path of a line is its tip.',
       'Each row has a type after the name and cells at the end of the line, by the id of a column: declare the columns once (id, a label that a reader hears, and align) and every cell of a column lines up whatever the depth of its line. A directory that no row names is muted and has no type or cells.',
@@ -165,7 +176,8 @@ export const entries = {
     ],
   },
   SectionGrid: {
-    summary: 'Lay the sections of a page out in as many columns as the width holds, and stack them where it is narrow.',
+    summary:
+      'Lay the sections of a page out in as many columns as the width holds, and stack them where it is narrow.',
     guidance: [
       'Pass the sections in order, each with an id and its content (a SectionCard, a table). The sections that take one column share the width in columns of 20 rem at the least, so two split it in half and three in thirds; a section with span="full" takes a row of its own between them.',
       'A section that has nothing to draw takes no cell and leaves no gap, so a page can pass every section and let the ones with nothing to say drop out. Sections are as high as they are and are not stretched to the height of the tallest in their row.',
@@ -173,7 +185,8 @@ export const entries = {
     ],
   },
   WorkspaceToolbar: {
-    summary: 'Arrange search and view commands in one wrapping lane, with an optional trailing group.',
+    summary:
+      'Arrange search and view commands in one wrapping lane, with an optional trailing group.',
     guidance: [
       'Place search and active filter actions in children. Pass secondary view commands such as Columns to end.',
       'Give the group a purpose-driven label such as “Search and filter jobs.” Name each control too; the group uses ordinary Tab order.',
@@ -190,7 +203,8 @@ export const entries = {
     ],
   },
   CellView: {
-    summary: 'Draw one value of the closed cell vocabulary: sixteen kinds in one component, the same pixels in a list, a section and a document.',
+    summary:
+      'Draw one value of the closed cell vocabulary: sixteen kinds in one component, the same pixels in a list, a section and a document.',
     guidance: [
       'Use it when the value is data that arrives from elsewhere: a row model, a section of a page, a document. Pass cell, a plain object with a kind. When you know at write time what a cell shows, use its part (Status, Meter, Link) directly.',
       'The kinds are text, status, age, elapsed, time, ref, none, number, quantity, ratio, tags, bool, finding, mark, sparkline and stackbar, and each is one kit part: status is Status, ref a Link around the name, none MissingValue, ratio Meter, tags ChipRow (the first eight, and every tag after them as one +N), finding a Status with a Count, sparkline Sparkline, stackbar StackBar on the micro track. A text is one span; one of more than 64 units keeps its end with MiddleEllipsis.',
@@ -221,7 +235,8 @@ export const entries = {
     ],
   },
   HistoryList: {
-    summary: 'Read the versions of one thing over time, newest first, with every stretch in which nothing was observed kept in line.',
+    summary:
+      'Read the versions of one thing over time, newest first, with every stretch in which nothing was observed kept in line.',
     guidance: [
       'Pass rows in the order to be read, newest first. The list never sorts. Instants are TimeInstant text, as the host’s history client returns them (decimal microseconds since the epoch); from a Date, use instantFromDate.',
       'Give every stretch in which nothing was observed its own gap row. A gap is never folded and never reads as “nothing changed”: it is a hatched divider that draws how long it lasted and nothing else, and its tip and accessible name say from when to when, why you give, and that changes in that time are unknown, not absent.',
@@ -233,7 +248,8 @@ export const entries = {
     ],
   },
   EventList: {
-    summary: 'Scan many events in a window, one row each: time, severity, reason, subject, how often, and the message.',
+    summary:
+      'Scan many events in a window, one row each: time, severity, reason, subject, how often, and the message.',
     guidance: [
       'Pass each id once, newest first, and replace an entry with a new object when its version changes: only that row is drawn again.',
       'Give the list a box with a height. It mounts only the rows around the viewport, so tens of thousands cost a screenful.',
@@ -243,7 +259,8 @@ export const entries = {
     ],
   },
   ChangeList: {
-    summary: 'Scan the changes of many things in a window, grouped by day, with the same gap and truncation rows as HistoryList.',
+    summary:
+      'Scan the changes of many things in a window, grouped by day, with the same gap and truncation rows as HistoryList.',
     guidance: [
       'Each row names its subject (a type and a name) and says what changed; a row’s visual takes the same visual reference a resource glyph takes.',
       'The list draws only the rows around the viewport once it holds a few hundred. Give every row a stable id, and keep the rows array stable across renders.',
@@ -253,7 +270,8 @@ export const entries = {
     ],
   },
   DiffView: {
-    summary: 'Compare two versions of one thing as groups of added, removed and changed facts, with unchanged facts counted and listed on request.',
+    summary:
+      'Compare two versions of one thing as groups of added, removed and changed facts, with unchanged facts counted and listed on request.',
     guidance: [
       'Compare each group’s two records with diffRecords: objects key by key, lists as sequences, and the kind of a value must match (1 and "1" are different). Pass the result as a group and add a note to a row for what you know that the records do not say.',
       'A value that is not recorded is a cell with kind "unknown" and a reason. It is never drawn as equal, as empty or as removed.',
@@ -263,7 +281,8 @@ export const entries = {
     ],
   },
   GraphCanvas: {
-    summary: 'Explore a neighbourhood in rings or trace a directed graph through groups. Pan, zoom and select by keyboard, or read the same resources and connections as a list.',
+    summary:
+      'Explore a neighbourhood in rings or trace a directed graph through groups. Pan, zoom and select by keyboard, or read the same resources and connections as a list.',
     guidance: [
       'Try Smart Graph with a dependency cycle, release tree or network path. Choose Right or Down in the toolbar. Select a resource or connection to inspect it, or choose List to read every original in a dense graph.',
       'Activate Live Changes and select the live account. Replace an instance to reuse its place, then choose Scale up. One arrival fits beside its siblings. Choose List to inspect the other two while they wait, or choose the waiting count to make room. Reset restores the starting graph and camera.',
