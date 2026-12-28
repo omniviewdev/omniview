@@ -6,9 +6,9 @@ import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { afterFrames } from '../afterFrames';
 import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
-import { tell } from '../extensionDiagnostics';
-import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import { tell } from '../extensions/extensionDiagnostics';
+import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { HostItemStore } from './hostItems';
 import { hasItems, pointOf } from './points';
 

@@ -23,10 +23,10 @@ import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-
 import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
-import { ServesGate } from './ServesGate';
+import { ServesGate } from './extensions/ServesGate';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
@@ -409,7 +409,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 beforeAll(async () => {
   installDialog();
   installPopover();
-  await Promise.all([import('./ServesFollowers'), import('./openLinked'), import('./LinkedFollower')]);
+  await Promise.all([import('./extensions/ServesFollowers'), import('./extensions/openLinked'), import('./extensions/LinkedFollower')]);
 });
 afterAll(() => {
   teardown();

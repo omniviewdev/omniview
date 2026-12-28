@@ -1,8 +1,8 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../../shell/core/notices/text';
 import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority, Selector } from '../extensionAuthority';
-import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
+import type { ExtensionAuthority, Selector } from '../extensions/extensionAuthority';
+import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
 import { contributorName } from '../notices';
 import type { PluginEntry } from '../pluginStore';
 import { buildExtensionsView, developed, developedLabels, labelKey, NO_FILTER, selectorKey, type EntryRow, type ExtensionsFilter, type ExtensionsView, type LabelAsk, type ServedTypes } from './model';

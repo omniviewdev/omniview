@@ -29,7 +29,7 @@ function wordsOf(title: Runtime.ViewTitle | null | undefined): string | undefine
   }
 }
 
-/** `useViewTitle` of the curated entry for a contributor (`host/extensionRuntime.ts`): the words go to the tab its view is drawn in, whatever calls it. */
+/** `useViewTitle` of the curated entry for a contributor (`host/extensions/extensionRuntime.ts`): the words go to the tab its view is drawn in, whatever calls it. */
 export const useViewTitle: typeof Runtime.useViewTitle = (title) => {
   const say = useContext(ViewTitleContext);
   const words = wordsOf(title);

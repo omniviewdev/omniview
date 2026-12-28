@@ -3,11 +3,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { DetailFocus } from './DetailFocus';
 import { DetailFact } from './DetailScalar';
-import { pluginOf } from './extensionDeclarations';
-import { Still } from './Still';
+import { pluginOf } from './extensions/extensionDeclarations';
+import { Still } from './extensions/Still';
 import { bindingLabel, useDetailPoints, type DetailPoint, type OverviewPoints } from './detailPlacements';
 import type { DetailScope } from './detailScope';
-import type { ExtensionBinding } from './extensionAuthority';
+import type { ExtensionBinding } from './extensions/extensionAuthority';
 
 type Props = {
   readonly scope: DetailScope | undefined; readonly overview: OverviewPoints | undefined; readonly strip: OwnerDetailStrip;

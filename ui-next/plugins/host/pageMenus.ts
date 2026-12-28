@@ -8,9 +8,9 @@ import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, ownData, placeNow, useListScope, type PlaceHost } from './detailScope';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensionMenu';
-import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensions/extensionMenu';
+import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
 import { contributorName } from './notices';
 import type { PluginEntry } from './pluginStore';
 

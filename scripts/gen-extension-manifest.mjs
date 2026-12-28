@@ -8,7 +8,7 @@
 //   node scripts/gen-extension-manifest.mjs            writes the files
 //   node scripts/gen-extension-manifest.mjs --check    writes nothing; exits 1 when a file is not what the schema says
 //
-// The files are checked in, and `ui-next/plugins/host/extensionManifestShape.test.ts` fails when one is stale. The output is already in the style of its language's formatter.
+// The files are checked in, and `ui-next/plugins/host/extensions/extensionManifestShape.test.ts` fails when one is stale. The output is already in the style of its language's formatter.
 //
 // The schema is read as the subset of JSON Schema that the two tables can hold. A keyword it does not know stops the script: nothing the schema says is left out of a decoder without anyone knowing.
 import { readFileSync, writeFileSync } from 'node:fs';

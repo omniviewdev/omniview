@@ -219,7 +219,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   const handle = pageTelemetry(pluginID, declared, signal);
   const telemetry: typeof Runtime.telemetry = () => handle;
   const named = otherPluginNotice(pluginID, development);
-  // A page has its own plugin's saved data. A contributor has none of it (`host/extensionRuntime.ts`).
+  // A page has its own plugin's saved data. A contributor has none of it (`host/extensions/extensionRuntime.ts`).
   const pluginData: typeof Runtime.pluginData = ({ pluginID: said, key }) => {
     named(said);
     return runtime.pluginData({ pluginID, key });

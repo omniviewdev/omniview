@@ -4,7 +4,7 @@ import { draftLost, takeAgreed } from '../shell/core/drafts';
 import { useHeldDraft } from '../shell/useHeldDraft';
 
 /**
- * `useUnsaved` of the curated entry for one load of a plugin, a page's (`loader/importBundle.ts`) or a contributor's (`host/extensionRuntime.ts`): what it holds is that plugin's, whatever calls it and wherever in the window. `load` ends with the load.
+ * `useUnsaved` of the curated entry for one load of a plugin, a page's (`loader/importBundle.ts`) or a contributor's (`host/extensions/extensionRuntime.ts`): what it holds is that plugin's, whatever calls it and wherever in the window. `load` ends with the load.
  * A load of a plugin in development ends at each save of its source, and no one is asked: where it then holds typed text, the window says that it was lost.
  */
 export function unsavedHook(plugin: string, load: AbortSignal, development: boolean, name?: string): typeof Runtime.useUnsaved {

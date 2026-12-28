@@ -1,6 +1,6 @@
 import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
-import { arranged } from '../extensionOrder';
+import { arranged } from '../extensions/extensionOrder';
 import { arrangeBar, arrangementOf, chromeItemsOf, hidingItem, itemsOfLayout, layoutOfItems, withChromeItems } from './arrange';
 
 const ids = (items: ReadonlyArray<{ readonly id: string }>) => items.map(({ id }) => id);

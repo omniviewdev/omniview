@@ -14,7 +14,7 @@ export const OwnViewContext = createContext<OwnView | null>(null);
 
 const nothing = (): void => undefined;
 
-/** `useViewParams` of the curated entry for one load of a contributor (`host/extensionRuntime.ts`). */
+/** `useViewParams` of the curated entry for one load of a contributor (`host/extensions/extensionRuntime.ts`). */
 export function viewParamsHook(contributor: string, development: boolean): typeof Runtime.useViewParams {
   // The sets of names that this load has been told of, so that each is said once.
   const told = new Set<string>();

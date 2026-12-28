@@ -8,7 +8,7 @@ import type { OpenSubject } from '../../shell/panel/subject';
 import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
 import type { HostConnections } from './connections';
 import type { PluginSource } from './contributions';
-import type { SlotSwitch } from './slotSwitch';
+import type { SlotSwitch } from './extensions/slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered once. The tab model, page host, and palette read that registry. Pages with `rail` also appear below the plugins.

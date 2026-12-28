@@ -2,7 +2,7 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { boundTo } from '../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 
 // The functions of the curated entry (`@omniviewdev/runtime/ui/v2`) that read or open something of a plugin, each made for one plugin whatever its caller passes or omits. A plugin's own page (`loader/importBundle.ts`) and a contributor
-// (`host/extensionRuntime.ts`) are both given these. It closes what the host links, not what a script can reach on `globalThis`: a plugin is trusted code in the host's realm (R10).
+// (`host/extensions/extensionRuntime.ts`) are both given these. It closes what the host links, not what a script can reach on `globalThis`: a plugin is trusted code in the host's realm (R10).
 //
 // Options are built anew with the plugin's id last, so the caller's own object, which may hold a getter or another id, is read once here and never handed on. A hook also runs bound (`boundTo`), so that no plugin context it renders under says another.
 

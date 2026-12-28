@@ -16,15 +16,15 @@ import { memoryStorage } from '../../shell/session/testing';
 import { STATE_VERSION } from '../../shell/core/tabs';
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
-import { ServesGate } from './ServesGate';
+import { ServesGate } from './extensions/ServesGate';
 // The lazy chunks of the host's points: their load counts against no test's wait.
 import './resourcePlaces';
-import './ServesFollowers';
+import './extensions/ServesFollowers';
 
 // The actions of other plugins that accept several chosen objects, in the selection bar of a list whose plugin does nothing for them. The host's reading of a row is what the fixture holds of it, as in the row's menu.
 

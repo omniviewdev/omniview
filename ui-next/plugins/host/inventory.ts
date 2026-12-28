@@ -1,6 +1,6 @@
 import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
 import { readIncompatibility } from '../loader/failure';
-import type { ExtensionSource } from './extensionContract';
+import type { ExtensionSource } from './extensions/extensionContract';
 import { categoryGlyphOf } from './rail';
 import type { PluginDescriptor } from './pluginStore';
 
