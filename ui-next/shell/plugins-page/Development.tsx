@@ -7,14 +7,37 @@ import { dateLabel } from './core/catalog';
 import styles from './Detail.module.css';
 
 export type DevelopmentClient = {
-  readonly state: (id: string) => Promise<{ readonly managed: boolean; readonly rebuildable: boolean; readonly path: string; readonly build: string; readonly lastBuild: string }>;
+  readonly state: (
+    id: string,
+  ) => Promise<{
+    readonly managed: boolean;
+    readonly rebuildable: boolean;
+    readonly path: string;
+    readonly build: string;
+    readonly lastBuild: string;
+  }>;
   readonly output: (id: string) => Promise<readonly string[]>;
   readonly rebuild: (id: string) => Promise<void>;
 };
 
-const phaseWords: Readonly<Record<string, string>> = { pending: 'Pending', building: 'Building', ready: 'Ready', error: 'Failed', stopped: 'Stopped', 'n/a': 'Not applicable' };
+const phaseWords: Readonly<Record<string, string>> = {
+  pending: 'Pending',
+  building: 'Building',
+  ready: 'Ready',
+  error: 'Failed',
+  stopped: 'Stopped',
+  'n/a': 'Not applicable',
+};
 
-export function Development({ client, id, events }: { readonly client: DevelopmentClient; readonly id: string; readonly events?: EventSource | undefined }) {
+export function Development({
+  client,
+  id,
+  events,
+}: {
+  readonly client: DevelopmentClient;
+  readonly id: string;
+  readonly events?: EventSource | undefined;
+}) {
   const [showOutput, setShowOutput] = useState(false);
   const queryClient = useQueryClient();
   const key = ['plugin-development', id] as const;
@@ -22,8 +45,17 @@ export function Development({ client, id, events }: { readonly client: Developme
     mutationFn: async () => client.rebuild(id),
     onSettled: async () => queryClient.invalidateQueries({ queryKey: key }),
   });
-  const state = useQuery({ queryKey: [...key, 'state'], queryFn: async () => client.state(id), retry: false });
-  const output = useQuery({ queryKey: [...key, 'output'], queryFn: async () => client.output(id), retry: false, enabled: showOutput });
+  const state = useQuery({
+    queryKey: [...key, 'state'],
+    queryFn: async () => client.state(id),
+    retry: false,
+  });
+  const output = useQuery({
+    queryKey: [...key, 'output'],
+    queryFn: async () => client.output(id),
+    retry: false,
+    enabled: showOutput,
+  });
   useEffect(() => {
     if (events === undefined) {
       return;
@@ -53,17 +85,20 @@ export function Development({ client, id, events }: { readonly client: Developme
       }, 80);
     };
 
-    const forPlugin = (data: unknown) => typeof data === 'object' && data !== null && 'pluginID' in data && data.pluginID === id;
+    const forPlugin = (data: unknown) =>
+      typeof data === 'object' && data !== null && 'pluginID' in data && data.pluginID === id;
     const status = events.On('plugin/devserver/status', ({ data }) => {
       if (forPlugin(data)) {
         queue('state');
       }
     });
-    const log = showOutput ? events.On('plugin/devserver/log', ({ data }) => {
-      if (Array.isArray(data) && data.some(forPlugin)) {
-        queue('output');
-      }
-    }) : undefined;
+    const log = showOutput
+      ? events.On('plugin/devserver/log', ({ data }) => {
+          if (Array.isArray(data) && data.some(forPlugin)) {
+            queue('output');
+          }
+        })
+      : undefined;
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -76,31 +111,74 @@ export function Development({ client, id, events }: { readonly client: Developme
   }
 
   if (state.data === undefined) {
-    return <ErrorBody title="Couldn’t load development status" onRetry={() => {
-      void state.refetch();
-    }} />;
+    return (
+      <ErrorBody
+        title="Couldn’t load development status"
+        onRetry={() => {
+          void state.refetch();
+        }}
+      />
+    );
   }
 
   return (
     <section className={styles.entry} aria-label="Development">
-      <Text as="h3" variant="title">Development</Text>
-      {state.data.path === '' ? null : <Text tone="muted" data-ov-selectable="">{state.data.path}</Text>}
+      <Text as="h3" variant="title">
+        Development
+      </Text>
+      {state.data.path === '' ? null : (
+        <Text tone="muted" data-ov-selectable="">
+          {state.data.path}
+        </Text>
+      )}
       <Text>{`Build: ${phaseWords[state.data.build] ?? 'Not reported'}${state.data.lastBuild === '' ? '' : ` · ${dateLabel(state.data.lastBuild)}`}`}</Text>
       <div className={styles.developmentActions}>
-        <Button busy={rebuild.isPending} disabledReason={!state.data.managed ? 'Start this linked plugin to rebuild it.' : !state.data.rebuildable ? 'This plugin has no Go build to run.' : undefined} onClick={() => {
-          rebuild.mutate();
-        }}>Rebuild</Button>
-        <Button onClick={() => {
-          setShowOutput(!showOutput);
-        }}>{showOutput ? 'Hide build output' : 'Show build output'}</Button>
+        <Button
+          busy={rebuild.isPending}
+          disabledReason={
+            !state.data.managed
+              ? 'Start this linked plugin to rebuild it.'
+              : !state.data.rebuildable
+                ? 'This plugin has no Go build to run.'
+                : undefined
+          }
+          onClick={() => {
+            rebuild.mutate();
+          }}
+        >
+          Rebuild
+        </Button>
+        <Button
+          onClick={() => {
+            setShowOutput(!showOutput);
+          }}
+        >
+          {showOutput ? 'Hide build output' : 'Show build output'}
+        </Button>
       </div>
-      {rebuild.isError && parseAppError(rebuild.error).code !== 'DECLINED' ? <div role="status"><Text>The host couldn’t rebuild this plugin. Check the build output.</Text></div> : null}
-      {showOutput ? output.isPending ? <LoadingBody label="build output" columns={1} />
-        : output.isError && output.data === undefined ? <ErrorBody title="Couldn’t load build output" onRetry={() => {
-          void output.refetch();
-        }} />
-          : output.data?.length ? <pre className={styles.buildOutput} aria-label="Build output" data-ov-selectable="">{output.data.join('\n')}</pre>
-            : <EmptyBody title="No build output" /> : null}
+      {rebuild.isError && parseAppError(rebuild.error).code !== 'DECLINED' ? (
+        <div role="status">
+          <Text>The host couldn’t rebuild this plugin. Check the build output.</Text>
+        </div>
+      ) : null}
+      {showOutput ? (
+        output.isPending ? (
+          <LoadingBody label="build output" columns={1} />
+        ) : output.isError && output.data === undefined ? (
+          <ErrorBody
+            title="Couldn’t load build output"
+            onRetry={() => {
+              void output.refetch();
+            }}
+          />
+        ) : output.data?.length ? (
+          <pre className={styles.buildOutput} aria-label="Build output" data-ov-selectable="">
+            {output.data.join('\n')}
+          </pre>
+        ) : (
+          <EmptyBody title="No build output" />
+        )
+      ) : null}
     </section>
   );
 }

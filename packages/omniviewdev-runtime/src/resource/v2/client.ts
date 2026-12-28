@@ -2,7 +2,13 @@ import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
 import { invokeAction } from '../../action/service';
 import type { ActionEvent } from '../../action/types';
 import { projectActivityPresentation } from '../../activity/proposals';
-import type { AccessRoute, Catalog as CatalogResult, CatalogRequest, Value, WriteOnlyValues } from './domain';
+import type {
+  AccessRoute,
+  Catalog as CatalogResult,
+  CatalogRequest,
+  Value,
+  WriteOnlyValues,
+} from './domain';
 import type { FeatureSet } from './ancillary';
 import { ErrorTypes, type AppError } from '../../errors/types';
 import { onEventsReconnect } from '../../eventsReconnect';
@@ -23,15 +29,25 @@ export const GetConnectionMetadata = (pluginID: string, connectionID: string) =>
 export const RefreshConnectionMetadata = (pluginID: string, connectionID: string) =>
   invoke<ConnectionMetadataEnvelope>('RefreshConnectionMetadata', pluginID, connectionID);
 /** A catalog as the host answers a window: what it found of the types' write-only values travels beside them. */
-interface WindowCatalog { catalog: CatalogResult; writeOnly?: { readonly [type: string]: WriteOnlyValues } }
-const withWriteOnly = ({ catalog, writeOnly }: WindowCatalog): CatalogResult => !writeOnly ? catalog : {
-  ...catalog,
-  types: catalog.types.map((type) => Object.hasOwn(writeOnly, type.type) ? { ...type, writeOnly: writeOnly[type.type] } : type),
-};
+interface WindowCatalog {
+  catalog: CatalogResult;
+  writeOnly?: { readonly [type: string]: WriteOnlyValues };
+}
+const withWriteOnly = ({ catalog, writeOnly }: WindowCatalog): CatalogResult =>
+  !writeOnly
+    ? catalog
+    : {
+        ...catalog,
+        types: catalog.types.map((type) =>
+          Object.hasOwn(writeOnly, type.type) ? { ...type, writeOnly: writeOnly[type.type] } : type,
+        ),
+      };
 /** The plugin's catalog as the host admits it, each type with what the host found of its write-only values. */
-export const Catalog = (pluginID: string, request: CatalogRequest) => invoke<WindowCatalog>('Catalog', pluginID, request).then(withWriteOnly);
+export const Catalog = (pluginID: string, request: CatalogRequest) =>
+  invoke<WindowCatalog>('Catalog', pluginID, request).then(withWriteOnly);
 /** The same catalog with no type but one, for a window that holds the others. */
-export const CatalogType = (pluginID: string, route: AccessRoute, type: string) => invoke<WindowCatalog>('CatalogType', pluginID, route, type).then(withWriteOnly);
+export const CatalogType = (pluginID: string, route: AccessRoute, type: string) =>
+  invoke<WindowCatalog>('CatalogType', pluginID, route, type).then(withWriteOnly);
 export const ResolveTarget = (pluginID: string, request: ResolveTargetRequest) =>
   invoke<ResolvedResourceTarget>('ResolveTarget', pluginID, request);
 export const GetAllConnectionStates = () =>
@@ -66,7 +82,11 @@ export const RenameConnection = (pluginID: string, id: string, name: string) =>
  * answers `UNAVAILABLE` for one it has not.
  */
 export const ConcealedValues = (pluginID: string, route: AccessRoute, type: string, body: Value) =>
-  invoke<Concealed>('ConcealedValues', pluginID, encodeRequestJSON({ route, type, body }, [pluginID]));
+  invoke<Concealed>(
+    'ConcealedValues',
+    pluginID,
+    encodeRequestJSON({ route, type, body }, [pluginID]),
+  );
 /** What a page is told of one record: the values it covers, and the members whose name the type's schema declares. Any other name is a key of a value, which is drawn as it is written. */
 export type Concealed = { readonly covered: string[][]; readonly declared: string[][] };
 
@@ -88,7 +108,10 @@ export const AttachStreamAction = (handleID: string) =>
 const actionReconcileIntervalMs = 10_000;
 
 /** Listen before the caller's first attach. Events only invalidate the owner-bound snapshot. */
-export function ListenStreamAction(handleID: string, receive: (snapshot: ActionSnapshot) => void): () => void {
+export function ListenStreamAction(
+  handleID: string,
+  receive: (snapshot: ActionSnapshot) => void,
+): () => void {
   let closed = false;
   let pending: CancellablePromise<ActionSnapshot> | undefined;
   let refresh = false;
@@ -158,7 +181,7 @@ export function ListenStreamAction(handleID: string, receive: (snapshot: ActionS
     }
   }
 
-  const stopEvents = Events.On(`action/stream/${handleID}`, event => {
+  const stopEvents = Events.On(`action/stream/${handleID}`, (event) => {
     if (event.sender === undefined || event.sender === '') {
       pull();
     }
@@ -183,8 +206,7 @@ export function ListenStreamAction(handleID: string, receive: (snapshot: ActionS
 
   return stop;
 }
-export const CancelStreamAction = (handleID: string) =>
-  invokeAction<void>('Cancel', handleID);
+export const CancelStreamAction = (handleID: string) => invokeAction<void>('Cancel', handleID);
 
 export const ScopeValues = (pluginID: string, route: AccessRoute, dimension: string) =>
   invoke<string[]>('ScopeValues', pluginID, route, dimension);
@@ -195,5 +217,9 @@ export const CloseScopeValuesWatch = (pluginID: string, watchID: string) =>
 
 // Connection lifecycle remains independent of the resource domain.
 export {
-  CheckConnection, ListConnections, LoadConnections, StartConnection, StopConnection,
+  CheckConnection,
+  ListConnections,
+  LoadConnections,
+  StartConnection,
+  StopConnection,
 } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';

@@ -14,10 +14,20 @@ export type TerminalFeedStage = 'start' | 'session' | 'input';
  * Why a session failed: where, in the producer's own words, its typed code when it has one (`SHELL_UNAVAILABLE`: no shell could be started) and, for that code, the shells the host tried, in the order it tried them.
  * Nothing branches on the words; the code is what the host reads, and the tokens of an attempt are mapped to words by `state.ts`.
  */
-export type TerminalFeedCause = { readonly stage: TerminalFeedStage; readonly message: string; readonly code?: string | undefined; readonly tried?: readonly TerminalShellAttempt[] | undefined };
+export type TerminalFeedCause = {
+  readonly stage: TerminalFeedStage;
+  readonly message: string;
+  readonly code?: string | undefined;
+  readonly tried?: readonly TerminalShellAttempt[] | undefined;
+};
 
 /** One shell the host tried to start (host PR #672, `AppError.tried`): where it came from (`requested`, `environment`, `account`, `fallback`), its path, why it was not used (`not-found`, `not-executable`, `not-a-shell`, `other`) and the system's words for `other`. The tokens are the host's: one this page does not know is shown as it was given. */
-export type TerminalShellAttempt = { readonly source: string; readonly path: string; readonly reason: string; readonly detail?: string | undefined };
+export type TerminalShellAttempt = {
+  readonly source: string;
+  readonly path: string;
+  readonly reason: string;
+  readonly detail?: string | undefined;
+};
 
 /** Who ended a process the host ended: a close that was asked for, the host quitting, or the lease of a terminal that no page held running out (T2-go); `released` is a resource shell's page-side word for a host that no longer holds it, without saying why (its plugin stopped, among others). */
 export type TerminalClosedBy = 'request' | 'shutdown' | 'detach-timeout' | 'released';
@@ -44,7 +54,13 @@ export type TerminalBusy =
   | { readonly state: 'idle' }
   | { readonly state: 'busy'; readonly cause: 'foreground'; readonly name?: string | undefined }
   | { readonly state: 'busy'; readonly cause: 'command' }
-  | { readonly state: 'busy'; readonly cause: 'children'; readonly jobs: number; readonly stopped: number; readonly name?: string | undefined }
+  | {
+      readonly state: 'busy';
+      readonly cause: 'children';
+      readonly jobs: number;
+      readonly stopped: number;
+      readonly name?: string | undefined;
+    }
   | { readonly state: 'unknown' };
 
 /** A size in cells. */
@@ -71,10 +87,7 @@ export type TerminalLink = {
  * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
  * `unvouched`, `invalid`, `failed`, `unsupported`). The words are the page's, in `openFile.ts`; nothing the page sent comes back.
  */
-export type TerminalReveal = {
-  readonly revealed: boolean;
-  readonly reason?: string | undefined;
-};
+export type TerminalReveal = { readonly revealed: boolean; readonly reason?: string | undefined };
 
 /**
  * What a new terminal that stands in for an ended one is made from (`restart`): the producer's own facts, never the page's guess. `id` is the id the ended terminal had: the new one has another, and the host never meets this one again.
@@ -135,13 +148,17 @@ export type TerminalDetached = {
 };
 
 /** Whether the way back is offered: the taker has gone (`free`), or the page can no longer be told (`unwatched`): then the button stays whatever the host last said, because nothing will tell the page when the holder leaves; the press asks the host anew and attaches only when it says nobody holds the terminal. */
-export const offersTakeBack = (detached: TerminalDetached | undefined): boolean => detached?.free === true || detached?.unwatched === true;
+export const offersTakeBack = (detached: TerminalDetached | undefined): boolean =>
+  detached?.free === true || detached?.unwatched === true;
 
 /** The host's word on a terminal's shell integration (`terminal.Session.integration`): `on` (the shell loaded it), `off` (the user turned it off in Settings), `skipped` (the host did not try; `reason` says why), `failed` (it tried and the shell came up without), `unconfirmed` (started with it, no word that it loaded). */
 export type TerminalIntegrationState = 'on' | 'off' | 'skipped' | 'failed' | 'unconfirmed';
 
 /** The producer's fact about a terminal's shell integration, as it said it. `reason` is the host's token for a `skipped` or `failed` integration, shown in words and never branched on. */
-export type TerminalIntegration = { readonly state: TerminalIntegrationState; readonly reason?: string | undefined };
+export type TerminalIntegration = {
+  readonly state: TerminalIntegrationState;
+  readonly reason?: string | undefined;
+};
 
 /**
  * The last command that finished while this page watched, in the producer's words and times: `durationMs` and `timeMs` are the host's clock at the shell's marks, never the page's. Taken only from a mark that arrived live (a replay brings
@@ -171,13 +188,19 @@ export type TerminalFeedSnapshot = {
    * How the shell of a session inside a resource was chosen, as its provider reported it: the name of the program its path resolves to when that is another one (`busybox` behind `sh`), and the shells tried before it that the
    * resource does not have, in order. Absent when the producer did not say (the host's own terminals, a provider that does not report).
    */
-  readonly shellChoice?: { readonly target?: string | undefined; readonly missing: readonly string[] } | undefined;
+  readonly shellChoice?:
+    | { readonly target?: string | undefined; readonly missing: readonly string[] }
+    | undefined;
   /** Set when this page lost a terminal that still runs (T2-go `DETACHED`): the state is `ended` for this page, the process is not. Input is off; nothing more comes. */
   readonly detached?: TerminalDetached | undefined;
   /** The host did not know this feed's writer when its stream came back (a host restart, an evicted writer), or applied none of what was resent: what was typed while the connection was away may be lost, and the lane says so until the next thing is typed. */
   readonly inputLost?: boolean | undefined;
   /** Set on a terminal that started in the home directory because the directory it was to start in was not known (`New terminal here` of a terminal whose directory the host could not name): the lane says so until the first thing is typed. */
-  readonly startNote?: 'home-for-unknown-directory' | 'home-for-removed-directory' | 'shell-replaced' | undefined;
+  readonly startNote?:
+    | 'home-for-unknown-directory'
+    | 'home-for-removed-directory'
+    | 'shell-replaced'
+    | undefined;
   /**
    * The title a program set (OSC 0 and 2) while it runs in the terminal, as the host states it: the producer says that a program runs (the process that holds the foreground, or a command the shell proved it started), and the page
    * never infers it. Absent when no program runs, when none set a title, and once the terminal is over: the tab then shows the shell's name. Untrusted text, bounded and with no control character; the page draws it as text only.
@@ -192,7 +215,12 @@ export type TerminalFeedSnapshot = {
 };
 
 /** What a mark of the shell's integration marks (the host's words, `docs/ui-next/terminal-channel-protocol.md` section 4a). */
-export type TerminalMarkKind = 'prompt-start' | 'input-start' | 'command-start' | 'command-end' | 'cwd';
+export type TerminalMarkKind =
+  | 'prompt-start'
+  | 'input-start'
+  | 'command-start'
+  | 'command-end'
+  | 'cwd';
 
 /**
  * One mark the shell's integration made in the output, as the host typed it. `at` and `end` are the offsets of its sequence in the terminal's output (the offsets of the output frames): the host sends the mark when the page
@@ -223,10 +251,7 @@ export type TerminalMark = {
  * A mark placed in the bytes that are handed to the reader: `at` is how many of those bytes come before it (0 to their count), so that the reader writes that many, waits until the emulator has parsed them, and creates its
  * marker there (xterm.js #5214: a marker made before the parse reads line 0). The host cuts the output where a mark ends, so for a host that does what the protocol says `at` is the end of the mark's sequence.
  */
-export type PlacedMark = {
-  readonly mark: TerminalMark;
-  readonly at: number;
-};
+export type PlacedMark = { readonly mark: TerminalMark; readonly at: number };
 
 /** What the process wrote since the last read, oldest first: its bytes (an escape sequence may be cut between two chunks, the emulator keeps its state), and the marks that stand in them. */
 export type TerminalOutput = {
@@ -319,12 +344,16 @@ export type TerminalFeedHandle = {
    * What a candidate link names on the host's disk (`ChannelTerminalResolveLink`): `text` is what a program printed and `rowDirectory` the directory of the command that printed the row (the shell's own proof), or empty for where
    * the shell is now. Never throws: a question that could not be answered is `unknown`. A producer that has no disk to look at (a terminal of a plugin runs somewhere else) leaves it out, and the terminal has no file links.
    */
-  readonly resolveLink?: ((rowDirectory: string, text: string) => Promise<TerminalLink>) | undefined;
+  readonly resolveLink?:
+    | ((rowDirectory: string, text: string) => Promise<TerminalLink>)
+    | undefined;
   /**
    * Shows a file the host resolved in the OS file manager (`ChannelTerminalRevealFile`): `path` is the real path a resolution gave and `rowDirectory` the directory it was asked with. It never opens or runs the file. Never throws: a
    * refusal or a question that could not be answered is `revealed: false` with a reason. A producer with no disk of this machine leaves it out.
    */
-  readonly revealFile?: ((rowDirectory: string, path: string) => Promise<TerminalReveal>) | undefined;
+  readonly revealFile?:
+    | ((rowDirectory: string, path: string) => Promise<TerminalReveal>)
+    | undefined;
   /**
    * What a restart of this terminal is made from, once the producer knows that the process is over for good (it ended by itself, was closed, was killed by a signal, its pty failed, or the host does not have it any more) and
    * `undefined` until then: a terminal that runs, one that never started, one whose connection was lost (it may still run), one another tab holds and one whose input could not be delivered are not over, and offer nothing. Pure: it
@@ -335,7 +364,14 @@ export type TerminalFeedHandle = {
    * What the terminal was asked to start with: the shell and its arguments, and the environment (never the directory: the host says where it started). A take-back carries it to the feed it attaches, which cannot ask the host for it, so that a restart
    * after the take-back runs the same. Pure. `undefined` when it was asked for nothing; a producer that cannot leaves it out.
    */
-  readonly launch?: (() => { readonly command?: readonly string[] | undefined; readonly env?: Readonly<Record<string, string>> | undefined } | undefined) | undefined;
+  readonly launch?:
+    | (() =>
+        | {
+            readonly command?: readonly string[] | undefined;
+            readonly env?: Readonly<Record<string, string>> | undefined;
+          }
+        | undefined)
+    | undefined;
 };
 
 /** What opens a terminal session: plain data and one function. Who supplies it (the host's own shell today) is not the registry's business. */
@@ -351,7 +387,14 @@ export type TerminalTarget = {
   /** The muted qualifier after the title, which the tab draws only to tell two sessions of one title apart (TI1). */
   readonly scope?: string | undefined;
   /** The resource the session belongs to: its display text, the word of the card's button, its glyph and its page, and the host's key for it and its type, from which the tab and the card draw it as a badge (`ResourceIdentity`). */
-  readonly resource?: ({ readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } & ResourceIdentity) | undefined;
+  readonly resource?:
+    | ({
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: string | undefined;
+        readonly route?: RouteInput | undefined;
+      } & ResourceIdentity)
+    | undefined;
   /** Where the session belongs (`TabContext`), as the host's registration says it: the plugin, the connection and the resource. Absent: the host says none. */
   readonly context?: TabContext | undefined;
   /** Starts the process. Called once, when the session opens. */

@@ -27,11 +27,13 @@ function useTabsElsewhere(id: string, elsewhere: UninstallConfirmProps['elsewher
   const [count, setCount] = useState(0);
   useEffect(() => {
     let gone = false;
-    (elsewhere ?? (isNativeWindow() ? otherWindows : undefined))?.().then((routes) => {
-      if (!gone) {
-        setCount(routes.filter((route) => route.plugin === id).length);
-      }
-    }).catch(() => undefined);
+    (elsewhere ?? (isNativeWindow() ? otherWindows : undefined))?.()
+      .then((routes) => {
+        if (!gone) {
+          setCount(routes.filter((route) => route.plugin === id).length);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       gone = true;
     };
@@ -60,12 +62,31 @@ function useEnds(id: string, read: UninstallConfirmProps['ends']): string | null
   return ends;
 }
 
-export default function UninstallConfirm({ id, plugin, tabs, elsewhere, kept, ends: readEnds, onConfirm, onCancel }: UninstallConfirmProps) {
+export default function UninstallConfirm({
+  id,
+  plugin,
+  tabs,
+  elsewhere,
+  kept,
+  ends: readEnds,
+  onConfirm,
+  onCancel,
+}: UninstallConfirmProps) {
   const others = useTabsElsewhere(id, elsewhere);
   const read = useKeptFiles(kept);
   const ends = useEnds(id, readEnds);
   const files = read?.find((entry) => entry.pluginID === id);
   // What the uninstall under way set aside stays, so it is not named among what is deleted.
-  const folders = read === undefined ? null : (files?.folders ?? []).filter((folder) => files?.stays?.includes(folder) !== true);
-  return <ConfirmUninstall words={uninstallWords(plugin.name, plugin.devMode, tabs + others, folders, ends)} version={plugin.version} onConfirm={onConfirm} onCancel={onCancel} />;
+  const folders =
+    read === undefined
+      ? null
+      : (files?.folders ?? []).filter((folder) => files?.stays?.includes(folder) !== true);
+  return (
+    <ConfirmUninstall
+      words={uninstallWords(plugin.name, plugin.devMode, tabs + others, folders, ends)}
+      version={plugin.version}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
+  );
 }
