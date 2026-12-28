@@ -25,9 +25,3 @@ export interface ConnectionMetadataEnvelope {
   revision?: string;
 }
 
-/** Safe for decisions: stale, inactive, unavailable, and non-string facts are excluded. */
-export function readCurrentConnectionMetadataString(snapshot: ConnectionMetadataSnapshot | undefined, transportAvailable: boolean, key: string): string | undefined {
-  if (!transportAvailable || !snapshot?.active) return undefined;
-  const entry = snapshot.entries[key];
-  return entry?.state === 'current' && typeof entry.value === 'string' ? entry.value : undefined;
-}

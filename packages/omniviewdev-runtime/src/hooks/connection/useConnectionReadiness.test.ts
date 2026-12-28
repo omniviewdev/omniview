@@ -42,8 +42,6 @@ import {
   READINESS_LINGER_MS,
   requireConnectionReady,
   resetConnectionReadinessForTests,
-  startConnectionWithReadiness,
-  stopConnectionWithReadiness,
   withConnectionReady,
   getConnectionReadinessGeneration,
   isConnectionReadinessCurrent,
@@ -437,73 +435,6 @@ describe('imperative connection readiness', () => {
     expect(result.current.phase).toBe('connected');
   });
 
-  it('shares external starts and stops with mounted readiness consumers', async () => {
-    const { result } = renderHook(() => useConnectionReadiness(options));
-    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
-    await act(async () => startConnectionWithReadiness(options.pluginID, options.connectionID));
-    expect(result.current.phase).toBe('connected');
-    await act(async () => stopConnectionWithReadiness(options.pluginID, options.connectionID));
-    expect(result.current.phase).toBe('disconnected');
-  });
-
-  it('keeps checks, starts, and I/O blocked until a pending stop settles', async () => {
-    transport.check.mockResolvedValue(status('CONNECTED'));
-    const pending = deferred<{ id: string }>();
-    transport.stop.mockReturnValue(pending.promise);
-    const { result } = renderHook(() => useConnectionReadiness(options));
-    await waitFor(() => expect(result.current.phase).toBe('connected'));
-    let stopped!: Promise<{ id: string }>;
-    act(() => {
-      stopped = stopConnectionWithReadiness(options.pluginID, options.connectionID);
-    });
-    expect(result.current.phase).toBe('disconnected');
-    const checks = transport.check.mock.calls.length;
-    const operation = vi.fn().mockResolvedValue('forbidden during shutdown');
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      await result.current.retry();
-      await result.current.connect();
-      await expect(requireConnectionReady(options.pluginID, options.connectionID)).rejects.toThrow(/Disconnecting/);
-      await expect(withConnectionReady(options.pluginID, options.connectionID, operation)).rejects.toThrow(/Disconnecting/);
-    });
-    emit('connection/status', { ...options, status: 'CONNECTED' });
-    expect(result.current.phase).toBe('disconnected');
-    expect(transport.check).toHaveBeenCalledTimes(checks);
-    expect(transport.start).not.toHaveBeenCalled();
-    expect(operation).not.toHaveBeenCalled();
-    expect(transport.stop).toHaveBeenCalledOnce();
-    const sameStop = stopConnectionWithReadiness(options.pluginID, options.connectionID);
-    expect(sameStop).toBe(stopped);
-    await act(async () => {
-      pending.resolve({ id: 'cluster' });
-      await stopped;
-    });
-    expect(result.current.phase).toBe('disconnected');
-    await act(async () => requireConnectionReady(options.pluginID, options.connectionID));
-    expect(result.current.phase).toBe('connected');
-  });
-
-  it('releases a failed stop without allowing a late connected event during shutdown', async () => {
-    transport.check.mockResolvedValue(status('CONNECTED'));
-    const pending = deferred<{ id: string }>();
-    transport.stop.mockReturnValue(pending.promise);
-    const { result } = renderHook(() => useConnectionReadiness(options));
-    await waitFor(() => expect(result.current.phase).toBe('connected'));
-    let stopped!: Promise<{ id: string }>;
-    act(() => {
-      stopped = stopConnectionWithReadiness(options.pluginID, options.connectionID);
-    });
-    const failure = expect(stopped).rejects.toThrow('Stop failed');
-    emit('connection/status', { ...options, status: 'CONNECTED' });
-    expect(result.current.phase).toBe('disconnected');
-    await act(async () => {
-      pending.reject(new Error('Stop failed'));
-      await failure;
-    });
-    expect(result.current.phase).toBe('error');
-    await act(async () => result.current.retry());
-    expect(result.current.phase).toBe('connected');
-  });
 });
 
 // A start that fails with an error is told twice: by its own rejection and by the host's FAILED `connection/status` event, which carries the

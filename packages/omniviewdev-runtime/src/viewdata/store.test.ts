@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostRecord, ViewDataBatch, ViewDataEvent, ViewDataRecord, HostSourceViewRequest } from '../resource/v2/host';
+import type { HostRecord, ViewDataBatch, ViewDataEvent, ViewDataRecord } from '../resource/v2/host';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), call: vi.fn(), pull: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
@@ -13,16 +13,15 @@ vi.mock('./client', async importOriginal => ({ ...(await importOriginal<object>(
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { admittedAuthority } from '../resource/v2/admittedAuthority';
-import { openSourceView } from '../resource/v2/sourceView';
-import { resourcesOpenRequest } from './open';
+import { openTargetView, targetOpenRequest, type TargetViewRequest } from '../../tests/openTarget';
 import type { SourceViewClient } from './store';
 import type { OpenRequest } from './client';
 import { parseAppError } from '../errors/parseAppError';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 
-const request = { targetId: 'target', target: { provider: 'provider', authority: 'authority' }, updates: 'ifSupported' } as HostSourceViewRequest;
+const request = { targetId: 'target', target: { provider: 'provider', authority: 'authority' }, updates: 'ifSupported' } as TargetViewRequest;
 /** What the view asks the host to open, for a plugin and a request: the binding that the request says, the label of its records, and the provider and authority it holds. */
-const opens = (plugin = 'plugin', asked: HostSourceViewRequest = request) => [resourcesOpenRequest(plugin, asked), undefined];
+const opens = (plugin = 'plugin', asked: TargetViewRequest = request) => [targetOpenRequest(plugin, asked), undefined];
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
 let emit: (event: { data: ViewDataBatch }) => void;
@@ -73,7 +72,7 @@ describe('source view spans', () => {
   it('records the initial snapshot and a sequence-gap resync with record counts', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('plugin', { ...request, target: { ...request.target, type: 'core::v1::Pod' } });
+    const view = await openTargetView('plugin', { ...request, target: { ...request.target, type: 'core::v1::Pod' } });
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
     expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', records: 1, 'omniview.resource.kind': 'other', 'omniview.outcome': 'success' });
@@ -96,7 +95,7 @@ describe('source view spans', () => {
     setFrontendSpanRecorder(recorder);
     const error = { code: 'RESOURCE_LIMIT', title: 'Limit', message: 'private source' };
     mocks.open.mockRejectedValueOnce(error);
-    await expect(openSourceView('sample', { ...request, target: { ...request.target, type: 'private:collection' } })).rejects.toBe(error);
+    await expect(openTargetView('sample', { ...request, target: { ...request.target, type: 'private:collection' } })).rejects.toBe(error);
     expect(records[0][1]).toMatchObject({
       plugin_id: 'sample', 'omniview.resource.kind': 'widget', 'omniview.error.code': 'RESOURCE_LIMIT',
       'error.type': 'unavailable', 'http.response.status_code': 429, 'omniview.op.name': 'open',
@@ -108,7 +107,7 @@ describe('source view spans', () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
     mocks.open.mockRejectedValue({ code: 'UNAVAILABLE', title: 't', message: 'token=abc123' });
-    await expect(openSourceView('plugin', request)).rejects.toBeDefined();
+    await expect(openTargetView('plugin', request)).rejects.toBeDefined();
     expect(records[0][1]).toMatchObject({ mode: 'snapshot', reason: 'initial', 'omniview.op.name': 'open', 'omniview.outcome': 'error', 'error.type': 'unavailable' });
     expect(JSON.stringify(records)).not.toContain('abc123');
   });
@@ -119,7 +118,7 @@ describe('source view spans', () => {
     const recordSpan: FrontendSpanRecorder = (...args) => records.push(args);
     recordSpan.beginSourceView = () => ({ traceId, call: (_, invoke) => invoke(), finish: recordSpan });
     setFrontendSpanRecorder(recordSpan);
-    const view = await openSourceView('private-plugin', { ...request, target: { ...request.target, type: 'customer::v1::PrivateKind' } });
+    const view = await openTargetView('private-plugin', { ...request, target: { ...request.target, type: 'customer::v1::PrivateKind' } });
     const failure = { ...status, state: 'failed' as const, error: { code: 'SECRET', message: 'private-text', title: '' } };
     event('one', '1', 'snapshotEnd', { status: failure });
     expect(view.getSnapshot().state.error?.traceId).toBe(traceId);
@@ -137,7 +136,7 @@ describe('source view spans', () => {
    it.each(['CANCELLED', 'CANCELED', 'canceled'])('retains a terminal %s from a live source as a page error', async (code) => {
      const records: Parameters<FrontendSpanRecorder>[] = [];
      setFrontendSpanRecorder((...args) => records.push(args));
-     const view = await openSourceView('kubernetes', request);
+     const view = await openTargetView('kubernetes', request);
      event('one', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code, message: 'private', title: '' } } });
     expect(view.getSnapshot().state).toMatchObject({ phase: 'failed', error: { code } });
      expect(records[0][1]).toMatchObject({ 'omniview.outcome': 'error', 'omniview.error.code': 'CANCELED', 'error.type': 'canceled' });
@@ -148,7 +147,7 @@ describe('source view spans', () => {
   it('waits through a loading snapshot and records a repeated verdict once per explicit refresh', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('sample', { ...request, target: { ...request.target, type: 'private::v1::Widget' } });
+    const view = await openTargetView('sample', { ...request, target: { ...request.target, type: 'private::v1::Widget' } });
     event('one', '1', 'snapshotEnd', { status: { ...status, state: 'snapshotting' } });
     expect(records).toEqual([]);
     const failure = { ...status, state: 'failed' as const, error: { code: 'UNAVAILABLE', message: 'private', title: '' } };
@@ -166,7 +165,7 @@ describe('source view spans', () => {
   it('retains a canceled resync that fails a live page', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     mocks.sync.mockRejectedValueOnce({ code: 'CANCELLED', title: 'Canceled', message: 'private' });
     event('one', '1', 'snapshot', {});
     event('one', '3', 'snapshotEnd', { status });
@@ -180,7 +179,7 @@ describe('source view spans', () => {
   it('emits one terminal failure when the third resync also loses continuity', async () => {
     const records: Parameters<FrontendSpanRecorder>[] = [];
     setFrontendSpanRecorder((...args) => records.push(args));
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     for (const generation of ['a', 'b', 'c', 'd']) {
       event(generation, '1', 'snapshot', {});
       event(generation, '3', 'snapshotEnd', { status });
@@ -195,7 +194,7 @@ describe('the panel that reads a view', () => {
   const notFound = { code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' };
 
   it('tells the host that the panel is hidden or shown, and asks nothing of it for a panel that never says', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     expect(mocks.visible).not.toHaveBeenCalled();
     await view.visible(false);
     await view.visible(true);
@@ -204,7 +203,7 @@ describe('the panel that reads a view', () => {
   });
 
   it('waits for a hide to settle before showing the same view, and sends only the last change', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const hide = Promise.withResolvers<void>();
     mocks.visible.mockReturnValueOnce(hide.promise);
     const hiding = view.visible(false);
@@ -225,7 +224,7 @@ describe('the panel that reads a view', () => {
 
   it.each(['TIMEOUT', 'CONNECTION_ERROR'])('says again that a panel is shown when the call failed with %s', async code => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     mocks.visible.mockRejectedValueOnce({ code, title: '', message: '' });
     const hiding = view.visible(false);
     await vi.advanceTimersByTimeAsync(100);
@@ -236,7 +235,7 @@ describe('the panel that reads a view', () => {
 
   it('retries a transient visibility failure at most three times and cancels a pending retry on close', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const busy = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'The host is busy.' };
     mocks.visible.mockRejectedValueOnce(busy);
     const hiding = view.visible(false);
@@ -260,7 +259,7 @@ describe('the panel that reads a view', () => {
 
   it('sends changes during recovery only to the replacement and ignores a late reply from the previous view', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const hide = Promise.withResolvers<void>();
     mocks.visible.mockReturnValueOnce(hide.promise);
     const hiding = view.visible(false);
@@ -280,7 +279,7 @@ describe('the panel that reads a view', () => {
   });
 
   it('opens another view, and keeps the rows it holds as stale until its snapshot arrives, when the host closed the view of a panel that stayed hidden', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
     await view.visible(false);
@@ -301,7 +300,7 @@ describe('the panel that reads a view', () => {
 
   it('uses the monotonic pause boundary to reopen on show without waiting for a visibility round trip', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     await view.visible(false);
     vi.setSystemTime(Date.now() + 60_000);
     await vi.advanceTimersByTimeAsync(4_999);
@@ -320,7 +319,7 @@ describe('the panel that reads a view', () => {
 
   it.each(['FORBIDDEN', 'INTERNAL'])('does not reopen a failed view (%s) automatically, even after another pause or reconnect', async code => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('old', '1', 'snapshot', { records: [record('protected')] });
     event('old', '2', 'snapshotEnd', { status });
     await view.visible(false);
@@ -342,7 +341,7 @@ describe('the panel that reads a view', () => {
 
   it('does not automatically reopen a host-reported failure when a hidden panel returns', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code: 'PROVIDER_ERROR', title: '', message: 'Failed.' } } });
     await view.visible(false);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -356,7 +355,7 @@ describe('the panel that reads a view', () => {
 
   it('retires a hidden view on reconnect and waits for a reader before replacing it', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('old', '1', 'snapshot', { records: [record('old')] });
     event('old', '2', 'snapshotEnd', { status });
     await view.visible(false);
@@ -375,7 +374,7 @@ describe('the panel that reads a view', () => {
 
   it('stops retrying a full host when the last reader leaves during backoff', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     mocks.open.mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', class: 'busy', title: '', message: 'Busy' });
     reconnect();
     await vi.advanceTimersByTimeAsync(0);
@@ -388,7 +387,7 @@ describe('the panel that reads a view', () => {
   });
 
   it('does not open a replacement while the panel is hidden, even if the host has lost the view', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     mocks.visible.mockRejectedValueOnce(notFound);
     await expect(view.visible(false)).resolves.toBeUndefined();
     expect(mocks.open, 'only a panel that is shown asks for another view').toHaveBeenCalledTimes(1);
@@ -398,7 +397,7 @@ describe('the panel that reads a view', () => {
 
 describe('source views', () => {
   it('attaches before sync and atomically swaps staged snapshots', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     expect(mocks.on.mock.invocationCallOrder[0]).toBeLessThan(mocks.sync.mock.invocationCallOrder[0]);
     const listener = vi.fn();
     view.subscribe(listener);
@@ -423,7 +422,7 @@ describe('source views', () => {
   });
 
   it('carries the host\'s mark that the window is over its budget on the view\'s status, and drops it when the host says it is not', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status });
     expect(view.getSnapshot().status?.degraded).toBeUndefined();
@@ -447,7 +446,7 @@ describe('source views', () => {
         sourceRevision: 'native-optimistic-7',
       },
     };
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [selected] });
     expect(view.getSnapshot().complete).toBe(false);
     expect(view.getSnapshot().records.size).toBe(0);
@@ -471,7 +470,7 @@ describe('source views', () => {
 
     it('notes the authority the host admits a route under, also when it binds the view again under another', async () => {
       mocks.open.mockResolvedValueOnce(openedFor('east', 'label-1'));
-      await openSourceView('plugin', { ...request, target: { ...request.target, type: 'Widget', route: { connection: 'east' } } });
+      await openTargetView('plugin', { ...request, target: { ...request.target, type: 'Widget', route: { connection: 'east' } } });
       expect(admittedAuthority('plugin', 'east', 'provider', 'Widget')).toBe('authority');
       event('one', '1', 'reset', { route: { connection: 'east' }, targetId: 'label-2', reset: { reason: 'sourceReset', message: 'Source binding changed.', provider: 'provider', authority: 'another', mode: 'snapshotAndUpdates' } });
       expect(admittedAuthority('plugin', 'east', 'provider', 'Widget')).toBe('another');
@@ -479,7 +478,7 @@ describe('source views', () => {
 
     it('gives each record the route and the target label of its view, which the host tells once and no record carries', async () => {
       mocks.open.mockResolvedValueOnce(openedFor('west', 'label-1'));
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshot', { records: [wire('a')] });
       event('one', '2', 'snapshotEnd', { status });
       event('one', '3', 'changes', { upserts: [wire('b')] });
@@ -495,7 +494,7 @@ describe('source views', () => {
 
     it.each([{ route: { connection: 'east' } }, { targetId: 'label-2' }])('resyncs a conflicting snapshot boundary without relabelling held records: %j', async mismatch => {
       mocks.open.mockResolvedValueOnce(openedFor('west', 'label-1'));
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshot', { records: [wire('a')] });
       event('one', '2', 'snapshotEnd', { status });
       const held = view.getSnapshot().records.get('a');
@@ -513,7 +512,7 @@ describe('source views', () => {
     });
 
     it('retains acquisition evidence with the resource record a projected action sees', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const row = wire('a');
       row.record.coverage = { kind: 'partial', paths: [], reason: 'Source uncertainty.' };
       event('one', '1', 'snapshot', { records: [{ ...row, projectedFrom: 'unknown' }] });
@@ -527,7 +526,7 @@ describe('source views', () => {
     });
 
     it('hands a page the display name and the facts of a record as the host told them', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const facts = { tier: 'gold', tags: ['x', 'y'], ready: true };
       event('one', '1', 'snapshot', { records: [wire('a', { displayName: 'Alpha', facts })] });
       event('one', '2', 'snapshotEnd', { status });
@@ -549,7 +548,7 @@ describe('source views', () => {
         body: { phase: phase }, coverage: { kind: 'complete', paths: [] } },
       ...(withVisuals ? { visuals: { self: { ...visuals.self } } } : {}),
     });
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const listener = vi.fn();
     view.subscribe(listener);
     event('one', '1', 'snapshot', { records: [pod('a', 'Running'), pod('b', 'Running', false)] });
@@ -582,7 +581,7 @@ describe('source views', () => {
 
   it('issues one resync per gap and caps repeated failed generations', async () => {
     vi.useFakeTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('protected')] });
     event('one', '2', 'snapshotEnd', { status });
     event('one', '4', 'changes');
@@ -612,7 +611,7 @@ describe('source views', () => {
   });
 
   it('discards a partial replacement when its pending sync rejects', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const sync = Promise.withResolvers<void>();
     mocks.sync.mockReturnValueOnce(sync.promise);
     event('old', '1', 'snapshot', { records: [record('old')] });
@@ -642,7 +641,7 @@ describe('source views', () => {
 
   it('lets go of the visuals of every record, listed or staged, once a failure leaves the view listing none', async () => {
     const listed = (key: string) => ({ key, addressKey: `address-${key}` }) as HostRecord;
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const sync = Promise.withResolvers<void>();
     mocks.sync.mockReturnValueOnce(sync.promise);
     event('old', '1', 'snapshot', { records: [listed('old')] });
@@ -660,7 +659,7 @@ describe('source views', () => {
   });
 
   it('ignores a late sync error after the replacement boundary was accepted', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const lateSync = Promise.withResolvers<void>();
     mocks.sync.mockReturnValueOnce(lateSync.promise);
     event('old', '1', 'snapshotEnd', { status });
@@ -676,7 +675,7 @@ describe('source views', () => {
   });
 
   it('ignores the triggering unknown generation until a fresh generation arrives', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshotEnd', { status });
     event('stray', '1', 'snapshot', { records: [record('stray')] });
     expect(mocks.sync).toHaveBeenCalledTimes(2);
@@ -690,7 +689,7 @@ describe('source views', () => {
   });
 
   it('retains current records through reset until the next generation ends', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('old')] });
     event('one', '2', 'snapshotEnd', { status });
     event('one', '5', 'reset', { reset: { reason: 'overflow', message: 'overflow' } });
@@ -705,7 +704,7 @@ describe('source views', () => {
   });
 
   it('does not authorize a retained replay after an outage until a healthy snapshot ends', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('initial', '1', 'snapshot', { records: [record('retained')] });
     event('initial', '2', 'snapshotEnd', { status });
     expect(view.getSnapshot().readableGeneration).toBe('initial');
@@ -742,7 +741,7 @@ describe('source views', () => {
 
   it('delivers access retirement before a later recovery can replace the snapshot', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const seen: string[][] = [];
     view.subscribe(() => { seen.push([...view.getSnapshot().records.keys()]); });
     event('initial', '1', 'snapshot', { records: [record('protected')] });
@@ -770,7 +769,7 @@ describe('source views', () => {
 
   it('certifies a healthy finite empty snapshot, not a status-only empty set', async () => {
     mocks.open.mockResolvedValueOnce({ viewId: 'view', mode: 'snapshot', pullCursor: 'cursor', target: request.target });
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const finished = { state: 'finished', mode: 'snapshot', count: { kind: 'exact', value: '0' } } as const;
     event('finite', '1', 'status', { status: finished });
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
@@ -786,7 +785,7 @@ describe('source views', () => {
     const versionOf = (value: HostRecord | undefined) => value?.addressKey;
 
     it('keeps every unchanged record and never modifies a map a reader holds', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
       const first = view.getSnapshot();
@@ -815,7 +814,7 @@ describe('source views', () => {
     });
 
     it('applies the patches of one frame once and keeps the maps readers already received', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
@@ -838,7 +837,7 @@ describe('source views', () => {
     });
 
     it('keeps the objects of records a new generation repeats unchanged, by key rather than by position', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshot', { records: [versioned('a', 1), versioned('b', 1), versioned('c', 1)] });
       event('one', '2', 'snapshotEnd', { status });
       const [a, b, c] = view.getSnapshot().records.values();
@@ -857,7 +856,7 @@ describe('source views', () => {
 
     it('publishes a status event only when it changes the status', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
@@ -876,7 +875,7 @@ describe('source views', () => {
   });
 
   it('refreshes and closes once, cancelling delivery and detaching events', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const listener = vi.fn();
     const unsubscribe = view.subscribe(listener);
     unsubscribe();
@@ -904,7 +903,7 @@ describe('source views', () => {
 
     /** A view that failed as `standing`, and its refresh: the host takes it with a mark, and first tells the verdict of the read before once more (`source_refresh_mark_test.go`). */
     async function refresh(standing: typeof refused | typeof unread = refused) {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshotEnd', { status: standing });
       mocks.refresh.mockImplementationOnce(async () => {
         reset('one', '2');
@@ -956,7 +955,7 @@ describe('source views', () => {
     });
 
     it('waits for no answer where the window connects its events again while the host still takes the request', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshotEnd', { status: refused });
       mocks.refresh.mockImplementationOnce(async () => {
         reconnect();
@@ -968,7 +967,7 @@ describe('source views', () => {
 
     it('waits for no answer once its panel is shown again after the host closed its view', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshotEnd', { status: refused });
       mocks.refresh.mockResolvedValueOnce(1);
       let over = false;
@@ -983,7 +982,7 @@ describe('source views', () => {
     });
 
     it('waits for nothing where the host marks no answer', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       event('one', '1', 'snapshotEnd', { status: refused });
       mocks.refresh.mockResolvedValueOnce(0);
       await view.refresh();
@@ -993,14 +992,14 @@ describe('source views', () => {
 
   it('closes an opened view if initial sync fails', async () => {
     mocks.sync.mockRejectedValueOnce(new Error('sync failed'));
-    await expect(openSourceView('plugin', request)).rejects.toThrow('sync failed');
+    await expect(openTargetView('plugin', request)).rejects.toThrow('sync failed');
     expect(mocks.off).toHaveBeenCalledTimes(1);
     expect(mocks.close).toHaveBeenCalledWith('view');
   });
 
   it('reopens a mounted view after reconnect and waits out a full realm', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const oldEvent = emit;
     event('old', '1', 'snapshot', { records: [record('old')] });
     event('old', '2', 'snapshotEnd', { status });
@@ -1029,7 +1028,7 @@ describe('source views', () => {
 
   it('hands the signal of its opener to the first open and to one after a reconnect, so that closing the view ends either', async () => {
     const { signal } = new AbortController();
-    const view = await openSourceView('plugin', request, signal);
+    const view = await openTargetView('plugin', request, signal);
     mocks.open.mockReturnValueOnce(new Promise(() => {}));
     reconnect();
     await vi.waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
@@ -1038,7 +1037,7 @@ describe('source views', () => {
   });
 
   it('reopens a missing view when a manual refresh discovers its retirement', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
     mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
 
@@ -1049,7 +1048,7 @@ describe('source views', () => {
   });
 
   it('opens its binding again when the host asks for it, keeps the rows until the new view tells its own, and closes the old view', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('old', '1', 'snapshot', { records: [record('kept'), record('gone')] });
     event('old', '2', 'snapshotEnd', { status });
     mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: 'snapshotAndUpdates', pullCursor: 'new-cursor', target: request.target });
@@ -1067,7 +1066,7 @@ describe('source views', () => {
 
   it('does not reuse rows or retry when the new socket is denied the source', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('old', '1', 'snapshot', { records: [record('protected')] });
     event('old', '2', 'snapshotEnd', { status });
     mocks.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Access denied', message: 'Source denied' });
@@ -1083,8 +1082,8 @@ describe('source views', () => {
 
   it('disposes replacement opens that finish after another reconnect or after close', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
-    type Opened = { viewId: string; mode: 'snapshotAndUpdates'; pullCursor: string; target: HostSourceViewRequest['target'] };
+    const view = await openTargetView('plugin', request);
+    type Opened = { viewId: string; mode: 'snapshotAndUpdates'; pullCursor: string; target: TargetViewRequest['target'] };
     const first = Promise.withResolvers<Opened>();
     const latest = Promise.withResolvers<Opened>();
     mocks.open.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
@@ -1105,13 +1104,13 @@ describe('source views', () => {
   describe('the target a view is opened for', () => {
     // The page resolved its target while one authority served the route. The host reads the binding, which names no authority, and resolves it again when it opens the view.
     const held = { route: { connection: 'west' }, provider: 'api', authority: 'old-authority', type: 'core::v1::Pod', scope: [], representation: 'native' };
-    const stale: HostSourceViewRequest = { targetId: 'held-target', target: held, updates: 'ifSupported' };
+    const stale: TargetViewRequest = { targetId: 'held-target', target: held, updates: 'ifSupported' };
     const hostView = (viewId: string, authority: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor`, target: { ...held, authority } });
 
     it('asks the host to open it for the provider and authority the page resolved, on the first open and on the reopen after a reconnect', async () => {
       useTimers();
       mocks.open.mockResolvedValueOnce(hostView('view', 'old-authority')).mockResolvedValueOnce(hostView('reopened', 'old-authority'));
-      const view = await openSourceView('plugin', stale);
+      const view = await openTargetView('plugin', stale);
       reconnect();
       await vi.advanceTimersByTimeAsync(0);
       const asked = {
@@ -1125,7 +1124,7 @@ describe('source views', () => {
 
     it('refuses a view that the host opened for another authority, closes it, and reads nothing from it: the page resolves its target again', async () => {
       mocks.open.mockResolvedValueOnce(hostView('replaced-view', 'new-authority'));
-      const refusal = await openSourceView('plugin', stale).then(() => undefined, (error: unknown) => error);
+      const refusal = await openTargetView('plugin', stale).then(() => undefined, (error: unknown) => error);
       expect(parseAppError(refusal).code).toBe('RESET_REQUIRED');
       expect(mocks.close.mock.calls).toEqual([['replaced-view']]);
       expect(mocks.sync).not.toHaveBeenCalled();
@@ -1135,14 +1134,14 @@ describe('source views', () => {
     it('passes the host\'s own refusal of a target that is no longer current on as it is, so that the page resolves its target again', async () => {
       const refusal = { code: 'RESET_REQUIRED', title: 'Resource target changed', message: 'The resolved target is no longer current for this route.' };
       mocks.open.mockRejectedValueOnce(refusal);
-      await expect(openSourceView('plugin', stale)).rejects.toBe(refusal);
+      await expect(openTargetView('plugin', stale)).rejects.toBe(refusal);
       expect(mocks.close).not.toHaveBeenCalled();
     });
 
     it('lists no row of the authority that replaced the page\'s when a reopen after a reconnect is answered for it: the view fails and the other authority\'s view is closed', async () => {
       useTimers();
       mocks.open.mockResolvedValueOnce(hostView('view', 'old-authority'));
-      const view = await openSourceView('plugin', stale);
+      const view = await openTargetView('plugin', stale);
       event('old', '1', 'snapshot', { records: [record('held')] });
       event('old', '2', 'snapshotEnd', { status });
       mocks.open.mockResolvedValueOnce(hostView('stranger', 'new-authority'));
@@ -1163,7 +1162,7 @@ describe('source views', () => {
       useTimers();
       const hostClosed = Promise.withResolvers<void>();
       mocks.close.mockReturnValueOnce(hostClosed.promise);
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       let answered = false;
       const closing = view.close();
       void closing.then(() => { answered = true; });
@@ -1179,7 +1178,7 @@ describe('source views', () => {
 
     it('answers when the host cannot take the close: it retires the views of a window with the window, and the page has nothing to do about it', async () => {
       mocks.close.mockRejectedValueOnce(new Error('the window is gone'));
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       await expect(view.close()).resolves.toBeUndefined();
     });
   });
@@ -1192,7 +1191,7 @@ describe('source views', () => {
     };
 
     it('does not publish a single record after its view closes in the same turn', async () => {
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshot', { records: [record('a')] });
@@ -1203,7 +1202,7 @@ describe('source views', () => {
 
     it('delivers the first event on the next frame', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
@@ -1217,7 +1216,7 @@ describe('source views', () => {
 
     it('coalesces the events that arrive before a frame runs into one delivery of the latest snapshot, and waits for no timer', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const seen: string[][] = [];
       view.subscribe(() => { seen.push([...view.getSnapshot().records.keys()]); });
       event('one', '1', 'snapshotEnd', { status });
@@ -1238,7 +1237,7 @@ describe('source views', () => {
 
     it('schedules no delivery for a view nobody listens to, and a listener that comes later reads what it missed', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       // A view that lingers released keeps following its source: a frame and a timer for each change would be paid for nobody.
       event('one', '1', 'snapshot', { records: [record('a')] });
       event('one', '2', 'snapshotEnd', { status });
@@ -1263,7 +1262,7 @@ describe('source views', () => {
 
     it('schedules nothing more once its last listener leaves, and delivers to a listener that arrives before a scheduled delivery runs', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const first = vi.fn();
       const stop = view.subscribe(first);
       event('one', '1', 'snapshotEnd', { status });
@@ -1286,7 +1285,7 @@ describe('source views', () => {
 
     it('asks for the next frame as soon as the delivery before it has run', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
@@ -1301,7 +1300,7 @@ describe('source views', () => {
 
     it('keeps a map a reader holds unmodified while a delivery is pending', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       view.subscribe(() => {});
       event('one', '1', 'snapshotEnd', { status });
       runFrame();
@@ -1317,7 +1316,7 @@ describe('source views', () => {
 
     it('close cancels a pending delivery', async () => {
       useTimers();
-      const view = await openSourceView('plugin', request);
+      const view = await openTargetView('plugin', request);
       const listener = vi.fn();
       view.subscribe(listener);
       event('one', '1', 'snapshotEnd', { status });
@@ -1335,7 +1334,7 @@ describe('source views', () => {
     const opened = (viewId: string) => ({ viewId, mode: 'snapshotAndUpdates' as const, pullCursor: `${viewId}-cursor`, target: request.target });
     const open = async (viewId: string) => {
       mocks.open.mockResolvedValueOnce(opened(viewId));
-      return openSourceView('plugin', request);
+      return openTargetView('plugin', request);
     };
 
     it('listens once to the window\'s one topic, for every view from the first to open until the last to close', async () => {
@@ -1430,7 +1429,7 @@ describe('a page of a browser, which pulls the events of its own views', () => {
 
   const open = async (viewId: string, pullCursor = `${viewId}-0`) => {
     mocks.open.mockResolvedValueOnce({ viewId, mode: 'snapshotAndUpdates', pullCursor, target: request.target });
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     views.push(view);
     return view;
   };
@@ -1836,7 +1835,7 @@ describe('the state of the binding a source view reads', () => {
   const live = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } } as const;
 
   it('is `loading` until the host tells its first, then the host\'s own words, the same object while they are equal', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     expect(view.getSnapshot().state).toMatchObject({ phase: 'loading', freshness: 'stale', coverage: 'unknown' });
     event('one', '1', 'snapshot', { records: [record('a')] });
     expect(view.getSnapshot().state.phase).toBe('loading');
@@ -1859,7 +1858,7 @@ describe('the state of the binding a source view reads', () => {
   });
 
   it('is `loading` while a snapshot is awaited again, as of the time the host last confirmed the rows it holds, and says nothing of what the host told before', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: { ...live, truncated: 'limit' } });
     event('one', '9', 'changes', { upserts: [record('lost')] });
@@ -1873,7 +1872,7 @@ describe('the state of the binding a source view reads', () => {
   });
 
   it('is `denied` once access lapsed, whatever the host said before and with the host\'s sentence, and the rows are gone', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: live });
     event('one', '3', 'status', { status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'private text' } } });
@@ -1885,7 +1884,7 @@ describe('the state of the binding a source view reads', () => {
   });
 
   it('says nothing of how much there was once a failed sync let the rows go', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: live });
     event('one', '1', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
@@ -1897,7 +1896,7 @@ describe('the state of the binding a source view reads', () => {
   });
 
   it('is `idle` once the host closed the view', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: live });
     event('one', '1', 'reset', { reset: { reason: 'closed', message: 'closed' } });
@@ -1911,10 +1910,10 @@ describe('the rows of a source view whose snapshot is still read', () => {
   const some = { phase: 'loading', freshness: 'stale', coverage: 'partial', source: live.source } as const;
   const reading = { state: 'snapshotting', mode: 'snapshotAndUpdates', count: { kind: 'unknown' } } as const;
   const first = (rows: string[], generation = 'one') => event(generation, '1', 'snapshot', { records: rows.map(record), status: reading, state: some });
-  const keys = (view: Awaited<ReturnType<typeof openSourceView>>) => [...view.getSnapshot().records.keys()];
+  const keys = (view: Awaited<ReturnType<typeof openTargetView>>) => [...view.getSnapshot().records.keys()];
 
   it('are shown from the first chunk, as some of the rows, and the whole list is shown once, when the snapshot ends', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     first(['a', 'b']);
     expect(keys(view)).toEqual(['a', 'b']);
     expect(view.getSnapshot()).toMatchObject({ complete: false, state: some });
@@ -1932,7 +1931,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
   });
 
   it('are staged and not shown over the rows of a snapshot that ended', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: live });
     event('one', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source refreshed.' } });
@@ -1944,7 +1943,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
   });
 
   it('are taken back by a reset, and told again', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [{ ...record('a'), addressKey: 'address' }], status: reading, state: some });
     event('one', '2', 'snapshot', { records: [{ ...record('b'), addressKey: 'staged' }] });
     event('one', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source continuity lost.' } });
@@ -1958,7 +1957,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
 
   it('keep their visuals when they are read again after a sync that failed', async () => {
     const listed = (key: string) => ({ ...record(key), addressKey: `address-${key}` });
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     const sync = Promise.withResolvers<void>();
     mocks.sync.mockReturnValueOnce(sync.promise);
     event('one', '1', 'snapshot', { records: [listed('a')], status: reading, state: some });
@@ -1979,7 +1978,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
   });
 
   it('go with the access of their reader: a denial is terminal, and the state is the host\'s words for it', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     first(['a', 'b']);
     event('one', '2', 'reset', { reset: { reason: 'sourceReset', message: 'Source access was lost.' } });
     event('two', '1', 'snapshotEnd', {
@@ -1995,7 +1994,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
 
   it('go when the host closes the view, without a denial, and the view opens again', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     try {
       event('one', '1', 'snapshot', { records: [{ ...record('a'), addressKey: 'address' }], status: reading, state: some });
       const listener = vi.fn();
@@ -2022,7 +2021,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
 
   it('go when the window connects again, and the view that replaces theirs starts from none', async () => {
     useTimers();
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     try {
       first(['a']);
       mocks.open.mockResolvedValueOnce({ viewId: 'new-view', mode: reading.mode, pullCursor: 'new-cursor', target: request.target });
@@ -2040,7 +2039,7 @@ describe('the rows of a source view whose snapshot is still read', () => {
 
 describe('a source view\'s record count', () => {
   it('is how many records the view lists now, read without handing out a snapshot', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     expect(view.recordCount()).toBe(0);
     event('one', '1', 'snapshot', { records: [record('a'), record('b')] });
     // staged members are not listed yet
@@ -2056,7 +2055,7 @@ describe('a source view\'s record count', () => {
   });
 
   it('is zero once a failure leaves the view listing none', async () => {
-    const view = await openSourceView('plugin', request);
+    const view = await openTargetView('plugin', request);
     event('one', '1', 'snapshot', { records: [record('protected')] });
     event('one', '2', 'snapshotEnd', { status });
     expect(view.recordCount()).toBe(1);

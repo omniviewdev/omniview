@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { heldDrafts, reportDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
@@ -170,9 +170,7 @@ afterEach(() => {
 /** What a window gives a hook of the entry: its query cache, and the activity provider that `useConnections` reports its failures to. */
 const withProviders = (client: QueryClient) => (children: ReactElement) => (
   <QueryClientProvider client={client}>
-    <ActivityActionsContext.Provider value={{ notify, openNotifications: vi.fn(), startResourceAction: vi.fn(), requestCancellation: vi.fn() }}>
-      <NotificationCountContext.Provider value={0}>{children}</NotificationCountContext.Provider>
-    </ActivityActionsContext.Provider>
+    <ActivityActionsContext.Provider value={{ notify }}>{children}</ActivityActionsContext.Provider>
   </QueryClientProvider>);
 // oxlint-disable-next-line typescript/consistent-type-assertions -- the context is only read for its plugin ID, so its meta is never built
 const ownerContext: PluginContextType = { pluginId: OWNER, meta: { name: 'Owner' } as PluginContextType['meta'], settings: {} };

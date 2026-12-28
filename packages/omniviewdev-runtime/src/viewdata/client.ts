@@ -23,7 +23,7 @@ export interface OpenRequest {
   /** What the reader takes of each record, as the text of a JSON value. Absent names nothing: the reader takes whole records. */
   projection?: string;
   /**
-   * The label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with its target's (`useResources` does). Absent lets the
+   * The label that the records of the view carry, for a reader that already holds a resolved target and compares the label of a record with its target's. Absent lets the
    * host make one. The label moves from each record to the view with the record's envelope, and this member goes with it.
    */
   targetId?: string;

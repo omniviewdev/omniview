@@ -1,9 +1,9 @@
-import { skipToken, useQuery, useQueryClient, type QueryClient, type QueryFilters } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { admittedAuthority, subscribeAdmittedAuthority } from '../../resource/v2/admittedAuthority';
 import { ResolveTarget } from '../../resource/v2/client';
 import { VIEW_LINGER_MS } from '../../viewdata/limits';
-import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resource/v2/host';
+import type { ResolveTargetRequest } from '../../resource/v2/host';
 import { parseAppError } from '../../errors/parseAppError';
 import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
@@ -11,54 +11,9 @@ import { catalogQueryKey, fenceCatalogRevision } from './useResourceCatalog';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
 
-export type TargetLease = {
-  readonly pluginID: string;
-  readonly connection: string;
-  readonly generation: number;
-  readonly type: string;
-  readonly representation: string;
-  readonly provider: string;
-  readonly authority: string;
-  readonly catalogRevision: string;
-};
-
-// Keep operation provenance with the acquired object, not its membership label.
-const targetLeases = new WeakMap<ResolvedResourceTarget, TargetLease>();
-
-export function resolvedResourceTargetLease(target: ResolvedResourceTarget): TargetLease | undefined {
-  return targetLeases.get(target);
-}
-
 /** Whether the host refused an operation because what it carried (a target, a reference) is no longer current for its route. */
 export function isResetRequired(error: unknown): boolean {
   return parseAppError(error).code === 'RESET_REQUIRED';
-}
-
-/** The queries that hold the target the host issued under `targetId`: one for each request and connection generation that resolved it. */
-const holding = (pluginID: string, targetId: string): QueryFilters => ({
-  queryKey: [pluginID, 'resource-v2', 'resolve-target'],
-  predicate: (query) => (query.state.data as ResolvedResourceTarget | undefined)?.targetId === targetId,
-});
-
-/**
- * A read of the target `targetId` was refused as no longer current (`isResetRequired`): the target is marked out of date, and the next page that asks for it resolves it again. Nothing is asked of the host now and no page
- * is disturbed, so a host that refuses every target it admits is asked once for each page that comes, never in a loop.
- */
-export function markResolvedResourceTargetStale(queryClient: QueryClient, pluginID: string, targetId: string): void {
-  void queryClient.invalidateQueries({ ...holding(pluginID, targetId), refetchType: 'none' });
-}
-
-/** Whether a query holds the target the host issued under `targetId`: a target that some hook resolved, which is that hook's to resolve again. */
-export function holdsResolvedResourceTarget(queryClient: QueryClient, pluginID: string, targetId: string): boolean {
-  return queryClient.getQueryCache().findAll(holding(pluginID, targetId)).length > 0;
-}
-
-/**
- * Resolves the target `targetId` again now, for the person who asks to retry a read that was refused as no longer current: a retry that carries the same target is refused as often as it is made. The pages that hold it read under
- * the target that comes, which is a new one (the host issues a new ID for every resolution). Answers when it has come.
- */
-export async function resolveResourceTargetAgain(queryClient: QueryClient, pluginID: string, targetId: string): Promise<void> {
-  await queryClient.invalidateQueries(holding(pluginID, targetId));
 }
 
 /**
@@ -86,12 +41,6 @@ export function useResolvedResourceTarget({
     queryFn: queryEnabled ? async ({ signal, queryKey }) => {
       const resolve = async () => {
         const target = await guardQuery(queryKey, signal, () => ResolveTarget(pluginID, request));
-        targetLeases.set(target, {
-          pluginID, connection: target.target.route.connection, generation,
-          type: target.target.type, representation: target.target.representation,
-          provider: target.target.provider, authority: target.target.authority,
-          catalogRevision: target.catalogRevision,
-        });
         fenceCatalogRevision(queryClient, pluginID, request.route, generation, target.catalogRevision);
         return target;
       };

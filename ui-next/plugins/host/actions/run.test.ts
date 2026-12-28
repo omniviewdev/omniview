@@ -610,7 +610,7 @@ describe('window action runner', () => {
     initial.resolve({ sequence: 1, terminal: false, event: { type: 'ready' } });
     await run;
     expect(runner.getSnapshot()).toMatchObject({ kind: 'result', facts: [['count', '18446744073709551615']] });
-    expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor }, false, expect.anything());
+    expect(native.StreamAction).toHaveBeenCalledExactlyOnceWith('fixture', { route, action: 'inspect', input: empty, reference, expectedDescriptor: action.descriptor }, expect.anything());
     expect(stop).toHaveBeenCalledTimes(1);
     expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
     runner.dispose();

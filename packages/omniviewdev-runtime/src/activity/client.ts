@@ -1,20 +1,13 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { startResourceOnlyAction } from '../action/tracked';
 import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
 import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {
   ActivityChange,
-  ActivityObservationError,
   ActivityRecord,
   ActivityRunDetail,
   ActivitySnapshot,
   ActivitySpec,
   ActivitySubscription,
-  AlertRequest,
-  BeginTaskRequest,
-  FinishTaskRequest,
-  ReportTaskRequest,
-  ResolveAlertRequest,
   SetPresentationRequest,
 } from './types';
 
@@ -94,36 +87,15 @@ export const activityClient = {
       for (const stop of stops) stop();
     };
   },
-  listenObservationErrors: (receive: (error: ActivityObservationError) => void) =>
-    Events.On('activity/observation-error', (event) => {
-      if (event.sender !== undefined && event.sender !== '') {
-        return;
-      }
-
-      receive(event.data as ActivityObservationError);
-    }),
-  beginTask: (request: BeginTaskRequest) =>
-    report('BeginTask', encodeActivityRequestJSON(request)),
-  reportTask: (request: ReportTaskRequest) =>
-    report('ReportTask', encodeActivityRequestJSON(request)),
-  finishTask: (request: FinishTaskRequest) =>
-    report('FinishTask', encodeActivityRequestJSON(request)),
   publishMessage: (request: ActivitySpec) =>
     report('PublishMessage', encodeActivityRequestJSON(request)),
-  upsertAlert: (request: AlertRequest) =>
-    report('UpsertAlert', encodeActivityRequestJSON(request)),
-  resolveAlert: (request: ResolveAlertRequest) => report('ResolveAlert', request),
   setPresentation: (request: SetPresentationRequest) =>
     invoke<ActivityRecord>('SetPresentation', request).then(projectActivityRecord),
-  clearHistory: () => invoke<void>('ClearHistory'),
-  requestCancellation: (id: string) =>
-    invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
   /** Brings the question a run waits for to the front. `another`: the one that is open is not of this run, and `other` is the run it is of. */
   showQuestion: (id: string) => invoke<{ readonly shown: boolean; readonly another: boolean; readonly other?: string }>('ShowQuestion', id),
   /** Asks which of these runs this window tells the person of. The others are told of elsewhere, or were already; `later`: ask again. */
   takeNotices: (ids: readonly string[], question: boolean, visible: boolean, focused: boolean) =>
     invoke<{ readonly mine: readonly string[]; readonly later: readonly string[] }>('TakeNotices', ids, question, visible, focused),
-  startResourceAction: startResourceOnlyAction,
 };
 export type ActivityClient = typeof activityClient;
 

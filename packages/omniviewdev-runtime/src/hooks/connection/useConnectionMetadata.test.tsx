@@ -11,8 +11,7 @@ vi.mock('@wailsio/runtime', () => ({ Events: { On: (_name: string, listener: typ
   transport.subscriptions++;
   return () => { transport.listener = undefined; };
 } } }));
-import { useConnectionMetadata, useConnectionMetadataConnections, useConnectionMetadataSelector } from './useConnectionMetadata';
-import { readCurrentConnectionMetadataString } from '../../connection/metadata';
+import { useConnectionMetadata } from './useConnectionMetadata';
 
 function envelope(revision = '1', connectionID = 'cluster', registrationID = 'one'): ConnectionMetadataEnvelope {
   return { pluginID: 'plugin', registrationID, supported: true, transportAvailable: true, snapshot: {
@@ -74,7 +73,6 @@ describe('connection metadata consumers', () => {
     await waitFor(() => expect(hook.result.current.transportAvailable).toBe(true));
     await emit({ pluginID: 'plugin', registrationID: 'one', supported: true, transportAvailable: false });
     expect(hook.result.current.snapshot?.revision).toBe('1');
-    expect(readCurrentConnectionMetadataString(hook.result.current.snapshot, hook.result.current.transportAvailable, 'version')).toBeUndefined();
     const resync = deferred<ConnectionMetadataEnvelope>();
     transport.get.mockReturnValueOnce(resync.promise);
     await emit({ pluginID: 'plugin', registrationID: 'two', supported: true, transportAvailable: true });
@@ -168,7 +166,6 @@ describe('connection metadata consumers', () => {
     expect(hook.result.current.snapshot).toBe(snapshot);
     expect(hook.result.current.transportAvailable).toBe(true);
     expect(hook.result.current.isLoading).toBe(false);
-    expect(readCurrentConnectionMetadataString(hook.result.current.snapshot, hook.result.current.transportAvailable, 'version')).toBe('1');
     await emit(envelope('2'));
     expect(hook.result.current.snapshot?.revision).toBe('2');
     expect(hook.result.current.error).toBeUndefined();
@@ -223,38 +220,6 @@ describe('connection metadata consumers', () => {
   });
 });
 
-it('tracks changing inventories with stable shared snapshots and removes unused subscriptions', async () => {
-  transport.get.mockImplementation((_plugin: string, id: string) => Promise.resolve(envelope('1', id)));
-  const hook = renderHook(({ ids }) => useConnectionMetadataConnections('plugin', ids), { initialProps: { ids: ['a', 'b'] } });
-  await waitFor(() => expect(hook.result.current.get('b')?.snapshot?.connectionID).toBe('b'));
-  const previous = hook.result.current;
-  hook.rerender({ ids: ['a', 'b'] });
-  expect(hook.result.current).toBe(previous);
-  hook.rerender({ ids: ['b'] });
-  expect(hook.result.current.has('a')).toBe(false);
-  await emit(envelope('2', 'a'));
-  expect(hook.result.current.has('a')).toBe(false);
-  await emit(envelope('2', 'b'));
-  expect(hook.result.current.get('b')?.snapshot?.revision).toBe('2');
-});
-
-it('never interprets stale, unavailable, inactive, null, or numeric entries as current strings', () => {
-  const snapshot = envelope().snapshot!;
-  snapshot.entries = {
-    current: { state: 'current', value: 'v1', observedAt: '2026-10-31T00:00:00Z' },
-    stale: { state: 'stale', value: 'v0', observedAt: '2026-10-30T00:00:00Z' },
-    unavailable: { state: 'unavailable', error: { code: 'FAILED', message: 'Unavailable.' } },
-    null: { state: 'current', value: null, observedAt: '2026-10-31T00:00:00Z' },
-    number: { state: 'current', value: 1, observedAt: '2026-10-31T00:00:00Z' },
-  };
-  expect(readCurrentConnectionMetadataString(snapshot, true, 'current')).toBe('v1');
-  for (const key of ['stale', 'unavailable', 'null', 'number', 'absent']) {
-    expect(readCurrentConnectionMetadataString(snapshot, true, key)).toBeUndefined();
-  }
-  snapshot.active = false;
-  expect(readCurrentConnectionMetadataString(snapshot, true, 'current')).toBeUndefined();
-});
-
 it('makes disabled reads and retired route refresh actions inert', async () => {
   const initialProps: { id: string | undefined } = { id: undefined };
   const hook = renderHook(({ id }: { id: string | undefined }) => useConnectionMetadata('plugin', id), { initialProps });
@@ -269,26 +234,6 @@ it('makes disabled reads and retired route refresh actions inert', async () => {
   await act(async () => retiredRefresh());
   expect(transport.refresh).not.toHaveBeenCalled();
   expect(hook.result.current.snapshot).toBeUndefined();
-});
-
-it('does not rerender a selected entry when unrelated metadata changes', async () => {
-  let renders = 0;
-  const hook = renderHook(() => {
-    renders++;
-    return useConnectionMetadataSelector('plugin', 'cluster', state => state.snapshot?.entries.version);
-  });
-  await waitFor(() => expect(hook.result.current?.state).toBe('current'));
-  const count = renders;
-  const selected = hook.result.current;
-  const unrelated = envelope('2');
-  unrelated.snapshot!.entries.version = { ...envelope().snapshot!.entries.version };
-  unrelated.snapshot!.entries.platform = { state: 'current', value: 'linux/arm64', observedAt: '2026-10-31T00:00:00Z' };
-  await emit(unrelated);
-  expect(hook.result.current).toBe(selected);
-  expect(renders).toBe(count);
-  await emit(envelope('3'));
-  expect(hook.result.current).not.toBe(selected);
-  expect(renders).toBeGreaterThan(count);
 });
 
 it('uses plugin context identity instead of an explicit upstream plugin name', async () => {
@@ -315,23 +260,4 @@ it('recovers equal-revision replay only after a connection-scoped read resynchro
   expect(hook.result.current.transportAvailable).toBe(true);
   expect(hook.result.current.snapshot).toBe(snapshot);
   expect(transport.refresh).not.toHaveBeenCalled();
-});
-
-it('updates a selector without losing shared entry identity', async () => {
-  const initial = envelope();
-  initial.snapshot!.entries.platform = { state: 'current', value: 'linux/arm64', observedAt: '2026-10-31T00:00:00Z' };
-  transport.get.mockResolvedValueOnce(initial);
-  const hook = renderHook(({ entry }) => useConnectionMetadataSelector('plugin', 'cluster', state => state.snapshot?.entries[entry]), {
-    initialProps: { entry: 'version' },
-  });
-  await waitFor(() => expect(hook.result.current?.state).toBe('current'));
-  const version = hook.result.current;
-  hook.rerender({ entry: 'platform' });
-  expect(hook.result.current).toBe(initial.snapshot!.entries.platform);
-  const platform = hook.result.current;
-  hook.rerender({ entry: 'platform' });
-  expect(hook.result.current).toBe(platform);
-  hook.rerender({ entry: 'version' });
-  expect(hook.result.current).toBe(version);
-  expect(transport.get).toHaveBeenCalledTimes(1);
 });
