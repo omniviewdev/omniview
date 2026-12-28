@@ -517,6 +517,14 @@ func (s *UpdateService) ListChannels() ChannelList {
 				list.Options[i].StateError = statErr.Error()
 			}
 			list.Options[i].StateExists = statErr == nil
+			if statErr == nil && list.Options[i].Channel != s.channel {
+				// What a switch that was never finished left there is not data of the channel.
+				pending, pendingErr := instance.SwitchCopyPending(list.Options[i].StatePath)
+				if pendingErr != nil {
+					list.Options[i].StateError = pendingErr.Error()
+				}
+				list.Options[i].StateExists = !pending
+			}
 			if statErr == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 				handle, identityErr := openProfileIdentity(list.Options[i].StatePath)
 				if identityErr == nil {
@@ -622,7 +630,11 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		return fmt.Errorf("find home directory: %w", err)
 	}
 	targetRoot := filepath.Join(home, releasechannel.StateLabel(target))
-	if copyCurrentData {
+	abandoned, err := instance.SwitchCopyPending(targetRoot)
+	if err != nil {
+		return fmt.Errorf("check channel data: %w", err)
+	}
+	if copyCurrentData || abandoned {
 		releaseGuard, lockErr := instance.LockSwitchProfile(context.Background(), targetRoot)
 		if lockErr != nil {
 			return fmt.Errorf("acquire channel profile guard: %w", lockErr)
@@ -636,6 +648,12 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 				}
 			}
 		}()
+		// The choice made now is the one that counts, not that of a switch that was never finished.
+		if err = instance.DiscardPendingSwitchCopy(targetRoot); err != nil {
+			return fmt.Errorf("discard the earlier switch: %w", err)
+		}
+	}
+	if copyCurrentData {
 		if _, statErr := os.Lstat(targetRoot); statErr == nil {
 			return fmt.Errorf("%s already has its own data; copy is only available for a new channel", target)
 		} else if !os.IsNotExist(statErr) {
@@ -656,9 +674,21 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		err = operationResult(ctx, err)
 		s.recordResult(err)
 	}()
+	// Said from here on, so that the window shows the work as a switch to the other channel.
+	s.mu.Lock()
+	s.switchTarget = target
+	s.mu.Unlock()
+	defer func() {
+		if err != nil {
+			s.mu.Lock()
+			s.switchTarget = ""
+			s.mu.Unlock()
+		}
+	}()
+	s.setPhase(wailsupdater.StateChecking)
 	release, err := s.updater.Check(ctx)
 	if err != nil {
-		return err
+		return errors.New(checkErrorText(err))
 	}
 	if release == nil {
 		return fmt.Errorf("channel %s has no release for this platform", target)
@@ -666,15 +696,11 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	// The updater now holds the target channel's release. A switch that fails leaves no release to offer: the one known
 	// before can no longer be downloaded without another check.
 	downloaded := s.offer(release)
-	// Said from here on, so that the download is shown as the other channel's.
-	s.mu.Lock()
-	s.switchTarget = target
-	s.mu.Unlock()
 	defer func() {
 		if err != nil {
 			s.mu.Lock()
 			var none availableUpdate
-			s.available, s.ready, s.switchTarget = none, false, ""
+			s.available, s.ready = none, false
 			s.mu.Unlock()
 		}
 	}()

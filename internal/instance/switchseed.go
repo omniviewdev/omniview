@@ -79,6 +79,43 @@ func WriteSwitchSeed(targetRoot, sourceRoot string) (err error) {
 	return nil
 }
 
+// SwitchCopyPending says that root holds the request of a switch that was never
+// finished and nothing else: the channel has no data of its own.
+func SwitchCopyPending(root string) (bool, error) {
+	info, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect switch target: %w", err)
+	}
+	if !info.IsDir() {
+		return false, nil
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false, fmt.Errorf("read switch target: %w", err)
+	}
+	return len(entries) == 1 && entries[0].Name() == SwitchSeedFile && entries[0].Type().IsRegular(), nil
+}
+
+// DiscardPendingSwitchCopy removes the request SwitchCopyPending tells of, so that
+// the channel does not take a copy that is no longer wanted. It leaves a root that
+// holds anything else. The caller holds the guard of LockSwitchProfile.
+func DiscardPendingSwitchCopy(root string) error {
+	pending, err := SwitchCopyPending(root)
+	if err != nil || !pending {
+		return err
+	}
+	if err := os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil {
+		return fmt.Errorf("remove switch seed: %w", err)
+	}
+	if err := os.Remove(root); err != nil {
+		return fmt.Errorf("remove switch target: %w", err)
+	}
+	return nil
+}
+
 func ApplySwitchSeed(stateRoot string) error {
 	path := filepath.Join(stateRoot, SwitchSeedFile)
 	data, err := os.ReadFile(path)

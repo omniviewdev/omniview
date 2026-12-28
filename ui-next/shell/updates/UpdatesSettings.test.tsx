@@ -111,6 +111,17 @@ describe('the release channel in Settings', () => {
     expect(host.client.switchChannel).toHaveBeenCalledExactlyOnceWith('nightly', false);
   });
 
+  it('names the channel of the cask, which an earlier switch did not change', async () => {
+    const host = switchingHost(onUiNext({ installation: { path: '/Applications/Omniview.app', manager: 'homebrew', package: 'omniview' } }));
+    render(slot(host));
+    const user = userEvent.setup();
+    await screen.findByRole('option', { name: 'Nightly' });
+    await user.selectOptions(await picker(), 'nightly');
+    expect(screen.getByText('Homebrew still lists this app as omniview. Its next upgrade brings Stable back.')).toBeInTheDocument();
+    await user.selectOptions(await picker(), 'stable');
+    expect(screen.queryByText(/Homebrew/)).toBeNull();
+  });
+
   it('offers the other feature channels only when the setting says so, and no archived or unbuilt one', async () => {
     render(slot(switchingHost(), true));
     await screen.findByRole('option', { name: 'new' });

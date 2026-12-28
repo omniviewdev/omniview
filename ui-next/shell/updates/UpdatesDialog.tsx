@@ -6,7 +6,7 @@ import type PluginSectionView from './PluginSection';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
 import type { PluginUpdate, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
-import { bytesOf, channelName, checkedLine, percentOf, publishedDay, RESTART_TO_SWITCH, stateSentence } from './words';
+import { bytesOf, channelName, checkedLine, percentOf, publishedDay, restartLabel, stateSentence } from './words';
 
 export const UPDATES_TITLE = 'Software update';
 /** How many changes are listed before `Show all`. */
@@ -56,7 +56,6 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
     } }, cancel: close };
   }
 
-  const restartLabel = status.switchTarget === '' ? 'Restart to update' : RESTART_TO_SWITCH;
   switch (status.state) {
     case 'unconfigured':
       return { cancel: close };
@@ -65,14 +64,14 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
     case 'verifying':
     case 'installing':
       return {
-        primary: { label: restartLabel, disabledReason: 'The update is not ready yet.', onSelect: () => undefined },
+        primary: { label: restartLabel(status), disabledReason: 'The update is not ready yet.', onSelect: () => undefined },
         secondary: status.state === 'downloading' ? [{ label: 'Cancel download', onSelect: () => {
           void updates.cancel();
         } }] : undefined,
         cancel: close,
       };
     case 'ready':
-      return { primary: { label: restartLabel, busy: restart.phase === 'reading', onSelect: () => {
+      return { primary: { label: restartLabel(status), busy: restart.phase === 'reading', onSelect: () => {
         void updates.restart();
       } }, cancel: later };
     case 'available':

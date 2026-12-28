@@ -36,6 +36,16 @@ describe('update notices', () => {
     expect(titles()).toEqual(['Omniview 1.1.0 is ready to install']);
   });
 
+  it('names the other channel of a switch, and takes it back like any other', async () => {
+    const host = fakeHost(wireStatus({ state: 'ready', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+    const { notices, titles } = await watched(host);
+    expect(titles()).toEqual(['Omniview 1.1.0 (Stable) is ready to install']);
+    expect(notices.store.getSnapshot().recent[0]?.actions.map((action) => action.label)).toEqual(['Restart to switch', 'See what’s new']);
+    host.changed(wireStatus({ channel: 'feature-ui-next' }));
+    await settle();
+    expect(titles()).toEqual([]);
+  });
+
   it('takes back what no longer holds', async () => {
     const host = fakeHost(available({ state: 'ready' }));
     const { titles } = await watched(host);

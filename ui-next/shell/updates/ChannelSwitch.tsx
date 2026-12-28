@@ -4,13 +4,16 @@ import type { FormStore } from '../core/fields';
 import { BUSY_STATES } from './store';
 import { parseChannels, type ChannelList, type ChannelOption, type UpdateClient, type UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
-import { channelName, RESTART_TO_SWITCH } from './words';
+import { channelName, restartLabel } from './words';
 
 /** The setting that offers the channels built from feature branches. */
 export const FEATURE_CHANNELS_FIELD = 'developer.show_feature_channels';
 
 const isFeature = (channel: string): boolean => channel.startsWith('feature-');
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The channel of the Homebrew cask that installed this app, or "". It stays that one through a switch. */
+const caskChannel = ({ manager, package: cask }: UpdateStatus['installation']): string => (manager !== 'homebrew' || cask === '' ? '' : cask === 'omniview' ? 'stable' : cask.replace(/^omniview-/u, ''));
 
 /** Why nothing can be switched now. */
 function blockOf(status: UpdateStatus): string | undefined {
@@ -28,14 +31,15 @@ function blockOf(status: UpdateStatus): string | undefined {
 /** What the switch does to this app and to the data of the two channels. */
 function Consequences({ status, target, copy, onCopy, locked }: { readonly status: UpdateStatus; readonly target: ChannelOption; readonly copy: boolean; readonly onCopy: (copy: boolean) => void; readonly locked: string | undefined }) {
   const name = channelName(target.channel);
+  const cask = caskChannel(status.installation);
   return (
     <>
       <Text>{`This app becomes ${name}. The ${channelName(status.channel)} data stays on this computer.`}</Text>
       {target.stateError !== '' ? <Notice tone="error" live="alert">{`The ${name} data could not be read. ${target.stateError}`}</Notice>
         : target.stateExists ? <Text>{`${name} already has data and opens with it. If ${name} is open as a separate app, quit it first.`}</Text>
           : <Checkbox checked={copy} onCheckedChange={onCopy} disabledReason={locked} label="Copy my current data, including saved passwords and tokens" />}
-      {status.installation.manager === 'homebrew' && status.installation.package !== ''
-        ? <Text tone="muted">{`Homebrew still lists this app as ${status.installation.package}. Its next upgrade brings ${channelName(status.channel)} back.`}</Text> : null}
+      {cask === '' || cask === target.channel ? null
+        : <Text tone="muted">{`Homebrew still lists this app as ${status.installation.package}. Its next upgrade brings ${channelName(cask)} back.`}</Text>}
     </>
   );
 }
@@ -96,7 +100,7 @@ export function ChannelSwitch({ client, status, form, onShow }: { readonly clien
   };
 
   const action = pending
-    ? { label: status.state === 'ready' ? RESTART_TO_SWITCH : 'Show progress', blocked: undefined, run: () => {
+    ? { label: status.state === 'ready' ? restartLabel(status) : 'Show progress', blocked: undefined, run: () => {
       onShow({ restart: status.state === 'ready' });
     } }
     : target === undefined ? undefined : { label: `Download and switch to ${channelName(target.channel)}`, blocked: blocked ?? (target.stateError === '' ? undefined : 'The data of that channel could not be read.'), run: () => {

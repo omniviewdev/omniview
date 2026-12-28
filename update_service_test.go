@@ -27,6 +27,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -467,10 +468,15 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	_, provider, requests := newSignedFeedFixture(t, version, "stable", root)
 	u := newTestUpdater(t, provider, "1.0.0")
 	s := &UpdateService{updater: u, provider: provider, configured: true, channel: "stable", root: root}
-	var downloading []string
+	var checking, downloading []string
 	s.emit = func(name string, data any) {
-		if status, ok := data.(UpdateStatus); ok && name == updateStatusChangedEvent && status.State == string(wailsupdater.StateDownloading) {
-			downloading = append(downloading, status.SwitchTarget)
+		if status, ok := data.(UpdateStatus); ok && name == updateStatusChangedEvent {
+			switch status.State {
+			case string(wailsupdater.StateChecking):
+				checking = append(checking, status.SwitchTarget)
+			case string(wailsupdater.StateDownloading):
+				downloading = append(downloading, status.SwitchTarget)
+			}
 		}
 	}
 	list := s.ListChannels()
@@ -503,8 +509,9 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	if got := s.Status(); got.SwitchTarget != "" || got.AvailableVersion != "" {
 		t.Fatalf("failed download left the switch: %+v", got)
 	}
-	if !slices.Equal(downloading, []string{"nightly"}) {
-		t.Fatalf("switch targets said while downloading: %q", downloading)
+	// The first try found the other channel's data and downloaded nothing.
+	if !slices.Equal(checking, []string{"nightly", "nightly"}) || !slices.Equal(downloading, []string{"nightly"}) {
+		t.Fatalf("switch targets said while checking %q, while downloading %q", checking, downloading)
 	}
 	if _, err := os.Lstat(filepath.Join(home, ".omniview-nightly")); !os.IsNotExist(err) {
 		t.Fatalf("failed download left seed target: %v", err)
@@ -530,6 +537,58 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	}
 	if err := s.SwitchChannel("feature-abc", false); err == nil || !strings.Contains(err.Error(), "restart to apply") {
 		t.Fatalf("switch while ready: %v", err)
+	}
+}
+
+// A switch that was downloaded and never restarted into leaves its request to copy behind.
+func TestSwitchChannelForgetsAnAbandonedCopy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root, target := filepath.Join(home, ".omniview"), filepath.Join(home, ".omniview-nightly")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	version := "0.0.0-nightly.20261112.1.1"
+	restarted := func() *UpdateService {
+		_, provider, _ := newSignedFeedFixture(t, version, "stable", root)
+		return &UpdateService{updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: root}
+	}
+	seed := filepath.Join(target, instance.SwitchSeedFile)
+	for _, copyAgain := range []bool{true, false} {
+		if err := restarted().SwitchChannel("nightly", true); err != nil {
+			t.Fatal(err)
+		}
+		s := restarted()
+		if option := s.ListChannels().Options[1]; option.Channel != "nightly" || option.StateExists {
+			t.Fatalf("an abandoned switch counts as data: %+v", option)
+		}
+		if err := s.SwitchChannel("nightly", copyAgain); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(seed); os.IsNotExist(err) == copyAgain {
+			t.Fatalf("copy %v, seed: %v", copyAgain, err)
+		}
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("the abandoned target is still there: %v", err)
+	}
+	// Data beside the request is the channel's own: it is listed, and a switch leaves it.
+	if err := instance.WriteSwitchSeed(target, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "settings.db"), []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := restarted()
+	if option := s.ListChannels().Options[1]; !option.StateExists {
+		t.Fatalf("data not listed: %+v", option)
+	}
+	if err := s.SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "settings.db")); err != nil || string(data) != "theirs" {
+		t.Fatalf("settings.db: %q, %v", data, err)
 	}
 }
 
