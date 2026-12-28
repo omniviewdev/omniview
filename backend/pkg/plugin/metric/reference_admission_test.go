@@ -46,7 +46,7 @@ func TestReferenceUtilitiesFailBeforeConnectionWorkWithoutAdmission(t *testing.T
 		}},
 		{"networker.StartResourcePortForwardingSession", func(admit hostresource.ReferenceAdmitter) error {
 			ctrl := hostnetworker.NewController(logging.NewNop(), nil, nil)
-			ctrl.SetReferenceAdmitter(admit)
+			ctrl.SetReferenceAdmitter(admit, func(context.Context) error { return nil })
 			_, err := ctrl.StartResourcePortForwardingSession(context.Background(), "test", "connection", sdknetworker.PortForwardSessionOptions{Connection: &sdknetworker.PortForwardResourceConnection{Reference: reference, Route: route}})
 			return err
 		}},
