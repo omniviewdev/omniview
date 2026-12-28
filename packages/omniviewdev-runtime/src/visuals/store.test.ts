@@ -488,21 +488,16 @@ describe('the visual store', () => {
     await settle();
     vi.advanceTimersByTime(50);
     await settle();
-    let finish: () => void = () => undefined;
-    host.unwatch.mockImplementationOnce(
-      () =>
-        new Promise<undefined>((resolve) => {
-          finish = () => resolve(undefined);
-        }),
-    );
+    const answer = Promise.withResolvers<undefined>();
+    // The host never answers the second one.
+    const never = Promise.withResolvers<undefined>();
+    host.unwatch.mockReturnValueOnce(answer.promise).mockReturnValueOnce(never.promise);
     first();
     vi.advanceTimersByTime(50);
     await settle();
     store.watch('res:new');
     second();
-    // The host never answers the next one.
-    host.unwatch.mockImplementationOnce(() => new Promise<undefined>(() => undefined));
-    finish();
+    answer.resolve(undefined);
     await settle();
     expect(host.unwatch).toHaveBeenLastCalledWith(['res:b']);
     expect(host.watch).toHaveBeenLastCalledWith(['res:new']);
