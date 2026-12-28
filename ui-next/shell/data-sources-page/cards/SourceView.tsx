@@ -147,9 +147,14 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
         await client.remove(keeper.target, datasource.id);
       } finally {
         const after = await page.reread(keeper.target);
+        const gone = after?.some((each) => each.key === source.key) === false;
+        if (gone) {
+          page.sourceGone(source.key);
+        }
+
         const { view } = store.getSnapshot();
         // Who went on elsewhere while it ran stays there.
-        if (after?.some((each) => each.key === source.key) === false && (view.kind === 'overview' || view.kind === 'source' && view.key === source.key)) {
+        if (gone && (view.kind === 'overview' || view.kind === 'source' && view.key === source.key)) {
           leave(beside);
         }
       }

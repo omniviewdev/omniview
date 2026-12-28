@@ -3,7 +3,7 @@ import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/
 import type { HostConnection } from '../../plugins/host/connections';
 import { addressOf, keyOf, nameOf, type Product, type Source } from './model';
 import { DELAYS, patient } from './patient';
-import { readUsed, usedAs, writeUsed } from './used';
+import { readUsed, writeUsed } from './used';
 import type { DatasourcesClient, FoundAnswer, FoundSource, Target } from './types';
 
 /** Something a connection holds that looks like a source a person can add: `about` is that connection, `called` what it is told from others by, `product` what it would be added as. */
@@ -125,7 +125,7 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
   // Another window may have made a source of one.
   useEffect(() => {
     const look = (): void => {
-      kept.set((held) => ({ ...held, used: readUsed() }));
+      kept.set((held) => ({ ...held, used: new Map([...held.used, ...readUsed()]) }));
     };
 
     look();
@@ -201,21 +201,31 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
     setAgain((count) => count + 1);
   };
 
-  /** The source was made of what was found: that is not offered while the source has the address. */
-  const take = (found: string, source: string, address: string): void => {
-    const as = usedAs(source, placeOf(address));
-    writeUsed(found, as);
-    kept.set((held) => ({ ...held, used: new Map(held.used).set(found, as) }));
+  /** The source was made of what was found: that is not offered while there is the source. */
+  const take = (found: string, source: string): void => {
+    writeUsed(found, source);
+    kept.set((held) => ({ ...held, used: new Map(held.used).set(found, source) }));
   };
 
-  return { said, hide, show, take };
+  /** The source is gone, and what it was made of is as it was. */
+  const release = (source: string): void => {
+    const { used } = kept.get();
+    for (const [found, by] of used) {
+      if (by === source) {
+        writeUsed(found, undefined);
+      }
+    }
+
+    kept.set((held) => ({ ...held, used: new Map([...held.used].filter(([, by]) => by !== source)) }));
+  };
+
+  return { said, hide, show, take, release };
 }
 
 /** What can be offered of the answers: of a type that a plugin can add, and neither an address that a source has already nor what a source was made of. */
 export function offered({ answers, unread, used }: Said, readers: readonly HostConnection[], products: readonly Product[], sources: readonly Source[]) {
-  const places = sources.map((source) => ({ source: source.key, address: placeOf(addressOf(source.form, source.datasource)) }));
-  const saved = new Set(places.map(({ address }) => address));
-  const made = new Set(places.map(({ source, address }) => usedAs(source, address)));
+  const saved = new Set(sources.map((source) => placeOf(addressOf(source.form, source.datasource))));
+  const made = new Set(sources.map((source) => source.key));
   const asked = connected(readers);
   // Two connections of one name are told apart by what the plugin says beside it.
   const called = (about: HostConnection): string => (about.detail !== undefined && asked.some((other) => other !== about && other.name === about.name)
