@@ -1,4 +1,4 @@
-package main
+package window
 
 import (
 	"context"
@@ -23,10 +23,10 @@ type dialogWindow interface {
 // windowLook is how often a dialog looks whether its window is still there.
 const windowLook = 250 * time.Millisecond
 
-// pathChooser asks for a path in the native dialog of the window that called. there says whether a window is there for a person, which one is that another covers.
+// PathChooser asks for a path in the native dialog of the window that called. there says whether a window is there for a person, which one is that another covers.
 // admitted says whether the call came from a window of the host; a browser's page
 // is none that has a dialog. prompt opens the dialog and blocks until it is answered.
-func pathChooser(
+func PathChooser(
 	admitted func(ctx context.Context) bool, there func(window application.Window) bool, prompt func(window application.Window, request settingsservice.PathRequest) (string, error),
 ) func(ctx context.Context, request settingsservice.PathRequest) (string, error) {
 	return func(ctx context.Context, request settingsservice.PathRequest) (string, error) {
@@ -76,7 +76,7 @@ func pathChooser(
 	}
 }
 
-func promptForPath(window application.Window, request settingsservice.PathRequest) (string, error) {
+func PromptForPath(window application.Window, request settingsservice.PathRequest) (string, error) {
 	message := pathDialogMessage(request)
 	dialog := application.Get().Dialog.OpenFile().SetTitle(message).SetMessage(message).SetButtonText("Add").AttachToWindow(window).
 		CanChooseDirectories(request.Folder).CanChooseFiles(!request.Folder).CanCreateDirectories(false).

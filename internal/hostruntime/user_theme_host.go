@@ -1,4 +1,4 @@
-package main
+package hostruntime
 
 import (
 	"context"
@@ -20,7 +20,7 @@ const goosWindows = "windows"
 var errUserThemeExportWindow = errors.New("theme export requires a native window")
 
 type userThemeCallerKey struct{}
-type loopbackToolCallerKey struct{}
+type LoopbackToolCallerKey struct{}
 
 type userThemeCaller struct {
 	browserClient string
@@ -29,7 +29,7 @@ type userThemeCaller struct {
 
 // Only the host document can access its editable themes. A Wails window ID
 // alone does not prove that a binding was reached through that document.
-func userThemeCallerMiddleware(server bool) application.Middleware {
+func UserThemeCallerMiddleware(server bool) application.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet {
@@ -46,7 +46,7 @@ func userThemeCallerMiddleware(server bool) application.Middleware {
 				if caller, allowed := userThemeRequestCaller(r, server); allowed {
 					r = r.WithContext(context.WithValue(r.Context(), userThemeCallerKey{}, caller))
 				} else if server && localInstallToolRequest(r) {
-					r = r.WithContext(context.WithValue(r.Context(), loopbackToolCallerKey{}, true))
+					r = r.WithContext(context.WithValue(r.Context(), LoopbackToolCallerKey{}, true))
 				}
 			}
 			next.ServeHTTP(w, r)
@@ -164,7 +164,7 @@ func localThemeServerOrigin(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-func authorizeUserThemeCaller(ctx context.Context, app *application.App) bool {
+func AuthorizeUserThemeCaller(ctx context.Context, app *application.App) bool {
 	caller, ok := ctx.Value(userThemeCallerKey{}).(userThemeCaller)
 	if !ok {
 		return false
@@ -187,7 +187,7 @@ func authorizeUserThemeCaller(ctx context.Context, app *application.App) bool {
 	return exists && current == native
 }
 
-func chooseUserThemeExportDirectory(ctx context.Context) (string, error) {
+func ChooseUserThemeExportDirectory(ctx context.Context) (string, error) {
 	window, ok := ctx.Value(application.WindowKey).(*application.WebviewWindow)
 	if !ok || window == nil {
 		return "", errUserThemeExportWindow
