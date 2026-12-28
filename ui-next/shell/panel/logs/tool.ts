@@ -14,13 +14,19 @@ export const LOGS_ICON: IconName = 'scroll-text';
 export const LOGS_TOOL: ToolInput = { id: LOGS_TOOL_ID, label: 'Logs', icon: LOGS_ICON, order: 20 };
 
 /** What the tool says when it has no session: how one arrives, in the mock's words, and no button (decision A20: sessions start from the resource, never from the panel; the mock's has an `Open logs…` button). */
-export const LOGS_EMPTY = { title: 'No log sessions', hint: 'Open the logs of a resource to follow them here.' } as const;
+export const LOGS_EMPTY = {
+  title: 'No log sessions',
+  hint: 'Open the logs of a resource to follow them here.',
+} as const;
 
 /**
  * What the body of a session that has no stream says: the session is over and what it held is gone (it was restored from the last run: the host keeps no line across a restart, which belongs to the buffer
  * policy of row P1c; the sessions of a plugin that unloads are kept with their lines, whatever their state, A21), and the way to get logs again is the one that started it (decision A20).
  */
-export const LOGS_GONE = { title: 'The earlier lines are gone', hint: 'Open logs from the resource to follow them again.' } as const;
+export const LOGS_GONE = {
+  title: 'The earlier lines are gone',
+  hint: 'Open logs from the resource to follow them again.',
+} as const;
 
 /** What the body of a log says that was open when the window loaded again, and its one action: the same log in the same tab, from its latest line on. It is the person's to press (decision A20). */
 export const LOGS_RELOADED = { title: 'Window reloaded', action: 'Follow again' } as const;
@@ -31,6 +37,9 @@ export function followedAgain(from: Date | undefined, missing = false): string {
     return 'Followed again';
   }
 
-  const day = from.toDateString() === new Date().toDateString() ? {} : ({ month: 'short', day: 'numeric' } as const);
+  const day =
+    from.toDateString() === new Date().toDateString()
+      ? {}
+      : ({ month: 'short', day: 'numeric' } as const);
   return `Followed again · from ${from.toLocaleString('en-US', { ...day, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}${missing ? ' · some lines may be missing' : ''}`;
 }

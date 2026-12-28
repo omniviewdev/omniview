@@ -27,22 +27,13 @@ export const SINCE_CHOICES: readonly LogSinceChoice[] = [
 export const SINCE_DEFAULT = { label: 'Latest lines', words: 'latest lines' } as const;
 
 /** The range a session is read from: what the reader chose, and the time it came to when the log was last read. The time is worked out from the range and the clock at every reading: pressing the range again, or asking for the previous instance, counts it back from then. */
-export type LogSince = {
-  readonly id: LogSinceId;
-  readonly from: Date;
-};
+export type LogSince = { readonly id: LogSinceId; readonly from: Date };
 
 /** What a session is read with: the range the reader chose, by its id, and whether the previous instance is read. */
-export type LogReadWords = {
-  readonly since: LogSinceId | undefined;
-  readonly previous: boolean;
-};
+export type LogReadWords = { readonly since: LogSinceId | undefined; readonly previous: boolean };
 
 /** What the registry keeps of how a session is read: the range with the time it came to, and whether the previous instance is read. */
-export type LogReads = {
-  readonly since: LogSince | undefined;
-  readonly previous: boolean;
-};
+export type LogReads = { readonly since: LogSince | undefined; readonly previous: boolean };
 
 /** What the reader changes about how a session is read. A member left out is not changed. */
 export type LogReadChange = {
@@ -66,14 +57,19 @@ export function sinceFace(label: string, id: LogSinceId | undefined): string {
  * Previous instance"), and the latest lines when neither is asked for. The previous reading goes by the plugin's own label for it.
  */
 export function readNote({ since, previous }: LogReadWords, previousLabel: string): string {
-  const parts = [...(since === undefined ? [] : [sinceChoice(since).words]), ...(previous ? [previousLabel] : [])];
+  const parts = [
+    ...(since === undefined ? [] : [sinceChoice(since).words]),
+    ...(previous ? [previousLabel] : []),
+  ];
   return `Read again: ${parts.length === 0 ? SINCE_DEFAULT.words : parts.join(', ')}`;
 }
 
 /** What the status strip says when the log could not be read again: that it was not, and why in the words the reason came in. */
 export function reopenFailure(why: string): string {
   const said = why.trim();
-  return said === '' ? 'The log was not read again.' : `The log was not read again: ${/[.!?]$/.test(said) ? said : `${said}.`}`;
+  return said === ''
+    ? 'The log was not read again.'
+    : `The log was not read again: ${/[.!?]$/.test(said) ? said : `${said}.`}`;
 }
 
 /** How long the strip keeps what it says of a reading (that the log was read again, or why it was not), in ms: as long as it keeps the word that an export is whole or could not be saved (`EXPORT_NOTE_MS`). */
@@ -84,7 +80,13 @@ export const CONNECTING = 'The log is connecting';
 export const SOURCES_BUSY = 'The sources are being changed';
 
 /** Why Since and Previous cannot be used now, in the words the controls say; undefined when they can. Connecting first: nothing is read again from a log that is still being made. */
-export function readsReason({ connecting, changing }: { readonly connecting: boolean; readonly changing: boolean }): string | undefined {
+export function readsReason({
+  connecting,
+  changing,
+}: {
+  readonly connecting: boolean;
+  readonly changing: boolean;
+}): string | undefined {
   if (connecting) {
     return CONNECTING;
   }

@@ -11,31 +11,67 @@ const day = 86_400_000;
 describe('posting a message', () => {
   it('is one record that every rendering reads, newest first, unread', () => {
     const { store } = makeNotices();
-    const handle = store.notify({ title: 'Snapshot created', detail: '40 GiB in us-east-1', severity: 'success' });
+    const handle = store.notify({
+      title: 'Snapshot created',
+      detail: '40 GiB in us-east-1',
+      severity: 'success',
+    });
     expect(handle).toMatchObject({ id: 'n1', refused: '' });
     const record = store.getSnapshot().recent[0];
-    expect(record).toMatchObject({ id: 'n1', kind: 'message', severity: 'success', state: 'succeeded', source: 'host', sourceName: 'Omniview', initiator: 'system', title: 'Snapshot created', text: '40 GiB in us-east-1', active: false, unread: true, read: false, count: 1, fold: '', attempt: 1 });
+    expect(record).toMatchObject({
+      id: 'n1',
+      kind: 'message',
+      severity: 'success',
+      state: 'succeeded',
+      source: 'host',
+      sourceName: 'Omniview',
+      initiator: 'system',
+      title: 'Snapshot created',
+      text: '40 GiB in us-east-1',
+      active: false,
+      unread: true,
+      read: false,
+      count: 1,
+      fold: '',
+      attempt: 1,
+    });
     expect(handle.record).toBe(record);
     expect(store.getSnapshot().counts).toEqual({ all: 1, active: 0, attention: 0, unread: 1 });
-    expect(store.getSnapshot().bell).toMatchObject({ dot: 'info', unread: 1, label: 'Notifications, 1 unread' });
+    expect(store.getSnapshot().bell).toMatchObject({
+      dot: 'info',
+      unread: 1,
+      label: 'Notifications, 1 unread',
+    });
   });
 
-  it('keeps a plugin\'s whole id as the source, so two that begin alike are two, and each is called by its name', () => {
+  it("keeps a plugin's whole id as the source, so two that begin alike are two, and each is called by its name", () => {
     // 63 units, the longest plugin id.
     const ids = [`${'stack-'.repeat(10)}one`, `${'stack-'.repeat(10)}two`];
-    const { store } = makeNotices({ pluginName: (plugin) => (plugin === ids[0] ? 'One' : plugin === ids[1] ? 'Two' : undefined) });
+    const { store } = makeNotices({
+      pluginName: (plugin) => (plugin === ids[0] ? 'One' : plugin === ids[1] ? 'Two' : undefined),
+    });
     for (const id of ids) {
       store.forSource(id).notify({ title: 'Snapshot created' });
     }
 
-    expect(store.getSnapshot().recent.map(({ source, sourceName }) => [source, sourceName])).toEqual([[ids[1], 'Two'], [ids[0], 'One']]);
+    expect(
+      store.getSnapshot().recent.map(({ source, sourceName }) => [source, sourceName]),
+    ).toEqual([
+      [ids[1], 'Two'],
+      [ids[0], 'One'],
+    ]);
     store.mute(ids[0] ?? '');
     expect(store.getSnapshot().muted.map(({ source }) => source)).toEqual([ids[0]]);
   });
 
   it('treats operation-shaped data sent through notify as an ordinary message', () => {
     const { store } = makeNotices();
-    const input = { title: 'Job report', kind: 'operation', state: 'running', progress: 'indeterminate' };
+    const input = {
+      title: 'Job report',
+      kind: 'operation',
+      state: 'running',
+      progress: 'indeterminate',
+    };
     const notice = store.forSource('cloud').notify(input);
 
     expect(store.getSnapshot().active).toEqual([]);
@@ -52,12 +88,20 @@ describe('posting a message', () => {
     store.notify({ title: 'First' });
     store.notify({ title: 'Second' });
     store.notify({ title: 'Third' });
-    expect(store.getSnapshot().recent.map((record) => record.name)).toEqual(['Third', 'Second', 'First']);
+    expect(store.getSnapshot().recent.map((record) => record.name)).toEqual([
+      'Third',
+      'Second',
+      'First',
+    ]);
   });
 
   it('bounds the title, the sentence and the diagnostics, and cleans them: a title cannot be disguised', () => {
     const { store } = makeNotices();
-    store.notify({ title: `${'T'.repeat(100)}`, detail: 'd'.repeat(300), details: 'x'.repeat(20_000) });
+    store.notify({
+      title: `${'T'.repeat(100)}`,
+      detail: 'd'.repeat(300),
+      details: 'x'.repeat(20_000),
+    });
     store.notify({ title: 'Deploy\u202egnirtS\u202c done', detail: 'line one\nline two\u0007' });
     const [second, first] = store.getSnapshot().recent;
     expect(first?.name).toHaveLength(LIMITS.title);
@@ -67,7 +111,7 @@ describe('posting a message', () => {
     expect(second?.text).toBe('line one line two');
   });
 
-  it('refuses what is not a notice, with a reason, and tells the host\'s hook: it records nothing', () => {
+  it("refuses what is not a notice, with a reason, and tells the host's hook: it records nothing", () => {
     const { store, errors } = makeNotices();
     const before = store.getSnapshot();
     for (const bad of [{ title: '   ' }, { title: '' }, {}, null, 'text', 7] as unknown[]) {
@@ -82,12 +126,18 @@ describe('posting a message', () => {
     expect(errors.length).toBe(6);
   });
 
-  it('is of the host unless a producer of the host names a source; a plugin\'s producer ignores a source it was handed: the host stamps it (S74)', () => {
+  it("is of the host unless a producer of the host names a source; a plugin's producer ignores a source it was handed: the host stamps it (S74)", () => {
     const { store } = makeNotices();
     store.notify({ title: 'From the host' });
     store.notify({ title: 'Named', source: 'Cloud' });
     store.forSource('stack').notify({ title: 'Claimed', source: 'cloud' });
-    expect(store.getSnapshot().recent.map((record) => [record.name, record.source, record.sourceName])).toEqual([['Claimed', 'stack', 'Stack'], ['Named', 'cloud', 'Cloud'], ['From the host', 'host', 'Omniview']]);
+    expect(
+      store.getSnapshot().recent.map((record) => [record.name, record.source, record.sourceName]),
+    ).toEqual([
+      ['Claimed', 'stack', 'Stack'],
+      ['Named', 'cloud', 'Cloud'],
+      ['From the host', 'host', 'Omniview'],
+    ]);
   });
 
   it('gives a plugin that has no name of its own its id with a capital', () => {
@@ -105,9 +155,19 @@ describe('posting a message', () => {
 
   it('keeps nothing of what it was handed that it could be changed through', () => {
     const { store } = makeNotices();
-    const actions = [{ id: 'go', label: 'Go', route: { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } } }];
+    const actions = [
+      {
+        id: 'go',
+        label: 'Go',
+        route: { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } },
+      },
+    ];
     store.notify({ title: 'x', actions });
-    actions[0] = { id: 'other', label: 'Other', route: { plugin: 'cloud', contribution: 'volumes', params: { id: 'v-1' } } };
+    actions[0] = {
+      id: 'other',
+      label: 'Other',
+      route: { plugin: 'cloud', contribution: 'volumes', params: { id: 'v-1' } },
+    };
     expect(store.getSnapshot().recent[0]?.actions.map((action) => action.id)).toEqual(['go']);
     expect(Object.isFrozen(store.getSnapshot().recent[0])).toBe(true);
   });
@@ -165,7 +225,7 @@ describe('read and unread (S81)', () => {
 });
 
 describe('the bounded history (S74)', () => {
-  it('is five hundred records and seven days: the owner\'s decision B7, ruled by the lead on 2026-11-20 (the mock says two hundred)', () => {
+  it("is five hundred records and seven days: the owner's decision B7, ruled by the lead on 2026-11-20 (the mock says two hundred)", () => {
     expect(LIMITS.history).toBe(500);
     expect(LIMITS.age).toBe(7 * day);
   });
@@ -189,7 +249,11 @@ describe('the bounded history (S74)', () => {
       store.forSource(`p${String(index)}`).notify({ title: `Notice ${String(index)}` });
     }
 
-    expect(store.getSnapshot().recent.map((record) => record.name)).toEqual(['Notice 5', 'Notice 4', 'Notice 3']);
+    expect(store.getSnapshot().recent.map((record) => record.name)).toEqual([
+      'Notice 5',
+      'Notice 4',
+      'Notice 3',
+    ]);
   });
 
   it('lets a record go that is older than seven days, the next time something is recorded', async () => {
@@ -307,19 +371,38 @@ describe('a repeating failure is one notice with a count, not a stack (S85)', ()
   it('folds the same key into the notice it already has, keeps its words, and counts', async () => {
     const { store, clock } = makeNotices();
     const producer = store.forSource('cloud');
-    const first = producer.notify({ title: 'Lost the connection', detail: 'Nothing answered.', severity: 'warning', key: 'conn:prod' });
+    const first = producer.notify({
+      title: 'Lost the connection',
+      detail: 'Nothing answered.',
+      severity: 'warning',
+      key: 'conn:prod',
+    });
     await clock.advance(30 * second);
-    const again = producer.notify({ title: 'Lost the connection to prod', detail: 'It timed out.', severity: 'warning', key: 'conn:prod' });
+    const again = producer.notify({
+      title: 'Lost the connection to prod',
+      detail: 'It timed out.',
+      severity: 'warning',
+      key: 'conn:prod',
+    });
     expect(again.id).toBe(first.id);
     const { recent } = store.getSnapshot();
     expect(recent).toHaveLength(1);
-    expect(recent[0]).toMatchObject({ count: 2, fold: 'key', title: 'Lost the connection', text: 'Happened 2 times · Nothing answered.' });
+    expect(recent[0]).toMatchObject({
+      count: 2,
+      fold: 'key',
+      title: 'Lost the connection',
+      text: 'Happened 2 times · Nothing answered.',
+    });
   });
 
   it('is quiet: it is not unread again, and raises no toast again, after the user has seen it', async () => {
     const { store, clock } = makeNotices();
     const producer = store.forSource('cloud');
-    const first = producer.notify({ title: 'Lost the connection', severity: 'warning', key: 'conn:prod' });
+    const first = producer.notify({
+      title: 'Lost the connection',
+      severity: 'warning',
+      key: 'conn:prod',
+    });
     first.dismiss();
     await clock.advance(5 * second);
     producer.notify({ title: 'Lost the connection', severity: 'warning', key: 'conn:prod' });
@@ -377,19 +460,35 @@ describe('a burst of related notices is one record (S82, S79)', () => {
     const { store, clock } = makeNotices();
     const producer = store.forSource('cloud');
     for (let index = 1; index <= 3; index += 1) {
-      producer.notify({ title: `Connecting to replica ${String(index)}`, detail: 'Timed out', severity: 'error', group: 'connect' });
+      producer.notify({
+        title: `Connecting to replica ${String(index)}`,
+        detail: 'Timed out',
+        severity: 'error',
+        group: 'connect',
+      });
       await clock.advance(10 * second);
     }
 
     const { recent } = store.getSnapshot();
     expect(recent).toHaveLength(1);
-    expect(recent[0]).toMatchObject({ count: 3, fold: 'group', title: '3 connections failed', name: 'Connecting to replica 3', text: 'Latest: Connecting to replica 3 — Timed out', unread: true });
+    expect(recent[0]).toMatchObject({
+      count: 3,
+      fold: 'group',
+      title: '3 connections failed',
+      name: 'Connecting to replica 3',
+      text: 'Latest: Connecting to replica 3 — Timed out',
+      unread: true,
+    });
   });
 
   it('raises its toast again for a group the user dismissed: a failure must not vanish (S78)', async () => {
     const { store, clock } = makeNotices();
     const producer = store.forSource('cloud');
-    const first = producer.notify({ title: 'Connecting to replica 1', severity: 'error', group: 'connect' });
+    const first = producer.notify({
+      title: 'Connecting to replica 1',
+      severity: 'error',
+      group: 'connect',
+    });
     first.dismiss();
     expect(store.getSnapshot().toasts.items).toEqual([]);
     await clock.advance(second);
@@ -423,12 +522,22 @@ describe('a burst of related notices is one record (S82, S79)', () => {
     expect(record?.details).toContain('Something else happened — two');
   });
 
-  it('takes the latest producer\'s actions, so a Retry on a folded failure is the latest one\'s', () => {
+  it("takes the latest producer's actions, so a Retry on a folded failure is the latest one's", () => {
     const { store } = makeNotices();
     const producer = store.forSource('cloud');
     const calls: string[] = [];
-    producer.notify({ title: 'Connecting to replica 1', severity: 'error', group: 'connect', actions: [{ id: 'fix', label: 'Fix', run: () => calls.push('first') }] });
-    producer.notify({ title: 'Connecting to replica 2', severity: 'error', group: 'connect', actions: [{ id: 'fix', label: 'Fix', run: () => calls.push('second') }] });
+    producer.notify({
+      title: 'Connecting to replica 1',
+      severity: 'error',
+      group: 'connect',
+      actions: [{ id: 'fix', label: 'Fix', run: () => calls.push('first') }],
+    });
+    producer.notify({
+      title: 'Connecting to replica 2',
+      severity: 'error',
+      group: 'connect',
+      actions: [{ id: 'fix', label: 'Fix', run: () => calls.push('second') }],
+    });
     store.run('n1', 'fix');
     expect(calls).toEqual(['second']);
   });
@@ -451,7 +560,11 @@ describe('the same message again (S79)', () => {
     producer.notify({ title: 'Snapshot created', detail: 'snap-0a1b2c' });
     const { recent } = store.getSnapshot();
     expect(recent).toHaveLength(1);
-    expect(recent[0]).toMatchObject({ count: 3, fold: 'repeat', title: 'Snapshot created 3 times' });
+    expect(recent[0]).toMatchObject({
+      count: 3,
+      fold: 'repeat',
+      title: 'Snapshot created 3 times',
+    });
   });
 
   it('is another record when anything differs, or when a minute went by', async () => {
@@ -483,14 +596,28 @@ describe('a plugin cannot flood the user (S82)', () => {
   it('folds what is over its second into one row that says so, and keeps the notices within budget as they were', () => {
     const { store } = makeNotices();
     const producer = store.forSource('cloud');
-    const handles = Array.from({ length: 8 }, (_, index) => producer.notify({ title: `Notice ${String(index)}` }));
+    const handles = Array.from({ length: 8 }, (_, index) =>
+      producer.notify({ title: `Notice ${String(index)}` }),
+    );
     const { recent } = store.getSnapshot();
     expect(recent).toHaveLength(LIMITS.perSecond + 1);
     const row = recent[0];
-    expect(row).toMatchObject({ source: 'cloud', severity: 'warning', title: 'Cloud is posting many notifications', count: 3, text: '3 more notifications grouped in this row.' });
-    expect(row?.actions.map((action) => [action.id, action.label, action.disabled])).toEqual([['mute', 'Mute for 1 hour', '']]);
+    expect(row).toMatchObject({
+      source: 'cloud',
+      severity: 'warning',
+      title: 'Cloud is posting many notifications',
+      count: 3,
+      text: '3 more notifications grouped in this row.',
+    });
+    expect(row?.actions.map((action) => [action.id, action.label, action.disabled])).toEqual([
+      ['mute', 'Mute for 1 hour', ''],
+    ]);
     expect(handles.slice(0, LIMITS.perSecond).every((handle) => handle.id !== row?.id)).toBe(true);
-    expect(handles.slice(LIMITS.perSecond).every((handle) => handle.id === row?.id && handle.refused === '')).toBe(true);
+    expect(
+      handles
+        .slice(LIMITS.perSecond)
+        .every((handle) => handle.id === row?.id && handle.refused === ''),
+    ).toBe(true);
   });
 
   it('says one notification of the row in the singular', () => {
@@ -532,14 +659,21 @@ describe('a plugin cannot flood the user (S82)', () => {
     }
 
     // Thirty posts in six seconds: twenty a minute is long over.
-    const afterBurst = store.getSnapshot().recent.filter((record) => record.fold !== 'rate' && record.count === 1).length;
+    const afterBurst = store
+      .getSnapshot()
+      .recent.filter((record) => record.fold !== 'rate' && record.count === 1).length;
     expect(afterBurst).toBeLessThanOrEqual(LIMITS.perMinute);
     await clock.advance(30 * second);
     producer.notify({ title: 'Still flooding' });
-    expect(store.getSnapshot().recent[0]).toMatchObject({ title: 'Cloud is posting many notifications' });
+    expect(store.getSnapshot().recent[0]).toMatchObject({
+      title: 'Cloud is posting many notifications',
+    });
     await clock.advance(TIMING.fold + second);
     const calm = producer.notify({ title: 'After a quiet minute' });
-    expect(store.getSnapshot().recent[0]).toMatchObject({ id: calm.id, name: 'After a quiet minute' });
+    expect(store.getSnapshot().recent[0]).toMatchObject({
+      id: calm.id,
+      name: 'After a quiet minute',
+    });
   });
 
   it('keeps one source from affecting another', () => {
@@ -589,39 +723,84 @@ describe('a plugin cannot flood the user (S82)', () => {
     expect(row).toBeDefined();
     expect(store.run(row?.id ?? '', 'mute')).toEqual({ status: 'done' });
     const state = store.getSnapshot();
-    expect(state.muted).toEqual([{ source: 'cloud', name: 'Cloud', until: expect.any(Number) as number }]);
+    expect(state.muted).toEqual([
+      { source: 'cloud', name: 'Cloud', until: expect.any(Number) as number },
+    ]);
     expect(state.toasts.items).toEqual([]);
     expect(state.bell.unread).toBe(0);
     expect(state.recent).toHaveLength(LIMITS.perSecond + 1);
   });
 });
 
-describe('the host\'s error as a notice', () => {
-  const timeout = { type: 'omniview:resource/timeout', title: 'Timed out', status: 408, detail: 'The cluster did not complete the request in time.', code: 'TIMEOUT', requestId: 'req-1', recovery: 'none' };
+describe("the host's error as a notice", () => {
+  const timeout = {
+    type: 'omniview:resource/timeout',
+    title: 'Timed out',
+    status: 408,
+    detail: 'The cluster did not complete the request in time.',
+    code: 'TIMEOUT',
+    requestId: 'req-1',
+    recovery: 'none',
+  };
 
-  it('is the class\'s title and the sentence, an error of work the user started, with its diagnostics', () => {
+  it("is the class's title and the sentence, an error of work the user started, with its diagnostics", () => {
     const { store } = makeNotices();
     const handle = store.forSource('cloud').fromError(timeout);
-    expect(handle?.record).toMatchObject({ kind: 'message', severity: 'error', title: 'Timed out', text: 'The cluster did not complete the request in time.', initiator: 'user', urgent: true, source: 'cloud' });
+    expect(handle?.record).toMatchObject({
+      kind: 'message',
+      severity: 'error',
+      title: 'Timed out',
+      text: 'The cluster did not complete the request in time.',
+      initiator: 'user',
+      urgent: true,
+      source: 'cloud',
+    });
     expect(handle?.record?.details).toContain('Code: TIMEOUT');
   });
 
   it('says nothing for a cancellation: it is not a failure to tell', () => {
     const { store } = makeNotices();
-    expect(store.forSource('cloud').fromError({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' })).toBeUndefined();
+    expect(
+      store
+        .forSource('cloud')
+        .fromError({
+          type: 'omniview:cancelled',
+          title: 'Cancelled',
+          status: 499,
+          detail: 'The operation was cancelled.',
+          code: 'CANCELLED',
+        }),
+    ).toBeUndefined();
     expect(store.getSnapshot().recent).toEqual([]);
   });
 
-  it('keeps the host\'s own text for FORBIDDEN whatever the caller offers (the notice cannot say what the host did not)', () => {
+  it("keeps the host's own text for FORBIDDEN whatever the caller offers (the notice cannot say what the host did not)", () => {
     const { store } = makeNotices();
-    const handle = store.forSource('cloud').fromError({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.', code: 'FORBIDDEN' }, { title: 'Mine', detail: 'My sentence with a secret.' });
-    expect(handle?.record).toMatchObject({ title: 'Access denied', text: 'The operation is not permitted.' });
+    const handle = store
+      .forSource('cloud')
+      .fromError(
+        {
+          type: 'omniview:resource/forbidden',
+          title: 'Access denied',
+          status: 403,
+          detail: 'The operation is not permitted.',
+          code: 'FORBIDDEN',
+        },
+        { title: 'Mine', detail: 'My sentence with a secret.' },
+      );
+    expect(handle?.record).toMatchObject({
+      title: 'Access denied',
+      text: 'The operation is not permitted.',
+    });
   });
 
-  it('is a generic failure for what is not the host\'s envelope, and shows none of it', () => {
+  it("is a generic failure for what is not the host's envelope, and shows none of it", () => {
     const { store } = makeNotices();
     const handle = store.forSource('cloud').fromError(new Error('token=abc123'));
-    expect(handle?.record).toMatchObject({ title: 'Operation failed', text: 'The operation could not be completed.' });
+    expect(handle?.record).toMatchObject({
+      title: 'Operation failed',
+      text: 'The operation could not be completed.',
+    });
     expect(JSON.stringify(handle?.record)).not.toContain('abc123');
   });
 

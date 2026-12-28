@@ -34,25 +34,32 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
   let asked = 0;
   const read = () => {
     const mine = ++asked;
-    api.list().then((listing) => {
-      // Answers may arrive out of order: of an earlier read, the revision says whether it is newer. The answer of the last read is taken whatever it says: a host that started again counts from the beginning.
-      const stale = held?.stale === true;
-      const last = mine === asked;
-      if (held === undefined || listing.revision > held.revision || (last && (stale || listing.revision < held.revision))) {
-        hold(stale && !last ? { ...listing, stale } : listing);
-      }
-    }, () => {
-      // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.
-      if (mine !== asked) {
-        return;
-      }
+    api.list().then(
+      (listing) => {
+        // Answers may arrive out of order: of an earlier read, the revision says whether it is newer. The answer of the last read is taken whatever it says: a host that started again counts from the beginning.
+        const stale = held?.stale === true;
+        const last = mine === asked;
+        if (
+          held === undefined ||
+          listing.revision > held.revision ||
+          (last && (stale || listing.revision < held.revision))
+        ) {
+          hold(stale && !last ? { ...listing, stale } : listing);
+        }
+      },
+      () => {
+        // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.
+        if (mine !== asked) {
+          return;
+        }
 
-      if (held === undefined) {
-        hold(NONE);
-      } else if (held.stale === true) {
-        hold({ ...held, stale: undefined });
-      }
-    });
+        if (held === undefined) {
+          hold(NONE);
+        } else if (held.stale === true) {
+          hold({ ...held, stale: undefined });
+        }
+      },
+    );
   };
 
   api.subscribe(() => {
@@ -85,7 +92,10 @@ let ofWindow: ViewFiles | undefined;
 export const windowViewFiles = (): ViewFiles => {
   ofWindow ??= createViewFiles({
     // The binding and its models are a chunk of their own: the entry does not carry them.
-    list: async () => (await import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/service')).List(),
+    list: async () =>
+      (
+        await import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/service')
+      ).List(),
     // The event carries the revision and nothing of a view. A stream that dropped may have lost one.
     subscribe: (changed) => {
       Events.On('views:changed', changed);

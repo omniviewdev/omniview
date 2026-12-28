@@ -10,7 +10,11 @@ import type { TerminalFeedSnapshot } from './feed';
 export type IntegrationTier = 'none' | 'basic' | 'rich';
 
 /** What the card and the screen reader say of the integration of a terminal. */
-export type IntegrationWords = { readonly tier: IntegrationTier; readonly label: string; readonly text: string };
+export type IntegrationWords = {
+  readonly tier: IntegrationTier;
+  readonly label: string;
+  readonly text: string;
+};
 
 type Facts = Pick<TerminalFeedSnapshot, 'integration' | 'proven'>;
 
@@ -50,9 +54,17 @@ export function integrationWords(status: Facts): IntegrationWords | undefined {
   const tier = tierOf(status);
   switch (tier) {
     case 'rich':
-      return { tier, label: 'Rich', text: 'Rich: the shell tells this terminal each command, its exit status, its directory and its time.' };
+      return {
+        tier,
+        label: 'Rich',
+        text: 'Rich: the shell tells this terminal each command, its exit status, its directory and its time.',
+      };
     case 'basic':
-      return { tier, label: 'Basic', text: `Basic: the shell was started with the integration and has not ${integration.state === 'unconfirmed' ? 'said it loaded' : 'yet proved a command or a directory'}.` };
+      return {
+        tier,
+        label: 'Basic',
+        text: `Basic: the shell was started with the integration and has not ${integration.state === 'unconfirmed' ? 'said it loaded' : 'yet proved a command or a directory'}.`,
+      };
     case 'none':
       return { tier, label: 'None', text: `None: ${noneWhy(integration)}` };
   }
@@ -63,10 +75,15 @@ function noneWhy(integration: NonNullable<Facts['integration']>): string {
     return 'shell integration is turned off in Settings.';
   }
 
-  const known = integration.reason !== undefined && Object.hasOwn(WHY, integration.reason) ? WHY[integration.reason] : undefined;
+  const known =
+    integration.reason !== undefined && Object.hasOwn(WHY, integration.reason)
+      ? WHY[integration.reason]
+      : undefined;
   if (known !== undefined) {
     return known;
   }
 
-  return integration.state === 'failed' ? 'the shell did not come up with the integration.' : 'the host did not start this shell with the integration.';
+  return integration.state === 'failed'
+    ? 'the shell did not come up with the integration.'
+    : 'the host did not start this shell with the integration.';
 }

@@ -7,14 +7,31 @@ import { LIMITS, type Json, type Problem } from './types';
 // once: what it reads is listed (`fields`, `ctx`), so a change of one value re-runs only the conditions that read it. A condition this build cannot read (an unknown field, an
 // operator from a newer schema) is a problem and holds: a field is not hidden or locked for something this build does not understand, and the host validates on commit anyway.
 
-type Op = 'equals' | 'notEquals' | 'in' | 'notIn' | 'has' | 'empty' | 'gt' | 'gte' | 'lt' | 'lte' | 'startsWith';
+type Op =
+  | 'equals'
+  | 'notEquals'
+  | 'in'
+  | 'notIn'
+  | 'has'
+  | 'empty'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'startsWith';
 type Test = { readonly op: Op; readonly arg: Json };
 
 type Node =
   | { readonly t: 'const'; readonly v: boolean; readonly reason: string }
   | { readonly t: 'all' | 'any'; readonly items: readonly Node[]; readonly reason: string }
   | { readonly t: 'not'; readonly item: Node; readonly reason: string }
-  | { readonly t: 'cmp'; readonly source: 'field' | 'ctx'; readonly key: string; readonly tests: readonly Test[]; readonly reason: string };
+  | {
+      readonly t: 'cmp';
+      readonly source: 'field' | 'ctx';
+      readonly key: string;
+      readonly tests: readonly Test[];
+      readonly reason: string;
+    };
 
 export type CompiledCondition = {
   readonly node: Node;
@@ -39,11 +56,26 @@ export type ConditionEnv = {
   readonly problems: Problem[];
 };
 
-const OPS: readonly Op[] = ['equals', 'notEquals', 'in', 'notIn', 'has', 'empty', 'gt', 'gte', 'lt', 'lte', 'startsWith'];
+const OPS: readonly Op[] = [
+  'equals',
+  'notEquals',
+  'in',
+  'notIn',
+  'has',
+  'empty',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'startsWith',
+];
 const HEADS = ['all', 'any', 'not', 'field', 'ctx'] as const;
 const KEYS = new Set<string>([...HEADS, ...OPS, 'reason']);
 
-const isScalar = (value: unknown): value is string | number | boolean => typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' ||
+  typeof value === 'boolean' ||
+  (typeof value === 'number' && Number.isFinite(value));
 
 const fine = (): Node => ({ t: 'const', v: true, reason: '' });
 
@@ -55,7 +87,7 @@ function operandOf(op: Op, raw: unknown): Json | undefined {
       return isScalar(raw) ? raw : undefined;
     case 'in':
     case 'notIn':
-      return Array.isArray(raw) && raw.length <= 256 && raw.every(isScalar) ? (raw) : undefined;
+      return Array.isArray(raw) && raw.length <= 256 && raw.every(isScalar) ? raw : undefined;
     case 'empty':
       return typeof raw === 'boolean' ? raw : undefined;
     case 'gt':
@@ -78,7 +110,10 @@ export function compileCondition(raw: unknown, env: ConditionEnv): CompiledCondi
   const ctx: string[] = [];
   let nodes = 0;
 
-  const problem = (code: 'bad-condition' | 'unknown-field' | 'unknown-operator' | 'secret-rule', message: string): void => {
+  const problem = (
+    code: 'bad-condition' | 'unknown-field' | 'unknown-operator' | 'secret-rule',
+    message: string,
+  ): void => {
     if (env.problems.length < LIMITS.problems) {
       env.problems.push({ code, path: env.path, message });
     }
@@ -88,7 +123,10 @@ export function compileCondition(raw: unknown, env: ConditionEnv): CompiledCondi
     nodes += 1;
     if (nodes > LIMITS.conditionNodes) {
       if (nodes === LIMITS.conditionNodes + 1) {
-        problem('bad-condition', `A condition has at most ${String(LIMITS.conditionNodes)} parts; the rest are ignored.`);
+        problem(
+          'bad-condition',
+          `A condition has at most ${String(LIMITS.conditionNodes)} parts; the rest are ignored.`,
+        );
       }
 
       return fine();
@@ -104,14 +142,22 @@ export function compileCondition(raw: unknown, env: ConditionEnv): CompiledCondi
     }
 
     if (depth > LIMITS.conditionDepth) {
-      problem('bad-condition', `A condition is nested at most ${String(LIMITS.conditionDepth)} deep; the rest is ignored.`);
+      problem(
+        'bad-condition',
+        `A condition is nested at most ${String(LIMITS.conditionDepth)} deep; the rest is ignored.`,
+      );
       return fine();
     }
 
     const reason = cleanText(value.reason, LIMITS.text);
     const heads = HEADS.filter((head) => Object.hasOwn(value, head));
     if (heads.length !== 1) {
-      problem('bad-condition', heads.length === 0 ? 'A condition names all, any, not, field or ctx.' : 'A condition names one of all, any, not, field and ctx.');
+      problem(
+        'bad-condition',
+        heads.length === 0
+          ? 'A condition names all, any, not, field or ctx.'
+          : 'A condition names one of all, any, not, field and ctx.',
+      );
       return fine();
     }
 
@@ -141,7 +187,9 @@ export function compileCondition(raw: unknown, env: ConditionEnv): CompiledCondi
       return fine();
     }
 
-    const operators = Object.keys(value).filter((name) => !KEYS.has(name) || (OPS as readonly string[]).includes(name));
+    const operators = Object.keys(value).filter(
+      (name) => !KEYS.has(name) || (OPS as readonly string[]).includes(name),
+    );
     if (operators.some((name) => !(OPS as readonly string[]).includes(name))) {
       problem('unknown-operator', 'A condition uses a comparison this version does not know.');
       return fine();
@@ -212,7 +260,11 @@ function check(test: Test, value: Json | undefined): boolean {
   }
 }
 
-const isEmpty = (value: Json | undefined): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+const isEmpty = (value: Json | undefined): boolean =>
+  value === undefined ||
+  value === null ||
+  value === '' ||
+  (Array.isArray(value) && value.length === 0);
 
 function run(node: Node, read: Reader): boolean {
   switch (node.t) {

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { browserSave, nativeSave, NATIVE_SAVE_MAX_CHARS, type FileSink, type NativeSaveHost, type SaveDialog, type SaveRoute } from './save';
+import {
+  browserSave,
+  nativeSave,
+  NATIVE_SAVE_MAX_CHARS,
+  type FileSink,
+  type NativeSaveHost,
+  type SaveDialog,
+  type SaveRoute,
+} from './save';
 
 // The routes an export is saved through. The browser (server mode) saves a download: the parts become one Blob, whose address is followed by an anchor with the file's name. The native window asks the host's save dialog for a path
 // first, and writes the file, joined, in the one call the host has (`WriteFileContent`: nothing in the host takes a file a part at a time). jsdom has no downloads:
@@ -7,7 +15,10 @@ import { browserSave, nativeSave, NATIVE_SAVE_MAX_CHARS, type FileSink, type Nat
 
 const clicked: Array<{ readonly download: string; readonly href: string }> = [];
 let blobs: Blob[] = [];
-const original = { create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'), revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL') };
+const original = {
+  create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'),
+  revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL'),
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -21,7 +32,9 @@ beforeEach(() => {
     },
   });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(this: HTMLAnchorElement) {
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(
+    this: HTMLAnchorElement,
+  ) {
     clicked.push({ download: this.download, href: this.href });
   });
 });
@@ -29,7 +42,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  for (const [key, descriptor] of [['createObjectURL', original.create], ['revokeObjectURL', original.revoke]] as const) {
+  for (const [key, descriptor] of [
+    ['createObjectURL', original.create],
+    ['revokeObjectURL', original.revoke],
+  ] as const) {
     if (descriptor === undefined) {
       Reflect.deleteProperty(URL, key);
     } else {
@@ -50,7 +66,7 @@ async function sinkOf(route: SaveRoute, name: string, type: string, size = 10): 
   return sink;
 }
 
-describe('the browser\'s save route', () => {
+describe("the browser's save route", () => {
   it('hands the file over as one download: the parts are one blob of the type, and an anchor with the name follows its address and takes itself away', async () => {
     const sink = await sinkOf(browserSave, 'orders.log', 'text/plain');
     await sink.write('one\n');
@@ -101,7 +117,11 @@ describe('the browser\'s save route', () => {
   });
 });
 
-type Hosted = { readonly host: NativeSaveHost; readonly dialogs: SaveDialog[]; readonly written: Array<{ readonly path: string; readonly text: string }> };
+type Hosted = {
+  readonly host: NativeSaveHost;
+  readonly dialogs: SaveDialog[];
+  readonly written: Array<{ readonly path: string; readonly text: string }>;
+};
 
 /** The host's two calls as a test has them: the dialog answers `path` (nothing chosen is the empty path, as the host answers a cancel), and the write keeps what it was given. */
 function hosted(path = '/Users/me/Documents/orders.log', failure?: Error): Hosted {
@@ -127,11 +147,17 @@ function hosted(path = '/Users/me/Documents/orders.log', failure?: Error): Hoste
   };
 }
 
-describe('the native window\'s save route', () => {
-  it('asks the host\'s save dialog first, with the name it offers and the type of file it saves, and writes nothing until the file is whole', async () => {
+describe("the native window's save route", () => {
+  it("asks the host's save dialog first, with the name it offers and the type of file it saves, and writes nothing until the file is whole", async () => {
     const { host, dialogs, written } = hosted();
     const sink = await sinkOf(nativeSave(host), 'orders-2026-12-02T03-01-02Z.log', 'text/plain');
-    expect(dialogs).toEqual([{ title: 'Save the log', defaultFilename: 'orders-2026-12-02T03-01-02Z.log', filters: [{ displayName: 'LOG files (*.log)', pattern: '*.log' }] }]);
+    expect(dialogs).toEqual([
+      {
+        title: 'Save the log',
+        defaultFilename: 'orders-2026-12-02T03-01-02Z.log',
+        filters: [{ displayName: 'LOG files (*.log)', pattern: '*.log' }],
+      },
+    ]);
     await sink.write('one\n');
     await sink.write('two\n');
     expect(written).toEqual([]);
@@ -156,7 +182,9 @@ describe('the native window\'s save route', () => {
   it('filters the dialog by the extension of the name it offers', async () => {
     const { host, dialogs } = hosted();
     await sinkOf(nativeSave(host), 'orders.jsonl', 'application/x-ndjson');
-    expect(dialogs[0]?.filters).toEqual([{ displayName: 'JSONL files (*.jsonl)', pattern: '*.jsonl' }]);
+    expect(dialogs[0]?.filters).toEqual([
+      { displayName: 'JSONL files (*.jsonl)', pattern: '*.jsonl' },
+    ]);
   });
 
   it('answers no sink when the person cancels the dialog, which the host answers with no path: nothing is asked of the host again', async () => {
@@ -182,15 +210,19 @@ describe('the native window\'s save route', () => {
 
   it('refuses a file that is longer than the host can take in one write before it shows the dialog, and says how long it is and how long it may be', async () => {
     const { host, dialogs } = hosted();
-    await expect(nativeSave(host, 1000)('orders.log', 'text/plain', () => 1500)).rejects.toThrow('it has about 1,500 characters, and this window can save at most 1,000 in one write');
+    await expect(nativeSave(host, 1000)('orders.log', 'text/plain', () => 1500)).rejects.toThrow(
+      'it has about 1,500 characters, and this window can save at most 1,000 in one write',
+    );
     expect(dialogs).toEqual([]);
   });
 
-  it('takes a file of exactly the longest size, and refuses one character more: the bound is the host\'s one call', async () => {
+  it("takes a file of exactly the longest size, and refuses one character more: the bound is the host's one call", async () => {
     const { host, dialogs } = hosted();
     await sinkOf(nativeSave(host), 'orders.log', 'text/plain', NATIVE_SAVE_MAX_CHARS);
     expect(dialogs).toHaveLength(1);
-    await expect(nativeSave(host)('orders.log', 'text/plain', () => NATIVE_SAVE_MAX_CHARS + 1)).rejects.toThrow(/at most/);
+    await expect(
+      nativeSave(host)('orders.log', 'text/plain', () => NATIVE_SAVE_MAX_CHARS + 1),
+    ).rejects.toThrow(/at most/);
     expect(dialogs).toHaveLength(1);
   });
 });

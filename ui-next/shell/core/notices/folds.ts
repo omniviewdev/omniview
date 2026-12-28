@@ -5,7 +5,10 @@ const APART = 3;
 type Told = { readonly id: string; readonly pile?: string | undefined; readonly unread: boolean };
 
 /** The rows that share a pile, in their order. */
-export function pilesOf<T>(rows: readonly T[], pileOf: (row: T) => string | undefined): ReadonlyMap<string, readonly T[]> {
+export function pilesOf<T>(
+  rows: readonly T[],
+  pileOf: (row: T) => string | undefined,
+): ReadonlyMap<string, readonly T[]> {
   const piles = new Map<string, T[]>();
   for (const row of rows) {
     const pile = pileOf(row);
@@ -23,7 +26,10 @@ export function pilesOf<T>(rows: readonly T[], pileOf: (row: T) => string | unde
 }
 
 /** Of each row that a list has had: the line that it shares, if it does. `kind` is set for one that came while the list was open. */
-export type Folds = ReadonlyMap<string, { readonly line: string | undefined; readonly kind?: string }>;
+export type Folds = ReadonlyMap<
+  string,
+  { readonly line: string | undefined; readonly kind?: string }
+>;
 
 /**
  * Which rows take one line together. A list asks when it opens: what is unread of one kind takes one, where that is more than a few. It asks again with what it had, `before`, for the rows that came since: the first few of a
@@ -31,7 +37,11 @@ export type Folds = ReadonlyMap<string, { readonly line: string | undefined; rea
  */
 export function foldsOf(rows: readonly Told[], before?: Folds): Folds {
   if (before === undefined) {
-    const lines = new Map([...pilesOf(rows, ({ pile, unread }) => (unread ? pile : undefined))].filter(([, held]) => held.length > APART).flatMap(([pile, held]) => held.map(({ id }) => [id, pile] as const)));
+    const lines = new Map(
+      [...pilesOf(rows, ({ pile, unread }) => (unread ? pile : undefined))]
+        .filter(([, held]) => held.length > APART)
+        .flatMap(([pile, held]) => held.map(({ id }) => [id, pile] as const)),
+    );
     return new Map(rows.map(({ id }) => [id, { line: lines.get(id) }]));
   }
 

@@ -33,13 +33,23 @@ function KeptPlugin({ children }: { readonly children: ReactNode }) {
 
       const list = element.closest<HTMLElement>('[data-pl-part="list"]');
       queueMicrotask(() => {
-        if (list?.isConnected === true && list.ownerDocument.activeElement === list.ownerDocument.body) {
-          (list.querySelector<HTMLElement>('[data-pl-part="row"][aria-current="true"]') ?? list.querySelector<HTMLElement>('[data-pl-part="row"], button'))?.focus();
+        if (
+          list?.isConnected === true &&
+          list.ownerDocument.activeElement === list.ownerDocument.body
+        ) {
+          (
+            list.querySelector<HTMLElement>('[data-pl-part="row"][aria-current="true"]') ??
+            list.querySelector<HTMLElement>('[data-pl-part="row"], button')
+          )?.focus();
         }
       });
     };
   }, []);
-  return <div ref={entry} className={styles.plugin}>{children}</div>;
+  return (
+    <div ref={entry} className={styles.plugin}>
+      {children}
+    </div>
+  );
 }
 
 export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
@@ -48,9 +58,11 @@ export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
   const { store } = useNotices();
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
-    const stops = CHANGES.map((name) => events.On(name, () => {
-      void queryClient.invalidateQueries({ queryKey: KEPT_FILES });
-    }));
+    const stops = CHANGES.map((name) =>
+      events.On(name, () => {
+        void queryClient.invalidateQueries({ queryKey: KEPT_FILES });
+      }),
+    );
     return () => {
       for (const stop of stops) {
         stop();
@@ -61,11 +73,17 @@ export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
     mutationFn: async (pluginID: string) => source.remove(pluginID),
     onSettled: async () => queryClient.invalidateQueries({ queryKey: KEPT_FILES }),
     onError: () => {
-      store.notify({ severity: 'error', title: 'Couldn’t delete the kept files', detail: 'Some of them may be left. Try again.', initiator: 'user' });
+      store.notify({
+        severity: 'error',
+        title: 'Couldn’t delete the kept files',
+        detail: 'Some of them may be left. Try again.',
+        initiator: 'user',
+      });
     },
   });
 
-  const called = (id: string): string => nameOf(id) ?? (files.find((kept) => kept.pluginID === id)?.name ?? id);
+  const called = (id: string): string =>
+    nameOf(id) ?? files.find((kept) => kept.pluginID === id)?.name ?? id;
 
   if (files.length === 0) {
     return null;
@@ -76,15 +94,26 @@ export default function KeptFiles({ source, events, nameOf }: KeptFilesProps) {
       <Text as="p">Files were kept after an interrupted install. Omniview does not use them.</Text>
       {files.map(({ pluginID, folders }) => (
         <KeptPlugin key={pluginID}>
-          {folders?.map((folder) => <p key={folder} className={styles.folder}>{folder}</p>)}
-          <Button onClick={() => {
-            setAsked(pluginID);
-          }}>{`Delete the files kept for ${called(pluginID)}…`}</Button>
+          {folders?.map((folder) => (
+            <p key={folder} className={styles.folder}>
+              {folder}
+            </p>
+          ))}
+          <Button
+            onClick={() => {
+              setAsked(pluginID);
+            }}
+          >{`Delete the files kept for ${called(pluginID)}…`}</Button>
         </KeptPlugin>
       ))}
       {asked === null ? null : (
         <ConfirmUninstall
-          words={{ title: `Delete the files kept for ${called(asked)}?`, confirm: 'Delete', intro: 'They are removed from this computer and can\'t come back.', sections: [] }}
+          words={{
+            title: `Delete the files kept for ${called(asked)}?`,
+            confirm: 'Delete',
+            intro: "They are removed from this computer and can't come back.",
+            sections: [],
+          }}
           version=""
           onConfirm={() => {
             setAsked(null);

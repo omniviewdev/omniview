@@ -1,6 +1,15 @@
 import type { Finder, FindState } from '../engine';
 import type { TerminalScreen } from '../screen';
-import { canSearch, INITIAL_FIND, isValid, optionsOf, toggled, withQuery, type FindFlag, type FindInput } from './findModel';
+import {
+  canSearch,
+  INITIAL_FIND,
+  isValid,
+  optionsOf,
+  toggled,
+  withQuery,
+  type FindFlag,
+  type FindInput,
+} from './findModel';
 
 // The behaviour behind the find bar, with no DOM (the view is `FindBar.tsx`, the words and the keys are `findModel.ts`): one session for a terminal's screen, a store the bar reads (`useSyncExternalStore`) and the screen's
 // keys talk to. It holds what the bar holds (the text, the switches), whether it is open, and where the engine says the find stands; and it is the one place that talks to the engine's finder:
@@ -53,11 +62,20 @@ export type FindSessionOptions = {
 };
 
 export function createFindSession(options: FindSessionOptions = {}): FindSession {
-  const warn = options.warn ?? ((message: string, error?: unknown) => {
-    console.warn(message, error);
-  });
+  const warn =
+    options.warn ??
+    ((message: string, error?: unknown) => {
+      console.warn(message, error);
+    });
   const listeners = new Set<() => void>();
-  let snapshot: FindSnapshot = { isOpen: false, input: INITIAL_FIND, valid: true, result: undefined, focusRequests: 0, unavailable: false };
+  let snapshot: FindSnapshot = {
+    isOpen: false,
+    input: INITIAL_FIND,
+    valid: true,
+    result: undefined,
+    focusRequests: 0,
+    unavailable: false,
+  };
   let screen: FindScreen | undefined;
   /** The screen's finder, once it has given it. */
   let finder: Finder | undefined;
@@ -153,7 +171,7 @@ export function createFindSession(options: FindSessionOptions = {}): FindSession
         // The bar says it in its count lane, and the console once: the same failure is not said again by every request that meets it.
         if (!warned) {
           warned = true;
-          warn('The terminal\'s find could not be started.', error);
+          warn("The terminal's find could not be started.", error);
         }
 
         if (!snapshot.unavailable) {

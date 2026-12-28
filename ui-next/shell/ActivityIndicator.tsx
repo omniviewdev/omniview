@@ -1,7 +1,44 @@
-import { ActivityTrack, Button, formatUnit, Icon, IconButton, Popover, Status, Text, tip, useAge } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  ActivityTrack,
+  Button,
+  formatUnit,
+  Icon,
+  IconButton,
+  Popover,
+  Status,
+  Text,
+  tip,
+  useAge,
+} from '@omniviewdev/kit';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { activity } from './activity';
-import { CLASS_GLYPHS, counted, endedWhen, hold, isOpenFailure, isQuietRead, listed, nameOf, OWN_WORK, segmentsOf, successWhen, tally, trackOf, whyOf, windowWorkOf, type Tally, workedSince } from './activity/model';
+import {
+  CLASS_GLYPHS,
+  counted,
+  endedWhen,
+  hold,
+  isOpenFailure,
+  isQuietRead,
+  listed,
+  nameOf,
+  OWN_WORK,
+  segmentsOf,
+  successWhen,
+  tally,
+  trackOf,
+  whyOf,
+  windowWorkOf,
+  type Tally,
+  workedSince,
+} from './activity/model';
 import { stateOf } from './activity/OperationState';
 import { hasEnded, StopQuestion } from './activity/run/StopQuestion';
 import { useSeen, type Seeable } from './activity/useSeen';
@@ -9,14 +46,22 @@ import { TIMING } from './core/notices';
 import { useMaybeNotices } from './notices/context';
 import { useMaybePanel } from './panel/context';
 import type { Operation, Operations, OperationsSnapshot } from './panel/operations/types';
-import { OPERATIONS_ICON, OPERATIONS_TOOL_ID, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './panel/operations/tool';
+import {
+  OPERATIONS_ICON,
+  OPERATIONS_TOOL_ID,
+  OPERATIONS_UNAVAILABLE,
+  OPERATIONS_WORDS,
+} from './panel/operations/tool';
 import { onlyWatches, stopHeld, stopLabel } from './panel/operations/words';
 import type { OpenSubject } from './panel/subject';
 import styles from './StatusBar.module.css';
 
 /** What the bar reads of the host's activity service, and how a row opens what it is about. */
 export type ActivityBinding = {
-  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'>;
+  readonly operations: Pick<
+    Operations,
+    'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'askStop' | 'cancel'
+  >;
   readonly open: OpenSubject;
   /** Told how many records the host did not clear, or did not bring back. */
   readonly clearFailed: (count: number, what: 'clear' | 'undo') => void;
@@ -24,10 +69,16 @@ export type ActivityBinding = {
 
 const NO_CONTACT = 'No contact';
 
-const NO_ROWS: Pick<OperationsSnapshot, 'rows' | 'unavailable'> = { rows: [], unavailable: undefined };
+const NO_ROWS: Pick<OperationsSnapshot, 'rows' | 'unavailable'> = {
+  rows: [],
+  unavailable: undefined,
+};
 const noRows = () => NO_ROWS;
 const never = () => () => undefined;
-const NO_RECORDS: Seeable = { getSnapshot: () => ({ rows: [], unread: { ids: [] } }), markRead: never };
+const NO_RECORDS: Seeable = {
+  getSnapshot: () => ({ rows: [], unread: { ids: [] } }),
+  markRead: never,
+};
 const NOBODY: ReadonlySet<string> = new Set();
 const nobody = () => NOBODY;
 
@@ -53,7 +104,12 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
   const name = nameOf(row);
   const face = stateOf(row);
   const track = trackOf(row);
-  const place = [[row.target, row.scope].filter((part) => part !== undefined).join(' / ') || undefined, row.actorLabel === 'You' ? undefined : row.actorLabel].filter((part) => part !== undefined).join(' · ');
+  const place = [
+    [row.target, row.scope].filter((part) => part !== undefined).join(' / ') || undefined,
+    row.actorLabel === 'You' ? undefined : row.actorLabel,
+  ]
+    .filter((part) => part !== undefined)
+    .join(' · ');
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
   // How long work runs, on the one clock of the open popover; for what ended, when it did.
   const took = Math.max(0, Math.floor(((row.endedAt ?? now) - workedSince(row)) / 1000));
@@ -63,39 +119,105 @@ function Row({ row, now, lost, undo, onOpen, onStop, onClear, onUndo }: RowProps
   // The spaces are not drawn: they keep the visible text, read as one string, in the words of the name.
   const words = (
     <>
-      <span className={styles.activityName} data-ov-clip="">{name}</span>{' '}
-      <span className={styles.activityPlace} data-ov-clip="">{place}</span>{' '}
-      <span className={styles.activityWhen} {...tip(row.endedAt === undefined ? undefined : `took ${length}`)}>{when}</span>{' '}
-      <span className={styles.activityState}>
-        {lost ? <Status role="attention">{NO_CONTACT}</Status> : face.role === 'progress' ? <Status role="progress" queued={face.queued} motion="still">{face.word}</Status> : <Status role={face.role}>{face.word}</Status>}
+      <span className={styles.activityName} data-ov-clip="">
+        {name}
       </span>{' '}
-      {track === undefined ? <span className={styles.activityWhy} data-ov-clip="">{why}</span> : (
+      <span className={styles.activityPlace} data-ov-clip="">
+        {place}
+      </span>{' '}
+      <span
+        className={styles.activityWhen}
+        {...tip(row.endedAt === undefined ? undefined : `took ${length}`)}
+      >
+        {when}
+      </span>{' '}
+      <span className={styles.activityState}>
+        {lost ? (
+          <Status role="attention">{NO_CONTACT}</Status>
+        ) : face.role === 'progress' ? (
+          <Status role="progress" queued={face.queued} motion="still">
+            {face.word}
+          </Status>
+        ) : (
+          <Status role={face.role}>{face.word}</Status>
+        )}
+      </span>{' '}
+      {track === undefined ? (
+        <span className={styles.activityWhy} data-ov-clip="">
+          {why}
+        </span>
+      ) : (
         <span className={styles.activityTrack}>
-          <span><ActivityTrack label={name} total={track.total} parts={track.parts} valueText={track.text} still={lost || row.state === 'paused'} /></span>
-          {why === undefined ? null : <span className={styles.activityWhy} data-ov-clip="">{why}</span>}
+          <span>
+            <ActivityTrack
+              label={name}
+              total={track.total}
+              parts={track.parts}
+              valueText={track.text}
+              still={lost || row.state === 'paused'}
+            />
+          </span>
+          {why === undefined ? null : (
+            <span className={styles.activityWhy} data-ov-clip="">
+              {why}
+            </span>
+          )}
         </span>
       )}
     </>
   );
   return (
-    <li className={styles.activityRow} tabIndex={-1} data-activity={row.id} data-run={row.id} data-dealt={row.dealt ? '' : undefined}>
-      {row.subject === undefined ? <div className={styles.activityFace}>{words}</div> : (
-        <button type="button" tabIndex={0} className={styles.activityFace} aria-label={[name, place, when, lost ? NO_CONTACT : face.word, why].filter((part) => part !== undefined && part !== '').join(', ')} onClick={(event) => {
-          onOpen(row, event);
-        }}>
+    <li
+      className={styles.activityRow}
+      tabIndex={-1}
+      data-activity={row.id}
+      data-run={row.id}
+      data-dealt={row.dealt ? '' : undefined}
+    >
+      {row.subject === undefined ? (
+        <div className={styles.activityFace}>{words}</div>
+      ) : (
+        <button
+          type="button"
+          tabIndex={0}
+          className={styles.activityFace}
+          aria-label={[name, place, when, lost ? NO_CONTACT : face.word, why]
+            .filter((part) => part !== undefined && part !== '')
+            .join(', ')}
+          onClick={(event) => {
+            onOpen(row, event);
+          }}
+        >
           {words}
         </button>
       )}
       {undo || isOpenFailure(row) ? (
-        <IconButton icon={undo ? 'undo' : 'close'} variant="ghost" size="row" label={`${undo ? 'Undo clear' : 'Clear'} ${name}`} {...tip(undo ? 'Undo clear' : 'Clear')} onClick={(event) => {
-          if (!isSecond(event)) {
-            (undo ? onUndo : onClear)([row]);
-          }
-        }} />
+        <IconButton
+          icon={undo ? 'undo' : 'close'}
+          variant="ghost"
+          size="row"
+          label={`${undo ? 'Undo clear' : 'Clear'} ${name}`}
+          {...tip(undo ? 'Undo clear' : 'Clear')}
+          onClick={(event) => {
+            if (!isSecond(event)) {
+              (undo ? onUndo : onClear)([row]);
+            }
+          }}
+        />
       ) : row.cancel === 'none' ? null : (
-        <IconButton icon="octagon-x" variant="ghost" size="row" label={`${stopLabel(row)} ${name}`} disabledReason={stopHeld(row.cancel)} {...tip(stopHeld(row.cancel) ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`)} onClick={() => {
-          onStop(row);
-        }} />
+        <IconButton
+          icon="octagon-x"
+          variant="ghost"
+          size="row"
+          label={`${stopLabel(row)} ${name}`}
+          disabledReason={stopHeld(row.cancel)}
+          {...tip(
+            stopHeld(row.cancel) ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`,
+          )}
+          onClick={() => {
+            onStop(row);
+          }}
+        />
       )}
     </li>
   );
@@ -135,7 +257,17 @@ type GlanceProps = Pick<RowProps, 'onOpen' | 'onStop' | 'onClear' | 'onUndo'> & 
 };
 
 // The popover unmounts this on close, and with it the clock and the order of the rows.
-function Glance({ all, undoable, shownAs, showAll, records, onOpen, onStop, onClear, onUndo }: GlanceProps) {
+function Glance({
+  all,
+  undoable,
+  shownAs,
+  showAll,
+  records,
+  onOpen,
+  onStop,
+  onClear,
+  onUndo,
+}: GlanceProps) {
   const [before, setHeld] = useState(() => hold(all, undefined, undoable));
   const held = hold(all, before);
   if (held !== before) {
@@ -150,8 +282,12 @@ function Glance({ all, undoable, shownAs, showAll, records, onOpen, onStop, onCl
   // A control may go with what it is for, never the focus: it stays on the row, else in the popover.
   useLayoutEffect(() => {
     if (document.activeElement === document.body) {
-      const row = [...(list?.children ?? [])].find((child) => child.getAttribute('data-activity') === focused.current);
-      (row as HTMLElement | undefined ?? list?.closest<HTMLElement>('[role="dialog"]'))?.focus({ preventScroll: true });
+      const row = [...(list?.children ?? [])].find(
+        (child) => child.getAttribute('data-activity') === focused.current,
+      );
+      ((row as HTMLElement | undefined) ?? list?.closest<HTMLElement>('[role="dialog"]'))?.focus({
+        preventScroll: true,
+      });
     }
   });
 
@@ -172,47 +308,87 @@ function Glance({ all, undoable, shownAs, showAll, records, onOpen, onStop, onCl
 
   const ids = new Set(held.rows.map((row) => row.id));
   const lost = new Set(all.lost);
-  const more = listed(all).filter((row) => windowWorkOf(row) === undefined && !ids.has(row.id)).length;
+  const more = listed(all).filter(
+    (row) => windowWorkOf(row) === undefined && !ids.has(row.id),
+  ).length;
   const later = rows.length - held.opened;
   // What came since the list was opened may not have been seen.
   const offered = new Set(held.rows.slice(0, held.opened).map((row) => row.id));
-  const failed = [...all.failed, ...all.unknown].filter((row) => (held.failed.has(row.id) || offered.has(row.id)) && isOpenFailure(shownAs(row)));
+  const failed = [...all.failed, ...all.unknown].filter(
+    (row) => (held.failed.has(row.id) || offered.has(row.id)) && isOpenFailure(shownAs(row)),
+  );
   const back = [...all.ended, ...all.failed, ...all.unknown].filter((row) => undoable.has(row.id));
   return (
     <>
-      <ul ref={setList} data-run-list="" className={styles.activityRows} style={{ '--_rows': held.opened }} aria-label={OPERATIONS_WORDS.name} onKeyDown={onArrow} onFocus={(event) => {
-        focused.current = event.target.closest('li')?.getAttribute('data-activity') ?? undefined;
-      }}>
-        {rows.map((row, index) => <Row key={row.id} row={row} now={now} lost={lost.has(held.rows[index] ?? row)} undo={undoable.has(row.id)} onOpen={onOpen} onStop={onStop} onClear={onClear} onUndo={onUndo} />)}
+      <ul
+        ref={setList}
+        data-run-list=""
+        className={styles.activityRows}
+        style={{ '--_rows': held.opened }}
+        aria-label={OPERATIONS_WORDS.name}
+        onKeyDown={onArrow}
+        onFocus={(event) => {
+          focused.current = event.target.closest('li')?.getAttribute('data-activity') ?? undefined;
+        }}
+      >
+        {rows.map((row, index) => (
+          <Row
+            key={row.id}
+            row={row}
+            now={now}
+            lost={lost.has(held.rows[index] ?? row)}
+            undo={undoable.has(row.id)}
+            onOpen={onOpen}
+            onStop={onStop}
+            onClear={onClear}
+            onUndo={onUndo}
+          />
+        ))}
       </ul>
       <div className={styles.activityFoot}>
         <span>
-          {showAll === undefined ? null : <Button size="compact" variant="ghost" icon="panel-bottom" onClick={showAll}>{more > 0 ? `Show all · ${String(more)} more` : 'Show all'}</Button>}
+          {showAll === undefined ? null : (
+            <Button size="compact" variant="ghost" icon="panel-bottom" onClick={showAll}>
+              {more > 0 ? `Show all · ${String(more)} more` : 'Show all'}
+            </Button>
+          )}
         </span>
         {later === 0 ? null : (
-          <Button size="compact" variant="ghost" onClick={() => {
-            const last = list?.lastElementChild;
-            last?.scrollIntoView({ block: 'nearest' });
-            (last as HTMLElement | null | undefined)?.focus({ preventScroll: true });
-          }}>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => {
+              const last = list?.lastElementChild;
+              last?.scrollIntoView({ block: 'nearest' });
+              (last as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+            }}
+          >
             {`${String(later)} new`}
           </Button>
         )}
         {back.length < 2 ? null : (
-          <Button size="compact" variant="ghost" onClick={(event) => {
-            if (!isSecond(event)) {
-              onUndo(back);
-            }
-          }}>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={(event) => {
+              if (!isSecond(event)) {
+                onUndo(back);
+              }
+            }}
+          >
             Undo clear
           </Button>
         )}
         {failed.length < 2 ? null : (
-          <Button size="compact" variant="ghost" onClick={(event) => {
-            if (!isSecond(event)) {
-              onClear(failed);
-            }
-          }}>
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={(event) => {
+              if (!isSecond(event)) {
+                onClear(failed);
+              }
+            }}
+          >
             {`Clear ${String(failed.length)}`}
           </Button>
         )}
@@ -227,14 +403,19 @@ function Glance({ all, undoable, shownAs, showAll, records, onOpen, onStop, onCl
  */
 export function ActivityIndicator({ binding }: { readonly binding?: ActivityBinding | undefined }) {
   const work = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
-  const service = useSyncExternalStore(binding?.operations.subscribe ?? never, binding?.operations.getSnapshot ?? noRows);
+  const service = useSyncExternalStore(
+    binding?.operations.subscribe ?? never,
+    binding?.operations.getSnapshot ?? noRows,
+  );
   const panel = useMaybePanel();
   const [open, setOpen] = useState(false);
   const [stopping, setStopping] = useState<Operation>();
   // What was cleared in this window can be brought back while the popover is open, and for some seconds after.
   const [undoable, setUndoable] = useState<ReadonlySet<string>>(() => new Set());
   // What was asked of the host, until the row it was asked of is another: the host's answer.
-  const [asked, setAsked] = useState<ReadonlyMap<string, { readonly row: Operation; readonly dealt: boolean }>>(() => new Map());
+  const [asked, setAsked] = useState<
+    ReadonlyMap<string, { readonly row: Operation; readonly dealt: boolean }>
+  >(() => new Map());
   // One write after the other: an undo never overtakes its clear.
   const writes = useRef(Promise.resolve());
   useEffect(() => {
@@ -256,13 +437,22 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
   const segments = segmentsOf(all, told);
   const [first] = segments;
   const when = useAge(first?.at, first?.class === 'ended' ? successWhen : endedWhen);
-  if (!open && stopping === undefined && segments.length === 0 && [all.failed, all.unknown, all.ended].every((rows) => rows.every(isQuietRead))) {
+  if (
+    !open &&
+    stopping === undefined &&
+    segments.length === 0 &&
+    [all.failed, all.unknown, all.ended].every((rows) => rows.every(isQuietRead))
+  ) {
     return null;
   }
 
   const shown = first?.class === 'ended' && when === '' ? [] : segments;
-  const wordsOf = ({ text, sub, at }: (typeof segments)[number]): string => [text, sub, at === undefined ? undefined : when].filter((part) => part !== undefined).join(' ');
-  const label = shown.length === 0 ? OPERATIONS_WORDS.name : `${OPERATIONS_WORDS.name}: ${shown.map(wordsOf).join(', ')}`;
+  const wordsOf = ({ text, sub, at }: (typeof segments)[number]): string =>
+    [text, sub, at === undefined ? undefined : when].filter((part) => part !== undefined).join(' ');
+  const label =
+    shown.length === 0
+      ? OPERATIONS_WORDS.name
+      : `${OPERATIONS_WORDS.name}: ${shown.map(wordsOf).join(', ')}`;
 
   /** Clears rows, or brings them back, by their own ids. */
   const deal = (rows: readonly Operation[], dealt: boolean): void => {
@@ -293,19 +483,30 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
       });
     };
 
-    mark(rows.map((row) => row.id), dealt);
+    mark(
+      rows.map((row) => row.id),
+      dealt,
+    );
     if (binding === undefined || records.size === 0) {
       return;
     }
 
     const { operations, clearFailed } = binding;
     const current = new Map(service.rows.map((row) => [row.id, row]));
-    setAsked((before) => new Map([...before, ...rows.flatMap((row) => {
-      const now = current.get(row.id);
-      return now === undefined ? [] : [[row.id, { row: now, dealt }] as const];
-    })]));
+    setAsked(
+      (before) =>
+        new Map([
+          ...before,
+          ...rows.flatMap((row) => {
+            const now = current.get(row.id);
+            return now === undefined ? [] : [[row.id, { row: now, dealt }] as const];
+          }),
+        ]),
+    );
     writes.current = writes.current.then(async () => {
-      const refused = await (dealt ? operations.clear([...records.keys()]) : operations.restore([...records.keys()]));
+      const refused = await (dealt
+        ? operations.clear([...records.keys()])
+        : operations.restore([...records.keys()]));
       if (refused.length === 0) {
         return;
       }
@@ -326,46 +527,100 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
     <div className={styles.activity}>
       <Popover
         label={label}
-        description={first !== undefined && first.at !== undefined ? counted(all, first.class)[0]?.message : undefined}
+        description={
+          first !== undefined && first.at !== undefined
+            ? counted(all, first.class)[0]?.message
+            : undefined
+        }
         align="end"
         width="wide"
         open={open}
         onOpenChange={setOpen}
         data-shell-part="activity"
-        face={shown.length === 0 ? <><Icon name={OPERATIONS_ICON} />{OPERATIONS_WORDS.name}</> : shown.map((segment) => (
-          <span key={segment.class} className={styles.activitySegment} data-class={segment.isQuiet ? 'quiet' : segment.isCutShort ? 'look' : segment.class}>
-            <Icon name={segment.isQuiet ? 'circle-minus' : CLASS_GLYPHS[segment.isCutShort ? 'look' : segment.class]} motion={segment.class === 'running' ? 'spin' : undefined} />
-            <span className={styles.activityCaption}>{segment.text}</span>{' '}
-            {segment.sub === undefined ? null : <span className={styles.activityStep} data-ov-clip="">{segment.sub}{segment.at === undefined ? '' : ` ${when}`}</span>}{' '}
-          </span>
-        ))}
+        face={
+          shown.length === 0 ? (
+            <>
+              <Icon name={OPERATIONS_ICON} />
+              {OPERATIONS_WORDS.name}
+            </>
+          ) : (
+            shown.map((segment) => (
+              <span
+                key={segment.class}
+                className={styles.activitySegment}
+                data-class={segment.isQuiet ? 'quiet' : segment.isCutShort ? 'look' : segment.class}
+              >
+                <Icon
+                  name={
+                    segment.isQuiet
+                      ? 'circle-minus'
+                      : CLASS_GLYPHS[segment.isCutShort ? 'look' : segment.class]
+                  }
+                  motion={segment.class === 'running' ? 'spin' : undefined}
+                />
+                <span className={styles.activityCaption}>{segment.text}</span>{' '}
+                {segment.sub === undefined ? null : (
+                  <span className={styles.activityStep} data-ov-clip="">
+                    {segment.sub}
+                    {segment.at === undefined ? '' : ` ${when}`}
+                  </span>
+                )}{' '}
+              </span>
+            ))
+          )
+        }
       >
-        {service.unavailable === undefined ? null : <Text as="p" tone="muted">{OPERATIONS_UNAVAILABLE.title}</Text>}
-        <Glance all={all} undoable={undoable} shownAs={shownAs} records={binding?.operations} showAll={panel === null || binding === undefined ? undefined : () => {
-          setOpen(false);
-          panel.store.show({ tool: OPERATIONS_TOOL_ID });
-        }} onOpen={(row, event) => {
-          setOpen(false);
-          if (row.subject !== undefined && binding !== undefined) {
-            if (row.unread !== undefined) {
-              void binding.operations.markRead([recordOf(row)]);
-            }
-
-            binding.open(row.subject, event);
+        {service.unavailable === undefined ? null : (
+          <Text as="p" tone="muted">
+            {OPERATIONS_UNAVAILABLE.title}
+          </Text>
+        )}
+        <Glance
+          all={all}
+          undoable={undoable}
+          shownAs={shownAs}
+          records={binding?.operations}
+          showAll={
+            panel === null || binding === undefined
+              ? undefined
+              : () => {
+                  setOpen(false);
+                  panel.store.show({ tool: OPERATIONS_TOOL_ID });
+                }
           }
-        }} onStop={(row) => {
-          // A question takes the place of the popover. Where none comes, the row shows what became of it.
-          setOpen(onlyWatches(row));
-          setStopping(row);
-        }} onClear={(rows) => {
-          deal(rows, true);
-        }} onUndo={(rows) => {
-          deal(rows, false);
-        }} />
+          onOpen={(row, event) => {
+            setOpen(false);
+            if (row.subject !== undefined && binding !== undefined) {
+              if (row.unread !== undefined) {
+                void binding.operations.markRead([recordOf(row)]);
+              }
+
+              binding.open(row.subject, event);
+            }
+          }}
+          onStop={(row) => {
+            // A question takes the place of the popover. Where none comes, the row shows what became of it.
+            setOpen(onlyWatches(row));
+            setStopping(row);
+          }}
+          onClear={(rows) => {
+            deal(rows, true);
+          }}
+          onUndo={(rows) => {
+            deal(rows, false);
+          }}
+        />
       </Popover>
-      {stopping === undefined || binding === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, service.rows)} operations={binding.operations} onClose={() => {
-        setStopping(undefined);
-      }} />}
+      {stopping === undefined || binding === undefined ? null : (
+        <StopQuestion
+          row={stopping}
+          ended={hasEnded(stopping, service.rows)}
+          operations={binding.operations}
+          onClose={() => {
+            setStopping(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

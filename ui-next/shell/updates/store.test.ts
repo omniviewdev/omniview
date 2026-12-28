@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createUpdates, MODAL_RETRY_MS, PLUGIN_READ_IDLE_MS, RESTART_WAIT_MS, type Updates } from './store';
+import {
+  createUpdates,
+  MODAL_RETRY_MS,
+  PLUGIN_READ_IDLE_MS,
+  RESTART_WAIT_MS,
+  type Updates,
+} from './store';
 import { available, fakeHost, gadgetUpdate, wireStatus, type FakeHost } from './testing';
 
 beforeEach(() => {
@@ -11,7 +17,10 @@ afterEach(() => {
 
 const settle = async (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-async function started(host: FakeHost, options: { main?: boolean; modalOpen?: () => boolean } = {}): Promise<Updates> {
+async function started(
+  host: FakeHost,
+  options: { main?: boolean; modalOpen?: () => boolean } = {},
+): Promise<Updates> {
   const updates = createUpdates(host.client, { modalOpen: options.modalOpen });
   updates.attach({ main: options.main ?? true });
   await settle();
@@ -22,9 +31,12 @@ describe('the status', () => {
   it('drops an answer that is older than an event', async () => {
     const host = fakeHost();
     let answer: (value: unknown) => void = () => undefined;
-    host.client.status.mockImplementationOnce(async () => new Promise((resolve) => {
-      answer = resolve;
-    }));
+    host.client.status.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
     const updates = await started(host);
 
     host.changed(available());
@@ -36,7 +48,11 @@ describe('the status', () => {
 
   it('reads missing members as empty', async () => {
     const updates = await started(fakeHost({ state: 'idle' }));
-    expect(updates.getSnapshot().status).toMatchObject({ changes: [], installProblem: '', installation: { manager: '' } });
+    expect(updates.getSnapshot().status).toMatchObject({
+      changes: [],
+      installProblem: '',
+      installation: { manager: '' },
+    });
   });
 });
 
@@ -49,7 +65,10 @@ describe('a failed call', () => {
       throw new Error('updater: all providers failed: No release has been published.');
     });
     await updates.check();
-    expect(updates.getSnapshot()).toMatchObject({ error: '', status: { error: 'No release has been published.' } });
+    expect(updates.getSnapshot()).toMatchObject({
+      error: '',
+      status: { error: 'No release has been published.' },
+    });
   });
 });
 
@@ -83,9 +102,12 @@ describe('plugin updates', () => {
   it('makes one more read for everything asked while one is under way', async () => {
     const host = fakeHost();
     let finish: (value: unknown) => void = () => undefined;
-    host.client.pluginUpdates.mockImplementationOnce(async () => new Promise((resolve) => {
-      finish = resolve;
-    }));
+    host.client.pluginUpdates.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     const updates = await started(host);
     host.emit('plugin/init_complete');
     await settle();
@@ -122,9 +144,12 @@ describe('plugin updates', () => {
   it('keeps the read asked for during one that fails', async () => {
     const host = fakeHost();
     let fail: (reason: Error) => void = () => undefined;
-    host.client.pluginUpdates.mockImplementationOnce(async () => new Promise((_, reject) => {
-      fail = reject;
-    }));
+    host.client.pluginUpdates.mockImplementationOnce(
+      async () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
     await started(host);
     host.emit('plugin/init_complete');
     await settle();
@@ -181,13 +206,16 @@ describe('opening', () => {
     expect(host.client.check).toHaveBeenCalledOnce();
   });
 
-  it.each(['checking', 'downloading', 'verifying', 'installing'])('does not check while the update is %s', async (state) => {
-    const host = fakeHost(available({ state }));
-    await started(host);
-    host.emit('update/open', { check: true });
-    await settle();
-    expect(host.client.check).not.toHaveBeenCalled();
-  });
+  it.each(['checking', 'downloading', 'verifying', 'installing'])(
+    'does not check while the update is %s',
+    async (state) => {
+      const host = fakeHost(available({ state }));
+      await started(host);
+      host.emit('update/open', { check: true });
+      await settle();
+      expect(host.client.check).not.toHaveBeenCalled();
+    },
+  );
 
   it('checks for something newer while an update is staged', async () => {
     const host = fakeHost(available({ state: 'ready' }));
@@ -228,10 +256,16 @@ describe('restart', () => {
     const updates = await started(host);
     await updates.restart();
     host.changed(available({ state: 'installing' }));
-    expect(updates.getSnapshot()).toMatchObject({ status: { state: 'ready' }, restart: { phase: 'restarting' } });
+    expect(updates.getSnapshot()).toMatchObject({
+      status: { state: 'ready' },
+      restart: { phase: 'restarting' },
+    });
 
     host.changed(available({ state: 'ready', error: 'The swap failed.' }));
-    expect(updates.getSnapshot()).toMatchObject({ status: { error: 'The swap failed.' }, restart: { phase: 'none' } });
+    expect(updates.getSnapshot()).toMatchObject({
+      status: { error: 'The swap failed.' },
+      restart: { phase: 'none' },
+    });
     await settle(RESTART_WAIT_MS);
     expect(updates.getSnapshot().restart.phase).toBe('none');
   });
@@ -258,7 +292,13 @@ describe('restart', () => {
   it('says nothing of a restart that the person took back', async () => {
     const host = fakeHost(available({ state: 'ready' }));
     const updates = await started(host);
-    host.client.restart.mockRejectedValueOnce({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' });
+    host.client.restart.mockRejectedValueOnce({
+      type: 'omniview:action/declined',
+      code: 'DECLINED',
+      title: 'Declined',
+      status: 499,
+      detail: 'The request was not approved.',
+    });
     await updates.restart();
     expect(updates.getSnapshot()).toMatchObject({ restart: { phase: 'none' }, error: '' });
   });
@@ -271,7 +311,10 @@ describe('restart', () => {
       throw new Error('active work would be lost; confirm restart');
     });
     await updates.restart();
-    expect(updates.getSnapshot().restart).toEqual({ phase: 'confirm', work: [{ kind: 'terminal', description: 'A shell' }] });
+    expect(updates.getSnapshot().restart).toEqual({
+      phase: 'confirm',
+      work: [{ kind: 'terminal', description: 'A shell' }],
+    });
 
     await updates.restartAnyway();
     expect(host.client.restart).toHaveBeenLastCalledWith(true);
@@ -280,8 +323,16 @@ describe('restart', () => {
 });
 
 describe('one press for all plugins', () => {
-  const cog = { ...gadgetUpdate, pluginID: 'cog', name: 'Cog', release: { version: '1.2.0', previousRevision: 'c1', artifactChecksum: 'cog-bytes' } };
-  const gadget = { ...gadgetUpdate, release: { ...gadgetUpdate.release, artifactChecksum: 'listed-bytes' } };
+  const cog = {
+    ...gadgetUpdate,
+    pluginID: 'cog',
+    name: 'Cog',
+    release: { version: '1.2.0', previousRevision: 'c1', artifactChecksum: 'cog-bytes' },
+  };
+  const gadget = {
+    ...gadgetUpdate,
+    release: { ...gadgetUpdate.release, artifactChecksum: 'listed-bytes' },
+  };
 
   it('does not say that a pass could not start where it did, and ended on an error', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -297,7 +348,11 @@ describe('one press for all plugins', () => {
 
     await updates.updateAll();
 
-    expect(updates.getSnapshot()).toMatchObject({ updating: false, step: undefined, unstarted: false });
+    expect(updates.getSnapshot()).toMatchObject({
+      updating: false,
+      step: undefined,
+      unstarted: false,
+    });
     warned.mockRestore();
   });
 
@@ -308,13 +363,17 @@ describe('one press for all plugins', () => {
     await updates.check();
     // The same version of the same registry and channel, published again with other bytes while the pass is at the first plugin.
     host.client.install.mockImplementationOnce(async () => {
-      host.held.plugins = { available: [{ ...gadget, release: { ...gadget.release, artifactChecksum: 'other-bytes' } }] };
+      host.held.plugins = {
+        available: [{ ...gadget, release: { ...gadget.release, artifactChecksum: 'other-bytes' } }],
+      };
     });
 
     await updates.updateAll();
 
     expect(host.client.install.mock.calls.map(([id]) => id)).toEqual(['cog']);
-    expect(updates.getSnapshot().plugins.available.map(({ pluginID }) => pluginID)).toEqual(['gadget']);
+    expect(updates.getSnapshot().plugins.available.map(({ pluginID }) => pluginID)).toEqual([
+      'gadget',
+    ]);
   });
 
   it('leaves a plugin alone that the person kept running, and goes on with the next', async () => {
@@ -322,7 +381,13 @@ describe('one press for all plugins', () => {
     host.held.plugins = { available: [cog, gadget] };
     const updates = await started(host);
     await updates.check();
-    host.client.install.mockRejectedValueOnce({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' });
+    host.client.install.mockRejectedValueOnce({
+      type: 'omniview:action/declined',
+      code: 'DECLINED',
+      title: 'Declined',
+      status: 499,
+      detail: 'The request was not approved.',
+    });
 
     await updates.updateAll();
 
@@ -342,7 +407,11 @@ describe('one press for all plugins', () => {
 
     await updates.updateAll();
 
-    expect(updates.getSnapshot()).toMatchObject({ updating: false, updated: 2, plugins: { available: [] } });
+    expect(updates.getSnapshot()).toMatchObject({
+      updating: false,
+      updated: 2,
+      plugins: { available: [] },
+    });
     await updates.updateAll();
     expect(host.client.install).toHaveBeenCalledTimes(2);
     warned.mockRestore();

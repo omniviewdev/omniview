@@ -14,7 +14,10 @@ const NONE: readonly KeptFiles[] = [];
 
 /** `undefined` while the host has not said: nothing read yet, or the latest read failed (also while it is tried again), whatever an earlier one said. That is not the answer that nothing was kept. */
 export function useKeptFiles(source: KeptSource | undefined): readonly KeptFiles[] | undefined {
-  const { data, isError, failureCount } = useQuery({ queryKey: KEPT_FILES, queryFn: source === undefined ? skipToken : async () => source.read() });
+  const { data, isError, failureCount } = useQuery({
+    queryKey: KEPT_FILES,
+    queryFn: source === undefined ? skipToken : async () => source.read(),
+  });
   if (source === undefined) {
     return NONE;
   }

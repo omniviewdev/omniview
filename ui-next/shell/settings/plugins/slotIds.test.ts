@@ -7,13 +7,21 @@ describe('the key a declared view name is looked up under', () => {
     expect(parseSlotKey('plugin:acme:swatch')).toEqual({ pluginId: 'acme', id: 'swatch' });
   });
 
-  it('names nothing on a plugin\'s page for a host slot, another plugin\'s name, or a malformed one', () => {
-    for (const declared of ['host:keymap', 'host:theme-picker', 'plugin:other:swatch', 'plugin:', 'plugin:a/b', 'swatch', '']) {
+  it("names nothing on a plugin's page for a host slot, another plugin's name, or a malformed one", () => {
+    for (const declared of [
+      'host:keymap',
+      'host:theme-picker',
+      'plugin:other:swatch',
+      'plugin:',
+      'plugin:a/b',
+      'swatch',
+      '',
+    ]) {
       expect(slotKeyOf('acme', declared), declared).toBeUndefined();
     }
   });
 
-  it('leaves a name of the host\'s own pages as declared', () => {
+  it("leaves a name of the host's own pages as declared", () => {
     expect(slotKeyOf(undefined, 'host:keymap')).toBe('host:keymap');
     expect(slotKeyOf(undefined, undefined)).toBeUndefined();
   });

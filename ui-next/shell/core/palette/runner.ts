@@ -1,6 +1,14 @@
 import { isObject } from '../tabs/json';
 import { candidateOf, type Cand, type Owner } from './results';
-import { LIMITS, TIMING, type ErrorHook, type Provider, type Scheduler, type SearchScope, type SourceState } from './types';
+import {
+  LIMITS,
+  TIMING,
+  type ErrorHook,
+  type Provider,
+  type Scheduler,
+  type SearchScope,
+  type SourceState,
+} from './types';
 
 // Both lanes share a concurrency cap and one deadline. Each answer is told as it comes.
 
@@ -57,7 +65,11 @@ export type Runner = {
   /**
    * Supersedes everything in flight. Every source settles within `TIMING.timeout` after the last applicable debounce (no debounce when immediate).
    */
-  readonly begin: (request: Request, sources: readonly AsyncSource[], options: { readonly immediate: boolean }) => void;
+  readonly begin: (
+    request: Request,
+    sources: readonly AsyncSource[],
+    options: { readonly immediate: boolean },
+  ) => void;
   /** Asks one source again at once; `@live` asks every source whose live updates stopped. */
   readonly retry: (id: string) => boolean;
   /** Asks again every source that failed. Returns how many. */
@@ -74,23 +86,48 @@ export type Runner = {
 
 type Mode = 'search' | 'retry' | 'refresh';
 type Work = { readonly previous: Answer; readonly mode: Mode; readonly lane?: Lane };
-type Run = { readonly work: Work; readonly controller: AbortController; readonly startedAt: number; timer: unknown };
+type Run = {
+  readonly work: Work;
+  readonly controller: AbortController;
+  readonly startedAt: number;
+  timer: unknown;
+};
 type Lane = { readonly delay: number; ready: boolean; timer: unknown };
 type Deadline = { readonly at: number; timer: unknown };
 
 const LIVE_STATES: readonly SourceState[] = ['ready', 'partial', 'limited'];
 const NO_SCOPE: SearchScope = { plugin: null, chips: [], scope: null, kind: 'all' };
 /** A source of the host's own whose index is in memory: the list waits a moment for it. */
-export const isLocal = ({ provider }: AsyncSource): boolean => provider.plugin === 'host' && provider.local === true;
+export const isLocal = ({ provider }: AsyncSource): boolean =>
+  provider.plugin === 'host' && provider.local === true;
 
-const blank = (source: AsyncSource, query: string): Answer => Object.freeze({ id: source.id, source, state: 'pending', rows: [], query, limited: 0, partial: false, live: true, message: '', coverage: '', word: '', attempts: 0, invalid: 0, ms: 0, doneAt: 0 });
+const blank = (source: AsyncSource, query: string): Answer =>
+  Object.freeze({
+    id: source.id,
+    source,
+    state: 'pending',
+    rows: [],
+    query,
+    limited: 0,
+    partial: false,
+    live: true,
+    message: '',
+    coverage: '',
+    word: '',
+    attempts: 0,
+    invalid: 0,
+    ms: 0,
+    doneAt: 0,
+  });
 
 /** What a provider's answer says, read. A list of candidates, or `{ rows, limited?, partial?, live?, message? }`; anything else is a failure of the provider. */
 function normalise(source: AsyncSource, result: unknown): Partial<Answer> {
   const object = isObject(result) && !Array.isArray(result) ? result : undefined;
   const list: unknown = Array.isArray(result) ? result : object?.rows;
   if (!Array.isArray(list)) {
-    throw new TypeError('A search provider must answer with a list of candidates, or an object with `rows`.');
+    throw new TypeError(
+      'A search provider must answer with a list of candidates, or an object with `rows`.',
+    );
   }
 
   const rows: Cand[] = [];
@@ -106,26 +143,61 @@ function normalise(source: AsyncSource, result: unknown): Partial<Answer> {
     }
   }
 
-  const declared = typeof object?.limited === 'number' && Number.isFinite(object.limited) ? Math.floor(object.limited) : 0;
+  const declared =
+    typeof object?.limited === 'number' && Number.isFinite(object.limited)
+      ? Math.floor(object.limited)
+      : 0;
   const total = Math.max(declared, list.length > source.limit ? list.length : 0);
   const limited = total > rows.length ? total : 0;
   const partial = object?.partial === true;
   const state: SourceState = partial ? 'partial' : limited > 0 ? 'limited' : 'ready';
-  return { state, rows, limited, partial, live: object?.live !== false, message: typeof object?.message === 'string' ? object.message : '', coverage: typeof object?.coverage === 'string' ? object.coverage : '', word: '', invalid };
+  return {
+    state,
+    rows,
+    limited,
+    partial,
+    live: object?.live !== false,
+    message: typeof object?.message === 'string' ? object.message : '',
+    coverage: typeof object?.coverage === 'string' ? object.coverage : '',
+    word: '',
+    invalid,
+  };
 }
 
-const wordOf = (error: unknown): string => (isObject(error) && typeof error.word === 'string' && error.word !== '' ? error.word : 'Unavailable');
+const wordOf = (error: unknown): string =>
+  isObject(error) && typeof error.word === 'string' && error.word !== ''
+    ? error.word
+    : 'Unavailable';
 const messageOf = (error: unknown, fallback: string): string => {
-  const message = isObject(error) && typeof error.message === 'string' ? error.message : typeof error === 'string' ? error : '';
+  const message =
+    isObject(error) && typeof error.message === 'string'
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : '';
   return message === '' ? fallback : message;
 };
 
-const failure = (state: 'error' | 'timeout', word: string, message: string): Partial<Answer> =>
-  ({ state, word, message, rows: [], limited: 0, partial: false, live: true, coverage: '', invalid: 0 });
+const failure = (state: 'error' | 'timeout', word: string, message: string): Partial<Answer> => ({
+  state,
+  word,
+  message,
+  rows: [],
+  limited: 0,
+  partial: false,
+  live: true,
+  coverage: '',
+  invalid: 0,
+});
 
-const timeoutOf = (source: AsyncSource, elapsed: number): Partial<Answer> => failure('timeout', 'Timed out', elapsed >= TIMING.timeout
-  ? `${source.title} didn't answer in ${String(TIMING.timeout / 1000)} seconds.`
-  : `${source.title} did not answer.`);
+const timeoutOf = (source: AsyncSource, elapsed: number): Partial<Answer> =>
+  failure(
+    'timeout',
+    'Timed out',
+    elapsed >= TIMING.timeout
+      ? `${source.title} didn't answer in ${String(TIMING.timeout / 1000)} seconds.`
+      : `${source.title} did not answer.`,
+  );
 
 export function createRunner(options: RunnerOptions): Runner {
   const { scheduler, onAnswer, onSettled, onError } = options;
@@ -236,7 +308,12 @@ export function createRunner(options: RunnerOptions): Runner {
 
     pumping = true;
     try {
-      while (queue.length > 0 && runs.size < LIMITS.inFlight && deadline !== undefined && scheduler.now() < deadline.at) {
+      while (
+        queue.length > 0 &&
+        runs.size < LIMITS.inFlight &&
+        deadline !== undefined &&
+        scheduler.now() < deadline.at
+      ) {
         const index = queue.findIndex((work) => work.lane?.ready !== false);
         const work = queue[index];
         if (work === undefined) {
@@ -260,7 +337,12 @@ export function createRunner(options: RunnerOptions): Runner {
   function start(work: Work, cutoff: Deadline): void {
     const { mode, previous } = work;
     const { id, query, source } = previous;
-    const run: Run = { work, controller: new AbortController(), startedAt: scheduler.now(), timer: undefined };
+    const run: Run = {
+      work,
+      controller: new AbortController(),
+      startedAt: scheduler.now(),
+      timer: undefined,
+    };
     const timeoutAt = Math.min(run.startedAt + TIMING.timeout, cutoff.at);
     runs.set(id, run);
     const current = (): boolean => runs.get(id) === run;
@@ -313,7 +395,10 @@ export function createRunner(options: RunnerOptions): Runner {
         onError(error, `search() of ${id}`);
       }
 
-      finish(failure('error', wordOf(error), messageOf(error, `${source.title} did not answer.`)), now);
+      finish(
+        failure('error', wordOf(error), messageOf(error, `${source.title} did not answer.`)),
+        now,
+      );
     };
 
     // An early local run still gets no more than its own timeout.
@@ -331,16 +416,21 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
 
-    answer.then((result) => {
-      const now = observedAt();
-      if (now !== undefined) {
-        finish(normalise(source, result), now);
-      }
-    }).catch(fail);
+    answer
+      .then((result) => {
+        const now = observedAt();
+        if (now !== undefined) {
+          finish(normalise(source, result), now);
+        }
+      })
+      .catch(fail);
   }
 
   const enqueue = (previous: Answer, mode: Mode): void => {
-    update(previous.id, { state: 'pending', attempts: previous.attempts + (mode === 'retry' ? 1 : 0) });
+    update(previous.id, {
+      state: 'pending',
+      attempts: previous.attempts + (mode === 'retry' ? 1 : 0),
+    });
     queue.push({ previous, mode });
   };
 
@@ -406,9 +496,12 @@ export function createRunner(options: RunnerOptions): Runner {
       armDeadline(debounce);
     },
 
-    retry: (id) => retryWhere(id === '@live'
-      ? (answer) => !answer.live && LIVE_STATES.includes(answer.state)
-      : (answer) => answer.id === id) > 0,
+    retry: (id) =>
+      retryWhere(
+        id === '@live'
+          ? (answer) => !answer.live && LIVE_STATES.includes(answer.state)
+          : (answer) => answer.id === id,
+      ) > 0,
     retryAll: () => retryWhere(({ state }) => state === 'error' || state === 'timeout'),
 
     refresh: (id, invalidate) => {

@@ -1,4 +1,10 @@
-import { isExtensionIdSegment, isExtensionOwnerId, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  isExtensionIdSegment,
+  isExtensionOwnerId,
+  readViewParams,
+  VIEW_ADDRESS_BYTES,
+  type ViewParams,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { equalJson, fitsUtf8, isPlainObject, stableJson, strictJson } from './json';
 import type { ExtensionViewRoute, Json, Params, Route, TabRoute } from './types';
 
@@ -6,7 +12,8 @@ import type { ExtensionViewRoute, Json, Params, Route, TabRoute } from './types'
 // that says nothing left out), frozen, and equal to another route by what it holds, never by how it was written.
 
 /** A parameter that is absent, null or empty names nothing: `{ item: '' }` and `{}` are one route. */
-const says = (value: Json | undefined): value is Json => value !== undefined && value !== null && value !== '';
+const says = (value: Json | undefined): value is Json =>
+  value !== undefined && value !== null && value !== '';
 
 /** Plugin-facing APIs can supply only ordinary pages, never a tagged host location. */
 export function normaliseRoute(input: unknown): Route | undefined {
@@ -15,7 +22,12 @@ export function normaliseRoute(input: unknown): Route | undefined {
 
 function pageRoute(input: Record<string, unknown>): Route | undefined {
   const { plugin, contribution, params } = input;
-  if (typeof plugin !== 'string' || typeof contribution !== 'string' || plugin.trim() === '' || contribution.trim() === '') {
+  if (
+    typeof plugin !== 'string' ||
+    typeof contribution !== 'string' ||
+    plugin.trim() === '' ||
+    contribution.trim() === ''
+  ) {
     return undefined;
   }
 
@@ -44,26 +56,47 @@ function pageRoute(input: Record<string, unknown>): Route | undefined {
     }
   }
 
-  return Object.freeze({ plugin: plugin.trim(), contribution: contribution.trim(), params: Object.freeze(kept) });
+  return Object.freeze({
+    plugin: plugin.trim(),
+    contribution: contribution.trim(),
+    params: Object.freeze(kept),
+  });
 }
 
-const VIEW_MEMBERS: Record<keyof ExtensionViewRoute, true> = { kind: true, plugin: true, point: true, offer: true, connection: true, params: true };
+const VIEW_MEMBERS: Record<keyof ExtensionViewRoute, true> = {
+  kind: true,
+  plugin: true,
+  point: true,
+  offer: true,
+  connection: true,
+  params: true,
+};
 const CONNECTION_BYTES = 2 * 1024;
 
 /** The address of a view: the hash that opens it, its connection and its parameters in the query. Of a location that `normaliseExtensionView` has taken. */
 export function viewAddress(route: ExtensionViewRoute): string {
-  const path = [route.plugin, route.point, ...route.offer.split('/')].map(encodeURIComponent).join('/');
-  const query = [...(route.connection === undefined ? [] : [['connection', route.connection] as const]), ...Object.entries(route.params ?? {})]
-    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
+  const path = [route.plugin, route.point, ...route.offer.split('/')]
+    .map(encodeURIComponent)
+    .join('/');
+  const query = [
+    ...(route.connection === undefined ? [] : [['connection', route.connection] as const]),
+    ...Object.entries(route.params ?? {}),
+  ]
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+    .join('&');
   return `#~view/1/${path}${query === '' ? '' : `?${query}`}`;
 }
 
 /** Whether two locations are one view in one place, whatever parameters it has there. */
 export const sameView = (a: ExtensionViewRoute, b: ExtensionViewRoute): boolean =>
-  a.plugin === b.plugin && a.point === b.point && a.offer === b.offer && a.connection === b.connection;
+  a.plugin === b.plugin &&
+  a.point === b.point &&
+  a.offer === b.offer &&
+  a.connection === b.connection;
 
 /** Whether two routes are of one place: a view whatever its parameters, a page by the whole of its route. What a tab holds of its place (what its view said of itself, what was started from it) stays between two such. */
-export const sameMount = (a: TabRoute, b: TabRoute): boolean => (a.kind === 'extension-view' ? b.kind === 'extension-view' && sameView(a, b) : sameRoute(a, b));
+export const sameMount = (a: TabRoute, b: TabRoute): boolean =>
+  a.kind === 'extension-view' ? b.kind === 'extension-view' && sameView(a, b) : sameRoute(a, b);
 
 /**
  * The closed locator accepted in history, saved tabs, transfers and hashes. Never carry arbitrary props across this boundary. Parameters that are not taken (`readViewParams`, or an address over `VIEW_ADDRESS_BYTES`) are left out and
@@ -81,20 +114,38 @@ export function normaliseExtensionView(input: unknown): ExtensionViewRoute | und
   }
 
   const { plugin, point, offer, connection, params } = input;
-  if (!isExtensionOwnerId(plugin) || !isExtensionIdSegment(point) || typeof offer !== 'string' || offer.length > 257) {
+  if (
+    !isExtensionOwnerId(plugin) ||
+    !isExtensionIdSegment(point) ||
+    typeof offer !== 'string' ||
+    offer.length > 257
+  ) {
     return undefined;
   }
 
   const slash = offer.indexOf('/');
-  if (slash < 1 || !isExtensionOwnerId(offer.slice(0, slash)) || !isExtensionIdSegment(offer.slice(slash + 1))) {
+  if (
+    slash < 1 ||
+    !isExtensionOwnerId(offer.slice(0, slash)) ||
+    !isExtensionIdSegment(offer.slice(slash + 1))
+  ) {
     return undefined;
   }
 
-  if (connection !== undefined && (typeof connection !== 'string' || connection === '' || !fitsUtf8(connection, CONNECTION_BYTES))) {
+  if (
+    connection !== undefined &&
+    (typeof connection !== 'string' || connection === '' || !fitsUtf8(connection, CONNECTION_BYTES))
+  ) {
     return undefined;
   }
 
-  const bare: ExtensionViewRoute = { kind: 'extension-view', plugin, point, offer, ...(connection === undefined ? {} : { connection }) };
+  const bare: ExtensionViewRoute = {
+    kind: 'extension-view',
+    plugin,
+    point,
+    offer,
+    ...(connection === undefined ? {} : { connection }),
+  };
   const read = params === undefined ? undefined : readViewParams(params);
   if (read !== undefined && 'params' in read && Object.keys(read.params).length > 0) {
     const full: ExtensionViewRoute = { ...bare, params: read.params };
@@ -133,7 +184,8 @@ export function sameRoute(a: TabRoute, b: TabRoute): boolean {
 }
 
 /** The text of a route's parameters, empty when there are none: a key does not depend on the order they were written in. */
-export const paramsText = (params: Params): string => (Object.keys(params).length === 0 ? '' : stableJson(params));
+export const paramsText = (params: Params): string =>
+  Object.keys(params).length === 0 ? '' : stableJson(params);
 
 /** True when `want` names a parameter that `shown` does not hold equal: a request that asks for more than the page already shows (ch16 K1). */
 export function routeSays(want: Route, shown: Route): boolean {

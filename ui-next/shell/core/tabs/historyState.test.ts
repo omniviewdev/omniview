@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, LIMITS, restoreTabs, STATE_VERSION, type Json, type Tab, type TabsState } from './index';
-import { boot, cloudPage, FIXTURE_PLUGINS, hostPage, pageTabOf as tab, stackPage, type Harness } from './testing';
+import {
+  checkInvariants,
+  LIMITS,
+  restoreTabs,
+  STATE_VERSION,
+  type Json,
+  type Tab,
+  type TabsState,
+} from './index';
+import {
+  boot,
+  cloudPage,
+  FIXTURE_PLUGINS,
+  hostPage,
+  pageTabOf as tab,
+  stackPage,
+  type Harness,
+} from './testing';
 
 // What a tab's history keeps of the page (H7). A history entry carries the page state of the page it LEFT: Back and Forward give it back. A navigation to a place starts with a
 // clean page, but for a place the tab has been at before, which opens as it was left, except where it was scrolled (the mock keeps a list's state per tab while the list is the same,
@@ -17,7 +33,9 @@ const stateOf = (h: Harness, id: string): Json => tab(h, id).pageState;
 const savedOf = (h: Harness, id: string): readonly Json[] | undefined => tab(h, id).history.states;
 
 /** A tab on the list, with the page state a person would have left on it. */
-function onList(state: Json = { sort: 'name', search: 'web', filter: 'failed', scroll: { top: 120 } }) {
+function onList(
+  state: Json = { sort: 'name', search: 'web', filter: 'failed', scroll: { top: 120 } },
+) {
   const h = boot({ home: false });
   const a = h.open(list);
   h.store.setPageState(a, state);
@@ -112,7 +130,11 @@ describe('Back and Forward: a history entry carries the page state of the page i
     expect(stateOf(h, a)).toEqual({ n: 1 });
     h.store.navigate(a, item('i-9'));
     expect(h.store.canForward(a)).toBe(false);
-    expect(tab(h, a).history.entries.map((entry) => entry.params.item)).toEqual([undefined, 'i-1', 'i-9']);
+    expect(tab(h, a).history.entries.map((entry) => entry.params.item)).toEqual([
+      undefined,
+      'i-1',
+      'i-9',
+    ]);
     // The state of the page that was ahead ({ n: 2 }) is gone with its entry.
     expect(savedOf(h, a)).toEqual([{ n: 0 }, { n: 1 }, null]);
     h.store.back(a);
@@ -138,7 +160,7 @@ describe('Back and Forward: a history entry carries the page state of the page i
     expect(heard).toHaveLength(3);
   });
 
-  it('changes nothing when the step asks about unsaved changes and is not confirmed, and gives the entry\'s state when it is', () => {
+  it("changes nothing when the step asks about unsaved changes and is not confirmed, and gives the entry's state when it is", () => {
     const { h, a, state } = onList();
     h.store.navigate(a, item('i-1'));
     h.store.setPageState(a, { draft: true });
@@ -177,7 +199,9 @@ describe('a scope change, an in-page change and a reload', () => {
     h.store.setPageState(a, { page: 'first' });
     h.store.navigate(a, stackPage('service', { connection: 'one', group: 'g', name: 'api' }));
     h.store.setPageState(a, { page: 'detail' });
-    h.store.navigate(a, stackPage('service', { connection: 'two', group: 'g', name: 'api' }), { history: 'replace' });
+    h.store.navigate(a, stackPage('service', { connection: 'two', group: 'g', name: 'api' }), {
+      history: 'replace',
+    });
     expect(stateOf(h, a)).toBeNull();
     expect(savedOf(h, a)).toEqual([{ page: 'first' }, null]);
     h.store.back(a);
@@ -185,17 +209,23 @@ describe('a scope change, an in-page change and a reload', () => {
     sound(h);
   });
 
-  it('keeps the page\'s state and the saved ones for a change inside the page, which replaces the entry and pushes nothing', () => {
+  it("keeps the page's state and the saved ones for a change inside the page, which replaces the entry and pushes nothing", () => {
     const { h, a, state } = onList();
     h.store.navigate(a, item('i-1'));
     h.store.setPageState(a, { tab: 'overview' });
-    expect(h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { item: 'i-1', tab: 'monitoring' } })).toMatchObject({ status: 'done' });
+    expect(
+      h.store.replace(a, {
+        plugin: 'cloud',
+        contribution: 'instances',
+        params: { item: 'i-1', tab: 'monitoring' },
+      }),
+    ).toMatchObject({ status: 'done' });
     expect(stateOf(h, a)).toEqual({ tab: 'overview' });
     expect(savedOf(h, a)).toEqual([state, null]);
     sound(h);
   });
 
-  it('keeps the page\'s state and the saved ones when the page is drawn again', () => {
+  it("keeps the page's state and the saved ones when the page is drawn again", () => {
     const { h, a, state } = onList();
     h.store.navigate(a, item('i-1'));
     h.store.setPageState(a, { tab: 'overview' });
@@ -216,7 +246,13 @@ describe('a scope change, an in-page change and a reload', () => {
       return;
     }
 
-    h.world.install({ ...cloud, complete: (route) => (route.params.item === 'i-1' ? { ...route, params: { ...route.params, item: 'i-1b' } } : route) });
+    h.world.install({
+      ...cloud,
+      complete: (route) =>
+        route.params.item === 'i-1'
+          ? { ...route, params: { ...route.params, item: 'i-1b' } }
+          : route,
+    });
     h.world.changed();
     expect(tab(h, a).location.route.params.item).toBe('i-1b');
     expect(savedOf(h, a)).toEqual([state, null]);
@@ -226,7 +262,7 @@ describe('a scope change, an in-page change and a reload', () => {
   });
 });
 
-describe('a new navigation to a place the tab has been at opens as it was left (the mock\'s list keeps its state per tab while it is the same list)', () => {
+describe("a new navigation to a place the tab has been at opens as it was left (the mock's list keeps its state per tab while it is the same list)", () => {
   it('does not take what a route asked a list for as answered: a new navigation asks it again, and Back gives what the page had', () => {
     const { h, a } = onList({ sort: 'name', askedFilter: '{"state":["failed"]}' });
     h.store.navigate(a, item('i-1'));
@@ -239,20 +275,38 @@ describe('a new navigation to a place the tab has been at opens as it was left (
   });
 
   it('takes the state of an earlier entry of the same tab with the same route, except where the page was scrolled', () => {
-    const { h, a } = onList({ sort: 'name', search: 'web', filter: 'failed', scroll: { top: 120, left: 0 } });
+    const { h, a } = onList({
+      sort: 'name',
+      search: 'web',
+      filter: 'failed',
+      scroll: { top: 120, left: 0 },
+    });
     h.store.navigate(a, item('i-1'));
     h.store.navigate(a, list);
     expect(stateOf(h, a)).toEqual({ sort: 'name', search: 'web', filter: 'failed' });
-    expect(tab(h, a).history.entries.map((entry) => entry.params.item)).toEqual([undefined, 'i-1', undefined]);
+    expect(tab(h, a).history.entries.map((entry) => entry.params.item)).toEqual([
+      undefined,
+      'i-1',
+      undefined,
+    ]);
     // The entry it came from still has all it kept, where it was scrolled included: Back gives that, and a step is the only thing that does.
-    expect(savedOf(h, a)?.[0]).toEqual({ sort: 'name', search: 'web', filter: 'failed', scroll: { top: 120, left: 0 } });
+    expect(savedOf(h, a)?.[0]).toEqual({
+      sort: 'name',
+      search: 'web',
+      filter: 'failed',
+      scroll: { top: 120, left: 0 },
+    });
     sound(h);
   });
 
   it('is what an open that navigates the tab on screen does too (a sidebar entry, a crumb, a palette entry), and not what an open of a new tab does', () => {
     const { h, a } = onList({ sort: 'name' });
     h.store.navigate(a, item('i-1'));
-    expect(h.store.open(list, { how: 'smart', source: 'crumb' })).toMatchObject({ status: 'done', id: a, change: 'navigated' });
+    expect(h.store.open(list, { how: 'smart', source: 'crumb' })).toMatchObject({
+      status: 'done',
+      id: a,
+      change: 'navigated',
+    });
     expect(stateOf(h, a)).toEqual({ sort: 'name' });
     const other = h.store.open(list, { how: 'new' });
     expect(other).toMatchObject({ status: 'done', change: 'created' });
@@ -286,7 +340,7 @@ describe('a new navigation to a place the tab has been at opens as it was left (
     sound(h);
   });
 
-  it('starts clean for the same kind in another connection, which is another route, and takes the state of the first connection\'s when the tab comes back to it', () => {
+  it("starts clean for the same kind in another connection, which is another route, and takes the state of the first connection's when the tab comes back to it", () => {
     const h = boot({ home: false });
     const a = h.open(stackPage('services', { connection: 'one' }));
     h.store.setPageState(a, { sort: 'name' });
@@ -337,7 +391,9 @@ describe('a new navigation to a place the tab has been at opens as it was left (
     expect(tab(h, a).history.entries[0]?.params.item).toBeUndefined();
     h.store.navigate(a, list);
     expect(tab(h, a).history.entries).toHaveLength(LIMITS.history);
-    expect(tab(h, a).history.entries.filter((entry) => entry.params.item === undefined)).toHaveLength(1);
+    expect(
+      tab(h, a).history.entries.filter((entry) => entry.params.item === undefined),
+    ).toHaveLength(1);
     expect(stateOf(h, a)).toBeNull();
     sound(h);
   });
@@ -361,7 +417,9 @@ describe('a new navigation to a place the tab has been at opens as it was left (
     const a = h.open(stackPage('services', { connection: 'one' }));
     h.store.setPageState(a, { sort: 'name' });
     h.store.navigate(a, stackPage('service', { connection: 'one', group: 'g', name: 'api' }));
-    expect(h.store.navigate(a, stackPage('services', { connection: 'one' }), { history: 'replace' })).toMatchObject({ status: 'done' });
+    expect(
+      h.store.navigate(a, stackPage('services', { connection: 'one' }), { history: 'replace' }),
+    ).toMatchObject({ status: 'done' });
     expect(stateOf(h, a)).toBeNull();
     expect(tab(h, a).history.entries).toHaveLength(2);
     sound(h);
@@ -408,14 +466,19 @@ describe('the limits: a bounded state, a bounded history, a bounded total', () =
     expect(h.store.setPageState(a, { note: '😀'.repeat(LIMITS.pageStateBytes / 4) })).toBe(false);
     expect(h.store.setPageState(a, { note: 'x'.repeat(LIMITS.pageStateBytes) })).toBe(false);
     expect(stateOf(h, a)).toEqual({ keep: 1 });
-    expect(h.store.setPageState(a, { note: 'x'.repeat(LIMITS.pageStateBytes - bytes({ note: '' })) })).toBe(true);
+    expect(
+      h.store.setPageState(a, { note: 'x'.repeat(LIMITS.pageStateBytes - bytes({ note: '' })) }),
+    ).toBe(true);
     expect(bytes(stateOf(h, a))).toBe(LIMITS.pageStateBytes);
   });
 
   it('keeps at most 50 entries and the state of each, the oldest going together, and the total never passes 51 states of the limit', () => {
     const h = boot({ home: false });
     const a = h.open(list);
-    const full = (n: number): Json => ({ n, pad: 'x'.repeat(LIMITS.pageStateBytes - bytes({ n, pad: '' })) });
+    const full = (n: number): Json => ({
+      n,
+      pad: 'x'.repeat(LIMITS.pageStateBytes - bytes({ n, pad: '' })),
+    });
     h.store.setPageState(a, full(0));
     for (let i = 1; i <= 70; i += 1) {
       h.store.navigate(a, item(`i-${String(i)}`));
@@ -423,7 +486,10 @@ describe('the limits: a bounded state, a bounded history, a bounded total', () =
     }
 
     const { history } = tab(h, a);
-    expect([history.entries.length, history.states?.length]).toEqual([LIMITS.history, LIMITS.history]);
+    expect([history.entries.length, history.states?.length]).toEqual([
+      LIMITS.history,
+      LIMITS.history,
+    ]);
     // Entry k of the 50 is page 21 + k, and holds the state that page kept when it was left (the page on screen keeps its own in the tab).
     history.entries.forEach((entry, k) => {
       const held = k === history.index ? stateOf(h, a) : (history.states?.[k] ?? null);
@@ -431,7 +497,10 @@ describe('the limits: a bounded state, a bounded history, a bounded total', () =
       expect(page).toBe(21 + k);
       expect(held).toEqual(full(page));
     });
-    const total = [...(history.states ?? []), stateOf(h, a)].reduce((sum: number, held) => sum + bytes(held), 0);
+    const total = [...(history.states ?? []), stateOf(h, a)].reduce(
+      (sum: number, held) => sum + bytes(held),
+      0,
+    );
     expect(total).toBeLessThanOrEqual((LIMITS.history + 1) * LIMITS.pageStateBytes);
     expect(total).toBeGreaterThan(LIMITS.history * LIMITS.pageStateBytes - 1);
     sound(h);
@@ -448,7 +517,7 @@ describe('the limits: a bounded state, a bounded history, a bounded total', () =
 });
 
 describe('close, reopen and duplicate', () => {
-  it('drops the saved states of a tab\'s history when it closes, keeps the page state of the entry on screen, and brings back only that', () => {
+  it("drops the saved states of a tab's history when it closes, keeps the page state of the entry on screen, and brings back only that", () => {
     const { h, a } = onList({ sort: 'name' });
     h.openAll(['buckets']);
     h.store.navigate(a, item('i-1'));
@@ -506,8 +575,12 @@ describe('close, reopen and duplicate', () => {
 });
 
 describe('checkInvariants knows the saved states', () => {
-  const broken = (h: Harness, id: string, change: Partial<Tab>): TabsState => ({ ...h.state(), tabs: { ...h.state().tabs, [id]: { ...tab(h, id), ...change } } });
-  const said = (state: TabsState, pattern: RegExp) => checkInvariants(state).some((line) => pattern.test(line));
+  const broken = (h: Harness, id: string, change: Partial<Tab>): TabsState => ({
+    ...h.state(),
+    tabs: { ...h.state().tabs, [id]: { ...tab(h, id), ...change } },
+  });
+  const said = (state: TabsState, pattern: RegExp) =>
+    checkInvariants(state).some((line) => pattern.test(line));
   const over: Json = { pad: 'x'.repeat(LIMITS.pageStateBytes) };
 
   it('says a history whose states do not line up with its entries, one that holds a state for the entry on screen, and a state over the limit', () => {
@@ -515,9 +588,15 @@ describe('checkInvariants knows the saved states', () => {
     h.store.navigate(a, item('i-1'));
     const { history } = tab(h, a);
     expect(checkInvariants(h.state())).toEqual([]);
-    expect(said(broken(h, a, { history: { ...history, states: [null] } }), /saved page states/)).toBe(true);
-    expect(said(broken(h, a, { history: { ...history, states: [null, { n: 1 }] } }), /entry on screen/)).toBe(true);
-    expect(said(broken(h, a, { history: { ...history, states: [over, null] } }), /over the limit/)).toBe(true);
+    expect(
+      said(broken(h, a, { history: { ...history, states: [null] } }), /saved page states/),
+    ).toBe(true);
+    expect(
+      said(broken(h, a, { history: { ...history, states: [null, { n: 1 }] } }), /entry on screen/),
+    ).toBe(true);
+    expect(
+      said(broken(h, a, { history: { ...history, states: [over, null] } }), /over the limit/),
+    ).toBe(true);
     expect(said(broken(h, a, { pageState: over }), /over the limit/)).toBe(true);
   });
 
@@ -533,13 +612,25 @@ describe('checkInvariants knows the saved states', () => {
     }
 
     const state = h.state();
-    expect(said({ ...state, closed: [{ ...closed, history: { ...closed.history, states: [{ n: 1 }, null] } }] }, /closed tab/)).toBe(true);
+    expect(
+      said(
+        {
+          ...state,
+          closed: [{ ...closed, history: { ...closed.history, states: [{ n: 1 }, null] } }],
+        },
+        /closed tab/,
+      ),
+    ).toBe(true);
     expect(said({ ...state, closed: [{ ...closed, pageState: over }] }, /closed tab/)).toBe(true);
   });
 });
 
-describe('the saved session: the page state of a history entry is for the window\'s life, never saved (ch16 S32: page-local state is not persisted unless the plugin opts in)', () => {
-  const route = (contribution: string, params: Record<string, unknown> = {}) => ({ plugin: 'cloud', contribution, params });
+describe("the saved session: the page state of a history entry is for the window's life, never saved (ch16 S32: page-local state is not persisted unless the plugin opts in)", () => {
+  const route = (contribution: string, params: Record<string, unknown> = {}) => ({
+    plugin: 'cloud',
+    contribution,
+    params,
+  });
   /** A saved tab on the second of two entries of the instances page, as the session writes it, with what a test adds. */
   const saved = (extra: Record<string, unknown> = {}, history: Record<string, unknown> = {}) => ({
     version: STATE_VERSION,
@@ -551,13 +642,17 @@ describe('the saved session: the page state of a history entry is for the window
         key: 'instances|i-1',
         pinned: false,
         preview: false,
-        history: { entries: [route('instances'), route('instances', { item: 'i-1' })], index: 1, ...history },
+        history: {
+          entries: [route('instances'), route('instances', { item: 'i-1' })],
+          index: 1,
+          ...history,
+        },
         ...extra,
       },
     ],
   });
 
-  it('saves no page state of any entry, nor the page on screen\'s, and the document is the one it was', () => {
+  it("saves no page state of any entry, nor the page on screen's, and the document is the one it was", () => {
     const { h, a } = onList({ marker: 'only-in-memory' });
     h.store.navigate(a, item('i-1'));
     h.store.setPageState(a, { marker: 'also-only-in-memory' });
@@ -566,7 +661,15 @@ describe('the saved session: the page state of a history entry is for the window
     expect(JSON.stringify(savedOf(h, a))).toContain('only-in-memory');
     const document = h.store.serialise();
     expect(JSON.stringify(document)).not.toContain('only-in-memory');
-    expect(Object.keys(document.tabs[0] ?? {}).sort()).toEqual(['face', 'history', 'id', 'key', 'pinned', 'preview', 'route']);
+    expect(Object.keys(document.tabs[0] ?? {}).sort()).toEqual([
+      'face',
+      'history',
+      'id',
+      'key',
+      'pinned',
+      'preview',
+      'route',
+    ]);
     expect(Object.keys(document.tabs[0]?.history ?? {})).toEqual(['entries', 'index']);
   });
 
@@ -576,7 +679,9 @@ describe('the saved session: the page state of a history entry is for the window
     first.store.setPageState(a, { sort: 'name' });
     first.store.navigate(a, item('i-1'));
     first.store.setPageState(a, { tab: 'logs' });
-    const result = restoreTabs(JSON.parse(JSON.stringify(first.store.serialise())), { contributions: first.world.contributions });
+    const result = restoreTabs(JSON.parse(JSON.stringify(first.store.serialise())), {
+      contributions: first.world.contributions,
+    });
     expect(result.ok).toBe(true);
     if (!result.ok) {
       return;
@@ -623,12 +728,17 @@ describe('the saved session: the page state of a history entry is for the window
       { n: 1 },
       'x'.repeat(2 * LIMITS.pageStateBytes),
       deep,
-      JSON.parse('{"__proto__": {"polluted": true}, "constructor": {"prototype": {"polluted": true}}}') as unknown,
+      JSON.parse(
+        '{"__proto__": {"polluted": true}, "constructor": {"prototype": {"polluted": true}}}',
+      ) as unknown,
       null,
       7,
     ];
     for (const junk of hostile) {
-      const result = restoreTabs(saved({ pageState: junk }, { states: [junk, junk, junk], pageStates: [junk] }), { contributions: world.contributions });
+      const result = restoreTabs(
+        saved({ pageState: junk }, { states: [junk, junk, junk], pageStates: [junk] }),
+        { contributions: world.contributions },
+      );
       expect(result.ok).toBe(true);
       if (!result.ok) {
         continue;

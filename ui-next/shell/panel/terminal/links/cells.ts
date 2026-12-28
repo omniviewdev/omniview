@@ -3,11 +3,21 @@
 // into a range by the buffer and never by a width table kept here. Pure: the buffer is any object with `getLine` (the emulator's `IBuffer` is one), and no `@xterm/*` is imported.
 
 /** What of an emulator's row the walk reads. */
-export type CellLine = { readonly isWrapped: boolean; readonly getCell: (x: number) => { readonly getWidth: () => number; readonly getChars: () => string } | undefined };
+export type CellLine = {
+  readonly isWrapped: boolean;
+  readonly getCell: (
+    x: number,
+  ) => { readonly getWidth: () => number; readonly getChars: () => string } | undefined;
+};
 export type CellBuffer = { readonly getLine: (y: number) => CellLine | undefined };
 
 /** The cell that holds a character: its row (0 is the oldest row of the scrollback), its column (0 is the first) and the characters of the cell. */
-export type Cell = { readonly row: number; readonly x: number; readonly chars: string; /** The columns the cell takes: 2 for a wide character, 1 otherwise. */ readonly width: number };
+export type Cell = {
+  readonly row: number;
+  readonly x: number;
+  readonly chars: string;
+  /** The columns the cell takes: 2 for a wide character, 1 otherwise. */ readonly width: number;
+};
 
 export type LogicalLine = {
   /** The text of the wrapped rows joined, without the blanks that end the line. */
@@ -27,7 +37,12 @@ const NOTHING: LogicalLine = { text: '', cells: [], first: 0, tooLong: true };
  * wide character and gives no text; the blank padding cell that a wide character leaves at the end of a row it did not fit on gives none either. The walk reads at most the rows `maxChars` characters can fill, up and down, so the
  * work does not grow with the line: a megabyte printed with no line break wraps over thousands of rows and a row in its middle is `tooLong` after a handful of reads.
  */
-export function logicalLine(buffer: CellBuffer, cols: number, y: number, maxChars: number): LogicalLine {
+export function logicalLine(
+  buffer: CellBuffer,
+  cols: number,
+  y: number,
+  maxChars: number,
+): LogicalLine {
   const reach = Math.ceil((maxChars + 1) / Math.max(1, cols)) + 1;
   let first = y;
   for (let up = 0; buffer.getLine(first)?.isWrapped === true; up += 1) {

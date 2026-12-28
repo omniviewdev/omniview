@@ -37,7 +37,11 @@ export type EntryField = {
 };
 
 /** A section of the form of a type, in the order a form shows it. */
-export type EntryGroup = { readonly name: string; readonly title: string; readonly collapsed: boolean };
+export type EntryGroup = {
+  readonly name: string;
+  readonly title: string;
+  readonly collapsed: boolean;
+};
 
 export type EntryType = {
   readonly id: string;
@@ -60,9 +64,18 @@ export type EntryType = {
  * A slot of the plugin's connections, by the name the host's calls name it, and the ids of the types it takes exactly, with the words its plugin declares for it (`credential.presentation.v1`): what a person calls it (its name where the plugin states no title) and one line that
  * says what it is for, or empty. The name is what the host is asked by; the title is only ever drawn.
  */
-export type SlotDeclaration = { readonly name: string; readonly accepts: readonly string[]; readonly title: string; readonly description: string };
+export type SlotDeclaration = {
+  readonly name: string;
+  readonly accepts: readonly string[];
+  readonly title: string;
+  readonly description: string;
+};
 
-export type Declared = { readonly types: readonly EntryType[]; readonly slots: readonly SlotDeclaration[]; readonly maxLabel: number };
+export type Declared = {
+  readonly types: readonly EntryType[];
+  readonly slots: readonly SlotDeclaration[];
+  readonly maxLabel: number;
+};
 
 const MAX_TYPES = 64;
 const MAX_FIELDS = 32;
@@ -73,7 +86,8 @@ const MAX_ACCEPTS = 64;
 /** The host's longest label, in bytes, for a host that does not say. */
 const DEFAULT_LABEL = 256;
 
-const positive = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
+const positive = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
 
 /** The slots of a plugin's declarations, bounded and cleaned: no slot without a name, each once, in the order the plugin declares them. */
 function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclaration[] {
@@ -85,12 +99,35 @@ function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclar
     }
 
     seen.add(name);
-    return [{ name, accepts: [...new Set((slot.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''))], title: plain(slot.title, SAY.title) || name, description: plain(slot.description, SAY.description) }];
+    return [
+      {
+        name,
+        accepts: [
+          ...new Set(
+            (slot.accepts ?? [])
+              .slice(0, MAX_ACCEPTS)
+              .map((id) => plain(id, BOUNDS.type))
+              .filter((id) => id !== ''),
+          ),
+        ],
+        title: plain(slot.title, SAY.title) || name,
+        description: plain(slot.description, SAY.description),
+      },
+    ];
   });
 }
 
 /** The bounds of what a plugin may declare for a person to read, which are the SDK's (`credential.presentation.v1`): the page keeps the same, and cuts what is beyond them. */
-export const SAY = { title: 64, label: 64, description: 256, help: 256, placeholder: 128, initial: 256, value: 128, group: 64 } as const;
+export const SAY = {
+  title: 64,
+  label: 64,
+  description: 256,
+  help: 256,
+  placeholder: 128,
+  initial: 256,
+  value: 128,
+  group: 64,
+} as const;
 export const MAX_CHOICES = 32;
 const MAX_GROUPS = 8;
 
@@ -99,7 +136,12 @@ const MAX_GROUPS = 8;
  * name is left as it is: it has no other to keep.
  */
 function distinct(fields: readonly EntryField[]): readonly EntryField[] {
-  const next = fields.map((field) => (field.label !== field.name && fields.some((other) => other !== field && other.label === field.label) ? { ...field, label: field.name } : field));
+  const next = fields.map((field) =>
+    field.label !== field.name &&
+    fields.some((other) => other !== field && other.label === field.label)
+      ? { ...field, label: field.name }
+      : field,
+  );
   return next.some((field, index) => field !== fields[index]) ? distinct(next) : fields;
 }
 
@@ -108,12 +150,19 @@ function distinct(fields: readonly EntryField[]): readonly EntryField[] {
  * at every mention of it, and a field that is its own label (two fields whose labels would read alike keep their names) is said as the host said it. The sentence is read once: a label that is the name of another field is not changed again into that field's label.
  */
 export function inLabels(text: string, fields: readonly EntryField[]): string {
-  const said = new Map(fields.filter((field) => field.label !== field.name).map((field): [string, string] => [`"${field.name}"`, `"${field.label}"`]));
+  const said = new Map(
+    fields
+      .filter((field) => field.label !== field.name)
+      .map((field): [string, string] => [`"${field.name}"`, `"${field.label}"`]),
+  );
   if (said.size === 0) {
     return text;
   }
 
-  const quoted = new RegExp([...said.keys()].map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'), 'gu');
+  const quoted = new RegExp(
+    [...said.keys()].map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'),
+    'gu',
+  );
   return text.replace(quoted, (found) => said.get(found) ?? found);
 }
 
@@ -121,36 +170,42 @@ export function inLabels(text: string, fields: readonly EntryField[]): string {
 export function choicesOf(wire: readonly WireChoice[] | null | undefined): readonly EntryChoice[] {
   return (wire ?? []).slice(0, MAX_CHOICES).flatMap((choice): EntryChoice[] => {
     const value = exactly(choice.value, SAY.value);
-    return value === '' ? [] : [{ value, label: plain(choice.label, SAY.label) || plain(value, SAY.value) }];
+    return value === ''
+      ? []
+      : [{ value, label: plain(choice.label, SAY.label) || plain(value, SAY.value) }];
   });
 }
 
 function fieldsOf(fields: WireType['fields'] | null | undefined): readonly EntryField[] {
-  return distinct((fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
-    const name = plain(field.name, BOUNDS.slot);
-    if (name === '') {
-      return [];
-    }
+  return distinct(
+    (fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
+      const name = plain(field.name, BOUNDS.slot);
+      if (name === '') {
+        return [];
+      }
 
-    // A default and choices belong to a control that a secret or a multiline field has not: the page keeps none for one, whatever it was told.
-    const plainField = !field.secret && !field.multiline;
-    const choices = plainField ? choicesOf(field.choices) : [];
-    return [{
-      name,
-      label: plain(field.label, SAY.label) || fieldLabel(name),
-      secret: field.secret,
-      required: field.required,
-      multiline: field.multiline,
-      maxBytes: positive(field.maxBytes),
-      help: plain(field.help, SAY.help),
-      placeholder: plain(field.placeholder, SAY.placeholder),
-      group: plain(field.group, SAY.group),
-      initial: plainField ? exactly(field.default, SAY.initial) : '',
-      order: positive(field.order),
-      choices,
-      format: plain(field.format, BOUNDS.type),
-    }];
-  }));
+      // A default and choices belong to a control that a secret or a multiline field has not: the page keeps none for one, whatever it was told.
+      const plainField = !field.secret && !field.multiline;
+      const choices = plainField ? choicesOf(field.choices) : [];
+      return [
+        {
+          name,
+          label: plain(field.label, SAY.label) || fieldLabel(name),
+          secret: field.secret,
+          required: field.required,
+          multiline: field.multiline,
+          maxBytes: positive(field.maxBytes),
+          help: plain(field.help, SAY.help),
+          placeholder: plain(field.placeholder, SAY.placeholder),
+          group: plain(field.group, SAY.group),
+          initial: plainField ? exactly(field.default, SAY.initial) : '',
+          order: positive(field.order),
+          choices,
+          format: plain(field.format, BOUNDS.type),
+        },
+      ];
+    }),
+  );
 }
 
 /** The types and the slots of a plugin's declarations, bounded and cleaned: no type, field or slot without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
@@ -173,28 +228,42 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
     });
     // Whose words they are: the host says (`origin`); a type that it does not say is read as a plugin's, so that a form never hides who declared what it shows.
     const origin = type.origin === 'core' ? 'core' : 'plugin';
-    return [{
-      id,
-      word: plain(type.title, SAY.title) || typeTitle(id),
-      description: plain(type.description, SAY.description),
-      origin,
-      owner: origin === 'core' ? '' : plain(type.owner, BOUNDS.plugin) || plain(wire?.plugin, BOUNDS.plugin),
-      category: plain(type.category, BOUNDS.type),
-      icon: plain(type.icon, BOUNDS.type),
-      groups,
-      fields: fieldsOf(type.fields),
-    }];
+    return [
+      {
+        id,
+        word: plain(type.title, SAY.title) || typeTitle(id),
+        description: plain(type.description, SAY.description),
+        origin,
+        owner:
+          origin === 'core'
+            ? ''
+            : plain(type.owner, BOUNDS.plugin) || plain(wire?.plugin, BOUNDS.plugin),
+        category: plain(type.category, BOUNDS.type),
+        icon: plain(type.icon, BOUNDS.type),
+        groups,
+        fields: fieldsOf(type.fields),
+      },
+    ];
   });
   return { types, slots: slotsOf(wire), maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
 }
 
 /** What a form starts a type with: the default of each field that has one, by the field's name. */
 export function startOf(type: EntryType | undefined): ReadonlyMap<string, string> {
-  return new Map((type?.fields ?? []).filter((field) => field.initial !== '').map((field): [string, string] => [field.name, field.initial]));
+  return new Map(
+    (type?.fields ?? [])
+      .filter((field) => field.initial !== '')
+      .map((field): [string, string] => [field.name, field.initial]),
+  );
 }
 
 /** A section of the form as it is drawn: a title, and its fields in the order a person reads them. The name tells the sections of a form apart. */
-export type EntrySection = { readonly name: string; readonly title: string; readonly collapsed: boolean; readonly fields: readonly EntryField[] };
+export type EntrySection = {
+  readonly name: string;
+  readonly title: string;
+  readonly collapsed: boolean;
+  readonly fields: readonly EntryField[];
+};
 
 /**
  * The fields of a type in the sections a form shows them in. A type that declares sections: the fields that name none of them first, then each section in the order the type declares them. A type that declares none: what must be entered, then what may be left
@@ -211,14 +280,27 @@ export function sectionsOf(type: EntryType | undefined): readonly EntrySection[]
     const entered = fields.filter((field) => field.required);
     return [
       { name: '', title: FORM.values, collapsed: false, fields: inOrder(entered) },
-      { name: 'optional', title: entered.length === 0 ? FORM.values : FORM.optional, collapsed: false, fields: inOrder(fields.filter((field) => !field.required)) },
+      {
+        name: 'optional',
+        title: entered.length === 0 ? FORM.values : FORM.optional,
+        collapsed: false,
+        fields: inOrder(fields.filter((field) => !field.required)),
+      },
     ].filter((section) => section.fields.length > 0);
   }
 
   const named = new Set(groups.map((group) => group.name));
   return [
-    { name: '', title: FORM.values, collapsed: false, fields: inOrder(fields.filter((field) => !named.has(field.group))) },
-    ...groups.map((group) => ({ ...group, fields: inOrder(fields.filter((field) => field.group === group.name)) })),
+    {
+      name: '',
+      title: FORM.values,
+      collapsed: false,
+      fields: inOrder(fields.filter((field) => !named.has(field.group))),
+    },
+    ...groups.map((group) => ({
+      ...group,
+      fields: inOrder(fields.filter((field) => field.group === group.name)),
+    })),
   ].filter((section) => section.fields.length > 0);
 }
 
@@ -226,26 +308,44 @@ export function sectionsOf(type: EntryType | undefined): readonly EntrySection[]
  * Whose a type is, in the words that stand beside its title where a person chooses it: built in, or a plugin's, by the plugin's name where the form knows it (else its id). A plugin may title its own type as it likes, so what a title says is never what says whose it is:
  * a type that a plugin calls "AWS credentials" is not read as the built-in one.
  */
-export function originOf(type: EntryType, plugins: ReadonlyArray<{ readonly id: string; readonly name: string }>): string {
-  return type.origin === 'core' ? ENTRY.origin.core : ENTRY.origin.plugin(plugins.find((plugin) => plugin.id === type.owner)?.name ?? type.owner);
+export function originOf(
+  type: EntryType,
+  plugins: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+): string {
+  return type.origin === 'core'
+    ? ENTRY.origin.core
+    : ENTRY.origin.plugin(plugins.find((plugin) => plugin.id === type.owner)?.name ?? type.owner);
 }
 
 /** What a person typed: the label, and the text of each field by its name. A `Map`, because a field's name is the plugin's text and `constructor`, `toString` and `__proto__` are names an object already has. */
 export type Draft = { readonly label: string; readonly values: ReadonlyMap<string, string> };
 
 /** What is wrong with a draft, in short "Problem. Fix." lines: for the label, and for each field by its name. A value is never in a message. */
-export type Problems = { readonly label: string | undefined; readonly fields: ReadonlyMap<string, string> };
+export type Problems = {
+  readonly label: string | undefined;
+  readonly fields: ReadonlyMap<string, string>;
+};
 
 const encoder = new TextEncoder();
 const bytesOf = (text: string): number => encoder.encode(text).length;
 
-export const hasProblems = (problems: Problems): boolean => problems.label !== undefined || problems.fields.size > 0;
+export const hasProblems = (problems: Problems): boolean =>
+  problems.label !== undefined || problems.fields.size > 0;
 
 /** One thing wrong with a draft: where (the label, or a field by its name), what (nothing entered, or more than the host keeps) and the limit in bytes. */
-type Wrong = { readonly at: string | undefined; readonly kind: 'missing' | 'long'; readonly limit: number };
+type Wrong = {
+  readonly at: string | undefined;
+  readonly kind: 'missing' | 'long';
+  readonly limit: number;
+};
 
 /** What is wrong with a draft, in the order the form draws it: the label, then each field. The host's rules, asked before anything is sent: a label of 1 byte to the host's longest (when the form has one), each required field present, no field longer than the type allows. */
-function wrongWith(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): Wrong[] {
+function wrongWith(
+  type: EntryType | undefined,
+  draft: Draft,
+  maxLabel: number,
+  labelled: boolean,
+): Wrong[] {
   const wrong: Wrong[] = [];
   const label = draft.label.trim();
   if (labelled) {
@@ -272,11 +372,21 @@ function wrongWith(type: EntryType | undefined, draft: Draft, maxLabel: number, 
  * What is wrong with a draft, in short "Problem. Fix." lines, by where it is: the label, and each field by its name. The host's rules, asked before anything is sent; the host checks the same again and has the last word.
  * `type` is absent for a rename, which has no fields.
  */
-export function problemsOf(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): Problems {
+export function problemsOf(
+  type: EntryType | undefined,
+  draft: Draft,
+  maxLabel: number,
+  labelled: boolean,
+): Problems {
   const fields = new Map<string, string>();
   let label: string | undefined;
   for (const { at, kind, limit } of wrongWith(type, draft, maxLabel, labelled)) {
-    const text = kind === 'missing' ? (at === undefined ? 'Required. Name it.' : 'Required. Enter a value.') : `Too long. Use ${String(limit)} bytes or fewer.`;
+    const text =
+      kind === 'missing'
+        ? at === undefined
+          ? 'Required. Name it.'
+          : 'Required. Enter a value.'
+        : `Too long. Use ${String(limit)} bytes or fewer.`;
     if (at === undefined) {
       label = text;
     } else {
@@ -288,7 +398,12 @@ export function problemsOf(type: EntryType | undefined, draft: Draft, maxLabel: 
 }
 
 /** The first thing a person has to do before the form can be sent, in one short sentence, or nothing when the draft is fine: the reason its command is off. */
-export function reasonOf(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): string | undefined {
+export function reasonOf(
+  type: EntryType | undefined,
+  draft: Draft,
+  maxLabel: number,
+  labelled: boolean,
+): string | undefined {
   const first = wrongWith(type, draft, maxLabel, labelled)[0];
   if (first === undefined) {
     return undefined;
@@ -299,33 +414,52 @@ export function reasonOf(type: EntryType | undefined, draft: Draft, maxLabel: nu
   }
 
   const label = type?.fields.find((field) => field.name === first.at)?.label ?? first.at;
-  return first.kind === 'missing' ? ENTRY.reason.field(inSentence(label)) : ENTRY.reason.long(label);
+  return first.kind === 'missing'
+    ? ENTRY.reason.field(inSentence(label))
+    : ENTRY.reason.long(label);
 }
 
 /** The material of a draft: the text of each declared field that has a value, as it was typed, as members of the object the host is sent (a field named `__proto__` is an own member of it, not its prototype). */
 export function materialOf(type: EntryType, draft: Draft): Record<string, string> {
-  return Object.fromEntries(type.fields.flatMap((field) => {
-    const value = draft.values.get(field.name) ?? '';
-    return value === '' ? [] : [[field.name, value]];
-  }));
+  return Object.fromEntries(
+    type.fields.flatMap((field) => {
+      const value = draft.values.get(field.name) ?? '';
+      return value === '' ? [] : [[field.name, value]];
+    }),
+  );
 }
 
 /** What a person typed, without the secret fields of the type: what the form keeps once the host refused it. A refusal is no reason to keep a secret in the page, and the person types it again. */
-export function withoutSecrets(values: ReadonlyMap<string, string>, type: EntryType | undefined): ReadonlyMap<string, string> {
-  const secret = new Set((type?.fields ?? []).filter((field) => field.secret).map((field) => field.name));
+export function withoutSecrets(
+  values: ReadonlyMap<string, string>,
+  type: EntryType | undefined,
+): ReadonlyMap<string, string> {
+  const secret = new Set(
+    (type?.fields ?? []).filter((field) => field.secret).map((field) => field.name),
+  );
   return new Map([...values].filter(([name]) => !secret.has(name)));
 }
 
 /** What the host answered as the values of the plain fields, by name: text, and not empty. */
-export function plainOf(wire: Readonly<Record<string, string | undefined>>): ReadonlyMap<string, string> {
-  return new Map(Object.entries(wire).flatMap(([name, value]) => (typeof value === 'string' && value !== '' ? [[name, value]] : [])));
+export function plainOf(
+  wire: Readonly<Record<string, string | undefined>>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    Object.entries(wire).flatMap(([name, value]) =>
+      typeof value === 'string' && value !== '' ? [[name, value]] : [],
+    ),
+  );
 }
 
 /**
  * What the form that replaces a credential starts from: what the host holds of the fields the type declares no secret, under what a person has typed already, which stays. A field that the type declares a secret, or does not declare, is never taken, whatever the host
  * answered: the page does not rely on the host to leave a secret out of what it shows.
  */
-export function withPlain(values: ReadonlyMap<string, string>, type: EntryType | undefined, plain: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+export function withPlain(
+  values: ReadonlyMap<string, string>,
+  type: EntryType | undefined,
+  plain: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
   const taken = (type?.fields ?? []).flatMap((field): Array<[string, string]> => {
     const value = plain.get(field.name);
     return field.secret || value === undefined ? [] : [[field.name, value]];
@@ -337,7 +471,10 @@ export function withPlain(values: ReadonlyMap<string, string>, type: EntryType |
 const NAME_LINE = 60;
 
 /** What the window says once the host made a change to a credential that was entered (a new one, replaced values, a new name, a deletion): a title, and the credential's name as the line. A name the page does not have (a record it cannot read has none) leaves the line empty. */
-export function savedOutcome(verb: 'create' | 'replace' | 'rename' | 'delete', name: string | undefined): ChangeOutcome {
+export function savedOutcome(
+  verb: 'create' | 'replace' | 'rename' | 'delete',
+  name: string | undefined,
+): ChangeOutcome {
   const title = verb === 'delete' ? DELETE.done : ENTRY[verb].done;
   return { severity: 'success', title, line: name === undefined ? '' : plain(name, NAME_LINE) };
 }

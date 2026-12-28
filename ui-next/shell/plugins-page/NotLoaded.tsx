@@ -7,7 +7,11 @@ export function NotLoaded({ then }: { readonly then?: (() => void) | undefined }
   const { store } = useNotices();
   const latest = useRef(then);
   useEffect(() => {
-    store.notify({ severity: 'error', title: 'Part of the Plugins page didn’t load', detail: 'Reload the window and try again.' });
+    store.notify({
+      severity: 'error',
+      title: 'Part of the Plugins page didn’t load',
+      detail: 'Reload the window and try again.',
+    });
     latest.current?.();
   }, [store]);
   return null;

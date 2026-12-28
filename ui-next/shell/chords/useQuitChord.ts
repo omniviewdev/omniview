@@ -5,7 +5,8 @@ import { withinChordTarget } from './router';
 const TERMINAL = '.xterm, [data-shell-part="terminalBody"], [data-shell-part="terminalScreen"]';
 
 /** Control Q is the chord of Linux alone: a Mac quits from its application menu, and Windows from the File menu and the palette. */
-export const quitsByChord = (scope: Window): boolean => scope.navigator.platform.startsWith('Linux');
+export const quitsByChord = (scope: Window): boolean =>
+  scope.navigator.platform.startsWith('Linux');
 
 /**
  * Control Q quits on Linux. A terminal that has the focus keeps it, for it is XON there: the menu's Control Shift Q quits from a terminal. It is heard at the window, after everything else has had the key,
@@ -19,7 +20,13 @@ export function useQuitChord(quit: (() => void) | undefined): void {
 
     const keydown = (event: KeyboardEvent): void => {
       const plain = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
-      if (!plain || event.key.toLowerCase() !== 'q' || event.defaultPrevented || event.repeat || ignoresChord(event)) {
+      if (
+        !plain ||
+        event.key.toLowerCase() !== 'q' ||
+        event.defaultPrevented ||
+        event.repeat ||
+        ignoresChord(event)
+      ) {
         return;
       }
 

@@ -2,11 +2,23 @@ import { act, cleanup, render, screen as page } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Platform } from '../../../core/chords';
-import type { FileCandidates, FileLinkHandler, FileLinkHover, LinkHandler, LinkHover, ResolvedFile } from '../engine';
+import type {
+  FileCandidates,
+  FileLinkHandler,
+  FileLinkHover,
+  LinkHandler,
+  LinkHover,
+  ResolvedFile,
+} from '../engine';
 import type { RowDirectory } from '../gutter/commandGutter';
 import type { TerminalBusy, TerminalLink } from '../feed';
 import { isWebAddress } from './links';
-import { useTerminalLinks, type TerminalLinks, type TerminalLinksOptions, type TerminalLinksScreen } from './useTerminalLinks';
+import {
+  useTerminalLinks,
+  type TerminalLinks,
+  type TerminalLinksOptions,
+  type TerminalLinksScreen,
+} from './useTerminalLinks';
 
 // The links in a terminal's output: made only where the window can open an address, followed only by the platform's click and only when the address is a web address, with a tooltip that is in the document only while the
 // pointer is on a link. The screen and the registry are fakes with the members the hook uses (`hookup.test.tsx` has the real screen and a fake emulator).
@@ -33,7 +45,14 @@ function Body(options: TerminalLinksOptions): ReactElement {
   return <div data-testid="body">{element}</div>;
 }
 
-function mount(options: { readonly platform?: Platform; readonly canOpen?: boolean; readonly strict?: boolean; readonly follows?: (uri: string) => boolean } = {}): Rig {
+function mount(
+  options: {
+    readonly platform?: Platform;
+    readonly canOpen?: boolean;
+    readonly strict?: boolean;
+    readonly follows?: (uri: string) => boolean;
+  } = {},
+): Rig {
   const setLinks = vi.fn<TerminalLinksScreen['setLinks']>();
   const openExternal = vi.fn<(uri: string) => void>();
   const canOpenExternal = vi.fn(() => options.canOpen ?? true);
@@ -42,8 +61,20 @@ function mount(options: { readonly platform?: Platform; readonly canOpen?: boole
   // The registry's answer for an address (`TerminalSessions.canFollow`): the scheme, and the host's own server. The default is the scheme alone.
   const canFollow = vi.fn<(uri: string) => boolean>(options.follows ?? isWebAddress);
   const sessions = { canOpenExternal, canFollow, openExternal };
-  const props = (more: Partial<TerminalLinksOptions> = {}): TerminalLinksOptions => ({ screen, sessions, platform: options.platform ?? 'mac', ...more });
-  const ui = (more: Partial<TerminalLinksOptions> = {}): ReactElement => (options.strict === true ? <StrictMode><Body {...props(more)} /></StrictMode> : <Body {...props(more)} />);
+  const props = (more: Partial<TerminalLinksOptions> = {}): TerminalLinksOptions => ({
+    screen,
+    sessions,
+    platform: options.platform ?? 'mac',
+    ...more,
+  });
+  const ui = (more: Partial<TerminalLinksOptions> = {}): ReactElement =>
+    options.strict === true ? (
+      <StrictMode>
+        <Body {...props(more)} />
+      </StrictMode>
+    ) : (
+      <Body {...props(more)} />
+    );
   const view = render(ui());
   const handler = (): LinkHandler => {
     const given = setLinks.mock.calls.findLast(([next]) => next !== undefined)?.[0];
@@ -125,7 +156,10 @@ describe('where there are links', () => {
     const next = vi.fn<TerminalLinksScreen['setLinks']>();
     rig.rerender({ screen: { setLinks: next } });
     expect(rig.setLinks).toHaveBeenLastCalledWith(undefined);
-    expect(next).toHaveBeenCalledExactlyOnceWith({ activate: expect.any(Function), hover: expect.any(Function) });
+    expect(next).toHaveBeenCalledExactlyOnceWith({
+      activate: expect.any(Function),
+      hover: expect.any(Function),
+    });
   });
 
   it('has nothing to give before the screen is there', () => {
@@ -137,7 +171,10 @@ describe('where there are links', () => {
 
   it('works under strict mode, where effects run twice: the screen ends with one handler', () => {
     const rig = mount({ strict: true });
-    expect(rig.setLinks.mock.calls.at(-1)?.[0]).toEqual({ activate: expect.any(Function), hover: expect.any(Function) });
+    expect(rig.setLinks.mock.calls.at(-1)?.[0]).toEqual({
+      activate: expect.any(Function),
+      hover: expect.any(Function),
+    });
   });
 });
 
@@ -153,11 +190,14 @@ describe('following a link', () => {
     ['Shift', { shiftKey: true }],
     ['Option', { altKey: true }],
     ['nothing', {}],
-  ])('does nothing with %s and a click on a Mac: a plain click selects text', (_name, modifiers) => {
-    const rig = mount({ platform: 'mac' });
-    rig.follow(ADDRESS, modifiers);
-    expect(rig.openExternal).not.toHaveBeenCalled();
-  });
+  ])(
+    'does nothing with %s and a click on a Mac: a plain click selects text',
+    (_name, modifiers) => {
+      const rig = mount({ platform: 'mac' });
+      rig.follow(ADDRESS, modifiers);
+      expect(rig.openExternal).not.toHaveBeenCalled();
+    },
+  );
 
   it('opens the address with Control and a click on Windows and Linux, once', () => {
     const rig = mount({ platform: 'other' });
@@ -213,7 +253,7 @@ describe('the tooltip', () => {
     expect(page.queryByRole('tooltip')).toBeNull();
   });
 
-  it('says how to follow the link on a Mac, in VS Code\'s words', () => {
+  it("says how to follow the link on a Mac, in VS Code's words", () => {
     const rig = mount({ platform: 'mac' });
     rig.hover({ uri: ADDRESS, x: 120, y: 80 });
     expect(page.getByRole('tooltip')).toHaveTextContent('Follow link (cmd + click)');
@@ -303,11 +343,14 @@ describe('the tooltip', () => {
     ['a mail address', 'mailto:someone@example.com'],
     ['a script', 'javascript:alert(1)'],
     ['a web scheme with no host', 'https://'],
-  ])('is not shown for %s: a click would do nothing, so the tooltip must not say it follows', (_what, uri) => {
-    const rig = mount();
-    rig.hover({ uri, x: 120, y: 80 });
-    expect(page.queryByRole('tooltip')).toBeNull();
-  });
+  ])(
+    'is not shown for %s: a click would do nothing, so the tooltip must not say it follows',
+    (_what, uri) => {
+      const rig = mount();
+      rig.hover({ uri, x: 120, y: 80 });
+      expect(page.queryByRole('tooltip')).toBeNull();
+    },
+  );
 
   it('goes when the pointer moves from a link to one that cannot be followed, with no leave between them', () => {
     const rig = mount();
@@ -326,7 +369,12 @@ describe('dismissing the tooltip with Escape', () => {
 
   /** Escape pressed where the keyboard is. The event is the test's own, so that what became of it can be read. */
   function pressEscape(target: EventTarget = document.body): KeyboardEvent {
-    const event = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
     act(() => {
       target.dispatchEvent(event);
     });
@@ -393,7 +441,8 @@ describe('dismissing the tooltip with Escape', () => {
   it('has no listener on the window while no tooltip is shown, one while it is, and none once it is hidden or the body is gone', () => {
     const added = vi.spyOn(window, 'addEventListener');
     const removed = vi.spyOn(window, 'removeEventListener');
-    const keydowns = (calls: ReadonlyArray<readonly unknown[]>) => calls.filter(([type]) => type === 'keydown');
+    const keydowns = (calls: ReadonlyArray<readonly unknown[]>) =>
+      calls.filter(([type]) => type === 'keydown');
     const live = () => keydowns(added.mock.calls).length - keydowns(removed.mock.calls).length;
     const rig = mount();
     expect(keydowns(added.mock.calls)).toHaveLength(0);
@@ -560,7 +609,9 @@ describe('the host', () => {
     const rig = mount({ follows: () => true });
     rig.hover({ uri: `https://b.example/${'a'.repeat(1900)}`, x: 120, y: 80 });
     const tip = page.getByRole('tooltip');
-    expect(Array.from(tip.children).map((child) => (child.textContent ?? '').slice(0, 30))).toEqual(['Follow link (cmd + click)', 'b.example', `https://b.example/${'a'.repeat(12)}`]);
+    expect(Array.from(tip.children).map((child) => (child.textContent ?? '').slice(0, 30))).toEqual(
+      ['Follow link (cmd + click)', 'b.example', `https://b.example/${'a'.repeat(12)}`],
+    );
   });
 
   it('is the one the browser reads: an international name shows as punycode', () => {
@@ -571,7 +622,11 @@ describe('the host', () => {
 
   it('is never shown for an address with a user name, which nothing follows: no tooltip at all', () => {
     const rig = mount();
-    rig.hover({ uri: `https://accounts.google.com%2Fsignin${'a'.repeat(700)}@evil.example/login`, x: 120, y: 80 });
+    rig.hover({
+      uri: `https://accounts.google.com%2Fsignin${'a'.repeat(700)}@evil.example/login`,
+      x: 120,
+      y: 80,
+    });
     expect(page.queryByRole('tooltip')).toBeNull();
   });
 
@@ -585,7 +640,12 @@ describe('the host', () => {
 // THE FILE LINKS (#696 step 4): the host resolves, the page asks only what is worth asking, and a link shows the resolved path before it is followed. What a click does until the editor registers `openFile` (step 5) is
 // "Reveal in the file manager and copy the path" (the owner's decision), through the host's `openFile`.
 describe('the file links', () => {
-  const SRC = { kind: 'file', path: '/work/src/a.go', line: 12, col: 3 } as const satisfies TerminalLink;
+  const SRC = {
+    kind: 'file',
+    path: '/work/src/a.go',
+    line: 12,
+    col: 3,
+  } as const satisfies TerminalLink;
 
   type FileRig = {
     readonly setFileLinks: Mock<NonNullable<TerminalLinksScreen['setFileLinks']>>;
@@ -601,15 +661,40 @@ describe('the file links', () => {
   };
 
   function mountFiles(
-    options: { readonly platform?: Platform; readonly table?: Record<string, TerminalLink>; readonly state?: TerminalBusy; readonly candidates?: readonly FileCandidates[]; readonly where?: RowDirectory; readonly fileManager?: string; readonly noResolver?: boolean; readonly noFiles?: boolean } = {},
+    options: {
+      readonly platform?: Platform;
+      readonly table?: Record<string, TerminalLink>;
+      readonly state?: TerminalBusy;
+      readonly candidates?: readonly FileCandidates[];
+      readonly where?: RowDirectory;
+      readonly fileManager?: string;
+      readonly noResolver?: boolean;
+      readonly noFiles?: boolean;
+    } = {},
   ): FileRig {
     const setFileLinks = vi.fn<NonNullable<TerminalLinksScreen['setFileLinks']>>();
-    const resolveLink = vi.fn<(rowDirectory: string, text: string) => Promise<TerminalLink>>(async (_directory, text) => Promise.resolve(options.table?.[text] ?? { kind: 'unknown', reason: 'not-found' }));
-    const busy = vi.fn<() => Promise<TerminalBusy>>(async () => Promise.resolve(options.state ?? { state: 'idle' }));
+    const resolveLink = vi.fn<(rowDirectory: string, text: string) => Promise<TerminalLink>>(
+      async (_directory, text) =>
+        Promise.resolve(options.table?.[text] ?? { kind: 'unknown', reason: 'not-found' }),
+    );
+    const busy = vi.fn<() => Promise<TerminalBusy>>(async () =>
+      Promise.resolve(options.state ?? { state: 'idle' }),
+    );
     const openFile = vi.fn<(file: ResolvedFile) => void>();
-    const directoryAt = vi.fn<(row: number) => RowDirectory>(() => options.where ?? { kind: 'shell' });
-    const screen: TerminalLinksScreen = { setLinks: vi.fn(), setFileLinks, directoryAt, fileCandidatesInView: () => options.candidates ?? [] };
-    const sessions = { canOpenExternal: () => true, canFollow: isWebAddress, openExternal: vi.fn() };
+    const directoryAt = vi.fn<(row: number) => RowDirectory>(
+      () => options.where ?? { kind: 'shell' },
+    );
+    const screen: TerminalLinksScreen = {
+      setLinks: vi.fn(),
+      setFileLinks,
+      directoryAt,
+      fileCandidatesInView: () => options.candidates ?? [],
+    };
+    const sessions = {
+      canOpenExternal: () => true,
+      canFollow: isWebAddress,
+      openExternal: vi.fn(),
+    };
     let latest: TerminalLinks | undefined;
     function Probe(props: TerminalLinksOptions): ReactElement {
       latest = useTerminalLinks(props);
@@ -620,7 +705,15 @@ describe('the file links', () => {
       screen,
       sessions,
       platform: options.platform ?? 'mac',
-      ...(options.noFiles === true ? {} : { files: { feed: options.noResolver === true ? { busy } : { resolveLink, busy }, openFile, fileManager: options.fileManager ?? 'file manager' } }),
+      ...(options.noFiles === true
+        ? {}
+        : {
+            files: {
+              feed: options.noResolver === true ? { busy } : { resolveLink, busy },
+              openFile,
+              fileManager: options.fileManager ?? 'file manager',
+            },
+          }),
       ...more,
     });
     const view = render(<Probe {...props()} />);
@@ -668,25 +761,55 @@ describe('the file links', () => {
     });
 
     it('makes none for a feed that has no disk to look at (a terminal of a plugin runs somewhere else), and none for a body given no files', () => {
-      expect(mountFiles({ noResolver: true }).setFileLinks).not.toHaveBeenCalledWith(expect.anything());
-      expect(mountFiles({ noFiles: true }).setFileLinks).not.toHaveBeenCalledWith(expect.anything());
+      expect(mountFiles({ noResolver: true }).setFileLinks).not.toHaveBeenCalledWith(
+        expect.anything(),
+      );
+      expect(mountFiles({ noFiles: true }).setFileLinks).not.toHaveBeenCalledWith(
+        expect.anything(),
+      );
     });
 
     it('holds the modifier of the platform: Command on a Mac and Control elsewhere, and no other', () => {
       const mac = mountFiles({ platform: 'mac' }).handler();
-      expect([mac.held({ metaKey: true, ctrlKey: false }), mac.held({ metaKey: false, ctrlKey: true }), mac.held({ metaKey: false, ctrlKey: false })]).toEqual([true, false, false]);
+      expect([
+        mac.held({ metaKey: true, ctrlKey: false }),
+        mac.held({ metaKey: false, ctrlKey: true }),
+        mac.held({ metaKey: false, ctrlKey: false }),
+      ]).toEqual([true, false, false]);
       const other = mountFiles({ platform: 'other' }).handler();
-      expect([other.held({ metaKey: false, ctrlKey: true }), other.held({ metaKey: true, ctrlKey: false })]).toEqual([true, false]);
+      expect([
+        other.held({ metaKey: false, ctrlKey: true }),
+        other.held({ metaKey: true, ctrlKey: false }),
+      ]).toEqual([true, false]);
     });
   });
 
   describe('resolving', () => {
-    it('asks the host about each candidate with the directory of the row\'s command, and keeps the files and directories it found: any other answer is no link', async () => {
-      const rig = mountFiles({ where: { kind: 'known', path: '/srv' }, table: { 'a.go:1': SRC, 'dir/': { kind: 'dir', path: '/work/dir' }, 'gone.go:2': { kind: 'unknown', reason: 'gone' } } });
-      const answers = await rig.handler().resolve(7, ['a.go:1', 'dir/', 'gone.go:2', 'nowhere.go:3']);
+    it("asks the host about each candidate with the directory of the row's command, and keeps the files and directories it found: any other answer is no link", async () => {
+      const rig = mountFiles({
+        where: { kind: 'known', path: '/srv' },
+        table: {
+          'a.go:1': SRC,
+          'dir/': { kind: 'dir', path: '/work/dir' },
+          'gone.go:2': { kind: 'unknown', reason: 'gone' },
+        },
+      });
+      const answers = await rig
+        .handler()
+        .resolve(7, ['a.go:1', 'dir/', 'gone.go:2', 'nowhere.go:3']);
       expect(rig.directoryAt).toHaveBeenCalledWith(7);
-      expect(rig.resolveLink.mock.calls).toEqual([['/srv', 'a.go:1'], ['/srv', 'dir/'], ['/srv', 'gone.go:2'], ['/srv', 'nowhere.go:3']]);
-      expect(answers).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '/srv' }, { path: '/work/dir', kind: 'dir', rowDirectory: '/srv' }, undefined, undefined]);
+      expect(rig.resolveLink.mock.calls).toEqual([
+        ['/srv', 'a.go:1'],
+        ['/srv', 'dir/'],
+        ['/srv', 'gone.go:2'],
+        ['/srv', 'nowhere.go:3'],
+      ]);
+      expect(answers).toEqual([
+        { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '/srv' },
+        { path: '/work/dir', kind: 'dir', rowDirectory: '/srv' },
+        undefined,
+        undefined,
+      ]);
     });
 
     it('asks with an empty directory for a terminal with no integration: the documented fallback is where the shell is now', async () => {
@@ -702,18 +825,27 @@ describe('the file links', () => {
     });
 
     it.each<[string, TerminalBusy]>([
-      ['a program holds the foreground (ssh, a container exec)', { state: 'busy', cause: 'foreground', name: 'ssh' }],
+      [
+        'a program holds the foreground (ssh, a container exec)',
+        { state: 'busy', cause: 'foreground', name: 'ssh' },
+      ],
       ['a command runs in the shell itself', { state: 'busy', cause: 'command' }],
       ['the host cannot say what runs', { state: 'unknown' }],
-    ])('asks the host nothing while %s: the answer would be about this machine\'s disk, and there are no links', async (_what, state) => {
-      const rig = mountFiles({ state, table: { 'a.go:1': SRC } });
-      expect(await rig.handler().resolve(0, ['a.go:1'])).toEqual([]);
-      expect(rig.busy).toHaveBeenCalledTimes(1);
-      expect(rig.resolveLink).not.toHaveBeenCalled();
-    });
+    ])(
+      "asks the host nothing while %s: the answer would be about this machine's disk, and there are no links",
+      async (_what, state) => {
+        const rig = mountFiles({ state, table: { 'a.go:1': SRC } });
+        expect(await rig.handler().resolve(0, ['a.go:1'])).toEqual([]);
+        expect(rig.busy).toHaveBeenCalledTimes(1);
+        expect(rig.resolveLink).not.toHaveBeenCalled();
+      },
+    );
 
-    it('asks the host about a file while jobs are stopped or in the background: the foreground is the shell\'s prompt', async () => {
-      const rig = mountFiles({ state: { state: 'busy', cause: 'children', jobs: 1, stopped: 1, name: 'vim' }, table: { 'a.go:1': SRC } });
+    it("asks the host about a file while jobs are stopped or in the background: the foreground is the shell's prompt", async () => {
+      const rig = mountFiles({
+        state: { state: 'busy', cause: 'children', jobs: 1, stopped: 1, name: 'vim' },
+        table: { 'a.go:1': SRC },
+      });
       expect(await rig.handler().resolve(0, ['a.go:1'])).not.toEqual([]);
       expect(rig.resolveLink).toHaveBeenCalled();
     });
@@ -733,14 +865,20 @@ describe('the file links', () => {
 
     it('asks about at most 10 candidates, whatever it is given', async () => {
       const rig = mountFiles();
-      await rig.handler().resolve(0, Array.from({ length: 25 }, (_, index) => `f${String(index)}.go:1`));
+      await rig.handler().resolve(
+        0,
+        Array.from({ length: 25 }, (_, index) => `f${String(index)}.go:1`),
+      );
       expect(rig.resolveLink).toHaveBeenCalledTimes(10);
     });
 
     it('makes no link for a candidate whose question failed, and keeps the others', async () => {
       const rig = mountFiles({ table: { 'b.go:2': SRC } });
       rig.resolveLink.mockImplementationOnce(async () => Promise.reject(new Error('timeout')));
-      expect(await rig.handler().resolve(0, ['a.go:1', 'b.go:2'])).toEqual([undefined, { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' }]);
+      expect(await rig.handler().resolve(0, ['a.go:1', 'b.go:2'])).toEqual([
+        undefined,
+        { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' },
+      ]);
     });
 
     it('never shows a path the host did not give: an answer with no path is no link', async () => {
@@ -750,16 +888,21 @@ describe('the file links', () => {
   });
 
   describe('the tooltip', () => {
-    const words = (mac: boolean, manager = 'file manager') => `Reveal in ${manager} and copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
+    const words = (mac: boolean, manager = 'file manager') =>
+      `Reveal in ${manager} and copy path (${mac ? 'cmd' : 'ctrl'} + click)`;
 
     it('says the resolved path first and whole, then where in it, after the words that say what the click does', () => {
       const rig = mountFiles({ platform: 'mac' });
       rig.hover({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, x: 120, y: 80 });
       const tip = page.getByRole('tooltip');
-      expect(Array.from(tip.children).map((child) => child.textContent)).toEqual([words(true), '/work/src/a.go', 'line 12, column 3']);
+      expect(Array.from(tip.children).map((child) => child.textContent)).toEqual([
+        words(true),
+        '/work/src/a.go',
+        'line 12, column 3',
+      ]);
     });
 
-    it('names the platform\'s own file manager in the words: Finder on a Mac, Explorer on Windows, the file manager elsewhere', () => {
+    it("names the platform's own file manager in the words: Finder on a Mac, Explorer on Windows, the file manager elsewhere", () => {
       const rig = mountFiles({ platform: 'mac', fileManager: 'Finder' });
       rig.hover({ path: '/work/src/a.go', kind: 'file', x: 1, y: 1 });
       expect(page.getByRole('tooltip').children[0]).toHaveTextContent(words(true, 'Finder'));
@@ -780,7 +923,9 @@ describe('the file links', () => {
       rig.hover({ path: '/work/src/a.go', kind: 'file', line: 12, x: 1, y: 1 });
       expect(page.getByRole('tooltip').children[2]).toHaveTextContent('line 12');
       rig.hover({ path: '/work/src', kind: 'dir', x: 1, y: 1 });
-      expect(Array.from(page.getByRole('tooltip').children).map((child) => child.textContent)).toEqual([words(true), '/work/src']);
+      expect(
+        Array.from(page.getByRole('tooltip').children).map((child) => child.textContent),
+      ).toEqual([words(true), '/work/src']);
     });
 
     it('keeps a long path whole in the document: the path is the one thing the person decides on', () => {
@@ -790,7 +935,7 @@ describe('the file links', () => {
       expect(page.getByRole('tooltip').children[1]).toHaveTextContent(long);
     });
 
-    it('is the one tooltip of a link, as a web link\'s is: a file link and then a web link are one tooltip at a time', () => {
+    it("is the one tooltip of a link, as a web link's is: a file link and then a web link are one tooltip at a time", () => {
       const rig = mountFiles();
       rig.hover({ path: '/work/src/a.go', kind: 'file', x: 1, y: 1 });
       act(() => {
@@ -801,40 +946,70 @@ describe('the file links', () => {
   });
 
   describe('following a file link', () => {
-    it('gives the file to the host\'s `openFile` with the platform\'s click, once, as the host resolved it: what it does is the host\'s (reveal and copy by default)', () => {
+    it("gives the file to the host's `openFile` with the platform's click, once, as the host resolved it: what it does is the host's (reveal and copy by default)", () => {
       const rig = mountFiles({ platform: 'mac' });
-      const file = { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '/work' } as const;
+      const file = {
+        path: '/work/src/a.go',
+        kind: 'file',
+        line: 12,
+        col: 3,
+        rowDirectory: '/work',
+      } as const;
       rig.handler().activate(file, new MouseEvent('click', { metaKey: true }));
       expect(rig.openFile).toHaveBeenCalledExactlyOnceWith(file);
     });
 
     it('gives a directory the same way', () => {
       const rig = mountFiles({ platform: 'mac' });
-      rig.handler().activate({ path: '/work/src', kind: 'dir', rowDirectory: '' }, new MouseEvent('click', { metaKey: true }));
-      expect(rig.openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/src', kind: 'dir', rowDirectory: '' });
+      rig
+        .handler()
+        .activate(
+          { path: '/work/src', kind: 'dir', rowDirectory: '' },
+          new MouseEvent('click', { metaKey: true }),
+        );
+      expect(rig.openFile).toHaveBeenCalledExactlyOnceWith({
+        path: '/work/src',
+        kind: 'dir',
+        rowDirectory: '',
+      });
     });
 
-    it('does nothing for a click without the platform\'s modifier: a plain click selects', () => {
+    it("does nothing for a click without the platform's modifier: a plain click selects", () => {
       const rig = mountFiles({ platform: 'other' });
       rig.handler().activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click'));
-      rig.handler().activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click', { metaKey: true }));
+      rig
+        .handler()
+        .activate({ path: '/work/a.go', kind: 'file' }, new MouseEvent('click', { metaKey: true }));
       expect(rig.openFile).not.toHaveBeenCalled();
     });
   });
 
   describe('the links in view, for a person with no pointer', () => {
     it('resolves the candidates of the lines in view when asked, and lists what the host found, once each, in the order of the lines', async () => {
-      const rig = mountFiles({ candidates: [{ row: 5, texts: ['a.go:1', 'b.go:2'] }, { row: 2, texts: ['a.go:1', 'nowhere.go:3'] }], table: { 'a.go:1': SRC, 'b.go:2': { kind: 'file', path: '/work/b.go', line: 2 } } });
+      const rig = mountFiles({
+        candidates: [
+          { row: 5, texts: ['a.go:1', 'b.go:2'] },
+          { row: 2, texts: ['a.go:1', 'nowhere.go:3'] },
+        ],
+        table: { 'a.go:1': SRC, 'b.go:2': { kind: 'file', path: '/work/b.go', line: 2 } },
+      });
       expect(rig.links().files?.inView()).toEqual([]);
       await act(async () => {
         await rig.links().files?.warm();
       });
-      expect(rig.links().files?.inView()).toEqual([{ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' }, { path: '/work/b.go', kind: 'file', line: 2, rowDirectory: '' }]);
+      expect(rig.links().files?.inView()).toEqual([
+        { path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' },
+        { path: '/work/b.go', kind: 'file', line: 2, rowDirectory: '' },
+      ]);
       expect(rig.resolveLink).toHaveBeenCalledTimes(4);
     });
 
     it('lists nothing while a program holds the foreground, and asks the host nothing about the lines', async () => {
-      const rig = mountFiles({ state: { state: 'busy', cause: 'foreground', name: 'ssh' }, candidates: [{ row: 0, texts: ['a.go:1'] }], table: { 'a.go:1': SRC } });
+      const rig = mountFiles({
+        state: { state: 'busy', cause: 'foreground', name: 'ssh' },
+        candidates: [{ row: 0, texts: ['a.go:1'] }],
+        table: { 'a.go:1': SRC },
+      });
       await act(async () => {
         await rig.links().files?.warm();
       });

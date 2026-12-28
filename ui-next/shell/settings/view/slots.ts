@@ -37,7 +37,11 @@ export type PageSlot = {
 };
 
 /** What an editor slot is given: the field as the form holds it, the function that applies a chosen value and the row's standard control, for a slot that cannot draw. */
-export type EditorSlotContext = { readonly field: FieldState; readonly choose: (value: Scalar) => void; readonly standard: () => ReactNode };
+export type EditorSlotContext = {
+  readonly field: FieldState;
+  readonly choose: (value: Scalar) => void;
+  readonly standard: () => ReactNode;
+};
 
 /** A control for the setting that declares `editor: <id>`, drawn in the setting's own row. */
 export type EditorSlot = {
@@ -48,7 +52,10 @@ export type EditorSlot = {
 };
 
 /** What a policy gives a row: why it is locked and which of its choices are out of reach. */
-export type RowRules = { readonly disabledReason?: string | undefined; readonly unavailableOption?: ((value: Scalar) => boolean) | undefined };
+export type RowRules = {
+  readonly disabledReason?: string | undefined;
+  readonly unavailableOption?: ((value: Scalar) => boolean) | undefined;
+};
 
 /** A rule set for the rows of named fields (a capability of the machine that locks a control). `useRules` is a hook, called by the row it belongs to. */
 export type RowPolicy = {
@@ -62,7 +69,10 @@ export type RowPolicy = {
 };
 
 /** Something drawn at the end of a group, named by the group's section id (`<page>/<group>`). */
-export type GroupSlot = { readonly id: string; readonly render: (context: PageSlotContext) => ReactNode };
+export type GroupSlot = {
+  readonly id: string;
+  readonly render: (context: PageSlotContext) => ReactNode;
+};
 
 /** A source of slots made when they are asked for, not before: a plugin's, which cost a bundle. It answers the same object for the same key for as long as it lives, and nothing for a key it does not own. */
 export type SlotResolver = {
@@ -104,7 +114,9 @@ export function createSlotRegistry(): SlotRegistry {
 
   return {
     pageSlots: (keys) => {
-      const found = [...pages.values()].filter((slot) => (slot.on ?? [slot.id]).some((key) => keys.includes(key)));
+      const found = [...pages.values()].filter((slot) =>
+        (slot.on ?? [slot.id]).some((key) => keys.includes(key)),
+      );
       for (const key of keys) {
         for (const resolver of resolvers) {
           const slot = resolver.page?.(key);

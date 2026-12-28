@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '../../../core/chords';
-import { fileManagerName, followsWith, followWords, hostOf, revealWords, isOwnServer, isWebAddress, linkLabel, MAX_ADDRESS } from './links';
+import {
+  fileManagerName,
+  followsWith,
+  followWords,
+  hostOf,
+  revealWords,
+  isOwnServer,
+  isWebAddress,
+  linkLabel,
+  MAX_ADDRESS,
+} from './links';
 
 // The rules of a link in the terminal's output, as pure functions: what a hover says, which click follows it, and which addresses are followed at all. The hook gives them a tooltip and the registry; the rules are here.
 
-const click = (modifiers: Partial<Pick<MouseEvent, 'metaKey' | 'ctrlKey'>> = {}): Pick<MouseEvent, 'metaKey' | 'ctrlKey'> => ({ metaKey: false, ctrlKey: false, ...modifiers });
+const click = (
+  modifiers: Partial<Pick<MouseEvent, 'metaKey' | 'ctrlKey'>> = {},
+): Pick<MouseEvent, 'metaKey' | 'ctrlKey'> => ({ metaKey: false, ctrlKey: false, ...modifiers });
 
 describe('what a hover says', () => {
-  it('names the chord of the platform in VS Code\'s own words: cmd on a Mac, ctrl elsewhere', () => {
+  it("names the chord of the platform in VS Code's own words: cmd on a Mac, ctrl elsewhere", () => {
     expect(followWords('mac')).toBe('Follow link (cmd + click)');
     expect(followWords('other')).toBe('Follow link (ctrl + click)');
   });
@@ -47,9 +59,12 @@ describe('which addresses are followed', () => {
     ['a file', 'file:///etc/passwd'],
     ['a transfer address', 'ftp://example.com/file'],
     ['a data address', 'data:text/html,<script>alert(1)</script>'],
-    ['a web scheme with no slashes, which the address parser would read as a web address', 'http:example.com'],
+    [
+      'a web scheme with no slashes, which the address parser would read as a web address',
+      'http:example.com',
+    ],
     ['a mail address', 'mailto:someone@example.com'],
-    ['an address of the window\'s own scheme', 'wails://localhost/'],
+    ["an address of the window's own scheme", 'wails://localhost/'],
     ['a relative address', '/etc/passwd'],
     ['an address with no scheme', 'example.com/path'],
     ['an address with no scheme and slashes', '//example.com/path'],
@@ -57,10 +72,19 @@ describe('which addresses are followed', () => {
     ['an address that does not parse', 'http://[::1'],
     ['nothing', ''],
     ['white space', '   '],
-    ['an address with a user name, which can hide the host the click goes to', 'https://user@example.com/'],
-    ['an address whose user name looks like another host', `https://accounts.google.com%2Fsignin${'a'.repeat(700)}@evil.example/login`],
+    [
+      'an address with a user name, which can hide the host the click goes to',
+      'https://user@example.com/',
+    ],
+    [
+      'an address whose user name looks like another host',
+      `https://accounts.google.com%2Fsignin${'a'.repeat(700)}@evil.example/login`,
+    ],
     ['an address with only a password', 'https://:secret@example.com/'],
-    ['an address over the length the emulator accepts', `https://example.com/${'a'.repeat(MAX_ADDRESS)}`],
+    [
+      'an address over the length the emulator accepts',
+      `https://example.com/${'a'.repeat(MAX_ADDRESS)}`,
+    ],
   ])('does not follow %s', (_what, uri) => {
     expect(isWebAddress(uri)).toBe(false);
   });
@@ -68,7 +92,7 @@ describe('which addresses are followed', () => {
 
 // The host's own server (#696 step 1). In server mode the app is a page served from the host's port, and a link that points back at that port is an open redirect to the host's loopback API: a program prints it, the person
 // follows it, and the system browser sends a request the person never meant. A dev server on any other port is the commonest link there is and stays followable.
-describe('the host\'s own server', () => {
+describe("the host's own server", () => {
   const page = { protocol: 'http:', hostname: 'localhost', port: '34115' };
 
   it.each([
@@ -94,7 +118,7 @@ describe('the host\'s own server', () => {
     ['a dev server on another loopback port', 'http://localhost:3000/'],
     ['a loopback address on another port', 'http://127.0.0.1:8080/health'],
     ['a loopback address with no port (80)', 'http://localhost/'],
-    ['another host on the host\'s port', 'http://example.com:34115/'],
+    ["another host on the host's port", 'http://example.com:34115/'],
     ['a host whose name only ends like the loopback name', 'http://notlocalhost:34115/'],
     ['the same port on https, which is another port', 'https://localhost:34115/'],
   ])('is not %s', (_what, uri) => {
@@ -106,10 +130,16 @@ describe('the host\'s own server', () => {
     expect(isOwnServer('http://localhost/', plain)).toBe(true);
     expect(isOwnServer('http://127.0.0.1:80/', plain)).toBe(true);
     expect(isOwnServer('https://localhost/', plain)).toBe(false);
-    expect(isOwnServer('https://localhost:443/', { protocol: 'https:', hostname: 'localhost', port: '' })).toBe(true);
+    expect(
+      isOwnServer('https://localhost:443/', {
+        protocol: 'https:',
+        hostname: 'localhost',
+        port: '',
+      }),
+    ).toBe(true);
   });
 
-  it('refuses the page\'s own origin whatever its host is called: a server reached over the network is its own API too', () => {
+  it("refuses the page's own origin whatever its host is called: a server reached over the network is its own API too", () => {
     const remote = { protocol: 'https:', hostname: 'omniview.example.com', port: '8443' };
     expect(isOwnServer('https://omniview.example.com:8443/api', remote)).toBe(true);
     expect(isOwnServer('https://omniview.example.com:9000/api', remote)).toBe(false);
@@ -121,8 +151,10 @@ describe('the host\'s own server', () => {
     expect(isOwnServer('https://localhost:8443/', remote)).toBe(true);
   });
 
-  it('has nothing to refuse when the window is not a web page (the native window\'s own scheme has no port to point at)', () => {
-    expect(isOwnServer('http://localhost:34115/', { protocol: 'wails:', hostname: 'wails', port: '' })).toBe(false);
+  it("has nothing to refuse when the window is not a web page (the native window's own scheme has no port to point at)", () => {
+    expect(
+      isOwnServer('http://localhost:34115/', { protocol: 'wails:', hostname: 'wails', port: '' }),
+    ).toBe(false);
   });
 });
 
@@ -160,7 +192,11 @@ describe('the words of a file link', () => {
 
   it('says what the click does and which click: the reveal first, then the copy', () => {
     expect(revealWords('mac', 'Finder')).toBe('Reveal in Finder and copy path (cmd + click)');
-    expect(revealWords('other', 'Explorer')).toBe('Reveal in Explorer and copy path (ctrl + click)');
-    expect(revealWords('other', 'file manager')).toBe('Reveal in file manager and copy path (ctrl + click)');
+    expect(revealWords('other', 'Explorer')).toBe(
+      'Reveal in Explorer and copy path (ctrl + click)',
+    );
+    expect(revealWords('other', 'file manager')).toBe(
+      'Reveal in file manager and copy path (ctrl + click)',
+    );
   });
 });

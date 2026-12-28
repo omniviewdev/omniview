@@ -13,7 +13,13 @@ const route = { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' 
 describe('serialise', () => {
   it('writes the version first, the records newest first, and the mutes', () => {
     const { store, clock } = makeNotices();
-    store.forSource('cloud').notify({ title: 'A', severity: 'warning', actions: [{ id: 'go', label: 'Open it', route }] });
+    store
+      .forSource('cloud')
+      .notify({
+        title: 'A',
+        severity: 'warning',
+        actions: [{ id: 'go', label: 'Open it', route }],
+      });
     store.notify({ title: 'B' });
     store.mute('cloud', clock.now() + TIMING_HOUR);
     const written = store.serialise();
@@ -25,7 +31,11 @@ describe('serialise', () => {
 
   it('is plain JSON', () => {
     const { store } = makeNotices();
-    store.notify({ title: 'A notice', initiator: 'user', actions: [{ id: 'x', label: 'X', run: () => undefined }] });
+    store.notify({
+      title: 'A notice',
+      initiator: 'user',
+      actions: [{ id: 'x', label: 'X', run: () => undefined }],
+    });
     store.notify({ title: 'A', details: 'diagnostics', actions: [{ id: 'go', route }] });
     expect(JSON.parse(JSON.stringify(store.serialise()))).toEqual(store.serialise());
   });
@@ -42,7 +52,11 @@ describe('serialise', () => {
     const entry = savedOperation({ title: 'Importing', severity: 'warning', raised: 'warning' });
     const { store } = makeNotices({ initial: { records: [entry], muted: {} } });
     const restored = restoreNotices(JSON.parse(JSON.stringify(store.serialise())), { now: START });
-    expect(restored.ok && restored.records[0]).toMatchObject({ state: 'succeeded', severity: 'warning', raised: 'warning' });
+    expect(restored.ok && restored.records[0]).toMatchObject({
+      state: 'succeeded',
+      severity: 'warning',
+      raised: 'warning',
+    });
   });
 });
 
@@ -54,7 +68,10 @@ describe('the way back', () => {
     const clock = manualClock(writer.clock.now() + ago);
     const result = restoreNotices(raw, { now: clock.now() });
     expect(result.ok).toBe(true);
-    return makeNotices({ initial: result.ok ? { records: result.records, muted: result.muted } : undefined }, clock);
+    return makeNotices(
+      { initial: result.ok ? { records: result.records, muted: result.muted } : undefined },
+      clock,
+    );
   };
 
   it('brings the history back in its order, as it was left, read or not, with no toast and no announcement: a restored record was seen before', () => {
@@ -64,7 +81,12 @@ describe('the way back', () => {
     before.store.read('n1');
     const after = restart(before);
     const state = after.store.getSnapshot();
-    expect(state.recent.map((record) => [record.id, record.name, record.read, record.unread])).toEqual([['n2', 'Second', false, true], ['n1', 'First', true, false]]);
+    expect(
+      state.recent.map((record) => [record.id, record.name, record.read, record.unread]),
+    ).toEqual([
+      ['n2', 'Second', false, true],
+      ['n1', 'First', true, false],
+    ]);
     expect(state.toasts.items).toEqual([]);
     expect(after.said).toEqual([]);
     expect(state.bell).toMatchObject({ dot: 'error', unread: 1 });
@@ -82,16 +104,31 @@ describe('the way back', () => {
       finishedAt: undefined,
       read: true,
     });
-    const result = restoreNotices({ version: NOTICES_VERSION, records: [entry], muted: {} }, { now: clock.now() });
+    const result = restoreNotices(
+      { version: NOTICES_VERSION, records: [entry], muted: {} },
+      { now: clock.now() },
+    );
     expect(result.ok).toBe(true);
-    const after = makeNotices({ initial: result.ok ? { records: result.records, muted: result.muted } : undefined }, clock);
+    const after = makeNotices(
+      { initial: result.ok ? { records: result.records, muted: result.muted } : undefined },
+      clock,
+    );
     const state = after.store.getSnapshot();
     expect(state.active).toEqual([]);
-    expect(state.recent[0]).toMatchObject({ state: 'unknown', severity: 'warning', unread: true, word: 'Outcome unknown.', cancellation: 'unsupported', progress: undefined });
+    expect(state.recent[0]).toMatchObject({
+      state: 'unknown',
+      severity: 'warning',
+      unread: true,
+      word: 'Outcome unknown.',
+      cancellation: 'unsupported',
+      progress: undefined,
+    });
     expect(state.recent[0]?.text).toContain('Check cloud.');
     expect(state.toasts.items).toEqual([]);
     expect(after.said).toEqual([]);
-    expect(state.recent[0]?.actions).toMatchObject([{ id: 'retry', disabled: 'Not available after restart' }]);
+    expect(state.recent[0]?.actions).toMatchObject([
+      { id: 'retry', disabled: 'Not available after restart' },
+    ]);
   });
 
   it('continues the numbering: a new notice never takes the id of one that came back', () => {
@@ -118,13 +155,17 @@ describe('the way back', () => {
     });
     const after = restart(before);
     const actions = after.store.getSnapshot().recent[0]?.actions ?? [];
-    expect(Object.fromEntries(actions.map((action) => [action.id, action.disabled]))).toEqual({ retry: 'Not available after restart', logs: 'Not available after restart', go: '' });
+    expect(Object.fromEntries(actions.map((action) => [action.id, action.disabled]))).toEqual({
+      retry: 'Not available after restart',
+      logs: 'Not available after restart',
+      go: '',
+    });
     expect(after.store.run('n1', 'logs')).toMatchObject({ status: 'refused', reason: 'disabled' });
     expect(after.store.run('n1', 'go')).toMatchObject({ status: 'done' });
     expect(after.opened).toHaveLength(1);
   });
 
-  it('keeps the model\'s own Mute on the row of a source that posts too much: it needs no code', () => {
+  it("keeps the model's own Mute on the row of a source that posts too much: it needs no code", () => {
     const before = makeNotices();
     for (let index = 0; index < 8; index += 1) {
       before.store.forSource('cloud').notify({ title: `Notice ${String(index)}` });
@@ -144,7 +185,14 @@ describe('the way back', () => {
     before.store.mute('stack', before.clock.now() + 10 * 60_000);
     before.store.mute('widgets', 'forever');
     const after = restart(before, 2 * 60_000);
-    expect(after.store.getSnapshot().muted.map((entry) => [entry.source, entry.until === 'forever' ? 'forever' : 'time'])).toEqual([['stack', 'time'], ['widgets', 'forever']]);
+    expect(
+      after.store
+        .getSnapshot()
+        .muted.map((entry) => [entry.source, entry.until === 'forever' ? 'forever' : 'time']),
+    ).toEqual([
+      ['stack', 'time'],
+      ['widgets', 'forever'],
+    ]);
   });
 
   it('lets a record go that is older than the history keeps, and keeps what the host chose to keep', () => {
@@ -156,13 +204,37 @@ describe('the way back', () => {
 
   it('is bounded at the history, whatever the document held', () => {
     const records = Array.from({ length: 600 }, (_, index) => ({
-      id: `n${String(index + 1)}`, kind: 'message', source: 'cloud', initiator: 'system', severity: 'info', state: 'succeeded', title: `Notice ${String(index)}`, doneTitle: '', detail: '', details: '', fields: [], actions: [], count: 1, fold: '', attempt: 1,
-      createdAt: START - index, updatedAt: START - index, finishedAt: START - index, read: false,
+      id: `n${String(index + 1)}`,
+      kind: 'message',
+      source: 'cloud',
+      initiator: 'system',
+      severity: 'info',
+      state: 'succeeded',
+      title: `Notice ${String(index)}`,
+      doneTitle: '',
+      detail: '',
+      details: '',
+      fields: [],
+      actions: [],
+      count: 1,
+      fold: '',
+      attempt: 1,
+      createdAt: START - index,
+      updatedAt: START - index,
+      finishedAt: START - index,
+      read: false,
     }));
     const result = restoreNotices({ version: NOTICES_VERSION, records, muted: {} }, { now: START });
-    const store = createNoticesStore({ scheduler: manualClock().scheduler, initial: result.ok ? { records: result.records, muted: result.muted } : undefined });
+    const store = createNoticesStore({
+      scheduler: manualClock().scheduler,
+      initial: result.ok ? { records: result.records, muted: result.muted } : undefined,
+    });
     expect(store.getSnapshot().recent).toHaveLength(500);
-    const small = createNoticesStore({ scheduler: manualClock().scheduler, history: { max: 10 }, initial: result.ok ? { records: result.records, muted: result.muted } : undefined });
+    const small = createNoticesStore({
+      scheduler: manualClock().scheduler,
+      history: { max: 10 },
+      initial: result.ok ? { records: result.records, muted: result.muted } : undefined,
+    });
     expect(small.getSnapshot().recent).toHaveLength(10);
   });
 
@@ -184,9 +256,12 @@ describe('the saver: one write for a burst', () => {
   const saver = (): Fixture & { readonly writes: unknown[]; readonly handle: Saver } => {
     const fixture = makeNotices({ scheduler: undefined });
     const writes: unknown[] = [];
-    const handle = createNoticesSaver({ store: fixture.store, write: (value) => {
-      writes.push(value);
-    } });
+    const handle = createNoticesSaver({
+      store: fixture.store,
+      write: (value) => {
+        writes.push(value);
+      },
+    });
     return { ...fixture, writes, handle };
   };
 
@@ -219,7 +294,10 @@ describe('the saver: one write for a burst', () => {
     store.notify({ title: 'A' });
     await vi.advanceTimersByTimeAsync(500);
     expect(writes).toHaveLength(1);
-    expect(restoreNotices(writes[0], { now: Date.now() })).toMatchObject({ ok: true, records: [{ title: 'A' }] });
+    expect(restoreNotices(writes[0], { now: Date.now() })).toMatchObject({
+      ok: true,
+      records: [{ title: 'A' }],
+    });
     expect(store.serialise()).toEqual(writes[0]);
   });
 

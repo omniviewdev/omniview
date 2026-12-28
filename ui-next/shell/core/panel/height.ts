@@ -33,6 +33,11 @@ export function collapses(raw: number): boolean {
 }
 
 /** What a key on the panel's splitter asks (S102, `sizeKey`): the handle is the panel's top edge, so Up grows the panel. */
-export function heightKey(current: number, viewport: number, key: string, shift: boolean): SizeKey | undefined {
+export function heightKey(
+  current: number,
+  viewport: number,
+  key: string,
+  shift: boolean,
+): SizeKey | undefined {
   return sizeKey(current, limitsOf(viewport), key, shift, 'ArrowUp', 'ArrowDown');
 }

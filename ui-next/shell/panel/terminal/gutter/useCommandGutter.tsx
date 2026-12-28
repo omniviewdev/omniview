@@ -45,9 +45,13 @@ function Tip({ hover }: { readonly hover: Hover }) {
       className={styles.tip}
       style={{ '--_x': `${String(hover.x)}px`, '--_y': `${String(hover.y)}px` }}
     >
-      {command.command === undefined || command.command === '' ? null : <div className={`${styles.line} ${styles.command}`}>{command.command}</div>}
+      {command.command === undefined || command.command === '' ? null : (
+        <div className={`${styles.line} ${styles.command}`}>{command.command}</div>
+      )}
       <div className={styles.line}>{statusLine(command)}</div>
-      {command.cwd === undefined || command.cwd === '' ? null : <div className={`${styles.line} ${styles.muted}`}>{command.cwd}</div>}
+      {command.cwd === undefined || command.cwd === '' ? null : (
+        <div className={`${styles.line} ${styles.muted}`}>{command.cwd}</div>
+      )}
     </div>
   );
 }

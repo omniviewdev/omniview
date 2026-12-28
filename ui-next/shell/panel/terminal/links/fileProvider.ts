@@ -21,11 +21,16 @@ export type ProviderTerminal = {
   readonly cols: number;
   readonly rows: number;
   readonly element: HTMLElement | undefined;
-  readonly buffer: { readonly active: CellBuffer & { readonly type: string; readonly viewportY: number } };
+  readonly buffer: {
+    readonly active: CellBuffer & { readonly type: string; readonly viewportY: number };
+  };
   readonly registerLinkProvider: (provider: ProviderLinks) => { readonly dispose: () => void };
 };
 
-type Range = { readonly start: { readonly x: number; readonly y: number }; readonly end: { readonly x: number; readonly y: number } };
+type Range = {
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+};
 
 /** A link as the emulator takes it (`ILink`): its range in cells (1-based, the end included), its text and what the pointer does with it. */
 export type ProvidedLink = {
@@ -36,7 +41,12 @@ export type ProvidedLink = {
   readonly leave: (event: MouseEvent, text: string) => void;
 };
 
-export type ProviderLinks = { readonly provideLinks: (line: number, callback: (links: ProvidedLink[] | undefined) => void) => void };
+export type ProviderLinks = {
+  readonly provideLinks: (
+    line: number,
+    callback: (links: ProvidedLink[] | undefined) => void,
+  ) => void;
+};
 
 /** The lines in view that `candidatesInView` reads, and the candidates it gives in all: what a person with no pointer asks the host about (every one is a call of the host). */
 export const VIEW_FILE_LINES = 20;
@@ -60,7 +70,10 @@ function rangeOf(cells: readonly Cell[], candidate: Candidate): Range | undefine
     return undefined;
   }
 
-  return { start: { x: first.x + 1, y: first.row + 1 }, end: { x: last.x + last.width, y: last.row + 1 } };
+  return {
+    start: { x: first.x + 1, y: first.row + 1 },
+    end: { x: last.x + last.width, y: last.row + 1 },
+  };
 }
 
 /**
@@ -77,14 +90,20 @@ export function fileCandidatesInView(terminal: ProviderTerminal): readonly FileC
   const seen = new Set<number>();
   const found: FileCandidates[] = [];
   let total = 0;
-  for (let row = top + terminal.rows - 1; row >= top && found.length < VIEW_FILE_LINES && total < VIEW_FILE_CANDIDATES; row -= 1) {
+  for (
+    let row = top + terminal.rows - 1;
+    row >= top && found.length < VIEW_FILE_LINES && total < VIEW_FILE_CANDIDATES;
+    row -= 1
+  ) {
     const line = logicalLine(buffer, terminal.cols, row, FILE_LINK_LIMITS.maxLineLength);
     if (line.tooLong || seen.has(line.first)) {
       continue;
     }
 
     seen.add(line.first);
-    const texts = candidatesOf(line.text).map((one) => one.text).slice(0, VIEW_FILE_CANDIDATES - total);
+    const texts = candidatesOf(line.text)
+      .map((one) => one.text)
+      .slice(0, VIEW_FILE_CANDIDATES - total);
     if (texts.length > 0) {
       found.push({ row: line.first, texts });
       total += texts.length;
@@ -102,10 +121,20 @@ export type HoverPlace = (event: MouseEvent, path: string, range: Range) => File
 type Waiting = { readonly row: number; timer: ReturnType<typeof setTimeout> | undefined };
 
 /** What the host said of the line the pointer is on: the emulator draws the row again (a cursor, output, a scroll) and asks again, and the answer is the one it had, with no second question and no gap in the underline. */
-type Memo = { readonly first: number; readonly text: string; readonly candidates: readonly Candidate[]; readonly cells: readonly Cell[]; readonly answers: ReadonlyArray<ResolvedFile | undefined> };
+type Memo = {
+  readonly first: number;
+  readonly text: string;
+  readonly candidates: readonly Candidate[];
+  readonly cells: readonly Cell[];
+  readonly answers: ReadonlyArray<ResolvedFile | undefined>;
+};
 
 /** Registers the provider with the emulator, and listens to the modifier and the pointer until it is disposed. */
-export function createFileLinkProvider(terminal: ProviderTerminal, handler: FileLinkHandler, place: HoverPlace): FileLinkProvider {
+export function createFileLinkProvider(
+  terminal: ProviderTerminal,
+  handler: FileLinkHandler,
+  place: HoverPlace,
+): FileLinkProvider {
   let held = false;
   let live = true;
   /** The row the emulator last asked about: where the pointer is. */
@@ -168,7 +197,15 @@ export function createFileLinkProvider(terminal: ProviderTerminal, handler: File
     const cell = rect.height / Math.max(1, terminal.rows);
     const other = pointer.y + cell < rect.bottom ? pointer.y + cell : pointer.y - cell;
     const move = (y: number): void => {
-      screen.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: pointer?.x ?? 0, clientY: y, ...keys }));
+      screen.dispatchEvent(
+        new MouseEvent('mousemove', {
+          bubbles: true,
+          cancelable: true,
+          clientX: pointer?.x ?? 0,
+          clientY: y,
+          ...keys,
+        }),
+      );
     };
 
     // The visit to the next row is told to nobody (`jiggling`); the move back is the emulator asking the row again, and it is answered.
@@ -183,7 +220,12 @@ export function createFileLinkProvider(terminal: ProviderTerminal, handler: File
   };
 
   const ask = async (one: Waiting): Promise<void> => {
-    const line = logicalLine(terminal.buffer.active, terminal.cols, one.row, FILE_LINK_LIMITS.maxLineLength);
+    const line = logicalLine(
+      terminal.buffer.active,
+      terminal.cols,
+      one.row,
+      FILE_LINK_LIMITS.maxLineLength,
+    );
     const candidates = line.tooLong ? [] : candidatesOf(line.text);
     if (candidates.length === 0) {
       return;
@@ -191,7 +233,10 @@ export function createFileLinkProvider(terminal: ProviderTerminal, handler: File
 
     let answers: ReadonlyArray<ResolvedFile | undefined>;
     try {
-      answers = await handler.resolve(line.first, candidates.map((candidate) => candidate.text));
+      answers = await handler.resolve(
+        line.first,
+        candidates.map((candidate) => candidate.text),
+      );
     } catch {
       answers = [];
     }
@@ -247,15 +292,29 @@ export function createFileLinkProvider(terminal: ProviderTerminal, handler: File
       }
 
       current = row;
-      const same = held && memo !== undefined ? logicalLine(terminal.buffer.active, terminal.cols, row, FILE_LINK_LIMITS.maxLineLength) : undefined;
-      if (memo !== undefined && same !== undefined && !same.tooLong && same.first === memo.first && same.text === memo.text) {
+      const same =
+        held && memo !== undefined
+          ? logicalLine(terminal.buffer.active, terminal.cols, row, FILE_LINK_LIMITS.maxLineLength)
+          : undefined;
+      if (
+        memo !== undefined &&
+        same !== undefined &&
+        !same.tooLong &&
+        same.first === memo.first &&
+        same.text === memo.text
+      ) {
         const found = made({ ...memo, cells: same.cells });
         callback(found.length === 0 ? undefined : found);
         return;
       }
 
       if (memo !== undefined) {
-        const now = logicalLine(terminal.buffer.active, terminal.cols, row, FILE_LINK_LIMITS.maxLineLength);
+        const now = logicalLine(
+          terminal.buffer.active,
+          terminal.cols,
+          row,
+          FILE_LINK_LIMITS.maxLineLength,
+        );
         if (now.first !== memo.first || now.text !== memo.text) {
           memo = undefined;
         } else if (!held) {

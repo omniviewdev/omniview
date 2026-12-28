@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { incompatibleFailure, readIncompatibility } from '../../plugins/loader/failure';
 import type { RegistryClient } from './core/catalog';
 import { createPluginsModel } from './core/model';
-import { catalogEntry, harness, inventoryEntry, publishedRelease, registryFixture, settle } from './core/testing';
+import {
+  catalogEntry,
+  harness,
+  inventoryEntry,
+  publishedRelease,
+  registryFixture,
+  settle,
+} from './core/testing';
 import { Detail, type DetailProps } from './Detail';
 
 // What the pane draws while a part of it that is a chunk of its own has not arrived, and when it never does: both chunks here fail to load.
@@ -26,13 +33,22 @@ afterEach(() => {
 
 /** The pane of `id` over a real model of `berry`, which waits for `cedar`, and `cedar`. */
 async function open(props: Pick<DetailProps, 'source' | 'published'> & { readonly id: string }) {
-  const h = harness([inventoryEntry('berry', { phase: 'Failed' }), inventoryEntry('cedar', { phase: 'Failed' })]);
-  const facts = readIncompatibility({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, waitsFor: 'cedar' });
+  const h = harness([
+    inventoryEntry('berry', { phase: 'Failed' }),
+    inventoryEntry('cedar', { phase: 'Failed' }),
+  ]);
+  const facts = readIncompatibility({
+    pluginProtocol: 1,
+    accepted: { oldest: 1, newest: 1 },
+    waitsFor: 'cedar',
+  });
   if (facts === undefined) {
-    throw new Error('the host\'s facts were not read');
+    throw new Error("the host's facts were not read");
   }
 
-  h.entries.set([{ id: 'berry', name: 'berry', phase: 'failed', failure: incompatibleFailure(facts) }]);
+  h.entries.set([
+    { id: 'berry', name: 'berry', phase: 'failed', failure: incompatibleFailure(facts) },
+  ]);
   const model = createPluginsModel(h.deps);
   stops.push(model.attach());
   await act(async () => {
@@ -49,7 +65,7 @@ async function open(props: Pick<DetailProps, 'source' | 'published'> & { readonl
 }
 
 describe('a chunk of the pane that cannot be loaded', () => {
-  it('leaves the plain lane of a plugin that waits, with the other\'s name', async () => {
+  it("leaves the plain lane of a plugin that waits, with the other's name", async () => {
     await open({ id: 'berry', source: 'installed' });
 
     const lane = document.querySelector('[data-pl-part="lane"]');
@@ -58,16 +74,34 @@ describe('a chunk of the pane that cannot be loaded', () => {
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
   });
 
-  it('leaves a registry theme\'s page without its gallery', async () => {
+  it("leaves a registry theme's page without its gallery", async () => {
     const client: RegistryClient = registryFixture({
-      releases: async () => ({ versions: [publishedRelease('1.0.0', { capabilities: ['themes'] })], effectiveChannel: 'stable', more: false }),
+      releases: async () => ({
+        versions: [publishedRelease('1.0.0', { capabilities: ['themes'] })],
+        effectiveChannel: 'stable',
+        more: false,
+      }),
       themePresentation: async () => null,
       themeImage: async () => '',
     });
     const entry = catalogEntry('palette', { capabilities: ['themes'] });
     await open({
-      id: 'palette', source: 'registry',
-      published: { entry, client, catalog: { entries: new Map([['palette', entry]]), loading: false, fetching: false, failed: false, reason: undefined, fetchedAt: 1, refresh: () => undefined }, onChoose: () => undefined },
+      id: 'palette',
+      source: 'registry',
+      published: {
+        entry,
+        client,
+        catalog: {
+          entries: new Map([['palette', entry]]),
+          loading: false,
+          fetching: false,
+          failed: false,
+          reason: undefined,
+          fetchedAt: 1,
+          refresh: () => undefined,
+        },
+        onChoose: () => undefined,
+      },
     });
 
     expect(await screen.findByRole('button', { name: 'Install 1.0.0' })).toBeInTheDocument();

@@ -8,7 +8,8 @@ import { StaleIndicator } from '@omniviewdev/kit';
 export const NOT_LIVE = 'Not live';
 
 /** What it means, read to assistive technology after its name and drawn nowhere. */
-export const NOT_LIVE_DESCRIPTION = 'Changes are not arriving, so what is shown may be out of date.';
+export const NOT_LIVE_DESCRIPTION =
+  'Changes are not arriving, so what is shown may be out of date.';
 
 /** The mark for a page that knows whether the host keeps it current: from the state of its binding. */
 export function NotLiveMark({ live }: { readonly live: boolean }) {

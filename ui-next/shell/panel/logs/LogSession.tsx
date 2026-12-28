@@ -10,7 +10,14 @@ import { useLogSources } from './LogSources';
 import type { LogFeedStatusStore, LogReopened } from './LogStreams';
 import { READ_NOTE_MS, type LogReadChange, type LogSinceId } from './reads';
 import type { SaveRoute } from './save';
-import { announcementOf, logToolsOf, slotsFor, type LogAnnouncement, type LogToolChoice, type LogToolId } from './toolbar';
+import {
+  announcementOf,
+  logToolsOf,
+  slotsFor,
+  type LogAnnouncement,
+  type LogToolChoice,
+  type LogToolId,
+} from './toolbar';
 import styles from './LogsBody.module.css';
 
 type LogSessionProps = {
@@ -26,7 +33,9 @@ type LogSessionProps = {
   /** The selection the session has when the body is made (the registry's record of it). Absent: the default selection. */
   readonly selection?: LogSourceSelection | undefined;
   /** Changes which sources the session streams; the registry keeps what the feed accepted. Absent: none can be changed (a feed that has calls to choose with has them through the registry). */
-  readonly select?: ((selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>) | undefined;
+  readonly select?:
+    | ((selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>)
+    | undefined;
   /** The range the session is read from (undefined: the feed's own tail) and whether the previous instance is read: the registry's record of how the session is read. */
   readonly since?: LogSinceId | undefined;
   readonly previous?: boolean | undefined;
@@ -43,7 +52,8 @@ type LogSessionProps = {
 };
 
 /** What a body made with no way to change the sources answers when it is asked to. */
-const refuse = async (): Promise<LogSelectionResult> => Promise.reject(new Error('This log session cannot change its sources.'));
+const refuse = async (): Promise<LogSelectionResult> =>
+  Promise.reject(new Error('This log session cannot change its sources.'));
 
 /** How long the Copy button confirms itself: the mock's two seconds (shell-panel.js 1449). */
 const CONFIRM_MS = 2000;
@@ -56,7 +66,22 @@ const CONFIRM_MS = 2000;
  * effects are released, so the toolbar holds no subscription and no timer.
  * Export (LOGS-MS 4.5) writes the log to a file through `save` and says how far it is, and that it is whole or could not be saved, in the status strip (LogExport.ts).
  */
-export function LogSession({ label, feed, session, title, status, selection, select, since, previous, reopen, save, released, moved, openResource }: LogSessionProps) {
+export function LogSession({
+  label,
+  feed,
+  session,
+  title,
+  status,
+  selection,
+  select,
+  since,
+  previous,
+  reopen,
+  save,
+  released,
+  moved,
+  openResource,
+}: LogSessionProps) {
   const [controls] = useState(createLogViewControls);
   const view = useRef<HTMLDivElement>(null);
   // What the strip says of what the reader asked of the log besides its sources: that it was read again, or why it was not. It is said for a while, as the word of an export is (`READ_NOTE_MS`), and the next change of the sources is the news then; each is a new
@@ -100,7 +125,9 @@ export function LogSession({ label, feed, session, title, status, selection, sel
   // What the reader had of the view when the log was read again: a pause, and a Follow that was turned off, are the reader's and carry over to the view of the new feed, which starts as any view does (following, not paused). What the controls said in the
   // render that has the new feed is still the old view's, which binds its replacement only in the commit (state adjusted while rendering); it is told to the new view once that is bound, in a layout effect, which runs after the view's own.
   const [seen, setSeen] = useState(feed);
-  const [carry, setCarry] = useState<{ readonly following: boolean; readonly paused: boolean } | undefined>(undefined);
+  const [carry, setCarry] = useState<
+    { readonly following: boolean; readonly paused: boolean } | undefined
+  >(undefined);
   if (seen !== feed) {
     setSeen(feed);
     setCarry({ following: state.following, paused: state.paused });
@@ -148,7 +175,13 @@ export function LogSession({ label, feed, session, title, status, selection, sel
   useLayoutEffect(() => {
     const had = lastFocus.current;
     const bar = column.current?.querySelector('[role=toolbar]');
-    if (had === null || bar === null || bar === undefined || had.element.isConnected || (document.activeElement !== null && document.activeElement !== document.body)) {
+    if (
+      had === null ||
+      bar === null ||
+      bar === undefined ||
+      had.element.isConnected ||
+      (document.activeElement !== null && document.activeElement !== document.body)
+    ) {
       return;
     }
 
@@ -164,7 +197,9 @@ export function LogSession({ label, feed, session, title, status, selection, sel
   // How many copies succeeded: each one starts the confirmation's two seconds again, also when the last has not run out.
   const [copies, setCopies] = useState(0);
   // What a person who cannot see the toolbar is told. Each is a new message, so a copy of the same lines twice is announced twice.
-  const [announcement, setAnnouncement] = useState<{ readonly id: number; readonly text: string } | undefined>(undefined);
+  const [announcement, setAnnouncement] = useState<
+    { readonly id: number; readonly text: string } | undefined
+  >(undefined);
 
   useEffect(() => {
     if (!copied) {
@@ -240,7 +275,8 @@ export function LogSession({ label, feed, session, title, status, selection, sel
           // React types the target as the column, but it is whichever element took the focus.
           const target = event.target;
           const bar = event.currentTarget.querySelector('[role=toolbar]');
-          const buttons: readonly Element[] = bar === null ? [] : [...bar.querySelectorAll('button')];
+          const buttons: readonly Element[] =
+            bar === null ? [] : [...bar.querySelectorAll('button')];
           const place = buttons.indexOf(target);
           lastFocus.current = place < 0 ? null : { element: target, place };
         }}
@@ -251,7 +287,11 @@ export function LogSession({ label, feed, session, title, status, selection, sel
           }
         }}
       >
-        <LogToolbar tools={logToolsOf({ state, timestamps, wrap, copied, exporting: exporter.running })} slots={slots} onPress={press} />
+        <LogToolbar
+          tools={logToolsOf({ state, timestamps, wrap, copied, exporting: exporter.running })}
+          slots={slots}
+          onPress={press}
+        />
       </div>
       <div ref={view} className={styles.view}>
         <LogView

@@ -31,7 +31,11 @@ export type LogSourceSelection = {
 };
 
 /** What a session streams when nothing was chosen: the sources inside the feed's default rule (D5). A session that is opened for the first time has it, and a feed that is not told another selection starts with it. */
-export const DEFAULT_SELECTION: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
+export const DEFAULT_SELECTION: LogSourceSelection = {
+  rules: [{ defaultsOnly: true }],
+  include: [],
+  exclude: [],
+};
 
 /** What a page of the catalog is asked for: the sources that match the text, every filter and one of the states. */
 export type LogSourceQuery = {
@@ -61,14 +65,13 @@ export type LogSourceRow = {
   /** The source is inside the feed's default rule. */
   readonly default: boolean;
   /** What the feed gave the source to be drawn by: the keys of the window's visual store (the source's own and its type's). The picker draws it before the label; a line of the log never does. Absent: the source has none. */
-  readonly visual?: { readonly visual?: string | undefined; readonly type?: string | undefined } | undefined;
+  readonly visual?:
+    | { readonly visual?: string | undefined; readonly type?: string | undefined }
+    | undefined;
 };
 
 /** A value of a dimension, with how many sources have it when the feed knows. */
-export type LogFacetValue = {
-  readonly value: string;
-  readonly count?: number | undefined;
-};
+export type LogFacetValue = { readonly value: string; readonly count?: number | undefined };
 
 /** The values of one dimension among the sources that match every filter but its own: at most twenty, the most frequent first. */
 export type LogFacet = {
@@ -99,17 +102,23 @@ export type LogFacetValuePage = {
 };
 
 /** What a new selection did: the revision it produced (a summary with this revision or a later one reflects it) and the limit after the feed clamped it. */
-export type LogSelectionResult = {
-  readonly revision: number;
-  readonly limit: number;
-};
+export type LogSelectionResult = { readonly revision: number; readonly limit: number };
 
 /** The calls that page the catalog of a session and change its selection. A call that takes a signal is cancelled when the signal aborts, and rejects with its reason. */
 export type LogSourceCatalog = {
   /** One page of the catalog: the sources that match the query, from the cursor the previous page gave (undefined for the first). */
-  readonly list: (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePage>;
+  readonly list: (
+    query: LogSourceQuery,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogSourcePage>;
   /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
-  readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePage>;
+  readonly facetValues: (
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogFacetValuePage>;
   /** Replaces the selection, and the limit unless it is left out. It answers the revision it produced and never waits for output. */
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
 };

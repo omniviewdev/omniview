@@ -12,7 +12,12 @@ import { heldDrafts } from '../core/drafts';
 import { ChecksSettings } from './ChecksSettings';
 import { checkOf, fakeChecksSettings } from './testing';
 
-const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE = readFileSync(
+  createRequire(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/kit/package.json'),
+  ).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
 
 /** The ids of the rules of axe-core that `element` breaks. The colours are the probe's: jsdom paints nothing. */
 async function axe(element: Element): Promise<readonly string[]> {
@@ -20,12 +25,28 @@ async function axe(element: Element): Promise<readonly string[]> {
     window.eval(AXE);
   }
 
-  const run = (window as unknown as { axe: { run: (context: Element, options: Record<string, unknown>) => Promise<{ violations: ReadonlyArray<{ id: string }> }> } }).axe.run;
-  return (await run(element, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations.map(({ id }) => id);
+  const run = (
+    window as unknown as {
+      axe: {
+        run: (
+          context: Element,
+          options: Record<string, unknown>,
+        ) => Promise<{ violations: ReadonlyArray<{ id: string }> }>;
+      };
+    }
+  ).axe.run;
+  return (
+    await run(element, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    })
+  ).violations.map(({ id }) => id);
 }
 
 // jsdom has no `showModal` or `close`, which a sheet uses.
-const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const dialog = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -56,7 +77,10 @@ async function open(host = fakeChecksSettings(), background = true) {
   return { host, user, view };
 }
 
-const rowOf = (title: string): HTMLElement => within(screen.getByRole('region', { name: 'Checks of the connection' })).getByText(title).closest('tr') as HTMLElement;
+const rowOf = (title: string): HTMLElement =>
+  within(screen.getByRole('region', { name: 'Checks of the connection' }))
+    .getByText(title)
+    .closest('tr') as HTMLElement;
 const said = (name: string): string => screen.getByRole('list', { name }).textContent ?? '';
 
 describe('the checks of a connection', () => {
@@ -87,11 +111,25 @@ describe('the checks of a connection', () => {
           checkOf({ id: id('params'), title: 'Bad values check', refusals: ['params'] }),
           checkOf({ id: id('refused'), title: 'Refused check' }),
         ],
-        notLoaded: [{ check: id('broken'), field: 'when', message: 'does not compile' }, { check: '', field: 'schema', message: 'unknown schema' }],
+        notLoaded: [
+          { check: id('broken'), field: 'when', message: 'does not compile' },
+          { check: '', field: 'schema', message: 'unknown schema' },
+        ],
       },
       coverage: {
         quarantines: [{ check: id('stopped'), cause: 'breaches', at: '2026-12-01T10:00:00Z' }],
-        rows: [{ type: 'group::v1::Widget', check: id('refused'), cleared: 0, unknown: {}, skipped: 0, evidenceErrors: 0, quarantined: false, refused: ['facts.size'] }],
+        rows: [
+          {
+            type: 'group::v1::Widget',
+            check: id('refused'),
+            cleared: 0,
+            unknown: {},
+            skipped: 0,
+            evidenceErrors: 0,
+            quarantined: false,
+            refused: ['facts.size'],
+          },
+        ],
       },
     });
     await open(host);
@@ -101,9 +139,13 @@ describe('the checks of a connection', () => {
     expect(state('Off check')).toBe('Off');
     expect(state('Stopped check')).toBe('Stopped: it took too much');
     expect(state('Other provider check')).toBe('Does not run: it is for another provider');
-    expect(state('Bad values check')).toBe('Does not run: it does not accept the values set for it');
+    expect(state('Bad values check')).toBe(
+      'Does not run: it does not accept the values set for it',
+    );
     expect(state('Refused check')).toBe('Judges nothing of some types');
-    expect(said('Not checked')).toContain('fixture/refused judges no object of group::v1::Widget: facts.size');
+    expect(said('Not checked')).toContain(
+      'fixture/refused judges no object of group::v1::Widget: facts.size',
+    );
     expect(said('Not loaded')).toContain('fixture/broken: when: does not compile');
     expect(said('Not loaded')).toContain('A whole pack: schema: unknown schema');
   });
@@ -112,12 +154,18 @@ describe('the checks of a connection', () => {
     const host = fakeChecksSettings();
     host.answers({
       listed: { checks: [checkOf({ by: 'acme' })] },
-      coverage: { notRun: [{ type: 'group::v1::Widget', check: 'acme/failed', plugin: 'acme', reason: 'not-asked' }] },
+      coverage: {
+        notRun: [
+          { type: 'group::v1::Widget', check: 'acme/failed', plugin: 'acme', reason: 'not-asked' },
+        ],
+      },
     });
     await open(host);
 
     expect(rowOf('Widget has failed').textContent).toContain('from acme');
-    expect(said('Not checked')).toContain('acme/failed did not run on group::v1::Widget: the plugin does not ask to read the type');
+    expect(said('Not checked')).toContain(
+      'acme/failed did not run on group::v1::Widget: the plugin does not ask to read the type',
+    );
   });
 
   it('draws 512 checks without drawing 512 rows', async () => {
@@ -125,10 +173,18 @@ describe('the checks of a connection', () => {
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(360);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(360);
     const host = fakeChecksSettings();
-    host.answers({ listed: { checks: Array.from({ length: 512 }, (_, i) => checkOf({ id: `fixture/c${String(i)}`, title: `Check ${String(i)}` })) } });
+    host.answers({
+      listed: {
+        checks: Array.from({ length: 512 }, (_, i) =>
+          checkOf({ id: `fixture/c${String(i)}`, title: `Check ${String(i)}` }),
+        ),
+      },
+    });
     await open(host);
 
-    const drawn = within(screen.getByRole('region', { name: 'Checks of the connection' })).getAllByRole('row').length;
+    const drawn = within(
+      screen.getByRole('region', { name: 'Checks of the connection' }),
+    ).getAllByRole('row').length;
     expect(drawn).toBeGreaterThan(1);
     expect(drawn).toBeLessThan(100);
   });
@@ -150,7 +206,9 @@ describe('why nothing is checked', () => {
     const background = await notices(false, { unreadable: false }, true);
 
     expect(off).toContain('Checks are turned off for this connection.');
-    expect(unreadable).toContain('The check settings of this connection can’t be read, so no check runs on it.');
+    expect(unreadable).toContain(
+      'The check settings of this connection can’t be read, so no check runs on it.',
+    );
     expect(background).toContain('Background checks are off, so nothing is checked.');
     expect(new Set([off, unreadable, background]).size).toBe(3);
   });
@@ -163,18 +221,38 @@ describe('why nothing is checked', () => {
     expect(screen.queryByRole('switch', { name: 'Check this connection' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset settings' }));
 
-    expect(host.runs).toEqual([{ action: 'omniview/checks.reset_settings.v1', input: { plugin: 'fixture-plugin', connection: 'c-1' } }]);
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.reset_settings.v1',
+        input: { plugin: 'fixture-plugin', connection: 'c-1' },
+      },
+    ]);
   });
 
   it('says each of the eight reasons a type is not checked in its own words', async () => {
-    const reasons = ['waiting', 'unsupported', 'denied', 'unavailable', 'over-limit', 'incomplete', 'no-body', 'withheld-labels'];
+    const reasons = [
+      'waiting',
+      'unsupported',
+      'denied',
+      'unavailable',
+      'over-limit',
+      'incomplete',
+      'no-body',
+      'withheld-labels',
+    ];
     const host = fakeChecksSettings();
-    host.answers({ coverage: { types: reasons.map((reason) => ({ type: `type-${reason}`, reason })) } });
+    host.answers({
+      coverage: { types: reasons.map((reason) => ({ type: `type-${reason}`, reason })) },
+    });
     await open(host);
 
-    const items = within(screen.getByRole('list', { name: 'Not checked' })).getAllByRole('listitem').map((item) => item.textContent ?? '');
+    const items = within(screen.getByRole('list', { name: 'Not checked' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent ?? '');
     expect(items).toHaveLength(reasons.length);
-    expect(new Set(items.map((item) => item.slice(item.indexOf(' ') + 1))).size).toBe(reasons.length);
+    expect(new Set(items.map((item) => item.slice(item.indexOf(' ') + 1))).size).toBe(
+      reasons.length,
+    );
     for (const item of items) {
       expect(item).toMatch(/^type-\S+: (Not checked|Only partly checked): /);
       expect(item).not.toContain('(');
@@ -188,25 +266,73 @@ describe('why nothing is checked', () => {
         stale: true,
         turnedOff: ['off-type'],
         skipped: [{ type: 'secret-type', checks: ['fixture/a', 'fixture/b'] }],
-        rows: [{ type: 'w', check: 'fixture/a', cleared: 1, unknown: { missing: 2, forbidden: 1 }, skipped: 4, evidenceErrors: 0, quarantined: false, refused: [] }],
-        sources: [{ check: 'fixture/a', binding: 'load', kind: 'metric', reason: 'no-provider', since: '2026-12-01T10:00:00Z' }, { kind: 'metric', reason: 'not-connected', since: '2026-12-01T10:00:00Z', plugin: 'other', connection: 'p-1' }],
+        rows: [
+          {
+            type: 'w',
+            check: 'fixture/a',
+            cleared: 1,
+            unknown: { missing: 2, forbidden: 1 },
+            skipped: 4,
+            evidenceErrors: 0,
+            quarantined: false,
+            refused: [],
+          },
+        ],
+        sources: [
+          {
+            check: 'fixture/a',
+            binding: 'load',
+            kind: 'metric',
+            reason: 'no-provider',
+            since: '2026-12-01T10:00:00Z',
+          },
+          {
+            kind: 'metric',
+            reason: 'not-connected',
+            since: '2026-12-01T10:00:00Z',
+            plugin: 'other',
+            connection: 'p-1',
+          },
+        ],
       },
     });
     await open(host);
 
     const text = said('Not checked');
     expect(text).toContain('off-type: Not checked: every check of this type is turned off.');
-    expect(text).toContain('secret-type is sensitive. These checks do not judge it: fixture/a, fixture/b');
-    expect(text).toContain('fixture/a cannot decide for 3 of w: a value it reads is missing (2), reading it is not allowed (1)');
-    expect(text).toContain('fixture/a did not reach 4 of w in the last full check: it took too much');
-    expect(text).toContain('fixture/a cannot read load (metric): the plugin of the connection serves no signals');
+    expect(text).toContain(
+      'secret-type is sensitive. These checks do not judge it: fixture/a, fixture/b',
+    );
+    expect(text).toContain(
+      'fixture/a cannot decide for 3 of w: a value it reads is missing (2), reading it is not allowed (1)',
+    );
+    expect(text).toContain(
+      'fixture/a did not reach 4 of w in the last full check: it took too much',
+    );
+    expect(text).toContain(
+      'fixture/a cannot read load (metric): the plugin of the connection serves no signals',
+    );
     expect(text).toContain('A saved source is not connected: other p-1');
     expect(text).toContain('Some types were listed again and not checked since.');
   });
 
   it.each([
-    ['a stopped check', { coverage: { quarantines: [{ check: 'fixture/widget.failed', cause: 'breaches', at: '2026-12-01T10:00:00Z' }] } }],
-    ['a check that was not loaded', { listed: { notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }] } }],
+    [
+      'a stopped check',
+      {
+        coverage: {
+          quarantines: [
+            { check: 'fixture/widget.failed', cause: 'breaches', at: '2026-12-01T10:00:00Z' },
+          ],
+        },
+      },
+    ],
+    [
+      'a check that was not loaded',
+      {
+        listed: { notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }] },
+      },
+    ],
     ['a check that cannot run here', { listed: { checks: [checkOf({ refusals: ['provider'] })] } }],
   ])('does not say that nothing was left out beside %s', async (_, answers) => {
     const host = fakeChecksSettings();
@@ -222,7 +348,9 @@ describe('why nothing is checked', () => {
     host.answers({ coverage: { unread: 'waiting', passes: 0 } });
     await open(host);
 
-    expect(screen.getByTestId('checks-state').textContent).toContain('Not checked: what the connection holds is not read (waiting).');
+    expect(screen.getByTestId('checks-state').textContent).toContain(
+      'Not checked: what the connection holds is not read (waiting).',
+    );
     expect(screen.queryByText('The host reports nothing that was left out.')).toBeNull();
   });
 });
@@ -234,8 +362,15 @@ describe('a change', () => {
     const { user } = await open(host);
 
     await user.click(screen.getByRole('switch', { name: 'Check this connection' }));
-    expect(host.runs).toEqual([{ action: 'omniview/checks.set_enabled.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', enabled: false } }]);
-    expect(screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked')).toBe('true');
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.set_enabled.v1',
+        input: { plugin: 'fixture-plugin', connection: 'c-1', enabled: false },
+      },
+    ]);
+    expect(
+      screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked'),
+    ).toBe('true');
 
     host.answers({ coverage: { off: true } });
     await act(async () => {
@@ -243,7 +378,9 @@ describe('a change', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked')).toBe('false');
+      expect(
+        screen.getByRole('switch', { name: 'Check this connection' }).getAttribute('aria-checked'),
+      ).toBe('false');
     });
   });
 
@@ -254,8 +391,20 @@ describe('a change', () => {
 
     await user.click(screen.getByRole('switch', { name: 'Run Widget has failed' }));
 
-    expect(host.runs).toEqual([{ action: 'omniview/checks.set_enabled.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', enabled: false } }]);
-    expect(screen.getByRole('switch', { name: 'Run Widget has failed' }).getAttribute('aria-checked')).toBe('true');
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.set_enabled.v1',
+        input: {
+          plugin: 'fixture-plugin',
+          connection: 'c-1',
+          check: 'fixture/widget.failed',
+          enabled: false,
+        },
+      },
+    ]);
+    expect(
+      screen.getByRole('switch', { name: 'Run Widget has failed' }).getAttribute('aria-checked'),
+    ).toBe('true');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -263,10 +412,17 @@ describe('a change', () => {
     const host = fakeChecksSettings();
     host.answers({
       listed: {
-        checks: [checkOf({
-          params: { limit: 3, reason: 'Stopped' }, defaults: { limit: 3, reason: 'Stopped' },
-          paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 }, reason: { type: 'string' } }, additionalProperties: false },
-        })],
+        checks: [
+          checkOf({
+            params: { limit: 3, reason: 'Stopped' },
+            defaults: { limit: 3, reason: 'Stopped' },
+            paramsSchema: {
+              type: 'object',
+              properties: { limit: { type: 'integer', minimum: 1 }, reason: { type: 'string' } },
+              additionalProperties: false,
+            },
+          }),
+        ],
       },
     });
     const { user } = await open(host);
@@ -283,7 +439,18 @@ describe('a change', () => {
     await user.type(limit, '5');
     await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
 
-    expect(host.runs).toEqual([{ action: 'omniview/checks.set_params.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', params: { limit: 5 }, severity: '' } }]);
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.set_params.v1',
+        input: {
+          plugin: 'fixture-plugin',
+          connection: 'c-1',
+          check: 'fixture/widget.failed',
+          params: { limit: 5 },
+          severity: '',
+        },
+      },
+    ]);
   });
 
   // What a person changed of a check and has not saved is asked about before the window goes.
@@ -291,7 +458,17 @@ describe('a change', () => {
     const host = fakeChecksSettings();
     host.answers({
       listed: {
-        checks: [checkOf({ params: { limit: 3 }, defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 } }, additionalProperties: false } })],
+        checks: [
+          checkOf({
+            params: { limit: 3 },
+            defaults: { limit: 3 },
+            paramsSchema: {
+              type: 'object',
+              properties: { limit: { type: 'integer', minimum: 1 } },
+              additionalProperties: false,
+            },
+          }),
+        ],
       },
     });
     const { user } = await open(host);
@@ -317,10 +494,24 @@ describe('a change', () => {
     const host = fakeChecksSettings();
     host.answers({
       listed: {
-        checks: [checkOf({ params: { limit: 3 }, defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 } }, additionalProperties: false } })],
+        checks: [
+          checkOf({
+            params: { limit: 3 },
+            defaults: { limit: 3 },
+            paramsSchema: {
+              type: 'object',
+              properties: { limit: { type: 'integer', minimum: 1 } },
+              additionalProperties: false,
+            },
+          }),
+        ],
       },
     });
-    const page = (mode: 'visible' | 'hidden') => <Activity mode={mode}><ChecksSettings level="h3" form={formOf(true)} api={host.api} /></Activity>;
+    const page = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <ChecksSettings level="h3" form={formOf(true)} api={host.api} />
+      </Activity>
+    );
     const view = render(page('visible'));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Change Widget has failed' }));
@@ -333,7 +524,9 @@ describe('a change', () => {
     view.rerender(page('visible'));
     await act(async () => undefined);
 
-    expect(within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Limit' })).toHaveValue('5');
+    expect(
+      within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Limit' }),
+    ).toHaveValue('5');
     expect(heldDrafts().map((draft) => draft.title)).toEqual(['Widget has failed']);
   });
 
@@ -341,13 +534,20 @@ describe('a change', () => {
     const host = fakeChecksSettings();
     host.answers({
       listed: {
-        checks: [checkOf({
-          params: { limit: 5, ratio: 1, floor: 2 }, defaults: { limit: 3, ratio: 1 },
-          paramsSchema: {
-            type: 'object',
-            properties: { limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many.' }, ratio: { type: 'number', maximum: 2 }, floor: { type: 'integer', minimum: 0 } },
-          },
-        })],
+        checks: [
+          checkOf({
+            params: { limit: 5, ratio: 1, floor: 2 },
+            defaults: { limit: 3, ratio: 1 },
+            paramsSchema: {
+              type: 'object',
+              properties: {
+                limit: { type: 'integer', minimum: 1, maximum: 100, description: 'How many.' },
+                ratio: { type: 'number', maximum: 2 },
+                floor: { type: 'integer', minimum: 0 },
+              },
+            },
+          }),
+        ],
       },
     });
     const { user } = await open(host);
@@ -363,13 +563,24 @@ describe('a change', () => {
     await user.type(limit, '101');
     await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
 
-    expect(sheet.textContent).toContain('This value was not accepted. A whole number from 1 to 100.');
+    expect(sheet.textContent).toContain(
+      'This value was not accepted. A whole number from 1 to 100.',
+    );
     expect(host.runs).toEqual([]);
   });
 
   it('saves nothing of a check whose values were not told', async () => {
     const host = fakeChecksSettings();
-    host.answers({ listed: { checks: [checkOf({ defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } } })] } });
+    host.answers({
+      listed: {
+        checks: [
+          checkOf({
+            defaults: { limit: 3 },
+            paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } },
+          }),
+        ],
+      },
+    });
     const { user } = await open(host);
 
     await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
@@ -382,22 +593,44 @@ describe('a change', () => {
 
   it('runs a stopped check again', async () => {
     const host = fakeChecksSettings();
-    host.answers({ coverage: { quarantines: [{ check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' }] } });
+    host.answers({
+      coverage: {
+        quarantines: [
+          { check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' },
+        ],
+      },
+    });
     const { user } = await open(host);
 
     expect(said('Stopped checks')).toContain('fixture/widget.failed: it found too many things');
     await user.click(screen.getByRole('button', { name: 'Run again' }));
 
-    expect(host.runs).toEqual([{ action: 'omniview/checks.reenable.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed' } }]);
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.reenable.v1',
+        input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed' },
+      },
+    ]);
   });
 });
 
 describe('suppressions', () => {
-  const one = { id: 's-1', scope: 'check', check: 'fixture/widget.failed', reason: 'accepted-risk', note: 'known', author: 'person', created: '2026-12-01T10:00:00Z', expires: '2027-01-01T10:00:00Z' };
+  const one = {
+    id: 's-1',
+    scope: 'check',
+    check: 'fixture/widget.failed',
+    reason: 'accepted-risk',
+    note: 'known',
+    author: 'person',
+    created: '2026-12-01T10:00:00Z',
+    expires: '2027-01-01T10:00:00Z',
+  };
 
   it('lists each with its end, removes one and exports them all', async () => {
     const host = fakeChecksSettings();
-    host.answers({ suppressions: [one, { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' }] });
+    host.answers({
+      suppressions: [one, { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' }],
+    });
     const { user } = await open(host);
 
     const list = said('Suppressions');
@@ -409,7 +642,12 @@ describe('suppressions', () => {
     expect(list).toContain('Until you remove it');
 
     await user.click(screen.getByRole('button', { name: 'Remove suppression s-1' }));
-    expect(host.runs).toEqual([{ action: 'omniview/checks.unsuppress.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', suppression: 's-1' } }]);
+    expect(host.runs).toEqual([
+      {
+        action: 'omniview/checks.unsuppress.v1',
+        input: { plugin: 'fixture-plugin', connection: 'c-1', suppression: 's-1' },
+      },
+    ]);
 
     await user.click(screen.getByRole('button', { name: 'Export YAML' }));
     expect(host.saved).toEqual([{ name: 'suppressions-c-1.yaml', text: 'suppressions: []\n' }]);
@@ -417,12 +655,24 @@ describe('suppressions', () => {
 
   it('names the object of what hides one object or one finding', async () => {
     const host = fakeChecksSettings();
-    const object = { provider: 'fixture', type: 'group::v1::Widget', id: 'w-1', scope: [{ dimension: 'area', value: 'north' }] };
+    const object = {
+      provider: 'fixture',
+      type: 'group::v1::Widget',
+      id: 'w-1',
+      scope: [{ dimension: 'area', value: 'north' }],
+    };
     const at = { created: '2026-12-01T10:00:00Z' };
     host.answers({
       suppressions: [
         { ...at, id: 's-1', scope: 'subject', object },
-        { ...at, id: 's-2', scope: 'finding', finding: 'f-1', check: 'fixture/widget.failed', object },
+        {
+          ...at,
+          id: 's-2',
+          scope: 'finding',
+          finding: 'f-1',
+          check: 'fixture/widget.failed',
+          object,
+        },
         { ...at, id: 's-3', scope: 'subject' },
         { ...at, id: 's-4', scope: 'finding', finding: 'f-4' },
       ],
@@ -431,14 +681,19 @@ describe('suppressions', () => {
 
     const list = said('Suppressions');
     expect(list).toContain('Every finding on group::v1::Widget w-1 (area north)');
-    expect(list).toContain('fixture/widget.failed on group::v1::Widget w-1 (area north), this finding only');
+    expect(list).toContain(
+      'fixture/widget.failed on group::v1::Widget w-1 (area north), this finding only',
+    );
     expect(list).toContain('Every finding on an object with no finding now');
     expect(list).toContain('One finding with no object now: f-4');
   });
 
   it('keeps the focus in the list after one is removed, and in the section after the last', async () => {
     const host = fakeChecksSettings();
-    const two = [{ id: 's-1', scope: 'connection', created: '2026-12-01T10:00:00Z' }, { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' }];
+    const two = [
+      { id: 's-1', scope: 'connection', created: '2026-12-01T10:00:00Z' },
+      { id: 's-2', scope: 'connection', created: '2026-12-01T10:00:00Z' },
+    ];
     host.answers({ suppressions: two });
     const { user } = await open(host);
     const removed = async (id: string, left: typeof two): Promise<void> => {
@@ -472,7 +727,10 @@ describe('the page', () => {
     const { user } = await open(host);
     host.answers({ listed: { checks: [checkOf({ title: 'South check' })] } });
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection' }), 'South (fixture-plugin)');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Connection' }),
+      'South (fixture-plugin)',
+    );
 
     await screen.findByText('South check');
     expect(screen.queryByText('Widget has failed')).toBeNull();
@@ -494,7 +752,10 @@ describe('the page', () => {
     await act(async () => {
       host.change();
     });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection' }), 'South (fixture-plugin)');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Connection' }),
+      'South (fixture-plugin)',
+    );
     await act(async () => {
       gates[0]('A late North check');
     });
@@ -537,9 +798,23 @@ describe('the page', () => {
   it('breaks no rule of axe', async () => {
     const host = fakeChecksSettings();
     host.answers({
-      coverage: { types: [{ type: 'w', reason: 'denied' }], quarantines: [{ check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' }] },
+      coverage: {
+        types: [{ type: 'w', reason: 'denied' }],
+        quarantines: [
+          { check: 'fixture/widget.failed', cause: 'findings', at: '2026-12-01T10:00:00Z' },
+        ],
+      },
       suppressions: [{ id: 's-1', scope: 'connection', created: '2026-12-01T10:00:00Z' }],
-      listed: { notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }], checks: [checkOf({ paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } }, params: { limit: 1 }, defaults: { limit: 1 } })] },
+      listed: {
+        notLoaded: [{ check: 'fixture/x', field: 'when', message: 'does not compile' }],
+        checks: [
+          checkOf({
+            paramsSchema: { type: 'object', properties: { limit: { type: 'integer' } } },
+            params: { limit: 1 },
+            defaults: { limit: 1 },
+          }),
+        ],
+      },
     });
     const { user, view } = await open(host);
 

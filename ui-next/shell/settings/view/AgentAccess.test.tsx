@@ -49,8 +49,10 @@ async function page(rows: readonly AgentAccessRow[]) {
 }
 
 const rowOf = (name: string) => screen.getByRole('listitem', { name });
-const rulesOn = (name: string) => [...rowOf(name).querySelectorAll('[data-rule]')].map((rule) => rule.textContent);
-const chosen = (name: string) => within(rowOf(name)).getByRole('radio', { checked: true }).getAttribute('aria-label');
+const rulesOn = (name: string) =>
+  [...rowOf(name).querySelectorAll('[data-rule]')].map((rule) => rule.textContent);
+const chosen = (name: string) =>
+  within(rowOf(name)).getByRole('radio', { checked: true }).getAttribute('aria-label');
 // The words that are on the page, not the reason a control holds for its pointer's tip.
 const SHOWN = { ignore: '[hidden], script, style' };
 const press = async (name: string, choice: string) => {
@@ -59,7 +61,13 @@ const press = async (name: string, choice: string) => {
   });
 };
 
-const INHERITED = agentRow({ effectiveAccess: false, reach: 'never', inheritedFrom: ['east-context'], inheritedReason: 'former', inheritedBlockedBy: ['east-context'] });
+const INHERITED = agentRow({
+  effectiveAccess: false,
+  reach: 'never',
+  inheritedFrom: ['east-context'],
+  inheritedReason: 'former',
+  inheritedBlockedBy: ['east-context'],
+});
 
 const TOOLS: AgentAccessRow['tools'] = [
   { name: 'look', title: 'Look', reach: 'read', asks: false },
@@ -71,18 +79,49 @@ describe('Agent access', () => {
   it('shows by plugin what agents may do on each connection, as the host has it', async () => {
     await page([
       agentRow(),
-      agentRow({ connectionID: 'west', connectionName: 'West', access: 'blocked', effectiveAccess: false, reach: 'never' }),
-      agentRow({ connectionID: 'north', connectionName: 'North', preset: 'all', effectivePreset: 'all', reach: 'change' }),
-      agentRow({ pluginID: 'gadgets', pluginName: 'Gadgets', ownerID: 'acme', ownerName: 'Acme', effectiveAccess: false, reach: 'never', pluginOff: true }),
+      agentRow({
+        connectionID: 'west',
+        connectionName: 'West',
+        access: 'blocked',
+        effectiveAccess: false,
+        reach: 'never',
+      }),
+      agentRow({
+        connectionID: 'north',
+        connectionName: 'North',
+        preset: 'all',
+        effectivePreset: 'all',
+        reach: 'change',
+      }),
+      agentRow({
+        pluginID: 'gadgets',
+        pluginName: 'Gadgets',
+        ownerID: 'acme',
+        ownerName: 'Acme',
+        effectiveAccess: false,
+        reach: 'never',
+        pluginOff: true,
+      }),
     ]);
 
-    expect(['East', 'West', 'North', 'East (lent by Acme)'].map(chosen)).toEqual(['Read', 'Never', 'Change', 'Never']);
-    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Acme', 'Gadgets']);
+    expect(['East', 'West', 'North', 'East (lent by Acme)'].map(chosen)).toEqual([
+      'Read',
+      'Never',
+      'Change',
+      'Never',
+    ]);
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Acme',
+      'Gadgets',
+    ]);
     expect(screen.getAllByText('Off for agents', SHOWN)).toHaveLength(1);
   });
 
   it('shows that a tool may change something where the connection reads, and what may be done with each', async () => {
-    await page([agentRow({ changingTools: 1, tools: TOOLS }), agentRow({ connectionID: 'west', connectionName: 'West' })]);
+    await page([
+      agentRow({ changingTools: 1, tools: TOOLS }),
+      agentRow({ connectionID: 'west', connectionName: 'West' }),
+    ]);
     expect(chosen('East')).toBe('Read');
     expect(within(rowOf('East')).getByText('1 tool changes')).toBeInTheDocument();
     expect(within(rowOf('West')).queryByText(/tool/)).toBeNull();
@@ -93,12 +132,25 @@ describe('Agent access', () => {
       fireEvent.click(tools);
     });
     expect(tools).toHaveAttribute('aria-expanded', 'true');
-    expect([...rowOf('East').querySelectorAll('[data-reach]')].map((tool) => tool.textContent)).toEqual(['LookRead', 'FixChange · Asks', 'DropNever']);
+    expect(
+      [...rowOf('East').querySelectorAll('[data-reach]')].map((tool) => tool.textContent),
+    ).toEqual(['LookRead', 'FixChange · Asks', 'DropNever']);
   });
 
   it('takes back only the person’s own choice', async () => {
     const own = agentRow({ preset: 'all', effectivePreset: 'all', reach: 'change' });
-    const made = await page([own, agentRow({ connectionID: 'west', connectionName: 'West' }), agentRow({ connectionID: 'north', connectionName: 'North', access: 'blocked', effectiveAccess: false, reach: 'never', blockedFrom: 'north-context' })]);
+    const made = await page([
+      own,
+      agentRow({ connectionID: 'west', connectionName: 'West' }),
+      agentRow({
+        connectionID: 'north',
+        connectionName: 'North',
+        access: 'blocked',
+        effectiveAccess: false,
+        reach: 'never',
+        blockedFrom: 'north-context',
+      }),
+    ]);
     expect(screen.getAllByRole('button', { name: 'Use default for East' })).toHaveLength(1);
 
     await act(async () => {
@@ -110,16 +162,35 @@ describe('Agent access', () => {
 
   it('names the saved rules of other ids that hold a connection back', async () => {
     await page([
-      agentRow({ reach: 'never', access: 'blocked', effectiveAccess: false, blockedFrom: 'east-context', inheritedFrom: ['east-context', 'older'] }),
-      agentRow({ connectionID: 'west', connectionName: 'West', reach: 'never', preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'west-context' }),
+      agentRow({
+        reach: 'never',
+        access: 'blocked',
+        effectiveAccess: false,
+        blockedFrom: 'east-context',
+        inheritedFrom: ['east-context', 'older'],
+      }),
+      agentRow({
+        connectionID: 'west',
+        connectionName: 'West',
+        reach: 'never',
+        preset: 'none',
+        effectivePreset: 'none',
+        anyTool: false,
+        noneFrom: 'west-context',
+      }),
     ]);
 
-    expect(rulesOn('East')).toEqual(['Earlier id east-context: Never', 'Earlier id older: Limited']);
+    expect(rulesOn('East')).toEqual([
+      'Earlier id east-context: Never',
+      'Earlier id older: Limited',
+    ]);
     expect(rulesOn('West')).toEqual(['Earlier id west-context: Never']);
   });
 
   it('moves with the arrows, chooses with a press, and goes back to what is in force after a no', async () => {
-    const made = await page([agentRow({ reach: 'never', access: 'blocked', effectiveAccess: false })]);
+    const made = await page([
+      agentRow({ reach: 'never', access: 'blocked', effectiveAccess: false }),
+    ]);
     const option = (name: string) => within(rowOf('East')).getByRole('radio', { name });
     option('Never').focus();
     fireEvent.keyDown(option('Never'), { key: 'ArrowRight' });
@@ -140,7 +211,12 @@ describe('Agent access', () => {
   });
 
   it('has a row for the tools of a plugin that run on no connection', async () => {
-    const wide = agentRow({ connectionID: '', connectionName: '', reach: 'never', effectiveAccess: false });
+    const wide = agentRow({
+      connectionID: '',
+      connectionName: '',
+      reach: 'never',
+      effectiveAccess: false,
+    });
     const made = await page([agentRow(), wide]);
     expect(chosen('No connection')).toBe('Never');
 
@@ -150,7 +226,15 @@ describe('Agent access', () => {
   });
 
   it('says of a removed connection what its rule leaves open', async () => {
-    await page([agentRow({ connectionID: 'old', connectionName: 'old', preset: 'read-only', gone: true, changingTools: 1 })]);
+    await page([
+      agentRow({
+        connectionID: 'old',
+        connectionName: 'old',
+        preset: 'read-only',
+        gone: true,
+        changingTools: 1,
+      }),
+    ]);
 
     expect(screen.getByText('1 tool changes')).toBeInTheDocument();
   });
@@ -158,7 +242,17 @@ describe('Agent access', () => {
   // The default may open later, and a saved rule may go: the person can keep agents out for good.
   it('lets the person keep agents out where only the default or a saved rule does', async () => {
     const byDefault = agentRow({ effectiveAccess: false, reach: 'never' });
-    const made = await page([byDefault, agentRow({ connectionID: 'west', connectionName: 'West', access: 'blocked', effectiveAccess: false, reach: 'never' }), agentRow({ connectionID: 'north', connectionName: 'North' })]);
+    const made = await page([
+      byDefault,
+      agentRow({
+        connectionID: 'west',
+        connectionName: 'West',
+        access: 'blocked',
+        effectiveAccess: false,
+        reach: 'never',
+      }),
+      agentRow({ connectionID: 'north', connectionName: 'North' }),
+    ]);
     expect(screen.getAllByRole('button', { name: 'Keep' })).toHaveLength(1);
 
     await act(async () => {
@@ -191,7 +285,11 @@ describe('Agent access', () => {
     await press('East', 'Change');
 
     await waitFor(() => {
-      expect(within(rowOf('East')).getByText('Couldn’t change access: a saved rule keeps it closed: choose Read')).toBeInTheDocument();
+      expect(
+        within(rowOf('East')).getByText(
+          'Couldn’t change access: a saved rule keeps it closed: choose Read',
+        ),
+      ).toBeInTheDocument();
     });
     expect(chosen('East')).toBe('Never');
   });
@@ -214,7 +312,14 @@ describe('Agent access', () => {
   });
 
   it('lets a connection that was blocked again after an allowance be opened again', async () => {
-    const later = agentRow({ access: 'allowed', effectiveAccess: false, reach: 'never', inheritedFrom: ['east-context'], inheritedReason: 'former', inheritedBlockedBy: ['east-context'] });
+    const later = agentRow({
+      access: 'allowed',
+      effectiveAccess: false,
+      reach: 'never',
+      inheritedFrom: ['east-context'],
+      inheritedReason: 'former',
+      inheritedBlockedBy: ['east-context'],
+    });
     const made = await page([later]);
     expect(rulesOn('East')).toEqual(['Earlier id east-context: Never']);
 
@@ -224,7 +329,13 @@ describe('Agent access', () => {
   });
 
   it('lists the rules of gone connections apart, and removes one on request', async () => {
-    const gone = agentRow({ connectionID: 'old', connectionName: 'old', access: 'blocked', effectiveAccess: false, gone: true });
+    const gone = agentRow({
+      connectionID: 'old',
+      connectionName: 'old',
+      access: 'blocked',
+      effectiveAccess: false,
+      gone: true,
+    });
     const made = await page([agentRow(), gone]);
     made.client.remove.mockImplementation(async () => {
       made.client.list.mockResolvedValue([agentRow()]);
@@ -265,7 +376,9 @@ describe('Agent access', () => {
     expect(screen.queryByRole('button', { name: /^Keep/u })).toBeNull();
 
     // On the group's own line, so that no row moves.
-    expect(screen.getByText('Off for agents', SHOWN).closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
+    expect(
+      screen.getByText('Off for agents', SHOWN).closest('[data-ov-part="aside"]'),
+    ).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
@@ -281,25 +394,64 @@ describe('Agent access', () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
     });
 
-    expect(screen.getByRole('alert').textContent).toBe('Couldn’t change access: the question could not be shown.');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Couldn’t change access: the question could not be shown.',
+    );
   });
 
   it('says on a lent connection that the plugin that lends it is off for agents', async () => {
-    await page([agentRow({ ownerID: 'widgets', ownerName: 'Widgets', ownerOff: true, effectiveAccess: false, reach: 'never' })]);
+    await page([
+      agentRow({
+        ownerID: 'widgets',
+        ownerName: 'Widgets',
+        ownerOff: true,
+        effectiveAccess: false,
+        reach: 'never',
+      }),
+    ]);
 
     // The reason and Keep are one piece: they wrap together, and only where there is no room.
     const reason = within(rowOf('East (lent by Widgets)')).getByText('Widgets is off for agents');
-    expect(reason.closest('[data-held]')).toContainElement(screen.getByRole('button', { name: 'Keep' }));
+    expect(reason.closest('[data-held]')).toContainElement(
+      screen.getByRole('button', { name: 'Keep' }),
+    );
   });
 
   it('names the rule of a plugin that is gone for the tools that run on no connection', async () => {
-    const gone = agentRow({ pluginID: 'widgets', pluginName: 'widgets', connectionID: '', connectionName: '', access: 'blocked', effectiveAccess: false, reach: 'never', gone: true });
-    const read = agentRow({ pluginID: 'gadgets', pluginName: 'gadgets', connectionID: '', connectionName: '', access: 'allowed', reach: 'read', gone: true });
+    const gone = agentRow({
+      pluginID: 'widgets',
+      pluginName: 'widgets',
+      connectionID: '',
+      connectionName: '',
+      access: 'blocked',
+      effectiveAccess: false,
+      reach: 'never',
+      gone: true,
+    });
+    const read = agentRow({
+      pluginID: 'gadgets',
+      pluginName: 'gadgets',
+      connectionID: '',
+      connectionName: '',
+      access: 'allowed',
+      reach: 'read',
+      gone: true,
+    });
     const made = await page([agentRow(), gone, read]);
 
-    expect(screen.getByRole('button', { name: 'Remove the rule of widgets · No connection' }).closest('li')?.textContent).toBe('widgets · No connection: Never');
-    expect(screen.getByRole('button', { name: 'Remove the rule of gadgets · No connection' }).closest('li')?.textContent).toBe('gadgets · No connection: Read');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of widgets · No connection' }));
+    expect(
+      screen
+        .getByRole('button', { name: 'Remove the rule of widgets · No connection' })
+        .closest('li')?.textContent,
+    ).toBe('widgets · No connection: Never');
+    expect(
+      screen
+        .getByRole('button', { name: 'Remove the rule of gadgets · No connection' })
+        .closest('li')?.textContent,
+    ).toBe('gadgets · No connection: Read');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove the rule of widgets · No connection' }),
+    );
     await waitFor(() => {
       expect(made.client.remove).toHaveBeenCalledWith(gone);
     });
@@ -324,7 +476,11 @@ describe('Agent access', () => {
     await press('East', 'Read');
 
     await waitFor(() => {
-      expect(within(rowOf('East')).getByText('Couldn’t change access: mcp relay settings approval timeout')).toBeInTheDocument();
+      expect(
+        within(rowOf('East')).getByText(
+          'Couldn’t change access: mcp relay settings approval timeout',
+        ),
+      ).toBeInTheDocument();
     });
   });
 
@@ -340,7 +496,13 @@ describe('Agent access', () => {
   });
 
   it('says that a removal failed, and asks it once while its question is open', async () => {
-    const gone = agentRow({ connectionID: 'old', connectionName: 'old', access: 'blocked', effectiveAccess: false, gone: true });
+    const gone = agentRow({
+      connectionID: 'old',
+      connectionName: 'old',
+      access: 'blocked',
+      effectiveAccess: false,
+      gone: true,
+    });
     const made = await page([agentRow(), gone]);
     const answer = Promise.withResolvers<void>();
     made.client.remove.mockReturnValue(answer.promise);
@@ -357,7 +519,9 @@ describe('Agent access', () => {
       answer.reject(new Error('the rule could not be saved'));
     });
 
-    expect(screen.getByText('Couldn’t remove the rule: the rule could not be saved')).toBeInTheDocument();
+    expect(
+      screen.getByText('Couldn’t remove the rule: the rule could not be saved'),
+    ).toBeInTheDocument();
   });
 
   it('holds every connection whose question is open, not only the last', async () => {
@@ -393,7 +557,9 @@ describe('Agent access', () => {
       slow.resolve([agentRow({ connectionName: 'Stale' })]);
     });
 
-    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['West']);
+    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'West',
+    ]);
   });
 
   it('reads nothing while its window is hidden', () => {
@@ -410,37 +576,62 @@ describe('Agent access', () => {
   });
 
   it('tells two connections of one name apart by their ids, also where they differ by a space', async () => {
-    await page([agentRow({ connectionID: 'a1', connectionName: 'prod' }), agentRow({ connectionID: 'b2', connectionName: 'prod ' })]);
+    await page([
+      agentRow({ connectionID: 'a1', connectionName: 'prod' }),
+      agentRow({ connectionID: 'b2', connectionName: 'prod ' }),
+    ]);
 
-    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['prod (a1)', 'prod  (b2)']);
+    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'prod (a1)',
+      'prod  (b2)',
+    ]);
   });
 
   it('offers a filter from twenty connections up', async () => {
-    const many = Array.from({ length: 20 }, (_, at) => agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` }));
+    const many = Array.from({ length: 20 }, (_, at) =>
+      agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` }),
+    );
     await page(many);
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), { target: { value: 'cluster-19' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), {
+      target: { value: 'cluster-19' },
+    });
 
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('says where the filter matches no connection', async () => {
-    await page(Array.from({ length: 20 }, (_, at) => agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` })));
+    await page(
+      Array.from({ length: 20 }, (_, at) =>
+        agentRow({ connectionID: `c${at}`, connectionName: `cluster-${at}` }),
+      ),
+    );
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), { target: { value: 'nothing' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter connections' }), {
+      target: { value: 'nothing' },
+    });
 
     expect(screen.getByText('No match')).toBeInTheDocument();
   });
 
   it('names the id in the control of each of two connections of one name', async () => {
-    await page([agentRow({ connectionID: 'a1', connectionName: 'prod' }), agentRow({ connectionID: 'b2', connectionName: 'prod' })]);
+    await page([
+      agentRow({ connectionID: 'a1', connectionName: 'prod' }),
+      agentRow({ connectionID: 'b2', connectionName: 'prod' }),
+    ]);
 
     expect(screen.getByRole('group', { name: 'prod (a1), agent access' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'prod (b2), agent access' })).toBeInTheDocument();
   });
 
   it('keeps the focus on the rule whose removal was refused, also where a click does not focus its button', async () => {
-    const gone = agentRow({ connectionID: 'old', connectionName: 'old', access: 'blocked', effectiveAccess: false, gone: true });
+    const gone = agentRow({
+      connectionID: 'old',
+      connectionName: 'old',
+      access: 'blocked',
+      effectiveAccess: false,
+      gone: true,
+    });
     const made = await page([agentRow(), gone]);
     made.client.remove.mockRejectedValue(new Error('mcp relay settings approval denied'));
 

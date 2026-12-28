@@ -5,7 +5,11 @@ import { OPERATIONS_PAGE, runNameOf } from './route';
 
 const Body = lazy(async () => import('./OperationsPage'));
 
-const Page = (props: HostPageProps) => <Suspense fallback={null}><Body {...props} /></Suspense>;
+const Page = (props: HostPageProps) => (
+  <Suspense fallback={null}>
+    <Body {...props} />
+  </Suspense>
+);
 
 /** All activity as a page, and each run as one: what the panel's tool shows, with more room. */
 export const operationsPage: HostPageDefinition = {

@@ -9,8 +9,19 @@ import { createHostSlots } from './coreSlots';
 afterEach(cleanup);
 
 const OFF: AgentServerState = {
-  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, defaultReach: 'read', defaultChangingTools: 0, graphReads: false,
-  widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false, contextSharing: 'page', contextUnanswered: false,
+  enabled: false,
+  running: false,
+  endpoint: 'http://127.0.0.1:9590/mcp',
+  error: '',
+  port: 9590,
+  defaultReach: 'read',
+  defaultChangingTools: 0,
+  graphReads: false,
+  widerConnections: 0,
+  looserToolChoices: 0,
+  resetChangesPreset: false,
+  contextSharing: 'page',
+  contextUnanswered: false,
 };
 
 const agents: AgentAccessClient = {
@@ -58,8 +69,14 @@ function host(initial: AgentServerState = OFF) {
 /** The Agent access page as the Settings window draws it. */
 async function page(initial?: AgentServerState, shown = true) {
   const made = host(initial);
-  const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
-  const drawn = render(<SettingsWindowShown value={shown}>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
+  const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots([
+    'host:agent-access',
+  ])[0];
+  const drawn = render(
+    <SettingsWindowShown value={shown}>
+      {slot?.render({ level: 'h3' } as never)}
+    </SettingsWindowShown>,
+  );
   if (shown) {
     await screen.findByRole('switch', { name: 'Agent server' });
   } else {
@@ -83,9 +100,12 @@ describe('the agent server on the Agent access page', () => {
     const made = await page();
     const answers: Array<(state: AgentServerState) => void> = [];
     made.client.read.mockClear();
-    made.client.read.mockImplementation(async () => new Promise<AgentServerState>((resolve) => {
-      answers.push(resolve);
-    }));
+    made.client.read.mockImplementation(
+      async () =>
+        new Promise<AgentServerState>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
 
     for (let change = 0; change < 3; change += 1) {
       await made.change(OFF);
@@ -134,7 +154,13 @@ describe('the agent server on the Agent access page', () => {
 
   // While the answer is open the host shares nothing, and choosing "Nothing" has to be a choice.
   it('says that an answer is waited for, and takes "Nothing" as one', async () => {
-    const made = await page({ ...OFF, enabled: true, running: true, contextSharing: 'off', contextUnanswered: true });
+    const made = await page({
+      ...OFF,
+      enabled: true,
+      running: true,
+      contextSharing: 'off',
+      contextUnanswered: true,
+    });
     const level = screen.getByRole('combobox', { name: 'Shared with agents' });
     expect(level).toHaveDisplayValue('Not chosen');
 
@@ -172,7 +198,10 @@ describe('the agent server on the Agent access page', () => {
     const made = await page();
     const port = screen.getByRole('spinbutton', { name: 'Port' });
 
-    for (const [text, sent] of [['80', false], ['9600', true]] as const) {
+    for (const [text, sent] of [
+      ['80', false],
+      ['9600', true],
+    ] as const) {
       fireEvent.change(port, { target: { value: text } });
       await act(async () => {
         fireEvent.keyDown(port, { key: 'Enter' });
@@ -183,8 +212,14 @@ describe('the agent server on the Agent access page', () => {
 
   it('holds a port that is typed and not applied as a draft, also while its window is hidden', async () => {
     const made = host(OFF);
-    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
-    const page = (shown: boolean) => <SettingsWindowShown value={shown}>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>;
+    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots([
+      'host:agent-access',
+    ])[0];
+    const page = (shown: boolean) => (
+      <SettingsWindowShown value={shown}>
+        {slot?.render({ level: 'h3' } as never)}
+      </SettingsWindowShown>
+    );
     const view = render(page(true));
     const held = () => heldDrafts().map((draft) => draft.title);
     const port = await screen.findByRole('spinbutton', { name: 'Port' });
@@ -208,7 +243,11 @@ describe('the agent server on the Agent access page', () => {
   it('sets what agents may do by default, and offers changing only where it is set already', async () => {
     const made = await page();
     const group = screen.getByRole('radiogroup', { name: 'Default' });
-    expect(within(group).getAllByRole('radio').map((option) => option.textContent)).toEqual(['Never', 'Read']);
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((option) => option.textContent),
+    ).toEqual(['Never', 'Read']);
     await press('Never', 'radio');
     expect(made.client.setDefaultReach.mock.calls).toEqual([['never']]);
 
@@ -223,7 +262,11 @@ describe('the agent server on the Agent access page', () => {
 
   it('has the host copy a client’s setup, and shows it with a placeholder for the token', async () => {
     const made = await page();
-    expect(screen.getByText('claude mcp add --transport http omniview http://127.0.0.1:9590/mcp --header "Authorization: Bearer <token>"')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'claude mcp add --transport http omniview http://127.0.0.1:9590/mcp --header "Authorization: Bearer <token>"',
+      ),
+    ).toBeInTheDocument();
 
     await press('Copy command');
     await press('Copy JSON');
@@ -259,8 +302,14 @@ describe('the agent server on the Agent access page', () => {
   });
 
   it.each([
-    ['mcp relay settings changed while awaiting approval; try again', 'Settings changed, try again'],
-    ['the change is in force, but it could not be saved: a restart would undo it: disk full', 'In force, but not saved: a restart would undo it.'],
+    [
+      'mcp relay settings changed while awaiting approval; try again',
+      'Settings changed, try again',
+    ],
+    [
+      'the change is in force, but it could not be saved: a restart would undo it: disk full',
+      'In force, but not saved: a restart would undo it.',
+    ],
   ])('says %s in words for a person', async (message, shown) => {
     const made = await page({ ...OFF, enabled: true, running: true });
     made.client.setEnabled.mockRejectedValue(new Error(message));
@@ -331,7 +380,11 @@ describe('the agent server on the Agent access page', () => {
   it.each([
     ['draws no reset where it would change nothing', {}, false],
     ['offers the reset where it would give another preset', { resetChangesPreset: true }, true],
-    ['offers the reset for a connection whose own preset gives more', { widerConnections: 1 }, true],
+    [
+      'offers the reset for a connection whose own preset gives more',
+      { widerConnections: 1 },
+      true,
+    ],
   ])('%s', async (_, more, offered) => {
     await page({ ...OFF, ...more });
 
@@ -391,8 +444,12 @@ describe('the agent server on the Agent access page', () => {
   it('offers to read again where the first reading fails', async () => {
     const made = host();
     made.client.read.mockRejectedValueOnce(new Error('offline'));
-    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots(['host:agent-access'])[0];
-    render(<SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
+    const slot = createHostSlots(undefined, agents, undefined, made.client).pageSlots([
+      'host:agent-access',
+    ])[0];
+    render(
+      <SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>,
+    );
     await screen.findByText('Agent server unreadable');
 
     await press('Retry');

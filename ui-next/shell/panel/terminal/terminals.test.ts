@@ -2,42 +2,85 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { checkInvariants, createPanelStore, HOST, PANEL_VERSION, restorePanel, type PanelState, type PanelStore, type Session } from '../../core/panel';
+import {
+  checkInvariants,
+  createPanelStore,
+  HOST,
+  PANEL_VERSION,
+  restorePanel,
+  type PanelState,
+  type PanelStore,
+  type Session,
+} from '../../core/panel';
 import { focusTab } from '../focus';
 import type { EngineAppearance } from './engine';
 import type { TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalTarget } from './feed';
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
-import { DEFAULT_PREFERENCES, DEFAULT_PREFERENCES_SOURCE, type TerminalPreferences } from './preferences';
+import {
+  DEFAULT_PREFERENCES,
+  DEFAULT_PREFERENCES_SOURCE,
+  type TerminalPreferences,
+} from './preferences';
 import { shellsOf, type ShellChoice, type ShellList } from './profiles';
 import { ACCESSIBLE_VIEW_LABEL } from './accessible/words';
 import { createScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
 import { stateWords } from './state';
 import { ASK_MS, createTerminals, type TerminalsOptions } from './terminals';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTerminalFeed, type FakeTerminalFeedOptions } from './testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngineLoader,
+  type FakeTerminalFeed,
+  type FakeTerminalFeedOptions,
+} from './testing';
 import { TERMINAL_TOOL } from './tool';
 
 vi.mock('../focus', () => ({ focusTab: vi.fn(), focusPage: vi.fn(), focusPanel: vi.fn() }));
 // What `New terminal` starts when nothing else is given is the host's own shell: a test says what it is asked for, and what it answers.
 vi.mock('./localShell', async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
-  return { ...original, localShellTarget: vi.fn(), localProfileTarget: vi.fn(), localHereTarget: vi.fn() };
+  return {
+    ...original,
+    localShellTarget: vi.fn(),
+    localProfileTarget: vi.fn(),
+    localHereTarget: vi.fn(),
+  };
 });
 
 // The terminal's window route gets Command K before the palette (docs/ui-next/status/T1.md,
 // decision 13). A real screen over a fake emulator proves it clears only the focused screen.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
   cursorStyle: 'block',
 };
 
-const command = (key: string, init: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, code: `Key${key.toUpperCase()}`, metaKey: true, bubbles: true, cancelable: true, ...init });
+const command = (key: string, init: KeyboardEventInit = {}) =>
+  new KeyboardEvent('keydown', {
+    key,
+    code: `Key${key.toUpperCase()}`,
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
 
-async function shownScreen(): Promise<{ readonly host: HTMLElement; readonly loader: FakeEngineLoader }> {
+async function shownScreen(): Promise<{
+  readonly host: HTMLElement;
+  readonly loader: FakeEngineLoader;
+}> {
   const loader = fakeEngineLoader({ deferred: false, auto: true });
   const host = document.createElement('div');
   document.body.append(host);
@@ -71,7 +114,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe('the terminal\'s window key listener', () => {
+describe("the terminal's window key listener", () => {
   it('takes Command K on a Mac when it comes to a terminal screen: that screen is cleared, the key is cancelled and the listeners added after it never see it', async () => {
     Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
     const stop = createTerminals(createPanelStore()).takeKeys();
@@ -89,7 +132,7 @@ describe('the terminal\'s window key listener', () => {
     stop();
   });
 
-  it('leaves every other key to the window: Command K elsewhere (the palette\'s), Control K, another letter, and any key once it has stopped', async () => {
+  it("leaves every other key to the window: Command K elsewhere (the palette's), Control K, another letter, and any key once it has stopped", async () => {
     Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
     const stop = createTerminals(createPanelStore()).takeKeys();
     const later = vi.fn();
@@ -99,7 +142,11 @@ describe('the terminal\'s window key listener', () => {
     host.append(input);
     const elsewhere = document.createElement('button');
     document.body.append(elsewhere);
-    for (const [target, event] of [[elsewhere, command('k')], [input, command('k', { metaKey: false, ctrlKey: true })], [input, command('j')]] as const) {
+    for (const [target, event] of [
+      [elsewhere, command('k')],
+      [input, command('k', { metaKey: false, ctrlKey: true })],
+      [input, command('j')],
+    ] as const) {
       target.dispatchEvent(event);
       expect(event.defaultPrevented).toBe(false);
     }
@@ -113,7 +160,7 @@ describe('the terminal\'s window key listener', () => {
     window.removeEventListener('keydown', later, true);
   });
 
-  it('does nothing on Windows and Linux, where Command K is not a chord and Control K is the shell\'s', async () => {
+  it("does nothing on Windows and Linux, where Command K is not a chord and Control K is the shell's", async () => {
     Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64', configurable: true });
     const stop = createTerminals(createPanelStore()).takeKeys();
     const { host, loader } = await shownScreen();
@@ -137,7 +184,12 @@ describe('the close question as a modal the window must tell its notices about',
     const unsubscribe = terminals.modal.subscribe(heard);
     expect(terminals.modal.open()).toBe(false);
     const feed = fakeTerminalFeed();
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     terminals.store.closeSession(opened?.id ?? '');
     expect(terminals.modal.open()).toBe(true);
     expect(heard).toHaveBeenCalled();
@@ -149,18 +201,31 @@ describe('the close question as a modal the window must tell its notices about',
 describe('the screen reader choice of the window', () => {
   it('is off when nothing restored it, and on when the window restored it on: the choice the session saved', () => {
     expect(createTerminals(createPanelStore()).screenReader.getSnapshot()).toBe(false);
-    expect(createTerminals(createPanelStore(), {}, { screenReader: true }).screenReader.getSnapshot()).toBe(true);
+    expect(
+      createTerminals(createPanelStore(), {}, { screenReader: true }).screenReader.getSnapshot(),
+    ).toBe(true);
   });
 
   it('is the one choice every terminal of the window follows: each body is made with it, and each emulator is changed when it changes', async () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+    });
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const loader = fakeEngineLoader();
-    const terminals = createTerminals(store, { load: loader.load, preferences: DEFAULT_PREFERENCES_SOURCE }, { screenReader: true });
+    const terminals = createTerminals(
+      store,
+      { load: loader.load, preferences: DEFAULT_PREFERENCES_SOURCE },
+      { screenReader: true },
+    );
     const stop = terminals.sessions.attach();
     const bodies = ['one', 'two'].map((title) => {
-      const opened = terminals.sessions.open({ plugin: HOST, id: title, title, open: () => fakeTerminalFeed() });
+      const opened = terminals.sessions.open({
+        plugin: HOST,
+        id: title,
+        title,
+        open: () => fakeTerminalFeed(),
+      });
       return store.getSnapshot().sessions[opened?.id ?? ''];
     });
     for (const session of bodies) {
@@ -183,14 +248,22 @@ describe('the screen reader choice of the window', () => {
 
 describe('the accessible scrollback view of the window (#698 item 18)', () => {
   it('opens the view of the terminal on screen: the panel shows the Terminal tool and the active session is asked, and nothing is asked when no terminal is open', async () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+    });
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const loader = fakeEngineLoader();
-    const terminals = createTerminals(store, { load: loader.load, preferences: DEFAULT_PREFERENCES_SOURCE });
+    const terminals = createTerminals(store, {
+      load: loader.load,
+      preferences: DEFAULT_PREFERENCES_SOURCE,
+    });
     const stop = terminals.sessions.attach();
     expect(terminals.openAccessibleView()).toBe(false);
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'one', title: 'one', open: () => fakeTerminalFeed() }, { focus: false });
+    const opened = terminals.sessions.open(
+      { plugin: HOST, id: 'one', title: 'one', open: () => fakeTerminalFeed() },
+      { focus: false },
+    );
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
     render(terminals.bodyOf(session, true));
     await act(async () => {
@@ -214,13 +287,23 @@ describe('the accessible scrollback view of the window (#698 item 18)', () => {
 
 describe('the bell of a terminal that is not shown (#697 step 3)', () => {
   const setup = async () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+    });
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const loader = fakeEngineLoader();
-    const terminals = createTerminals(store, { load: loader.load, preferences: DEFAULT_PREFERENCES_SOURCE });
+    const terminals = createTerminals(store, {
+      load: loader.load,
+      preferences: DEFAULT_PREFERENCES_SOURCE,
+    });
     const stop = terminals.sessions.attach();
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'one', title: 'one', open: () => fakeTerminalFeed() });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'one',
+      title: 'one',
+      open: () => fakeTerminalFeed(),
+    });
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
     const view = render(terminals.bodyOf(session, true));
     await act(async () => {
@@ -296,13 +379,26 @@ describe('the paste question of a terminal (#697 step 5)', () => {
   const MULTI = 'one\ntwo\nthree';
 
   const setup = async (prefs: Partial<TerminalPreferences>) => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+    });
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const loader = fakeEngineLoader();
-    const terminals = createTerminals(store, { load: loader.load, preferences: { ...DEFAULT_PREFERENCES_SOURCE, getSnapshot: () => ({ ...DEFAULT_PREFERENCES, ...prefs }) } });
+    const terminals = createTerminals(store, {
+      load: loader.load,
+      preferences: {
+        ...DEFAULT_PREFERENCES_SOURCE,
+        getSnapshot: () => ({ ...DEFAULT_PREFERENCES, ...prefs }),
+      },
+    });
     const stop = terminals.sessions.attach();
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'one', title: 'zsh', open: () => fakeTerminalFeed() });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'one',
+      title: 'zsh',
+      open: () => fakeTerminalFeed(),
+    });
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
     const view = render(terminals.bodyOf(session, true));
     await act(async () => {
@@ -378,7 +474,12 @@ describe('the close question follows what runs in the session (the host is asked
     const stop = terminals.sessions.attach();
     const made = fakeTerminalFeed(busy === undefined ? {} : { busy });
     const feed = { ...made, ...typing };
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', open: () => feed });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'zsh',
+      open: () => feed,
+    });
     render(terminals.prompt);
     return { store, terminals, feed, id: opened?.id ?? '', stop };
   }
@@ -395,31 +496,51 @@ describe('the close question follows what runs in the session (the host is asked
     r.stop();
   });
 
-  it.each([[false, 0, true], [true, 1, false]] as const)('follows confirmOnExit=%s: the host is asked %s times, and the session closes without a dialog: %s', async (confirm, asks, closes) => {
-    const store = createPanelStore();
-    store.registerTool(TERMINAL_TOOL);
-    const preferences = { ...DEFAULT_PREFERENCES_SOURCE, getSnapshot: () => ({ ...DEFAULT_PREFERENCES, confirmOnExit: confirm }) };
-    const terminals = createTerminals(store, { preferences });
-    const stop = terminals.sessions.attach();
-    const busy = vi.fn(async (): Promise<TerminalBusy> => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
-    const feed = { ...fakeTerminalFeed({ busy }) };
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', open: () => feed });
-    render(terminals.prompt);
-    terminals.store.closeSession(opened?.id ?? '');
-    await settle();
-    expect(busy).toHaveBeenCalledTimes(asks);
-    expect(store.getSnapshot().sessions[opened?.id ?? ''] === undefined).toBe(closes);
-    expect(screen.queryByRole('alertdialog') !== null).toBe(!closes);
-    stop();
-  });
+  it.each([
+    [false, 0, true],
+    [true, 1, false],
+  ] as const)(
+    'follows confirmOnExit=%s: the host is asked %s times, and the session closes without a dialog: %s',
+    async (confirm, asks, closes) => {
+      const store = createPanelStore();
+      store.registerTool(TERMINAL_TOOL);
+      const preferences = {
+        ...DEFAULT_PREFERENCES_SOURCE,
+        getSnapshot: () => ({ ...DEFAULT_PREFERENCES, confirmOnExit: confirm }),
+      };
+      const terminals = createTerminals(store, { preferences });
+      const stop = terminals.sessions.attach();
+      const busy = vi.fn(async (): Promise<TerminalBusy> =>
+        Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }),
+      );
+      const feed = { ...fakeTerminalFeed({ busy }) };
+      const opened = terminals.sessions.open({
+        plugin: HOST,
+        id: 'local',
+        title: 'zsh',
+        open: () => feed,
+      });
+      render(terminals.prompt);
+      terminals.store.closeSession(opened?.id ?? '');
+      await settle();
+      expect(busy).toHaveBeenCalledTimes(asks);
+      expect(store.getSnapshot().sessions[opened?.id ?? ''] === undefined).toBe(closes);
+      expect(screen.queryByRole('alertdialog') !== null).toBe(!closes);
+      stop();
+    },
+  );
 
   it('asks, and names the program, when the host says something runs; the session is still there until the person says yes, and then it closes', async () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
+    const r = withTerminal(async () =>
+      Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }),
+    );
     r.terminals.store.closeSession(r.id);
     await settle();
     const dialog = screen.getByRole('alertdialog');
     expect(dialog.textContent).toContain('Terminate session?');
-    expect(dialog.textContent).toContain('sleep is running in this terminal. This ends the terminal session and stops it.');
+    expect(dialog.textContent).toContain(
+      'sleep is running in this terminal. This ends the terminal session and stops it.',
+    );
     expect(r.store.getSnapshot().sessions[r.id]).toBeDefined();
     expect(r.terminals.modal.open()).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Terminate session' }));
@@ -433,11 +554,25 @@ describe('the close question follows what runs in the session (the host is asked
     store.registerTool(TERMINAL_TOOL);
     const terminals = createTerminals(store);
     const stop = terminals.sessions.attach();
-    const busy = async (): Promise<TerminalBusy> => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' });
-    terminals.sessions.open({ plugin: HOST, id: 'one', title: 'zsh', open: () => fakeTerminalFeed({ busy }) });
-    const second = terminals.sessions.open({ plugin: HOST, id: 'two', title: 'zsh', open: () => fakeTerminalFeed({ busy }) });
+    const busy = async (): Promise<TerminalBusy> =>
+      Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' });
+    terminals.sessions.open({
+      plugin: HOST,
+      id: 'one',
+      title: 'zsh',
+      open: () => fakeTerminalFeed({ busy }),
+    });
+    const second = terminals.sessions.open({
+      plugin: HOST,
+      id: 'two',
+      title: 'zsh',
+      open: () => fakeTerminalFeed({ busy }),
+    });
     render(terminals.prompt);
-    const body = terminals.bodyOf(store.getSnapshot().sessions[second?.id ?? ''], true) as ReactElement<{ readonly name?: string }>;
+    const body = terminals.bodyOf(
+      store.getSnapshot().sessions[second?.id ?? ''],
+      true,
+    ) as ReactElement<{ readonly name?: string }>;
     expect(body.props.name).toBe('zsh (2)');
     terminals.store.closeSession(second?.id ?? '');
     await settle();
@@ -451,7 +586,9 @@ describe('the close question follows what runs in the session (the host is asked
       unknown.terminals.store.closeSession(unknown.id);
     });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('This ends the terminal session. Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'This ends the terminal session. Programs it left running in the background may keep running.',
+    );
     unknown.stop();
     cleanup();
     const mute = withTerminal();
@@ -459,7 +596,9 @@ describe('the close question follows what runs in the session (the host is asked
       mute.terminals.store.closeSession(mute.id);
     });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(mute.terminals.modal.open()).toBe(true);
     mute.stop();
   });
@@ -475,7 +614,9 @@ describe('the close question follows what runs in the session (the host is asked
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2);
     });
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     r.stop();
   });
 
@@ -483,16 +624,21 @@ describe('the close question follows what runs in the session (the host is asked
     const r = withTerminal(async () => Promise.reject(new Error('the host did not answer')));
     r.terminals.store.closeSession(r.id);
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.store.getSnapshot().sessions[r.id]).toBeDefined();
     r.stop();
   });
 
   it('does not ask for a session that ended while the host was thinking: nothing is left to end, and it closes', async () => {
     let answer: (value: TerminalBusy) => void = () => undefined;
-    const r = withTerminal(async () => new Promise<TerminalBusy>((resolve) => {
-      answer = resolve;
-    }));
+    const r = withTerminal(
+      async () =>
+        new Promise<TerminalBusy>((resolve) => {
+          answer = resolve;
+        }),
+    );
     r.terminals.store.closeSession(r.id);
     r.feed.set({ state: 'ended', exit: { code: 0 } });
     answer({ state: 'busy', cause: 'foreground', name: 'sleep' });
@@ -503,14 +649,16 @@ describe('the close question follows what runs in the session (the host is asked
   });
 
   it('closes a session that has ended with no question and no wait, as it always did', () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }));
+    const r = withTerminal(async () =>
+      Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }),
+    );
     r.feed.set({ state: 'ended', exit: { code: 0 } });
     expect(r.terminals.store.closeSession(r.id).status).toBe('done');
     expect(r.store.getSnapshot().sessions[r.id]).toBeUndefined();
     r.stop();
   });
 
-  describe('the focus after a close that waited for the host follows only when it belongs to the session that closes, at the press and when the close is made: that session\'s own tab and close button, or its body while it is on screen', () => {
+  describe("the focus after a close that waited for the host follows only when it belongs to the session that closes, at the press and when the close is made: that session's own tab and close button, or its body while it is on screen", () => {
     /**
      * The panel as the shell draws it, as far as a close reads it: the region, with the tool's tab, the strip of session tabs (for each session a tab and, beside it, the pointer's close button, both in the session's own item), the
      * `+`, and the body of the session on screen with its toolbar and its input; the splitter, which is beside the region and not in it; and a control of the page.
@@ -519,7 +667,10 @@ describe('the close question follows what runs in the session (the host is asked
       const region = document.createElement('div');
       region.dataset.shellRegion = 'panel';
       const tabs = ids
-        .map((id) => `<div data-shell-part="sessionTab" data-tab-id="${id}"><button type="button" role="tab" data-tab-id="${id}"></button><button type="button" tabindex="-1" aria-hidden="true" data-shell-part="sessionClose" data-close-of="${id}"></button></div>`)
+        .map(
+          (id) =>
+            `<div data-shell-part="sessionTab" data-tab-id="${id}"><button type="button" role="tab" data-tab-id="${id}"></button><button type="button" tabindex="-1" aria-hidden="true" data-shell-part="sessionClose" data-close-of="${id}"></button></div>`,
+        )
         .join('');
       region.innerHTML = `<div data-shell-part="panelTools" role="tablist"><button type="button" role="tab" data-tab-id="terminal"></button></div><div data-shell-part="sessionTabs" role="tablist">${tabs}</div><button type="button" data-shell-part="sessionAdd"></button><div data-shell-part="panelBody" data-session-id="${onScreen}"><div data-shell-part="terminalBody"><button type="button" data-shell-part="terminalTools"></button><textarea></textarea></div></div>`;
       const splitter = document.createElement('div');
@@ -537,7 +688,8 @@ describe('the close question follows what runs in the session (the host is asked
       };
 
       return {
-        tab: (id: string) => find(`[data-shell-part="sessionTabs"] [role="tab"][data-tab-id="${id}"]`),
+        tab: (id: string) =>
+          find(`[data-shell-part="sessionTabs"] [role="tab"][data-tab-id="${id}"]`),
         closeButton: (id: string) => find(`[data-close-of="${id}"]`),
         toolTab: () => find('[data-shell-part="panelTools"] [role="tab"]'),
         add: () => find('[data-shell-part="sessionAdd"]'),
@@ -555,7 +707,15 @@ describe('the close question follows what runs in the session (the host is asked
       const terminals = createTerminals(store);
       const stop = terminals.sessions.attach();
       const hosts = [Promise.withResolvers<TerminalBusy>(), Promise.withResolvers<TerminalBusy>()];
-      const [first = '', second = ''] = hosts.map((host, index) => terminals.sessions.open({ plugin: HOST, id: `local-${String(index)}`, title: 'zsh', open: () => fakeTerminalFeed({ busy: async () => host.promise }) })?.id ?? '');
+      const [first = '', second = ''] = hosts.map(
+        (host, index) =>
+          terminals.sessions.open({
+            plugin: HOST,
+            id: `local-${String(index)}`,
+            title: 'zsh',
+            open: () => fakeTerminalFeed({ busy: async () => host.promise }),
+          })?.id ?? '',
+      );
       store.activateSession(second);
       const panel = drawPanel([first, second], second);
       const say = (session: string) => {
@@ -565,7 +725,7 @@ describe('the close question follows what runs in the session (the host is asked
       return { store, terminals, stop, first, second, panel, say };
     }
 
-    it('moves it when it was on the closing session\'s own tab, where a keyboard close (Delete on the tab) leaves it: to the neighbour tab', async () => {
+    it("moves it when it was on the closing session's own tab, where a keyboard close (Delete on the tab) leaves it: to the neighbour tab", async () => {
       const t = twoSessions();
       t.panel.tab(t.second).focus();
       t.terminals.store.closeSession(t.second);
@@ -576,7 +736,7 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it('moves it to the tool\'s own tab when the session that closes was the last one', async () => {
+    it("moves it to the tool's own tab when the session that closes was the last one", async () => {
       const r = withTerminal(async () => Promise.resolve({ state: 'idle' }));
       drawPanel([r.id], r.id).tab(r.id).focus();
       r.terminals.store.closeSession(r.id);
@@ -586,16 +746,19 @@ describe('the close question follows what runs in the session (the host is asked
       r.stop();
     });
 
-    it.each(['input', 'toolbar'] as const)('moves it when it was inside the body of the session on screen, where the close chord leaves it (%s): to the neighbour tab', async (place) => {
-      const t = twoSessions();
-      t.panel[place]().focus();
-      t.terminals.store.closeSession(t.second);
-      t.say(t.second);
-      await settle();
-      expect(t.store.getSnapshot().sessions[t.second]).toBeUndefined();
-      expect(focusTab).toHaveBeenCalledWith('sessionTabs', t.first);
-      t.stop();
-    });
+    it.each(['input', 'toolbar'] as const)(
+      'moves it when it was inside the body of the session on screen, where the close chord leaves it (%s): to the neighbour tab',
+      async (place) => {
+        const t = twoSessions();
+        t.panel[place]().focus();
+        t.terminals.store.closeSession(t.second);
+        t.say(t.second);
+        await settle();
+        expect(t.store.getSnapshot().sessions[t.second]).toBeUndefined();
+        expect(focusTab).toHaveBeenCalledWith('sessionTabs', t.first);
+        t.stop();
+      },
+    );
 
     it('leaves it alone when it was on the tab of another session: the person is on that tab, and it is still there', async () => {
       const t = twoSessions();
@@ -608,7 +771,7 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it('leaves it alone when it was inside the body of the session on screen and the session that closes is another one: the body is not the closing session\'s', async () => {
+    it("leaves it alone when it was inside the body of the session on screen and the session that closes is another one: the body is not the closing session's", async () => {
       const t = twoSessions();
       t.panel.input().focus();
       t.terminals.store.closeSession(t.first);
@@ -619,7 +782,7 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it('moves it when it was on the closing session\'s own close button, where a mouse press leaves it: the button is part of the session\'s tab and goes with it, so the focus goes on to the neighbour tab and is not dropped', async () => {
+    it("moves it when it was on the closing session's own close button, where a mouse press leaves it: the button is part of the session's tab and goes with it, so the focus goes on to the neighbour tab and is not dropped", async () => {
       const t = twoSessions();
       t.panel.closeButton(t.second).focus();
       t.terminals.store.closeSession(t.second);
@@ -630,7 +793,7 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it('leaves it alone when it was on the close button of another session\'s tab: that button is not the closing session\'s', async () => {
+    it("leaves it alone when it was on the close button of another session's tab: that button is not the closing session's", async () => {
       const t = twoSessions();
       t.panel.closeButton(t.first).focus();
       t.terminals.store.closeSession(t.second);
@@ -641,18 +804,21 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it.each(['toolTab', 'add', 'splitter', 'page'] as const)('leaves it alone when it was on something else than the session: %s', async (place) => {
-      const t = twoSessions();
-      const element = t.panel[place]();
-      element.focus();
-      expect(document.activeElement).toBe(element);
-      t.terminals.store.closeSession(t.second);
-      t.say(t.second);
-      await settle();
-      expect(t.store.getSnapshot().sessions[t.second]).toBeUndefined();
-      expect(focusTab).not.toHaveBeenCalled();
-      t.stop();
-    });
+    it.each(['toolTab', 'add', 'splitter', 'page'] as const)(
+      'leaves it alone when it was on something else than the session: %s',
+      async (place) => {
+        const t = twoSessions();
+        const element = t.panel[place]();
+        element.focus();
+        expect(document.activeElement).toBe(element);
+        t.terminals.store.closeSession(t.second);
+        t.say(t.second);
+        await settle();
+        expect(t.store.getSnapshot().sessions[t.second]).toBeUndefined();
+        expect(focusTab).not.toHaveBeenCalled();
+        t.stop();
+      },
+    );
 
     it('leaves it alone when nothing had it (a click on a button that never took it)', async () => {
       const t = twoSessions();
@@ -665,16 +831,22 @@ describe('the close question follows what runs in the session (the host is asked
       t.stop();
     });
 
-    it.each(['the tab of another session', 'the tool\'s own tab', 'the close button of another session\'s tab', 'the splitter', 'a control of the page'] as const)(
-      'leaves it alone when the person moved it from the session\'s tab to %s while the host was asked: it belonged to the session at the press and does not when the close is made',
+    it.each([
+      'the tab of another session',
+      "the tool's own tab",
+      "the close button of another session's tab",
+      'the splitter',
+      'a control of the page',
+    ] as const)(
+      "leaves it alone when the person moved it from the session's tab to %s while the host was asked: it belonged to the session at the press and does not when the close is made",
       async (place) => {
         const t = twoSessions();
         t.panel.tab(t.second).focus();
         t.terminals.store.closeSession(t.second);
         const destination = {
           'the tab of another session': t.panel.tab(t.first),
-          'the tool\'s own tab': t.panel.toolTab(),
-          'the close button of another session\'s tab': t.panel.closeButton(t.first),
+          "the tool's own tab": t.panel.toolTab(),
+          "the close button of another session's tab": t.panel.closeButton(t.first),
           'the splitter': t.panel.splitter(),
           'a control of the page': t.panel.page(),
         }[place];
@@ -688,7 +860,7 @@ describe('the close question follows what runs in the session (the host is asked
       },
     );
 
-    it('leaves it alone when it came to the session\'s tab after the press: it did not belong to the session when the close was pressed', async () => {
+    it("leaves it alone when it came to the session's tab after the press: it did not belong to the session when the close was pressed", async () => {
       const t = twoSessions();
       t.panel.page().focus();
       t.terminals.store.closeSession(t.second);
@@ -708,7 +880,9 @@ describe('the close question follows what runs in the session (the host is asked
     r.feed.write('sleep 100\r');
     resolve({ state: 'idle' });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.store.getSnapshot().sessions[r.id]).toBeDefined();
     expect(r.feed.closed()).toBe(0);
     r.stop();
@@ -732,7 +906,9 @@ describe('the close question follows what runs in the session (the host is asked
     r.feed.write('x');
     resolve({ state: 'busy', cause: 'foreground', name: 'sleep' });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('sleep is running in this terminal.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'sleep is running in this terminal.',
+    );
     r.stop();
   });
 
@@ -740,17 +916,24 @@ describe('the close question follows what runs in the session (the host is asked
     const r = withTerminal(async () => Promise.resolve({ state: 'idle' }), { inputs: undefined });
     r.terminals.store.closeSession(r.id);
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.store.getSnapshot().sessions[r.id]).toBeDefined();
     expect(r.feed.closed()).toBe(0);
     r.stop();
   });
 
   it('still keeps what the host said when it names a program, for a feed that cannot count what was typed: only an idle answer is in doubt', async () => {
-    const busy = withTerminal(async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }), { inputs: undefined });
+    const busy = withTerminal(
+      async () => Promise.resolve({ state: 'busy', cause: 'foreground', name: 'sleep' }),
+      { inputs: undefined },
+    );
     busy.terminals.store.closeSession(busy.id);
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('sleep is running in this terminal.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'sleep is running in this terminal.',
+    );
     busy.stop();
   });
 
@@ -762,16 +945,22 @@ describe('the close question follows what runs in the session (the host is asked
     settled = false;
     resolve({ state: 'idle' });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.feed.closed()).toBe(0);
     r.stop();
   });
 
   it('asks the general question when what was typed is on its way both when the host was asked and at the answer: the host looked before it was applied, so an idle answer says nothing of it', async () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'idle' }), { inputsSettled: () => false });
+    const r = withTerminal(async () => Promise.resolve({ state: 'idle' }), {
+      inputsSettled: () => false,
+    });
     r.terminals.store.closeSession(r.id);
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.store.getSnapshot().sessions[r.id]).toBeDefined();
     expect(r.feed.closed()).toBe(0);
     r.stop();
@@ -782,11 +971,27 @@ describe('the close question follows what runs in the session (the host is asked
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const fresh = fakeTerminalFeed({ leave: true, id: 'term-a' });
-    const reattach = vi.fn((): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'zsh', sessionId: 'term-a', open: () => fresh }));
+    const reattach = vi.fn((): TerminalTarget => ({
+      plugin: HOST,
+      id: 'local',
+      title: 'zsh',
+      sessionId: 'term-a',
+      open: () => fresh,
+    }));
     const terminals = createTerminals(store, { reattach });
     const stop = terminals.attach();
-    const old = { ...fakeTerminalFeed({ leave: true, id: 'term-a', busy: async () => promise }), inputs: () => 0, inputsSettled: () => true };
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', sessionId: 'term-a', open: () => old });
+    const old = {
+      ...fakeTerminalFeed({ leave: true, id: 'term-a', busy: async () => promise }),
+      inputs: () => 0,
+      inputsSettled: () => true,
+    };
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'zsh',
+      sessionId: 'term-a',
+      open: () => old,
+    });
     render(terminals.prompt);
     terminals.store.closeSession(opened?.id ?? '');
     terminals.sessions.leave();
@@ -794,7 +999,9 @@ describe('the close question follows what runs in the session (the host is asked
     expect(terminals.sessions.feedOf('term-a')).toBe(fresh);
     resolve({ state: 'idle' });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(fresh.closed()).toBe(0);
     stop();
   });
@@ -807,13 +1014,17 @@ describe('the close question follows what runs in the session (the host is asked
     settled = true;
     resolve({ state: 'idle' });
     await settle();
-    expect(screen.getByRole('alertdialog').textContent).toContain('Programs it left running in the background may keep running.');
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      'Programs it left running in the background may keep running.',
+    );
     expect(r.feed.closed()).toBe(0);
     r.stop();
   });
 
   it('closes with no question when all that was typed has reached the host, both when it was asked and at the answer: nothing is on its way that the answer could not have seen', async () => {
-    const r = withTerminal(async () => Promise.resolve({ state: 'idle' }), { inputsSettled: () => true });
+    const r = withTerminal(async () => Promise.resolve({ state: 'idle' }), {
+      inputsSettled: () => true,
+    });
     r.feed.write('ls\r');
     r.terminals.store.closeSession(r.id);
     await settle();
@@ -831,7 +1042,14 @@ type SavedTab = { readonly id: string; readonly title: string };
 /** The panel a reloaded window starts from: what the last run saved, read back by the real restore, so every session is `ended` and none has a feed. `active` is the session the person had on screen. */
 function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
   const restored = restorePanel(
-    { version: PANEL_VERSION, open: false, height: null, tool: 'terminal', active: active === undefined ? {} : { terminal: active }, sessions: tabs.map((tab) => ({ ...tab, tool: 'terminal', plugin: HOST, scope: '' })) },
+    {
+      version: PANEL_VERSION,
+      open: false,
+      height: null,
+      tool: 'terminal',
+      active: active === undefined ? {} : { terminal: active },
+      sessions: tabs.map((tab) => ({ ...tab, tool: 'terminal', plugin: HOST, scope: '' })),
+    },
     { now: 500 },
   );
   if (!restored.ok) {
@@ -842,10 +1060,17 @@ function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
 }
 
 /** The feed of a terminal that has a key: besides being closed it can be left (`left` counts it), which holds the shell for its lease so that the page that comes back finds it. */
-const keyedFeed = (options: FakeTerminalFeedOptions = {}): FakeTerminalFeed => fakeTerminalFeed({ ...options, leave: true });
+const keyedFeed = (options: FakeTerminalFeedOptions = {}): FakeTerminalFeed =>
+  fakeTerminalFeed({ ...options, leave: true });
 
 /** What the host lists for a window that was reloaded: a terminal whose session has the id of the terminal. */
-const found = (sessionId: string, feed: TerminalFeedHandle = keyedFeed()): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId, open: () => feed });
+const found = (sessionId: string, feed: TerminalFeedHandle = keyedFeed()): TerminalTarget => ({
+  plugin: HOST,
+  id: 'local',
+  title: 'Terminal',
+  sessionId,
+  open: () => feed,
+});
 
 /** Lets the answers that are ready run, and what follows them. */
 async function turns(): Promise<void> {
@@ -878,9 +1103,28 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
   });
 
   /** A reloaded window whose last run had its terminals in panes: the group is saved with the shares and the pane that was active (`active`, an index). */
-  function reloadedInPanes(options: TerminalsOptions, ids: readonly string[], ratios: readonly number[], active = ids.length - 1) {
+  function reloadedInPanes(
+    options: TerminalsOptions,
+    ids: readonly string[],
+    ratios: readonly number[],
+    active = ids.length - 1,
+  ) {
     const restoredPanel = restorePanel(
-      { version: PANEL_VERSION, open: true, height: null, tool: 'terminal', active: {}, sessions: ids.map((id) => ({ id, tool: 'terminal', plugin: HOST, title: 'zsh', scope: '' })), layout: { version: 1, tools: { terminal: { axis: 'row', sessions: ids, ratios, active } } } },
+      {
+        version: PANEL_VERSION,
+        open: true,
+        height: null,
+        tool: 'terminal',
+        active: {},
+        sessions: ids.map((id) => ({
+          id,
+          tool: 'terminal',
+          plugin: HOST,
+          title: 'zsh',
+          scope: '',
+        })),
+        layout: { version: 1, tools: { terminal: { axis: 'row', sessions: ids, ratios, active } } },
+      },
       { now: 500 },
     );
     if (!restoredPanel.ok) {
@@ -892,25 +1136,51 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     return { store, terminals: createTerminals(store, options) };
   }
 
-  const paneSessions = (store: PanelStore): readonly string[] | undefined => store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session);
+  const paneSessions = (store: PanelStore): readonly string[] | undefined =>
+    store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session);
 
   describe('and its terminals are in panes (#697 step 6)', () => {
-    it('brings the group back as it was: the same panes in the same order with the same shares and the same active pane, and each pane\'s terminal attached again', async () => {
+    it("brings the group back as it was: the same panes in the same order with the same shares and the same active pane, and each pane's terminal attached again", async () => {
       const feeds = [keyedFeed(), keyedFeed(), keyedFeed()];
-      const r = reloadedInPanes({ restore: async () => Promise.resolve(['term-c', 'term-a', 'term-b'].map((id) => found(id, feeds['abc'.indexOf(id.slice(-1))]))) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5], 1);
+      const r = reloadedInPanes(
+        {
+          restore: async () =>
+            Promise.resolve(
+              ['term-c', 'term-a', 'term-b'].map((id) =>
+                found(id, feeds['abc'.indexOf(id.slice(-1))]),
+              ),
+            ),
+        },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+        1,
+      );
       const stop = r.terminals.attach();
       await turns();
       const state = r.store.getSnapshot();
       expect(paneSessions(r.store)).toEqual(['term-a', 'term-b', 'term-c']);
       expect(state.panes.terminal?.ratios).toEqual([0.2, 0.3, 0.5]);
-      expect(state.panes.terminal?.panes.find((pane) => pane.id === state.panes.terminal?.active)?.session).toBe('term-b');
-      expect(['term-a', 'term-b', 'term-c'].map((id) => r.terminals.sessions.feedOf(id))).toEqual(feeds);
-      expect(['term-a', 'term-b', 'term-c'].map((id) => stateOf(r.store, id))).toEqual(['running', 'running', 'running']);
+      expect(
+        state.panes.terminal?.panes.find((pane) => pane.id === state.panes.terminal?.active)
+          ?.session,
+      ).toBe('term-b');
+      expect(['term-a', 'term-b', 'term-c'].map((id) => r.terminals.sessions.feedOf(id))).toEqual(
+        feeds,
+      );
+      expect(['term-a', 'term-b', 'term-c'].map((id) => stateOf(r.store, id))).toEqual([
+        'running',
+        'running',
+        'running',
+      ]);
       stop();
     });
 
     it('leaves the pane of a terminal that is gone closed, and gives its share to the others in proportion; its tab stays, ended', async () => {
-      const r = reloadedInPanes({ restore: async () => Promise.resolve([found('term-a'), found('term-c')]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const r = reloadedInPanes(
+        { restore: async () => Promise.resolve([found('term-a'), found('term-c')]) },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+      );
       const stop = r.terminals.attach();
       await turns();
       expect(paneSessions(r.store)).toEqual(['term-a', 'term-c']);
@@ -923,13 +1193,21 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
 
     it('closes the group when all but one are gone, and keeps the panes of a host that could not answer', async () => {
-      const gone = reloadedInPanes({ restore: async () => Promise.resolve([found('term-b')]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const gone = reloadedInPanes(
+        { restore: async () => Promise.resolve([found('term-b')]) },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+      );
       const stopGone = gone.terminals.attach();
       await turns();
       expect(gone.store.getSnapshot().panes).toEqual({});
       expect(gone.store.getSnapshot().active.terminal).toBe('term-b');
       stopGone();
-      const silent = reloadedInPanes({ restore: async () => Promise.reject(new Error('no host')) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const silent = reloadedInPanes(
+        { restore: async () => Promise.reject(new Error('no host')) },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+      );
       const stopSilent = silent.terminals.attach();
       await turns();
       expect(paneSessions(silent.store)).toEqual(['term-a', 'term-b', 'term-c']);
@@ -937,10 +1215,20 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
 
     it('keeps the pane of a terminal the host LISTS whose opening failed: only a terminal the host leaves out is gone', async () => {
-      const broken: TerminalTarget = { plugin: HOST, id: 'local', title: 'Terminal', sessionId: 'term-b', open: () => {
-        throw new Error('the stream could not be opened'); 
-      } };
-      const r = reloadedInPanes({ restore: async () => Promise.resolve([found('term-a'), broken]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const broken: TerminalTarget = {
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: 'term-b',
+        open: () => {
+          throw new Error('the stream could not be opened');
+        },
+      };
+      const r = reloadedInPanes(
+        { restore: async () => Promise.resolve([found('term-a'), broken]) },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+      );
       const stop = r.terminals.attach();
       await turns();
       // term-c is not listed: gone. term-b is listed and could not be opened: its pane stays, as it did before panes.
@@ -951,7 +1239,11 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
 
     it('keeps the pane of a terminal the host lists as ended: its lane offers a restart there', async () => {
       const ended = { ...found('term-b', keyedFeed({ state: 'ended' })), ended: true };
-      const r = reloadedInPanes({ restore: async () => Promise.resolve([found('term-a'), ended, found('term-c')]) }, ['term-a', 'term-b', 'term-c'], [0.2, 0.3, 0.5]);
+      const r = reloadedInPanes(
+        { restore: async () => Promise.resolve([found('term-a'), ended, found('term-c')]) },
+        ['term-a', 'term-b', 'term-c'],
+        [0.2, 0.3, 0.5],
+      );
       const stop = r.terminals.attach();
       await turns();
       expect(paneSessions(r.store)).toEqual(['term-a', 'term-b', 'term-c']);
@@ -969,7 +1261,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     await turns();
     expect(r.terminals.sessions.feedOf('term-a')).toBe(a);
     expect(r.terminals.sessions.feedOf('term-b')).toBe(b);
-    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'term-b')]).toEqual(['running', 'running']);
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'term-b')]).toEqual([
+      'running',
+      'running',
+    ]);
     expect(r.store.getSnapshot().order).toEqual(['term-a', 'term-b']);
     stop();
   });
@@ -977,7 +1272,8 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
   it('tells whoever follows the feeds when the host lists a terminal for a saved tab, once for each: a body drawn before the answer had no feed for its session, and finds it now', async () => {
     const gate = Promise.withResolvers<readonly TerminalTarget[]>();
     const r = reloaded({ restore: async () => gate.promise }, [zsh('term-a'), zsh('term-b')]);
-    const seen: Array<readonly [TerminalFeedHandle | undefined, TerminalFeedHandle | undefined]> = [];
+    const seen: Array<readonly [TerminalFeedHandle | undefined, TerminalFeedHandle | undefined]> =
+      [];
     r.terminals.sessions.subscribeFeeds(() => {
       seen.push([r.terminals.sessions.feedOf('term-a'), r.terminals.sessions.feedOf('term-b')]);
     });
@@ -997,19 +1293,28 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
   });
 
   it('moves nothing the person sees: the tab on screen stays on screen and the panel stays shut', async () => {
-    const restore = async () => Promise.resolve([found('term-c'), found('term-a'), found('term-b')]);
+    const restore = async () =>
+      Promise.resolve([found('term-c'), found('term-a'), found('term-b')]);
     const r = reloaded({ restore }, [zsh('term-a'), zsh('term-b'), zsh('term-c')], 'term-b');
     const stop = r.terminals.attach();
     await turns();
     const state = r.store.getSnapshot();
-    expect(['term-a', 'term-b', 'term-c'].map((id) => state.sessions[id]?.state)).toEqual(['running', 'running', 'running']);
+    expect(['term-a', 'term-b', 'term-c'].map((id) => state.sessions[id]?.state)).toEqual([
+      'running',
+      'running',
+      'running',
+    ]);
     expect(state.open).toBe(false);
     expect(r.store.selectors.activeSession(state, 'terminal')).toBe('term-b');
-    expect(['term-a', 'term-b', 'term-c'].map((id) => r.terminals.sessions.takeFocus(id))).toEqual([false, false, false]);
+    expect(['term-a', 'term-b', 'term-c'].map((id) => r.terminals.sessions.takeFocus(id))).toEqual([
+      false,
+      false,
+      false,
+    ]);
     stop();
   });
 
-  it('leaves a saved tab that the host lists no terminal for as it was, ended with no feed (an app restart: the host\'s terminals are gone, and nothing is offered)', async () => {
+  it("leaves a saved tab that the host lists no terminal for as it was, ended with no feed (an app restart: the host's terminals are gone, and nothing is offered)", async () => {
     const restore = vi.fn(async () => Promise.resolve([]));
     const r = reloaded({ restore }, [zsh('term-a')]);
     const stop = r.terminals.attach();
@@ -1035,26 +1340,38 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
 
   describe('a terminal the host lists as ended (it keeps the output of one for the rest of its lease, and closing its tab does not dismiss it)', () => {
     /** The host's listing of a terminal whose shell had ended: the feed says how it ended, and the target says that it did. */
-    const ended = (sessionId: string, feed: FakeTerminalFeed = keyedFeed({ state: 'ended' })): TerminalTarget => ({ ...found(sessionId, feed), ended: true });
+    const ended = (
+      sessionId: string,
+      feed: FakeTerminalFeed = keyedFeed({ state: 'ended' }),
+    ): TerminalTarget => ({ ...found(sessionId, feed), ended: true });
 
-    it('gives it to the saved tab that holds its id, which then says how it ended in the host\'s words and not the restore\'s: the person still has that tab', async () => {
+    it("gives it to the saved tab that holds its id, which then says how it ended in the host's words and not the restore's: the person still has that tab", async () => {
       const feed = keyedFeed({ state: 'ended' });
       feed.set({ exit: { code: 3 } });
       const open = vi.fn(() => feed);
-      const r = reloaded({ restore: async () => Promise.resolve([{ ...ended('term-a', feed), open }]) }, [zsh('term-a')]);
+      const r = reloaded(
+        { restore: async () => Promise.resolve([{ ...ended('term-a', feed), open }]) },
+        [zsh('term-a')],
+      );
       const stop = r.terminals.attach();
       await turns();
       expect(open).toHaveBeenCalledTimes(1);
       expect(r.terminals.sessions.feedOf('term-a')).toBe(feed);
       expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ state: 'ended', cause: '' });
-      expect(r.terminals.sessions.recordOf('term-a')?.snapshot).toMatchObject({ state: 'ended', exit: { code: 3 } });
+      expect(r.terminals.sessions.recordOf('term-a')?.snapshot).toMatchObject({
+        state: 'ended',
+        exit: { code: 3 },
+      });
       expect(console.warn).not.toHaveBeenCalled();
       stop();
     });
 
     it('skips it when no saved tab holds its id: it is not opened, so nothing is attached at the host, no tab is made and nothing is said, and a tab the person closed does not come back with the next reload', async () => {
       const open = vi.fn(() => keyedFeed({ state: 'ended' }));
-      const r = reloaded({ restore: async () => Promise.resolve([{ ...ended('closed-1'), open }]) }, [zsh('term-a')]);
+      const r = reloaded(
+        { restore: async () => Promise.resolve([{ ...ended('closed-1'), open }]) },
+        [zsh('term-a')],
+      );
       const stop = r.terminals.attach();
       await turns();
       expect(open).not.toHaveBeenCalled();
@@ -1081,7 +1398,13 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
 
     it('skips it when it names no session at all: no tab can hold it', async () => {
       const open = vi.fn(() => keyedFeed({ state: 'ended' }));
-      const r = reloaded({ restore: async () => Promise.resolve([{ ...ended('nameless'), sessionId: undefined, open }]) }, [zsh('term-a')]);
+      const r = reloaded(
+        {
+          restore: async () =>
+            Promise.resolve([{ ...ended('nameless'), sessionId: undefined, open }]),
+        },
+        [zsh('term-a')],
+      );
       const stop = r.terminals.attach();
       await turns();
       expect(open).not.toHaveBeenCalled();
@@ -1100,13 +1423,23 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
           return keyedFeed({ state: over ? 'ended' : 'running' });
         },
       });
-      const restore = async () => Promise.resolve([listed('closed-1', true), listed('term-a', true), listed('lost-1', false), listed('term-c', false)]);
+      const restore = async () =>
+        Promise.resolve([
+          listed('closed-1', true),
+          listed('term-a', true),
+          listed('lost-1', false),
+          listed('term-c', false),
+        ]);
       const r = reloaded({ restore }, [zsh('term-a'), zsh('term-c')]);
       const stop = r.terminals.attach();
       await turns();
       expect(calls).toEqual(['term-a', 'lost-1', 'term-c']);
       expect(r.store.getSnapshot().order).toEqual(['term-a', 'term-c', 'lost-1']);
-      expect(['term-a', 'term-c', 'lost-1'].map((id) => stateOf(r.store, id))).toEqual(['ended', 'running', 'running']);
+      expect(['term-a', 'term-c', 'lost-1'].map((id) => stateOf(r.store, id))).toEqual([
+        'ended',
+        'running',
+        'running',
+      ]);
       expect(r.store.getSnapshot().open).toBe(false);
       expect(console.warn).not.toHaveBeenCalled();
       stop();
@@ -1185,7 +1518,12 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       const keyed = keyedFeed();
       const plain = fakeTerminalFeed();
       r.terminals.sessions.open(found('term-a', keyed));
-      r.terminals.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => plain });
+      r.terminals.sessions.open({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => plain,
+      });
       window.dispatchEvent(new Event('pagehide'));
       window.dispatchEvent(new Event('pagehide'));
       expect(keyed.left()).toBe(1);
@@ -1200,7 +1538,8 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       const add = vi.spyOn(window, 'addEventListener');
       const remove = vi.spyOn(window, 'removeEventListener');
       const r = reloaded({});
-      const listeners = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === 'pagehide').map(([, listener]) => listener);
+      const listeners = (spy: typeof add) =>
+        spy.mock.calls.filter(([type]) => type === 'pagehide').map(([, listener]) => listener);
       const stop = r.terminals.attach();
       expect(listeners(add)).toHaveLength(1);
       expect(listeners(remove)).toHaveLength(0);
@@ -1220,7 +1559,12 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       const keyed = keyedFeed();
       const plain = fakeTerminalFeed();
       r.terminals.sessions.open(found('term-a', keyed));
-      r.terminals.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => plain });
+      r.terminals.sessions.open({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => plain,
+      });
       stop();
       expect(keyed.left()).toBe(1);
       expect(keyed.closed()).toBe(0);
@@ -1253,7 +1597,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
         });
         const r = reloaded({ reattach });
         const stop = r.terminals.attach();
-        const old = { 'term-a': keyedFeed({ id: 'term-a' }), 'term-b': keyedFeed({ id: 'term-b' }) };
+        const old = {
+          'term-a': keyedFeed({ id: 'term-a' }),
+          'term-b': keyedFeed({ id: 'term-b' }),
+        };
         r.terminals.sessions.open(found('term-a', old['term-a']));
         r.terminals.sessions.open(found('term-b', old['term-b']));
         return { ...r, stop, reattach, made, old };
@@ -1327,11 +1674,14 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       it('listens from the moment the window attaches until it stops, and not after', () => {
         const add = vi.spyOn(window, 'addEventListener');
         const remove = vi.spyOn(window, 'removeEventListener');
-        const listeners = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === 'pageshow').map(([, listener]) => listener);
+        const listeners = (spy: typeof add) =>
+          spy.mock.calls.filter(([type]) => type === 'pageshow').map(([, listener]) => listener);
         const a = away();
         window.dispatchEvent(new Event('pagehide'));
         a.stop();
-        expect(listeners(add).filter((listener) => !listeners(remove).includes(listener))).toEqual([]);
+        expect(listeners(add).filter((listener) => !listeners(remove).includes(listener))).toEqual(
+          [],
+        );
         shown(true);
         expect(a.reattach).not.toHaveBeenCalled();
       });
@@ -1351,9 +1701,15 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
   });
 
   describe('what `New terminal` starts', () => {
-    it('is the host\'s own shell, and its session is the terminal\'s id: the next reload finds the tab by it', () => {
+    it("is the host's own shell, and its session is the terminal's id: the next reload finds the tab by it", () => {
       const feed = keyedFeed();
-      vi.mocked(localShellTarget).mockReturnValue({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: 'term-9', open: () => feed });
+      vi.mocked(localShellTarget).mockReturnValue({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: 'term-9',
+        open: () => feed,
+      });
       const r = reloaded({});
       const stop = r.terminals.attach();
       r.terminals.newSession.start();
@@ -1366,30 +1722,50 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       stop();
     });
 
-    it('is the host\'s own shell made with nothing from this window: the channel holds what the terminal needs, and a target a probe gives is used as it is', () => {
-      vi.mocked(localShellTarget).mockReturnValue({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() });
+    it("is the host's own shell made with nothing from this window: the channel holds what the terminal needs, and a target a probe gives is used as it is", () => {
+      vi.mocked(localShellTarget).mockReturnValue({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => fakeTerminalFeed(),
+      });
       const without = reloaded({});
       const stopWithout = without.terminals.attach();
       without.terminals.newSession.start();
       expect(vi.mocked(localShellTarget).mock.calls).toEqual([[]]);
       stopWithout();
       vi.mocked(localShellTarget).mockClear();
-      const given = reloaded({ target: () => ({ plugin: HOST, id: 'synthetic', title: 'Synthetic', open: () => fakeTerminalFeed() }) });
+      const given = reloaded({
+        target: () => ({
+          plugin: HOST,
+          id: 'synthetic',
+          title: 'Synthetic',
+          open: () => fakeTerminalFeed(),
+        }),
+      });
       const stopGiven = given.terminals.attach();
       given.terminals.newSession.start();
       expect(localShellTarget).not.toHaveBeenCalled();
-      expect(Object.values(given.store.getSnapshot().sessions).map((session) => session.title)).toEqual(['Synthetic']);
+      expect(
+        Object.values(given.store.getSnapshot().sessions).map((session) => session.title),
+      ).toEqual(['Synthetic']);
       stopGiven();
     });
   });
 
-  describe('what `New terminal here` starts (the menu\'s item, `openHere`)', () => {
+  describe("what `New terminal here` starts (the menu's item, `openHere`)", () => {
     const SHELL: TerminalDirectory = { state: 'known', path: '/usr', source: 'shell' };
     let counter = 0;
     /** A target of the host's own shell, under an id of its own, that opens a feed. */
     const targetFor = (): TerminalTarget => {
       counter += 1;
-      return { plugin: HOST, id: 'local', title: 'Terminal', sessionId: `term-here-${String(counter)}`, open: () => keyedFeed() };
+      return {
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: `term-here-${String(counter)}`,
+        open: () => keyedFeed(),
+      };
     };
 
     beforeEach(() => {
@@ -1399,10 +1775,15 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
 
     /** A window with a terminal whose feed says where it is by `directory`. */
-    function withTerminal(directory: (() => Promise<TerminalDirectory>) | undefined, options: TerminalsOptions = {}) {
+    function withTerminal(
+      directory: (() => Promise<TerminalDirectory>) | undefined,
+      options: TerminalsOptions = {},
+    ) {
       const r = reloaded(options);
       const stop = r.terminals.attach();
-      const opened = r.terminals.sessions.open(found('term-a', keyedFeed(directory === undefined ? {} : { directory })));
+      const opened = r.terminals.sessions.open(
+        found('term-a', keyedFeed(directory === undefined ? {} : { directory })),
+      );
       return { ...r, stop, id: opened?.id ?? '' };
     }
 
@@ -1437,7 +1818,9 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-a']);
       answer.resolve({ state: 'known', path: '/var', source: 'shell' });
       await opening;
-      expect(vi.mocked(localHereTarget).mock.calls.map(([where]) => where)).toEqual([{ state: 'known', path: '/var', source: 'shell' }]);
+      expect(vi.mocked(localHereTarget).mock.calls.map(([where]) => where)).toEqual([
+        { state: 'known', path: '/var', source: 'shell' },
+      ]);
       r.stop();
     });
 
@@ -1450,38 +1833,54 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       r.stop();
     });
 
-    it('takes a feed that throws for one that could not say, which is how it is told: the terminal still opens, in home, and the throw is not the person\'s to read', async () => {
+    it("takes a feed that throws for one that could not say, which is how it is told: the terminal still opens, in home, and the throw is not the person's to read", async () => {
       const r = withTerminal(async () => Promise.reject(new Error('boom')));
       await r.terminals.openHere(r.id);
-      expect(vi.mocked(localHereTarget).mock.calls.map(([where]) => where)).toEqual([{ state: 'unknown', reason: 'unanswered' }]);
+      expect(vi.mocked(localHereTarget).mock.calls.map(([where]) => where)).toEqual([
+        { state: 'unknown', reason: 'unanswered' },
+      ]);
       r.stop();
     });
 
     it('opens one terminal for each press, each under an id of its own: the same terminal can be the place of two', async () => {
       const r = withTerminal(async () => Promise.resolve(SHELL));
       await Promise.all([r.terminals.openHere(r.id), r.terminals.openHere(r.id)]);
-      expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-a', 'term-here-1', 'term-here-2']);
+      expect(Object.keys(r.store.getSnapshot().sessions)).toEqual([
+        'term-a',
+        'term-here-1',
+        'term-here-2',
+      ]);
       r.stop();
     });
 
     it('uses the target a probe gives, as the `+` does, and then makes none of its own', async () => {
-      const given = vi.fn((_where: TerminalDirectory): TerminalTarget => ({ plugin: HOST, id: 'synthetic', title: 'Synthetic', open: () => fakeTerminalFeed() }));
+      const given = vi.fn((_where: TerminalDirectory): TerminalTarget => ({
+        plugin: HOST,
+        id: 'synthetic',
+        title: 'Synthetic',
+        open: () => fakeTerminalFeed(),
+      }));
       const r = withTerminal(async () => Promise.resolve(SHELL), { here: given });
       await r.terminals.openHere(r.id);
       expect(given.mock.calls.map(([where]) => where)).toEqual([SHELL]);
       expect(localHereTarget).not.toHaveBeenCalled();
-      expect(Object.values(r.store.getSnapshot().sessions).map((session) => session.title)).toEqual(['Terminal', 'Synthetic']);
+      expect(Object.values(r.store.getSnapshot().sessions).map((session) => session.title)).toEqual(
+        ['Terminal', 'Synthetic'],
+      );
       r.stop();
     });
 
-    it('is what the body\'s menu item runs: the body is given it by the window, for the session it shows', async () => {
+    it("is what the body's menu item runs: the body is given it by the window, for the session it shows", async () => {
       const directory = vi.fn(async () => Promise.resolve(SHELL));
       const r = withTerminal(directory);
       const session = r.store.getSnapshot().sessions[r.id];
       expect(session).toBeDefined();
       const body = r.terminals.bodyOf(session, true);
       // The element's props are the body's own (`onNewHere`); the cast says so once, in a named constant.
-      const props = body.props as { readonly session: Session; readonly onNewHere: (id: string) => void };
+      const props = body.props as {
+        readonly session: Session;
+        readonly onNewHere: (id: string) => void;
+      };
       expect(props.session.id).toBe(r.id);
       props.onNewHere(r.id);
       await turns();
@@ -1495,7 +1894,13 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     let counter = 0;
     const targetFor = (): TerminalTarget => {
       counter += 1;
-      return { plugin: HOST, id: 'local', title: 'Terminal', sessionId: `term-split-${String(counter)}`, open: () => keyedFeed() };
+      return {
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        sessionId: `term-split-${String(counter)}`,
+        open: () => keyedFeed(),
+      };
     };
 
     beforeEach(() => {
@@ -1507,11 +1912,13 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     function withTerminal(directory: (() => Promise<TerminalDirectory>) | undefined) {
       const r = reloaded({});
       const stop = r.terminals.attach();
-      const opened = r.terminals.sessions.open(found('term-a', keyedFeed(directory === undefined ? {} : { directory })));
+      const opened = r.terminals.sessions.open(
+        found('term-a', keyedFeed(directory === undefined ? {} : { directory })),
+      );
       return { ...r, stop, id: opened?.id ?? '' };
     }
 
-    it('starts a NEW terminal in the directory the feed says, in a pane beside the session it was pressed in: never a copy, and the host\'s fact is what places it', async () => {
+    it("starts a NEW terminal in the directory the feed says, in a pane beside the session it was pressed in: never a copy, and the host's fact is what places it", async () => {
       const directory = vi.fn(async () => Promise.resolve(SHELL));
       const r = withTerminal(directory);
       await r.terminals.splitHere(r.id, 1000);
@@ -1519,7 +1926,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       expect(vi.mocked(localHereTarget).mock.calls.map(([where]) => where)).toEqual([SHELL]);
       const state = r.store.getSnapshot();
       expect(Object.keys(state.sessions)).toEqual(['term-a', 'term-split-1']);
-      expect(state.panes.terminal?.panes.map((pane) => pane.session)).toEqual(['term-a', 'term-split-1']);
+      expect(state.panes.terminal?.panes.map((pane) => pane.session)).toEqual([
+        'term-a',
+        'term-split-1',
+      ]);
       expect(state.active.terminal).toBe('term-split-1');
       expect(r.terminals.sessions.takeFocus('term-split-1')).toBe(true);
       r.stop();
@@ -1555,16 +1965,25 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       // A second and a third terminal beside the first (three panes), the keyboard in the last.
       r.terminals.sessions.open(found('term-b', keyedFeed()), { split: { extent: 1000 } });
       r.terminals.sessions.open(found('term-c', keyedFeed()), { split: { extent: 1000 } });
-      expect(r.store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session)).toEqual(['term-a', 'term-b', 'term-c']);
+      expect(r.store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session)).toEqual([
+        'term-a',
+        'term-b',
+        'term-c',
+      ]);
       const splitting = r.terminals.splitHere('term-a', 1000);
       await turns();
       answer.resolve(SHELL);
       await splitting;
-      expect(r.store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session)).toEqual(['term-a', 'term-split-1', 'term-b', 'term-c']);
+      expect(r.store.getSnapshot().panes.terminal?.panes.map((pane) => pane.session)).toEqual([
+        'term-a',
+        'term-split-1',
+        'term-b',
+        'term-c',
+      ]);
       r.stop();
     });
 
-    it('is what the body\'s Split runs, given the length the deck measured', async () => {
+    it("is what the body's Split runs, given the length the deck measured", async () => {
       const directory = vi.fn(async () => Promise.resolve(SHELL));
       const r = withTerminal(directory);
       const session = r.store.getSnapshot().sessions[r.id];
@@ -1597,7 +2016,7 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
         set: (next: unknown) => {
           choices = shellsOf(next);
           listeners.forEach((listener) => {
-            listener(); 
+            listener();
           });
         },
       };
@@ -1614,14 +2033,23 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     it('lists the shells the host found, each with its path, and marks the default the host marked', () => {
       const r = reloaded({ shells: shellList([BASH, ZSH]).shells });
       const items = menuOf(r).getSnapshot();
-      expect(items.map((item) => (item.kind === 'action' ? item.label : item.kind))).toEqual(['bash', 'zsh']);
+      expect(items.map((item) => (item.kind === 'action' ? item.label : item.kind))).toEqual([
+        'bash',
+        'zsh',
+      ]);
       expect(items[0]).toMatchObject({ metadata: '/bin/bash' });
       expect(items[1]).toMatchObject({ metadata: { icon: 'check' } });
     });
 
     it('starts a terminal from the profile of the item chosen, not the default one, under the target the profile makes', () => {
       const feed = keyedFeed();
-      vi.mocked(localProfileTarget).mockReturnValue({ plugin: HOST, id: 'local', title: 'bash', sessionId: 'term-5', open: () => feed });
+      vi.mocked(localProfileTarget).mockReturnValue({
+        plugin: HOST,
+        id: 'local',
+        title: 'bash',
+        sessionId: 'term-5',
+        open: () => feed,
+      });
       const r = reloaded({ shells: shellList([BASH, ZSH]).shells });
       const stop = r.terminals.attach();
       const [bash] = menuOf(r).getSnapshot();
@@ -1630,15 +2058,22 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
         bash.onSelect();
       }
 
-      expect(vi.mocked(localProfileTarget).mock.calls.map(([profile]) => profile)).toEqual([{ name: 'bash', path: '/bin/bash' }]);
+      expect(vi.mocked(localProfileTarget).mock.calls.map(([profile]) => profile)).toEqual([
+        { name: 'bash', path: '/bin/bash' },
+      ]);
       expect(localShellTarget).not.toHaveBeenCalled();
       expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-5']);
       expect(r.terminals.sessions.takeFocus('term-5')).toBe(true);
       stop();
     });
 
-    it('keeps the `+` for the host\'s default: it names no shell', () => {
-      vi.mocked(localShellTarget).mockReturnValue({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() });
+    it("keeps the `+` for the host's default: it names no shell", () => {
+      vi.mocked(localShellTarget).mockReturnValue({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => fakeTerminalFeed(),
+      });
       const r = reloaded({ shells: shellList([BASH, ZSH]).shells });
       const stop = r.terminals.attach();
       r.terminals.newSession.start();
@@ -1655,7 +2090,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       expect(menu.getSnapshot()).toBe(before);
       const heard = vi.fn();
       const stop = menu.subscribe(heard);
-      list.set([{ ...BASH, default: true }, { ...ZSH, default: false }]);
+      list.set([
+        { ...BASH, default: true },
+        { ...ZSH, default: false },
+      ]);
       expect(heard).toHaveBeenCalledTimes(1);
       const after = menu.getSnapshot();
       expect(after).not.toBe(before);
@@ -1711,7 +2149,10 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
 
     it('asks a terminal whose watcher was lost once when the person comes back to the tab (visible), and not when it is hidden, on the focus or on a timer', async () => {
       const r = reloaded({ reattach: (id) => found(id) }, [zsh('term-a')]);
-      const feed = { ...keyedFeed(), refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined) };
+      const feed = {
+        ...keyedFeed(),
+        refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined),
+      };
       const stop = r.terminals.attach();
       r.terminals.sessions.open(found('term-a', feed));
       feed.set({ state: 'ended', detached: { by: 'taken-over', unwatched: true } });
@@ -1748,7 +2189,7 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       return { r, old, stop };
     }
 
-    it('is taken back through the way the window was given to attach it again: the registry is made with it, and the feed it answers is the session\'s from then on', async () => {
+    it("is taken back through the way the window was given to attach it again: the registry is made with it, and the feed it answers is the session's from then on", async () => {
       const again = keyedFeed({ state: 'starting' });
       const reattach = vi.fn((id: string): TerminalTarget => found(id, again));
       const { r, old, stop } = lost({ reattach });
@@ -1782,7 +2223,7 @@ describe('the way to open an address outside the app that the window gives the T
     vi.restoreAllMocks();
   });
 
-  it('is the registry\'s: what a link opens through is the window\'s option, once for each address, and without one the registry cannot open a link at all', () => {
+  it("is the registry's: what a link opens through is the window's option, once for each address, and without one the registry cannot open a link at all", () => {
     const open = vi.fn();
     const terminals = createTerminals(createPanelStore(), { openExternal: open });
     expect(terminals.sessions.canOpenExternal()).toBe(true);
@@ -1803,13 +2244,24 @@ describe('the way to open an address outside the app that the window gives the T
 });
 
 describe('restarting an ended terminal (#695 step 5)', () => {
-  it('hands the window\'s way to make the restart\'s target to the registry: a session whose feed says a restart can be made from it restarts through it', () => {
+  it("hands the window's way to make the restart's target to the registry: a session whose feed says a restart can be made from it restarts through it", () => {
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const fresh = fakeTerminalFeed({ state: 'starting' });
-    const restart = vi.fn((_made: unknown, session: string): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: session, open: () => fresh }));
+    const restart = vi.fn((_made: unknown, session: string): TerminalTarget => ({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      sessionId: session,
+      open: () => fresh,
+    }));
     const terminals = createTerminals(store, { restart });
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed({ state: 'ended', restart: { id: 'old' } }) });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed({ state: 'ended', restart: { id: 'old' } }),
+    });
     expect(terminals.sessions.restart(opened?.id ?? '')).toBe(true);
     expect(restart).toHaveBeenCalledWith({ id: 'old' }, opened?.id);
     expect(terminals.sessions.feedOf(opened?.id ?? '')).toBe(fresh);
@@ -1819,7 +2271,12 @@ describe('restarting an ended terminal (#695 step 5)', () => {
     const store = createPanelStore();
     store.registerTool(TERMINAL_TOOL);
     const terminals = createTerminals(store, {});
-    const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed({ state: 'ended', restart: { id: 'old' } }) });
+    const opened = terminals.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed({ state: 'ended', restart: { id: 'old' } }),
+    });
     expect(terminals.sessions.canRestart(opened?.id ?? '')).toBe(false);
   });
 });

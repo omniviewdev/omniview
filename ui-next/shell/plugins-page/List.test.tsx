@@ -15,16 +15,44 @@ import type { Catalog } from './registry';
 
 afterEach(cleanup);
 
-const blankCatalog: Catalog = { entries: new Map(), fetching: false, loading: false, failed: false, reason: undefined, fetchedAt: 1, refresh: () => undefined };
+const blankCatalog: Catalog = {
+  entries: new Map(),
+  fetching: false,
+  loading: false,
+  failed: false,
+  reason: undefined,
+  fetchedAt: 1,
+  refresh: () => undefined,
+};
 const render = (children: ReactNode) => renderDOM(children, { wrapper: MenuHost });
 
-function List({ model, catalog = blankCatalog }: { readonly model: PluginsModel; readonly catalog?: Catalog }) {
+function List({
+  model,
+  catalog = blankCatalog,
+}: {
+  readonly model: PluginsModel;
+  readonly catalog?: Catalog;
+}) {
   const [source, setSource] = useState<Source>('installed');
   const [choice, setChoice] = useState<string | null>(null);
-  return <PluginList model={model} source={source} onSource={setSource} catalog={catalog} listingChoice={choice} onListingChoice={setChoice} />;
+  return (
+    <PluginList
+      model={model}
+      source={source}
+      onSource={setSource}
+      catalog={catalog}
+      listingChoice={choice}
+      onListingChoice={setChoice}
+    />
+  );
 }
 
-const four = [inventoryEntry('delta', { phase: 'Stopped' }), inventoryEntry('alpha'), inventoryEntry('gamma', { phase: 'Failed' }), inventoryEntry('beta', { enabled: false })];
+const four = [
+  inventoryEntry('delta', { phase: 'Stopped' }),
+  inventoryEntry('alpha'),
+  inventoryEntry('gamma', { phase: 'Failed' }),
+  inventoryEntry('beta', { enabled: false }),
+];
 
 async function opened(plugins: readonly InventoryEntry[], attach = false) {
   const set = harness(plugins);
@@ -39,11 +67,15 @@ async function opened(plugins: readonly InventoryEntry[], attach = false) {
   return { ...set, model };
 }
 
-const rows = (): HTMLElement[] => screen.queryAllByRole('button').filter((button) => button.getAttribute('data-pl-part') === 'row');
-const names = (): string[] => rows().map((row) => row.querySelector('[data-pl-part="row-name"]')?.textContent ?? '');
+const rows = (): HTMLElement[] =>
+  screen.queryAllByRole('button').filter((button) => button.getAttribute('data-pl-part') === 'row');
+const names = (): string[] =>
+  rows().map((row) => row.querySelector('[data-pl-part="row-name"]')?.textContent ?? '');
 const stops = (): Array<string | null> => rows().map((row) => row.getAttribute('tabindex'));
 const rowOf = (name: string): HTMLElement => {
-  const found = rows().find((row) => row.querySelector('[data-pl-part="row-name"]')?.textContent === name);
+  const found = rows().find(
+    (row) => row.querySelector('[data-pl-part="row-name"]')?.textContent === name,
+  );
   if (found === undefined) {
     throw new Error(`no row ${name}: ${names().join(', ')}`);
   }
@@ -60,7 +92,9 @@ describe('the pane', () => {
     expect(region).toHaveAttribute('data-pl-part', 'list');
     expect(within(region).getByRole('radio', { name: 'Installed 4' })).toBeChecked();
     expect(within(region).getByRole('radio', { name: 'Registry 0' })).not.toBeChecked();
-    expect(region.querySelector('[data-pl-part="list-scroll"]')).toContainElement(rows()[0] ?? null);
+    expect(region.querySelector('[data-pl-part="list-scroll"]')).toContainElement(
+      rows()[0] ?? null,
+    );
   });
 
   it('searches installed rows by metadata without reading the inventory again', async () => {
@@ -76,12 +110,19 @@ describe('the pane', () => {
     expect(names()).toEqual(['Alpha', 'Beta', 'Delta', 'Gamma']);
   });
 
-  it('says each plugin\'s state on its row, and the sentence of the one that failed', async () => {
+  it("says each plugin's state on its row, and the sentence of the one that failed", async () => {
     const { model } = await opened(four);
     render(<List model={model} />);
 
-    expect(rows().map((row) => row.getAttribute('data-pl-state'))).toEqual(['running', 'disabled', 'stopped', 'failed']);
-    expect(rowOf('Gamma').querySelector('[data-pl-part="row-sentence"]')).toHaveTextContent(model.row('gamma')?.state.sentence ?? 'no sentence');
+    expect(rows().map((row) => row.getAttribute('data-pl-state'))).toEqual([
+      'running',
+      'disabled',
+      'stopped',
+      'failed',
+    ]);
+    expect(rowOf('Gamma').querySelector('[data-pl-part="row-sentence"]')).toHaveTextContent(
+      model.row('gamma')?.state.sentence ?? 'no sentence',
+    );
     expect(rowOf('Beta').querySelector('[data-pl-part="row-chip"]')).toHaveTextContent('Disabled');
   });
 
@@ -104,8 +145,18 @@ describe('choosing a plugin', () => {
     const { model } = await opened(four);
     render(<List model={model} />);
 
-    expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
-    expect(rows().map((row) => row.getAttribute('data-pl-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([
+      'true',
+      null,
+      null,
+      null,
+    ]);
+    expect(rows().map((row) => row.getAttribute('data-pl-selected'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
   it('selects a plugin on a click, and moves the current mark to its row', async () => {
@@ -115,7 +166,12 @@ describe('choosing a plugin', () => {
     await userEvent.setup().click(rowOf('Delta'));
 
     expect(model.getSnapshot().selected).toBe('delta');
-    expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([null, null, 'true', null]);
+    expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([
+      null,
+      null,
+      'true',
+      null,
+    ]);
   });
 
   it('selects a plugin on Enter and on Space, and the arrows select nothing', async () => {
@@ -225,7 +281,11 @@ describe('the keyboard', () => {
     const { model } = await opened(four);
     render(<List model={model} />);
 
-    expect(within(screen.getByRole('region', { name: 'Installed plugins' })).getByRole('group', { name: 'Plugin list' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Installed plugins' })).getByRole('group', {
+        name: 'Plugin list',
+      }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -235,7 +295,10 @@ describe('when there are no rows to show', () => {
     const { container } = render(<List model={createPluginsModel(deps)} />);
 
     expect(container.querySelector('[data-pl-part="list-loading"]')).not.toBeNull();
-    expect(screen.getByRole('status', { name: 'Loading installed plugins' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: 'Loading installed plugins' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(container.querySelector('[data-pl-part="list-foot"]')).toBeNull();
     expect(screen.getByRole('radio', { name: 'Installed' })).toBeChecked();
     expect(rows()).toHaveLength(0);
@@ -251,7 +314,7 @@ describe('when there are no rows to show', () => {
     const { container } = render(<List model={model} />);
 
     expect(container.querySelector('[data-pl-part="list-failed"]')).not.toBeNull();
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t list the installed plugins');
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't list the installed plugins");
     expect(container.querySelector('[data-pl-part="list-foot"]')).toBeNull();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
@@ -268,10 +331,16 @@ describe('when there are no rows to show', () => {
   it('offers the registry when no plugins are installed', async () => {
     const { model } = await opened([]);
     const alpha = catalogEntry('alpha');
-    const { container } = render(<List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />);
+    const { container } = render(
+      <List model={model} catalog={{ ...blankCatalog, entries: new Map([[alpha.id, alpha]]) }} />,
+    );
 
-    expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent('No plugins installed');
-    expect(container.querySelector('[data-pl-part="list-empty"]')).not.toHaveTextContent('Plugins add pages, tools and connections');
+    expect(container.querySelector('[data-pl-part="list-empty"]')).toHaveTextContent(
+      'No plugins installed',
+    );
+    expect(container.querySelector('[data-pl-part="list-empty"]')).not.toHaveTextContent(
+      'Plugins add pages, tools and connections',
+    );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Browse the registry' }));
     expect(screen.getByRole('radio', { name: 'Registry 1' })).toBeChecked();
     expect(names()).toEqual(['Alpha']);
@@ -280,7 +349,9 @@ describe('when there are no rows to show', () => {
 });
 
 describe('what a change costs', () => {
-  const many = Array.from({ length: 200 }, (_, index) => inventoryEntry(`p${String(index).padStart(3, '0')}`));
+  const many = Array.from({ length: 200 }, (_, index) =>
+    inventoryEntry(`p${String(index).padStart(3, '0')}`),
+  );
 
   /** The model, with every read of a row and of the list counted: a row that renders reads its own row, and the list reads its snapshot. */
   function counted(model: PluginsModel) {

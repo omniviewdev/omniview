@@ -37,7 +37,6 @@ export type FinishedNotices = {
   readonly finished: (session: SessionId, finished: TerminalFinished, generation: number) => void;
 };
 
- 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
 
 /** Text for a line of a notice: no control character, one space between words, at most `max` characters (the last is an ellipsis when it was cut). */
@@ -66,7 +65,11 @@ export function createFinishedNotices(deps: FinishedNoticeDeps): FinishedNotices
   return {
     finished: (session, finished, generation) => {
       const { durationMs } = finished;
-      if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < LONG_COMMAND_MS) {
+      if (
+        durationMs === undefined ||
+        !Number.isFinite(durationMs) ||
+        durationMs < LONG_COMMAND_MS
+      ) {
         return;
       }
 
@@ -79,9 +82,13 @@ export function createFinishedNotices(deps: FinishedNoticeDeps): FinishedNotices
       const name = line(deps.nameOf?.(session) ?? '', NAME_MAX);
       const where = name === '' ? 'a terminal' : name;
       const failed = finished.exit !== undefined && finished.exit !== 0;
-      const rest = [...(failed ? [`exit ${String(finished.exit)}`] : []), `took ${durationWords(durationMs)}`];
+      const rest = [
+        ...(failed ? [`exit ${String(finished.exit)}`] : []),
+        `took ${durationWords(durationMs)}`,
+      ];
       const tail = `${SEPARATOR}${rest.join(SEPARATOR)}`;
-      const command = finished.command === undefined ? '' : line(finished.command, DETAIL_MAX - tail.length);
+      const command =
+        finished.command === undefined ? '' : line(finished.command, DETAIL_MAX - tail.length);
       deps.notices.notify({
         title: line(`${failed ? 'Command failed' : 'Command finished'} in ${where}`, TITLE_MAX),
         detail: command === '' ? rest.join(SEPARATOR) : `${command}${tail}`,

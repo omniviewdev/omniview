@@ -1,4 +1,15 @@
-import { BrandMark, Icon, KeyHint, KindTile, ResourceGlyph, chordGlyphs, isBrandMarkId, isIconName, tip, type IconName } from '@omniviewdev/kit';
+import {
+  BrandMark,
+  Icon,
+  KeyHint,
+  KindTile,
+  ResourceGlyph,
+  chordGlyphs,
+  isBrandMarkId,
+  isIconName,
+  tip,
+  type IconName,
+} from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -24,7 +35,11 @@ function Tile({ tile }: { readonly tile: NonNullable<RowData['tile']> }) {
     return <SubjectGlyph icon={icon} subject={tile.subject} tone={tile.tone} size={16} />;
   }
 
-  return tile.tone === 'neutral' ? <Icon name={icon} /> : <KindTile icon={icon} tone={tile.tone} size={16} />;
+  return tile.tone === 'neutral' ? (
+    <Icon name={icon} />
+  ) : (
+    <KindTile icon={icon} tone={tile.tone} size={16} />
+  );
 }
 
 /** What the trailing slot holds, in the priority of S68. */
@@ -55,7 +70,10 @@ function glyphOfState(row: RowData): IconName {
 /** The trailing slot of a row, in priority (S68): the state word; an action word; the shortcut of a command that has one; the chevron of a row that can be searched inside. */
 export function trailingOf(row: RowData, platform: Platform): Trailing | undefined {
   const { availability } = row;
-  if (availability.state === 'degraded' || (availability.state === 'unavailable' && row.kind !== 'command')) {
+  if (
+    availability.state === 'degraded' ||
+    (availability.state === 'unavailable' && row.kind !== 'command')
+  ) {
     return { type: 'state', word: row.word, glyph: glyphOfState(row) };
   }
 
@@ -84,7 +102,11 @@ function Label({ label }: { readonly label: LabelData }) {
   return (
     <>
       {label.parts.map((part, index) => (
-        <Fragment key={label.parts.slice(0, index).reduce((at, before) => at + before.text.length, 0)}>{part.match ? <b>{part.text}</b> : part.text}</Fragment>
+        <Fragment
+          key={label.parts.slice(0, index).reduce((at, before) => at + before.text.length, 0)}
+        >
+          {part.match ? <b>{part.text}</b> : part.text}
+        </Fragment>
       ))}
     </>
   );
@@ -99,7 +121,9 @@ function nameOf(row: RowData, trailing: Trailing | undefined): string {
     return `${row.name}, ${trailing.text}, Accept`;
   }
 
-  return trailing?.type === 'keys' || trailing?.type === 'action' ? `${row.name}, ${trailing.text}` : row.name;
+  return trailing?.type === 'keys' || trailing?.type === 'action'
+    ? `${row.name}, ${trailing.text}`
+    : row.name;
 }
 
 type RowProps = {
@@ -112,28 +136,48 @@ type RowProps = {
   readonly trailing: Trailing | undefined;
 };
 
-function ResourceContext({ context }: { readonly context: NonNullable<RowData['resourceContext']> }) {
+function ResourceContext({
+  context,
+}: {
+  readonly context: NonNullable<RowData['resourceContext']>;
+}) {
   const { kindLabel, kindVisual, scope, connection } = context;
   return (
-    <span className={styles.body} data-palette-part="body" data-resource-context="" data-connection={connection === '' ? undefined : ''}>
-      <span className={styles.resourceIdentity} data-palette-part="identity" data-scope={scope === '' ? undefined : ''}>
+    <span
+      className={styles.body}
+      data-palette-part="body"
+      data-resource-context=""
+      data-connection={connection === '' ? undefined : ''}
+    >
+      <span
+        className={styles.resourceIdentity}
+        data-palette-part="identity"
+        data-scope={scope === '' ? undefined : ''}
+      >
         <span className={styles.resourceGlyph} data-palette-part="type-glyph" aria-hidden="true">
           <ResourceGlyph type={kindVisual} fallback={FALLBACK_GLYPH} size={16} />
         </span>
-        <span className={styles.context} data-palette-part="resource-kind" data-ov-clip="">{kindLabel}</span>
+        <span className={styles.context} data-palette-part="resource-kind" data-ov-clip="">
+          {kindLabel}
+        </span>
         {scope === '' ? null : (
           <>
             {' '}
-            <span className={styles.separator} aria-hidden="true">·</span>
-            {' '}
-            <span className={styles.context} data-palette-part="resource-scope" data-ov-clip="">{scope}</span>
+            <span className={styles.separator} aria-hidden="true">
+              ·
+            </span>{' '}
+            <span className={styles.context} data-palette-part="resource-scope" data-ov-clip="">
+              {scope}
+            </span>
           </>
         )}
       </span>
       {connection === '' ? null : (
         <>
           {' '}
-          <span className={styles.context} data-palette-part="resource-connection" data-ov-clip="">{connection}</span>
+          <span className={styles.context} data-palette-part="resource-connection" data-ov-clip="">
+            {connection}
+          </span>
         </>
       )}
     </span>
@@ -151,7 +195,9 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
       className={styles.row}
       tabIndex={-1}
       aria-selected={selected}
-      aria-disabled={!current || availability.state === 'unavailable' || row.inert ? true : undefined}
+      aria-disabled={
+        !current || availability.state === 'unavailable' || row.inert ? true : undefined
+      }
       aria-label={nameOf(row, trailing)}
       data-palette-part="row"
       data-palette-row={row.id}
@@ -167,7 +213,11 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
           <Tile tile={tile} />
         </span>
       )}
-      <span className={styles.text} data-palette-part="text" data-ov-clip={resourceContext === undefined ? undefined : ''}>
+      <span
+        className={styles.text}
+        data-palette-part="text"
+        data-ov-clip={resourceContext === undefined ? undefined : ''}
+      >
         <Label label={row.title} />
       </span>
       {/* The parts are spaced as words: the text a reader of the markup finds is a sentence, which is what the accessible name is compared with. A space between grid items is not drawn. */}
@@ -180,26 +230,36 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
         <>
           {' '}
           <span className={styles.body} data-palette-part="body">
-            <span className={styles.context}><Label label={row.context} /></span>
+            <span className={styles.context}>
+              <Label label={row.context} />
+            </span>
           </span>
         </>
       )}
       {trailing === undefined ? null : (
         <>
           {' '}
-          <span className={styles.meta} data-palette-part="meta" data-state-word={trailing.type === 'state' ? '' : undefined}>
+          <span
+            className={styles.meta}
+            data-palette-part="meta"
+            data-state-word={trailing.type === 'state' ? '' : undefined}
+          >
             {trailing.type === 'state' ? (
               <span className={styles.mark}>
                 <Icon name={trailing.glyph} />
                 <span className={styles.markLabel}>{trailing.word}</span>
               </span>
             ) : null}
-            {trailing.type === 'action' ? <span className={styles.action}>{trailing.text}</span> : null}
+            {trailing.type === 'action' ? (
+              <span className={styles.action}>{trailing.text}</span>
+            ) : null}
             {trailing.type === 'keys' ? <KeyHint keys={trailing.text} /> : null}
             {trailing.type === 'suggestion' ? (
               <>
                 <KeyHint keys={trailing.text} />
-                <span className={styles.action} data-palette-accept="">Accept</span>
+                <span className={styles.action} data-palette-accept="">
+                  Accept
+                </span>
               </>
             ) : null}
             {trailing.type === 'drill' ? (
