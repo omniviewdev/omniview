@@ -114,10 +114,12 @@ type Engine struct {
 	checkSaid map[checkConnection]map[string][]CheckFinding
 	checked   map[string]checkSummary
 
-	user       *ruleset
-	pack       *ruleset
-	rules      map[typeKey]*typeRules
-	userRules  Rules
+	user      *ruleset
+	pack      *ruleset
+	rules     map[typeKey]*typeRules
+	userRules Rules
+	// userRead are the problems of the person's document, and userIssues those and what its rules met here.
+	userRead   []Issue
 	userIssues []Issue
 	packs      map[string][]*loadedPack
 	disabled   []string
@@ -168,7 +170,7 @@ func NewEngine(opts Options) *Engine {
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, logos: map[*entity]struct{}{}, providers: map[string]struct{}{}, pins: map[string]int{},
 		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
+		userRules: Rules{revision: 0, rules: nil, index: nil, types: nil, disabled: nil}, userRead: nil, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
@@ -278,12 +280,21 @@ type Holder struct {
 	says bool
 	// labels is the same for labels: a format without metadata has none.
 	labels bool
+	// plugin and connection are the route the session reads, "" when nobody said (On).
+	plugin     string
+	connection string
 }
 
 // NewHolder returns the membership handle of one source session. It routes
 // changes to nobody until SetOwners names the owners that read the session.
 func (e *Engine) NewHolder() *Holder {
-	return &Holder{engine: e, owners: nil, says: false, labels: false}
+	return &Holder{engine: e, owners: nil, says: false, labels: false, plugin: "", connection: ""}
+}
+
+// On names the route the session reads, so that a preview can say where a match is. Call it before the first batch.
+func (h *Holder) On(plugin, connection string) *Holder {
+	h.plugin, h.connection = plugin, connection
+	return h
 }
 
 // SetOwners records the owners that have views open on the session; only they

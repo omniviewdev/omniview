@@ -33,6 +33,7 @@ type Issue struct {
 const (
 	// MaxUserRules bounds the user rules a document holds.
 	MaxUserRules     = 1024
+	maxUserTypes     = 1024
 	maxDocumentRules = 4 * MaxUserRules
 	maxDisabledPacks = 256
 	maxSafeInteger   = 1<<53 - 1
@@ -44,7 +45,28 @@ type Rules struct {
 	revision int64
 	rules    []visuals.Rule
 	index    []int // each valid rule's index in the document
+	types    []TypeRule
 	disabled []string
+}
+
+// TypeRule is the person's own default style of the resource types a target
+// covers: it stands among the packs' type styles, before one of the same
+// specificity, and so below every rule.
+type TypeRule struct {
+	Target TypeTarget    `json:"target"`
+	Style  visuals.Style `json:"style"`
+}
+
+// TypeTarget names types as a rule's target does: exactly, "<prefix>/*" or "*".
+type TypeTarget struct {
+	Provider string `json:"provider"`
+	Type     string `json:"type"`
+}
+
+// validate holds the style to the language of a rule with its target.
+func (t TypeRule) validate() error {
+	return visuals.ValidateRule(visuals.Rule{ID: "user/type", Label: "", Enabled: nil, When: nil, Part: "", Style: t.Style, Propagate: nil, Order: 0,
+		Target: visuals.Target{Provider: t.Target.Provider, Type: t.Target.Type, Connection: nil, Folder: nil}}, visuals.RuleContext{User: true, Assets: nil})
 }
 
 // Revision is the document's revision.
@@ -56,14 +78,20 @@ func (r Rules) List() []visuals.Rule { return r.rules }
 // DisabledPacks lists the pack ids the person turned off.
 func (r Rules) DisabledPacks() []string { return r.disabled }
 
-// AssetIDs lists, sorted and once each, the store assets valid rules reference,
-// enabled or not.
+// AssetIDs lists, sorted and once each, the store assets valid rules and type
+// styles reference, enabled or not.
 func (r Rules) AssetIDs() []string {
 	var ids []string
-	for i := range r.rules {
-		if asset := r.rules[i].Style.Asset; asset != "" && !slices.Contains(ids, asset) {
+	add := func(asset string) {
+		if asset != "" && !slices.Contains(ids, asset) {
 			ids = append(ids, asset)
 		}
+	}
+	for i := range r.rules {
+		add(r.rules[i].Style.Asset)
+	}
+	for i := range r.types {
+		add(r.types[i].Style.Asset)
 	}
 	slices.Sort(ids)
 	return ids
@@ -71,10 +99,11 @@ func (r Rules) AssetIDs() []string {
 
 // ParseUserRules reads a settings document (version 2):
 //
-//	{"version": 2, "revision": N, "rules": [Rule...], "packs": {"disabled": [packID...]}}
+//	{"version": 2, "revision": N, "rules": [Rule...], "types": [TypeRule...], "packs": {"disabled": [packID...]}}
 //
 // It never fails the document: an invalid rule is skipped and reported by its
-// index, a document problem is reported at index -1. An empty document is empty.
+// index, an invalid type style by its index after the rules, a document problem
+// at index -1. An empty document is empty.
 func ParseUserRules(doc []byte) (Rules, []Issue) {
 	var out Rules
 	if len(bytes.TrimSpace(doc)) == 0 {
@@ -110,6 +139,7 @@ func ParseUserRules(doc []byte) (Rules, []Issue) {
 		out.rules = append(out.rules, rule)
 		out.index = append(out.index, i)
 	}
+	out.types = d.typeRules(len(raws))
 	return out, d.issues
 }
 
@@ -134,7 +164,7 @@ func (d *ruleDocument) read(doc []byte) bool {
 	}
 	for name := range d.members {
 		switch name {
-		case "version", "revision", "rules", "packs":
+		case "version", "revision", "rules", "types", "packs":
 		default:
 			d.envelopef("The document has an unknown member %q.", name)
 		}
@@ -186,6 +216,41 @@ func (d *ruleDocument) disabledPacks() []string {
 		}
 	}
 	return disabled
+}
+
+// typeRules is the valid type styles, one for each target; from is the index
+// the first of them is reported by.
+func (d *ruleDocument) typeRules(from int) []TypeRule {
+	raw, ok := d.members["types"]
+	if !ok {
+		return nil
+	}
+	var raws []json.RawMessage
+	if err := strictDecode(raw, &raws); err != nil {
+		d.envelopef("The types member is not a list.")
+		return nil
+	}
+	var types []TypeRule
+	for i, entry := range raws {
+		var rule TypeRule
+		err := strictDecode(entry, &rule)
+		if err == nil {
+			err = rule.validate()
+		}
+		switch {
+		case err != nil:
+		case len(types) == maxUserTypes:
+			err = fmt.Errorf("only %d type styles are kept", maxUserTypes)
+		case slices.ContainsFunc(types, func(other TypeRule) bool { return other.Target == rule.Target }):
+			err = errors.New("another style has the same target")
+		}
+		if err != nil {
+			d.issues = append(d.issues, Issue{Rule: from + i, ID: "", Message: sentence(err)})
+			continue
+		}
+		types = append(types, rule)
+	}
+	return types
 }
 
 // ruleList is the document's rules, at most maxDocumentRules of them; false

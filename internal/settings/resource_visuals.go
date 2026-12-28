@@ -161,17 +161,18 @@ func ruleIssueMessage(issue derived.Issue) string {
 	return fmt.Sprintf("Rule %s: %s", issue.ID, issue.Message)
 }
 
-// rawRules returns each rule of a document compacted, so formatting does not
-// distinguish an unchanged rule.
+// rawRules returns each rule and then each type style of a document compacted,
+// as their issues are numbered, so formatting does not distinguish an unchanged one.
 func rawRules(document string) [][]byte {
 	var envelope struct {
 		Rules []json.RawMessage `json:"rules"`
+		Types []json.RawMessage `json:"types"`
 	}
 	if json.Unmarshal([]byte(document), &envelope) != nil {
 		return nil
 	}
-	rules := make([][]byte, len(envelope.Rules))
-	for i, rule := range envelope.Rules {
+	rules := make([][]byte, len(envelope.Rules)+len(envelope.Types))
+	for i, rule := range slices.Concat(envelope.Rules, envelope.Types) {
 		var compact bytes.Buffer
 		if json.Compact(&compact, rule) == nil {
 			rules[i] = compact.Bytes()
@@ -228,6 +229,7 @@ type visualDocument struct {
 	Version  int               `json:"version"`
 	Revision uint64            `json:"revision"`
 	Rules    []json.RawMessage `json:"rules"`
+	Types    []json.RawMessage `json:"types,omitempty"`
 	Packs    *visualPacks      `json:"packs,omitempty"`
 }
 
@@ -258,10 +260,14 @@ func revisionOf(raw json.RawMessage) uint64 {
 }
 
 func salvageVisualV2(envelope map[string]json.RawMessage) []byte {
-	document := visualDocument{Version: visualDocumentVersion2, Revision: revisionOf(envelope["revision"]), Rules: nil, Packs: nil}
+	document := visualDocument{Version: visualDocumentVersion2, Revision: revisionOf(envelope["revision"]), Rules: nil, Types: nil, Packs: nil}
 	var rules []json.RawMessage
 	if json.Unmarshal(envelope["rules"], &rules) == nil {
 		document.Rules = rules
+	}
+	var types []json.RawMessage
+	if json.Unmarshal(envelope["types"], &types) == nil {
+		document.Types = types
 	}
 	var packs visualPacks
 	if json.Unmarshal(envelope["packs"], &packs) == nil && len(packs.Disabled) > 0 {
@@ -300,7 +306,7 @@ func migrateVisualV1(assets visualassets.Store, envelope map[string]json.RawMess
 	var disabledPacks []string
 	_ = json.Unmarshal(envelope["disabledPacks"], &disabledPacks)
 
-	document := visualDocument{Version: visualDocumentVersion2, Revision: revisionOf(envelope["revision"]), Rules: nil, Packs: nil}
+	document := visualDocument{Version: visualDocumentVersion2, Revision: revisionOf(envelope["revision"]), Rules: nil, Types: nil, Packs: nil}
 	for _, rule := range userRules {
 		document.Rules = append(document.Rules, migrateVisualV1Rule(rule, moved, nil))
 	}

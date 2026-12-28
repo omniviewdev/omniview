@@ -174,3 +174,23 @@ func TestVisualMigrationSalvagesADamagedV2Envelope(t *testing.T) {
 		require.Equal(t, unreadable, values["configuration"])
 	}
 }
+
+// The styles of types came later: a document without them reads as it did, and one with them is guarded as rules are.
+func TestVisualTypeStylesAreGuardedAndSalvaged(t *testing.T) {
+	assets := openAssets(t)
+	guard := GuardResourceVisuals(assets)
+	document := func(revision int, types string) string {
+		return fmt.Sprintf(`{"version":2,"revision":%d,"rules":[%s],"types":[%s]}`, revision, validVisualRule, types)
+	}
+	const good, bad = `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"tone":"red"}}`, `{"target":{"provider":"kubernetes","type":"k8s:/nodes"},"style":{}}`
+	require.NoError(t, guard(visualDocumentOf(1, validVisualRule), document(2, good)))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(1, good), document(2, good+","+bad))))
+	require.NoError(t, guard(document(1, bad), document(2, bad+","+good)), "a style that was invalid already never blocks a change")
+	missing := `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"asset":"` + strings.Repeat("a", 64) + `"}}`
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(1, good), document(2, missing))))
+
+	damaged := `{"version":2,"revision":4,"rules":[` + validVisualRule + `],"types":[` + good + `],"later":1}`
+	values, changed := MigrateResourceVisuals(assets)(map[string]any{"configuration": damaged})
+	require.True(t, changed)
+	require.JSONEq(t, document(4, good), values["configuration"].(string))
+}

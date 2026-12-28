@@ -1,0 +1,256 @@
+package derived
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
+)
+
+const packID = "fixture/components"
+
+// webRules are one product as a pack writes it: the resource, and each part by a fact of another name.
+func webRules() []visuals.Rule {
+	style := visuals.Style{Asset: "web", Tone: visuals.ToneOrange, Identity: "web"}
+	yes := true
+	return []visuals.Rule{
+		{ID: "image/web", Target: target("*"), When: []visuals.Selector{in("primaryImage", "web", "web-oss")}, Style: style, Propagate: &yes, Order: 7},
+		{ID: "image/web/container", Target: target("*"), Part: "container", When: []visuals.Selector{in("image", "web", "web-oss")}, Style: style, Order: 7},
+		{ID: "image/web/sidecar", Target: target("*"), Part: "sidecar", When: []visuals.Selector{in("image", "web", "web-oss")}, Style: style, Order: 7},
+		{ID: "image/other/container", Target: target("*"), Part: "container", When: []visuals.Selector{in("image", "other")}, Style: visuals.Style{Icon: "box"}},
+	}
+}
+
+func typeStyle(typ string, style visuals.Style) visuals.TypeStyle {
+	return visuals.TypeStyle{Target: target(typ), Style: style}
+}
+
+func (h *harness) document(document string) {
+	h.t.Helper()
+	rules, issues := ParseUserRules([]byte(document))
+	if len(issues) != 0 {
+		h.t.Fatalf("issues %+v", issues)
+	}
+	h.engine.SetUserRules(rules, issues)
+	h.settle()
+}
+
+func container(name, image string) resourcev2.DerivedPart {
+	return resourcev2.DerivedPart{Category: "container", Name: name, Facts: map[string]resourcev2.FactValue{"image": str(image)}}
+}
+
+func (h *harness) webPack(types ...visuals.TypeStyle) {
+	h.packs(visuals.Pack{ID: packID, Plugin: fixtureProvider, Rules: webRules(), Types: types, Assets: []visuals.PackAsset{
+		{ID: "web", File: "web.png", Mode: visuals.ModeImage}, {ID: "pod", File: "pod.svgx", Mode: visuals.ModeMask}}})
+}
+
+func (h *harness) pack() CatalogPack {
+	h.t.Helper()
+	packs := h.engine.Catalog().Packs
+	if len(packs) != 1 {
+		h.t.Fatalf("%d packs", len(packs))
+	}
+	return packs[0]
+}
+
+func TestTheCatalogHoldsWhatAPackHolds(t *testing.T) {
+	h := newHarness(t)
+	h.webPack(typeStyle("pods", visuals.Style{Asset: "pod", Tone: visuals.ToneBlue}))
+	pack := h.pack()
+	first := pack.Rules[0]
+	if first.Propagate == nil || !*first.Propagate || first.Order != 7 || first.Style.Identity != "web" || first.Asset == "" || first.Style.Src != "/_visuals/"+first.Asset+".png" {
+		t.Fatalf("the rule lost something: %+v %+v", first, first.Style)
+	}
+	var groups []string
+	for _, rule := range pack.Rules {
+		groups = append(groups, rule.Group)
+	}
+	base := packID + "/image/web"
+	if want := []string{base, base, base, packID + "/image/other"}; fmt.Sprint(groups) != fmt.Sprint(want) {
+		t.Fatalf("groups %v, want %v", groups, want)
+	}
+	if len(pack.Types) != 1 || pack.Types[0].Target.Type != "pods" || pack.Types[0].Style.Mode != visuals.ModeMask {
+		t.Fatalf("types %+v", pack.Types)
+	}
+}
+
+func TestARuleForAPartThatSaysAnotherThingIsNotOfTheGroup(t *testing.T) {
+	rules := webRules()
+	rules[1].Style.Tone = visuals.ToneRed
+	list := []*visuals.Rule{&rules[0], &rules[1], &rules[2]}
+	if got := groupsOf(list); got[0] != "image/web" || got[1] != "image/web/container" || got[2] != "image/web" {
+		t.Fatalf("groups %v", got)
+	}
+}
+
+func TestEachRuleCountsWhatItMatches(t *testing.T) {
+	h := newHarness(t)
+	h.webPack(typeStyle("pods", visuals.Style{Asset: "pod"}), typeStyle("*", visuals.Style{Icon: "box"}))
+	h.document(`{"version":2,"revision":1,"packs":{"disabled":[]},"rules":[
+		{"id":"user/app","enabled":false,"target":{"provider":"fixture","type":"pods"},"part":"container","when":[{"field":"image","op":"eq","value":"other"}],"style":{"tone":"red"}},
+		{"id":"user/conn","target":{"connection":{"plugin":"fixture"}},"when":[{"field":"name","op":"eq","value":"prod"}],"style":{"tone":"red"}}]}`)
+	h.engine.SetConnections(fixtureProvider, []NamedInput{{ID: "c1", Name: "prod"}, {ID: "c2", Name: "dev"}})
+	h.upsert(nil,
+		item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}, parts: []resourcev2.DerivedPart{container("one", "web"), container("two", "web-oss")}},
+		item{typ: "pods", id: "b", parts: []resourcev2.DerivedPart{container("one", "other"), container("two", "web")}},
+		item{typ: "deployments", id: "c", facts: map[string]resourcev2.FactValue{"primaryImage": str("web-oss")}},
+		item{typ: "deployments", id: "d"})
+	check := func() {
+		t.Helper()
+		catalog := h.engine.Catalog()
+		pack := catalog.Packs[0]
+		// Two containers and the pod itself are one resource.
+		if pack.Rules[0].Matches != 3 || pack.Rules[1].Matches != 3 || pack.Rules[3].Matches != 1 {
+			t.Fatalf("matches %+v", pack.Rules)
+		}
+		if pack.Types[0].Matches != 2 || pack.Types[1].Matches != 2 {
+			t.Fatalf("a type style counts the resources no other names more closely: %+v", pack.Types)
+		}
+		if catalog.UserMatches["user/app"] != 1 || catalog.UserMatches["user/conn"] != 1 {
+			t.Fatalf("user matches %v", catalog.UserMatches)
+		}
+	}
+	check()
+	h.engine.mu.Lock()
+	h.engine.disabled = []string{packID}
+	h.engine.recompilePacks()
+	h.engine.unlockAndWake()
+	check()
+}
+
+// The count holds no lock while it tests, so a store that changes meanwhile is neither raced nor kept waiting.
+func TestTheCatalogIsReadWhileTheStoreChanges(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	var changes sync.WaitGroup
+	changes.Go(func() {
+		for i := range 200 {
+			h.upsert(nil, item{typ: "pods", id: fmt.Sprint(i % 50), labels: map[string]string{"n": fmt.Sprint(i)}, parts: []resourcev2.DerivedPart{container("one", "web")}})
+		}
+	})
+	for range 20 {
+		h.engine.Catalog()
+	}
+	changes.Wait()
+	if got := h.pack().Rules[0].Matches; got != 50 {
+		t.Fatalf("%d matches", got)
+	}
+}
+
+func TestAnOverrideKeepsWhatItDoesNotChange(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil, item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}, parts: []resourcev2.DerivedPart{container("one", "web")}})
+	src := h.style("pods", "a").Src
+	h.document(`{"version":2,"revision":1,"rules":[
+		{"id":"user/fixture/components/image/web","target":{"provider":"fixture","type":"*"},"when":[{"field":"primaryImage","op":"in","values":["web","web-oss"]}],"style":{"tone":"red"},"propagate":true,"order":7},
+		{"id":"user/fixture/components/image/web/container","target":{"provider":"fixture","type":"*"},"part":"container","when":[{"field":"image","op":"in","values":["web","web-oss"]}],"style":{"tone":"red"},"order":7}]}`)
+	want := VisualStyle{Src: src, Mode: visuals.ModeImage, Tone: visuals.ToneRed, Identity: "web"}
+	expectStyle(t, h.style("pods", "a"), want)
+	expectStyle(t, h.entity("pods", "a").parts[0].style, want)
+}
+
+func TestAPreviewIsOfAllItsRulesAndSaysWhereAMatchIs(t *testing.T) {
+	h := newHarness(t)
+	h.webPack(typeStyle("pods", visuals.Style{Icon: "box"}))
+	h.holder.On("fixture", "c1")
+	h.engine.ObserveCatalog("fixture", "c1", resourcev2.Catalog{Provider: fixtureProvider, Types: []resourcev2.ResourceType{{Type: "pods", DisplayName: "Pod"}}})
+	h.upsert(nil,
+		item{typ: "pods", id: "a", ns: "shop", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}, parts: []resourcev2.DerivedPart{container("one", "web")}},
+		item{typ: "pods", id: "b", ns: "shop", parts: []resourcev2.DerivedPart{container("one", "web")}},
+		item{typ: "pods", id: "c", ns: "shop"})
+	rules := webRules()[:2]
+	for i := range rules {
+		rules[i].ID, rules[i].Style = "user/"+rules[i].ID, visuals.Style{Icon: "star"}
+	}
+	got := h.engine.Preview(PreviewDraft{Rules: rules})
+	if got.Matches != 2 || len(got.Items) != 2 || len(got.Issues) != 0 {
+		t.Fatalf("preview %+v", got)
+	}
+	for i, name := range []string{"a", "b"} {
+		match := got.Items[i]
+		if match.Name != name || match.Kind != "Pod" || match.Plugin != "fixture" || match.Connection != "c1" || match.Key != "res:"+h.key("pods", name, "shop") {
+			t.Fatalf("match %+v", match)
+		}
+		if match.Now.Src == "" || match.Next.Icon != "star" || match.Next.Src != "" || match.Next.Identity != "web" {
+			t.Fatalf("now %+v, next %+v", match.Now, match.Next)
+		}
+	}
+}
+
+func TestTheStyleOfATypeStandsBelowEveryRule(t *testing.T) {
+	h := newHarness(t)
+	h.webPack(typeStyle("pods", visuals.Style{Asset: "pod", Tone: visuals.ToneBlue}), typeStyle("*", visuals.Style{Icon: "box", Tone: visuals.ToneBlue}))
+	h.upsert(nil, item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}}, item{typ: "pods", id: "b"}, item{typ: "jobs", id: "c"})
+	src := h.engine.TypeStyles()["type:fixture/pods"].Src
+
+	draft := PreviewDraft{Types: []TypeRule{{Target: TypeTarget{Provider: "fixture", Type: "pods"}, Style: visuals.Style{Tone: visuals.ToneRed}}}}
+	got := h.engine.Preview(draft)
+	if got.Matches != 2 || got.Items[0].Next.Identity != "web" || got.Items[1].Now.Tone != visuals.ToneBlue || got.Items[1].Next.Tone != visuals.ToneRed || got.Items[1].Next.Src != src {
+		t.Fatalf("preview %+v", got.Items)
+	}
+
+	h.document(`{"version":2,"revision":1,"rules":[],"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},{"target":{"provider":"fixture","type":"*"},"style":{"tone":"teal"}}]}`)
+	expectStyle(t, h.engine.TypeStyles()["type:fixture/pods"], VisualStyle{Src: src, Mode: visuals.ModeMask, Tone: visuals.ToneRed})
+	expectStyle(t, h.engine.TypeStyles()["type:fixture/jobs"], VisualStyle{Icon: "box", Tone: visuals.ToneTeal})
+	if got := h.style("pods", "a"); got.Identity != "web" {
+		t.Fatalf("a rule of a pack goes before the style of a type: %+v", got)
+	}
+	h.document(`{"version":2,"revision":2,"rules":[]}`)
+	expectStyle(t, h.engine.TypeStyles()["type:fixture/pods"], VisualStyle{Src: src, Mode: visuals.ModeMask, Tone: visuals.ToneBlue})
+}
+
+func TestAnInvalidTypeStyleIsSkippedByItself(t *testing.T) {
+	rules, issues := ParseUserRules([]byte(`{"version":2,"revision":1,"rules":[{"id":"nope"}],"types":[
+		{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},
+		{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"blue"}},
+		{"target":{"provider":"fixture","type":"jobs"},"style":{}}]}`))
+	if len(rules.types) != 1 || len(issues) != 3 || issues[0].Rule != 0 || issues[1].Rule != 2 || issues[2].Rule != 3 {
+		t.Fatalf("types %+v, issues %+v", rules.types, issues)
+	}
+}
+
+// A rule of the person's that names the image of a pack draws it as the pack does, whichever is known first.
+func TestAPacksMaskIsAMaskInARuleOfThePersons(t *testing.T) {
+	h := newHarness(t)
+	asset, err := h.assets.Put(context.Background(), "pod.svgx", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.userRules(visuals.Rule{ID: "mine", Target: target("pods"), Style: visuals.Style{Asset: asset.ID, Tone: visuals.ToneRed}})
+	h.upsert(nil, item{typ: "pods", id: "a"})
+	h.packs(visuals.Pack{ID: packID, Plugin: fixtureProvider, Assets: []visuals.PackAsset{{ID: "pod", File: "pod.svgx", Mode: visuals.ModeMask}}})
+	if got := h.style("pods", "a"); got.Mode != visuals.ModeMask {
+		t.Fatalf("drawn as %+v", got)
+	}
+}
+
+// BenchmarkCatalog is one read of the catalog over 50,000 resources with two parts each and 800 pack rules.
+func BenchmarkCatalog(b *testing.B) {
+	t := new(testing.T)
+	h := newHarness(t)
+	var rules []visuals.Rule
+	for i := range 200 {
+		image := fmt.Sprintf("registry.example/product-%d", i)
+		for _, part := range []string{"", "container", "initContainer", "ephemeralContainer"} {
+			rule := visuals.Rule{ID: fmt.Sprintf("image/product-%d", i), Target: target("*"), When: []visuals.Selector{in("primaryImage", image)}, Style: visuals.Style{Icon: "box", Identity: "product"}}
+			if part != "" {
+				rule.ID, rule.Part, rule.When = rule.ID+"/"+part, part, []visuals.Selector{in("image", image)}
+			}
+			rules = append(rules, rule)
+		}
+	}
+	h.packs(visuals.Pack{ID: packID, Plugin: fixtureProvider, Rules: rules})
+	for i := range 50_000 {
+		image := fmt.Sprintf("registry.example/product-%d", i%400)
+		h.upsert(nil, item{typ: []string{"pods", "replicasets", "deployments", "configmaps"}[i%4], id: fmt.Sprint(i), ns: "default", facts: map[string]resourcev2.FactValue{"primaryImage": str(image)},
+			parts: []resourcev2.DerivedPart{container("app", image), container("proxy", "registry.example/mesh")}})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		h.engine.Catalog()
+	}
+}

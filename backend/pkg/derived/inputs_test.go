@@ -233,7 +233,7 @@ func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
 func TestPreviewRefusesADraftWithoutAUserID(t *testing.T) {
 	draft := visuals.Rule{ID: "fixture/pods", Target: visuals.Target{Provider: "fixture", Type: "pods"}, Style: visuals.Style{Tone: visuals.ToneRed}}
 
-	got := NewEngine(Options{}).Preview(draft)
+	got := NewEngine(Options{}).Preview(PreviewDraft{Rules: []visuals.Rule{draft}})
 
 	if len(got.Issues) != 1 || got.Issues[0].ID != "fixture/pods" {
 		t.Fatalf("issues %+v", got.Issues)
