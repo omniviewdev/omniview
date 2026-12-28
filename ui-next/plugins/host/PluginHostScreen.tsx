@@ -155,7 +155,7 @@ const networker: PortForwardNetwork = {
     }),
 };
 
-/** The notifications of the system that a person presses (`os_notices.go`). The event names no run: the window that is meant asks. */
+/** The notifications of the system that a person presses (`backend/pkg/activity/notices`). The event names no run: the window that is meant asks. */
 const pressedRuns: PressedRuns = {
   take: takeOpened,
   subscribe: (listener) => Events.On('activity/opened', () => {
