@@ -177,6 +177,18 @@ describe('a list the host refuses while a connection is changing', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
   });
 
+  it('is the only refusal that waits: a plugin that is unavailable for another reason is said to have failed at once', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(NOT_RESPONDING));
+    await flush();
+
+    expect(world.store.getSnapshot().failed).toBe(true);
+    expect(world.timers).toHaveLength(0);
+  });
+
   it('waits no longer once the list of a later read has landed', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });

@@ -95,12 +95,14 @@ export type ConnectionsStoreOptions = {
 
 /** How long a burst of events is gathered before the one read it asks for. */
 const COALESCE_MS = 100;
-/**
- * How long after each refusal a read of the list is asked again, before the list is said to have failed. The host refuses the WHOLE list while one connection's configuration is changing (`UNAVAILABLE`), or where one
- * started or stopped while it was read (`RESET_REQUIRED`): both pass, and no event need follow.
- */
+/** How long after each refusal a read of the list is asked again, before the list is said to have failed. */
 const ASK_AGAIN_MS = [250, 1000, 3000];
-const PASSES: ReadonlySet<unknown> = new Set(['UNAVAILABLE', 'RESET_REQUIRED']);
+
+/** The one refusal that waits: the host refuses the WHOLE list while one connection's configuration is changing, which passes, and no event need follow. Every other failure is said at once. */
+const isChanging = (error: unknown): boolean => {
+  const { code, detail } = parseAppError(error);
+  return code === 'UNAVAILABLE' && detail === 'Connection configuration is changing.';
+};
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
 
@@ -297,14 +299,14 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
-  /** The host's list, asked again where it was refused for what passes. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
+  /** The host's list, asked again while a connection is changing. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
   const states = async (read: { number: number }) => {
     for (const ms of ASK_AGAIN_MS) {
       try {
         return await api.states();
       } catch (error) {
         // A list asked for later may have landed while this ask was out.
-        if (!PASSES.has(parseAppError(error).code) || read.number <= newest || !(await pause(ms, read.number))) {
+        if (!isChanging(error) || read.number <= newest || !(await pause(ms, read.number))) {
           throw error;
         }
 
