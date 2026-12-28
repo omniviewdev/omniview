@@ -159,6 +159,8 @@ type Core = {
   guardedDefault: string;
   /** The row Enter was for as the search was first shown. It stays so while it is in the list, whatever is shown after it. */
   led: string;
+  /** `led` was seen drawn as active at some time since it came to lead: it stays, also after its row has left and nothing is drawn active. */
+  ledDrawn: boolean;
   current: Route | undefined;
   running: string;
   notice: string;
@@ -171,7 +173,7 @@ type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number
 
 const EMPTY = Object.freeze([]);
 
-const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', led: '', current: undefined, running: '', notice: '', recents });
+const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', led: '', ledDrawn: false, current: undefined, running: '', notice: '', recents });
 
 function guardsCommand(row: Row | undefined): boolean {
   return row?.action.type === 'run' && row.action.command.requireReselection === true;
@@ -446,7 +448,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       // Only a row that can be used is kept: one that cannot gives way to the first that can.
       const row = rows[index];
       if (view === 'results' && row !== undefined && canPreselect(row)) {
-        core = { ...core, led: row.id, ...(guardsCommand(row) ? { guardedDefault: row.id } : {}) };
+        core = { ...core, led: row.id, ledDrawn: core.ledDrawn && core.led === row.id, ...(guardsCommand(row) ? { guardedDefault: row.id } : {}) };
       }
     }
 
@@ -481,8 +483,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     // Two answers can be composed before the list is drawn once: a row that was to lead and was not drawn leading gives way to whichever is first now.
-    if (view === 'results' && core.active === '' && core.led !== '' && onScreen !== undefined && onScreen.active() !== core.led) {
-      core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
+    if (view === 'results' && core.led !== '' && !core.ledDrawn && onScreen !== undefined) {
+      if (onScreen.active() === core.led) {
+        core = { ...core, ledDrawn: true };
+      } else if (core.active === '') {
+        core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
+      }
     }
 
     const { input, fixed } = fixedOf();

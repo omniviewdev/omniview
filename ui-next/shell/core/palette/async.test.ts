@@ -228,6 +228,29 @@ describe('what is in memory first, what is searched below', () => {
     expect(activeTitle(f)).toBe('cartsx-quick');
   });
 
+  it('preselects no other row where a guarded command that was drawn leading leaves, however often the list is read again', () => {
+    const f = makePalette();
+    let drawn = '';
+    f.palette.setShown({ rows: () => 9, active: () => drawn });
+    const draw = (): void => {
+      drawn = state(f).active;
+    };
+
+    let held = [command('drain', 'Drain', { command: { id: 'drain', requireReselection: true } }), command('other', 'Other')];
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => held });
+    f.palette.open({ kind: 'commands' });
+    draw();
+    expect(activeTitle(f)).toBe('Drain');
+
+    held = held.slice(1);
+    for (const _read of [1, 2]) {
+      f.palette.refresh();
+      draw();
+      expect(titles(f)).toEqual(['Other']);
+      expect(state(f).active).toBe('');
+    }
+  });
+
   it('says there are no results only when every source has answered', async () => {
     const f = makePalette();
     staticWorld(f);
