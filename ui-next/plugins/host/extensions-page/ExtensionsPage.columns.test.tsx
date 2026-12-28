@@ -114,7 +114,7 @@ async function mount({ document, answered = true, provided = true }: Options = {
 }
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const lane = () => screen.getByRole('group', { name: 'Search extensions' });
+const lane = () => screen.getByRole('group', { name: 'Search and filter Extensions' });
 const trigger = () => within(lane()).getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('checkbox', { name });
@@ -154,7 +154,7 @@ describe('the Columns command of the Extensions page', () => {
   it('is at the end of the toolbar lane, beside the search: the labelled button, a Tab stop, closed', async () => {
     const { authority } = await mount({ document: stored(HIDING) });
 
-    expect(within(lane()).getByRole('searchbox', { name: 'Search extensions' })).toBeInTheDocument();
+    expect(within(lane()).getByRole('searchbox', { name: 'Search Extensions' })).toBeInTheDocument();
     expect(trigger().textContent).toBe('Columns');
     expect(trigger().closest('[data-ov-end]')).not.toBeNull();
     expect(trigger().tabIndex).toBe(0);

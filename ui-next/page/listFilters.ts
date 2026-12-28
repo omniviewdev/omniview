@@ -31,6 +31,9 @@ export type AppliedListFilter = {
   readonly clauses: readonly AppliedClause[];
 };
 
+/** What a filter needs of a list's definition: its fields and what its search reads. A page that is not a plugin's list states no more. */
+type FilterDefinition<TRow> = Pick<ListFilterDefinition<TRow>, 'filters' | 'searchText'>;
+
 export const EMPTY_LIST_FILTER: AppliedListFilter = Object.freeze({ version: 1, text: '', clauses: EMPTY });
 
 /** Display an exact operand without changing what the filter matches. */
@@ -364,14 +367,14 @@ type FilterFault = {
 };
 
 export type CompiledListFilter<TRow> = {
-  readonly definition: ListFilterDefinition<TRow>;
+  readonly definition: FilterDefinition<TRow>;
   readonly text: string;
   readonly clauses: ReadonlyArray<CompiledClause<TRow>>;
   readonly fault?: FilterFault;
 };
 
 /** Compile an accepted query once for matching rows and for the open field's options. */
-export function compileListFilter<TRow>(definition: ListFilterDefinition<TRow>, query: AppliedListFilter): CompiledListFilter<TRow> {
+export function compileListFilter<TRow>(definition: FilterDefinition<TRow>, query: AppliedListFilter): CompiledListFilter<TRow> {
   const text = normalizeSearch(query.text);
   if (query.clauses.length === 0) {
     return { definition, text, clauses: EMPTY };

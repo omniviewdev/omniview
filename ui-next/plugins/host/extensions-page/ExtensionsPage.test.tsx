@@ -1,9 +1,10 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { proseOf } from '@omniviewdev/runtime/ui/testing';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../../shell';
+import { installPopover } from '../../../shell/notices/testing';
 import type { PluginSource } from '../context/contributions';
 import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
@@ -91,6 +92,22 @@ async function drawn(settings: ExtensionSettings, patch: { readonly startupOff?:
 
 const tableOf = () => screen.getByRole('region', { name: 'Extensions' });
 
+/** The State field, pinned in the panel that the filter bar's Filter button opens. */
+async function stateMenu(user: ReturnType<typeof userEvent.setup>) {
+  installPopover();
+  await user.click(within(screen.getByRole('group', { name: 'Search and filter Extensions' })).getByRole('button', { name: 'Add filter' }));
+  const panel = screen.getByRole('dialog', { name: 'Filter fields' });
+  await user.click(panel.querySelector<HTMLButtonElement>('button[data-ov-filter-section="state"]')!);
+  return within(within(panel).getByRole('group', { name: 'State values' }));
+}
+
+/** What the menu counts beside a state, once it has counted. */
+async function counted(values: Awaited<ReturnType<typeof stateMenu>>, name: string, count: string) {
+  await waitFor(() => {
+    expect(values.getByRole('checkbox', { name }).closest('[data-ov-part="filter-option"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent(count);
+  });
+}
+
 describe('what the page lists', () => {
   it('heads the page with its glyph and its name alone', async () => {
     const { authority } = await drawn(switches(applied));
@@ -135,12 +152,11 @@ describe('what the page lists', () => {
     authority.dispose();
   });
 
-  it('counts a plugin that was refused: the chips and the count say one refused when it is all there is', async () => {
+  it('counts a plugin that was refused: the State menu and the count say one refused when it is all there is', async () => {
     const { authority } = await drawn(switches(applied), { sources: [refused] });
-    expect(screen.getByRole('button', { name: /^Refused\s*1$/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^All\s*1$/ })).toBeInTheDocument();
     expect(screen.getByText('1 extension')).toBeInTheDocument();
     expect(within(tableOf()).getByText('Gone')).toBeInTheDocument();
+    await counted(await stateMenu(userEvent.setup()), 'Refused', '1');
     authority.dispose();
   });
 
@@ -152,22 +168,25 @@ describe('what the page lists', () => {
     expect(within(table).getByText('Left out: offers.new.badge')).toBeInTheDocument();
     expect(within(table).getByText('In part')).toBeInTheDocument();
     expect(within(table).queryByText('Refused')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Refused\s*0$/ })).toBeInTheDocument();
+    await counted(await stateMenu(userEvent.setup()), 'Refused', '0');
     authority.dispose();
   });
 
-  it('filters by state with the counts the chips show, and by what is typed, and says when nothing matches', async () => {
+  it('filters by the states chosen in the State menu, and by what is typed, and says when nothing matches', async () => {
     const { authority } = await drawn(switches(applied));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /^Refused/ }));
-    const table = tableOf();
-    expect(within(table).queryByText('Peer › Quiet')).toBeNull();
-    expect(within(table).getByText('Older › Stale')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^Refused/ }));
-    await user.type(screen.getByRole('searchbox', { name: 'Search extensions' }), 'nothing like this');
-    expect(screen.getByText('No Extensions match')).toBeInTheDocument();
-    await user.clear(screen.getByRole('searchbox', { name: 'Search extensions' }));
+    const states = await stateMenu(user);
+    await user.click(states.getByRole('checkbox', { name: 'Refused' }));
+    expect(within(tableOf()).queryByText('Peer › Quiet')).toBeNull();
+    expect(within(tableOf()).getByText('Older › Stale')).toBeInTheDocument();
+    await user.click(states.getByRole('checkbox', { name: 'Failed' }));
     expect(within(tableOf()).getByText('Peer › Detail')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Search Extensions' }), 'nothing like this{Enter}');
+    expect(screen.getByText('No Extensions match')).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Search Extensions' }));
+    await waitFor(() => {
+      expect(within(tableOf()).getByText('Older › Stale')).toBeInTheDocument();
+    });
     authority.dispose();
   });
 
@@ -257,7 +276,8 @@ describe('the focus', () => {
     act(() => {
       authority.setSwitches({ enabled: true, disabled: new Set(['peer/quiet']) });
     });
-    await userEvent.setup().click(screen.getByRole('button', { name: /^Off/ }));
+    const user = userEvent.setup();
+    await user.click((await stateMenu(user)).getByRole('checkbox', { name: 'Off' }));
     const quietSwitch = await screen.findByRole('switch', { name: 'Peer › Quiet' });
     quietSwitch.focus();
     expect(document.activeElement).toBe(quietSwitch);
@@ -266,7 +286,7 @@ describe('the focus', () => {
       await Promise.resolve();
     });
     expect(screen.queryByRole('switch', { name: 'Peer › Quiet' })).toBeNull();
-    expect(screen.getByRole('searchbox', { name: 'Search extensions' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Search Extensions' })).toHaveFocus();
     authority.dispose();
   });
 });

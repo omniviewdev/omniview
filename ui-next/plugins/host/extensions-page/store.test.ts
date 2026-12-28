@@ -2,6 +2,7 @@ import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint }
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
 import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
+import { NO_FILTER } from './model';
 import { createExtensionsStore, type ExtensionsStoreDeps } from './store';
 
 // What the Extensions page holds (EX5b): that it listens to each of the four things it reads only while somebody listens to it, that what it builds follows them, and that a switch's answer is told as the host gave it while the switch shows what is live.
@@ -113,7 +114,7 @@ describe('listening', () => {
     expect(told).toHaveBeenCalled();
     const second = store.getSnapshot();
     expect(second).not.toBe(first);
-    expect(second.view.counts.failed).toBe(1);
+    expect(second.view.subjects.filter(({ state }) => state === 'failed')).toHaveLength(1);
     expect(catalogue).toHaveBeenCalledTimes(2);
     // The screen tells the authority what the host's switches say as they change; the catalogue then says `off`, and the store is told of it.
     const off = { enabled: true, disabled: new Set(['peer/quiet']) };
@@ -127,11 +128,12 @@ describe('listening', () => {
 describe('what a person chose', () => {
   it('filters the rows by what is typed and by a state, and says what was chosen', async () => {
     const { authority, store } = await made();
-    store.setFilter({ query: 'quiet' });
-    expect(store.getSnapshot().filter).toEqual({ query: 'quiet', state: null });
+    const typed = { ...NO_FILTER, text: 'quiet' };
+    store.setFilter(typed);
+    expect(store.getSnapshot().filter).toBe(typed);
     const rows = store.getSnapshot().view.rows;
     expect(rows.filter((row) => row.kind === 'entry').map((row) => row.key)).toEqual([`${point}|peer/quiet`]);
-    store.setFilter({ state: 'failed' });
+    store.setFilter({ ...typed, clauses: [{ field: 'state', values: ['failed'] }] });
     expect(store.getSnapshot().view.rows).toEqual([]);
     expect(store.getSnapshot().view.active).toBe(true);
     authority.dispose();
