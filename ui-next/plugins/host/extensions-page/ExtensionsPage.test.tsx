@@ -1,4 +1,9 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import type {
+  ExtensionEdge,
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { proseOf } from '@omniviewdev/runtime/ui/testing';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../../shell';
 import { installPopover } from '../../../shell/notices/testing';
 import type { PluginSource } from '../context/contributions';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
+import {
+  ExtensionAuthority,
+  type ExtensionSource,
+  type ExtensionSwitches,
+} from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
 import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
@@ -17,12 +26,18 @@ import { extensionsPage } from './ExtensionsPage';
 // The Extensions page on the real authority (EX5b): what it lists of the points and the extensions at them in every state, what each row says in its two lines, what the switches do, and what it says when the host saved a change and did not take it into effect. jsdom lays nothing out, so
 // the table's region gets the size a browser would give it and its rows are in view.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 afterEach(() => {
   cleanup();
@@ -34,24 +49,81 @@ beforeEach(() => {
 
 const point = 'owner/tabs';
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
-const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' } } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
-const quiet = { ...definition, id: 'quiet', label: 'Quiet', requests: ['kind'] } as const satisfies ExtensionOffer;
-const gated = { ...definition, id: 'gated', label: 'Gated', requests: ['kind'] } as const satisfies ExtensionOffer;
-const stale = { ...definition, id: 'stale', label: 'Stale', requests: ['kind'], fields: { kind: 'string', extra: 'string' } } as const satisfies ExtensionOffer;
+const tabs = {
+  ...definition,
+  id: 'tabs',
+  placement: 'detail-tab',
+  label: 'Detail tabs',
+  contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' },
+} as const satisfies ExtensionPoint;
+const detail = {
+  ...definition,
+  id: 'detail',
+  label: 'Detail',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const quiet = {
+  ...definition,
+  id: 'quiet',
+  label: 'Quiet',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const gated = {
+  ...definition,
+  id: 'gated',
+  label: 'Gated',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const stale = {
+  ...definition,
+  id: 'stale',
+  label: 'Stale',
+  requests: ['kind'],
+  fields: { kind: 'string', extra: 'string' },
+} as const satisfies ExtensionOffer;
 
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string, more: Partial<ExtensionSource> = {}): ExtensionSource {
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  name: string,
+  more: Partial<ExtensionSource> = {},
+): ExtensionSource {
   const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
-  return { id, generation: `generation-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name, ...more };
+  return {
+    id,
+    generation: `generation-${id}`,
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+    name,
+    ...more,
+  };
 }
 
 const owner = source('owner', [tabs], [], [], 'Owner', { version: '2.0.0', dev: true });
-const peer = source('peer', [], [detail, quiet, gated], [{ offer: 'detail', target: point }, { offer: 'quiet', target: point }, { offer: 'gated', target: point, when: [{ field: 'kind', equals: 'Thing' }] }], 'Peer', { version: '0.4.0' });
+const peer = source(
+  'peer',
+  [],
+  [detail, quiet, gated],
+  [
+    { offer: 'detail', target: point },
+    { offer: 'quiet', target: point },
+    { offer: 'gated', target: point, when: [{ field: 'kind', equals: 'Thing' }] },
+  ],
+  'Peer',
+  { version: '0.4.0' },
+);
 const older = source('older', [], [stale], [{ offer: 'stale', target: point }], 'Older');
-const refused = source('gone', [], [], [], 'Gone', { error: 'extensions.v2.json could not be read.' });
+const refused = source('gone', [], [], [], 'Gone', {
+  error: 'extensions.v2.json could not be read.',
+});
 
 /** The window's switches as a store the test drives; a write answers what the test says. */
-function switches(answer: () => Promise<SwitchWrite>, live: ExtensionSwitches = { enabled: true, disabled: new Set() }) {
+function switches(
+  answer: () => Promise<SwitchWrite>,
+  live: ExtensionSwitches = { enabled: true, disabled: new Set() },
+) {
   const store: ExtensionSettings = {
     getSnapshot: () => live,
     subscribe: () => () => undefined,
@@ -62,11 +134,25 @@ function switches(answer: () => Promise<SwitchWrite>, live: ExtensionSwitches = 
   return store;
 }
 
-const tabsStore = { getSnapshot: () => ({}), selectors: { tab: () => undefined }, setPageState: vi.fn() } as unknown as TabsStore;
-const plugins = { getSnapshot: () => [], subscribe: () => () => undefined } as unknown as PluginSource;
+const tabsStore = {
+  getSnapshot: () => ({}),
+  selectors: { tab: () => undefined },
+  setPageState: vi.fn(),
+} as unknown as TabsStore;
+const plugins = {
+  getSnapshot: () => [],
+  subscribe: () => () => undefined,
+} as unknown as PluginSource;
 const applied = async (): Promise<SwitchWrite> => ({ applied: true, message: '' });
 
-async function drawn(settings: ExtensionSettings, patch: { readonly startupOff?: boolean; readonly overlay?: SlotSwitch; readonly sources?: readonly ExtensionSource[] } = {}) {
+async function drawn(
+  settings: ExtensionSettings,
+  patch: {
+    readonly startupOff?: boolean;
+    readonly overlay?: SlotSwitch;
+    readonly sources?: readonly ExtensionSource[];
+  } = {},
+) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(patch.sources ?? [owner, peer, older, refused]);
   if (patch.sources === undefined) {
@@ -79,7 +165,14 @@ async function drawn(settings: ExtensionSettings, patch: { readonly startupOff?:
     authority.setStartupOverride(true);
   }
 
-  const props: HostPageProps = { tabs: tabsStore, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn(), slots: patch.overlay };
+  const props: HostPageProps = {
+    tabs: tabsStore,
+    tabId: 't1',
+    plugins,
+    onRetry: vi.fn(),
+    openPlugin: vi.fn(),
+    slots: patch.overlay,
+  };
   const view = render(
     <ExtensionAuthorityContext.Provider value={authority}>
       <ExtensionSettingsContext.Provider value={settings}>
@@ -95,16 +188,28 @@ const tableOf = () => screen.getByRole('region', { name: 'Extensions' });
 /** The State field, pinned in the panel that the filter bar's Filter button opens. */
 async function stateMenu(user: ReturnType<typeof userEvent.setup>) {
   installPopover();
-  await user.click(within(screen.getByRole('group', { name: 'Search and filter Extensions' })).getByRole('button', { name: 'Add filter' }));
+  await user.click(
+    within(screen.getByRole('group', { name: 'Search and filter Extensions' })).getByRole(
+      'button',
+      { name: 'Add filter' },
+    ),
+  );
   const panel = screen.getByRole('dialog', { name: 'Filter fields' });
-  await user.click(panel.querySelector<HTMLButtonElement>('button[data-ov-filter-section="state"]')!);
+  await user.click(
+    panel.querySelector<HTMLButtonElement>('button[data-ov-filter-section="state"]')!,
+  );
   return within(within(panel).getByRole('group', { name: 'State values' }));
 }
 
 /** What the menu counts beside a state, once it has counted. */
 async function counted(values: Awaited<ReturnType<typeof stateMenu>>, name: string, count: string) {
   await waitFor(() => {
-    expect(values.getByRole('checkbox', { name }).closest('[data-ov-part="filter-option"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent(count);
+    expect(
+      values
+        .getByRole('checkbox', { name })
+        .closest('[data-ov-part="filter-option"]')
+        ?.querySelector('[data-ov-part="count-box"]'),
+    ).toHaveTextContent(count);
   });
 }
 
@@ -112,7 +217,10 @@ describe('what the page lists', () => {
   it('heads the page with its glyph and its name alone', async () => {
     const { authority } = await drawn(switches(applied));
     const heading = screen.getByRole('heading', { level: 1, name: 'Extensions' });
-    expect(heading.closest('header')?.querySelector('[data-ov-header-tile] svg')).toHaveAttribute('data-ov-glyph', 'puzzle');
+    expect(heading.closest('header')?.querySelector('[data-ov-header-tile] svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'puzzle',
+    );
     authority.dispose();
   });
 
@@ -125,8 +233,14 @@ describe('what the page lists', () => {
     expect(within(table).getByText('Peer › Detail')).toBeInTheDocument();
     expect(within(table).getByText('Failed')).toBeInTheDocument();
     expect(within(table).getByText('It failed: boom')).toBeInTheDocument();
-    expect(within(table).getByText('It was built for a different definition of owner/item@1 than the owner declares.')).toBeInTheDocument();
-    expect(within(table).getByText('Rebuild it against the owner\'s current contract.')).toBeInTheDocument();
+    expect(
+      within(table).getByText(
+        'It was built for a different definition of owner/item@1 than the owner declares.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(table).getByText("Rebuild it against the owner's current contract."),
+    ).toBeInTheDocument();
     expect(within(table).getByText('Refused plugins')).toBeInTheDocument();
     expect(within(table).getByText('extensions.v2.json could not be read.')).toBeInTheDocument();
     expect(within(table).getByText(/^1400 ms load \(slow\) · 0 backend calls/)).toBeInTheDocument();
@@ -141,14 +255,27 @@ describe('what the page lists', () => {
 
   it('says that only a running plugin\u2019s extensions are listed, and lists the installed plugin that is not running with the sentence why', async () => {
     const { authority } = await drawn(switches(applied));
-    expect(screen.getByText('Only a running plugin\u2019s extensions are listed.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Only a running plugin\u2019s extensions are listed.'),
+    ).toBeInTheDocument();
     act(() => {
-      authority.setNotRunning([{ id: 'sleepy', name: 'Sleepy', version: '1.0.0', sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.' }]);
+      authority.setNotRunning([
+        {
+          id: 'sleepy',
+          name: 'Sleepy',
+          version: '1.0.0',
+          sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.',
+        },
+      ]);
     });
     const table = tableOf();
     expect(await within(table).findAllByText('Not running')).toHaveLength(2);
     expect(within(table).getByText('Sleepy 1.0.0')).toBeInTheDocument();
-    expect(within(table).getByText('Turned off, so nothing of its extensions is read. Turn it on to read them.')).toBeInTheDocument();
+    expect(
+      within(table).getByText(
+        'Turned off, so nothing of its extensions is read. Turn it on to read them.',
+      ),
+    ).toBeInTheDocument();
     authority.dispose();
   });
 
@@ -161,7 +288,13 @@ describe('what the page lists', () => {
   });
 
   it('says in part of a plugin made in part for a later Omniview, which is neither refused nor counted as refused', async () => {
-    const later = source('later', [], [{ ...detail, id: 'new', badge: 'new' } as unknown as ExtensionOffer], [{ offer: 'new', target: point }], 'Later');
+    const later = source(
+      'later',
+      [],
+      [{ ...detail, id: 'new', badge: 'new' } as unknown as ExtensionOffer],
+      [{ offer: 'new', target: point }],
+      'Later',
+    );
     const { authority } = await drawn(switches(applied), { sources: [owner, later] });
     const table = tableOf();
     expect(within(table).getByText('Needs a newer Omniview')).toBeInTheDocument();
@@ -181,7 +314,10 @@ describe('what the page lists', () => {
     expect(within(tableOf()).getByText('Older › Stale')).toBeInTheDocument();
     await user.click(states.getByRole('checkbox', { name: 'Failed' }));
     expect(within(tableOf()).getByText('Peer › Detail')).toBeInTheDocument();
-    await user.type(screen.getByRole('searchbox', { name: 'Search Extensions' }), 'nothing like this{Enter}');
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search Extensions' }),
+      'nothing like this{Enter}',
+    );
     expect(screen.getByText('No Extensions match')).toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox', { name: 'Search Extensions' }));
     await waitFor(() => {
@@ -193,8 +329,14 @@ describe('what the page lists', () => {
   it('says that the host started with every extension off, which the switches cannot change', async () => {
     const { authority } = await drawn(switches(applied), { startupOff: true });
     expect(screen.getByText('Started with every extension off for this run.')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Extensions on' })).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('switch', { name: 'Extensions on' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('switch', { name: 'Extensions on' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(screen.getByRole('switch', { name: 'Extensions on' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     authority.dispose();
   });
 });
@@ -216,20 +358,33 @@ describe('the switches', () => {
       authority.setSwitches({ enabled: true, disabled: new Set(['peer/quiet']) });
     });
     const table = tableOf();
-    expect(await within(table).findByText('Turned off on the Extensions page.')).toBeInTheDocument();
+    expect(
+      await within(table).findByText('Turned off on the Extensions page.'),
+    ).toBeInTheDocument();
     expect(within(table).getByText('Off')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Peer › Quiet' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('switch', { name: 'Peer › Quiet' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     authority.dispose();
   });
 
   it('shows the host\u2019s own sentence when it saved a change and did not take it into effect, and the switch shows the live state', async () => {
-    const settings = switches(async () => ({ applied: false, message: 'Saved. It takes effect when Omniview restarts.' }));
+    const settings = switches(async () => ({
+      applied: false,
+      message: 'Saved. It takes effect when Omniview restarts.',
+    }));
     const { authority } = await drawn(settings);
     const user = userEvent.setup();
     await user.click(screen.getByRole('switch', { name: 'Peer › Quiet' }));
-    expect(await screen.findByText('Saved. It takes effect when Omniview restarts.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Saved. It takes effect when Omniview restarts.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Peer › Quiet is not off yet')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Peer › Quiet' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Peer › Quiet' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText('Saved. It takes effect when Omniview restarts.')).toBeNull();
     authority.dispose();
@@ -250,7 +405,10 @@ describe('the switches', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     await userEvent.setup().click(toggle);
     expect(overlay.on).toBe(true);
-    expect(screen.getByRole('switch', { name: 'Show extension slots' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Show extension slots' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     authority.dispose();
   });
 });
@@ -293,16 +451,43 @@ describe('the focus', () => {
 
 describe('a window without extensions', () => {
   it('says so where the page would be', () => {
-    const props: HostPageProps = { tabs: tabsStore, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn() };
+    const props: HostPageProps = {
+      tabs: tabsStore,
+      tabId: 't1',
+      plugins,
+      onRetry: vi.fn(),
+      openPlugin: vi.fn(),
+    };
     render(<extensionsPage.Page {...props} />);
-    expect(screen.getByText('Extensions aren\'t available here')).toBeInTheDocument();
+    expect(screen.getByText("Extensions aren't available here")).toBeInTheDocument();
   });
 });
 
 describe('what an item offered to a point of the host adds', () => {
-  const status = { protocol: 'host/status-item@1', kind: 'item', id: 'status', label: 'Status', requests: [] } as const satisfies ExtensionOffer;
-  const alerts = { protocol: 'host/top-item@1', kind: 'item', id: 'alerts', label: 'Alerts', requests: [] } as const satisfies ExtensionOffer;
-  const pulse = source('pulse', [], [status, alerts], [{ offer: 'status', target: 'host/status-bar' }, { offer: 'alerts', target: 'host/top-bar' }], 'Pulse');
+  const status = {
+    protocol: 'host/status-item@1',
+    kind: 'item',
+    id: 'status',
+    label: 'Status',
+    requests: [],
+  } as const satisfies ExtensionOffer;
+  const alerts = {
+    protocol: 'host/top-item@1',
+    kind: 'item',
+    id: 'alerts',
+    label: 'Alerts',
+    requests: [],
+  } as const satisfies ExtensionOffer;
+  const pulse = source(
+    'pulse',
+    [],
+    [status, alerts],
+    [
+      { offer: 'status', target: 'host/status-bar' },
+      { offer: 'alerts', target: 'host/top-bar' },
+    ],
+    'Pulse',
+  );
   const longText = async (sources: readonly ExtensionSource[]) => {
     const { authority } = await drawn(switches(applied), { sources });
     const text = proseOf(tableOf()).map((found) => found.text);

@@ -5,21 +5,35 @@ export const units = [
     id: 'bc-webkit-1440',
     name: 'Probe the element counts, root writes and accessibility of the chip, status, missing value, kind tile and middle ellipsis (WebKit, 1440 x 900)',
     script: 'packages/kit/probes/kit-probe-bc.mjs',
-    env: { ENGINES: 'webkit', VIEWPORTS: '1440x900', DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/bc-webkit-1440-probe.json' },
+    env: {
+      ENGINES: 'webkit',
+      VIEWPORTS: '1440x900',
+      DIST: '$PROBE_DIST',
+      REPORT: '$RUNNER_TEMP/bc-webkit-1440-probe.json',
+    },
     seconds: 390,
   },
   {
     id: 'bc-webkit-1030',
     name: 'Probe the element counts, root writes and accessibility of the chip, status, missing value, kind tile and middle ellipsis (WebKit, 1030 x 720)',
     script: 'packages/kit/probes/kit-probe-bc.mjs',
-    env: { ENGINES: 'webkit', VIEWPORTS: '1030x720', DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/bc-webkit-1030-probe.json' },
+    env: {
+      ENGINES: 'webkit',
+      VIEWPORTS: '1030x720',
+      DIST: '$PROBE_DIST',
+      REPORT: '$RUNNER_TEMP/bc-webkit-1030-probe.json',
+    },
     seconds: 240,
   },
   {
     id: 'bc-chromium',
     name: 'Probe the element counts, root writes and accessibility of the chip, status, missing value, kind tile and middle ellipsis (Chromium)',
     script: 'packages/kit/probes/kit-probe-bc.mjs',
-    env: { ENGINES: 'chromium', DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/bc-chromium-probe.json' },
+    env: {
+      ENGINES: 'chromium',
+      DIST: '$PROBE_DIST',
+      REPORT: '$RUNNER_TEMP/bc-chromium-probe.json',
+    },
     seconds: 330,
   },
 ];

@@ -1,7 +1,45 @@
-import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, ResourceCard, SearchField, SegmentedControl, Select, Stack, Status, Text, TextInput, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
+import {
+  Button,
+  CardGrid,
+  DataView,
+  KindTile,
+  Link,
+  Notice,
+  PageHeader,
+  ResourceCard,
+  SearchField,
+  SegmentedControl,
+  Select,
+  Stack,
+  Status,
+  Text,
+  TextInput,
+  WorkspaceToolbar,
+  useMenu,
+  type DataTableColumn,
+  type MenuItem,
+  type SegmentedOption,
+  type StatusRole,
+} from '@omniviewdev/kit';
 import { useState, useSyncExternalStore } from 'react';
-import type { ConnectionBusyV1, ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type Sort } from './landing-navigator';
+import type {
+  ConnectionBusyV1,
+  ConnectionV1,
+  ConnectionVerbResultV1,
+  ConnectionsHostV1,
+  CustomPageContextV1,
+  CustomPageV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
+import {
+  FILTERS,
+  inFilter,
+  isFilter,
+  isSort,
+  paramsOf,
+  SORTS,
+  type Filter,
+  type Sort,
+} from './landing-navigator';
 
 // The pages of the connections fixture's landing variant (KL2; `entry-landing.tsx`): two custom pages that are read in no connection, drawn whole from the kit. The landing is the page the host opens when the plugin is opened and no connection is named; it lists the plugin's
 // connections as cards in the host's own words and opens one (`context.connections`, which is the window's store: nothing here reads the host or holds a list of its own). The second page, `all`, is the same connections as a table in a page that owns its scrolling
@@ -26,10 +64,16 @@ export const NONE_WORDS = 'This plugin has no connections.';
 export const NO_CONNECTION_WORDS = 'This page is about a connection the plugin does not list.';
 
 /** The border of a card tells a connection in trouble from one that is not, and the word beside it says the same: a tone is never the only cue. */
-const toneOf = (role: StatusRole): 'warning' | 'error' | undefined => (role === 'error' ? 'error' : role === 'attention' ? 'warning' : undefined);
+const toneOf = (role: StatusRole): 'warning' | 'error' | undefined =>
+  role === 'error' ? 'error' : role === 'attention' ? 'warning' : undefined;
 
 /** What the card says while the host is doing something to the connection: the verb that holds it, over the state's word. */
-const BUSY_WORDS: Readonly<Record<ConnectionBusyV1, string>> = { connecting: 'Connecting…', checking: 'Checking…', disconnecting: 'Disconnecting…', removing: 'Removing…' };
+const BUSY_WORDS: Readonly<Record<ConnectionBusyV1, string>> = {
+  connecting: 'Connecting…',
+  checking: 'Checking…',
+  disconnecting: 'Disconnecting…',
+  removing: 'Removing…',
+};
 
 /** The verbs of `context.connections` that a card's menu offers, with the words of the item. */
 const VERBS = [
@@ -47,16 +91,18 @@ function answerOf(verb: string, result: ConnectionVerbResultV1): Answer {
     return { tone: 'success', text: `${verb}: done.` };
   }
 
-  return result.cancelled === true ? { tone: 'info', text: `${verb}: cancelled.` } : { tone: 'warning', text: `${verb}: ${result.reason}` };
+  return result.cancelled === true
+    ? { tone: 'info', text: `${verb}: cancelled.` }
+    : { tone: 'warning', text: `${verb}: ${result.reason}` };
 }
 
 /** The items of the menu a connection opens (right click, the Menu key, Shift+F10), for the connection whose key the host resolves. */
 const itemsOf =
   (connections: ConnectionsHostV1, say: (answer: Answer) => void) =>
-    (key: string | undefined): readonly MenuItem[] | undefined =>
-      key === undefined
-        ? undefined
-        : [
+  (key: string | undefined): readonly MenuItem[] | undefined =>
+    key === undefined
+      ? undefined
+      : [
           {
             kind: 'action',
             id: 'open',
@@ -74,26 +120,25 @@ const itemsOf =
             },
           },
           { kind: 'separator', id: 'verbs' },
-          ...VERBS.map(
-            (entry): MenuItem => ({
-              kind: 'action',
-              id: entry.verb,
-              label: entry.label,
-              destructive: 'destructive' in entry,
-              onSelect: () => {
-                void connections[entry.verb](key).then((result) => {
-                  say(answerOf(entry.verb, result));
-                });
-              },
-            }),
-          ),
+          ...VERBS.map((entry): MenuItem => ({
+            kind: 'action',
+            id: entry.verb,
+            label: entry.label,
+            destructive: 'destructive' in entry,
+            onSelect: () => {
+              void connections[entry.verb](key).then((result) => {
+                say(answerOf(entry.verb, result));
+              });
+            },
+          })),
         ];
 
 /** The value of the choice that filters nothing: no filter has an empty id. */
 const ALL = '';
 
 /** A choice with its count, once the host has read the connections. */
-const labelled = (label: string, count: number | undefined): string => (count === undefined ? label : `${label} (${String(count)})`);
+const labelled = (label: string, count: number | undefined): string =>
+  count === undefined ? label : `${label} (${String(count)})`;
 
 function Landing({ context }: { readonly context: CustomPageContextV1 }) {
   const { connections } = context;
@@ -103,16 +148,30 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
   const sort: Sort = isSort(context.route.params.sort) ? context.route.params.sort : 'name';
   // The search is the page's own: it is no parameter of the route, and a change of one does not take it away.
   const [query, setQuery] = useState('');
-  const matching = view.connections.filter((connection) => (filter === undefined || inFilter(connection, filter)) && connection.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const shown = sort === 'state' ? [...matching].sort((a, b) => a.word.localeCompare(b.word) || a.name.localeCompare(b.name)) : matching;
-  const counted = (chosen: Filter): number | undefined => (view.loaded ? view.connections.filter((connection) => inFilter(connection, chosen)).length : undefined);
+  const matching = view.connections.filter(
+    (connection) =>
+      (filter === undefined || inFilter(connection, filter)) &&
+      connection.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const shown =
+    sort === 'state'
+      ? [...matching].sort((a, b) => a.word.localeCompare(b.word) || a.name.localeCompare(b.name))
+      : matching;
+  const counted = (chosen: Filter): number | undefined =>
+    view.loaded
+      ? view.connections.filter((connection) => inFilter(connection, chosen)).length
+      : undefined;
   const menu = useMenu(itemsOf(connections, setAnswer));
   // The name being typed for a connection once a card's `Rename…` opened the field (LH3b): the host has no rename dialog, so the page draws its own plain text field and sends the text to the host's verb, which says why it refuses a name. The field offers the name the source gave the connection
   // as its placeholder, and a button that gives it back, only for a connection a person named (LH8, `ConnectionV1.sourceName`): `submitRename('')` is the host's way to give the source's own name back.
   const { rename } = connections;
   const { openPage } = context;
-  const [renaming, setRenaming] = useState<{ readonly key: string; readonly draft: string } | undefined>(undefined);
-  const renamingConnection = view.connections.find((connection) => connection.key === renaming?.key);
+  const [renaming, setRenaming] = useState<
+    { readonly key: string; readonly draft: string } | undefined
+  >(undefined);
+  const renamingConnection = view.connections.find(
+    (connection) => connection.key === renaming?.key,
+  );
   const submitRename = (text?: string) => {
     if (renaming === undefined || rename === undefined) {
       return;
@@ -137,14 +196,24 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
       <PageHeader
         title={PLUGIN_NAME}
         tile={{ icon: 'server', tone: 'blue' }}
-        commands={{ utility: { id: 'refresh', label: 'Refresh connections', icon: 'refresh', onSelect: refresh } }}
+        commands={{
+          utility: {
+            id: 'refresh',
+            label: 'Refresh connections',
+            icon: 'refresh',
+            onSelect: refresh,
+          },
+        }}
       />
       <WorkspaceToolbar
         label="Landing tools"
         end={
           <SegmentedControl<Sort>
             label="Sort connections"
-            options={(Object.keys(SORTS) as Sort[]).map((value): SegmentedOption<Sort> => ({ value, label: SORTS[value] }))}
+            options={(Object.keys(SORTS) as Sort[]).map((value): SegmentedOption<Sort> => ({
+              value,
+              label: SORTS[value],
+            }))}
             value={sort}
             onValueChange={(next) => {
               context.setParams(paramsOf(filter, next));
@@ -158,8 +227,14 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
           width="normal"
           value={filter ?? ALL}
           options={[
-            { value: ALL, label: labelled('All', view.loaded ? view.connections.length : undefined) },
-            ...(Object.keys(FILTERS) as Filter[]).map((id) => ({ value: id, label: labelled(FILTERS[id], counted(id)) })),
+            {
+              value: ALL,
+              label: labelled('All', view.loaded ? view.connections.length : undefined),
+            },
+            ...(Object.keys(FILTERS) as Filter[]).map((id) => ({
+              value: id,
+              label: labelled(FILTERS[id], counted(id)),
+            })),
           ]}
           onValueChange={(id) => {
             context.setParams(paramsOf(isFilter(id) ? id : undefined, sort), { history: 'push' });
@@ -240,8 +315,23 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
           <ResourceCard
             title={connection.name}
             lead={<KindTile icon="server" tone="blue" size={16} />}
-            status={<Status role={connection.busy === undefined ? connection.role : 'progress'}>{connection.busy === undefined ? connection.word : BUSY_WORDS[connection.busy]}</Status>}
-            metrics={Object.keys(connection.labels).length === 0 ? undefined : [{ label: 'Labels', value: Object.entries(connection.labels).map(([name, value]) => `${name}=${value}`).join(', ') }]}
+            status={
+              <Status role={connection.busy === undefined ? connection.role : 'progress'}>
+                {connection.busy === undefined ? connection.word : BUSY_WORDS[connection.busy]}
+              </Status>
+            }
+            metrics={
+              Object.keys(connection.labels).length === 0
+                ? undefined
+                : [
+                    {
+                      label: 'Labels',
+                      value: Object.entries(connection.labels)
+                        .map(([name, value]) => `${name}=${value}`)
+                        .join(', '),
+                    },
+                  ]
+            }
             meta={connection.reason ?? connection.description}
             tone={toneOf(connection.role)}
             menu={{ id: menu, key: connection.key }}
@@ -280,7 +370,10 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
                     size="row"
                     variant="ghost"
                     onClick={() => {
-                      openPage({ page: 'settings', params: { id: connection.key } }, { newTab: true });
+                      openPage(
+                        { page: 'settings', params: { id: connection.key } },
+                        { newTab: true },
+                      );
                     }}
                   >
                     Settings
@@ -322,8 +415,22 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
         </Button>
       ),
     },
-    { id: 'state', header: 'State', fit: 'fixed', width: 160, text: (row) => row.word, cell: (row) => <Status role={row.role}>{row.word}</Status> },
-    { id: 'description', header: 'Description', fit: 'flex', width: 200, text: (row) => row.description ?? '', cell: (row) => <Text tone="muted">{row.description ?? ''}</Text> },
+    {
+      id: 'state',
+      header: 'State',
+      fit: 'fixed',
+      width: 160,
+      text: (row) => row.word,
+      cell: (row) => <Status role={row.role}>{row.word}</Status>,
+    },
+    {
+      id: 'description',
+      header: 'Description',
+      fit: 'flex',
+      width: 200,
+      text: (row) => row.description ?? '',
+      cell: (row) => <Text tone="muted">{row.description ?? ''}</Text>,
+    },
   ];
   return (
     <DataView<ConnectionV1>
@@ -334,9 +441,26 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
           <Link to={{ page: 'landing' }}>Back to the landing</Link>
         </WorkspaceToolbar>
       }
-      table={{ rows: view.connections, getRowKey: (row) => row.key, columns, lines: 1, rowsAreImmutable: true }}
-      footer={{ shown: view.connections.length, total: { kind: 'exact', value: view.connections.length }, noun: 'Connection', plural: 'Connections' }}
-      state={view.loaded ? (view.connections.length === 0 ? { kind: 'empty' } : { kind: 'ready' }) : { kind: 'loading' }}
+      table={{
+        rows: view.connections,
+        getRowKey: (row) => row.key,
+        columns,
+        lines: 1,
+        rowsAreImmutable: true,
+      }}
+      footer={{
+        shown: view.connections.length,
+        total: { kind: 'exact', value: view.connections.length },
+        noun: 'Connection',
+        plural: 'Connections',
+      }}
+      state={
+        view.loaded
+          ? view.connections.length === 0
+            ? { kind: 'empty' }
+            : { kind: 'ready' }
+          : { kind: 'loading' }
+      }
     />
   );
 }
@@ -350,7 +474,9 @@ export const SETTINGS_TITLE = 'Connection settings';
  */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const view = useSyncExternalStore(context.connections.subscribe, context.connections.getSnapshot);
-  const connection = view.connections.find((candidate) => candidate.key === context.route.params.id);
+  const connection = view.connections.find(
+    (candidate) => candidate.key === context.route.params.id,
+  );
   return (
     <Stack gap={12}>
       <PageHeader title={SETTINGS_TITLE} tile={{ icon: 'settings-2', tone: 'blue' }} />
@@ -363,10 +489,30 @@ function Settings({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** The landing: the page the host opens for the plugin when no connection is named. A document, as a page of a header and cards is. */
-export const landingPage = { kind: 'custom', scope: 'plugin', title: LANDING_TITLE, icon: 'house', Body: Landing } satisfies CustomPageV1;
+export const landingPage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: LANDING_TITLE,
+  icon: 'house',
+  Body: Landing,
+} satisfies CustomPageV1;
 
 /** The plugin's connections as a table: a page of the plugin that owns its scrolling. */
-export const allPage = { kind: 'custom', scope: 'plugin', title: ALL_TITLE, icon: 'server', layout: 'pane', Body: All } satisfies CustomPageV1;
+export const allPage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: ALL_TITLE,
+  icon: 'server',
+  layout: 'pane',
+  Body: All,
+} satisfies CustomPageV1;
 
 /** The settings of one connection: a page read in no connection that declares which parameter of its route holds the connection's key (`subject`). */
-export const settingsPage = { kind: 'custom', scope: 'plugin', title: SETTINGS_TITLE, icon: 'settings-2', subject: 'id', Body: Settings } satisfies CustomPageV1;
+export const settingsPage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: SETTINGS_TITLE,
+  icon: 'settings-2',
+  subject: 'id',
+  Body: Settings,
+} satisfies CustomPageV1;

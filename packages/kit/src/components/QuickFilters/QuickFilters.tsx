@@ -51,8 +51,17 @@ export type QuickFiltersProps = {
 const ALL = '\u0000all';
 const NOTHING = '\u0000nothing';
 
-function Strip({ label, total, filters, selected, narrowed = false, onSelect, ...rest }: QuickFiltersProps) {
-  const active = selected !== null && filters.some((filter) => filter.id === selected) ? selected : null;
+function Strip({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed = false,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
+  const active =
+    selected !== null && filters.some((filter) => filter.id === selected) ? selected : null;
 
   return (
     <RovingGroup {...dataAttributes(rest)} label={label} kind="row" gap={8} wrap align="center">
@@ -82,7 +91,15 @@ function Strip({ label, total, filters, selected, narrowed = false, onSelect, ..
   );
 }
 
-function Compact({ label, total, filters, selected, narrowed = false, onSelect, ...rest }: QuickFiltersProps) {
+function Compact({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed = false,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
   const chosen = selected === null ? undefined : filters.find((filter) => filter.id === selected);
   const shown = chosen?.label ?? 'All';
   const count = chosen === undefined ? total : chosen.count;
@@ -94,7 +111,10 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
       onChange: (id) => {
         onSelect(id === ALL ? null : id);
       },
-      options: [{ id: ALL, label: 'All', count: total }, ...filters.map((filter) => ({ id: filter.id, label: filter.label, count: filter.count }))],
+      options: [
+        { id: ALL, label: 'All', count: total },
+        ...filters.map((filter) => ({ id: filter.id, label: filter.label, count: filter.count })),
+      ],
     },
   ]);
 
@@ -133,10 +153,35 @@ function Compact({ label, total, filters, selected, narrowed = false, onSelect, 
  * @category Filters
  * @icon zap
  */
-export function QuickFilters({ label, total, filters, selected, narrowed, compact, onSelect, ...rest }: QuickFiltersProps) {
+export function QuickFilters({
+  label,
+  total,
+  filters,
+  selected,
+  narrowed,
+  compact,
+  onSelect,
+  ...rest
+}: QuickFiltersProps) {
   return compact === true ? (
-    <Compact label={label} total={total} filters={filters} selected={selected} narrowed={narrowed} onSelect={onSelect} {...dataAttributes(rest)} />
+    <Compact
+      label={label}
+      total={total}
+      filters={filters}
+      selected={selected}
+      narrowed={narrowed}
+      onSelect={onSelect}
+      {...dataAttributes(rest)}
+    />
   ) : (
-    <Strip label={label} total={total} filters={filters} selected={selected} narrowed={narrowed} onSelect={onSelect} {...dataAttributes(rest)} />
+    <Strip
+      label={label}
+      total={total}
+      filters={filters}
+      selected={selected}
+      narrowed={narrowed}
+      onSelect={onSelect}
+      {...dataAttributes(rest)}
+    />
   );
 }

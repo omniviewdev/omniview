@@ -2,7 +2,17 @@ import { Chip, type ChipTone } from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // A toggle written the way a consumer writes it: the caller owns the pressed state.
-function StatefulChip({ text, count, tone, initial = false }: { readonly text: string; readonly count?: number; readonly tone?: ChipTone; readonly initial?: boolean }) {
+function StatefulChip({
+  text,
+  count,
+  tone,
+  initial = false,
+}: {
+  readonly text: string;
+  readonly count?: number;
+  readonly tone?: ChipTone;
+  readonly initial?: boolean;
+}) {
   const [pressed, setPressed] = useState(initial);
   return (
     <Chip
@@ -67,9 +77,13 @@ export const ToggleInfo = () => <StatefulChip text="Update available" count={3} 
 export const ToggleMuted = () => <StatefulChip text="Completed" count={3} tone="muted" />;
 
 /** Pressed paints over the tone: the choice is shown by the fill, never by a state colour. */
-export const TogglePressedWithTone = () => <StatefulChip text="Passed" count={3} tone="success" initial />;
+export const TogglePressedWithTone = () => (
+  <StatefulChip text="Passed" count={3} tone="success" initial />
+);
 
-export const TogglePressedMuted = () => <StatefulChip text="Completed" count={3} tone="muted" initial />;
+export const TogglePressedMuted = () => (
+  <StatefulChip text="Completed" count={3} tone="muted" initial />
+);
 
 /** A removable chip: static text and a 24 px Remove button named for what it removes. */
 export const Removable = () => <Chip onRemove={() => undefined}>app=cart-api</Chip>;

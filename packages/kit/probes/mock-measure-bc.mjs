@@ -26,7 +26,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, VIEWPORTS, measure, normalizeFont, setContext, settle, sleep, summarize } from './probe-lib.mjs';
+import {
+  ENGINES,
+  VIEWPORTS,
+  measure,
+  normalizeFont,
+  setContext,
+  settle,
+  sleep,
+  summarize,
+} from './probe-lib.mjs';
 
 const URL = process.env.MOCK_URL ?? 'http://127.0.0.1:49231/';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,13 +45,22 @@ if (RAW) mkdirSync(RAW, { recursive: true });
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 const engineFilter = process.env.ENGINE ? process.env.ENGINE.split(',') : Object.keys(ENGINES);
-const viewportFilter = process.env.VIEWPORT ? process.env.VIEWPORT.split(',') : Object.keys(VIEWPORTS);
+const viewportFilter = process.env.VIEWPORT
+  ? process.env.VIEWPORT.split(',')
+  : Object.keys(VIEWPORTS);
 const writeOut = !only && !process.env.ENGINE && !process.env.VIEWPORT;
 const wants = (section, id = '') => !only || only.test(section) || (id !== '' && only.test(id));
 const pick = (section, id) => wants(section, id);
 const MAIN_VP = '1440x900';
 
-const EXTRA = ['backgroundImage', 'overflowX', 'textOverflow', 'maxWidth', 'verticalAlign', 'textDecorationLine'];
+const EXTRA = [
+  'backgroundImage',
+  'overflowX',
+  'textOverflow',
+  'maxWidth',
+  'verticalAlign',
+  'textDecorationLine',
+];
 const TOL = 0.5;
 const CTX = {
   default: { textScale: null, density: null },
@@ -54,29 +72,56 @@ const TONES = ['success', 'warning', 'error', 'info', 'muted'];
 const J = JSON.stringify;
 
 // ---- 1. the element cases ----
-const chip = (text, count, opts) => `H.chip(${[J(text), ...(count === undefined ? [] : [J(count)]), ...(opts ? [J(opts)] : [])].join(', ')})`;
+const chip = (text, count, opts) =>
+  `H.chip(${[J(text), ...(count === undefined ? [] : [J(count)]), ...(opts ? [J(opts)] : [])].join(', ')})`;
 const CHIP = '#probe-stage > .chip';
 const BTN = '#probe-stage > button.chip';
 const ELEMENT_CASES = [];
 // extra: which extras to read at rest ('count' first <b> of a chip, 'glyph' paints of a status, 'wrapper' the tip-target, 'tile' colours).
-const add = (id, expr, target, ctx, states, extra = []) => ELEMENT_CASES.push({ id, expr, target, ctx: ['default', ...ctx], states, extra });
+const add = (id, expr, target, ctx, states, extra = []) =>
+  ELEMENT_CASES.push({ id, expr, target, ctx: ['default', ...ctx], states, extra });
 const act = (pressed, tone) => ({ action: 'noop:a', pressed, ...(tone ? { tone } : {}) });
 
 add('chip-static', chip('Running'), CHIP, ['scale125', 'scale80'], ['rest']);
 add('chip-static-count', chip('Running', 80), CHIP, ['scale125'], ['rest'], ['count']);
-for (const t of TONES) add(`chip-static-${t}`, chip('Running', undefined, { tone: t }), CHIP, [], ['rest']);
-for (const t of ['success', 'muted']) add(`chip-static-count-${t}`, chip('Running', 80, { tone: t }), CHIP, [], ['rest'], ['count']);
+for (const t of TONES)
+  add(`chip-static-${t}`, chip('Running', undefined, { tone: t }), CHIP, [], ['rest']);
+for (const t of ['success', 'muted'])
+  add(`chip-static-count-${t}`, chip('Running', 80, { tone: t }), CHIP, [], ['rest'], ['count']);
 add('chip-button', chip('Failed', 3, act(false)), BTN, ['scale125'], ALL, ['count']);
 add('chip-button-selected', chip('Failed', 3, act(true)), BTN, [], ALL, ['count']);
 add('chip-button-nocount', chip('All', undefined, act(false)), BTN, [], ALL);
-for (const t of TONES) add(`chip-button-${t}`, chip('Failed', 3, act(false, t)), BTN, [], ALL, ['count']);
-for (const t of ['success', 'muted']) add(`chip-button-selected-${t}`, chip('Failed', 3, act(true, t)), BTN, [], ['rest', 'hover', 'focus'], ['count']);
+for (const t of TONES)
+  add(`chip-button-${t}`, chip('Failed', 3, act(false, t)), BTN, [], ALL, ['count']);
+for (const t of ['success', 'muted'])
+  add(
+    `chip-button-selected-${t}`,
+    chip('Failed', 3, act(true, t)),
+    BTN,
+    [],
+    ['rest', 'hover', 'focus'],
+    ['count'],
+  );
 const REMOVABLE = chip('app=cart-api', undefined, { remove: 'noop:r' });
 add('chip-removable', REMOVABLE, CHIP, ['scale125'], ['rest']);
-add('chip-removable-warning', chip('app=cart-api', undefined, { remove: 'noop:r', tone: 'warning' }), CHIP, [], ['rest']);
+add(
+  'chip-removable-warning',
+  chip('app=cart-api', undefined, { remove: 'noop:r', tone: 'warning' }),
+  CHIP,
+  [],
+  ['rest'],
+);
 add('chip-removable-remove', REMOVABLE, '#probe-stage .chip__remove', [], ALL);
 
-const STATUS = (id, label, role, ctx) => add(`status-${id}`, `H.status(${J(label)}, ${J(label)}, { role: ${J(role)} })`, '#probe-stage > .resource-state', ctx, ['rest'], ['glyph']);
+const STATUS = (id, label, role, ctx) =>
+  add(
+    `status-${id}`,
+    `H.status(${J(label)}, ${J(label)}, { role: ${J(role)} })`,
+    '#probe-stage > .resource-state',
+    ctx,
+    ['rest'],
+    ['glyph'],
+  );
 STATUS('healthy', 'Passed', 'healthy', []);
 STATUS('running', 'Running', 'running', ['scale125', 'scale80']);
 STATUS('progress', 'Shutting down', 'progress', []);
@@ -87,13 +132,29 @@ STATUS('info', 'Update available', 'info', []);
 
 add('none-default', 'H.none()', '#probe-stage > .dim', ['scale125'], ['rest']);
 add('none-named', `H.none('No restart count')`, '#probe-stage .dim', [], ['rest']);
-add('none-reason', `H.none('Not available', 'The value has not been reported')`, '#probe-stage .dim', [], ['rest'], ['wrapper']);
+add(
+  'none-reason',
+  `H.none('Not available', 'The value has not been reported')`,
+  '#probe-stage .dim',
+  [],
+  ['rest'],
+  ['wrapper'],
+);
 
-const TILE = (id, args) => add(id, `H.tile(${args})`, '#probe-stage > .tile', [], ['rest'], ['tile']);
+const TILE = (id, args) =>
+  add(id, `H.tile(${args})`, '#probe-stage > .tile', [], ['rest'], ['tile']);
 TILE('tile-20', `'LuBox', '#3B6FD4', 28`);
 TILE('tile-16', `'LuBox', '#3B6FD4', 16`);
 TILE('tile-neutral', `'LuBox'`);
-for (const [hue, color] of Object.entries({ orange: '#E8761B', green: '#3F9B3A', purple: '#8C4FFF', pink: '#E7157B', red: '#DD344C', teal: '#01A88D' })) TILE(`tile-${hue}`, `'LuBox', '${color}', 28`);
+for (const [hue, color] of Object.entries({
+  orange: '#E8761B',
+  green: '#3F9B3A',
+  purple: '#8C4FFF',
+  pink: '#E7157B',
+  red: '#DD344C',
+  teal: '#01A88D',
+}))
+  TILE(`tile-${hue}`, `'LuBox', '${color}', 28`);
 
 // ---- 4. the middle ellipsis ----
 const NAMES = {
@@ -114,25 +175,47 @@ const ELLIPSIS_SETS = [
 
 // ---- 5. the paints per theme ----
 const THEMES = {
-  void: '', dark: 'dark', light: 'light', obsidian: 'obsidian', carbon: 'carbon',
-  'solarized-dark': 'solarized-dark', 'solarized-light': 'solarized-light', 'high-contrast-dark': 'hc-dark', 'high-contrast-light': 'hc-light',
+  void: '',
+  dark: 'dark',
+  light: 'light',
+  obsidian: 'obsidian',
+  carbon: 'carbon',
+  'solarized-dark': 'solarized-dark',
+  'solarized-light': 'solarized-light',
+  'high-contrast-dark': 'hc-dark',
+  'high-contrast-light': 'hc-light',
 };
 const PAINT_CASES = [
-  ...[...TONES, 'count'].map((t) => [t === 'count' ? 'chip-static-count' : `chip-static-${t}`, ['rest']]),
+  ...[...TONES, 'count'].map((t) => [
+    t === 'count' ? 'chip-static-count' : `chip-static-${t}`,
+    ['rest'],
+  ]),
   ['chip-button', ['rest', 'hover', 'focus']],
   ['chip-button-selected', ['rest']],
   ['chip-button-error', ['rest', 'hover']],
   ['chip-removable-remove', ['rest', 'hover']],
-  ...['healthy', 'running', 'progress', 'attention', 'error', 'stopped', 'info'].map((s) => [`status-${s}`, ['rest']]),
+  ...['healthy', 'running', 'progress', 'attention', 'error', 'stopped', 'info'].map((s) => [
+    `status-${s}`,
+    ['rest'],
+  ]),
   ['none-default', ['rest']],
   ['tile-neutral', ['rest']],
   ['tile-20', ['rest']],
 ];
 
-const STAGE_CSS = 'position:fixed;inset:0;z-index:99999;padding:40px;background:var(--int-bg-island)';
+const STAGE_CSS =
+  'position:fixed;inset:0;z-index:99999;padding:40px;background:var(--int-bg-island)';
 
 // ---- in-page readers (self-contained: they run in the page) ----
-const readGlyph = (el) => [...new Set([...el.querySelectorAll('svg path, svg circle')].map((n) => { const c = getComputedStyle(n); return `${c.fill}|${c.stroke}`; }))].sort();
+const readGlyph = (el) =>
+  [
+    ...new Set(
+      [...el.querySelectorAll('svg path, svg circle')].map((n) => {
+        const c = getComputedStyle(n);
+        return `${c.fill}|${c.stroke}`;
+      }),
+    ),
+  ].sort();
 
 function readExtras({ target, kinds }) {
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -144,18 +227,37 @@ function readExtras({ target, kinds }) {
     if (!b) throw new Error('no <b> count in the chip');
     const bb = b.getBoundingClientRect();
     const cs = getComputedStyle(b);
-    out.count = { left: r2(bb.left - tb.left), top: r2(bb.top - tb.top), w: r2(bb.width), h: r2(bb.height), color: cs.color, fontWeight: cs.fontWeight };
+    out.count = {
+      left: r2(bb.left - tb.left),
+      top: r2(bb.top - tb.top),
+      w: r2(bb.width),
+      h: r2(bb.height),
+      color: cs.color,
+      fontWeight: cs.fontWeight,
+    };
   }
   if (kinds.includes('glyph')) {
     const shapes = [...el.querySelectorAll('svg path, svg circle')];
-    out.glyph = [...new Set(shapes.map((n) => { const c = getComputedStyle(n); return `${c.fill}|${c.stroke}`; }))].sort();
+    out.glyph = [
+      ...new Set(
+        shapes.map((n) => {
+          const c = getComputedStyle(n);
+          return `${c.fill}|${c.stroke}`;
+        }),
+      ),
+    ].sort();
     out.shapes = shapes.length;
   }
   if (kinds.includes('wrapper')) {
     const w = el.closest('.tip-target');
     if (!w) throw new Error('no .tip-target around the missing value');
     const wb = w.getBoundingClientRect();
-    out.wrapper = { left: r2(wb.left - tb.left), top: r2(wb.top - tb.top), w: r2(wb.width), h: r2(wb.height) };
+    out.wrapper = {
+      left: r2(wb.left - tb.left),
+      top: r2(wb.top - tb.top),
+      w: r2(wb.width),
+      h: r2(wb.height),
+    };
   }
   if (kinds.includes('tile')) {
     const p = el.querySelector('svg path');
@@ -175,7 +277,10 @@ function readEllipsis({ jobs, stageCss }) {
     document.body.appendChild(stage);
   }
   return jobs.map((j) => {
-    const markup = j.tail == null ? Shell.panel.longName(j.text) : Shell.panel.longName(j.text, { tail: j.tail });
+    const markup =
+      j.tail == null
+        ? Shell.panel.longName(j.text)
+        : Shell.panel.longName(j.text, { tail: j.tail });
     stage.innerHTML = `<div style="width:${j.width}px">${markup}</div>`;
     const root = stage.firstElementChild.firstElementChild;
     const rb = root.getBoundingClientRect();
@@ -211,7 +316,10 @@ function readPods() {
   const rows = [...document.querySelectorAll('tbody tr')].slice(0, 12);
   const first = rows[0];
   const cell = first?.querySelector('.namecell') ?? first;
-  const part = (sel) => { const el = cell?.querySelector(sel); return el ? { ...rect(el), text: text(el) } : null; };
+  const part = (sel) => {
+    const el = cell?.querySelector(sel);
+    return el ? { ...rect(el), text: text(el) } : null;
+  };
   return {
     rows: rows.map((row) => {
       const state = row.querySelector('.resource-state');
@@ -221,7 +329,13 @@ function readPods() {
         pmid: pmid ? { cut: pmid.scrollWidth > pmid.clientWidth + 1 } : null,
       };
     }),
-    identity: { tile: part('.tile'), name: part('.pmid, .pclip'), head: part('.pmid__head'), tail: part('.pmid__tail'), small: part('small') },
+    identity: {
+      tile: part('.tile'),
+      name: part('.pmid, .pclip'),
+      head: part('.pmid__head'),
+      tail: part('.pmid__tail'),
+      small: part('small'),
+    },
     dimCount: rows.reduce((n, row) => n + row.querySelectorAll('.dim[role=img]').length, 0),
   };
 }
@@ -234,7 +348,12 @@ async function loadMock(browser, viewport) {
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
   await page.goto(URL, { waitUntil: 'load' });
   await sleep(3000);
-  const ok = await page.evaluate(() => typeof window.H === 'object' && typeof window.ICONS === 'object' && typeof window.Shell === 'object');
+  const ok = await page.evaluate(
+    () =>
+      typeof window.H === 'object' &&
+      typeof window.ICONS === 'object' &&
+      typeof window.Shell === 'object',
+  );
   if (!ok) throw new Error('mock did not expose H / ICONS / Shell');
   return { page, context, errors };
 }
@@ -245,25 +364,35 @@ async function openPods(browser, viewport) {
   await normalizeFont(loaded.page, { rootVar: '--int-font-ui' });
   await loaded.page.evaluate(() => {
     const scope = K8s.connections.defaultScope('prod-eu');
-    Shell.tabs.open({ plugin: 'kubernetes', route: K8s.route.make('k8s-resources', { logicalType: 'k8s:/pods' }, scope), scope }, { how: 'here' });
+    Shell.tabs.open(
+      {
+        plugin: 'kubernetes',
+        route: K8s.route.make('k8s-resources', { logicalType: 'k8s:/pods' }, scope),
+        scope,
+      },
+      { how: 'here' },
+    );
   });
   await sleep(3500);
   return loaded;
 }
 
 async function render(page, expr, cellWidth) {
-  return page.evaluate(({ expr, cellWidth, stageCss }) => {
-    let stage = document.getElementById('probe-stage');
-    if (!stage) {
-      stage = document.createElement('div');
-      stage.id = 'probe-stage';
-      stage.style.cssText = stageCss;
-      document.body.appendChild(stage);
-    }
-    const markup = new Function('H', `return ${expr};`)(window.H);
-    stage.innerHTML = cellWidth ? `<div style="width:${cellWidth}px">${markup}</div>` : markup;
-    return markup;
-  }, { expr, cellWidth, stageCss: STAGE_CSS });
+  return page.evaluate(
+    ({ expr, cellWidth, stageCss }) => {
+      let stage = document.getElementById('probe-stage');
+      if (!stage) {
+        stage = document.createElement('div');
+        stage.id = 'probe-stage';
+        stage.style.cssText = stageCss;
+        document.body.appendChild(stage);
+      }
+      const markup = new Function('H', `return ${expr};`)(window.H);
+      stage.innerHTML = cellWidth ? `<div style="width:${cellWidth}px">${markup}</div>` : markup;
+      return markup;
+    },
+    { expr, cellWidth, stageCss: STAGE_CSS },
+  );
 }
 
 /** A locator whose measure() records also carry `glyph`, the paints of the svg shapes in the state in effect. */
@@ -316,9 +445,12 @@ async function measureFixtures(engineName, browser, vpName, viewport) {
           const markup = await render(page, c.expr);
           slot(record.cases, c.id).markup ??= markup;
           await sleep(30);
-          const states = await measure(page, withGlyph(page.locator(c.target)), { states: c.states });
+          const states = await measure(page, withGlyph(page.locator(c.target)), {
+            states: c.states,
+          });
           // measure() leaves the pointer away and nothing focused: the extras are read at rest.
-          if (c.extra.length) states.extras = await page.evaluate(readExtras, { target: c.target, kinds: c.extra });
+          if (c.extra.length)
+            states.extras = await page.evaluate(readExtras, { target: c.target, kinds: c.extra });
           slot(record.cases, c.id, engineName, vpName)[ctxName] = states;
         }
       });
@@ -333,7 +465,9 @@ async function measureFixtures(engineName, browser, vpName, viewport) {
         const [text, tail] = NAMES[nameId];
         const jobs = widths.map((width) => ({ text, tail, width }));
         const res = await page.evaluate(readEllipsis, { jobs, stageCss: STAGE_CSS });
-        res.forEach((r, i) => { slot(record.ellipsis, id, engineName, vpName)[widths[i]] = r; });
+        res.forEach((r, i) => {
+          slot(record.ellipsis, id, engineName, vpName)[widths[i]] = r;
+        });
         await setContext(page, { ...CTX.default, flavour: 'mock' });
       });
     }
@@ -357,7 +491,8 @@ async function measurePaints(engineName, browser) {
   for (const [themeId, attr] of Object.entries(THEMES)) {
     await page.evaluate((v) => {
       const root = document.documentElement;
-      if (v === '') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', v);
+      if (v === '') root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', v);
     }, attr);
     await settle(page);
     for (const [id, states] of PAINT_CASES) {
@@ -390,18 +525,21 @@ async function measurePaints(engineName, browser) {
 async function gridShot(engineName, browser) {
   const { page, context } = await loadMock(browser, VIEWPORTS[MAIN_VP]);
   await normalizeFont(page, { rootVar: '--int-font-ui' });
-  await page.evaluate(async ({ cases, stageCss }) => {
-    const stage = document.createElement('div');
-    stage.id = 'probe-stage';
-    stage.style.cssText = `${stageCss};overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px 20px;align-content:start`;
-    for (const c of cases) {
-      const markup = new Function('H', `return ${c.expr};`)(window.H);
-      const cell = document.createElement('div');
-      cell.innerHTML = `<div style="margin-bottom:4px;font:11px Helvetica,Arial,sans-serif;color:var(--int-fg-secondary)">${c.id}</div><div>${markup}</div>`;
-      stage.appendChild(cell);
-    }
-    document.body.appendChild(stage);
-  }, { cases: ELEMENT_CASES.map(({ id, expr }) => ({ id, expr })), stageCss: STAGE_CSS });
+  await page.evaluate(
+    async ({ cases, stageCss }) => {
+      const stage = document.createElement('div');
+      stage.id = 'probe-stage';
+      stage.style.cssText = `${stageCss};overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px 20px;align-content:start`;
+      for (const c of cases) {
+        const markup = new Function('H', `return ${c.expr};`)(window.H);
+        const cell = document.createElement('div');
+        cell.innerHTML = `<div style="margin-bottom:4px;font:11px Helvetica,Arial,sans-serif;color:var(--int-fg-secondary)">${c.id}</div><div>${markup}</div>`;
+        stage.appendChild(cell);
+      }
+      document.body.appendChild(stage);
+    },
+    { cases: ELEMENT_CASES.map(({ id, expr }) => ({ id, expr })), stageCss: STAGE_CSS },
+  );
   await sleep(300);
   await page.screenshot({ path: `${OUT}/mock-grid-bc-${engineName}.png` });
   await context.close();
@@ -413,13 +551,22 @@ for (const engineName of engineFilter) {
   const browser = await ENGINES[engineName].launch();
   for (const vp of viewportFilter) {
     const t = Date.now();
-    pageErrors[`${engineName}/${vp}/fixtures`] = (await attempt(`${engineName}/${vp} fixtures`, () => measureFixtures(engineName, browser, vp, VIEWPORTS[vp]))) ?? [];
-    if (wants('inContext')) pageErrors[`${engineName}/${vp}/pods`] = (await attempt(`${engineName}/${vp} inContext`, () => measureInContext(engineName, browser, vp, VIEWPORTS[vp]))) ?? [];
+    pageErrors[`${engineName}/${vp}/fixtures`] =
+      (await attempt(`${engineName}/${vp} fixtures`, () =>
+        measureFixtures(engineName, browser, vp, VIEWPORTS[vp]),
+      )) ?? [];
+    if (wants('inContext'))
+      pageErrors[`${engineName}/${vp}/pods`] =
+        (await attempt(`${engineName}/${vp} inContext`, () =>
+          measureInContext(engineName, browser, vp, VIEWPORTS[vp]),
+        )) ?? [];
     console.log(`${engineName} ${vp} done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
   }
   if (viewportFilter.includes(MAIN_VP)) {
     const t = Date.now();
-    if (PAINT_CASES.some(([id]) => pick('paints', id))) pageErrors[`${engineName}/paints`] = (await attempt(`${engineName} paints`, () => measurePaints(engineName, browser))) ?? [];
+    if (PAINT_CASES.some(([id]) => pick('paints', id)))
+      pageErrors[`${engineName}/paints`] =
+        (await attempt(`${engineName} paints`, () => measurePaints(engineName, browser))) ?? [];
     console.log(`${engineName} paints done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
   }
   if (RAW && !only) await attempt(`${engineName} grid`, () => gridShot(engineName, browser));
@@ -451,20 +598,28 @@ function reduce(label, variants, ignore = []) {
   const bad = [];
   for (const v of variants.slice(1)) {
     const paths = diffPaths(base, v.value, '', ignore);
-    if (paths.length) bad.push(`${v.engine}/${v.vp} vs ${variants[0].engine}/${variants[0].vp}: ${[...new Set(paths)].slice(0, 6).join(',')}`);
+    if (paths.length)
+      bad.push(
+        `${v.engine}/${v.vp} vs ${variants[0].engine}/${variants[0].vp}: ${[...new Set(paths)].slice(0, 6).join(',')}`,
+      );
   }
   if (!bad.length) return base;
   disagreements.push(`${label}: ${bad.join('; ')}`);
   const by = {};
   for (const v of variants) (by[v.engine] ??= []).push(v);
-  return Object.fromEntries(Object.entries(by).map(([engine, vs]) => {
-    const same = vs.every((v) => diffPaths(vs[0].value, v.value, '', ignore).length === 0);
-    return [engine, same ? vs[0].value : Object.fromEntries(vs.map((v) => [v.vp, v.value]))];
-  }));
+  return Object.fromEntries(
+    Object.entries(by).map(([engine, vs]) => {
+      const same = vs.every((v) => diffPaths(vs[0].value, v.value, '', ignore).length === 0);
+      return [engine, same ? vs[0].value : Object.fromEntries(vs.map((v) => [v.vp, v.value]))];
+    }),
+  );
 }
 const expectedVariants = engineFilter.length * viewportFilter.length;
 const missing = [];
-const need = (label, variants, expected) => { if (variants.length < expected) missing.push(`${label}: ${variants.length} of ${expected} measurements`); };
+const need = (label, variants, expected) => {
+  if (variants.length < expected)
+    missing.push(`${label}: ${variants.length} of ${expected} measurements`);
+};
 
 const reduced = {
   meta: {
@@ -472,10 +627,13 @@ const reduced = {
     specTag: 'spec-baseline-2026-11-16',
     font: 'Helvetica, Arial, sans-serif',
     extra: EXTRA,
-    tolerance: 'numbers within 0.5 px, everything else exactly equal, across engines and viewports (label.h, the engine\'s text-box height, is not compared)',
+    tolerance:
+      "numbers within 0.5 px, everything else exactly equal, across engines and viewports (label.h, the engine's text-box height, is not compared)",
     schema: {
-      cases: 'cases[id].markup; cases[id][ctx][state] = summarize(record, { withOutline: state === focus, extra }); cases[id][ctx].extras = { count } | { glyph, shapes } | { wrapper } | { color, stroke }',
-      ellipsis: 'ellipsis[nameId][width] = { kind, root, headW, tailW, tailLeft, headScroll, headClient, rootScroll, rootClient, cut, elements, text }; G-scale125 = G under data-text-scale 125',
+      cases:
+        'cases[id].markup; cases[id][ctx][state] = summarize(record, { withOutline: state === focus, extra }); cases[id][ctx].extras = { count } | { glyph, shapes } | { wrapper } | { color, stroke }',
+      ellipsis:
+        'ellipsis[nameId][width] = { kind, root, headW, tailW, tailLeft, headScroll, headClient, rootScroll, rootClient, cut, elements, text }; G-scale125 = G under data-text-scale 125',
       paints: 'paints[kitThemeId][id][state] = { color, bg, image, border, outline, icon, glyph }',
       inContext: 'inContext[engine][viewport] = { rows:[{ state, pmid }], identity, dimCount }',
     },
@@ -501,7 +659,9 @@ const reduced = {
 for (const [id, entry] of Object.entries(record.cases)) {
   const out = { markup: entry.markup };
   const variants = [];
-  for (const engine of engineFilter) for (const vp of viewportFilter) if (entry[engine]?.[vp]) variants.push({ engine, vp, data: entry[engine][vp] });
+  for (const engine of engineFilter)
+    for (const vp of viewportFilter)
+      if (entry[engine]?.[vp]) variants.push({ engine, vp, data: entry[engine][vp] });
   const spec = ELEMENT_CASES.find((c) => c.id === id);
   for (const ctxName of spec.ctx) {
     const have = variants.filter((v) => v.data[ctxName]);
@@ -509,12 +669,22 @@ for (const [id, entry] of Object.entries(record.cases)) {
     if (!have.length) continue;
     out[ctxName] = {};
     for (const state of spec.states) {
-      const list = have.filter((v) => v.data[ctxName][state]).map((v) => ({ ...v, value: summarize(v.data[ctxName][state], { withOutline: state === 'focus', extra: EXTRA }) }));
+      const list = have
+        .filter((v) => v.data[ctxName][state])
+        .map((v) => ({
+          ...v,
+          value: summarize(v.data[ctxName][state], {
+            withOutline: state === 'focus',
+            extra: EXTRA,
+          }),
+        }));
       need(`cases/${id}/${ctxName}/${state}`, list, expectedVariants);
       out[ctxName][state] = reduce(`cases/${id}/${ctxName}/${state}`, list, ['label.h']);
     }
     if (spec.extra.length) {
-      const list = have.filter((v) => v.data[ctxName].extras).map((v) => ({ ...v, value: v.data[ctxName].extras }));
+      const list = have
+        .filter((v) => v.data[ctxName].extras)
+        .map((v) => ({ ...v, value: v.data[ctxName].extras }));
       out[ctxName].extras = reduce(`cases/${id}/${ctxName}/extras`, list);
     }
   }
@@ -523,11 +693,15 @@ for (const [id, entry] of Object.entries(record.cases)) {
 const byWidth = (section) => {
   for (const [id, entry] of Object.entries(record[section])) {
     const widths = new Set();
-    for (const engine of engineFilter) for (const vp of viewportFilter) for (const w of Object.keys(entry[engine]?.[vp] ?? {})) widths.add(w);
+    for (const engine of engineFilter)
+      for (const vp of viewportFilter)
+        for (const w of Object.keys(entry[engine]?.[vp] ?? {})) widths.add(w);
     reduced[section][id] = {};
     for (const w of [...widths].sort((a, b) => a - b)) {
       const list = [];
-      for (const engine of engineFilter) for (const vp of viewportFilter) if (entry[engine]?.[vp]?.[w]) list.push({ engine, vp, value: entry[engine][vp][w] });
+      for (const engine of engineFilter)
+        for (const vp of viewportFilter)
+          if (entry[engine]?.[vp]?.[w]) list.push({ engine, vp, value: entry[engine][vp][w] });
       need(`${section}/${id}/${w}`, list, expectedVariants);
       reduced[section][id][w] = reduce(`${section}/${id}/${w}`, list);
     }
@@ -542,9 +716,17 @@ byWidth('ellipsis');
     const ids = new Set(engines.flatMap((e) => Object.keys(record.paints[e][theme] ?? {})));
     for (const id of ids) {
       reduced.paints[theme][id] = {};
-      const states = new Set(engines.flatMap((e) => Object.keys(record.paints[e][theme]?.[id] ?? {})));
+      const states = new Set(
+        engines.flatMap((e) => Object.keys(record.paints[e][theme]?.[id] ?? {})),
+      );
       for (const state of states) {
-        const list = engines.filter((e) => record.paints[e][theme]?.[id]?.[state]).map((engine) => ({ engine, vp: MAIN_VP, value: record.paints[engine][theme][id][state] }));
+        const list = engines
+          .filter((e) => record.paints[e][theme]?.[id]?.[state])
+          .map((engine) => ({
+            engine,
+            vp: MAIN_VP,
+            value: record.paints[engine][theme][id][state],
+          }));
         need(`paints/${theme}/${id}/${state}`, list, engines.length);
         reduced.paints[theme][id][state] = reduce(`paints/${theme}/${id}/${state}`, list);
       }
@@ -553,21 +735,43 @@ byWidth('ellipsis');
 }
 reduced.meta.independence = disagreements;
 
-const file = writeOut ? path.join(here, 'mock-atoms-bc.json') : path.join(OUT, 'mock-atoms-bc.partial.json');
+const file = writeOut
+  ? path.join(here, 'mock-atoms-bc.json')
+  : path.join(OUT, 'mock-atoms-bc.partial.json');
 const json = JSON.stringify(reduced);
 writeFileSync(file, json);
 
 // ---- summary ----
-const count = (o, depth) => (depth === 0 ? 1 : Object.values(o ?? {}).reduce((n, v) => n + count(v, depth - 1), 0));
+const count = (o, depth) =>
+  depth === 0 ? 1 : Object.values(o ?? {}).reduce((n, v) => n + count(v, depth - 1), 0);
 const s = [];
-s.push(`file: ${file} (${(json.length / 1024).toFixed(0)} KB)  total ${((Date.now() - t0) / 1000).toFixed(0)}s`);
-s.push(`cases: ${Object.keys(reduced.cases).length}/${ELEMENT_CASES.length} ids, ${Object.values(reduced.cases).reduce((n, c) => n + Object.entries(c).filter(([k]) => k !== 'markup').reduce((m, [, ctx]) => m + Object.keys(ctx).filter((k) => k !== 'extras').length, 0), 0)} summaries, ${Object.values(reduced.cases).reduce((n, c) => n + Object.entries(c).filter(([k, ctx]) => k !== 'markup' && ctx.extras).length, 0)} extras`);
-s.push(`ellipsis: ${count(reduced.ellipsis, 2)} geometries; paints: ${count(reduced.paints, 3)} entries over ${Object.keys(reduced.paints).length} themes; inContext: ${engineFilter.flatMap((e) => Object.keys(record.inContext[e] ?? {})).length} runs`);
-s.push(`independence (engines and viewports): ${disagreements.length ? `${disagreements.length} DISAGREEMENTS\n  ${disagreements.join('\n  ')}` : 'all agree'}`);
+s.push(
+  `file: ${file} (${(json.length / 1024).toFixed(0)} KB)  total ${((Date.now() - t0) / 1000).toFixed(0)}s`,
+);
+s.push(
+  `cases: ${Object.keys(reduced.cases).length}/${ELEMENT_CASES.length} ids, ${Object.values(
+    reduced.cases,
+  ).reduce(
+    (n, c) =>
+      n +
+      Object.entries(c)
+        .filter(([k]) => k !== 'markup')
+        .reduce((m, [, ctx]) => m + Object.keys(ctx).filter((k) => k !== 'extras').length, 0),
+    0,
+  )} summaries, ${Object.values(reduced.cases).reduce((n, c) => n + Object.entries(c).filter(([k, ctx]) => k !== 'markup' && ctx.extras).length, 0)} extras`,
+);
+s.push(
+  `ellipsis: ${count(reduced.ellipsis, 2)} geometries; paints: ${count(reduced.paints, 3)} entries over ${Object.keys(reduced.paints).length} themes; inContext: ${engineFilter.flatMap((e) => Object.keys(record.inContext[e] ?? {})).length} runs`,
+);
+s.push(
+  `independence (engines and viewports): ${disagreements.length ? `${disagreements.length} DISAGREEMENTS\n  ${disagreements.join('\n  ')}` : 'all agree'}`,
+);
 s.push(`missing measurements: ${missing.length ? `\n  ${missing.join('\n  ')}` : 'none'}`);
 s.push(`failures: ${failures.length ? `\n  ${failures.join('\n  ')}` : 'none'}`);
 s.push(`notes: ${notes.length ? `\n  ${notes.join('\n  ')}` : 'none'}`);
-const errs = Object.entries(pageErrors).filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.length} (${v[0]})`);
+const errs = Object.entries(pageErrors)
+  .filter(([, v]) => v.length)
+  .map(([k, v]) => `${k}: ${v.length} (${v[0]})`);
 s.push(`page errors: ${errs.length ? errs.join('; ') : 'none'}`);
 if (RAW) s.push(`raw: ${RAW}`);
 console.log(s.join('\n'));

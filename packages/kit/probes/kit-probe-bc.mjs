@@ -18,7 +18,17 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, VIEWPORTS, deviations, measure, normalizeFont, setContext, settle, sleep, summarize } from './probe-lib.mjs';
+import {
+  ENGINES,
+  VIEWPORTS,
+  deviations,
+  measure,
+  normalizeFont,
+  setContext,
+  settle,
+  sleep,
+  summarize,
+} from './probe-lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -38,17 +48,26 @@ const wanted = (id) => !only || only.test(id);
 // What differs on purpose, each with its reason: { section, id: RegExp on the check id, reason }, and, where the difference is the machine's and not the part's, `platform` (process.platform), `engine` and `msg` (RegExp on the failure's
 // words) to say on which machine and exactly what. A deviation not listed fails the probe.
 
-
 // ---------------------------------------------------------------------------------------------------------------------------
 async function build() {
   if (process.env.DIST) return process.env.DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'kit-probe-bc-'));
-  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
+  execFileSync('pnpm', ['exec', 'vite', 'build'], {
+    cwd: repo,
+    env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out },
+    stdio: 'pipe',
+  });
   return out;
 }
 
 function serve(dist) {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+  const types = {
+    '.html': 'text/html',
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.json': 'application/json',
+    '.svg': 'image/svg+xml',
+  };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://x');
     const file = path.join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
@@ -62,30 +81,61 @@ function serve(dist) {
     }
   });
   // `url` is the page under probe: the kit's parts page, which is `?screen=parts` now that the window's default screen is the plugins'.
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/?screen=parts` })));
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, url: `http://127.0.0.1:${server.address().port}/?screen=parts` }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 const failures = []; // { section, where, id, msg }
 const checks = {}; // checks[where][section] = n
-const report = { parity: {}, ellipsis: {}, flex: {}, themes: {}, counts: {}, writes: {}, a11y: {}, axe: {}, notes: [] };
+const report = {
+  parity: {},
+  ellipsis: {},
+  flex: {},
+  themes: {},
+  counts: {},
+  writes: {},
+  a11y: {},
+  axe: {},
+  notes: [],
+};
 const errorsSeen = {};
-const tick = (where, section, n = 1) => { ((checks[where] ??= {})[section] ??= 0); checks[where][section] += n; };
+const tick = (where, section, n = 1) => {
+  (checks[where] ??= {})[section] ??= 0;
+  checks[where][section] += n;
+};
 function fail(section, where, id, msg) {
   failures.push({ section, where, id, msg });
 }
 
 /** A reference value is one, or { webkit, chromium }, each one or { <viewport>: value }. */
 function pick(value, engine, viewport) {
-  if (value && typeof value === 'object' && !Array.isArray(value) && !('w' in value) && ('webkit' in value || 'chromium' in value)) {
+  if (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !('w' in value) &&
+    ('webkit' in value || 'chromium' in value)
+  ) {
     const byEngine = value[engine];
-    if (byEngine && typeof byEngine === 'object' && !Array.isArray(byEngine) && !('w' in byEngine) && viewport in byEngine) return byEngine[viewport];
+    if (
+      byEngine &&
+      typeof byEngine === 'object' &&
+      !Array.isArray(byEngine) &&
+      !('w' in byEngine) &&
+      viewport in byEngine
+    )
+      return byEngine[viewport];
     return byEngine;
   }
   return value;
 }
 
-const near = (a, b, tolerance = 1) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= tolerance;
+const near = (a, b, tolerance = 1) =>
+  typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= tolerance;
 
 async function open(browser, url, viewport) {
   const context = await browser.newContext({ viewport });
@@ -93,10 +143,17 @@ async function open(browser, url, viewport) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/') && !response.url().endsWith('/missing/plugin-icon.svg')) errors.push(`${response.status()} ${response.url()}`);
+    if (
+      response.status() >= 400 &&
+      !response.url().endsWith('/favicon.ico') &&
+      !response.url().includes('/wails/') &&
+      !response.url().endsWith('/missing/plugin-icon.svg')
+    )
+      errors.push(`${response.status()} ${response.url()}`);
   });
   page.on('console', (message) => {
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+      errors.push(message.text().slice(0, 200));
   });
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector('[data-example="Chip/Static"]');
@@ -115,7 +172,17 @@ function withGlyph(locator) {
           if (prop === 'evaluate') {
             return async (fn, arg) => {
               const r = await target.evaluate(fn, arg);
-              if (Array.isArray(arg) && r && r.rect) r.glyph = await target.evaluate((el) => [...new Set([...el.querySelectorAll('svg path, svg circle')].map((n) => { const c = getComputedStyle(n); return `${c.fill}|${c.stroke}`; }))].sort());
+              if (Array.isArray(arg) && r && r.rect)
+                r.glyph = await target.evaluate((el) =>
+                  [
+                    ...new Set(
+                      [...el.querySelectorAll('svg path, svg circle')].map((n) => {
+                        const c = getComputedStyle(n);
+                        return `${c.fill}|${c.stroke}`;
+                      }),
+                    ),
+                  ].sort(),
+                );
               return r;
             };
           }
@@ -128,13 +195,25 @@ function withGlyph(locator) {
 }
 
 /** The colours a glyph is painted in, from its `fill|stroke` records. Which property carries a colour is the artwork's (the mock's status marks are filled shapes, the kit's are lines), so the colours are compared. */
-const glyphColours = (records) => [...new Set((records ?? []).flatMap((record) => record.split('|')).filter((value) => value !== 'none'))].sort();
+const glyphColours = (records) =>
+  [
+    ...new Set(
+      (records ?? []).flatMap((record) => record.split('|')).filter((value) => value !== 'none'),
+    ),
+  ].sort();
 
 // ---- counts, root writes, a11y, axe ---------------------------------------------------------------------------------------------
 const EXPECT_COUNT = {
-  'Chip/Static': 2, 'Chip/WithCount': 3, 'Chip/Toggle': 3, 'Chip/Removable': 5,
-  'Status/Running': 3, 'Status/Failed': 4, 'MissingValue/NotApplicable': 1, 'KindTile/Blue': 3,
-  'MiddleEllipsis/Short': 1, 'MiddleEllipsis/GeneratedName': 4,
+  'Chip/Static': 2,
+  'Chip/WithCount': 3,
+  'Chip/Toggle': 3,
+  'Chip/Removable': 5,
+  'Status/Running': 3,
+  'Status/Failed': 4,
+  'MissingValue/NotApplicable': 1,
+  'KindTile/Blue': 3,
+  'MiddleEllipsis/Short': 1,
+  'MiddleEllipsis/GeneratedName': 4,
 };
 const partSelector = (part) => `[data-example^="${part}/"]`;
 
@@ -153,7 +232,13 @@ async function counts(page, where) {
   for (const [example, count] of Object.entries(EXPECT_COUNT)) {
     if (!wanted(example)) continue;
     tick(where, 'counts');
-    if (got[example] !== count) fail('counts', where, example, `elements of ${example}: expected ${count}, found ${got[example]}`);
+    if (got[example] !== count)
+      fail(
+        'counts',
+        where,
+        example,
+        `elements of ${example}: expected ${count}, found ${got[example]}`,
+      );
   }
 
   report.counts[where] = got;
@@ -162,20 +247,33 @@ async function counts(page, where) {
 async function writes(page, where) {
   await page.evaluate(() => {
     window.__rootWrites = [];
-    const observer = new MutationObserver((records) => window.__rootWrites.push(...records.map((r) => `${r.target.nodeName}:${r.attributeName}`)));
+    const observer = new MutationObserver((records) =>
+      window.__rootWrites.push(...records.map((r) => `${r.target.nodeName}:${r.attributeName}`)),
+    );
     observer.observe(document.documentElement, { attributes: true });
     observer.observe(document.body, { attributes: true });
-    window.__rootBefore = [document.documentElement.getAttribute('style'), document.body.getAttribute('style'), document.documentElement.outerHTML.slice(0, document.documentElement.outerHTML.indexOf('>'))];
+    window.__rootBefore = [
+      document.documentElement.getAttribute('style'),
+      document.body.getAttribute('style'),
+      document.documentElement.outerHTML.slice(0, document.documentElement.outerHTML.indexOf('>')),
+    ];
   });
   const selector = PARTS.map(partSelector).join(', ');
-  const boxes = await page.locator(selector).evaluateAll((figures) => figures.map((f) => { const r = (f.querySelector(':scope > div')?.firstElementChild ?? f).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+  const boxes = await page.locator(selector).evaluateAll((figures) =>
+    figures.map((f) => {
+      const r = (f.querySelector(':scope > div')?.firstElementChild ?? f).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }),
+  );
   let visited = 0;
   for (const figure of await page.locator(selector).all()) {
     if (!wanted(await figure.getAttribute('data-example'))) continue;
     await figure.scrollIntoViewIfNeeded();
     const root = figure.locator(':scope > div').locator(':scope > *').first();
     // A text-only example (Status/BooleanWord) has no element to hover: its stage is the target.
-    const box = (await root.count()) ? await root.boundingBox() : await figure.locator(':scope > div').boundingBox();
+    const box = (await root.count())
+      ? await root.boundingBox()
+      : await figure.locator(':scope > div').boundingBox();
     if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (const button of await figure.locator('button').all()) {
       await button.hover();
@@ -194,19 +292,43 @@ async function writes(page, where) {
 
   void boxes;
   await page.mouse.move(1, 1);
-  const after = await page.evaluate(() => ({ writes: window.__rootWrites, now: [document.documentElement.getAttribute('style'), document.body.getAttribute('style'), document.documentElement.outerHTML.slice(0, document.documentElement.outerHTML.indexOf('>'))], before: window.__rootBefore }));
+  const after = await page.evaluate(() => ({
+    writes: window.__rootWrites,
+    now: [
+      document.documentElement.getAttribute('style'),
+      document.body.getAttribute('style'),
+      document.documentElement.outerHTML.slice(0, document.documentElement.outerHTML.indexOf('>')),
+    ],
+    before: window.__rootBefore,
+  }));
   tick(where, 'writes');
-  if (after.writes.length) fail('writes', where, 'root writes', `writes to the document root during pointer and keyboard use: ${after.writes.join(', ')}`);
-  if (JSON.stringify(after.now) !== JSON.stringify(after.before)) fail('writes', where, 'root attributes', `the attributes of <html> or <body> changed: ${JSON.stringify(after.before)} -> ${JSON.stringify(after.now)}`);
+  if (after.writes.length)
+    fail(
+      'writes',
+      where,
+      'root writes',
+      `writes to the document root during pointer and keyboard use: ${after.writes.join(', ')}`,
+    );
+  if (JSON.stringify(after.now) !== JSON.stringify(after.before))
+    fail(
+      'writes',
+      where,
+      'root attributes',
+      `the attributes of <html> or <body> changed: ${JSON.stringify(after.before)} -> ${JSON.stringify(after.now)}`,
+    );
   report.writes[where] = { examples: visited, writes: after.writes };
 }
 
 async function a11y(page, where) {
-  const examples = await page.locator(PARTS.map(partSelector).join(', ')).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-example')));
+  const examples = await page
+    .locator(PARTS.map(partSelector).join(', '))
+    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-example')));
   const snapshots = {};
   for (const example of examples) {
     if (!wanted(example)) continue;
-    snapshots[example] = (await page.locator(`[data-example="${example}"] > div`).ariaSnapshot()).replace(/\n\s*/g, ' ').trim();
+    snapshots[example] = (await page.locator(`[data-example="${example}"] > div`).ariaSnapshot())
+      .replace(/\n\s*/g, ' ')
+      .trim();
     tick(where, 'a11y');
   }
 
@@ -216,12 +338,33 @@ async function a11y(page, where) {
 async function axe(page, where, label) {
   await page.addScriptTag({ path: AXE });
   const result = await page.evaluate(async (parts) => {
-    const r = await axe.run({ include: parts.map((p) => [`[data-example^="${p}/"]`]) }, { resultTypes: ['violations'] });
-    return r.violations.flatMap((v) => v.nodes.map((n) => ({ id: v.id, impact: v.impact, target: n.target.join(' '), example: document.querySelector(n.target[0])?.closest('[data-example]')?.getAttribute('data-example') ?? null, data: n.any[0]?.data ?? n.any[0]?.message ?? null })));
+    const r = await axe.run(
+      { include: parts.map((p) => [`[data-example^="${p}/"]`]) },
+      { resultTypes: ['violations'] },
+    );
+    return r.violations.flatMap((v) =>
+      v.nodes.map((n) => ({
+        id: v.id,
+        impact: v.impact,
+        target: n.target.join(' '),
+        example:
+          document
+            .querySelector(n.target[0])
+            ?.closest('[data-example]')
+            ?.getAttribute('data-example') ?? null,
+        data: n.any[0]?.data ?? n.any[0]?.message ?? null,
+      })),
+    );
   }, PARTS);
   tick(where, 'axe');
   report.axe[`${where} ${label}`] = result;
-  for (const v of result) fail('axe', where, `${label} ${v.id} ${v.example}`, `axe ${v.id} (${v.impact}) on ${v.target} [${label}] ${JSON.stringify(v.data)}`);
+  for (const v of result)
+    fail(
+      'axe',
+      where,
+      `${label} ${v.id} ${v.example}`,
+      `axe ${v.id} (${v.impact}) on ${v.target} [${label}] ${JSON.stringify(v.data)}`,
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -243,13 +386,19 @@ try {
       if (SHOTS) {
         await page.evaluate(() => window.scrollTo(0, 0));
         for (const part of PARTS) {
-          await page.locator('h3', { hasText: new RegExp(`^${part}$`) }).locator('..').screenshot({ path: path.join(SHOTS, `${engineName}-${vpName}-${part}.png`) });
+          await page
+            .locator('h3', { hasText: new RegExp(`^${part}$`) })
+            .locator('..')
+            .screenshot({ path: path.join(SHOTS, `${engineName}-${vpName}-${part}.png`) });
         }
       }
 
       if (vpName === MAIN) {
         for (const themeId of Object.keys(reference.paints)) {
-          await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), themeId);
+          await page.evaluate(
+            (id) => document.documentElement.setAttribute('data-ov-theme', id),
+            themeId,
+          );
           await settle(page);
           await axe(page, where, themeId);
         }
@@ -279,7 +428,12 @@ writeFileSync(REPORT, JSON.stringify({ checks, failures, ...report, errorsSeen }
 const out = [];
 out.push(`total ${((Date.now() - t0) / 1000).toFixed(0)}s; build ${dist}; report ${REPORT}`);
 for (const [where, sections] of Object.entries(checks)) {
-  if (where.split(' ').length === 2) out.push(`${where}: ${Object.entries(sections).map(([s, n]) => `${s} ${n}`).join(', ')}`);
+  if (where.split(' ').length === 2)
+    out.push(
+      `${where}: ${Object.entries(sections)
+        .map(([s, n]) => `${s} ${n}`)
+        .join(', ')}`,
+    );
 }
 
 // One line per distinct deviation, with every place it happened.
@@ -289,9 +443,16 @@ for (const f of failures) {
   (grouped.get(key) ?? grouped.set(key, []).get(key)).push(f.where);
 }
 
-out.push(`deviations: ${grouped.size === 0 ? 'none' : `${grouped.size} distinct (${failures.length} occurrences)`}`);
-for (const [key, wheres] of grouped) out.push(`  ${key}   [${wheres.length === engineNames.length * viewportNames.length ? 'all' : wheres.join('; ')}]`);
-out.push(`notes: ${report.notes.length ? `\n  ${[...new Set(report.notes)].join('\n  ')}` : 'none'}`);
+out.push(
+  `deviations: ${grouped.size === 0 ? 'none' : `${grouped.size} distinct (${failures.length} occurrences)`}`,
+);
+for (const [key, wheres] of grouped)
+  out.push(
+    `  ${key}   [${wheres.length === engineNames.length * viewportNames.length ? 'all' : wheres.join('; ')}]`,
+  );
+out.push(
+  `notes: ${report.notes.length ? `\n  ${[...new Set(report.notes)].join('\n  ')}` : 'none'}`,
+);
 const errs = Object.entries(errorsSeen).map(([k, v]) => `${k}: ${v.length} (${v[0]})`);
 out.push(`page errors: ${errs.length ? errs.join('; ') : 'none'}`);
 console.log(out.join('\n'));

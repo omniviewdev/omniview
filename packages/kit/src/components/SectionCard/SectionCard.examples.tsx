@@ -1,4 +1,13 @@
-import { Button, IconButton, KeyValue, SearchField, SectionCard, SectionPart, Select, TagList } from '@omniviewdev/kit';
+import {
+  Button,
+  IconButton,
+  KeyValue,
+  SearchField,
+  SectionCard,
+  SectionPart,
+  Select,
+  TagList,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './SectionCard.examples.module.css';
 
@@ -62,7 +71,13 @@ function SearchableSettings() {
       actions={
         <>
           <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
-          <Select label="Source" width="normal" value={source} options={SOURCES} onValueChange={setSource} />
+          <Select
+            label="Source"
+            width="normal"
+            value={source}
+            options={SOURCES}
+            onValueChange={setSource}
+          />
         </>
       }
     >
@@ -75,7 +90,9 @@ function SearchableSettings() {
           </tr>
         </thead>
         <tbody>
-          {SETTINGS.filter((setting) => setting.name.toLowerCase().includes(query.toLowerCase())).map((setting) => (
+          {SETTINGS.filter((setting) =>
+            setting.name.toLowerCase().includes(query.toLowerCase()),
+          ).map((setting) => (
             <tr key={setting.name}>
               <td>{setting.name}</td>
               <td>{setting.value}</td>
@@ -120,7 +137,8 @@ export const PaddedBody = () => (
 /** Text in a padded body. */
 export const PaddedText = () => (
   <SectionCard title="Description" pad>
-    Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.
+    Receives orders from the storefront, checks stock with the inventory service and hands paid
+    orders to fulfilment.
   </SectionCard>
 );
 
