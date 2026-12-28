@@ -481,6 +481,12 @@
     --_lead: var(--ov-fg-muted);
   }
 
+  /* A tone does not reach 3:1 on the selection in every theme (the green of the light and dark ones): on a selected row the lead takes the
+     row's text colour, as the quiet words do. Its glyph still says what it is. */
+  .row[data-ov-selected='true'] .lead {
+    --_lead: var(--ov-fg);
+  }
+
   .diamond {
     inline-size: 7px;
     block-size: 7px;

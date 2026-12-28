@@ -2,12 +2,15 @@
 import { MiddleEllipsis } from '../MiddleEllipsis';
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, type MenuAction } from '../Menu';
 import { CellView } from '../CellView';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { DataTable } from './DataTable';
 import { rowCells } from './rowCells';
 import type { DataTableColumn, DataTableSort } from './types';
@@ -1473,5 +1476,18 @@ describe('DataTable, stem and pending rows', () => {
     const stems = [...container.querySelectorAll('[data-ov-shape="stem"]')];
     expect(stems.map((node) => node.textContent)).toEqual(['omni-grafana']);
     expect(stems[0]?.querySelector('[data-ov-text="omni-"]')).not.toBeNull();
+  });
+});
+
+describe('DataTable, a stem name in a cell', () => {
+  it('keeps the line it was given, which is its clip box: the cell rule for a span passes it over', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'DataTable.module.css'), 'utf8');
+    const guarded = cssRules(css).filter(
+      (rule) => rule.declarations['line-height'] === '1' && rule.selector.includes('span'),
+    );
+    expect(guarded).not.toHaveLength(0);
+    for (const rule of guarded) {
+      expect(rule.selector).toContain('[data-ov-stem]');
+    }
   });
 });
