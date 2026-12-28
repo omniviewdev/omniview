@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { category, setting } from './testing';
-import type { HostCommit, HostSnapshot, SettingsChange } from './types';
+import { category, setting } from '../../../shell/settings/model/testing';
+import type { HostCommit, HostSnapshot, SettingsChange } from '../../../shell/settings/model/types';
 import {
   createVisualDocumentStore,
   documentOf,
   EMPTY_VISUAL_DOCUMENT,
   moved,
   storedRule,
-  storedRuleTexts,
+  storedTexts,
   VISUAL_SETTING,
   withPack,
-  withRule,
-  without,
+  withRules,
+  withType,
   type VisualRule,
   type VisualSettingsClient,
-} from './visualRules';
+} from './rules';
 
 // The host refuses a commit of the visual rules unless its revision is the stored one plus one, and refuses any rule the commit makes invalid; it lets a stored rule that no longer validates through only when
 // the commit carries its text unchanged (compared after JSON compaction, escapes and key order included). These tests hold the editor to that: a write is the next revision of what the host holds at the
@@ -107,15 +107,14 @@ describe('the store of the visual rules', () => {
 
 describe('the visual rules document', () => {
   it("reads each stored rule's text as it is written, whatever its strings and brackets hold", () => {
-    expect(storedRuleTexts(STORED)).toEqual([
+    expect(storedTexts(STORED, 'rules')).toEqual([
       SKIPPED,
       '{"id":"user/a","target":{"provider":"acme","type":"acme:widgets"},"style":{"tone":"blue"},"order":1}',
     ]);
-    expect(storedRuleTexts('{"rules":[],"version":2}')).toEqual([]);
-    expect(storedRuleTexts('{"version":2,"packs":{"rules":[1]},"rules":[ "x" , 2 ]}')).toEqual([
-      '"x"',
-      '2',
-    ]);
+    expect(storedTexts('{"rules":[],"version":2}', 'rules')).toEqual([]);
+    expect(storedTexts('{"version":2,"packs":{"rules":[1]},"rules":[ "x" , 2 ]}', 'rules')).toEqual(
+      ['"x"', '2'],
+    );
 
     const document = documentOf(STORED);
     expect(document.revision).toBe(4);
@@ -133,7 +132,7 @@ describe('the visual rules document', () => {
 
     // Another window wrote revision 5 since this one read the rules.
     host.store(STORED.replace('"revision":4', '"revision":5'));
-    await store.change((current) => withRule(current, rule('user/new')));
+    await store.change((current) => withRules(current, [rule('user/new')], [], true));
 
     const [written] = host.commits;
     expect(written).toBeDefined();
@@ -144,18 +143,26 @@ describe('the visual rules document', () => {
     };
     expect(value.revision).toBe(6);
     expect(value.packs).toEqual({ disabled: ['acme/platform'] });
-    expect(storedRuleTexts(written ?? '')[0]).toBe(SKIPPED);
+    expect(storedTexts(written ?? '', 'rules')[0]).toBe(SKIPPED);
     expect(value.rules[2]).toEqual({ ...rule('user/new'), order: 2 });
 
     // A save of the same draft again (its first answer was lost) changes that rule, and adds none.
-    await store.change((current) => withRule(current, rule('user/new', { label: 'New' })));
+    await store.change((current) =>
+      withRules(current, [rule('user/new', { label: 'New' })], [], true),
+    );
     expect((JSON.parse(host.commits[1] ?? '') as { rules: unknown[] }).rules).toHaveLength(3);
     stop();
   });
 
   it("puts the rules in order by renumbering the ones it can read, and leaves a skipped rule's text alone", () => {
     const document = documentOf(STORED);
-    const reordered = moved(document, document.rules[1], -1, new Set(['user/old']));
+    const reordered = moved(
+      document,
+      [document.rules[1]],
+      [document.rules[0]],
+      -1,
+      new Set(['user/old']),
+    );
 
     expect(reordered.rules.map((stored) => stored.rule?.id)).toEqual(['user/a', 'user/old']);
     expect(reordered.rules[0]?.rule?.order).toBe(0);
@@ -166,23 +173,22 @@ describe('the visual rules document', () => {
     const document = documentOf(STORED);
     const seen = document.rules[1];
     const elsewhere = { ...document, rules: [storedRule(rule('user/x')), ...document.rules] };
-    expect(without(elsewhere, seen).rules.map((stored) => stored.rule?.id)).toEqual([
+    expect(withRules(elsewhere, [], [seen], false).rules.map((stored) => stored.rule?.id)).toEqual([
       'user/x',
       'user/old',
     ]);
-    expect(without(elsewhere, document.rules[0]).rules.map((stored) => stored.rule?.id)).toEqual([
-      'user/x',
-      'user/a',
-    ]);
+    expect(
+      withRules(elsewhere, [], [document.rules[0]], false).rules.map((stored) => stored.rule?.id),
+    ).toEqual(['user/x', 'user/a']);
 
-    expect(() => without({ ...document, rules: [document.rules[0]] }, seen)).toThrow(
+    expect(() => withRules({ ...document, rules: [document.rules[0]] }, [], [seen], false)).toThrow(
       'This rule was deleted in another window.',
     );
-    const renamed = withRule(document, { ...rule('user/a'), label: 'Renamed' }, seen);
-    expect(() => withRule(renamed, { ...rule('user/a'), enabled: false }, seen)).toThrow(
-      'This rule was changed in another window. Review it and try again.',
-    );
-    expect(() => moved(renamed, seen, -1, new Set())).toThrow(
+    const renamed = withRules(document, [{ ...rule('user/a'), label: 'Renamed' }], [seen], false);
+    expect(() =>
+      withRules(renamed, [{ ...rule('user/a'), enabled: false }], [seen], false),
+    ).toThrow('This rule was changed in another window. Review it and try again.');
+    expect(() => moved(renamed, [seen], [document.rules[0]], -1, new Set())).toThrow(
       'This rule was changed in another window. Review it and try again.',
     );
   });
@@ -211,8 +217,54 @@ describe('the visual rules document', () => {
     });
     const store = createVisualDocumentStore(host.client);
 
-    await expect(store.change((current) => withRule(current, rule('user/new')))).rejects.toThrow(
-      'Visual rules changed in another window. Review them and try again.',
+    await expect(
+      store.change((current) => withRules(current, [rule('user/new')], [], true)),
+    ).rejects.toThrow('Visual rules changed in another window. Review them and try again.');
+  });
+
+  it('writes the rules of one entry as one action, in the places of those they replace', () => {
+    const document = documentOf(
+      JSON.stringify({
+        version: 2,
+        revision: 1,
+        rules: ['a', 'b', 'b/part', 'c'].map((id) => rule(`user/${id}`)),
+      }),
+    );
+    const [, b, part] = document.rules;
+    const ids = (held: typeof document) => held.rules.map((stored) => stored.rule?.id);
+    const next = withRules(
+      document,
+      [rule('user/b', { label: 'B' }), rule('user/b/other')],
+      [b, part],
+      false,
+    );
+    expect(ids(next)).toEqual(['user/a', 'user/b', 'user/c', 'user/b/other']);
+    expect(ids(withRules(document, [], [b, part], false))).toEqual(['user/a', 'user/c']);
+    expect(ids(moved(document, [b, part], [document.rules[3]], 1, new Set()))).toEqual([
+      'user/a',
+      'user/c',
+      'user/b',
+      'user/b/part',
+    ]);
+  });
+
+  it('keeps the styles of types as they are stored, and a document without them has none', async () => {
+    expect(documentOf(STORED).types).toEqual([]);
+    const style =
+      '{ "style": {"tone":"red"}, "target": {"provider":"acme","type":"acme:widgets"} }';
+    const host = hostWith(`{"version":2,"revision":1,"rules":[],"types":[${style}]}`);
+    const store = createVisualDocumentStore(host.client);
+    const target = { provider: 'acme', type: 'acme:gadgets' };
+    await store.change((held) => withType(held, target, { tone: 'blue' }, undefined));
+    expect(storedTexts(host.commits[0] ?? '', 'types')).toEqual([
+      style,
+      JSON.stringify({ target, style: { tone: 'blue' } }),
+    ]);
+
+    const held = documentOf(host.commits[0] ?? '');
+    expect(withType(held, target, undefined, held.types[1]).types).toEqual([held.types[0]]);
+    expect(() => withType(held, target, undefined, { text: 'other', rule: undefined })).toThrow(
+      'This visual was changed in another window.',
     );
   });
 });

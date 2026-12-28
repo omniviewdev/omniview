@@ -1,0 +1,119 @@
+import { category, setting } from '../../../shell/settings/model/testing';
+import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
+import {
+  VISUAL_SETTING,
+  type VisualCatalog,
+  type VisualPack,
+  type VisualPackRule,
+  type VisualRule,
+  type VisualSettingsClient,
+} from './rules';
+
+// Test support: a pack as the engine sends one, and a host that stores the document in memory. Invented names (Acme, widgets).
+
+export const PACK_IMAGE = 'c'.repeat(64);
+const OWNER = 'acme/charts';
+
+/** The rules of one product: for the resource, and for each part by a fact of another name. */
+export function product(
+  id: string,
+  values: readonly string[],
+  over: Partial<VisualPackRule> = {},
+): readonly VisualPackRule[] {
+  const of = (part?: string): VisualPackRule => ({
+    id: `${OWNER}/${id}${part === undefined ? '' : `/${part}`}`,
+    group: `${OWNER}/${id}`,
+    target: { provider: 'acme', type: '*' },
+    when: [{ field: part === undefined ? 'mainModel' : 'model', op: 'in', values }],
+    ...(part === undefined ? { propagate: true } : { part }),
+    style: {
+      id: 0,
+      src: `/_visuals/${PACK_IMAGE}.png`,
+      mode: 'image',
+      tone: 'orange',
+      identity: id.split('/').at(-1),
+    },
+    asset: PACK_IMAGE,
+    order: 7,
+    matches: 0,
+    ...over,
+  });
+  return [of(), of('wheel'), of('door')];
+}
+
+export const PACK: VisualPack = {
+  id: OWNER,
+  plugin: 'acme',
+  enabled: true,
+  rules: [
+    ...product('model/rover', ['rover', 'rover-se'], { matches: 3 }),
+    ...product('model/rover/rover-sport', ['rover-sport']),
+    ...product('model/comet', ['parts.example/comet']),
+  ],
+  types: [
+    {
+      target: { provider: 'acme', type: 'acme:widgets' },
+      label: 'Widget',
+      style: { id: 0, src: `/_visuals/${'d'.repeat(64)}.png`, mode: 'mask', tone: 'blue' },
+      asset: 'd'.repeat(64),
+      matches: 2,
+    },
+  ],
+  issues: [],
+};
+
+export const CATALOG: VisualCatalog = {
+  targets: [
+    {
+      provider: 'acme',
+      type: 'acme:widgets',
+      label: 'Widget',
+      facts: [
+        { name: 'name', kind: 'string' },
+        { name: 'mainModel', kind: 'string' },
+      ],
+      parts: ['door', 'wheel'],
+    },
+  ],
+  connections: [],
+  folders: [],
+  packs: [PACK],
+  userMatches: {},
+  userIssues: [],
+};
+
+export const documentText = (revision: number, ...rules: readonly VisualRule[]): string =>
+  JSON.stringify({ version: 2, revision, rules });
+
+export function hostWith(initial: string) {
+  let stored = initial;
+  const commits: string[] = [];
+  const snapshot = (): HostSnapshot => ({
+    categories: {
+      resourceVisuals: category('resourceVisuals', 'Resource Visuals', '', 'paintbrush', [
+        setting('configuration', 'text', 'Resource visual rules', '', stored),
+      ]),
+    },
+  });
+  const client: VisualSettingsClient = {
+    snapshot: async () => snapshot(),
+    commit: async (_scope, values): Promise<HostCommit> => {
+      const text = values[VISUAL_SETTING];
+      if (typeof text === 'string') {
+        commits.push(text);
+        stored = text;
+      }
+
+      return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
+    },
+    onChanged: () => () => undefined,
+  };
+  return {
+    client,
+    commits,
+    /** Another window writes. */
+    elsewhere: (text: string) => {
+      stored = text;
+    },
+  };
+}

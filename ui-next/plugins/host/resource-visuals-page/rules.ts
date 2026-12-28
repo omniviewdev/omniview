@@ -1,6 +1,11 @@
-import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from './types';
+import {
+  HOST_SCOPE,
+  touches,
+  type HostSnapshot,
+  type SettingsClient,
+} from '../../../shell/settings/model/types';
 
-// The person's visual rules as Settings edits them: one versioned document among the host's settings (`resourceVisuals.configuration`, version 2) that the backend's visual
+// The person's visual rules as the Resource Visuals page edits them: one versioned document among the host's settings (`resourceVisuals.configuration`, version 2) that the backend's visual
 // engine reads, and the engine's own account of what it knows (the catalog) and of what a draft would do (the preview). The host refuses a commit whose revision is not the
 // stored one plus one (another window wrote first), a rule the commit makes invalid, and an image it does not hold. A stored rule that no longer validates is skipped and
 // reported, and it never blocks a change to another rule: the host compares its text, so the editor writes such a rule back exactly as it is stored.
@@ -96,15 +101,26 @@ export type VisualRule = {
 /** A rule of the stored document: its text, written back as it is until the person changes the rule, and the rule, when the text has a rule's shape. */
 export type StoredRule = { readonly text: string; readonly rule: VisualRule | undefined };
 
+/** The person's own style of the types a target covers. It stands among the packs' type styles, below every rule. */
+export type VisualTypeRule = {
+  readonly target: { readonly provider: string; readonly type: string };
+  readonly style: VisualRuleStyle;
+};
+
+/** A type style of the stored document, kept as a rule is: by its text. */
+export type StoredType = { readonly text: string; readonly rule: VisualTypeRule | undefined };
+
 export type VisualDocument = {
   readonly revision: number;
   readonly rules: readonly StoredRule[];
+  readonly types: readonly StoredType[];
   readonly disabledPacks: readonly string[];
 };
 
 export const EMPTY_VISUAL_DOCUMENT: VisualDocument = Object.freeze({
   revision: 0,
   rules: Object.freeze([]),
+  types: Object.freeze([]),
   disabledPacks: Object.freeze([]),
 });
 
@@ -143,14 +159,31 @@ export type VisualCatalogNamed = {
   readonly name: string;
 };
 
-/** A rule of a plugin's pack, with the style it resolves to. */
+/** A rule of a plugin's pack, as the pack holds it, with the style it resolves to. */
 export type VisualPackRule = {
   readonly id: string;
+  /** The id that a rule and the same rule for each part share. */
+  readonly group: string;
   readonly label?: string | undefined;
   readonly target: VisualTarget;
   readonly when?: readonly VisualSelector[] | undefined;
   readonly part?: string | undefined;
   readonly style: VisualStyle | null;
+  readonly propagate?: boolean | undefined;
+  readonly order?: number | undefined;
+  /** The stored id of the image the style draws. */
+  readonly asset?: string | undefined;
+  /** How many things the group matches. */
+  readonly matches: number;
+};
+
+/** The style a pack gives the types a target covers. */
+export type VisualPackType = {
+  readonly target: { readonly provider: string; readonly type: string };
+  readonly label?: string | undefined;
+  readonly style: VisualStyle | null;
+  readonly asset?: string | undefined;
+  readonly matches: number;
 };
 
 export type VisualPack = {
@@ -158,6 +191,7 @@ export type VisualPack = {
   readonly plugin: string;
   readonly enabled: boolean;
   readonly rules: readonly VisualPackRule[];
+  readonly types: readonly VisualPackType[];
   readonly issues: readonly VisualIssue[];
 };
 
@@ -167,27 +201,41 @@ export type VisualCatalog = {
   readonly connections: readonly VisualCatalogNamed[];
   readonly folders: readonly VisualCatalogNamed[];
   readonly packs: readonly VisualPack[];
+  /** What the person's rules match, by group. */
+  readonly userMatches: Readonly<Record<string, number>>;
   readonly userIssues: readonly VisualIssue[];
 };
 
-/** What a draft would do: how many things it matches, some of them, the ones it would restyle (with their style), and its problems. */
+/** What a person is changing, as one: a rule and the same rule for each part, or the style of a type. */
+export type VisualPreviewDraft = {
+  readonly rules?: readonly VisualRule[] | undefined;
+  readonly types?: readonly VisualTypeRule[] | undefined;
+};
+
+/** One thing a draft matches: what it shows now and what it would show. */
+export type VisualMatch = {
+  readonly key: string;
+  readonly name: string;
+  readonly kind?: string | undefined;
+  readonly plugin?: string | undefined;
+  readonly connection?: string | undefined;
+  readonly now: VisualStyle | null;
+  readonly next: VisualStyle | null;
+};
+
+/** What a draft matches: how many things, the first of them, and what is wrong with the draft. */
 export type VisualPreview = {
   readonly matches: number;
-  readonly samples: ReadonlyArray<{ readonly key: string; readonly label: string }>;
-  readonly winners: ReadonlyArray<{
-    readonly key: string;
-    readonly label: string;
-    readonly style: VisualStyle | null;
-  }>;
+  readonly items: readonly VisualMatch[];
   readonly issues: readonly VisualIssue[];
 };
 
 export type VisualAsset = { readonly id: string; readonly src: string };
 
-/** The engine's calls the editor makes: a seam, so a test answers from memory. The production one is `../visualService.ts`. */
+/** The engine's calls the editor makes: a seam, so a test answers from memory. The production one is `service.ts`. */
 export type VisualEngineClient = {
   readonly catalog: () => Promise<VisualCatalog>;
-  readonly preview: (draft: VisualRule) => Promise<VisualPreview>;
+  readonly preview: (draft: VisualPreviewDraft) => Promise<VisualPreview>;
   readonly putAsset: (name: string, base64: string) => Promise<VisualAsset>;
 };
 
@@ -247,6 +295,13 @@ export function ruleOf(value: unknown): VisualRule | undefined {
   return target === undefined ? undefined : { ...(value as VisualRule), target };
 }
 
+function typeRuleOf(value: unknown): VisualTypeRule | undefined {
+  const target = isObject(value) && isObject(value.style) ? targetOf(value.target) : undefined;
+  return target !== undefined && 'provider' in target
+    ? { target, style: (value as VisualTypeRule).style }
+    : undefined;
+}
+
 /** Where the JSON string that opens at `at` ends: the index of its closing quote. */
 function stringEnd(text: string, at: number): number {
   let index = at + 1;
@@ -257,13 +312,13 @@ function stringEnd(text: string, at: number): number {
   return index;
 }
 
-/** The text of each element of the top-level `rules` array of a JSON document that parses, as it is written there. */
-export function storedRuleTexts(text: string): readonly string[] {
+/** The text of each element of the top-level array `list` of a JSON document that parses, as it is written there. */
+export function storedTexts(text: string, list: 'rules' | 'types'): readonly string[] {
   const texts: string[] = [];
   let depth = 0;
   let expectKey = false;
   let member = '';
-  let inRules = false;
+  let inside = false;
   let start = -1;
   for (let index = 0; index < text.length; index++) {
     const char = text[index];
@@ -271,7 +326,7 @@ export function storedRuleTexts(text: string): readonly string[] {
       continue;
     }
 
-    if (inRules && depth === 2 && start < 0 && char !== ']' && char !== ',') {
+    if (inside && depth === 2 && start < 0 && char !== ']' && char !== ',') {
       start = index;
     }
 
@@ -286,21 +341,21 @@ export function storedRuleTexts(text: string): readonly string[] {
     } else if (char === '{' || char === '[') {
       depth++;
       expectKey = depth === 1;
-      inRules ||= depth === 2 && char === '[' && member === 'rules';
+      inside ||= depth === 2 && char === '[' && member === list;
     } else if (char === '}' || char === ']') {
-      if (inRules && depth === 2) {
+      if (inside && depth === 2) {
         if (start >= 0) {
           texts.push(text.slice(start, index).trimEnd());
         }
 
-        inRules = false;
+        inside = false;
         start = -1;
       }
 
       depth--;
     } else if (char === ',') {
       expectKey = depth === 1;
-      if (inRules && depth === 2) {
+      if (inside && depth === 2) {
         texts.push(text.slice(start, index).trimEnd());
         start = -1;
       }
@@ -317,9 +372,10 @@ export function documentOf(text: string): VisualDocument {
     throw new Error('The visual rules are not a version 2 document.');
   }
 
-  const { revision, rules, packs } = value;
+  const { revision, rules, types, packs } = value;
   const stored = Array.isArray(rules) ? rules : [];
-  const texts = storedRuleTexts(text);
+  const texts = storedTexts(text, 'rules');
+  const typeTexts = storedTexts(text, 'types');
   return {
     revision:
       typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
@@ -328,6 +384,10 @@ export function documentOf(text: string): VisualDocument {
     rules: stored.map((rule: unknown, at) => ({
       text: texts[at] ?? JSON.stringify(rule),
       rule: ruleOf(rule),
+    })),
+    types: (Array.isArray(types) ? types : []).map((rule: unknown, at) => ({
+      text: typeTexts[at] ?? JSON.stringify(rule),
+      rule: typeRuleOf(rule),
     })),
     disabledPacks:
       isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
@@ -341,6 +401,10 @@ export function documentText(held: VisualDocument, revision: number): string {
     `"revision":${String(revision)}`,
     `"rules":[${held.rules.map((rule) => rule.text).join(',')}]`,
   ];
+  if (held.types.length > 0) {
+    members.push(`"types":[${held.types.map((rule) => rule.text).join(',')}]`);
+  }
+
   if (held.disabledPacks.length > 0) {
     members.push(`"packs":${JSON.stringify({ disabled: held.disabledPacks })}`);
   }
@@ -386,46 +450,81 @@ function placeOf(held: VisualDocument, seen: StoredRule): number {
 }
 
 /**
- * `held` with `rule` in place of `seen`, the rule as the person saw it. A new rule (`seen` absent) goes after the others, or in place of the rule of its id when an earlier save of the same draft
- * already wrote it.
+ * `held` with `next` in place of `seen`, the rules of one entry as the person saw them: one action, whether the entry is a rule for a resource alone or for each of its parts too. A rule with the id of one that was seen
+ * stands where that one stood, one that has no successor goes, and the others go after the last rule. `ranked`: a rule that comes to the list takes its place in it as its order.
  */
-export function withRule(
+export function withRules(
   held: VisualDocument,
-  rule: VisualRule,
-  seen?: StoredRule,
+  next: readonly VisualRule[],
+  seen: readonly StoredRule[],
+  ranked: boolean,
 ): VisualDocument {
-  if (seen !== undefined) {
-    return { ...held, rules: held.rules.with(placeOf(held, seen), storedRule(rule)) };
+  const places = new Set(seen.map((stored) => placeOf(held, stored)));
+  const left = new Map(next.map((rule) => [rule.id, rule]));
+  const take = (id: string): VisualRule | undefined => {
+    const rule = left.get(id);
+    left.delete(id);
+    return rule;
+  };
+
+  const rules = held.rules.flatMap((stored, at) => {
+    // The id also finds what an earlier save of the same draft already wrote.
+    const rule = stored.rule === undefined ? undefined : take(stored.rule.id);
+    return rule !== undefined
+      ? [storedRule(ranked && rule.order === undefined ? { ...rule, order: at } : rule)]
+      : places.has(at)
+        ? []
+        : [stored];
+  });
+  for (const rule of left.values()) {
+    rules.push(storedRule(ranked ? { ...rule, order: rules.length } : rule));
   }
 
-  const at = held.rules.findIndex((stored) => stored.rule?.id === rule.id);
-  return at >= 0
-    ? { ...held, rules: held.rules.with(at, storedRule({ ...rule, order: at })) }
-    : { ...held, rules: [...held.rules, storedRule({ ...rule, order: held.rules.length })] };
+  return { ...held, rules };
 }
 
-/** `held` with the rule the person saw moved one place up or down; `skipped` are the rules the engine skips, which keep their text. */
+/** `held` with the rules of one entry moved before the entry above it, or after the one under it: `other` are that entry's. `skipped` are the rules the engine skips, which keep their text. */
 export function moved(
   held: VisualDocument,
-  seen: StoredRule,
+  seen: readonly StoredRule[],
+  other: readonly StoredRule[],
   step: -1 | 1,
   skipped: ReadonlySet<string>,
 ): VisualDocument {
-  const from = placeOf(held, seen);
-  const to = from + step;
-  if (to < 0 || to >= held.rules.length) {
-    return held;
-  }
-
-  const rules = held.rules.slice();
-  [rules[from], rules[to]] = [rules[to], rules[from]];
+  const from = new Set(seen.map((stored) => placeOf(held, stored)));
+  const beside = other.map((stored) => placeOf(held, stored));
+  const to = step < 0 ? Math.min(...beside) : Math.max(...beside) + 1;
+  const mine = held.rules.filter((_, at) => from.has(at));
+  const rest = (at: number): boolean => !from.has(at);
+  const rules = [
+    ...held.rules.slice(0, to).filter((_, at) => rest(at)),
+    ...mine,
+    ...held.rules.slice(to).filter((_, at) => rest(at + to)),
+  ];
   return { ...held, rules: numbered(rules, skipped) };
 }
 
-/** `held` without the rule the person saw. */
-export function without(held: VisualDocument, seen: StoredRule): VisualDocument {
-  const at = placeOf(held, seen);
-  return { ...held, rules: held.rules.filter((_, index) => index !== at) };
+/** `held` with the person's style of the types `target` covers, or without one. `seen` is the style as the person saw it. */
+export function withType(
+  held: VisualDocument,
+  target: VisualTypeRule['target'],
+  style: VisualRuleStyle | undefined,
+  seen: StoredType | undefined,
+): VisualDocument {
+  const at = held.types.findIndex(
+    ({ rule }) => rule?.target.provider === target.provider && rule.target.type === target.type,
+  );
+  const stored = held.types[at];
+  if (seen !== undefined && stored?.text !== seen.text) {
+    throw new Error('This visual was changed in another window. Review it and try again.');
+  }
+
+  const rule = style === undefined ? undefined : { target, style };
+  const next = rule === undefined ? [] : [{ text: JSON.stringify(rule), rule }];
+  return {
+    ...held,
+    types: at < 0 ? [...held.types, ...next] : held.types.toSpliced(at, 1, ...next),
+  };
 }
 
 /** `held` with the pack turned on or off. */

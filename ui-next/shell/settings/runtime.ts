@@ -24,7 +24,7 @@ import type {
   SettingsRequest,
   SettingsWindowClient,
 } from './model/types';
-import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
+import { OPEN_WORKSPACE_PAGE_EVENT } from './workspacePages';
 
 // PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
 const INVENTORY_EVENTS = [
@@ -171,13 +171,13 @@ export function runtimeWindowClient(): SettingsWindowClient {
     rendered: !isNativeWindow()
       ? undefined
       : async (requestId) => WindowClient.SettingsRendered(requestId),
-    findMoreThemes: !isNativeWindow()
+    openPage: !isNativeWindow()
       ? undefined
-      : () => {
-          void Events.Emit(FIND_MORE_THEMES_EVENT, null)
+      : (page) => {
+          void Events.Emit(OPEN_WORKSPACE_PAGE_EVENT, page)
             .then(async () => WindowClient.Focus(MAIN_WINDOW))
             .catch((error: unknown) => {
-              console.error('[settings] could not open the theme registry', error);
+              console.error('[settings] could not open a page of the workspace', error);
             });
         },
   };
