@@ -230,6 +230,7 @@ func signalsOver(t *testing.T) (hubsignals.ConfigApprover, *windowStub, *testClo
 	over, ok := approver.(*SignalsApprover)
 	require.True(t, ok)
 	over.now = clock.Now
+	over.SetBound(func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) { return &boundSignIn{}, nil })
 	return approver, window, clock, func() []bool {
 		mu.Lock()
 		defer mu.Unlock()
