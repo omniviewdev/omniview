@@ -9,6 +9,9 @@ export type CssRule = {
   readonly declarations: Readonly<Record<string, string>>;
 };
 
+/** A value as if it were written on one line: where the formatter wraps it is not part of what it says. */
+const oneLine = (value: string): string => value.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+
 function contextOf(node: ChildNode): string[] {
   const context: string[] = [];
   let parent: Container | Document | undefined = node.parent;
@@ -34,7 +37,7 @@ export function cssRules(css: string): CssRule[] {
 
     const declarations: Record<string, string> = {};
     rule.walkDecls((declaration) => {
-      declarations[declaration.prop] = declaration.value;
+      declarations[declaration.prop] = oneLine(declaration.value);
     });
     rules.push({ selector: rule.selector.replace(/\s+/g, ' ').trim(), context, declarations });
   });

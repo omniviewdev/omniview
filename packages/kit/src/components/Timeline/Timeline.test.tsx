@@ -15,36 +15,85 @@ const seconds = (value: number) => String(value);
 const draw = (props: Partial<TimelineProps> & { readonly rows: readonly TimelineRow[] }) =>
   render(<Timeline label="Start" domain={[0, 100]} format={seconds} unit="s" {...props} />);
 const root = () => screen.getByRole('group', { name: 'Start' });
-const parts = (name: string, within: ParentNode = root()) => [...within.querySelectorAll<HTMLElement>(`[data-ov-part="${name}"]`)];
+const parts = (name: string, within: ParentNode = root()) => [
+  ...within.querySelectorAll<HTMLElement>(`[data-ov-part="${name}"]`),
+];
 const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`)!;
 const custom = (node: HTMLElement | undefined, name: string) => node?.style.getPropertyValue(name);
 
 describe('a week of the Timeline', () => {
-  const rows: TimelineRow[] = [{ id: 'a', label: 'Mon', spans: [{ from: 0, to: 12, label: 'Four at once', text: '4' }, { from: 12, to: 24, label: 'A window', shape: 'bracket' }], marks: [{ at: 6, label: 'On the bar', icon: 'clock' }, { at: 18, label: 'On the window', icon: 'clock' }] }];
-  const draw = () => render(<Timeline label="Week" domain={[0, 24]} tickEvery={6} format={String} rows={rows} />).container;
+  const rows: TimelineRow[] = [
+    {
+      id: 'a',
+      label: 'Mon',
+      spans: [
+        { from: 0, to: 12, label: 'Four at once', text: '4' },
+        { from: 12, to: 24, label: 'A window', shape: 'bracket' },
+      ],
+      marks: [
+        { at: 6, label: 'On the bar', icon: 'clock' },
+        { at: 18, label: 'On the window', icon: 'clock' },
+      ],
+    },
+  ];
+  const draw = () =>
+    render(<Timeline label="Week" domain={[0, 24]} tickEvery={6} format={String} rows={rows} />)
+      .container;
 
   it('labels a tick at the distance given', () => {
-    expect([...draw().querySelectorAll('[data-ov-part="tick"]')].map((tick) => tick.textContent)).toEqual(['0', '6', '12', '18', '24']);
+    expect(
+      [...draw().querySelectorAll('[data-ov-part="tick"]')].map((tick) => tick.textContent),
+    ).toEqual(['0', '6', '12', '18', '24']);
   });
 
   it('writes the words of a span for the eye alone: the name of the row has its label', () => {
-    const root = draw(), words = root.querySelector('[data-ov-part="words"]')!;
+    const root = draw(),
+      words = root.querySelector('[data-ov-part="words"]')!;
     expect([words.textContent, words.getAttribute('aria-hidden')]).toEqual(['4', 'true']);
-    expect(root.querySelector('[data-ov-part="row"]')?.getAttribute('aria-label')).toContain('Four at once');
+    expect(root.querySelector('[data-ov-part="row"]')?.getAttribute('aria-label')).toContain(
+      'Four at once',
+    );
   });
 
   it('gives the words the room up to the first mark, and a window or an open span none', () => {
-    const root = render(<Timeline label="Week" domain={[0, 24]} format={String} rows={[
-      { id: 'a', label: 'Mon', spans: [{ from: 0, to: 12, label: 'Four', text: '4' }], marks: [{ at: 9, label: 'Later', icon: 'clock' }, { at: 3, label: 'Early', icon: 'clock' }, { at: 20, label: 'Off the span' }] },
-      { id: 'b', label: 'Tue', spans: [{ from: 0, to: 12, label: 'Four', text: '4', shape: 'bracket' }, { from: 12, to: 20, label: 'Runs', text: '2', open: true }] },
-    ]} />).container;
+    const root = render(
+      <Timeline
+        label="Week"
+        domain={[0, 24]}
+        format={String}
+        rows={[
+          {
+            id: 'a',
+            label: 'Mon',
+            spans: [{ from: 0, to: 12, label: 'Four', text: '4' }],
+            marks: [
+              { at: 9, label: 'Later', icon: 'clock' },
+              { at: 3, label: 'Early', icon: 'clock' },
+              { at: 20, label: 'Off the span' },
+            ],
+          },
+          {
+            id: 'b',
+            label: 'Tue',
+            spans: [
+              { from: 0, to: 12, label: 'Four', text: '4', shape: 'bracket' },
+              { from: 12, to: 20, label: 'Runs', text: '2', open: true },
+            ],
+          },
+        ]}
+      />,
+    ).container;
     const words = root.querySelectorAll<HTMLElement>('[data-ov-part="words"]');
     expect(words).toHaveLength(1);
     expect(words[0]!.style.getPropertyValue('--_room')).toBe('25');
   });
 
   it('puts a plate under a glyph that stands on a bar, and none on the line of a window', () => {
-    expect([...draw().querySelectorAll('[data-ov-part="mark"]')].map((mark) => mark.hasAttribute('data-ov-plate'))).toEqual([true, false]);
+    expect(
+      [...draw().querySelectorAll('[data-ov-part="mark"]')].map((mark) =>
+        mark.hasAttribute('data-ov-plate'),
+      ),
+    ).toEqual([true, false]);
   });
 });
 
@@ -70,11 +119,26 @@ describe('Timeline axis', () => {
 
   it('keeps a label at an end of the axis inside it', () => {
     draw({ domain: [0, 160], rows: [] });
-    expect(parts('tick').map((tick) => tick.getAttribute('data-ov-align'))).toEqual(['start', 'center', 'center', 'end']);
+    expect(parts('tick').map((tick) => tick.getAttribute('data-ov-align'))).toEqual([
+      'start',
+      'center',
+      'center',
+      'end',
+    ]);
   });
 
   it('has no tick and no place for a domain that is not a range, and does not throw', () => {
-    draw({ domain: [5, 5], rows: [{ id: 'a', label: 'A', spans: [{ from: 1, to: 9, label: 'x' }], marks: [{ at: 3, label: 'm' }] }] });
+    draw({
+      domain: [5, 5],
+      rows: [
+        {
+          id: 'a',
+          label: 'A',
+          spans: [{ from: 1, to: 9, label: 'x' }],
+          marks: [{ at: 3, label: 'm' }],
+        },
+      ],
+    });
     expect(parts('tick')).toHaveLength(0);
     expect(custom(parts('span')[0], '--_size')).toBe('0');
     expect(custom(parts('mark')[0], '--_at')).toBe('0');
@@ -89,7 +153,13 @@ describe('Timeline axis', () => {
       cadence: { from: 0, every: 40, label: 'Checks' },
     };
     const scene = (start: number, end: number, format = seconds) => (
-      <Timeline label="Start" domain={[start, end]} rows={[lane]} format={format} now={{ at: 120, label: 'Now' }} />
+      <Timeline
+        label="Start"
+        domain={[start, end]}
+        rows={[lane]}
+        format={format}
+        now={{ at: 120, label: 'Now' }}
+      />
     );
     const { rerender } = render(scene(0, 100));
     expect(parts('span')[0]?.getAttribute('data-ov-capped')).toBe('glyph');
@@ -120,13 +190,36 @@ describe('Timeline axis', () => {
 
 describe('Timeline rows', () => {
   it('is a group named by its label, with one image for each row', () => {
-    draw({ rows: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }] });
-    expect(screen.getAllByRole('img').map((image) => image.getAttribute('data-ov-row'))).toEqual(['a', 'b']);
+    draw({
+      rows: [
+        { id: 'a', label: 'Alpha' },
+        { id: 'b', label: 'Beta' },
+      ],
+    });
+    expect(screen.getAllByRole('img').map((image) => image.getAttribute('data-ov-row'))).toEqual([
+      'a',
+      'b',
+    ]);
   });
 
   it('scales a span from the domain, and keeps one that leaves the domain on the track', () => {
-    draw({ domain: [0, 200], rows: [{ id: 'a', label: 'A', spans: [{ from: 50, to: 100, label: 'in' }, { from: -40, to: 300, label: 'out' }, { from: 150, to: 120, label: 'back' }] }] });
-    expect(parts('span', row('a')).map((span) => [custom(span, '--_from'), custom(span, '--_size')])).toEqual([
+    draw({
+      domain: [0, 200],
+      rows: [
+        {
+          id: 'a',
+          label: 'A',
+          spans: [
+            { from: 50, to: 100, label: 'in' },
+            { from: -40, to: 300, label: 'out' },
+            { from: 150, to: 120, label: 'back' },
+          ],
+        },
+      ],
+    });
+    expect(
+      parts('span', row('a')).map((span) => [custom(span, '--_from'), custom(span, '--_size')]),
+    ).toEqual([
       ['25', '25'],
       ['0', '100'],
       ['60', '15'],
@@ -134,15 +227,50 @@ describe('Timeline rows', () => {
   });
 
   it('names the shape and the tone of a span, and tips its words', () => {
-    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 0, to: 10, label: 'Run' }, { from: 10, to: 20, label: 'Wait', shape: 'hatch', tone: 'warning' }, { from: 20, to: 30, label: 'Window', shape: 'bracket', tone: 'purple' }] }] });
+    draw({
+      rows: [
+        {
+          id: 'a',
+          label: 'A',
+          spans: [
+            { from: 0, to: 10, label: 'Run' },
+            { from: 10, to: 20, label: 'Wait', shape: 'hatch', tone: 'warning' },
+            { from: 20, to: 30, label: 'Window', shape: 'bracket', tone: 'purple' },
+          ],
+        },
+      ],
+    });
     const spans = parts('span');
-    expect(spans.map((span) => span.getAttribute('data-ov-shape'))).toEqual(['bar', 'hatch', 'bracket']);
-    expect(spans.map((span) => span.getAttribute('data-ov-tone'))).toEqual([null, 'warning', 'purple']);
-    expect(spans.map((span) => span.getAttribute('data-ov-tip'))).toEqual(['Run', 'Wait', 'Window']);
+    expect(spans.map((span) => span.getAttribute('data-ov-shape'))).toEqual([
+      'bar',
+      'hatch',
+      'bracket',
+    ]);
+    expect(spans.map((span) => span.getAttribute('data-ov-tone'))).toEqual([
+      null,
+      'warning',
+      'purple',
+    ]);
+    expect(spans.map((span) => span.getAttribute('data-ov-tip'))).toEqual([
+      'Run',
+      'Wait',
+      'Window',
+    ]);
   });
 
   it('draws the rest of an open span to the end of the domain, from where it stops', () => {
-    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 20, to: 60, label: 'Running', open: true }, { from: 0, to: 10, label: 'Done' }] }] });
+    draw({
+      rows: [
+        {
+          id: 'a',
+          label: 'A',
+          spans: [
+            { from: 20, to: 60, label: 'Running', open: true },
+            { from: 0, to: 10, label: 'Done' },
+          ],
+        },
+      ],
+    });
     const tails = parts('tail');
     expect(tails).toHaveLength(1);
     expect(custom(tails[0], '--_from')).toBe('60');
@@ -151,22 +279,45 @@ describe('Timeline rows', () => {
   });
 
   it('draws no tail for an open span that already reaches the end', () => {
-    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 20, to: 100, label: 'Running', open: true }] }] });
+    draw({
+      rows: [{ id: 'a', label: 'A', spans: [{ from: 20, to: 100, label: 'Running', open: true }] }],
+    });
     expect(parts('tail')).toHaveLength(0);
   });
 
   it('puts a mark at its place, with the glyph it asks for, and keeps one that is out of range on the track', () => {
-    draw({ rows: [{ id: 'a', label: 'A', marks: [{ at: 25, label: 'Start', icon: 'rotate-cw', tone: 'error' }, { at: 500, label: 'Late' }, { at: -5, label: 'Early' }] }] });
+    draw({
+      rows: [
+        {
+          id: 'a',
+          label: 'A',
+          marks: [
+            { at: 25, label: 'Start', icon: 'rotate-cw', tone: 'error' },
+            { at: 500, label: 'Late' },
+            { at: -5, label: 'Early' },
+          ],
+        },
+      ],
+    });
     const marks = parts('mark');
     expect(marks.map((mark) => custom(mark, '--_at'))).toEqual(['25', '100', '0']);
     expect(marks[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('rotate-cw');
     expect(marks[0]?.getAttribute('data-ov-tone')).toBe('error');
     expect(marks[1]?.querySelector('svg')).toBeNull();
-    expect(marks.map((mark) => mark.getAttribute('data-ov-tip'))).toEqual(['Start', 'Late', 'Early']);
+    expect(marks.map((mark) => mark.getAttribute('data-ov-tip'))).toEqual([
+      'Start',
+      'Late',
+      'Early',
+    ]);
   });
 
   it('draws the label of a row and one code chip after it, with the whole text as the tip of a cut label', () => {
-    draw({ rows: [{ id: 'a', label: 'Liveness', meta: 'GET :http 8080 /healthz' }, { id: 'b', label: 'Startup' }] });
+    draw({
+      rows: [
+        { id: 'a', label: 'Liveness', meta: 'GET :http 8080 /healthz' },
+        { id: 'b', label: 'Startup' },
+      ],
+    });
     expect(parts('label', row('a'))[0]?.textContent).toBe('Liveness');
     expect(parts('label', row('a'))[0]?.hasAttribute('data-ov-clip')).toBe(true);
     const meta = parts('meta', row('a'));
@@ -178,16 +329,26 @@ describe('Timeline rows', () => {
 
 describe('Timeline row bookends', () => {
   it('resolves the object, type or fallback beside the label, indenting inside the same column by at most two steps', () => {
-    const visuals: Readonly<Record<string, TileVisual>> = { 'res:bundle': { icon: 'package' }, 'type:task': { icon: 'layers' } };
+    const visuals: Readonly<Record<string, TileVisual>> = {
+      'res:bundle': { icon: 'package' },
+      'type:task': { icon: 'layers' },
+    };
     render(
-      <VisualSourceProvider source={{ get: (key) => visuals[key], subscribe: () => () => undefined }}>
+      <VisualSourceProvider
+        source={{ get: (key) => visuals[key], subscribe: () => () => undefined }}
+      >
         <Timeline
           label="Start"
           domain={[0, 100]}
           format={seconds}
           labelWidth={200}
           rows={[
-            { id: 'a', label: 'Bundle', visual: { visual: 'res:bundle', type: 'type:task', fallback: 'box' }, depth: -1 },
+            {
+              id: 'a',
+              label: 'Bundle',
+              visual: { visual: 'res:bundle', type: 'type:task', fallback: 'box' },
+              depth: -1,
+            },
             { id: 'b', label: 'Build', visual: { type: 'type:task', fallback: 'box' }, depth: 1 },
             { id: 'c', label: 'Read', visual: { fallback: 'database' }, depth: 8 },
             { id: 'd', label: 'Finish' },
@@ -195,17 +356,31 @@ describe('Timeline row bookends', () => {
         />
       </VisualSourceProvider>,
     );
-    expect(parts('visual').map((face) => face.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['package', 'layers', 'database']);
-    expect(parts('row').map((face) => face.getAttribute('data-ov-depth'))).toEqual([null, '1', '2', null]);
+    expect(
+      parts('visual').map((face) => face.querySelector('svg')?.getAttribute('data-ov-glyph')),
+    ).toEqual(['package', 'layers', 'database']);
+    expect(parts('row').map((face) => face.getAttribute('data-ov-depth'))).toEqual([
+      null,
+      '1',
+      '2',
+      null,
+    ]);
     expect(screen.getByRole('img', { name: 'Bundle' })).toBe(row('a'));
     expect(parts('visual', row('d'))).toHaveLength(0);
   });
 
   it('names the verdict with the duration, but does not read an explicit state word twice', () => {
-    draw({ rows: [{ id: 'done', label: 'Fetch', value: '12 s', status: 'healthy' }, { id: 'next', label: 'Test', value: 'Queued', status: 'progress', queued: true }] });
+    draw({
+      rows: [
+        { id: 'done', label: 'Fetch', value: '12 s', status: 'healthy' },
+        { id: 'next', label: 'Test', value: 'Queued', status: 'progress', queued: true },
+      ],
+    });
     expect(screen.getByRole('img', { name: 'Fetch: 12 s; Healthy' })).toBe(row('done'));
     expect(screen.getByRole('img', { name: 'Test: Queued' })).toBe(row('next'));
-    expect(parts('status').map((face) => face.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['status-success', 'clock']);
+    expect(
+      parts('status').map((face) => face.querySelector('svg')?.getAttribute('data-ov-glyph')),
+    ).toEqual(['status-success', 'clock']);
     expect(parts('value').map((face) => face.textContent)).toEqual(['12 s', 'Queued']);
   });
 
@@ -218,7 +393,12 @@ describe('Timeline row bookends', () => {
   });
 
   it('aligns elapsed time independently of the value and leaves an unmeasured row without a time', () => {
-    const { rerender } = draw({ rows: [{ id: 'read', label: 'Read', duration: '0:06' }, { id: 'wait', label: 'Wait' }] });
+    const { rerender } = draw({
+      rows: [
+        { id: 'read', label: 'Read', duration: '0:06' },
+        { id: 'wait', label: 'Wait' },
+      ],
+    });
     expect(screen.getByRole('img', { name: 'Read: 0:06' })).toBe(row('read'));
     expect(parts('duration', row('wait'))).toHaveLength(0);
     expect(parts('value')).toHaveLength(0);
@@ -227,7 +407,9 @@ describe('Timeline row bookends', () => {
         label="Start"
         domain={[0, 100]}
         format={seconds}
-        rows={[{ id: 'read', label: 'Read', value: '200 items', status: 'healthy', duration: '1:11' }]}
+        rows={[
+          { id: 'read', label: 'Read', value: '200 items', status: 'healthy', duration: '1:11' },
+        ]}
       />,
     );
     const measured = screen.getByRole('img', { name: 'Read: 200 items; Healthy; 1:11' });
@@ -239,26 +421,62 @@ describe('Timeline row bookends', () => {
     const open = [{ from: 12, to: 48, label: 'Processing', open: true }];
     const rows: readonly TimelineRow[] = [
       { id: 'wait', label: 'Wait', status: 'progress', queued: true },
-      { id: 'past', label: 'Earlier', status: 'progress', spans: [{ from: 0, to: 12, label: 'Previous' }] },
+      {
+        id: 'past',
+        label: 'Earlier',
+        status: 'progress',
+        spans: [{ from: 0, to: 12, label: 'Previous' }],
+      },
       { id: 'first', label: 'Render', status: 'progress', spans: open },
       { id: 'last', label: 'Write', status: 'progress', spans: open },
     ];
-    const spinning = () => [...root().querySelectorAll('[data-ov-icon-motion="spin"]')].map((icon) => icon.closest('[data-ov-row]')?.getAttribute('data-ov-row'));
+    const spinning = () =>
+      [...root().querySelectorAll('[data-ov-icon-motion="spin"]')].map((icon) =>
+        icon.closest('[data-ov-row]')?.getAttribute('data-ov-row'),
+      );
     const { rerender } = draw({ rows, live: true, selectedId: 'last' });
     expect(spinning()).toEqual(['first']);
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} live selectedId="past" />);
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={rows}
+        live
+        selectedId="past"
+      />,
+    );
     expect(spinning()).toEqual(['first']);
 
-    const done: TimelineRow = { id: 'first', label: 'Pages', status: 'healthy', duration: '0:44', spans: [{ from: 12, to: 56, label: 'Rendered' }] };
-    const updated = rows.map((item) => item.id === done.id ? done : item);
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={updated} live selectedId="past" />);
+    const done: TimelineRow = {
+      id: 'first',
+      label: 'Pages',
+      status: 'healthy',
+      duration: '0:44',
+      spans: [{ from: 12, to: 56, label: 'Rendered' }],
+    };
+    const updated = rows.map((item) => (item.id === done.id ? done : item));
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={updated}
+        live
+        selectedId="past"
+      />,
+    );
     expect(spinning()).toEqual(['last']);
     const finished = screen.getByRole('img', { name: 'Pages: Rendered; Healthy; 0:44' });
-    expect(parts('status', finished)[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-success');
+    expect(parts('status', finished)[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(
+      'status-success',
+    );
     expect(custom(parts('span', finished)[0], '--_size')).toBe('44');
     expect(parts('tail', finished)).toHaveLength(0);
 
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} selectedId="first" />);
+    rerender(
+      <Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} selectedId="first" />,
+    );
     expect(spinning()).toEqual([]);
     expect(parts('tail')).toHaveLength(2);
   });
@@ -268,9 +486,21 @@ describe('Timeline selection', () => {
   it('keeps focus and uses the latest action only for row clicks when the playhead moves', () => {
     const before = vi.fn();
     const after = vi.fn();
-    const item: TimelineRow = { id: 'read', label: 'Read', marks: [{ at: 10, label: 'Done', icon: 'check' }] };
+    const item: TimelineRow = {
+      id: 'read',
+      label: 'Read',
+      marks: [{ at: 10, label: 'Done', icon: 'check' }],
+    };
     const scene = (at: number, onSelect?: TimelineProps['onSelect']) => (
-      <Timeline label="Start" domain={[0, 100]} format={seconds} rows={[item]} selectedId="read" onSelect={onSelect} now={{ at, label: 'Now' }} />
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={[item]}
+        selectedId="read"
+        onSelect={onSelect}
+        now={{ at, label: 'Now' }}
+      />
     );
     const { rerender } = render(scene(10, before));
     const button = screen.getByRole('button', { pressed: true });
@@ -295,10 +525,23 @@ describe('Timeline selection', () => {
     const onSelect = vi.fn();
     const rows: readonly TimelineRow[] = [
       { id: 'a', label: 'Fetch' },
-      { id: 'b', label: 'Test', visual: { fallback: 'beaker' }, meta: 'run', spans: [{ from: 5, to: 9, label: 'Checks' }], marks: [{ at: 9, label: 'Done' }], value: 'Passed', status: 'healthy', duration: '0:04' },
+      {
+        id: 'b',
+        label: 'Test',
+        visual: { fallback: 'beaker' },
+        meta: 'run',
+        spans: [{ from: 5, to: 9, label: 'Checks' }],
+        marks: [{ at: 9, label: 'Done' }],
+        value: 'Passed',
+        status: 'healthy',
+        duration: '0:04',
+      },
     ];
     const { rerender } = draw({ rows, onSelect, selectedId: 'a' });
-    const button = screen.getByRole('button', { name: 'Test, run: Checks; Done; Passed; Healthy; 0:04', pressed: false });
+    const button = screen.getByRole('button', {
+      name: 'Test, run: Checks; Done; Passed; Healthy; 0:04',
+      pressed: false,
+    });
     expect(button).toBeInstanceOf(HTMLButtonElement);
     expect(button.getAttribute('type')).toBe('button');
     expect(button.tabIndex).toBe(0);
@@ -310,7 +553,16 @@ describe('Timeline selection', () => {
     }
 
     expect(screen.getByRole('button', { pressed: true })).toBe(row('a'));
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} onSelect={onSelect} selectedId="b" />);
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={rows}
+        onSelect={onSelect}
+        selectedId="b"
+      />,
+    );
     expect(screen.getByRole('button', { pressed: true })).toBe(button);
     expect(document.activeElement).toBe(button);
   });
@@ -318,7 +570,19 @@ describe('Timeline selection', () => {
 
 describe('Timeline items', () => {
   const rows: readonly TimelineRow[] = [
-    { id: 'web', label: 'web', marks: [{ id: 'late', at: 90, label: 'Upgrade r3' }, { at: 95, label: 'Seen' }], spans: [{ id: 'down', from: 60, to: 70, label: '1 of 3 ready', tone: 'error' }, { id: 'up', from: 0, to: 60, label: '3 of 3 ready', tone: 'success' }], value: '3/3' },
+    {
+      id: 'web',
+      label: 'web',
+      marks: [
+        { id: 'late', at: 90, label: 'Upgrade r3' },
+        { at: 95, label: 'Seen' },
+      ],
+      spans: [
+        { id: 'down', from: 60, to: 70, label: '1 of 3 ready', tone: 'error' },
+        { id: 'up', from: 0, to: 60, label: '3 of 3 ready', tone: 'success' },
+      ],
+      value: '3/3',
+    },
     { id: 'plain', label: 'plain', marks: [{ at: 10, label: 'Done' }] },
   ];
   const item = (name: string) => screen.getByRole('button', { name });
@@ -333,14 +597,32 @@ describe('Timeline items', () => {
     fireEvent.click(parts('mark', row('web'))[1]!);
     fireEvent.click(parts('value', row('web'))[0]!);
     fireEvent.click(row('plain'));
-    expect(onSelect.mock.calls).toEqual([['web', 'down'], ['web', 'late'], ['web'], ['web'], ['web'], ['plain']]);
+    expect(onSelect.mock.calls).toEqual([
+      ['web', 'down'],
+      ['web', 'late'],
+      ['web'],
+      ['web'],
+      ['web'],
+      ['plain'],
+    ]);
   });
 
   it('keeps one tab stop in a row and goes through it in the order of time', () => {
     draw({ rows, onSelect: vi.fn() });
-    expect([...row('web').querySelectorAll('button')].filter(({ tabIndex }) => tabIndex === 0)).toEqual([pick()]);
+    expect(
+      [...row('web').querySelectorAll('button')].filter(({ tabIndex }) => tabIndex === 0),
+    ).toEqual([pick()]);
     pick().focus();
-    const walk = ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowLeft', 'End'].map((key) => {
+    const walk = [
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowRight',
+      'ArrowLeft',
+      'Home',
+      'ArrowLeft',
+      'End',
+    ].map((key) => {
       fireEvent.keyDown(document.activeElement!, { key });
       return document.activeElement?.getAttribute('data-ov-item') ?? 'row';
     });
@@ -356,7 +638,15 @@ describe('Timeline items', () => {
 
   it('keeps the focus on its item when others come and go, and gives it to the row when the item goes', () => {
     const marks = ['m1', 'm2', 'm3'].map((id, index) => ({ id, at: 10 * (index + 1), label: id }));
-    const scene = (...ids: string[]) => <Timeline label="Start" domain={[0, 100]} format={seconds} onSelect={vi.fn()} rows={[{ id: 'web', label: 'web', marks: marks.filter(({ id }) => ids.includes(id)) }]} />;
+    const scene = (...ids: string[]) => (
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        onSelect={vi.fn()}
+        rows={[{ id: 'web', label: 'web', marks: marks.filter(({ id }) => ids.includes(id)) }]}
+      />
+    );
     const { rerender } = render(scene('m2', 'm3'));
     item('m2').focus();
     rerender(scene('m1', 'm2', 'm3'));
@@ -371,11 +661,32 @@ describe('Timeline items', () => {
   });
 
   it('puts the shorter span on top, and lets two marks share what is between them', () => {
-    draw({ onSelect: vi.fn(), rows: [{ id: 'web', label: 'web', spans: [{ id: 'short', from: 40, to: 42, label: 'short' }, { id: 'long', from: 0, to: 82, label: 'long' }], marks: [{ id: 'b', at: 52, label: 'b' }, { id: 'a', at: 50, label: 'a' }] }] });
+    draw({
+      onSelect: vi.fn(),
+      rows: [
+        {
+          id: 'web',
+          label: 'web',
+          spans: [
+            { id: 'short', from: 40, to: 42, label: 'short' },
+            { id: 'long', from: 0, to: 82, label: 'long' },
+          ],
+          marks: [
+            { id: 'b', at: 52, label: 'b' },
+            { id: 'a', at: 50, label: 'a' },
+          ],
+        },
+      ],
+    });
     const layer = (name: string) => Number(custom(item(name), '--_layer'));
     expect(layer('long')).toBeLessThan(layer('short'));
     expect(layer('short')).toBeLessThan(layer('a'));
-    expect([custom(item('a'), '--_before'), custom(item('a'), '--_after'), custom(item('b'), '--_before'), custom(item('b'), '--_after')]).toEqual(['', '1', '1', '']);
+    expect([
+      custom(item('a'), '--_before'),
+      custom(item('a'), '--_after'),
+      custom(item('b'), '--_before'),
+      custom(item('b'), '--_after'),
+    ]).toEqual(['', '1', '1', '']);
     expect(custom(item('short'), '--_after')).toBe('');
   });
 
@@ -390,16 +701,34 @@ describe('Timeline items', () => {
 
   it('presses the chosen thing and not its row, and only in the row that is highlighted', () => {
     const twin = { ...rows[0]!, id: 'twin', label: 'twin' };
-    const { rerender } = draw({ rows: [rows[0]!, twin], onSelect: vi.fn(), selectedId: 'web', selectedItem: 'down' });
-    expect(screen.getAllByRole('button', { pressed: true })).toEqual([row('web').querySelector('[data-ov-item="down"]')]);
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[rows[0]!, twin]} onSelect={vi.fn()} selectedId="web" />);
+    const { rerender } = draw({
+      rows: [rows[0]!, twin],
+      onSelect: vi.fn(),
+      selectedId: 'web',
+      selectedItem: 'down',
+    });
+    expect(screen.getAllByRole('button', { pressed: true })).toEqual([
+      row('web').querySelector('[data-ov-item="down"]'),
+    ]);
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={[rows[0]!, twin]}
+        onSelect={vi.fn()}
+        selectedId="web"
+      />,
+    );
     expect(screen.getAllByRole('button', { pressed: true })).toEqual([pick()]);
   });
 
   it('names the row in full once, and draws no button without onSelect', () => {
     const { rerender } = draw({ rows, onSelect: vi.fn() });
     expect(screen.getByRole('group', { name: 'web' })).toBe(row('web'));
-    expect(pick().getAttribute('aria-label')).toBe('web: 1 of 3 ready; 3 of 3 ready; Upgrade r3; Seen; 3/3');
+    expect(pick().getAttribute('aria-label')).toBe(
+      'web: 1 of 3 ready; 3 of 3 ready; Upgrade r3; Seen; 3/3',
+    );
     expect(parts('value', row('web'))[0]!.closest('[aria-hidden="true"]')).not.toBeNull();
     rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} />);
     expect(screen.queryAllByRole('button')).toEqual([]);
@@ -418,7 +747,11 @@ describe('Timeline caption', () => {
   });
 
   it('leaves the name of the timeline to its label: the caption is not read, and does not rename the group or a row', () => {
-    draw({ label: 'Start', caption: 'Run', rows: [{ id: 'a', label: 'A', spans: [{ from: 0, to: 10, label: 'Span' }] }] });
+    draw({
+      label: 'Start',
+      caption: 'Run',
+      rows: [{ id: 'a', label: 'A', spans: [{ from: 0, to: 10, label: 'Span' }] }],
+    });
     expect(root().getAttribute('aria-label')).toBe('Start');
     expect(row('a').getAttribute('aria-label')).toBe('A: Span');
     expect(screen.queryByText('Run', { ignore: '[aria-hidden="true"]' })).toBeNull();
@@ -428,7 +761,13 @@ describe('Timeline caption', () => {
     const { unmount } = draw({ rows: [{ id: 'a', label: 'A' }] });
     expect(parts('caption')).toHaveLength(0);
     unmount();
-    draw({ caption: 'Run', rows: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    draw({
+      caption: 'Run',
+      rows: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+    });
     expect(parts('caption')).toHaveLength(1);
   });
 
@@ -439,7 +778,11 @@ describe('Timeline caption', () => {
 });
 
 describe('Timeline windows', () => {
-  const window = (spans: TimelineRow['spans'], marks: TimelineRow['marks'], domain: readonly [number, number] = [0, 100]) => {
+  const window = (
+    spans: TimelineRow['spans'],
+    marks: TimelineRow['marks'],
+    domain: readonly [number, number] = [0, 100],
+  ) => {
     cleanup();
     draw({ domain, rows: [{ id: 'a', label: 'A', spans, marks }] });
     return { spans: parts('span'), marks: parts('mark') };
@@ -448,7 +791,10 @@ describe('Timeline windows', () => {
   const BRACKET = { from: 10, to: 60, label: 'Window', shape: 'bracket' } as const;
 
   it('is capped by the glyph that stands at its end: its line ends in it, and the glyph knows it is at an end', () => {
-    const drawn = window([BRACKET], [{ at: 60, label: 'Restart', icon: 'rotate-cw', tone: 'error' }]);
+    const drawn = window(
+      [BRACKET],
+      [{ at: 60, label: 'Restart', icon: 'rotate-cw', tone: 'error' }],
+    );
     expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
     expect(drawn.marks[0]?.getAttribute('data-ov-edge')).toBe('end');
   });
@@ -460,29 +806,56 @@ describe('Timeline windows', () => {
   });
 
   it('is capped for the larger of the marks at its end', () => {
-    const drawn = window([BRACKET], [{ at: 60, label: 'Signal' }, { at: 60, label: 'Restart', icon: 'rotate-cw' }]);
+    const drawn = window(
+      [BRACKET],
+      [
+        { at: 60, label: 'Signal' },
+        { at: 60, label: 'Restart', icon: 'rotate-cw' },
+      ],
+    );
     expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
   });
 
   it('keeps its wall and its length when no mark stands at its end: a mark at its start or in the middle is on the line, not a cap', () => {
-    const drawn = window([BRACKET], [{ at: 10, label: 'Start' }, { at: 35, label: 'Middle', icon: 'close' }, { at: 80, label: 'After' }]);
+    const drawn = window(
+      [BRACKET],
+      [
+        { at: 10, label: 'Start' },
+        { at: 35, label: 'Middle', icon: 'close' },
+        { at: 80, label: 'After' },
+      ],
+    );
     expect(drawn.spans[0]?.hasAttribute('data-ov-capped')).toBe(false);
-    expect(drawn.marks.map((mark) => mark.hasAttribute('data-ov-edge'))).toEqual([false, false, false]);
+    expect(drawn.marks.map((mark) => mark.hasAttribute('data-ov-edge'))).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('takes the end of a window that is given back to front as its end', () => {
-    const drawn = window([{ from: 60, to: 10, label: 'Window', shape: 'bracket' }], [{ at: 60, label: 'Restart', icon: 'rotate-cw' }]);
+    const drawn = window(
+      [{ from: 60, to: 10, label: 'Window', shape: 'bracket' }],
+      [{ at: 60, label: 'Restart', icon: 'rotate-cw' }],
+    );
     expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
   });
 
   it('takes an end that the domain cuts as the end of the axis, for a window and for its mark alike', () => {
-    const drawn = window([{ from: 10, to: 500, label: 'Window', shape: 'bracket' }], [{ at: 900, label: 'Kill', icon: 'close' }]);
+    const drawn = window(
+      [{ from: 10, to: 500, label: 'Window', shape: 'bracket' }],
+      [{ at: 900, label: 'Kill', icon: 'close' }],
+    );
     expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
     expect(drawn.marks[0]?.getAttribute('data-ov-edge')).toBe('end');
   });
 
   it('compares places as a drawing does, not as arithmetic does: 0.1 and 0.2 end where 0.3 does', () => {
-    const drawn = window([{ from: 0, to: 0.3, label: 'Window', shape: 'bracket' }], [{ at: 0.1 + 0.2, label: 'Kill', icon: 'close' }], [0, 1]);
+    const drawn = window(
+      [{ from: 0, to: 0.3, label: 'Window', shape: 'bracket' }],
+      [{ at: 0.1 + 0.2, label: 'Kill', icon: 'close' }],
+      [0, 1],
+    );
     expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
   });
 
@@ -491,44 +864,85 @@ describe('Timeline windows', () => {
     draw({
       rows: [
         { id: 'a', label: 'A', spans: [BRACKET] },
-        { id: 'b', label: 'B', spans: [{ from: 10, to: 60, label: 'Work' }, { from: 60, to: 80, label: 'Wait', shape: 'hatch' }], marks: [{ at: 60, label: 'Done', icon: 'check' }, { at: 80, label: 'Gone', icon: 'close' }] },
+        {
+          id: 'b',
+          label: 'B',
+          spans: [
+            { from: 10, to: 60, label: 'Work' },
+            { from: 60, to: 80, label: 'Wait', shape: 'hatch' },
+          ],
+          marks: [
+            { at: 60, label: 'Done', icon: 'check' },
+            { at: 80, label: 'Gone', icon: 'close' },
+          ],
+        },
       ],
     });
-    expect(parts('span').map((span) => span.hasAttribute('data-ov-capped'))).toEqual([false, false, false]);
+    expect(parts('span').map((span) => span.hasAttribute('data-ov-capped'))).toEqual([
+      false,
+      false,
+      false,
+    ]);
     expect(parts('mark').map((mark) => mark.hasAttribute('data-ov-edge'))).toEqual([false, false]);
   });
 
   it('caps each window by the mark at its own end', () => {
     const drawn = window(
       [BRACKET, { from: 70, to: 90, label: 'Second', shape: 'bracket' }],
-      [{ at: 90, label: 'Signal' }, { at: 60, label: 'Restart', icon: 'rotate-cw' }],
+      [
+        { at: 90, label: 'Signal' },
+        { at: 60, label: 'Restart', icon: 'rotate-cw' },
+      ],
     );
-    expect(drawn.spans.map((span) => span.getAttribute('data-ov-capped'))).toEqual(['glyph', 'diamond']);
+    expect(drawn.spans.map((span) => span.getAttribute('data-ov-capped'))).toEqual([
+      'glyph',
+      'diamond',
+    ]);
     expect(drawn.marks.map((mark) => mark.getAttribute('data-ov-edge'))).toEqual(['end', 'end']);
   });
 });
 
 describe('Timeline cadence', () => {
-  const cadence = (from: number, every: number, until?: number, domain: readonly [number, number] = [0, 100]) => {
+  const cadence = (
+    from: number,
+    every: number,
+    until?: number,
+    domain: readonly [number, number] = [0, 100],
+  ) => {
     cleanup();
-    draw({ domain, rows: [{ id: 'a', label: 'A', cadence: { from, every, until, label: 'Every check' } }] });
+    draw({
+      domain,
+      rows: [{ id: 'a', label: 'A', cadence: { from, every, until, label: 'Every check' } }],
+    });
     return parts('cadence')[0];
   };
 
   it('is one box that repeats a tick, never one node for each tick', () => {
     const drawn = cadence(10, 10, 50);
     expect(parts('cadence')).toHaveLength(1);
-    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['10', '40', '4']);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual([
+      '10',
+      '40',
+      '4',
+    ]);
   });
 
   it('runs to the end of the domain without an end of its own', () => {
     const drawn = cadence(0, 10);
-    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '10']);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual([
+      '0',
+      '100',
+      '10',
+    ]);
   });
 
   it('runs to the end however small the step is, so that the drawing never says the checks stop early', () => {
     const drawn = cadence(0, 1, undefined, [0, 1000]);
-    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '1000']);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual([
+      '0',
+      '100',
+      '1000',
+    ]);
   });
 
   it('starts at the first tick that is inside the domain', () => {
@@ -554,16 +968,39 @@ describe('Timeline columns', () => {
   it('has the label width the caller chose, 130 px by default', () => {
     const { rerender } = draw({ rows: [{ id: 'a', label: 'A' }] });
     expect(root().getAttribute('data-ov-label-width')).toBe('130');
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[{ id: 'a', label: 'A' }]} labelWidth={160} />);
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={[{ id: 'a', label: 'A' }]}
+        labelWidth={160}
+      />,
+    );
     expect(root().getAttribute('data-ov-label-width')).toBe('160');
   });
 
   it('draws a value column only when some row has a value, and a chip column only when some row has one', () => {
-    const { rerender } = draw({ rows: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    const { rerender } = draw({
+      rows: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+    });
     expect(root().hasAttribute('data-ov-value')).toBe(false);
     expect(root().hasAttribute('data-ov-meta')).toBe(false);
     expect(parts('value')).toHaveLength(0);
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[{ id: 'a', label: 'A', value: '30 s', meta: 'TCP :80' }, { id: 'b', label: 'B' }]} />);
+    rerender(
+      <Timeline
+        label="Start"
+        domain={[0, 100]}
+        format={seconds}
+        rows={[
+          { id: 'a', label: 'A', value: '30 s', meta: 'TCP :80' },
+          { id: 'b', label: 'B' },
+        ]}
+      />,
+    );
     expect(root().getAttribute('data-ov-value')).toBe('true');
     expect(root().getAttribute('data-ov-meta')).toBe('true');
     expect(parts('value').map((value) => value.textContent)).toEqual(['30 s']);
@@ -574,14 +1011,20 @@ describe('Timeline columns', () => {
     const rows = [{ id: 'a', label: 'A', meta: 'TCP :80' }];
     const { rerender } = draw({ rows });
     expect(root().getAttribute('data-ov-meta-width')).toBe('160');
-    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={256} />);
+    rerender(
+      <Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={256} />,
+    );
     expect(root().getAttribute('data-ov-meta-width')).toBe('256');
   });
 });
 
 describe('Timeline now', () => {
   it('draws one line at the moment, named, over the rows', () => {
-    draw({ domain: [0, 200], now: { at: 50, label: 'Now', tone: 'info' }, rows: [{ id: 'a', label: 'A' }] });
+    draw({
+      domain: [0, 200],
+      now: { at: 50, label: 'Now', tone: 'info' },
+      rows: [{ id: 'a', label: 'A' }],
+    });
     const now = parts('now');
     expect(now).toHaveLength(1);
     expect(custom(now[0], '--_at')).toBe('25');
@@ -599,17 +1042,23 @@ describe('Timeline now', () => {
 describe('Timeline accessible names', () => {
   it('names a row by its label, its chip, what it draws and its value', () => {
     draw({
-      rows: [{
-        id: 'a',
-        label: 'Liveness',
-        meta: 'TCP :80',
-        spans: [{ from: 0, to: 10, label: 'Initial delay' }],
-        cadence: { from: 10, every: 10, label: 'Every 10 s' },
-        marks: [{ at: 30, label: 'Restart' }],
-        value: '30 s',
-      }],
+      rows: [
+        {
+          id: 'a',
+          label: 'Liveness',
+          meta: 'TCP :80',
+          spans: [{ from: 0, to: 10, label: 'Initial delay' }],
+          cadence: { from: 10, every: 10, label: 'Every 10 s' },
+          marks: [{ at: 30, label: 'Restart' }],
+          value: '30 s',
+        },
+      ],
     });
-    expect(screen.getByRole('img', { name: 'Liveness, TCP :80: Initial delay; Every 10 s; Restart; 30 s' })).toBeTruthy();
+    expect(
+      screen.getByRole('img', {
+        name: 'Liveness, TCP :80: Initial delay; Every 10 s; Restart; 30 s',
+      }),
+    ).toBeTruthy();
   });
 
   it('is only the label for a row with nothing to draw', () => {
@@ -621,7 +1070,19 @@ describe('Timeline accessible names', () => {
 describe('Timeline props', () => {
   it('pass data attributes through but own the role, the name and the styling', () => {
     const Loose = Timeline as unknown as (props: Record<string, unknown>) => ReactElement;
-    render(<Loose label="Start" domain={[0, 1]} format={seconds} rows={[]} data-testid="probe" role="list" aria-label="Other" className="restyled" style={{ width: 1 }} />);
+    render(
+      <Loose
+        label="Start"
+        domain={[0, 1]}
+        format={seconds}
+        rows={[]}
+        data-testid="probe"
+        role="list"
+        aria-label="Other"
+        className="restyled"
+        style={{ width: 1 }}
+      />,
+    );
     const group = screen.getByTestId('probe');
     expect(group.getAttribute('role')).toBe('group');
     expect(group.getAttribute('aria-label')).toBe('Start');
@@ -632,14 +1093,36 @@ describe('Timeline props', () => {
   it('is typed closed', () => {
     // @ts-expect-error the timeline needs its accessible name
     const noLabel: TimelineProps = { domain: [0, 1], format: seconds, rows: [] };
-    // @ts-expect-error the label width comes from a closed set
-    const width: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], labelWidth: 100 };
-    // @ts-expect-error the chip width comes from a closed set
-    const meta: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], metaWidth: 200 };
-    // @ts-expect-error a span shape comes from a closed set
-    const shape: TimelineRow = { id: 'a', label: 'a', spans: [{ from: 0, to: 1, label: 'x', shape: 'wavy' }] };
-    // @ts-expect-error a consumer cannot restyle a kit part
-    const styled: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], style: { width: 1 } };
+    const width: TimelineProps = {
+      label: 'a',
+      domain: [0, 1],
+      format: seconds,
+      rows: [],
+      // @ts-expect-error the label width comes from a closed set
+      labelWidth: 100,
+    };
+    const meta: TimelineProps = {
+      label: 'a',
+      domain: [0, 1],
+      format: seconds,
+      rows: [],
+      // @ts-expect-error the chip width comes from a closed set
+      metaWidth: 200,
+    };
+    const shape: TimelineRow = {
+      id: 'a',
+      label: 'a',
+      // @ts-expect-error a span shape comes from a closed set
+      spans: [{ from: 0, to: 1, label: 'x', shape: 'wavy' }],
+    };
+    const styled: TimelineProps = {
+      label: 'a',
+      domain: [0, 1],
+      format: seconds,
+      rows: [],
+      // @ts-expect-error a consumer cannot restyle a kit part
+      style: { width: 1 },
+    };
     expect([noLabel, width, meta, shape, styled]).toHaveLength(5);
   });
 });
@@ -649,8 +1132,16 @@ describe('the Timeline examples', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
       expect(screen.getAllByRole('group').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+        name,
+      ).toEqual([]);
       unmount();
     }
   });
@@ -664,7 +1155,10 @@ describe('the Timeline stylesheet', () => {
   });
 
   it('shares the columns of the whole timeline with every row, so that the labels and the lanes line up', () => {
-    expect(declarationsOf(css, '.row')).toMatchObject({ 'grid-template-columns': 'subgrid', 'grid-column': '1 / -1' });
+    expect(declarationsOf(css, '.row')).toMatchObject({
+      'grid-template-columns': 'subgrid',
+      'grid-column': '1 / -1',
+    });
   });
 
   it('takes the two layers behind and over the rows out of the placement, so that they span every row', () => {
@@ -674,12 +1168,16 @@ describe('the Timeline stylesheet', () => {
   });
 
   it('gives the chip and the value columns widths that do not depend on the rows, so that stacked timelines line up', () => {
-    const columns = cssRules(css).map((entry) => entry.declarations['grid-template-columns'] ?? '').join('\n');
+    const columns = cssRules(css)
+      .map((entry) => entry.declarations['grid-template-columns'] ?? '')
+      .join('\n');
     expect(columns).not.toMatch(/fit-content|auto/u);
     expect(columns).toContain('72px');
     expect(columns).toContain('var(--_meta)');
     for (const width of ['160', '256']) {
-      expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(`${width}px`);
+      expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(
+        `${width}px`,
+      );
     }
   });
 
@@ -688,14 +1186,22 @@ describe('the Timeline stylesheet', () => {
     for (const selector of ['.span', '.tail']) {
       expect(declarationsOf(css, selector)['--_fill']).toBe('var(--ov-accent)');
       for (const hue of DATA_COLORS) {
-        expect(declarationsOf(css, `${selector}[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
+        expect(declarationsOf(css, `${selector}[data-ov-tone='${hue}']`)['--_fill']).toBe(
+          `var(--ov-data-${hue})`,
+        );
       }
     }
   });
 
   it('does not pinch an open span where it meets its tail, and fades toward the end in either direction of writing', () => {
-    expect(declarationsOf(css, '.span[data-ov-open=\'true\']')).toMatchObject({ 'border-start-end-radius': '0', 'border-end-end-radius': '0' });
-    expect(declarationsOf(css, '.tail')).toMatchObject({ 'border-start-start-radius': '0', 'border-end-start-radius': '0' });
+    expect(declarationsOf(css, ".span[data-ov-open='true']")).toMatchObject({
+      'border-start-end-radius': '0',
+      'border-end-end-radius': '0',
+    });
+    expect(declarationsOf(css, '.tail')).toMatchObject({
+      'border-start-start-radius': '0',
+      'border-end-start-radius': '0',
+    });
     expect(declarationsOf(css, '.tail')['background-image']).toContain('var(--_direction)');
     expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
     expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
@@ -703,35 +1209,68 @@ describe('the Timeline stylesheet', () => {
 
   it('takes the label width from the closed set', () => {
     for (const width of ['96', '130', '160', '200']) {
-      expect(declarationsOf(css, `.root[data-ov-label-width='${width}']`)['--_label']).toBe(`${width}px`);
+      expect(declarationsOf(css, `.root[data-ov-label-width='${width}']`)['--_label']).toBe(
+        `${width}px`,
+      );
     }
   });
 
   it('draws a waiting span hatched, never as colour alone', () => {
-    expect(declarationsOf(css, '.span[data-ov-shape=\'hatch\']')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(declarationsOf(css, ".span[data-ov-shape='hatch']")['background-image']).toMatch(
+      /^repeating-linear-gradient\(/u,
+    );
   });
 
   it('draws a window on the line of the row: a line of 1 px through a box as high as a bar, with a wall at each end, so that the marks of the row stand on it', () => {
-    const bracket = declarationsOf(css, '.span[data-ov-shape=\'bracket\']');
-    expect(bracket).toMatchObject({ 'border-style': 'none solid', 'border-radius': '0', 'background-color': 'transparent', 'background-size': '100% 1px', 'background-repeat': 'no-repeat' });
+    const bracket = declarationsOf(css, ".span[data-ov-shape='bracket']");
+    expect(bracket).toMatchObject({
+      'border-style': 'none solid',
+      'border-radius': '0',
+      'background-color': 'transparent',
+      'background-size': '100% 1px',
+      'background-repeat': 'no-repeat',
+    });
     expect(bracket['background-image']).toMatch(/^linear-gradient\(/u);
     // The box is the bar's (8 px on the middle of the row): the rule sets no place and no height of its own.
     expect(bracket['inset-block-start']).toBeUndefined();
     expect(bracket['block-size']).toBeUndefined();
-    expect(declarationsOf(css, '.span')).toMatchObject({ 'inset-block-start': 'calc(50% - 4px)', 'block-size': '8px' });
+    expect(declarationsOf(css, '.span')).toMatchObject({
+      'inset-block-start': 'calc(50% - 4px)',
+      'block-size': '8px',
+    });
   });
 
   it('ends the line of a capped window at the mark that caps it: no wall, and shorter by half of the mark', () => {
-    expect(declarationsOf(css, '.span[data-ov-capped=\'glyph\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 6px)' });
-    expect(declarationsOf(css, '.span[data-ov-capped=\'diamond\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 5px)' });
+    expect(declarationsOf(css, ".span[data-ov-capped='glyph']")).toMatchObject({
+      'border-inline-end-style': 'none',
+      'inline-size': 'calc(var(--_size, 0) * 1% - 6px)',
+    });
+    expect(declarationsOf(css, ".span[data-ov-capped='diamond']")).toMatchObject({
+      'border-inline-end-style': 'none',
+      'inline-size': 'calc(var(--_size, 0) * 1% - 5px)',
+    });
   });
 
   it('draws the caption in the first cell of the first row of the grid, beside the axis, on the line of its ticks', () => {
-    expect(declarationsOf(css, '.caption')).toMatchObject({ 'grid-row': '1', 'grid-column': '1', 'align-self': 'start', 'font-size': 'var(--ov-fs-12)', 'font-weight': '600', 'line-height': 'var(--ov-lh-16)', 'text-overflow': 'ellipsis' });
-    expect(declarationsOf(css, '.tick')).toMatchObject({ 'inset-block-start': '0', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)' });
+    expect(declarationsOf(css, '.caption')).toMatchObject({
+      'grid-row': '1',
+      'grid-column': '1',
+      'align-self': 'start',
+      'font-size': 'var(--ov-fs-12)',
+      'font-weight': '600',
+      'line-height': 'var(--ov-lh-16)',
+      'text-overflow': 'ellipsis',
+    });
+    expect(declarationsOf(css, '.tick')).toMatchObject({
+      'inset-block-start': '0',
+      'font-size': 'var(--ov-fs-12)',
+      'line-height': 'var(--ov-lh-16)',
+    });
   });
 
   it('draws cadence as a repeating tick of one box', () => {
-    expect(declarationsOf(css, '.cadence')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(declarationsOf(css, '.cadence')['background-image']).toMatch(
+      /^repeating-linear-gradient\(/u,
+    );
   });
 });

@@ -14,9 +14,24 @@ describe('a source a feed lists', () => {
       labels: { group: 'orders', part: 'app' },
       replay: 'replaying',
     };
-    expectTypeOf<LogFeedSource['state']>().toEqualTypeOf<'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed' | undefined>();
-    expectTypeOf<LogFeedSource['replay']>().toEqualTypeOf<'replaying' | 'live' | 'unknown' | undefined>();
-    expectTypeOf<LogFeedSource['labels']>().toEqualTypeOf<Readonly<Record<string, string>> | undefined>();
+    expectTypeOf<LogFeedSource['state']>().toEqualTypeOf<
+      | 'available'
+      | 'waiting'
+      | 'pending'
+      | 'connecting'
+      | 'streaming'
+      | 'reconnecting'
+      | 'ended'
+      | 'failed'
+      | 'removed'
+      | undefined
+    >();
+    expectTypeOf<LogFeedSource['replay']>().toEqualTypeOf<
+      'replaying' | 'live' | 'unknown' | undefined
+    >();
+    expectTypeOf<LogFeedSource['labels']>().toEqualTypeOf<
+      Readonly<Record<string, string>> | undefined
+    >();
     expectTypeOf<LogFeedSource['message']>().toEqualTypeOf<string | undefined>();
     expect([bare.state, full.state]).toEqual([undefined, 'waiting']);
   });
@@ -33,20 +48,31 @@ describe('a line a feed gives', () => {
     const old: LogFeedLine = { seq: 1, source: 'a', timestamp: '', text: 'x', level: undefined };
     const flagged: LogFeedLine = { ...old, replay: true, origin: 'system' };
     expectTypeOf<LogFeedLine['replay']>().toEqualTypeOf<boolean | undefined>();
-    expectTypeOf<LogFeedLine['origin']>().toEqualTypeOf<'current' | 'previous' | 'system' | undefined>();
+    expectTypeOf<LogFeedLine['origin']>().toEqualTypeOf<
+      'current' | 'previous' | 'system' | undefined
+    >();
     expect([old.replay, flagged.replay, flagged.origin]).toEqual([undefined, true, 'system']);
   });
 
   it('is not a line from an origin the view does not know', () => {
-    // @ts-expect-error `elsewhere` is none of `current`, `previous` and `system`
-    const odd: LogFeedLine = { seq: 1, source: 'a', timestamp: '', text: 'x', level: undefined, origin: 'elsewhere' };
+    const odd: LogFeedLine = {
+      seq: 1,
+      source: 'a',
+      timestamp: '',
+      text: 'x',
+      level: undefined,
+      // @ts-expect-error `elsewhere` is none of `current`, `previous` and `system`
+      origin: 'elsewhere',
+    };
     expect(odd.seq).toBe(1);
   });
 });
 
 describe('the snapshot of a feed', () => {
   it('lists sources that carry the new members as they are', () => {
-    expectTypeOf<LogFeedSnapshot['sources']>().toEqualTypeOf<readonly LogFeedSource[] | undefined>();
+    expectTypeOf<LogFeedSnapshot['sources']>().toEqualTypeOf<
+      readonly LogFeedSource[] | undefined
+    >();
   });
 });
 
@@ -54,7 +80,9 @@ describe('what a read gives', () => {
   it('may say whose lines were dropped, and a batch that says nothing of it is still a batch', () => {
     const old: LogFeedBatch = { lines: [], dropped: 3, held: 0 };
     const split: LogFeedBatch = { ...old, droppedBySource: { a: 2, b: 1 } };
-    expectTypeOf<LogFeedBatch['droppedBySource']>().toEqualTypeOf<Readonly<Record<string, number>> | undefined>();
+    expectTypeOf<LogFeedBatch['droppedBySource']>().toEqualTypeOf<
+      Readonly<Record<string, number>> | undefined
+    >();
     expect([old.droppedBySource, split.droppedBySource]).toEqual([undefined, { a: 2, b: 1 }]);
   });
 });

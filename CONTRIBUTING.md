@@ -37,6 +37,37 @@ Unsure where to start? Look for issues tagged with `good first issue`—these ar
 - **Testing**: Adding tests for new features or fixing bugs increases the stability of Omniview. We love tests!
 - **Documentation**: If your changes need documentation, please update it. Good documentation is key to user adoption.
 
+## Formatting
+
+UI code (TypeScript, JavaScript, CSS, JSON, YAML, HTML, Markdown) is formatted by Oxfmt. Run `pnpm format` before you commit; `pnpm lint` checks it. The rules are in `packages/omniviewdev-vite-plugin/oxfmt.json`, and `oxfmt.config.ts` says what is excluded. Go is formatted by `gofmt`, not by this.
+
+Not all of the tree is formatted yet. `oxfmt.pending.json` lists what is left: it only shrinks.
+
+A pull request that formats code holds only the formatter's output (and regenerated API reports), in one commit. After it is squash-merged, add the merged commit to `.git-blame-ignore-revs` in a follow-up pull request:
+
+```sh
+git fetch origin main
+git log -1 --format='# %s%n%H' <merged-sha> >> .git-blame-ignore-revs
+git config blame.ignoreRevsFile .git-blame-ignore-revs   # once per clone; GitHub reads the file by itself
+```
+
+### A branch that is behind a formatting pull request
+
+Format your own branch with the same rules first, then merge. `F` is the squash commit of the formatting pull request.
+
+```sh
+git fetch origin main
+git merge F~1                                    # everything before it; resolve real conflicts as usual
+git checkout F -- oxfmt.pending.json             # the list without the paths that F formats
+pnpm install --frozen-lockfile
+pnpm exec oxfmt --disable-nested-config --no-error-on-unmatched-pattern $(git diff --name-only --diff-filter=d F~1 HEAD)
+git commit -am "style: format before the merge"
+git merge -X ours F                              # both sides are formatted: your side wins where they overlap
+pnpm format && git diff --exit-code && pnpm lint  # nothing is left to format
+```
+
+A file that your branch deleted or moved still conflicts in the last merge: keep your side (`git rm <old path>`), then commit. A branch that changes published types also runs `api:update` for `@omniviewdev/runtime` or `@omniviewdev/kit`. If lint reports an unused disable comment, move the comment to the line it is for; do not let `--fix` remove it.
+
 ## Release notes
 
 The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.

@@ -7,12 +7,6 @@ const describe = defineOffer(actions, {
   requests: ['kind', 'name'],
   action: { kind: 'info' },
 });
-const facts = defineOffer(tabs, {
-  label: 'Facts',
-  requests: ['kind', 'name'],
-});
+const facts = defineOffer(tabs, { label: 'Facts', requests: ['kind', 'name'] });
 
-export default definePlugin({
-  id: 'fixture-npm-contributor',
-  offers: { describe, facts },
-});
+export default definePlugin({ id: 'fixture-npm-contributor', offers: { describe, facts } });

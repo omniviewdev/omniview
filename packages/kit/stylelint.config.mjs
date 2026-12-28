@@ -31,7 +31,8 @@ const layout = `(?:${layoutName}|${layoutCalc})`;
 const bleed = `calc\\(-1 \\* ${spacing}\\)`;
 const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
-const sides = (value) => `/^${value}(?: ${value}){0,3}$/`;
+// Any white space between two values: the formatter wraps a long shorthand onto a second line.
+const sides = (value) => `/^${value}(?:\\s+${value}){0,3}$/`;
 const colour = `(?:var\\(--ov-[a-z0-9-]+\\)|var\\(--_[a-z0-9-]+\\)|transparent|currentcolor|inherit|none)`;
 const colourFunctions = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix'];
 

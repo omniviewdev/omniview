@@ -48,17 +48,20 @@ const whole = (value) => Math.round(value);
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 const blockOf = (text, name) => {
-  const block = new RegExp(`^const ${name} = \\{\\n([\\s\\S]*?)^\\};$`, 'm').exec(text);
+  // One entry to a line, or a short table on the line of its name.
+  const block = new RegExp(`^const ${name} = \\{(?:\\n([\\s\\S]*?)^| (.*) )\\};$`, 'm').exec(text);
   if (block === null) throw new Error(`${CHECK} has no \`const ${name} = {\` block`);
-  return block[1];
+  return block[1] ?? block[2].split(/, (?=(?:'[a-z0-9-]+'|[a-z][a-zA-Z0-9]*): )/).map((entry) => `  ${entry}`).join('\n');
 };
 // A key is quoted when it has a hyphen (`'rail-fine': /.../`) and bare when it is one word (`reopened: /.../`).
-const keysOf = (block) => [...block.matchAll(/^ {2}(?:'([a-z0-9-]+)'|([a-z][a-zA-Z0-9]*)): /gm)].map((match) => match[1] ?? match[2]);
+const keysOf = (block) => [...block.matchAll(/^ {2}(?:'([a-z0-9-]+)'|([a-z][a-zA-Z0-9]*)):(?: |$)/gm)].map((match) => match[1] ?? match[2]);
 
 /** `{ phases: [id], controls: [{ run, proves: [name] }] }` from the text of the check, in the shape `SEAM_LIST=1` prints. */
 export function listFromText(text) {
   // A table of controls the plan does not know is a table of controls no job would run: name it here and in SEAM_LIST (the check prints which run makes it) before it can be added.
-  const KNOWN_TABLES = ['CONTROLS', 'SETTINGS_PARTS', 'PROCESS_CONTROLS', 'FAILED_CONTROLS', 'PAGE_CONTROLS', 'CONNECTIONS_CONTROLS', 'PT_CONTROLS', 'PORTS_CONTROLS', 'EXTENSIONS_CONTROLS', 'RENAME_CONTROLS', 'ACTIVITY_CONTROLS', 'CONNECTION_SETTINGS_CONTROLS', 'RECONNECT_CONTROLS', 'ISOLATION_CONTROLS', 'PROFILE_CONTROLS', 'WHERE_CONTROLS', 'INTEGRATION_CONTROLS', 'PROVIDERS_CONTROLS'];
+  const KNOWN_TABLES = ['CONTROLS', 'SETTINGS_PARTS', 'PROCESS_CONTROLS', 'FAILED_CONTROLS', 'PAGE_CONTROLS', 'CONNECTIONS_CONTROLS', 'PT_CONTROLS', 'PORTS_CONTROLS', 'EXTENSIONS_CONTROLS', 'RENAME_CONTROLS', 'ACTIVITY_CONTROLS', 'CONNECTION_SETTINGS_CONTROLS', 'RECONNECT_CONTROLS', 'ISOLATION_CONTROLS', 'PROFILE_CONTROLS', 'WHERE_CONTROLS', 'INTEGRATION_CONTROLS', 'PROVIDERS_CONTROLS',
+    // Not a table of its own: it names controls of INTEGRATION_CONTROLS by the file each plants its fault in.
+    'INTEGRATION_FILE_CONTROLS'];
   const unknown = [...text.matchAll(/^const ([A-Z][A-Z_]*_CONTROLS) = \{$/gm)].map((match) => match[1]).filter((name) => !KNOWN_TABLES.includes(name));
   if (unknown.length > 0) throw new Error(`${CHECK} has a table of negative controls that the plan does not know: ${unknown.join(', ')} (add it to listFromText in scripts/ci/seam-shards.mjs and to SEAM_LIST in the check, and its run to a unit of ${UNITS_FILE})`);
   const phases = /^const PHASE_IDS = \[\n([\s\S]*?)^\];$/m.exec(text);

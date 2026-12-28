@@ -104,6 +104,8 @@ export const PAGE_POINTS = ['host/resource-tab', 'host/resource-item', 'host/res
 /** Whether anything is offered at a point of the host that is at a resource: a page where nothing is loads no code for it and asks nothing. */
 export function useResourceOffers(...points: readonly string[]): boolean {
   const authority = useContext(ExtensionAuthorityContext);
+  // The points are the same names at every call of a place.
+  /* oxlint-disable react/exhaustive-deps */
   const subscribe = useCallback((notify: () => void) => {
     const stops = points.map(point => authority?.subscribePoint(point, notify));
     return () => {
@@ -111,8 +113,8 @@ export function useResourceOffers(...points: readonly string[]): boolean {
         stop?.();
       }
     };
-  // The points are the same names at every call of a place.
-  }, [authority]); // oxlint-disable-line react/exhaustive-deps
+  }, [authority]);
+  /* oxlint-enable react/exhaustive-deps */
   return useSyncExternalStore(subscribe, () => points.some(point => authority !== null && authority.point(point).length > 0));
 }
 

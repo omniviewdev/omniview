@@ -23,6 +23,7 @@
     "!oxlint/*.test.mjs",
     "oxlint.json",
     "oxlint-strict.json",
+    "oxfmt.json",
     "LICENSE"
   ],
   "scripts": {

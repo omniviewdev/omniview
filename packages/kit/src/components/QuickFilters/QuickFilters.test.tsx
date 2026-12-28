@@ -13,11 +13,22 @@ const FILTERS = [
 ] as const;
 
 const strip = (props: Partial<QuickFiltersProps> = {}) => (
-  <QuickFilters label="Item state" total={89} filters={FILTERS} selected={null} onSelect={() => undefined} {...props} />
+  <QuickFilters
+    label="Item state"
+    total={89}
+    filters={FILTERS}
+    selected={null}
+    onSelect={() => undefined}
+    {...props}
+  />
 );
 
 const chip = (name: string) => screen.getByRole('button', { name });
-const pressed = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
+const pressed = () =>
+  screen
+    .getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-pressed') === 'true')
+    .map((button) => button.textContent);
 
 describe('QuickFilters', () => {
   describe('the strip', () => {
@@ -25,7 +36,11 @@ describe('QuickFilters', () => {
       render(strip());
       const group = screen.getByRole('group', { name: 'Item state' });
       expect(group).toHaveProperty('dataset.ovRoving', 'row');
-      expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2']);
+      expect(
+        within(group)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2']);
     });
 
     it('lays its chips out in a row that wraps, 8 px apart and centred on the line', () => {
@@ -56,12 +71,28 @@ describe('QuickFilters', () => {
           ],
         }),
       );
-      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['All', 'Running', 'Pending 0']);
+      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'All',
+        'Running',
+        'Pending 0',
+      ]);
     });
 
     it('prints a count exactly as it is given, with its thousands grouped: it adds nothing up and rounds nothing', () => {
-      render(strip({ total: 1025, filters: [{ id: 'running', label: 'Running', count: 1000 }, { id: 'failed', label: 'Failed', count: 5025 }] }));
-      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['All 1,025', 'Running 1,000', 'Failed 5,025']);
+      render(
+        strip({
+          total: 1025,
+          filters: [
+            { id: 'running', label: 'Running', count: 1000 },
+            { id: 'failed', label: 'Failed', count: 5025 },
+          ],
+        }),
+      );
+      expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'All 1,025',
+        'Running 1,000',
+        'Failed 5,025',
+      ]);
     });
   });
 
@@ -89,7 +120,7 @@ describe('QuickFilters', () => {
       expect(onSelect.mock.calls).toEqual([['running'], [null]]);
     });
 
-    it('reports a click on the chip that is already selected: whether it clears the filter is the caller\'s rule', () => {
+    it("reports a click on the chip that is already selected: whether it clears the filter is the caller's rule", () => {
       const onSelect = vi.fn();
       render(strip({ onSelect, selected: 'failed' }));
       fireEvent.click(chip('Failed 3'));
@@ -126,10 +157,12 @@ describe('QuickFilters', () => {
       expect(pressed()).toEqual(['All 89']);
     });
 
-    it('reports a press on All, and keeps the strip one tab stop, on the first chip: leaving the narrowing is the caller\'s rule', () => {
+    it("reports a press on All, and keeps the strip one tab stop, on the first chip: leaving the narrowing is the caller's rule", () => {
       const onSelect = vi.fn();
       render(strip({ selected: null, narrowed: true, onSelect }));
-      expect(screen.getAllByRole('button').map((button) => button.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
+      expect(
+        screen.getAllByRole('button').map((button) => button.getAttribute('tabindex')),
+      ).toEqual(['0', '-1', '-1', '-1', '-1']);
       fireEvent.click(chip('All 89'));
       expect(onSelect.mock.calls).toEqual([[null]]);
     });
@@ -148,13 +181,27 @@ describe('QuickFilters', () => {
     });
 
     it('mutes a filter that has nothing in it: a state with no items is not highlighted', () => {
-      render(strip({ filters: [{ id: 'pending', label: 'Pending', count: 0, tone: 'warning' }, { id: 'failed', label: 'Failed', count: 0, tone: 'error' }] }));
+      render(
+        strip({
+          filters: [
+            { id: 'pending', label: 'Pending', count: 0, tone: 'warning' },
+            { id: 'failed', label: 'Failed', count: 0, tone: 'error' },
+          ],
+        }),
+      );
       expect(toneOf('Pending 0')).toBe('muted');
       expect(toneOf('Failed 0')).toBe('muted');
     });
 
     it('mutes a filter whose count is not known yet, and keeps a filter without a tone neutral while it has items', () => {
-      render(strip({ filters: [{ id: 'pending', label: 'Pending', tone: 'warning' }, { id: 'all-good', label: 'Healthy', count: 5 }] }));
+      render(
+        strip({
+          filters: [
+            { id: 'pending', label: 'Pending', tone: 'warning' },
+            { id: 'all-good', label: 'Healthy', count: 5 },
+          ],
+        }),
+      );
       expect(toneOf('Pending')).toBe('muted');
       expect(toneOf('Healthy 5')).toBeNull();
     });
@@ -163,7 +210,8 @@ describe('QuickFilters', () => {
   describe('the keyboard', () => {
     it('is one tab stop: the pressed chip, else the first, and the others are out of the tab order', () => {
       const { rerender } = render(strip({ selected: null }));
-      const tabindexes = () => screen.getAllByRole('button').map((button) => button.getAttribute('tabindex'));
+      const tabindexes = () =>
+        screen.getAllByRole('button').map((button) => button.getAttribute('tabindex'));
       expect(tabindexes()).toEqual(['0', '-1', '-1', '-1', '-1']);
       rerender(strip({ selected: 'failed' }));
       // the strip renders again with the new choice: the stop is where the focus last was, or else on the pressed chip
@@ -175,7 +223,8 @@ describe('QuickFilters', () => {
       act(() => {
         chip('Failed 3').focus();
       });
-      const key = (name: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key: name });
+      const key = (name: string) =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: name });
       key('ArrowRight');
       expect(document.activeElement).toBe(chip('Completed 2'));
       key('ArrowRight');
@@ -235,27 +284,89 @@ describe('QuickFilters', () => {
   it('has closed props: a label, the filters, a selection and a callback, no className, no style', () => {
     // Types only: these are never rendered.
     const accepted: QuickFiltersProps[] = [
-      { label: 'Item state', total: 89, filters: FILTERS, selected: null, narrowed: true, onSelect: () => undefined },
-      { label: 'Item state', total: 89, filters: FILTERS, selected: null, onSelect: () => undefined },
-      { label: 'Item state', total: undefined, filters: [{ id: 'a', label: 'A', count: undefined, tone: undefined }], selected: 'a', onSelect: (id) => id },
+      {
+        label: 'Item state',
+        total: 89,
+        filters: FILTERS,
+        selected: null,
+        narrowed: true,
+        onSelect: () => undefined,
+      },
+      {
+        label: 'Item state',
+        total: 89,
+        filters: FILTERS,
+        selected: null,
+        onSelect: () => undefined,
+      },
+      {
+        label: 'Item state',
+        total: undefined,
+        filters: [{ id: 'a', label: 'A', count: undefined, tone: undefined }],
+        selected: 'a',
+        onSelect: (id) => id,
+      },
     ];
     // @ts-expect-error a strip is named: the label is required
     const nameless: QuickFiltersProps = { filters: [], selected: null, onSelect: () => undefined };
-    // @ts-expect-error className is not a prop of a kit part
-    const withClass: QuickFiltersProps = { label: 'x', filters: [], selected: null, onSelect: () => undefined, className: 'x' };
-    // @ts-expect-error style is not a prop of a kit part
-    const withStyle: QuickFiltersProps = { label: 'x', filters: [], selected: null, onSelect: () => undefined, style: { gap: 1 } };
+    const withClass: QuickFiltersProps = {
+      label: 'x',
+      filters: [],
+      selected: null,
+      onSelect: () => undefined,
+      // @ts-expect-error className is not a prop of a kit part
+      className: 'x',
+    };
+    const withStyle: QuickFiltersProps = {
+      label: 'x',
+      filters: [],
+      selected: null,
+      onSelect: () => undefined,
+      // @ts-expect-error style is not a prop of a kit part
+      style: { gap: 1 },
+    };
     // @ts-expect-error the choice is controlled: a selection is required, null being All
     const uncontrolled: QuickFiltersProps = { label: 'x', filters: [], onSelect: () => undefined };
-    // @ts-expect-error a filter has an id and a label
-    const badFilter: QuickFiltersProps = { label: 'x', filters: [{ id: 'a' }], selected: null, onSelect: () => undefined };
-    // @ts-expect-error a tone outside the closed set
-    const unknownTone: QuickFiltersProps = { label: 'x', filters: [{ id: 'a', label: 'A', tone: 'blue' }], selected: null, onSelect: () => undefined };
-    // @ts-expect-error a count is a number
-    const textCount: QuickFiltersProps = { label: 'x', filters: [{ id: 'a', label: 'A', count: '3' }], selected: null, onSelect: () => undefined };
-    // @ts-expect-error narrowed is a boolean, not an id
-    const idNarrowed: QuickFiltersProps = { label: 'x', filters: [], selected: null, narrowed: 'folder', onSelect: () => undefined };
-    expect([accepted, nameless, withClass, withStyle, uncontrolled, badFilter, unknownTone, textCount, idNarrowed]).toHaveLength(9);
+    const badFilter: QuickFiltersProps = {
+      label: 'x',
+      // @ts-expect-error a filter has an id and a label
+      filters: [{ id: 'a' }],
+      selected: null,
+      onSelect: () => undefined,
+    };
+    const unknownTone: QuickFiltersProps = {
+      label: 'x',
+      // @ts-expect-error a tone outside the closed set
+      filters: [{ id: 'a', label: 'A', tone: 'blue' }],
+      selected: null,
+      onSelect: () => undefined,
+    };
+    const textCount: QuickFiltersProps = {
+      label: 'x',
+      // @ts-expect-error a count is a number
+      filters: [{ id: 'a', label: 'A', count: '3' }],
+      selected: null,
+      onSelect: () => undefined,
+    };
+    const idNarrowed: QuickFiltersProps = {
+      label: 'x',
+      filters: [],
+      selected: null,
+      // @ts-expect-error narrowed is a boolean, not an id
+      narrowed: 'folder',
+      onSelect: () => undefined,
+    };
+    expect([
+      accepted,
+      nameless,
+      withClass,
+      withStyle,
+      uncontrolled,
+      badFilter,
+      unknownTone,
+      textCount,
+      idNarrowed,
+    ]).toHaveLength(9);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -275,7 +386,9 @@ describe('QuickFilters', () => {
 });
 
 describe('a compact QuickFilters', () => {
-  const compact = (props: Partial<QuickFiltersProps> = {}) => <MenuHost>{strip({ compact: true, ...props })}</MenuHost>;
+  const compact = (props: Partial<QuickFiltersProps> = {}) => (
+    <MenuHost>{strip({ compact: true, ...props })}</MenuHost>
+  );
   const face = (name: string) => screen.getByRole('button', { name });
   const open = (name: string) => fireEvent.click(face(name), { detail: 1 });
   const entries = () => within(screen.getByRole('menu')).getAllByRole('menuitemradio');
@@ -291,7 +404,9 @@ describe('a compact QuickFilters', () => {
   it('says the chosen filter and its count on its face, and names the strip in front of them', () => {
     const { rerender } = render(compact());
     expect(face('Item state: All 89').textContent).toBe('All 89');
-    expect(face('Item state: All 89').querySelector('[data-ov-part="count-box"]')?.textContent).toBe('89');
+    expect(
+      face('Item state: All 89').querySelector('[data-ov-part="count-box"]')?.textContent,
+    ).toBe('89');
     rerender(compact({ selected: 'failed' }));
     expect(face('Item state: Failed 3').textContent).toBe('Failed 3');
     rerender(compact({ selected: 'archived' }));
@@ -312,21 +427,51 @@ describe('a compact QuickFilters', () => {
     render(compact({ selected: 'pending' }));
     open('Item state: Pending 4');
     expect(screen.getByRole('menu', { name: 'Item state' })).toBeTruthy();
-    expect(entries().map((entry) => entry.getAttribute('aria-label'))).toEqual(['All', 'Running', 'Pending', 'Failed', 'Completed']);
-    expect(entries().map((entry) => entry.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'false', 'false']);
-    expect(entries().map((entry) => entry.querySelector('[data-ov-part="count-box"]')?.textContent)).toEqual(['89', '80', '4', '3', '2']);
+    expect(entries().map((entry) => entry.getAttribute('aria-label'))).toEqual([
+      'All',
+      'Running',
+      'Pending',
+      'Failed',
+      'Completed',
+    ]);
+    expect(entries().map((entry) => entry.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'true',
+      'false',
+      'false',
+    ]);
+    expect(
+      entries().map((entry) => entry.querySelector('[data-ov-part="count-box"]')?.textContent),
+    ).toEqual(['89', '80', '4', '3', '2']);
   });
 
   it('checks no choice while the list is narrowed by something the strip does not hold and no filter is selected', () => {
     render(compact({ narrowed: true }));
     open('Item state: All 89');
-    expect(entries().map((entry) => entry.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'false', 'false']);
+    expect(entries().map((entry) => entry.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
   it('draws no count where it is not known, and a zero where it is zero', () => {
-    render(compact({ total: undefined, filters: [{ id: 'running', label: 'Running' }, { id: 'pending', label: 'Pending', count: 0 }] }));
+    render(
+      compact({
+        total: undefined,
+        filters: [
+          { id: 'running', label: 'Running' },
+          { id: 'pending', label: 'Pending', count: 0 },
+        ],
+      }),
+    );
     open('Item state: All');
-    expect(entries().map((entry) => entry.querySelector('[data-ov-part="count-box"]')?.textContent)).toEqual([undefined, undefined, '0']);
+    expect(
+      entries().map((entry) => entry.querySelector('[data-ov-part="count-box"]')?.textContent),
+    ).toEqual([undefined, undefined, '0']);
   });
 
   it('reports a choice as a chip does, the id of the filter and null for All, and changes nothing itself', () => {
@@ -342,7 +487,19 @@ describe('a compact QuickFilters', () => {
   });
 
   it('passes data-* attributes through to its button and nothing else', () => {
-    render(<MenuHost><QuickFilters label="Item state" total={89} filters={FILTERS} selected={null} compact onSelect={() => undefined} data-testid="probe" /></MenuHost>);
+    render(
+      <MenuHost>
+        <QuickFilters
+          label="Item state"
+          total={89}
+          filters={FILTERS}
+          selected={null}
+          compact
+          onSelect={() => undefined}
+          data-testid="probe"
+        />
+      </MenuHost>,
+    );
     expect(screen.getByTestId('probe')).toBe(face('Item state: All 89'));
   });
 });
@@ -359,11 +516,27 @@ type Row = {
   readonly compact?: string;
 };
 const MATRIX: Readonly<Record<string, Row>> = {
-  Default: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: 'All 89', adds: true },
-  FailedSelected: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: 'Failed 3', adds: true },
-  EmptyFilters: { chips: ['All 85', 'Running 80', 'Pending 0', 'Failed 3', 'Completed 2'], pressed: 'All 85', adds: true },
+  Default: {
+    chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'],
+    pressed: 'All 89',
+    adds: true,
+  },
+  FailedSelected: {
+    chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'],
+    pressed: 'Failed 3',
+    adds: true,
+  },
+  EmptyFilters: {
+    chips: ['All 85', 'Running 80', 'Pending 0', 'Failed 3', 'Completed 2'],
+    pressed: 'All 85',
+    adds: true,
+  },
   CountsUnknown: { chips: ['All', 'Running', 'Pending', 'Failed', 'Completed'], pressed: 'All' },
-  NarrowedElsewhere: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: null, adds: true },
+  NarrowedElsewhere: {
+    chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'],
+    pressed: null,
+    adds: true,
+  },
   Compact: { chips: [], pressed: null, compact: 'Item state: All 89' },
   CompactFailedSelected: { chips: [], pressed: null, compact: 'Item state: Failed 3' },
 };
@@ -381,10 +554,16 @@ describe('QuickFilters examples: the a11y matrix', () => {
         return;
       }
 
-      render(<MenuHost><Example /></MenuHost>);
+      render(
+        <MenuHost>
+          <Example />
+        </MenuHost>,
+      );
       if (row.compact !== undefined) {
         expect(screen.queryByRole('group')).toBeNull();
-        expect(screen.getByRole('button', { name: row.compact }).getAttribute('aria-haspopup')).toBe('menu');
+        expect(
+          screen.getByRole('button', { name: row.compact }).getAttribute('aria-haspopup'),
+        ).toBe('menu');
         expect(document.querySelector('[title]')).toBeNull();
         return;
       }
@@ -393,8 +572,14 @@ describe('QuickFilters examples: the a11y matrix', () => {
       const buttons = within(group).getAllByRole('button');
       expect(buttons.map((button) => button.textContent)).toEqual([...row.chips]);
       // every chip is a toggle with a name from its own text; exactly one is pressed
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)).toEqual(row.pressed === null ? [] : [row.pressed]);
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'false')).toHaveLength(row.chips.length - (row.pressed === null ? 0 : 1));
+      expect(
+        buttons
+          .filter((button) => button.getAttribute('aria-pressed') === 'true')
+          .map((button) => button.textContent),
+      ).toEqual(row.pressed === null ? [] : [row.pressed]);
+      expect(
+        buttons.filter((button) => button.getAttribute('aria-pressed') === 'false'),
+      ).toHaveLength(row.chips.length - (row.pressed === null ? 0 : 1));
       // one tab stop, on a chip
       expect(buttons.filter((button) => button.getAttribute('tabindex') === '0')).toHaveLength(1);
       // a state is never colour alone: every toned chip also says its state in words
@@ -403,9 +588,14 @@ describe('QuickFilters examples: the a11y matrix', () => {
       }
 
       if (row.adds === true) {
-        const counts = buttons.map((button) => Number(/(\d+)$/.exec(button.textContent ?? '')?.[1]));
+        const counts = buttons.map((button) =>
+          Number(/(\d+)$/.exec(button.textContent ?? '')?.[1]),
+        );
         const [total, ...states] = counts;
-        expect(states.reduce((sum, count) => sum + count, 0), 'the counts of the states add up to the count of All').toBe(total);
+        expect(
+          states.reduce((sum, count) => sum + count, 0),
+          'the counts of the states add up to the count of All',
+        ).toBe(total);
       }
 
       expect(document.querySelector('[title]')).toBeNull();

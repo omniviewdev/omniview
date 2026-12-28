@@ -17,14 +17,14 @@ const NEIGHBOURS = ['../tabs/json', '../tabs/persist', '../tabs/route', '../tabs
 const KIT_MATCH: Readonly<Record<string, true | undefined>> = {
   highlightText: true, scoreExactTextMatch: true, scoreTextMatch: true, searchWords: true, splitMatchedText: true, TextMatchFields: true, TextMatchPart: true, TextMatchRange: true,
 };
-const kitImports = /^import (?:type )?\{ ([^}]+) \} from '@omniviewdev\/kit';$/gm;
+const kitImports = /^import (?:type )?\{([^}]+)\} from '@omniviewdev\/kit';$/gm;
 
 describe('the model\'s sources', () => {
   it('imports only its siblings, the plain helpers of core, and the shared text matcher', () => {
     expect(sources.length).toBeGreaterThan(8);
     for (const { name, text } of sources.filter((source) => source.name !== 'testing.ts')) {
       const checked = text.replace(kitImports, (declaration: string, members: string) =>
-        members.split(', ').every((member) => KIT_MATCH[/^(?:type )?(\w+)/.exec(member)?.[1] ?? ''] === true) ? '' : declaration,
+        members.split(',').map((member) => member.trim()).filter(Boolean).every((member) => KIT_MATCH[/^(?:type )?(\w+)/.exec(member)?.[1] ?? ''] === true) ? '' : declaration,
       );
       const foreign = imports(checked).filter((specifier) => !specifier.startsWith('./') && !NEIGHBOURS.includes(specifier));
       expect({ name, foreign }).toEqual({ name, foreign: [] });
