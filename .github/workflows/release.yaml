@@ -180,9 +180,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release/*
-          # Text a person needs before updating; the generated list follows it. A tag without a file gets the list alone.
+          # Written notes are the whole text (CONTRIBUTING.md, "Release notes"). Only a tag without a file gets GitHub's list of commits.
           body_path: .github/release-notes/${{ github.ref_name }}.md
-          generate_release_notes: true
+          generate_release_notes: ${{ hashFiles(format('.github/release-notes/{0}.md', github.ref_name)) == '' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
