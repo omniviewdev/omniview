@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -79,8 +80,8 @@ func WriteSwitchSeed(targetRoot, sourceRoot string) (err error) {
 	return nil
 }
 
-// SwitchCopyPending says that root holds the request of a switch that was never
-// finished and nothing else: the channel has no data of its own.
+// SwitchCopyPending says that root holds the request of a switch that was never finished, and beside it at most what a copy that failed left:
+// the channel has no data of its own.
 func SwitchCopyPending(root string) (bool, error) {
 	info, err := os.Lstat(root)
 	if os.IsNotExist(err) {
@@ -92,11 +93,56 @@ func SwitchCopyPending(root string) (bool, error) {
 	if !info.IsDir() {
 		return false, nil
 	}
+	request, err := os.Lstat(filepath.Join(root, SwitchSeedFile))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect switch seed: %w", err)
+	}
+	if !request.Mode().IsRegular() {
+		return false, nil
+	}
+	installed, err := installedEntries(root)
+	if err != nil {
+		return false, err
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return false, fmt.Errorf("read switch target: %w", err)
 	}
-	return len(entries) == 1 && entries[0].Name() == SwitchSeedFile && entries[0].Type().IsRegular(), nil
+	for _, entry := range entries {
+		name := entry.Name()
+		if name != SwitchSeedFile && (name != switchStagingDir || !entry.IsDir()) && !slices.Contains(installed, name) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// installedEntries names what a copy that stopped had already moved from staging into root. A list that cannot be decoded, such as one that a
+// power loss cut off, names nothing.
+func installedEntries(root string) ([]string, error) {
+	staging := filepath.Join(root, switchStagingDir)
+	data, err := os.ReadFile(filepath.Join(staging, switchStagingEntries))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read switch staging: %w", err)
+	}
+	var names []string
+	if json.Unmarshal(data, &names) != nil {
+		names = nil
+	}
+	return slices.DeleteFunc(names, func(name string) bool {
+		if !isSwitchEntryName(name) || !isSeedTopLevel(name) {
+			return true
+		}
+		// An entry that is no longer staged was installed.
+		_, stagedErr := os.Lstat(filepath.Join(staging, name))
+		return !errors.Is(stagedErr, fs.ErrNotExist)
+	}), nil
 }
 
 // ErrSwitchCopyWanted refuses to drop a request whose own app is open: that app may still restart into the channel.
@@ -134,8 +180,8 @@ func DiscardPendingSwitchCopy(root, ownRoot string) error {
 			return ErrSwitchCopyWanted
 		}
 	}
-	if err = os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil {
-		return fmt.Errorf("remove switch seed: %w", err)
+	if err = DropSwitchCopy(root); err != nil {
+		return err
 	}
 	if err = os.Remove(root); err != nil {
 		return fmt.Errorf("remove switch target: %w", err)
@@ -300,46 +346,24 @@ func isSwitchEntryName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && name != switchStagingEntries
 }
 
-// DropSwitchCopy gives up the copy that root asks for, after ApplySwitchSeed failed: what was already put in place, what is staged and the request
-// go, and the channel starts with what it had without the copy. The caller holds the guard of LockSwitchProfile.
+// DropSwitchCopy gives up the copy that root asks for: what was already put in place, what is staged and the request go, and the channel starts
+// with what it had without the copy. The caller holds the guard of LockSwitchProfile.
 func DropSwitchCopy(root string) error {
-	staging := filepath.Join(root, switchStagingDir)
-	if err := removeInstalledEntries(root, staging); err != nil {
+	installed, err := installedEntries(root)
+	if err != nil {
 		return err
 	}
+	for _, name := range installed {
+		if removeErr := removeCopied(filepath.Join(root, name)); removeErr != nil {
+			return fmt.Errorf("remove copied entry %q: %w", name, removeErr)
+		}
+	}
+	staging := filepath.Join(root, switchStagingDir)
 	if err := errors.Join(removeStagedDatabase(staging), removeCopied(staging)); err != nil {
 		return fmt.Errorf("remove switch staging: %w", err)
 	}
 	if err := os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove switch seed: %w", err)
-	}
-	return nil
-}
-
-// removeInstalledEntries removes from root what a copy that stopped had already moved there from staging.
-func removeInstalledEntries(root, staging string) error {
-	data, err := os.ReadFile(filepath.Join(staging, switchStagingEntries))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read switch staging: %w", err)
-	}
-	var names []string
-	if err = json.Unmarshal(data, &names); err != nil {
-		return fmt.Errorf("decode switch staging: %w", err)
-	}
-	for _, name := range names {
-		if !isSwitchEntryName(name) || !isSeedTopLevel(name) {
-			continue
-		}
-		// An entry that is no longer staged was installed.
-		if _, stagedErr := os.Lstat(filepath.Join(staging, name)); !errors.Is(stagedErr, fs.ErrNotExist) {
-			continue
-		}
-		if removeErr := removeCopied(filepath.Join(root, name)); removeErr != nil {
-			return fmt.Errorf("remove copied entry %q: %w", name, removeErr)
-		}
 	}
 	return nil
 }

@@ -1063,3 +1063,61 @@ func TestQuitTakesBackTheCopyAfterARestartThatStartedNoHelper(t *testing.T) {
 		t.Fatalf("the other channel still has the request after the quit: %v", err)
 	}
 }
+
+// A quit does not wait for a switch under way, which may not unwind before the process ends: here it is held where the window is told of the
+// download, with the other channel's guard.
+func TestQuitDuringTheDownloadTakesBackTheCopy(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
+	s := started()
+	downloading, quit := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	s.emit = func(_ string, data any) {
+		if status, ok := data.(UpdateStatus); ok && status.State == string(wailsupdater.StateDownloading) {
+			once.Do(func() {
+				close(downloading)
+				<-quit
+			})
+		}
+	}
+	switched := make(chan error, 1)
+	go func() { switched <- s.SwitchChannel("nightly", true) }()
+	<-downloading
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	left := fileExists(target)
+	close(quit)
+	<-switched
+	if left {
+		t.Fatal("the other channel still has the request when the quit is over")
+	}
+}
+
+// A switch that had not asked for its copy when the app quit asks for none.
+func TestASwitchAsksForNoCopyOnceTheAppQuits(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
+	s := started()
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SwitchChannel("nightly", true)
+	if fileExists(target) {
+		t.Fatal("a request to copy outlives the app")
+	}
+}
+
+// After a declined restart a downloaded update is installed by opening the app again; a switch is not, and the words must not say so.
+func TestADeclinedSwitchSaysToSwitchAgain(t *testing.T) {
+	s, _ := switchedWithACopy(t)
+	s.restartApp = func(context.Context) error { return nil }
+	if err := s.Restart(false); err != nil {
+		t.Fatal(err)
+	}
+	s.abandonRestart()
+	again := s.Restart(false)
+	for _, said := range []string{s.Status().Error, fmt.Sprint(again)} {
+		if said != "Quit and open Omniview, then switch channels again" {
+			t.Errorf("a declined switch says %q", said)
+		}
+	}
+}

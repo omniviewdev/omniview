@@ -75,6 +75,9 @@ type UpdateService struct {
 	// last restart was started.
 	copyTarget  string
 	helperSince time.Time
+	// copyGuarded is the state root whose guard a switch under way holds, and quitting says that the app ends: no copy is asked for any more.
+	copyGuarded string
+	quitting    bool
 	// freeSpace replaces diskspace.Available in tests.
 	freeSpace  func(path string) (uint64, error)
 	restarting bool
@@ -196,6 +199,7 @@ func (s *UpdateService) ServiceShutdown() error {
 		s.cancel()
 	}
 	s.mu.Lock()
+	s.quitting = true
 	if s.operationCancel != nil {
 		s.operationCancel()
 	}
@@ -228,11 +232,16 @@ func (s *UpdateService) takeBackCopy() {
 		return
 	}
 	s.copyTarget = ""
+	// A switch that is still under way holds the guard for this app, and may not unwind before the app ends.
+	guarded := s.copyGuarded == target
 	s.mu.Unlock()
-	release, err := instance.LockSwitchProfile(context.Background(), target)
-	if err != nil {
-		log.Printf("take back channel copy: %v", err)
-		return
+	release := func() error { return nil }
+	if !guarded {
+		var err error
+		if release, err = instance.LockSwitchProfile(context.Background(), target); err != nil {
+			log.Printf("take back channel copy: %v", err)
+			return
+		}
 	}
 	if discardErr := instance.DiscardPendingSwitchCopy(target, s.root); discardErr != nil {
 		log.Printf("take back channel copy: %v", discardErr)
@@ -701,6 +710,12 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	if err != nil {
 		return err
 	}
+	// Runs after the guard is let go.
+	defer func() {
+		s.mu.Lock()
+		s.copyGuarded = ""
+		s.mu.Unlock()
+	}()
 	defer func() {
 		releaseErr := releaseGuard()
 		switch {
@@ -756,7 +771,7 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		}
 	}()
 	if copyCurrentData {
-		if err = instance.WriteSwitchSeed(targetRoot, s.root); err != nil {
+		if err = s.askForCopy(targetRoot); err != nil {
 			return err
 		}
 		defer func() {
@@ -768,15 +783,27 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 				}
 			}
 		}()
-		s.mu.Lock()
-		s.copyTarget = targetRoot
-		s.mu.Unlock()
 	}
 	if !downloaded {
 		if err = s.download(ctx, release); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// askForCopy leaves the request to copy this app's data for the channel at targetRoot, whose guard the caller holds. An app that quits asks for
+// none: the request would outlive it.
+func (s *UpdateService) askForCopy(targetRoot string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.quitting {
+		return context.Canceled
+	}
+	if err := instance.WriteSwitchSeed(targetRoot, s.root); err != nil {
+		return err
+	}
+	s.copyTarget, s.copyGuarded = targetRoot, targetRoot
 	return nil
 }
 
@@ -863,7 +890,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	gaveUp := s.gaveUp
 	s.mu.Unlock()
 	if gaveUp {
-		return errors.New(restartGivenUp)
+		return errors.New(givenUpWords(switching))
 	}
 	if restarting {
 		return wailsupdater.ErrRestartPending
@@ -1022,8 +1049,19 @@ func removeProfileContents(root *os.Root) error {
 	return nil
 }
 
-// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
-const restartGivenUp = "Quit and open Omniview to install the update"
+// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process. A switch of channels is not
+// kept for the next start, as a downloaded update is.
+const (
+	restartGivenUp = "Quit and open Omniview to install the update"
+	switchGivenUp  = "Quit and open Omniview, then switch channels again"
+)
+
+func givenUpWords(switching bool) string {
+	if switching {
+		return switchGivenUp
+	}
+	return restartGivenUp
+}
 
 // replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
 func (s *UpdateService) replaces() bool {
@@ -1041,7 +1079,7 @@ func (s *UpdateService) abandonRestart() {
 		return
 	}
 	s.helper, s.restarting, s.discard = false, false, ""
-	s.gaveUp, s.lastError = true, restartGivenUp
+	s.gaveUp, s.lastError = true, givenUpWords(s.switchTarget != "")
 	resume := s.resumeRestart
 	s.mu.Unlock()
 	// It was declined, and did not fail to start.
