@@ -385,3 +385,22 @@ func TestAPersonEndsAnAgentsStartAndKeepsTheirOwn(t *testing.T) {
 		require.False(t, m.ctrl.FirstStartRuns(comebackPlugin, "on"))
 	})
 }
+
+// A refused login is kept through a stop of its plugin, and not for the plugin that is installed after it under its id.
+func TestAnUninstallForgetsARefusedLogin(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := lockScopeProvider("route")
+	provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, resourcev2.NewError(unauthorizedCode, "")
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	_, err := ctrl.LoadConnections(testInvocationContext(), "p1")
+	require.NoError(t, err)
+	_, err = ctrl.StartConnection(testInvocationContext(), "p1", "route")
+	require.Error(t, err)
+
+	require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta()))
+	require.NotNil(t, ctrl.LoginRefused("p1", "route"), "a stop keeps it")
+	require.NoError(t, ctrl.OnPluginUninstalled("p1"))
+	require.Nil(t, ctrl.LoginRefused("p1", "route"))
+}
