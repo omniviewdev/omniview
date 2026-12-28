@@ -78,6 +78,7 @@ import (
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/signalshost"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -170,7 +171,7 @@ func newUICapabilityControllers(
 	resourceController resource.Controller,
 	resourceUIRealm invocation.ContextScope,
 ) (exec.Controller, networker.Controller, pluginlogs.Controller, pluginlogsv2.Controller, pluginmetric.Controller) {
-	admitReference := uiReferenceAdmitter(resourceController, resourceUIRealm)
+	admitReference := signalshost.UIReferenceAdmitter(resourceController, resourceUIRealm)
 	execController := exec.NewController(log, settingsProvider, resourceController)
 	networkerController := networker.NewController(log, settingsProvider, resourceController)
 	logsController := pluginlogs.NewController(log, settingsProvider, resourceController)
@@ -1122,7 +1123,7 @@ func main() {
 		return windowService.Focus(window.MainWindowName)
 	}
 	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
-	approver := credentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
+	approver := signalshost.CredentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
 		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
 		if admitErr != nil {
 			return invocation.Principal{}, admitErr
@@ -1139,33 +1140,33 @@ func main() {
 		return name
 	})
 	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
-	resourceController.SetWindowFocused(windowFocused)
-	names := connectionNames(resourceController, resourceUIRealm, pluginName)
+	resourceController.SetWindowFocused(signalshost.WindowFocused)
+	names := signalshost.ConnectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
 	// connection change and source retirement. The checks, which are built below, say what is connected.
 	var checkHost *resource.CheckHost
 	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
-	sourceQuestions := configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) })
-	signals, err := newHostSignals(log, graphAccess, signalLending{Policy: graphAccess, borrowers: func(owner string) []string {
+	sourceQuestions := signalshost.ConfigApproverFor(approver, broker, func(open bool) { app.Event.Emit(signalshost.AskingTopic, strconv.FormatBool(open)) })
+	signals, err := signalshost.NewHostSignals(log, graphAccess, signalshost.SignalLending{Policy: graphAccess, BorrowersOf: func(owner string) []string {
 		return plugin.BorrowersOf(pluginManager, owner)
 	}}, connected, authenticatedWindows,
-		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
+		signalshost.UIReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, formPress(resourceController.FormStands))
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, signalshost.ScopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, signalshost.FormPress(resourceController.FormStands))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
 	// A grant's question about a connection goes with the connection.
-	closed := newClosings()
-	resourceController.OnCatalogRetired(closed.closed)
+	closed := signalshost.NewClosings()
+	resourceController.OnCatalogRetired(closed.Closed)
 	resourceController.OnCatalogRetired(activityService.EndRunLogs)
-	signals.retireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
-		closed.closed(pluginID, connectionID)
+	signals.RetireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
+		closed.Closed(pluginID, connectionID)
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
-	app.OnShutdown(signals.close)
+	app.OnShutdown(signals.Close)
 	app.OnShutdown(visualArtwork.Close)
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
 	var checkDatabase checksettings.Database
@@ -1206,7 +1207,7 @@ func main() {
 		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
 		Covered:     checkEvents.Changed,
 		Sinks:       nil,
-		Signals:     signals.checks,
+		Signals:     signals.Checks,
 		Lending:     pluginLending,
 	})
 	if checkHostErr != nil {
@@ -1260,7 +1261,7 @@ func main() {
 		Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return problemsdesktop.AccessOf(checkHost).Record }),
 	})
 	pageSignals := contextsource.New(contextsource.Config{
-		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		Hub: signals.Hub, Serves: signals.Checks.Serves, Now: time.Now,
 		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
 	})
 	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
@@ -1439,7 +1440,7 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
-		signals.controller,
+		signals.Controller,
 		resourceBoundary,
 		nil,
 		settingsProvider,
@@ -1471,11 +1472,11 @@ func main() {
 	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
-	pluginManager.AddUninstallObserver(signals.uninstalls)
+	pluginManager.AddUninstallObserver(signals.Uninstalls)
 	// The hub lends and binds the sign-ins of datasources, and removes what an earlier run left of set-ups that did not finish, before any plugin starts.
-	signals.hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
+	signals.Hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
 	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
-	plugin.OnBoundSecretChange(pluginManager, signals.hub.SignInChanged)
+	plugin.OnBoundSecretChange(pluginManager, signals.Hub.SignInChanged)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.
@@ -1658,7 +1659,7 @@ func main() {
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := plugin.NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
 	// Held signal payloads come first: the plugin handler answers every other path under /_/.
-	pluginAssets = signals.payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
+	pluginAssets = signals.Payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
@@ -1720,14 +1721,14 @@ func main() {
 	}
 	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
-	// development instance's approver says yes, and every other instance's asks in the consent window (credentialApprover).
-	if grants, ok := approver.(*grantApprover); ok {
-		grants.about = grantAbout(names, signals.service)
-		grants.watch = closed.watch
-		if plugins, told := pluginManager.(pluginPhases); told {
-			ends := pluginEnds(plugins)
-			grants.watch = func(pluginID, connectionID string, gone func()) func() {
-				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.watch(pluginID, connectionID, gone)
+	// development instance's approver says yes, and every other instance's asks in the consent window (signalshost.CredentialApprover).
+	if grants, isGrants := approver.(*signalshost.GrantApprover); isGrants {
+		grants.About = signalshost.GrantAbout(names, signals.Service)
+		grants.Watch = closed.Watch
+		if plugins, told := pluginManager.(signalshost.PluginPhases); told {
+			ends := signalshost.PluginEnds(plugins)
+			grants.Watch = func(pluginID, connectionID string, gone func()) func() {
+				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.Watch(pluginID, connectionID, gone)
 				return func() {
 					endWatch()
 					closeWatch()
@@ -1743,8 +1744,8 @@ func main() {
 			return openErr == nil && result.Opened
 		})
 	// A question about a data source names the credential that its slot holds.
-	if asked, ok := sourceQuestions.(*signalsApprover); ok {
-		asked.bound = boundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
+	if asked, isSignals := sourceQuestions.(*signalshost.SignalsApprover); isSignals {
+		asked.Bound = signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
 	}
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -1971,7 +1972,7 @@ func main() {
 			},
 		}),
 		application.NewService(viewData),
-		application.NewService(signals.service),
+		application.NewService(signals.Service),
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),

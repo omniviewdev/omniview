@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"cmp"
@@ -26,11 +26,11 @@ type autoApprover struct{}
 
 func (autoApprover) ApproveGrant(context.Context, plugin.GrantRequest) error { return nil }
 
-// credentialApprover selects who answers the question whether a plugin may read a credential, from the descriptor that instance.Resolve
+// CredentialApprover selects who answers the question whether a plugin may read a credential, from the descriptor that instance.Resolve
 // made for the instance and from nothing else, as credentialCustody selects the key custody: a development instance is the one whose
 // descriptor keycustody.DevelopmentFrom accepts (Kind "development" on the "local" channel, with a workspace), and it gets the
-// autoApprover. Every other instance, a production one and one that is neither, gets a person, in the consent window (grantApprover).
-func credentialApprover(
+// autoApprover. Every other instance, a production one and one that is neither, gets a person, in the consent window (GrantApprover).
+func CredentialApprover(
 	descriptor devcontract.InstanceDescriptor, window *actions.Broker, asker func(context.Context) (invocation.Principal, error),
 ) plugin.GrantApprover {
 	if _, err := keycustody.DevelopmentFrom(descriptor); err == nil {
@@ -39,28 +39,28 @@ func credentialApprover(
 	return newGrantApprover(window, asker)
 }
 
-// grantApprover puts the question whether a plugin may read a credential in the host's consent window, under the rules of a questionGate. The question is withdrawn
+// GrantApprover puts the question whether a plugin may read a credential in the host's consent window, under the rules of a questionGate. The question is withdrawn
 // when the window that asked closes, when the plugin stops running and when the connection that the binding is for is closed: a withdrawal is no refusal.
-type grantApprover struct {
+type GrantApprover struct {
 	questionGate
 	// asker is the window that a call came from.
 	asker func(context.Context) (invocation.Principal, error)
-	// watch has gone called when the plugin ends or the connection is closed, and answers what ends the watch.
-	watch func(pluginID, connectionID string, gone func()) (stop func())
-	// about fills what the host knows of where the credential would be used, and fails when that cannot be told: nothing is asked then.
-	about func(context.Context, *plugin.GrantRequest) error
+	// Watch has gone called when the plugin ends or the connection is closed, and answers what ends the watch.
+	Watch func(pluginID, connectionID string, gone func()) (stop func())
+	// About fills what the host knows of where the credential would be used, and fails when that cannot be told: nothing is asked then.
+	About func(context.Context, *plugin.GrantRequest) error
 }
 
-func newGrantApprover(window *actions.Broker, asker func(context.Context) (invocation.Principal, error)) *grantApprover {
-	return &grantApprover{
+func newGrantApprover(window *actions.Broker, asker func(context.Context) (invocation.Principal, error)) *GrantApprover {
+	return &GrantApprover{
 		questionGate: newQuestionGate(window), asker: asker,
-		watch: func(string, string, func()) func() { return func() {} },
-		about: func(context.Context, *plugin.GrantRequest) error { return nil },
+		Watch: func(string, string, func()) func() { return func() {} },
+		About: func(context.Context, *plugin.GrantRequest) error { return nil },
 	}
 }
 
 // ApproveGrant answers nil only when a person pressed the button that allows the question as it was shown, in time.
-func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRequest) error {
+func (a *GrantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRequest) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -69,13 +69,13 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 		return plugin.ErrCredentialGrantNoWindow
 	}
 	asked := request
-	if err = a.about(ctx, &request); err != nil || request.Covered {
+	if err = a.About(ctx, &request); err != nil || request.Covered {
 		return err
 	}
 	standing, gone := context.WithCancel(ctx)
 	defer gone()
 	defer context.AfterFunc(principal.WindowLifetime(), gone)()
-	defer a.watch(request.Plugin, request.ConnectionID, gone)()
+	defer a.Watch(request.Plugin, request.ConnectionID, gone)()
 	question, err := grantConfirmation(request, principal.Owner())
 	if err != nil {
 		return err
@@ -100,8 +100,8 @@ func (a *grantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 }
 
 // stands reads again what the question showed: a yes is to that, and an address that is another by now is not allowed by it.
-func (a *grantApprover) stands(ctx context.Context, asked, shown plugin.GrantRequest) error {
-	if err := a.about(ctx, &asked); err != nil {
+func (a *GrantApprover) stands(ctx context.Context, asked, shown plugin.GrantRequest) error {
+	if err := a.About(ctx, &asked); err != nil {
 		return err
 	}
 	if asked.ConnectionName != shown.ConnectionName || !slices.Equal(asked.SendsTo, shown.SendsTo) || !slices.Equal(asked.MayName, shown.MayName) {
@@ -135,8 +135,8 @@ func grantConfirmation(request plugin.GrantRequest, session string) (access.Conf
 	return out, nil
 }
 
-// closings tells the questions that stand of the connections and plugins that go.
-type closings struct {
+// Closings tells the questions that stand of the connections and plugins that go.
+type Closings struct {
 	mu       sync.Mutex
 	watching map[*closingWatch]struct{}
 }
@@ -146,11 +146,11 @@ type closingWatch struct {
 	gone               func()
 }
 
-func newClosings() *closings {
-	return &closings{mu: sync.Mutex{}, watching: map[*closingWatch]struct{}{}}
+func NewClosings() *Closings {
+	return &Closings{mu: sync.Mutex{}, watching: map[*closingWatch]struct{}{}}
 }
 
-func (c *closings) watch(pluginID, connectionID string, gone func()) func() {
+func (c *Closings) Watch(pluginID, connectionID string, gone func()) func() {
 	watch := &closingWatch{plugin: pluginID, connection: connectionID, gone: gone}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -162,8 +162,8 @@ func (c *closings) watch(pluginID, connectionID string, gone func()) func() {
 	}
 }
 
-// closed tells of a connection, of every connection of a plugin when it names none, and of everything when it names no plugin. It does not wait for anything.
-func (c *closings) closed(pluginID, connectionID string) {
+// Closed tells of a connection, of every connection of a plugin when it names none, and of everything when it names no plugin. It does not wait for anything.
+func (c *Closings) Closed(pluginID, connectionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for watch := range c.watching {
@@ -173,14 +173,14 @@ func (c *closings) closed(pluginID, connectionID string) {
 	}
 }
 
-// pluginPhases is what the plugin manager says of whether a plugin runs.
-type pluginPhases interface {
+// PluginPhases is what the plugin manager says of whether a plugin runs.
+type PluginPhases interface {
 	OnPluginPhaseChange(changed func()) (stop func())
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 }
 
-// pluginEnds watches for the plugin of a question to stop running. A built-in has no record, and no phase to leave.
-func pluginEnds(plugins pluginPhases) func(pluginID, connectionID string, gone func()) func() {
+// PluginEnds watches for the plugin of a question to stop running. A built-in has no record, and no phase to leave.
+func PluginEnds(plugins PluginPhases) func(pluginID, connectionID string, gone func()) func() {
 	return func(pluginID, _ string, gone func()) func() {
 		running := func() bool {
 			info, err := plugins.GetPlugin(pluginID)

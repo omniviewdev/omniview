@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"cmp"
@@ -44,19 +44,19 @@ const (
 	removalTailLines = 5
 	// maxTitleHost is the most of a host that a title says, and titleHostStart how much of it is the start: the rest is the end, which says whose host it is.
 	maxTitleHost, titleHostStart = 64, 16
-	// askingTopic is the event that says to the windows that a question of datasource settings is up ("true") or gone ("false"), so that the window that waits says so.
-	askingTopic = "signals/asking"
+	// AskingTopic is the event that says to the windows that a question of datasource settings is up ("true") or gone ("false"), so that the window that waits says so.
+	AskingTopic = "signals/asking"
 )
 
-// configApproverFor is who answers the questions of datasource settings: whoever answers those of credential grants. A development instance says yes to both, and every
+// ConfigApproverFor is who answers the questions of datasource settings: whoever answers those of credential grants. A development instance says yes to both, and every
 // other puts them in the host's consent window, where every other question of the host is asked. An instance with neither does nothing that asks. asking hears that a
 // question is up, and that it is gone.
-func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, asking func(open bool)) hubsignals.ConfigApprover {
+func ConfigApproverFor(grants plugin.GrantApprover, window *actions.Broker, asking func(open bool)) hubsignals.ConfigApprover {
 	switch approver := grants.(type) {
 	case autoApprover:
 		return approver
-	case *grantApprover:
-		return &signalsApprover{questionGate: newQuestionGate(window), asking: asking, bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+	case *GrantApprover:
+		return &SignalsApprover{questionGate: newQuestionGate(window), asking: asking, Bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 		}}
 	}
@@ -66,16 +66,16 @@ func configApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 // ApproveConfig says yes for a development instance.
 func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { return nil }
 
-// signalsApprover puts a question about datasource settings in the host's consent window, under the rules of a questionGate. Every failure is a no.
-type signalsApprover struct {
+// SignalsApprover puts a question about datasource settings in the host's consent window, under the rules of a questionGate. Every failure is a no.
+type SignalsApprover struct {
 	questionGate
 	asking func(open bool)
-	// bound is what the datasource's slot holds, and an error where the host cannot say.
-	bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)
+	// Bound is what the datasource's slot holds, and an error where the host cannot say.
+	Bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)
 }
 
 // ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
-func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals.ConfigQuestion) error {
+func (a *SignalsApprover) ApproveConfig(ctx context.Context, question hubsignals.ConfigQuestion) error {
 	title, message, fits := configQuestionText(question)
 	if !fits {
 		return hubsignals.ErrQuestionTooLong
@@ -99,11 +99,11 @@ func (a *signalsApprover) ApproveConfig(ctx context.Context, question hubsignals
 }
 
 // held is what the datasource's slot holds, where the question says it. Where the host cannot, every operation that would send it is refused.
-func (a *signalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+func (a *SignalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 	if q.SignIn != nil || q.CredentialSlot == "" {
 		return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 	}
-	held, err := a.bound(ctx, q)
+	held, err := a.Bound(ctx, q)
 	if err == nil {
 		return held, nil
 	}

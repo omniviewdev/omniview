@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -51,24 +51,24 @@ func (s lockedSink) End(cause hubsignals.EndCause) {
 func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
+		signals, err := NewHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
 			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil, nil)
 		require.NoError(t, err)
-		defer signals.close()
+		defer signals.Close()
 		provider := hubtest.NewStreamFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
 			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha), Stream: true,
 			Applies: sdksignals.Applies{Targets: []sdksignals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
 		}}})
-		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
+		require.NoError(t, signals.Controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
 		resources := &toldConnections{}
-		signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+		signals.RetireOnConnectionChanges(resources, func(string, string) func() { return nil })
 
 		sink := lockedSink{profile: make(chan struct{}, 1), ends: make(chan hubsignals.EndCause, 1)}
-		_, err = signals.hub.Open(t.Context(), windows.Principal(), hubsignals.LiveRequest{
+		_, err = signals.Hub.Open(t.Context(), windows.Principal(), hubsignals.LiveRequest{
 			Origin: hubtest.Subject(hubtest.Alpha, "a", "box", "one"), Signal: "lines",
 			Selection: sdksignals.DefaultSelection(), Follow: true,
 		}, sink)
@@ -147,43 +147,43 @@ func (d *keptDocuments) SaveSignalDocument(name string, document []byte) error {
 func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 	const routes = `{"version":1,"bindings":[{"about":{"plugin":"alpha","connection":"a"},"datasource":"","told":{"plugin":"beta","connection":"b"}}],"preferences":null}`
 	documents := &keptDocuments{held: map[string][]byte{"routes": []byte(routes)}, fail: nil}
-	signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
+	signals, err := NewHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
-	defer func() { signals.close() }()
+	defer func() { signals.Close() }()
 	resources := &toldConnections{}
-	signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+	signals.RetireOnConnectionChanges(resources, func(string, string) func() { return nil })
 	require.NotNil(t, resources.removed, "nothing hears of removals")
 	require.NoError(t, resources.removed("beta", "b")())
 	assert.NotContains(t, string(documents.held["routes"]), "beta")
 
 	// What neither write could keep is written when the host closes.
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	closing, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
+	closing, err := NewHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	told := &toldConnections{}
-	closing.retireOnConnectionChanges(told, func(string, string) func() { return nil })
+	closing.RetireOnConnectionChanges(told, func(string, string) func() { return nil })
 	require.Error(t, told.removed("beta", "b")())
 	documents.fail = nil
-	closing.close()
+	closing.Close()
 	assert.NotContains(t, string(documents.held["routes"]), "beta")
 
 	documents.held["routes"], documents.fail = []byte(routes), errors.New("disk")
-	signals, err = newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
+	signals, err = NewHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
-	defer func() { signals.close() }()
-	err = signals.uninstalls.OnPluginUninstalled(t.Context(), "beta")
+	defer func() { signals.Close() }()
+	err = signals.Uninstalls.OnPluginUninstalled(t.Context(), "beta")
 	var about interface{ UninstallSubject() string }
 	require.ErrorAs(t, err, &about)
 	assert.Equal(t, "the signal connections that were saved about it", about.UninstallSubject())
@@ -201,7 +201,7 @@ func (signalDocuments) SaveSignalDocument(string, []byte) error        { return 
 func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		windows := accesstest.NewWindows()
-		signals, err := newHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
+		signals, err := NewHostSignals(logging.NewNop(), hubtest.Policy(nil), nil, everyConnection, windows,
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
@@ -212,20 +212,20 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha),
 			Applies: sdksignals.Applies{Connection: true},
 		}}})
-		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
+		require.NoError(t, signals.Controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
 		// described reads the catalog of each connection and says how often the provider has described one.
 		described := func(connections ...string) int {
 			for _, connection := range connections {
 				subject := hubtest.Subject(hubtest.Alpha, connection, "box", "one")
 				subject.Subject.Reference = nil
-				_, catalogErr := signals.hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
+				_, catalogErr := signals.Hub.Catalog(t.Context(), windows.Principal(), hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
 				require.NoError(t, catalogErr)
 			}
 			return len(provider.Describes())
 		}
 		var fenced int
 		resources := &toldConnections{}
-		signals.retireOnConnectionChanges(resources, func(string, string) func() { fenced++; return nil })
+		signals.RetireOnConnectionChanges(resources, func(string, string) func() { fenced++; return nil })
 		require.Equal(t, 2, described("a", "b"))
 		require.Equal(t, 2, described("a", "b"), "the catalogs are kept")
 
@@ -242,7 +242,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 		require.Equal(t, 7, described("a", "b"), "a change that was released")
 		require.Equal(t, 1, fenced)
 
-		signals.close()
+		signals.Close()
 		require.Equal(t, 1, resources.stopped, "the subscription ends with the hub")
 	})
 }
@@ -328,7 +328,7 @@ func (yes) ApproveConfig(context.Context, hubsignals.ConfigQuestion) error { ret
 // hostSignalsOf is the host's hub as main builds it, over connections of which these are connected.
 func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
 	t.Helper()
-	signals, err := newHostSignals(logging.NewNop(), everyKey{}, nil, func(key access.Key) bool { return slices.Contains(connected, key) },
+	signals, err := NewHostSignals(logging.NewNop(), everyKey{}, nil, func(key access.Key) bool { return slices.Contains(connected, key) },
 		accesstest.NewWindows(),
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
@@ -336,7 +336,7 @@ func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, yes{},
 		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil, nil)
 	require.NoError(t, err)
-	t.Cleanup(signals.close)
+	t.Cleanup(signals.Close)
 	return signals
 }
 
@@ -348,13 +348,13 @@ func TestTheHubOfTheHostRefusesTheHostAStoppedConnection(t *testing.T) {
 			ID: "lines", Kind: sdksignals.KindLogs, Source: hubtest.Source(hubtest.Alpha),
 			Applies: sdksignals.Applies{Connection: true},
 		}}})
-		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
+		require.NoError(t, signals.Controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: provider}))
 		host, ok := invocation.PrincipalOf(invocation.HostContext(t.Context()))
 		require.True(t, ok)
 		subject := hubtest.Subject(hubtest.Alpha, "a", "box", "one")
 		subject.Subject.Reference = nil
 
-		_, err := signals.hub.Catalog(t.Context(), host, hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
+		_, err := signals.Hub.Catalog(t.Context(), host, hubsignals.CatalogRequest{Subject: subject, Current: nil, Window: nil, Live: false})
 
 		require.Error(t, err)
 		require.Empty(t, provider.Describes())
@@ -426,10 +426,10 @@ func TestACheckReadsARecipeThroughTheBuiltInGrafana(t *testing.T) {
 			}
 			return response, nil
 		})
-		require.NoError(t, signals.controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: owner}))
-		require.NoError(t, signals.controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: store}))
+		require.NoError(t, signals.Controller.OnPluginStart(hubtest.Alpha, config.PluginMeta{}, signalsBackend{provider: owner}))
+		require.NoError(t, signals.Controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: store}))
 		window := accesstest.NewWindows().Principal()
-		require.NoError(t, signals.hub.AddBinding(t.Context(), window, hubsignals.BindCall{
+		require.NoError(t, signals.Hub.AddBinding(t.Context(), window, hubsignals.BindCall{
 			Binding: hubsignals.Binding{Subject: subject, Provider: fixed},
 			Names:   func(access.Key) (string, string, error) { return "name", "name", nil },
 			Current: func() error { return nil },
@@ -438,8 +438,8 @@ func TestACheckReadsARecipeThroughTheBuiltInGrafana(t *testing.T) {
 		connection := checks.Connection{ID: "engine-a", Provider: hubtest.Alpha}
 		inputs := memports.NewInputs()
 		binder := signalbind.New(t.Context(), signalbind.Config{
-			Hub: signals.checks.Hub, Inputs: authored{inputs}, Clock: checks.SystemClock(), Saved: signals.checks.Saved,
-			Host: boxes{route: signalbind.Route{Connection: connection, Key: subject}, signals: signals.checks},
+			Hub: signals.Checks.Hub, Inputs: authored{inputs}, Clock: checks.SystemClock(), Saved: signals.Checks.Saved,
+			Host: boxes{route: signalbind.Route{Connection: connection, Key: subject}, signals: signals.Checks},
 		})
 		engine := checks.New(t.Context(), checks.Ports{
 			Inputs: inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
@@ -476,19 +476,19 @@ func TestTheWiringOfTheChecksFollowsThePluginAndTheHub(t *testing.T) {
 		signals := hostSignalsOf(t)
 		fixed := access.Key{Plugin: grafana.ID, Connection: grafana.ConnectionID}
 		var told []string
-		signals.checks.OnRetired(func(plugin, connection string) { told = append(told, plugin+"/"+connection) })
-		require.False(t, signals.checks.Connected(fixed), "a built-in that serves no signals yet")
+		signals.Checks.OnRetired(func(plugin, connection string) { told = append(told, plugin+"/"+connection) })
+		require.False(t, signals.Checks.Connected(fixed), "a built-in that serves no signals yet")
 
-		require.NoError(t, signals.controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: hubtest.NewFake()}))
-		require.True(t, signals.checks.Connected(fixed))
+		require.NoError(t, signals.Controller.OnPluginStart(grafana.ID, config.PluginMeta{}, signalsBackend{provider: hubtest.NewFake()}))
+		require.True(t, signals.Checks.Connected(fixed))
 		require.Equal(t, []string{grafana.ID + "/"}, told)
 		resources := &toldConnections{}
-		signals.retireOnConnectionChanges(resources, func(string, string) func() { return nil })
+		signals.RetireOnConnectionChanges(resources, func(string, string) func() { return nil })
 		resources.begin(hubtest.Alpha, "a")
 		require.Equal(t, []string{grafana.ID + "/", hubtest.Alpha + "/a"}, told, "a connection that changes")
 
-		require.NoError(t, signals.controller.OnPluginStop(grafana.ID, config.PluginMeta{}))
-		require.False(t, signals.checks.Connected(fixed))
+		require.NoError(t, signals.Controller.OnPluginStop(grafana.ID, config.PluginMeta{}))
+		require.False(t, signals.Checks.Connected(fixed))
 	})
 }
 

@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -109,11 +109,11 @@ func (w *grantWindow) shut() {
 
 // grantHarness is the approver of grants over a consent window, the window that asks and what it watches.
 type grantHarness struct {
-	approver *grantApprover
+	approver *GrantApprover
 	consent  *windowStub
 	asking   *grantWindow
 	clock    *testClock
-	closed   *closings
+	closed   *Closings
 }
 
 func newGrantHarness(t *testing.T) grantHarness {
@@ -123,11 +123,11 @@ func newGrantHarness(t *testing.T) grantHarness {
 	scope, err := invocation.NewWindowRealm(nil).AdmitWindow(window)
 	require.NoError(t, err)
 	clock := newTestClock()
-	closed := newClosings()
+	closed := NewClosings()
 	approver := newGrantApprover(actions.NewBroker(consent), func(context.Context) (invocation.Principal, error) { return scope.Principal(), nil })
 	approver.now = clock.Now
-	approver.watch = closed.watch
-	approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+	approver.Watch = closed.Watch
+	approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
 		request.ConnectionName = "prod"
 		return nil
 	}
@@ -164,11 +164,11 @@ func TestTheApproverOfAnInstanceFollowsItsKind(t *testing.T) {
 		approver plugin.GrantApprover
 		answer   error
 	}{
-		"a development instance":                        {credentialApprover(approverDevelopmentDescriptor(t, home), broker, windows), nil},
-		"a stable production instance":                  {credentialApprover(approverProductionDescriptor(t, home, "stable"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a nightly production instance":                 {credentialApprover(approverProductionDescriptor(t, home, "nightly"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a feature-channel production instance":         {credentialApprover(approverProductionDescriptor(t, home, "feature-abc"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a descriptor that says development and is not": {credentialApprover(handWritten, broker, windows), plugin.ErrCredentialGrantNoWindow},
+		"a development instance":                        {CredentialApprover(approverDevelopmentDescriptor(t, home), broker, windows), nil},
+		"a stable production instance":                  {CredentialApprover(approverProductionDescriptor(t, home, "stable"), broker, windows), plugin.ErrCredentialGrantNoWindow},
+		"a nightly production instance":                 {CredentialApprover(approverProductionDescriptor(t, home, "nightly"), broker, windows), plugin.ErrCredentialGrantNoWindow},
+		"a feature-channel production instance":         {CredentialApprover(approverProductionDescriptor(t, home, "feature-abc"), broker, windows), plugin.ErrCredentialGrantNoWindow},
+		"a descriptor that says development and is not": {CredentialApprover(handWritten, broker, windows), plugin.ErrCredentialGrantNoWindow},
 	}
 	for name, row := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -225,9 +225,9 @@ func TestAGrantQuestionIsWithdrawnWithWhatAsksIt(t *testing.T) {
 	for name, gone := range map[string]func(h grantHarness, cancel context.CancelFunc){
 		"the caller gives up":           func(_ grantHarness, cancel context.CancelFunc) { cancel() },
 		"the window closes":             func(h grantHarness, _ context.CancelFunc) { h.asking.shut() },
-		"the plugin ends":               func(h grantHarness, _ context.CancelFunc) { h.closed.closed(boundRequest().Plugin, "") },
-		"the connection is closed":      func(h grantHarness, _ context.CancelFunc) { h.closed.closed(boundRequest().Plugin, "c-1") },
-		"everything is retired at once": func(h grantHarness, _ context.CancelFunc) { h.closed.closed("", "") },
+		"the plugin ends":               func(h grantHarness, _ context.CancelFunc) { h.closed.Closed(boundRequest().Plugin, "") },
+		"the connection is closed":      func(h grantHarness, _ context.CancelFunc) { h.closed.Closed(boundRequest().Plugin, "c-1") },
+		"everything is retired at once": func(h grantHarness, _ context.CancelFunc) { h.closed.Closed("", "") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newGrantHarness(t)
@@ -235,8 +235,8 @@ func TestAGrantQuestionIsWithdrawnWithWhatAsksIt(t *testing.T) {
 			defer cancel()
 			answered := ask(ctx, h.approver, boundRequest())
 			h.consent.next(t)
-			h.closed.closed(boundRequest().Plugin, "another")
-			h.closed.closed("another", "")
+			h.closed.Closed(boundRequest().Plugin, "another")
+			h.closed.Closed("another", "")
 			require.Empty(t, h.consent.down, "what is not of the question takes nothing down")
 
 			gone(h, cancel)
@@ -284,7 +284,7 @@ func TestAGrantNobodyAnswersIsSaidSo(t *testing.T) {
 // What a yes already named is bound without another.
 func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
 	h := newGrantHarness(t)
-	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+	h.approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
 		request.Covered = true
 		return nil
 	}
@@ -296,7 +296,7 @@ func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
 func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
 	h := newGrantHarness(t)
 	reads := 0
-	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+	h.approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
 		reads++
 		request.SendsTo = append(request.SendsTo, "https://"+strconv.Itoa(reads)+".example:443")
 		return nil
@@ -310,7 +310,7 @@ func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
 // A question of what cannot be told is not put.
 func TestAGrantOfWhatIsNotKnownPutsNoQuestion(t *testing.T) {
 	h := newGrantHarness(t)
-	h.approver.about = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
+	h.approver.About = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
 	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantTargetUnknown)
 	assert.Empty(t, h.consent.asked)
 }
@@ -321,7 +321,7 @@ func TestQuestionsThatTheHostTookDownHoldNothing(t *testing.T) {
 	for range maxWithdrawals + 1 {
 		answered := ask(t.Context(), h.approver, boundRequest())
 		h.consent.next(t)
-		h.closed.closed(boundRequest().Plugin, "c-1")
+		h.closed.Closed(boundRequest().Plugin, "c-1")
 		require.ErrorIs(t, within(t, answered), context.Canceled)
 		h.takenDown(t)
 	}
@@ -369,7 +369,7 @@ func TestAPluginThatStopsRunningEndsItsQuestion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		plugins := &phases{phase: map[string]string{"one": "Running", "two": "Running"}}
 		gone := 0
-		stop := pluginEnds(plugins)("one", "c", func() { gone++ })
+		stop := PluginEnds(plugins)("one", "c", func() { gone++ })
 		plugins.set("two", "Failed")
 		synctest.Wait()
 		assert.Zero(t, gone)
@@ -380,7 +380,7 @@ func TestAPluginThatStopsRunningEndsItsQuestion(t *testing.T) {
 		stop()
 
 		// A built-in has no record, and no phase to leave.
-		stopOther := pluginEnds(plugins)("built-in", "", func() { gone++ })
+		stopOther := PluginEnds(plugins)("built-in", "", func() { gone++ })
 		defer stopOther()
 		plugins.set("two", "Stopped")
 		synctest.Wait()

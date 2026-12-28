@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -222,12 +222,12 @@ func signalsOver(t *testing.T) (hubsignals.ConfigApprover, *windowStub, *testClo
 	clock := newTestClock()
 	var mu sync.Mutex
 	var told []bool
-	approver := configApproverFor(&grantApprover{}, actions.NewBroker(window), func(open bool) {
+	approver := ConfigApproverFor(&GrantApprover{}, actions.NewBroker(window), func(open bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		told = append(told, open)
 	})
-	over, ok := approver.(*signalsApprover)
+	over, ok := approver.(*SignalsApprover)
 	require.True(t, ok)
 	over.now = clock.Now
 	return approver, window, clock, func() []bool {
@@ -355,9 +355,9 @@ func TestARepeatAfterTwoNosIsToldApart(t *testing.T) {
 
 func TestTheSignalsApproverOfAnInstanceFollowsItsKind(t *testing.T) {
 	quiet := func(bool) {}
-	require.NoError(t, configApproverFor(autoApprover{}, nil, quiet).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
-	require.ErrorIs(t, configApproverFor(&grantApprover{}, actions.NewBroker(nil), quiet).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed, "a build with no consent window")
-	assert.Nil(t, configApproverFor(nil, nil, quiet), "a hub with no approver does nothing that asks")
+	require.NoError(t, ConfigApproverFor(autoApprover{}, nil, quiet).ApproveConfig(t.Context(), saveQuestion()), "a development instance answers yes")
+	require.ErrorIs(t, ConfigApproverFor(&GrantApprover{}, actions.NewBroker(nil), quiet).ApproveConfig(t.Context(), saveQuestion()), hubsignals.ErrNotConfirmed, "a build with no consent window")
+	assert.Nil(t, ConfigApproverFor(nil, nil, quiet), "a hub with no approver does nothing that asks")
 }
 
 // The end of a host says whose it is: a title that is shortened keeps it.
@@ -423,7 +423,7 @@ func TestAQuestionThatWasNeverShownIsNotCountedAsANo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		window := &windowStub{asked: make(chan access.Confirmation, 8), answer: make(chan bool), down: make(chan struct{}, 8)}
 		broker := actions.NewBroker(window)
-		approver := configApproverFor(&grantApprover{}, broker, func(bool) {})
+		approver := ConfigApproverFor(&GrantApprover{}, broker, func(bool) {})
 		ahead := make(chan struct{})
 		go func() {
 			defer close(ahead)

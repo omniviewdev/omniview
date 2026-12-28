@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 func TestABindingToGrafanaCanBeNamedAndAsked(t *testing.T) {
 	// Nothing lists a connection of the built-in, so a lookup among the resources would fail it.
-	names := connectionNames(nil, nil, func(string) (string, error) { return "Grafana", nil })
+	names := ConnectionNames(nil, nil, func(string) (string, error) { return "Grafana", nil })
 
 	plugin, connection, err := names(context.Background(), "grafana", "default")
 

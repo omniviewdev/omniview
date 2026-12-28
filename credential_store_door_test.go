@@ -130,6 +130,7 @@ func credentialImportAllowances() []importAllowance {
 			pkg: "internal/keycustody",
 			production: map[string]string{
 				".":                        "the wiring: chooses the custody of the instance",
+				"backend/pkg/signalshost":  "the approver of grants: asks whether the instance has the development custody",
 				"backend/pkg/plugin":       "the records: told the kind of the custody",
 				"internal/credentialstore": "the store: asks its custody for its key",
 				"internal/keyhash":         "the keyed hash of the keys of sensitive kinds in the graph: asks the custody for a key of a scope of its own, and never reads a credential",
@@ -198,6 +199,7 @@ func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *te
 		"credential_store_test.go":                         {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed.go":            {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed_test.go":       {storeImportPath, keyImportPath},
+		"backend/pkg/signalshost/credential_grant.go":      {keyImportPath},
 		"internal/instance/switchseed_credentials_test.go": {storeImportPath, keyImportPath},
 		"internal/credentialstore/store.go":                {keyImportPath},
 		"internal/credentialstore/store_test.go":           {keyImportPath},
