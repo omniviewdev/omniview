@@ -1852,8 +1852,9 @@ func main() {
 		return mcpRelay.HasConnectionGrants(pluginID, connectionID) || metricController.HasDataSources(pluginID, connectionID)
 	})
 	resourceController.OnConnectionAccepted(func(pluginID, connectionID string) error {
-		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID), activityService.ConnectionMoved(pluginID, connectionID))
+		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
 	})
+	resourceController.OnMoveAnswered(activityService.ConnectionMoved)
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)

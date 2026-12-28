@@ -31,7 +31,7 @@ type savedMoves struct {
 }
 
 // ConnectionMoved notes that a connection reaches another system from now on: no run on it from now on repairs what failed on the one before.
-// It is called before any run on the new system can begin, and once more where the answer to the move was not taken.
+// It is called before any run on the new system can begin, with the connections held: nothing here may ask for them.
 func (s *Service) ConnectionMoved(pluginID, connectionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

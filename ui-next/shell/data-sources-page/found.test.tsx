@@ -197,6 +197,17 @@ describe('what was found in the connections', () => {
     expect(found()).toEqual(['Metrics server in WestService other/metrics, address not knownHideUse it']);
   });
 
+  it('offers through another connection what took the place of what a source was made of', async () => {
+    const one = { ...at('Service monitoring/metrics'), id: 'uid-1' };
+    const other = { ...one, id: 'uid-2' };
+    const own = source('ds-1', 'Mine', 'metrics', 'http://localhost:9090', '');
+    window.localStorage.setItem('ov.sources.used:beta\neast\nmetrics\nService monitoring/metrics', 'alpha\ndefault\nds-1');
+    window.localStorage.setItem('ov.sources.used:beta\n\nmetrics\nuid-1', 'alpha\ndefault\nds-1');
+    await open({ saved: [own], found: { 'beta/east': [other], 'beta/west': [other, { ...one, where: 'Service old/metrics' }] } });
+
+    expect(found()).toEqual(['Metrics server in WestService monitoring/metrics, address not knownHideUse it']);
+  });
+
   it('goes on offering what has an address of its own when another address was typed for it', async () => {
     await open();
     await useAt(0, 'https://elsewhere.example');

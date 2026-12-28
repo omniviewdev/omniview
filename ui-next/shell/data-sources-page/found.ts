@@ -17,6 +17,9 @@ const keysOf = (about: HostConnection, each: FoundSource): readonly [string, ...
   ...(each.id === undefined ? [] : [`${about.plugin}\n\n${each.type}\n${each.id}`]),
 ];
 
+/** Whether a key is by an ID and not by a place: no connection has an empty name. */
+const isOfID = (key: string): boolean => key.split('\n', 2)[1] === '';
+
 /** What an answer is kept by: the connection, and the last move of it, so that what one system said is never shown of another. */
 const stampOf = (about: HostConnection): string => `${keyOf(targetOf(about))}\n${about.latest ?? ''}`;
 
@@ -248,17 +251,18 @@ export function offered({ answers, unread, used }: Said, readers: readonly HostC
     return answer === undefined ? [] : [{ about, answer }];
   });
   const keeps = (key: string): boolean => made.has(used.get(key) ?? '');
-  // One key of an object says its others: 0.37.0 kept a source by where it was found alone.
-  const taken = new Set(said.flatMap(({ about, answer }) => answer.sources.flatMap((each) => {
-    const keys = keysOf(about, each);
-    return keys.some(keeps) ? keys : [];
+  // 0.37.0 kept a source by its place alone, so what is there now is taken for it. One that is kept by an ID says it: another object may have its place since.
+  const identified = new Set([...used].flatMap(([key, by]) => (isOfID(key) ? [by] : [])));
+  const inferred = new Set(said.flatMap(({ about, answer }) => answer.sources.flatMap((each) => {
+    const [place, ...ids] = keysOf(about, each);
+    return keeps(place) && !identified.has(used.get(place)!) ? ids : [];
   })));
   const offerable = said.map(({ about, answer }) => ({
     answer,
     rows: answer.sources.flatMap((each): Found[] => {
       const product = products.find((one) => one.type?.id === each.type);
       const keys = keysOf(about, each);
-      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || keys.some((key) => taken.has(key)) ? [] : [{ ...each, key: keys[0], keys, about, called: called(about), product }];
+      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || keys.some((key) => keeps(key) || inferred.has(key)) ? [] : [{ ...each, key: keys[0], keys, about, called: called(about), product }];
     }),
   }));
   // The cut comes last: what cannot be offered takes no place from what can. Each connection then gives one in turn, so that the first few shown are not all of one.
