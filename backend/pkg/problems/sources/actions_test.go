@@ -28,6 +28,8 @@ type runsRig struct {
 	t       *testing.T
 	service *activity.Service
 	list    *problems.Registry
+	// authority is the one of the objects of the next runs, where it is not the fixture's.
+	authority string
 }
 
 // rigOf starts the source. It is called inside a synctest bubble.
@@ -97,9 +99,13 @@ func (r *runsRig) attempt(id, title, object string, origin *access.Origin) sdk.R
 	r.t.Helper()
 	// Runs of one object are told apart by when they began.
 	time.Sleep(time.Millisecond)
+	on := widget(object)
+	if r.authority != "" {
+		on.Reference.Address.Authority = r.authority
+	}
 	spec := sdk.Spec{
 		Presentation: resourcev2.ActivityPresentation{Title: title},
-		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: widget(object)},
+		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: on},
 	}
 	pin := sdk.ActionPin{ID: id, Label: title, Effect: sdkaction.EffectWrite, Scope: string(sdkaction.ScopeInstance), Digest: strings.Repeat("a", 64)}
 	record, err := r.service.BeginUserActionAttempt(runsOwner, spec, pin, "", origin)
@@ -331,6 +337,21 @@ func TestALaterSuccessOfTheSameActionOnTheObjectResolvesTheFailure(t *testing.T)
 
 		assert.Empty(t, r.open())
 		assert.Equal(t, []string{"run:" + failed.ID}, r.resolved())
+	})
+}
+
+// The host issues another authority for the same object each time its connection is made.
+func TestASuccessAfterTheConnectionWasMadeAgainTakesTheRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		r.end(r.beginAction("upgrade", "Upgrade", "w1"), "failed", "no")
+		r.authority = "issued-later"
+		r.end(r.beginAction("rollback", "Roll back", "w2"), "succeeded", "")
+		require.Len(t, r.open(), 1, "another object repairs nothing")
+
+		r.end(r.beginAction("rollback", "Roll back", "w1"), "succeeded", "")
+
+		assert.Empty(t, r.open())
 	})
 }
 

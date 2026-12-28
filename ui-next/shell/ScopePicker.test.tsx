@@ -518,7 +518,7 @@ describe('closing', () => {
     await open();
     fireEvent.scroll(document.querySelector('[data-ov-scope-picker="body"]')!);
     expect(input()).toHaveFocus();
-    fireEvent.scroll(screen.getByRole('group', { name: 'Acme scope' }));
+    fireEvent.scroll(face().parentElement!);
     expect(popup()).toBeNull();
     await waitFor(() => expect(face()).toHaveFocus());
   });
@@ -999,7 +999,7 @@ describe('several choices', () => {
 
 describe('several choices: what is read, and what keeps it open', () => {
   const manyOf = (over: Partial<Multiple> = {}, accept = false): Multiple => makeMany({ many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
-  const lane = (): HTMLElement => screen.getByRole('group', { name: 'Acme scope' });
+  const lane = (): HTMLElement => face().parentElement!;
 
   /** jsdom has no layout: the lane's extent (it can go 100 px less than `scrollWidth`) and the offset it is at are what the test says they are. */
   const extent = (element: HTMLElement, scrollWidth: number, offset: number): void => {

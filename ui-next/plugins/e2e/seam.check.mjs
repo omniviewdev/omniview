@@ -17601,22 +17601,18 @@ async function checkScope(browser, engine, binary, work) {
   const lane = (target) => target.locator('[data-shell-part="lane"]');
   const faceOf = (target, label) => lane(target).locator(`[data-shell-part="scopeFace"][data-scope-face="${label}"]`);
   const cueOf = (target) => lane(target).locator('[data-shell-part="scopeCue"]');
-  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph) or the cue is: a text that does not fit its box is clipped with an ellipsis. */
-  const clipped = async (part, isCue = false) => part.evaluate((node, cue) => {
-    const text = cue ? node : node.children[1];
-    return text.scrollWidth > text.clientWidth + 1;
-  }, isCue);
-  /** Whether the line of the cue's text is inside its box. */
-  const cueDrawn = async (target) => cueOf(target).evaluate((node) => {
-    const text = document.createRange();
-    text.selectNodeContents(node);
-    return text.getBoundingClientRect().top < node.getBoundingClientRect().bottom;
-  });
+  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph): a text that does not fit its box is clipped with an ellipsis. */
+  const clipped = async (part) => part.evaluate(({ children: [, text] }) => text.scrollWidth > text.clientWidth + 1);
+  /** Whether any of the cue is inside the lane, which shows one line. */
+  const cueDrawn = async (target) => cueOf(target).evaluate((node) => node.getBoundingClientRect().top < node.closest('[data-shell-part="lane"]').getBoundingClientRect().bottom - 1);
+  /** The room between the end of the last face and the end of the lane. */
+  const endGap = async (target) => lane(target).evaluate((node) => node.getBoundingClientRect().right - Math.max(...[...node.querySelectorAll('[data-shell-part="scopeFace"]')].map((face) => face.getBoundingClientRect().right)));
   /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters fits beside it at 1440 wide and is cut with an ellipsis at 1280, a cue of 40 is not drawn, and the face's tip says both whole. */
   const cutsToTrack = async (target, size, zonesCut) => {
-    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
-    assert.deepEqual(cut, [false, zonesCut, true], `${engine}: at ${size} the connection's face draws its whole text, the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}, and the cue does not fit`);
+    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones'))];
+    assert.deepEqual(cut, [false, zonesCut], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}`);
     assert.equal(await cueDrawn(target), false, `${engine}: at ${size} no part of a cue that does not fit is drawn`);
+    assert.ok(await endGap(target) < 1, `${engine}: at ${size} the faces end the lane, with no room kept for a cue that is not drawn`);
     assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), `${LONG_ZONE}\n${await cueOf(target).textContent()}`, `${engine}: at ${size} the zones' face says its whole text and the cue in its tip`);
   };
 

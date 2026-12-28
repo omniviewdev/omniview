@@ -173,6 +173,21 @@ describe('what was found in the connections', () => {
     refused.mockRestore();
   });
 
+  it('offers what a source was made of through no other connection that says it by the same ID, and through both again once the source is deleted', async () => {
+    const one = { ...at('Service monitoring/metrics'), id: 'uid-1' };
+    await open({ saved: [], found: { 'beta/east': [one], 'beta/west': [one, { ...one, id: 'uid-2', where: 'Service other/metrics' }] } });
+    expect(found()).toHaveLength(3);
+
+    await useAt(0, 'http://localhost:9090');
+    expect(found()).toEqual(['Metrics server in WestService other/metrics, address not knownHideUse it']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Metrics server' })[0]);
+    await flush();
+    await click('Delete');
+    expect(found()).toHaveLength(3);
+    expect(window.localStorage).toHaveLength(0);
+  });
+
   it('goes on offering what has an address of its own when another address was typed for it', async () => {
     await open();
     await useAt(0, 'https://elsewhere.example');

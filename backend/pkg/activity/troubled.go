@@ -247,9 +247,10 @@ func (s *Service) dismissedLocked(v *storedRecord) bool {
 	return ok && parent.Record.Visibility.ToastDismissed && !active(parent.Record) && !newer(v.Record.FinishedAt, parent.Record.FinishedAt)
 }
 
-// workKey is the object a task is on.
+// workKey is the object a task is on. It leaves the authority out: the host issues another each time the connection is
+// made, so a run of before would be on no object of after.
 type workKey struct {
-	plugin, connection, provider, authority, kind, scope, id string
+	plugin, connection, provider, kind, scope, id string
 }
 
 // sameWork is one action on one object, by its id or by what its run is called.
@@ -275,7 +276,7 @@ func keyOfWork(r *sdk.Record) (workKey, bool) {
 	}
 	key.plugin, key.connection = r.Source.PluginID, r.Source.ConnectionID
 	address := &resource.Reference.Address
-	key.provider, key.authority, key.kind, key.id = address.Provider, address.Authority, address.Type, address.ID
+	key.provider, key.kind, key.id = address.Provider, address.Type, address.ID
 	var scope strings.Builder
 	for _, entry := range address.Scope {
 		scope.WriteString(entry.Dimension)
