@@ -189,3 +189,17 @@ describe('the examples entry is for the parts page, the workshop and the kit tes
     expect(rulesFired("import * as all from './Button.examples'; export { all };", 'packages/kit/src/components/Button/Button.test.tsx')).toEqual([]);
   });
 });
+
+describe('the published config holds the typed rules, and the trees not yet held to them say so', () => {
+  const published = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-vite-plugin/oxlint.json'), 'utf8'));
+  const notYet = config.overrides.find((override) => override.files[0] === '**/*' && override.excludeFiles !== undefined);
+
+  it('every published rule is off outside the app trees, or is one that already held everywhere', () => {
+    const everywhere = Object.keys(published.rules).filter((rule) => !(rule in notYet.rules) && !/^(?:react|plugin-view)\//.test(rule));
+    // A new rule of the published config lands here: add it to the override as "off", or fix what it finds in every tree.
+    expect(everywhere.sort()).toEqual([
+      'no-cond-assign', 'no-constant-binary-expression', 'no-debugger', 'no-dupe-keys', 'no-duplicate-case', 'no-unsafe-finally',
+    ]);
+    expect(Object.values(notYet.rules).every((level) => level === 'off')).toBe(true);
+  });
+});

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint src",
     "build": "pnpm run typecheck && vite build"
   },
   "dependencies": {
@@ -17,6 +18,8 @@
     "@tanstack/react-query": "5.105.0",
     "@types/react": "19.3.0",
     "@typescript/native": "npm:typescript@7.0.2",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
     "react-dom": "19.3.1",
     "vite": "7.3.8"
   }

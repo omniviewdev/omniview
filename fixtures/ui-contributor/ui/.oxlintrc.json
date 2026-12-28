@@ -1,0 +1,4 @@
+{
+  "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"],
+  "categories": { "correctness": "off" }
+}

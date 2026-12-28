@@ -32,9 +32,9 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.37.1)
 
-**What broke.** `@omniviewdev/vite-plugin/eslint` and its `viewGuards()` are gone.
+**What broke.** `@omniviewdev/vite-plugin/eslint`, its `viewGuards()` and the `@omniviewdev/vite-plugin/oxlint` export are gone.
 
-**Why.** The same two guards are part of the package's Oxlint config, which a plugin extends once; no second linter is needed for them.
+**Why.** The guards are part of the package's Oxlint config, which a plugin extends by file path to lint with the host's rules; no second linter is needed.
 
 **Before.**
 
@@ -45,13 +45,14 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 **After.**
 
     // .oxlintrc.json
-    { "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"] }
+    {
+      "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"],
+      "categories": { "correctness": "off" }
+    }
 
-**Plugin changes.** Install `oxlint` 1.98.0 or later, extend the config as above and run `oxlint`. The guards now cover every file Oxlint lints except tests and stories: to narrow them, turn `plugin-view/*` off and on again in `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`. Remove the `viewGuards` import and any ESLint script that only ran them. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: a `oxlint-disable` comment now silences a guard, so review such comments.
+**Plugin changes.** Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later. Add the config above (`extends` takes a file path and does not merge `categories` or `ignorePatterns`) and run `oxlint src`. The config also holds the host's type-aware TypeScript, React and import rules, so expect new findings: turn a rule off under `rules` until the code follows it. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`; the React Compiler does not read it, so a component or hook that must not be compiled says `'use no memo'`. Remove `viewGuards` and any ESLint script that only ran it. To narrow the guards, turn `plugin-view/*` off under `rules` and on under `overrides`. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: review `oxlint-disable` comments that name a guard.
 
-The `./oxlint` export is gone too: `extends` takes the file path above and refuses a package name.
-
-**First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published.
+**First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published. `omniview-plugin-github-actions` only holds a copy of a host workflow as test data.
 
 ### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.37.1)
 

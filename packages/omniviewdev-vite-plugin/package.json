@@ -59,10 +59,14 @@
   },
   "peerDependencies": {
     "oxlint": ">=1.98.0",
+    "oxlint-tsgolint": ">=7.1.2000",
     "vite": "^7.3.8"
   },
   "peerDependenciesMeta": {
     "oxlint": {
+      "optional": true
+    },
+    "oxlint-tsgolint": {
       "optional": true
     }
   }

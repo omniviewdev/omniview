@@ -51,6 +51,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 | L4 | Deprecated linters | `gomodguard`, `exhaustruct` | Move to `gomodguard_v2`, `exhaustruct_v5` | open |
 | L5 | Suppressions | 853 `//nolint` (259 `exhaustruct`, 186 `gochecknoglobals`) | `nolintlint` | rule on |
 | L6 | Tool versions behind | CI golangci-lint 2.15.0 (latest 2.16.0); oxlint 1.98.0 (1.99.0 reports `schemaPages/list.tsx:332`); stylelint 18.0.0 (18.3.0 has an unmet peer) | n/a | open |
+| L7 | Trees not yet held to the published typed rules (`.oxlintrc.json`, the override on `**/*`) | 3,537: `omniviewdev-runtime` 2,366, `kit-docs` 772, `omniviewdev-vite-plugin` 248, `bench` 132, `kit` 10, `ui-next` 9; `curly` 1,404, `no-confusing-void-expression` 427, `no-floating-promises` 380 | Fix a tree, then take it out of the override | open |
 
 ## How the numbers were taken
 
