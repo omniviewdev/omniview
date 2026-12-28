@@ -220,6 +220,94 @@ describe('ListFilterInspector', () => {
     expect([chips().length, overflow()]).toEqual([1, '+2']);
   });
 
+  it.each([
+    { lane: 600, filters: 3, named: 3, more: null },
+    { lane: 340, filters: 4, named: 2, more: '+2' },
+    // Nothing fits: the count on Filter says it, and the open inspector shows each. No "+n" on its own.
+    { lane: 100, filters: 2, named: 0, more: null },
+    { lane: 100, filters: 1, named: 0, more: null },
+  ])('with the inspector open names $named of $filters filters in a lane $lane px wide', ({ lane, filters, named, more }) => {
+    mockLane(() => lane);
+    render(<Harness fields={applied(filters)} startOpen />);
+    expect([chips().length, overflow()]).toEqual([named, more]);
+  });
+
+  it('keeps its one line while the inspector is open, however many filters are ticked, and lays out again when it closes', () => {
+    mockLane(() => 100);
+    const some = (count: number) => MANY.slice(0, 3).map((field, index) => index < count ? { ...field, readSelection: running } : field);
+    const view = render(<Harness fields={some(0)} startOpen />);
+    const toggle = screen.getByRole('button', { name: 'Add filter' });
+    const lane = () => screen.getByRole('group', { name: 'Filters bar' });
+    // What decides where the toolbar wraps and how wide its search is: the lane's floor and the parts of the Filter command.
+    const room = () => [lane().hasAttribute('data-ov-open'), lane().querySelector('[data-ov-floor]')?.getAttribute('data-ov-floor') ?? null, toggle.childElementCount];
+    const open = room();
+    expect(open.slice(0, 2)).toEqual([true, null]);
+    for (const count of [1, 2, 3, 0, 2]) {
+      view.rerender(<Harness fields={some(count)} startOpen />);
+      expect(room(), `${count} ticked`).toEqual(open);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close filter fields' }));
+    expect(room().slice(0, 2)).toEqual([false, 'more']);
+    expect([chips().length, overflow()]).toEqual([1, '+1']);
+  });
+
+  it('gives Filter the focus of a chip or "+n" that folds away, and takes no focus from elsewhere', () => {
+    let lane = 600;
+    let resize = () => undefined as void;
+    mockLane(() => lane);
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+    });
+    render(<Harness fields={applied(3)} />);
+    const toggle = screen.getByRole('button', { name: 'Add filter' });
+    const last = () => chips()[chips().length - 1]!.querySelector<HTMLButtonElement>('button[data-ov-filter-field]')!;
+    const fit = (width: number) => {
+      lane = width;
+      act(resize);
+    };
+
+    act(() => {
+      last().focus();
+    });
+    fit(250);
+    expect(document.activeElement).toBe(toggle);
+    act(() => {
+      screen.getByRole('group', { name: 'Filters bar' }).querySelector<HTMLButtonElement>('[data-ov-overflow]')!.focus();
+    });
+    fit(600);
+    expect(document.activeElement).toBe(toggle);
+    act(() => {
+      last().focus();
+      last().blur();
+    });
+    fit(250);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('redraws the lane within the resize observation, before the frame is painted', () => {
+    let lane = 250;
+    let resize = () => undefined as void;
+    mockLane(() => lane);
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+    });
+    render(<Harness fields={applied(3)} />);
+    lane = 500;
+    resize();
+    expect(chips()).toHaveLength(3);
+  });
+
   it('searches the whole catalog, including quick filters, and reports an empty result', () => {
     render(<Harness fields={[...SMALL, ...MANY]} startOpen />);
     const find = screen.getByRole('searchbox', { name: 'Search filter fields' });

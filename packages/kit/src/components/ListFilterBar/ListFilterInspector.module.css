@@ -1,6 +1,7 @@
 @layer ov.components {
-  /* One line while its parts fit at their least; then the view's controls, and after them the filters, take a line of their own. */
-  .lane[data-ov-part="list-filter-bar"] {
+  /* Closed: one line while its parts fit at their least; then the view's controls, and after them the filters, take a line of their own.
+     Open, it stays the bar's one line whatever is ticked: the inspector beside it names every filter. */
+  .lane[data-ov-part="list-filter-bar"]:not([data-ov-open]) {
     flex-wrap: wrap;
     block-size: auto;
     min-block-size: var(--ov-control-height);
@@ -23,7 +24,7 @@
     --_slot: clamp(var(--_read), 24cqi, 20em);
   }
 
-  /* One filter is always named: the lane asks for a chip that reads, and beside it the "+n" of the others. */
+  /* Closed, one filter is always named: the lane asks for a chip that reads, and beside it the "+n" of the others. */
   .lane > .activeLane[data-ov-floor='chip'] {
     flex-basis: var(--_read);
   }
@@ -49,6 +50,10 @@
   .count {
     margin-inline-start: var(--ov-spacing-4);
     font-variant-numeric: tabular-nums;
+  }
+
+  .count[data-ov-none] {
+    visibility: hidden;
   }
 
   .inspector {

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import commandStyles from '../../shared/command.module.css';
 import { usePending } from '../../shared/pending';
 import { focusSearch } from '../../shared/entry';
@@ -44,10 +44,10 @@ const CLEAR_ALL = 'Clear all';
 const NO_EXPANDED: ReadonlySet<string> = new Set();
 
 /**
- * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest), and always one, which then shrinks.
+ * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest), and `atLeast` however narrow, which then shrink.
  * The lane and both measures are as wide as they are whatever is drawn from the answer, so it cannot feed back.
  */
-function useNamed(lane: ElementRef<HTMLDivElement>, least: ElementRef<HTMLSpanElement>, more: ElementRef<HTMLSpanElement>, count: number): number {
+function useNamed(lane: ElementRef<HTMLDivElement>, least: ElementRef<HTMLSpanElement>, more: ElementRef<HTMLSpanElement>, count: number, atLeast: number): number {
   const [named, setNamed] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     const slots = lane.current!;
@@ -59,17 +59,20 @@ function useNamed(lane: ElementRef<HTMLDivElement>, least: ElementRef<HTMLSpanEl
       if (stride > 0) {
         const gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0;
         const width = slots.getBoundingClientRect().width;
-        setNamed(count * stride <= width + gap ? count : Math.max(1, Math.floor((width - overflow.getBoundingClientRect().width) / stride)));
+        setNamed(count * stride <= width + gap ? count : Math.max(atLeast, Math.floor((width - overflow.getBoundingClientRect().width) / stride)));
       }
     };
 
     update();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    // An observation comes after layout and before paint: the lane is redrawn in that same frame.
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+      flushSync(update);
+    });
     observer?.observe(slots);
     observer?.observe(chip);
     observer?.observe(overflow);
     return () => observer?.disconnect();
-  }, [lane, least, more, count]);
+  }, [lane, least, more, count, atLeast]);
   return named;
 }
 
@@ -411,10 +414,23 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
   const refreshSelections = useSelectionRefresh();
   const { byId, pins, applied, active } = useFilterModel(fields, pinned, appliedOrder);
   const pinOrder = useMemo(() => Array.from(pins), [pins]);
-  const named = useNamed(facets, least, more, active.length);
-  const shown = named < active.length ? active.slice(0, named) : active;
-  const hidden = active.length - shown.length;
   const visible = open && !unavailable && container !== null;
+  // Closed, one filter in force is always named; the open inspector names them all, and the lane only what fits.
+  const named = useNamed(facets, least, more, active.length, visible ? 0 : 1);
+  const shown = named < active.length ? active.slice(0, named) : active;
+  const hidden = shown.length === 0 ? 0 : active.length - shown.length;
+
+  // What has the focus in the lane. A chip or "+n" that folds away leaves it on Filter.
+  const held = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const focused = held.current;
+    if (focused !== null && !focused.isConnected) {
+      held.current = null;
+      if (focused.ownerDocument.activeElement === focused.ownerDocument.body) {
+        toggle.current?.focus({ preventScroll: true });
+      }
+    }
+  });
 
   // The collection started loading: its editors and removal controls are not available.
   useLayoutEffect(() => {
@@ -468,6 +484,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
         role="group"
         aria-label={label}
         data-ov-part="list-filter-bar"
+        data-ov-open={visible ? '' : undefined}
       >
         <div ref={literal} className={barStyles.search} data-ov-search-lane="">{search}</div>
         <button
@@ -498,9 +515,20 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
         >
           <Icon name="sliders-horizontal" size={12} />
           <span className={barStyles.addText}>Filter</span>
-          {applied > 0 ? <span className={styles.count} aria-hidden="true">{applied}</span> : null}
+          {/* While the inspector is open the count keeps its place at none, so that the first tick moves nothing. */}
+          {applied > 0 || visible ? <span className={styles.count} data-ov-none={applied === 0 ? '' : undefined} aria-hidden="true">{applied}</span> : null}
         </button>
-        <div ref={facets} className={`${barStyles.facets} ${styles.activeLane}`} data-ov-floor={applied === 0 ? undefined : applied === 1 ? 'chip' : 'more'}>
+        <div
+          ref={facets}
+          className={`${barStyles.facets} ${styles.activeLane}`}
+          data-ov-floor={visible || applied === 0 ? undefined : applied === 1 ? 'chip' : 'more'}
+          onFocus={(event) => {
+            held.current = event.target;
+          }}
+          onBlur={() => {
+            held.current = null;
+          }}
+        >
           {shown.map((id) => (
             <ActiveChip
               key={id}
