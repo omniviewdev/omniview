@@ -35,7 +35,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 |---|---|---|---|---|
 | X1 | Go code that nothing reaches, tests included | 58 functions on darwin under 7 tag sets; includes all of `backend/storage`. `backend/types` is imported by nothing | `deadcode` in the nightly, all three systems | open |
 | X2 | Go code that only tests reach, outside test-support packages | About 300 candidates, not triaged | As X1, without `-test` | open |
-| X3 | Root npm dependencies that nothing imports, left by the old window | 16: `@reduxjs/toolkit`, `@uiw/react-markdown-preview`, `autoprefixer`, `framer-motion`, `identity-obj-proxy`, `immer`, `js-base64`, `jsonpath`, `lodash.get`, `monaco-editor-nginx`, `react-error-boundary`, `react-redux`, `react-use`, `tinycolor2`, `tsrs`, `why-did-you-render` | `knip` | open |
+| X3 | npm dependencies that nothing uses | 2 in the root (`immer`, `tsrs`), 1 in the runtime (`ts-node`); more follow when the shared-package path (X7) goes | `knip` in `pnpm lint` (branch `chore/unused-npm-deps`) | open |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |
 | X5 | Names that describe history: `ui-next`, `logsv2`, `feature-ui-next` | n/a | Rename once, last | open |
 | X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | Move the development server out, then delete (branch `cleanup/s6-work`) | open |
