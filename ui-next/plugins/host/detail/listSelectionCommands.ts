@@ -15,7 +15,11 @@ export function useListSelectionCommands<TRow>(
   scope: readonly ScopeSelectionV1[] | undefined,
 ) {
   const { entry, route, tabs, tabId, connections } = host;
-  const held = useRef<{ actions: ReadonlyMap<string, ListSelectionActionV1<TRow>>; readIn: typeof readIn; scope: typeof scope } | null>(null);
+  const held = useRef<{
+    actions: ReadonlyMap<string, ListSelectionActionV1<TRow>>;
+    readIn: typeof readIn;
+    scope: typeof scope;
+  } | null>(null);
   const run = useRunPageCommand(entry.id);
   const offered = useMemo(() => {
     if (!actions?.length) {
@@ -45,7 +49,11 @@ export function useListSelectionCommands<TRow>(
     }
 
     return Array.from(offered.values(), ({ id, label, icon, disabledReason, busy }) => ({
-      id: `@plugin/${id}`, label, icon, disabledReason, busy,
+      id: `@plugin/${id}`,
+      label,
+      icon,
+      disabledReason,
+      busy,
       onSelect(batch) {
         // Generic commands are not Delete: the page decides whether its ready rows need a connection.
         const place = placeNow({ entry, route, tabs, tabId, connections }, true);
@@ -53,12 +61,22 @@ export function useListSelectionCommands<TRow>(
           return;
         }
 
-        const generation = readIn === undefined ? undefined : getConnectionReadinessGeneration(entry.id, readIn);
-        const enabled = (): { readonly onSelect: (rows: readonly TRow[]) => unknown } | undefined => {
+        const generation =
+          readIn === undefined ? undefined : getConnectionReadinessGeneration(entry.id, readIn);
+        const enabled = ():
+          | { readonly onSelect: (rows: readonly TRow[]) => unknown }
+          | undefined => {
           const latest = held.current;
-          if (latest === null || latest.scope !== scope || latest.readIn !== readIn || !place.current() || !plugins.getSnapshot().includes(entry) ||
+          if (
+            latest === null ||
+            latest.scope !== scope ||
+            latest.readIn !== readIn ||
+            !place.current() ||
+            !plugins.getSnapshot().includes(entry) ||
             tabs.getSnapshot().tabs[tabId]?.location !== place.visit.location ||
-            (readIn !== undefined && getConnectionReadinessGeneration(entry.id, readIn) !== generation)) {
+            (readIn !== undefined &&
+              getConnectionReadinessGeneration(entry.id, readIn) !== generation)
+          ) {
             return undefined;
           }
 
@@ -68,16 +86,23 @@ export function useListSelectionCommands<TRow>(
 
         const { current } = batch;
         let first: readonly TRow[] | undefined = batch.rows;
-        run({ id, label, onSelect: () => {
-          const action = enabled();
-          if (action === undefined) {
-            return;
-          }
+        run(
+          {
+            id,
+            label,
+            onSelect: () => {
+              const action = enabled();
+              if (action === undefined) {
+                return;
+              }
 
-          const rows = first ?? current();
-          first = undefined;
-          return rows === undefined ? undefined : action.onSelect(rows);
-        } }, () => enabled() !== undefined && current() !== undefined);
+              const rows = first ?? current();
+              first = undefined;
+              return rows === undefined ? undefined : action.onSelect(rows);
+            },
+          },
+          () => enabled() !== undefined && current() !== undefined,
+        );
       },
     }));
   }, [offered, entry, route, tabs, tabId, connections, plugins, readIn, scope, run]);

@@ -52,10 +52,17 @@ function unpicked({ page, offers }: OverviewVisit): string {
 export function chooseOverview(visit: OverviewVisit): OverviewChoice {
   const { page, offers, pick, waitedOut } = visit;
   // The host's view is always there, and so is the tab of a page that its owner wrote.
-  const there = (id: string) => id === HOST_VIEW || (id === OWNER_VIEW && page === 'plugin') || offers.some((offer) => offer.id === id);
+  const there = (id: string) =>
+    id === HOST_VIEW ||
+    (id === OWNER_VIEW && page === 'plugin') ||
+    offers.some((offer) => offer.id === id);
   const show = pick !== undefined && there(pick) ? pick : unpicked(visit);
   const offer = offers.find(({ id }) => id === show);
-  const fallback = page === 'plugin' || (show !== OWNER_VIEW && offers.some(({ id, state }) => id === OWNER_VIEW && state === 'ready')) ? OWNER_VIEW : HOST_VIEW;
+  const fallback =
+    page === 'plugin' ||
+    (show !== OWNER_VIEW && offers.some(({ id, state }) => id === OWNER_VIEW && state === 'ready'))
+      ? OWNER_VIEW
+      : HOST_VIEW;
   if (offer?.state === 'starting') {
     return waitedOut ? { show: fallback } : { show, waiting: true };
   }

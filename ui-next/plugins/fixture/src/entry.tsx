@@ -1,7 +1,11 @@
 import { Text, useTheme } from '@omniviewdev/kit';
 import { detailStateOf, useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useState } from 'react';
-import type { ContributionV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContributionV1,
+  SidebarContextV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { itemPage } from './detail';
 import { createFixturePalette } from './palette';
 import { streamsTool } from './panel';
@@ -35,7 +39,13 @@ const WITH_COUNTS: readonly SidebarNodeV1[] = [
     label: 'Things',
     icon: 'layers',
     children: [
-      { id: 'items', label: 'Items', icon: 'box', count: { value: 5, approximate: true }, keywords: ITEMS_KEYWORDS },
+      {
+        id: 'items',
+        label: 'Items',
+        icon: 'box',
+        count: { value: 5, approximate: true },
+        keywords: ITEMS_KEYWORDS,
+      },
       { id: 'crash', label: 'Crash', icon: 'status-error', keywords: CRASH_KEYWORDS },
     ],
   },
@@ -62,18 +72,28 @@ function useCounts({ open }: SidebarContextV1): readonly SidebarNodeV1[] | undef
 }
 
 /** The entry this plugin has in the window's rail, its name and its place, and the label of its tool in the bottom panel: written into the bundle by the build (`build.mjs`, `define`), because the check installs two plugins from this one source. */
-declare const FIXTURE_RAIL: { readonly label: string; readonly order: number; readonly tool: string };
+declare const FIXTURE_RAIL: {
+  readonly label: string;
+  readonly order: number;
+  readonly tool: string;
+};
 
 /**
  * The name this plugin declares. The two copies declare one name, because they are one source and the checks that order a plugin's rows by their ids need rows that read alike. A check that asks for two names sets
  * `window.__fixtureOwnNames` before the bundle loads (the palette's twins, C1e) and gets the one each rail entry says, as two plugins have.
  */
-const NAME = Reflect.get(window, '__fixtureOwnNames') === true ? FIXTURE_RAIL.label : 'Seam Fixture';
+const NAME =
+  Reflect.get(window, '__fixtureOwnNames') === true ? FIXTURE_RAIL.label : 'Seam Fixture';
 
 export const contributionV1 = {
   plugin: { name: NAME, accent: 'teal' },
   rail: { icon: 'layers', label: FIXTURE_RAIL.label, order: FIXTURE_RAIL.order },
-  sidebar: { label: 'Seam Fixture navigation', title: 'Fixture', nodes: SKELETON, useNodes: useCounts },
+  sidebar: {
+    label: 'Seam Fixture navigation',
+    title: 'Fixture',
+    nodes: SKELETON,
+    useNodes: useCounts,
+  },
   pages: { items: itemsPage, item: itemPage, crash: crashPage },
   home: 'items',
   panel: { tools: { streams: { ...streamsTool, label: FIXTURE_RAIL.tool } } },
@@ -89,4 +109,7 @@ declare const FIXTURE_PLUGIN_ID: string;
 
 // The shared modules as this bundle received them, where the check reads them: each load has a module registry of its own, which nothing outside it can ask.
 const held = Reflect.get(window, '__fixtureImports') as Record<string, unknown> | undefined;
-Reflect.set(window, '__fixtureImports', { ...held, [FIXTURE_PLUGIN_ID]: { useState, Text, useTheme, useConnections, detailStateOf } });
+Reflect.set(window, '__fixtureImports', {
+  ...held,
+  [FIXTURE_PLUGIN_ID]: { useState, Text, useTheme, useConnections, detailStateOf },
+});

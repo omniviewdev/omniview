@@ -1,5 +1,8 @@
 import type { Approval } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import type { ActionRequest, PluginActionRequest } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type {
+  ActionRequest,
+  PluginActionRequest,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { loadAsking } from '../actions/dialogPart';
 import type { ActionRunner } from '../actions/run';
 import type { PageFacts } from '../context/context';
@@ -17,10 +20,19 @@ export type PageFrontWindow = {
  * How a question of a run of `pluginID`'s page is put in the window (`../../loader/pageApplyGate.ts`), where that page is on screen and the window is focused as the run is made; `undefined` otherwise. The
  * question then stands while the person stays on that page.
  */
-export function pageFrontOf(window: PageFrontWindow, pluginID: string, request: ActionRequest | PluginActionRequest, signal: AbortSignal): Approval['ask'] | undefined {
+export function pageFrontOf(
+  window: PageFrontWindow,
+  pluginID: string,
+  request: ActionRequest | PluginActionRequest,
+  signal: AbortSignal,
+): Approval['ask'] | undefined {
   const made = window.facts();
   // The pages of a plugin share one runtime, so the tab that called is not named: the tab on screen counts only where it is read in the connection the call names, which a hidden tab of another connection is not.
-  if (made?.route.plugin !== pluginID || (made.connection.verified ?? '') !== request.route.connection || !window.focused()) {
+  if (
+    made?.route.plugin !== pluginID ||
+    (made.connection.verified ?? '') !== request.route.connection ||
+    !window.focused()
+  ) {
     return undefined;
   }
 
@@ -31,8 +43,12 @@ export function pageFrontOf(window: PageFrontWindow, pluginID: string, request: 
     return now?.tabId === tabId && now.visit === visit && now.location === location;
   };
 
-  return async question => {
+  return async (question) => {
     const { itemOfRequest } = await loadAsking();
-    return window.askPage(itemOfRequest(pluginID, request, question), question, { stands, watch: window.subscribe, signal });
+    return window.askPage(itemOfRequest(pluginID, request, question), question, {
+      stands,
+      watch: window.subscribe,
+      signal,
+    });
   };
 }

@@ -5,7 +5,18 @@ import { manifestOf } from './manifest';
 // declares `networker`, as a real plugin does. The manifests the seam's other scenarios read are held to what they were, text for text.
 
 const text = (capabilities: readonly string[]) =>
-  ['id: fixture-x', 'version: 0.0.1', 'name: X', 'description: Fixture plugin of the new UI seam', 'license: Apache-2.0', 'author:', '  name: Omniview', 'capabilities:', ...capabilities.map((capability) => `  - ${capability}`), ''].join('\n');
+  [
+    'id: fixture-x',
+    'version: 0.0.1',
+    'name: X',
+    'description: Fixture plugin of the new UI seam',
+    'license: Apache-2.0',
+    'author:',
+    '  name: Omniview',
+    'capabilities:',
+    ...capabilities.map((capability) => `  - ${capability}`),
+    '',
+  ].join('\n');
 
 describe('the manifest of a fixture plugin', () => {
   it('declares the UI alone for a plugin with no process', () => {
@@ -17,7 +28,9 @@ describe('the manifest of a fixture plugin', () => {
   });
 
   it('declares the capabilities the process serves itself, before the two every plugin has', () => {
-    expect(manifestOf('fixture-x', 'X', true, ['resource'])).toBe(text(['resource', 'settings', 'ui']));
+    expect(manifestOf('fixture-x', 'X', true, ['resource'])).toBe(
+      text(['resource', 'settings', 'ui']),
+    );
   });
 
   it('declares the networker capability of a plugin that forwards ports', () => {

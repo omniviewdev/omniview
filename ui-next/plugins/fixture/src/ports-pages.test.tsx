@@ -2,9 +2,23 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { admit } from '@omniviewdev/runtime/ui/testing';
-import type { PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PanelHostV1,
+  PortForwardErrorCodeV1,
+  PortForwardErrorV1,
+  PortForwardRequestV1,
+  PortForwardSessionV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { contributionV1 } from './entry-ports';
-import { ForwardControl, accessOf, frameConnectionOf, portsPage, targetsFrame, targetsOf, type ForwardAccess } from './ports-pages';
+import {
+  ForwardControl,
+  accessOf,
+  frameConnectionOf,
+  portsPage,
+  targetsFrame,
+  targetsOf,
+  type ForwardAccess,
+} from './ports-pages';
 
 // The page of the ports fixture: one row, the fixture's target, and in it the seven buttons: the three that ask the host to forward its port, to stop what was forwarded and to forward the same port again, and the four that drive the host's rules (a thousand
 // forwards asked at once, the stop of every forward the page holds, an id of a mebibyte, and a forward asked after the action that made the press has lapsed). The handle the host gives a page (`ctx.panel.ports`) is a stand-in whose answers the test holds back and lets
@@ -19,56 +33,90 @@ type Held<T> = PromiseWithResolvers<T>;
  * What the host answers for a forward it started: the contract's whole answer. The host states no address (`localHost` is there only when a producer states one, and the fixture's does not), so the answer has none unless the test gives
  * one. `stop` is the one the test can see called, and answers at once unless the test gives it a promise to hold.
  */
-function answerOf(sessionId: string, over: { readonly localPort?: number; readonly localHost?: string; readonly stop?: () => Promise<void> } = {}) {
+function answerOf(
+  sessionId: string,
+  over: {
+    readonly localPort?: number;
+    readonly localHost?: string;
+    readonly stop?: () => Promise<void>;
+  } = {},
+) {
   const stop = vi.fn<() => Promise<void>>(over.stop ?? (async () => undefined));
-  const answer: PortForwardSessionV1 = { sessionId, localPort: over.localPort ?? 41_234, ...(over.localHost === undefined ? {} : { localHost: over.localHost }), stop };
+  const answer: PortForwardSessionV1 = {
+    sessionId,
+    localPort: over.localPort ?? 41_234,
+    ...(over.localHost === undefined ? {} : { localHost: over.localHost }),
+    stop,
+  };
   return { answer, stop };
 }
 
 /** A refusal the way the host makes one: an Error named `PortForwardError` that carries the class of refusal in `code`. */
-const hostRefusal = (code: PortForwardErrorCodeV1, message: string, limit?: number): PortForwardErrorV1 =>
-  Object.assign(new Error(message), { name: 'PortForwardError' as const, code, ...(limit === undefined ? {} : { limit }) });
+const hostRefusal = (
+  code: PortForwardErrorCodeV1,
+  message: string,
+  limit?: number,
+): PortForwardErrorV1 =>
+  Object.assign(new Error(message), {
+    name: 'PortForwardError' as const,
+    code,
+    ...(limit === undefined ? {} : { limit }),
+  });
 
 /** A handle that answers each call of `forward` with the next promise given, and with one that is never settled when there are none left. */
 function handleOf(...answers: Array<Promise<PortForwardSessionV1>>) {
   const queue = [...answers];
-  const forward = vi.fn<(request: PortForwardRequestV1) => Promise<PortForwardSessionV1>>(async () => queue.shift() ?? Promise.withResolvers<PortForwardSessionV1>().promise);
+  const forward = vi.fn<(request: PortForwardRequestV1) => Promise<PortForwardSessionV1>>(
+    async () => queue.shift() ?? Promise.withResolvers<PortForwardSessionV1>().promise,
+  );
   const ports: Ports = { forward };
   return { ports, forward };
 }
 
 /** What a host that is starting forwards holds for each one: the promise the page waits on, the answer that settles it and the stop of that answer. */
-type Starting = { readonly held: Held<PortForwardSessionV1>; readonly answer: PortForwardSessionV1; readonly stop: Mock<() => Promise<void>> };
+type Starting = {
+  readonly held: Held<PortForwardSessionV1>;
+  readonly answer: PortForwardSessionV1;
+  readonly stop: Mock<() => Promise<void>>;
+};
 
 /**
  * A host that is asked for forwards in a crowd. `refuse` says, of the call that has this number (the first is 0), the refusal it is answered with at once; every other call is a forward that is started when the test lets it (`letGo`), whose stop waits until the test
  * lets it (`letStop`) and is refused for the ones, counted among those that started, that `refusingStop` names. What the page does with a thousand calls, and with as many stops, is read in the order the test chooses.
  */
-function hostOf(refuse: (call: number) => PortForwardErrorV1 | undefined, refusingStop: (ordinal: number) => boolean = () => false) {
+function hostOf(
+  refuse: (call: number) => PortForwardErrorV1 | undefined,
+  refusingStop: (ordinal: number) => boolean = () => false,
+) {
   const starts: Starting[] = [];
   const gate = Promise.withResolvers<void>();
   let calls = 0;
-  const forward = vi.fn<(request: PortForwardRequestV1) => Promise<PortForwardSessionV1>>(async () => {
-    const call = calls;
-    calls += 1;
-    const refusal = refuse(call);
-    if (refusal !== undefined) {
-      throw refusal;
-    }
-
-    const ordinal = starts.length;
-    const held = Promise.withResolvers<PortForwardSessionV1>();
-    const stopping = async () => {
-      await gate.promise;
-      if (refusingStop(ordinal)) {
-        throw hostRefusal('NOT_FOUND', 'The plugin of the forward is not there.');
+  const forward = vi.fn<(request: PortForwardRequestV1) => Promise<PortForwardSessionV1>>(
+    async () => {
+      const call = calls;
+      calls += 1;
+      const refusal = refuse(call);
+      if (refusal !== undefined) {
+        throw refusal;
       }
-    };
 
-    const { answer, stop } = answerOf(`s${String(ordinal)}`, { localPort: 40_000 + ordinal, stop: stopping });
-    starts.push({ held, answer, stop });
-    return held.promise;
-  });
+      const ordinal = starts.length;
+      const held = Promise.withResolvers<PortForwardSessionV1>();
+      const stopping = async () => {
+        await gate.promise;
+        if (refusingStop(ordinal)) {
+          throw hostRefusal('NOT_FOUND', 'The plugin of the forward is not there.');
+        }
+      };
+
+      const { answer, stop } = answerOf(`s${String(ordinal)}`, {
+        localPort: 40_000 + ordinal,
+        stop: stopping,
+      });
+      starts.push({ held, answer, stop });
+      return held.promise;
+    },
+  );
   const ports: Ports = { forward };
   /** Lets every forward that is being started be answered, inside act, and waits for what the page does with the answers. */
   const letGo = async () => {
@@ -94,12 +142,25 @@ function hostOf(refuse: (call: number) => PortForwardErrorV1 | undefined, refusi
 
 /** A host with room for `room` forwards, as the window's count gives a plugin: it refuses every other call `RESOURCE_LIMIT`, with the cap as its limit and in words. */
 const crowdOf = (room: number, refusingStop?: (ordinal: number) => boolean) =>
-  hostOf((call) => (call < room ? undefined : hostRefusal('RESOURCE_LIMIT', `This plugin already holds ${String(room)} forwards in this connection. Stop one first.`, room)), refusingStop);
+  hostOf(
+    (call) =>
+      call < room
+        ? undefined
+        : hostRefusal(
+            'RESOURCE_LIMIT',
+            `This plugin already holds ${String(room)} forwards in this connection. Stop one first.`,
+            room,
+          ),
+    refusingStop,
+  );
 
 const ready = (ports: Ports): ForwardAccess => ({ kind: 'ready', ports });
 
 /** Lets a held answer go, inside act, and waits for what the page does with it, so that it is on screen when this returns. */
-async function release<T>(held: Held<T>, outcome: { readonly answer: T } | { readonly refusal: unknown }) {
+async function release<T>(
+  held: Held<T>,
+  outcome: { readonly answer: T } | { readonly refusal: unknown },
+) {
   await act(async () => {
     if ('refusal' in outcome) {
       held.reject(outcome.refusal);
@@ -123,7 +184,15 @@ const stopAllButton = () => screen.getByRole('button', { name: 'Stop all of them
 const longIdButton = () => screen.getByRole('button', { name: 'Forward with a 1 MiB id' });
 const lapsedButton = () => screen.getByRole('button', { name: 'Forward after 6 seconds' });
 /** The seven buttons, in the order they are drawn. */
-const allButtons = () => [forwardButton(), stopButton(), againButton(), manyButton(), stopAllButton(), longIdButton(), lapsedButton()];
+const allButtons = () => [
+  forwardButton(),
+  stopButton(),
+  againButton(),
+  manyButton(),
+  stopAllButton(),
+  longIdButton(),
+  lapsedButton(),
+];
 /** What the page says of the last call, exactly: the one status of the page holds the words and nothing else. */
 const said = () => status().textContent;
 /** Lets what the page does after a call that was answered at once be done, inside act. */
@@ -146,7 +215,11 @@ describe('the button that forwards', () => {
     await userEvent.setup().click(forwardButton());
 
     expect(forward).toHaveBeenCalledTimes(1);
-    expect(forward).toHaveBeenCalledWith({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080 });
+    expect(forward).toHaveBeenCalledWith({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+    });
   });
 
   it('says nothing before it is pressed, in a status the page has from the start', () => {
@@ -176,9 +249,13 @@ describe('the button that forwards', () => {
     render(<ForwardControl access={ready(handleOf(started.promise).ports)} />);
     await userEvent.setup().click(forwardButton());
 
-    await release(started, { answer: answerOf('4f9d2c1e-aaaa-bbbb-cccc-0123456789ab', { localPort: 53_001 }).answer });
+    await release(started, {
+      answer: answerOf('4f9d2c1e-aaaa-bbbb-cccc-0123456789ab', { localPort: 53_001 }).answer,
+    });
 
-    expect(status()).toHaveTextContent('Forward session 4f9d2c1e-aaaa-bbbb-cccc-0123456789ab on 127.0.0.1:53001');
+    expect(status()).toHaveTextContent(
+      'Forward session 4f9d2c1e-aaaa-bbbb-cccc-0123456789ab on 127.0.0.1:53001',
+    );
   });
 
   it('says the address the host’s answer states when it states one, and not the one its own forwarder listens on', async () => {
@@ -186,7 +263,9 @@ describe('the button that forwards', () => {
     render(<ForwardControl access={ready(handleOf(started.promise).ports)} />);
     await userEvent.setup().click(forwardButton());
 
-    await release(started, { answer: answerOf('c3', { localPort: 53_002, localHost: '10.0.0.5' }).answer });
+    await release(started, {
+      answer: answerOf('c3', { localPort: 53_002, localHost: '10.0.0.5' }).answer,
+    });
 
     expect(status()).toHaveTextContent('Forward session c3 on 10.0.0.5:53002');
   });
@@ -199,7 +278,9 @@ describe('the button that forwards', () => {
     render(<ForwardControl access={ready(ports)} />);
 
     await user.click(forwardButton());
-    await release(refused, { refusal: hostRefusal('CONNECTION_ERROR', 'Start the connection first.') });
+    await release(refused, {
+      refusal: hostRefusal('CONNECTION_ERROR', 'Start the connection first.'),
+    });
     expect(status()).toHaveTextContent('Refused CONNECTION_ERROR: Start the connection first.');
 
     await user.click(forwardButton());
@@ -301,7 +382,12 @@ describe('the button that stops', () => {
     await user.click(againButton());
     await release(second, { answer: answerOf('b2', { localPort: 53_001 }).answer });
 
-    expect(forward).toHaveBeenLastCalledWith({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080, localPort: 53_001 });
+    expect(forward).toHaveBeenLastCalledWith({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+      localPort: 53_001,
+    });
     expect(status()).toHaveTextContent('Forward session b2 on 127.0.0.1:53001');
   });
 
@@ -319,7 +405,9 @@ describe('the button that stops', () => {
     await user.click(stopButton());
     await release(refused, { refusal });
 
-    expect(status()).toHaveTextContent('Stop refused NOT_FOUND: The plugin of the forward is not there.');
+    expect(status()).toHaveTextContent(
+      'Stop refused NOT_FOUND: The plugin of the forward is not there.',
+    );
     expect(stopButton()).not.toHaveAttribute('aria-disabled');
     stop.mockImplementationOnce(async () => repeated.promise);
     await user.click(stopButton());
@@ -328,7 +416,9 @@ describe('the button that stops', () => {
     await release(repeated, { refusal });
 
     expect(stop).toHaveBeenCalledTimes(2);
-    expect(status()).toHaveTextContent('Stop refused NOT_FOUND: The plugin of the forward is not there.');
+    expect(status()).toHaveTextContent(
+      'Stop refused NOT_FOUND: The plugin of the forward is not there.',
+    );
   });
 
   it('says the code UNKNOWN, and words of its own, for a stop that was refused with none', async () => {
@@ -343,7 +433,9 @@ describe('the button that stops', () => {
     await user.click(stopButton());
     await release(refused, { refusal: undefined });
 
-    expect(status()).toHaveTextContent('Stop refused UNKNOWN: The host could not stop the forward.');
+    expect(status()).toHaveTextContent(
+      'Stop refused UNKNOWN: The host could not stop the forward.',
+    );
   });
 
   it('is busy while the host stops the forward, and a press in that time, on any button, asks for nothing', async () => {
@@ -397,7 +489,12 @@ describe('the button that forwards the same port again', () => {
     await release(second, { answer: answerOf('b2', { localPort: 53_001 }).answer });
 
     expect(forward).toHaveBeenCalledTimes(2);
-    expect(forward).toHaveBeenLastCalledWith({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080, localPort: 53_001 });
+    expect(forward).toHaveBeenLastCalledWith({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+      localPort: 53_001,
+    });
     expect(status()).toHaveTextContent('Forward session b2 on 127.0.0.1:53001');
     expect(againButton()).not.toHaveAttribute('aria-busy');
   });
@@ -412,9 +509,13 @@ describe('the button that forwards the same port again', () => {
     await release(first, { answer: one.answer });
 
     await user.click(againButton());
-    await release(refused, { refusal: hostRefusal('PROVIDER_ERROR', 'The forwarder could not open the port.') });
+    await release(refused, {
+      refusal: hostRefusal('PROVIDER_ERROR', 'The forwarder could not open the port.'),
+    });
 
-    expect(status()).toHaveTextContent('Refused PROVIDER_ERROR: The forwarder could not open the port.');
+    expect(status()).toHaveTextContent(
+      'Refused PROVIDER_ERROR: The forwarder could not open the port.',
+    );
     await user.click(stopButton());
     expect(one.stop).toHaveBeenCalledTimes(1);
     expect(status()).toHaveTextContent('Stopped forward a1');
@@ -435,7 +536,11 @@ describe('the button that forwards the same port again', () => {
     await user.click(againButton());
     await release(third, { answer: answerOf('c3', { localPort: 41_002 }).answer });
 
-    expect(forward.mock.calls.map(([request]) => request.localPort)).toEqual([undefined, undefined, 41_002]);
+    expect(forward.mock.calls.map(([request]) => request.localPort)).toEqual([
+      undefined,
+      undefined,
+      41_002,
+    ]);
   });
 });
 
@@ -443,7 +548,12 @@ describe('while a call is under way', () => {
   const underWay = 'The host has not answered the last press yet.';
 
   /** Gets the page to where it has a forward the host answered, so that all three buttons can be pressed. */
-  async function withForward(user: UserEvent, ports: Ports, first: Held<PortForwardSessionV1>, answer: PortForwardSessionV1) {
+  async function withForward(
+    user: UserEvent,
+    ports: Ports,
+    first: Held<PortForwardSessionV1>,
+    answer: PortForwardSessionV1,
+  ) {
     render(<ForwardControl access={ready(ports)} />);
     await user.click(forwardButton());
     await release(first, { answer });
@@ -453,7 +563,12 @@ describe('while a call is under way', () => {
     const first = Promise.withResolvers<PortForwardSessionV1>();
     const second = Promise.withResolvers<PortForwardSessionV1>();
     const user = userEvent.setup();
-    await withForward(user, handleOf(first.promise, second.promise).ports, first, answerOf('a1').answer);
+    await withForward(
+      user,
+      handleOf(first.promise, second.promise).ports,
+      first,
+      answerOf('a1').answer,
+    );
 
     await user.click(forwardButton());
 
@@ -507,7 +622,12 @@ describe('while a call is under way', () => {
     const first = Promise.withResolvers<PortForwardSessionV1>();
     const again = Promise.withResolvers<PortForwardSessionV1>();
     const user = userEvent.setup();
-    await withForward(user, handleOf(first.promise, again.promise).ports, first, answerOf('a1').answer);
+    await withForward(
+      user,
+      handleOf(first.promise, again.promise).ports,
+      first,
+      answerOf('a1').answer,
+    );
 
     await user.click(againButton());
 
@@ -519,13 +639,17 @@ describe('while a call is under way', () => {
     }
 
     expect(printed(underWay)).toBeVisible();
-    await release(again, { refusal: hostRefusal('PROVIDER_ERROR', 'The forwarder could not open the port.') });
+    await release(again, {
+      refusal: hostRefusal('PROVIDER_ERROR', 'The forwarder could not open the port.'),
+    });
     for (const button of [forwardButton(), stopButton(), againButton()]) {
       expect(button).not.toHaveAttribute('aria-disabled');
     }
 
     expect(screen.queryByText(underWay)).not.toBeInTheDocument();
-    expect(status()).toHaveTextContent('Refused PROVIDER_ERROR: The forwarder could not open the port.');
+    expect(status()).toHaveTextContent(
+      'Refused PROVIDER_ERROR: The forwarder could not open the port.',
+    );
   });
 
   it('says on each button why it waits while the first forward is under way: Stop, Forward the same port again and Stop all have nothing to act on yet, and the others wait for the host', async () => {
@@ -561,7 +685,15 @@ describe('the button that forwards a thousand times', () => {
     // Nothing was waited for: the calls are made in the user action that made the press, which is where the host asks for one.
     expect(crowd.forward).toHaveBeenCalledTimes(1000);
     expect(crowd.starts).toHaveLength(64);
-    expect([...new Set(crowd.forward.mock.calls.map(([request]) => JSON.stringify(request)))]).toEqual([JSON.stringify({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080 })]);
+    expect([
+      ...new Set(crowd.forward.mock.calls.map(([request]) => JSON.stringify(request))),
+    ]).toEqual([
+      JSON.stringify({
+        resourceId: 'fixture-target',
+        resourceKey: 'fixture:/targets',
+        remotePort: 8080,
+      }),
+    ]);
     expect(manyButton()).toHaveAttribute('aria-busy', 'true');
     expect(status()).toHaveTextContent('');
     await crowd.letGo();
@@ -574,7 +706,9 @@ describe('the button that forwards a thousand times', () => {
 
     await crowd.letGo();
 
-    expect(said()).toBe('Asked 1000 forwards: 64 started, 936 refused (RESOURCE_LIMIT 936, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.');
+    expect(said()).toBe(
+      'Asked 1000 forwards: 64 started, 936 refused (RESOURCE_LIMIT 936, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.',
+    );
     expect(manyButton()).not.toHaveAttribute('aria-busy');
   });
 
@@ -601,7 +735,9 @@ describe('the button that forwards a thousand times', () => {
 
     await host.letGo();
 
-    expect(said()).toBe('Asked 1000 forwards: 996 started, 4 refused (FORBIDDEN 2, RESOURCE_LIMIT 1, UNAVAILABLE 1, limit 64). The host said: Not from a user action.');
+    expect(said()).toBe(
+      'Asked 1000 forwards: 996 started, 4 refused (FORBIDDEN 2, RESOURCE_LIMIT 1, UNAVAILABLE 1, limit 64). The host said: Not from a user action.',
+    );
   });
 
   it('says that none started when the host refused every call, and the page still has nothing to stop', async () => {
@@ -612,7 +748,9 @@ describe('the button that forwards a thousand times', () => {
 
     await settled();
 
-    expect(said()).toBe(`Asked 1000 forwards: 0 started, 1000 refused (FORBIDDEN 1000). The host said: ${words}`);
+    expect(said()).toBe(
+      `Asked 1000 forwards: 0 started, 1000 refused (FORBIDDEN 1000). The host said: ${words}`,
+    );
     for (const button of [stopButton(), againButton(), stopAllButton()]) {
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAccessibleDescription('No forward was started on this page yet.');
@@ -630,12 +768,20 @@ describe('the button that forwards a thousand times', () => {
 
     await user.click(againButton());
     await settled();
-    expect(crowd.forward).toHaveBeenLastCalledWith({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080, localPort: 40_063 });
+    expect(crowd.forward).toHaveBeenLastCalledWith({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+      localPort: 40_063,
+    });
 
     await user.click(stopButton());
     await crowd.letStop();
 
-    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual([...Array.from({ length: 63 }, () => 0), 1]);
+    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual([
+      ...Array.from({ length: 63 }, () => 0),
+      1,
+    ]);
     expect(said()).toBe('Stopped forward s63');
   });
 
@@ -650,7 +796,14 @@ describe('the button that forwards a thousand times', () => {
 
     expect(manyButton()).toHaveAttribute('aria-busy', 'true');
     expect(manyButton()).not.toHaveAttribute('aria-disabled');
-    for (const button of [forwardButton(), stopButton(), againButton(), stopAllButton(), longIdButton(), lapsedButton()]) {
+    for (const button of [
+      forwardButton(),
+      stopButton(),
+      againButton(),
+      stopAllButton(),
+      longIdButton(),
+      lapsedButton(),
+    ]) {
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAccessibleDescription(underWay);
     }
@@ -702,14 +855,18 @@ describe('the button that stops all of them', () => {
 
     fireEvent.click(stopAllButton());
 
-    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(Array.from({ length: 64 }, () => 1));
+    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(
+      Array.from({ length: 64 }, () => 1),
+    );
     expect(stopAllButton()).toHaveAttribute('aria-busy', 'true');
     expect(status()).toHaveTextContent('');
     await crowd.letStop();
 
     expect(said()).toBe('Stopped 64 forwards.');
     expect(stopAllButton()).not.toHaveAttribute('aria-busy');
-    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(Array.from({ length: 64 }, () => 1));
+    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(
+      Array.from({ length: 64 }, () => 1),
+    );
   });
 
   it('stops the forwards that the first button and the button that forwards the same port again started', async () => {
@@ -746,7 +903,9 @@ describe('the button that stops all of them', () => {
     await settled();
 
     expect(said()).toBe('Stopped 0 of 2 forwards; 2 were refused.');
-    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(Array.from({ length: 64 }, (_, ordinal) => (ordinal === 5 || ordinal === 7 ? 2 : 1)));
+    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(
+      Array.from({ length: 64 }, (_, ordinal) => (ordinal === 5 || ordinal === 7 ? 2 : 1)),
+    );
   });
 
   it('does not ask again for a forward that Stop stopped', async () => {
@@ -777,7 +936,9 @@ describe('the button that stops all of them', () => {
     await crowd.letGo();
     await user.click(manyButton());
     await settled();
-    expect(said()).toBe('Asked 1000 forwards: 0 started, 1000 refused (RESOURCE_LIMIT 1000, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.');
+    expect(said()).toBe(
+      'Asked 1000 forwards: 0 started, 1000 refused (RESOURCE_LIMIT 1000, limit 64). The host said: This plugin already holds 64 forwards in this connection. Stop one first.',
+    );
 
     await user.click(stopAllButton());
     await crowd.letStop();
@@ -816,14 +977,23 @@ describe('the button that stops all of them', () => {
 
     expect(stopAllButton()).toHaveAttribute('aria-busy', 'true');
     expect(stopAllButton()).not.toHaveAttribute('aria-disabled');
-    for (const button of [forwardButton(), stopButton(), againButton(), manyButton(), longIdButton(), lapsedButton()]) {
+    for (const button of [
+      forwardButton(),
+      stopButton(),
+      againButton(),
+      manyButton(),
+      longIdButton(),
+      lapsedButton(),
+    ]) {
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAccessibleDescription(underWay);
     }
 
     await user.click(stopButton());
     await user.click(stopAllButton());
-    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(Array.from({ length: 64 }, () => 1));
+    expect(crowd.starts.map(({ stop }) => stop.mock.calls.length)).toEqual(
+      Array.from({ length: 64 }, () => 1),
+    );
     await crowd.letStop();
     expect(stopAllButton()).toHaveAttribute('aria-disabled', 'true');
     expect(stopButton()).not.toHaveAttribute('aria-disabled');
@@ -868,7 +1038,9 @@ describe('the button that forwards with an id of a mebibyte', () => {
     await userEvent.setup().click(longIdButton());
     expect(longIdButton()).toHaveAttribute('aria-busy', 'true');
 
-    await release(refused, { refusal: hostRefusal('INVALID_REQUEST', 'The resourceId is longer than 1024 characters.') });
+    await release(refused, {
+      refusal: hostRefusal('INVALID_REQUEST', 'The resourceId is longer than 1024 characters.'),
+    });
 
     expect(said()).toBe('Refused INVALID_REQUEST: The resourceId is longer than 1024 characters.');
     expect(longIdButton()).not.toHaveAttribute('aria-busy');
@@ -907,7 +1079,9 @@ describe('the button that forwards with an id of a mebibyte', () => {
     await user.click(longIdButton());
     await user.click(forwardButton());
     expect(forward).toHaveBeenCalledTimes(1);
-    await release(started, { refusal: hostRefusal('INVALID_REQUEST', 'The resourceId is longer than 1024 characters.') });
+    await release(started, {
+      refusal: hostRefusal('INVALID_REQUEST', 'The resourceId is longer than 1024 characters.'),
+    });
     expect(longIdButton()).not.toHaveAttribute('aria-busy');
   });
 });
@@ -971,7 +1145,11 @@ describe('the button that forwards after six seconds', () => {
     await wait(1);
 
     expect(forward).toHaveBeenCalledTimes(1);
-    expect(forward).toHaveBeenCalledWith({ resourceId: 'fixture-target', resourceKey: 'fixture:/targets', remotePort: 8080 });
+    expect(forward).toHaveBeenCalledWith({
+      resourceId: 'fixture-target',
+      resourceKey: 'fixture:/targets',
+      remotePort: 8080,
+    });
     expect(lapsedButton()).toHaveAttribute('aria-busy', 'true');
     expect(status()).toHaveTextContent('');
     await release(refused, { refusal: hostRefusal('FORBIDDEN', lapsed) });
@@ -1048,11 +1226,17 @@ describe('where the page cannot forward', () => {
 
     for (const button of allButtons()) {
       expect(button).toHaveAttribute('aria-disabled', 'true');
-      expect(button).toHaveAccessibleDescription('This page is open in no connection, so it cannot forward ports.');
+      expect(button).toHaveAccessibleDescription(
+        'This page is open in no connection, so it cannot forward ports.',
+      );
     }
 
-    expect(printed('This page is open in no connection, so it cannot forward ports.')).toBeVisible();
-    expect(screen.queryByText('This version of the app cannot forward ports.')).not.toBeInTheDocument();
+    expect(
+      printed('This page is open in no connection, so it cannot forward ports.'),
+    ).toBeVisible();
+    expect(
+      screen.queryByText('This version of the app cannot forward ports.'),
+    ).not.toBeInTheDocument();
     await userEvent.setup().click(forwardButton());
     expect(status()).toHaveTextContent('');
   });
@@ -1066,7 +1250,9 @@ describe('where the page cannot forward', () => {
     }
 
     expect(printed('This version of the app cannot forward ports.')).toBeVisible();
-    expect(screen.queryByText('This page is open in no connection, so it cannot forward ports.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('This page is open in no connection, so it cannot forward ports.'),
+    ).not.toBeInTheDocument();
     await userEvent.setup().click(forwardButton());
     expect(status()).toHaveTextContent('');
   });
@@ -1090,8 +1276,17 @@ describe('the page', () => {
   it('lists the fixture’s one target, with what the page can forward with', () => {
     const access = ready(handleOf().ports);
 
-    expect(targetsOf(access)).toEqual([{ id: 'fixture-target', name: 'fixture-target', port: 8080, access }]);
-    expect(targetsOf({ kind: 'no-connection' })).toEqual([{ id: 'fixture-target', name: 'fixture-target', port: 8080, access: { kind: 'no-connection' } }]);
+    expect(targetsOf(access)).toEqual([
+      { id: 'fixture-target', name: 'fixture-target', port: 8080, access },
+    ]);
+    expect(targetsOf({ kind: 'no-connection' })).toEqual([
+      {
+        id: 'fixture-target',
+        name: 'fixture-target',
+        port: 8080,
+        access: { kind: 'no-connection' },
+      },
+    ]);
   });
 
   it('draws the Name, the Port and the Forward of the target, and the seven buttons in the last', () => {
@@ -1108,12 +1303,20 @@ describe('the page', () => {
   });
 
   it('titles the tab Targets and puts the connection, by its name, in the path', () => {
-    expect(targetsFrame({ named: 'harbor', pending: false })).toMatchObject({ tab: { title: 'Targets' }, path: ['Seam Ports', 'harbor', 'Targets'] });
-    expect(targetsFrame({ named: undefined, pending: true }).path).toEqual(['Seam Ports', 'Targets']);
+    expect(targetsFrame({ named: 'harbor', pending: false })).toMatchObject({
+      tab: { title: 'Targets' },
+      path: ['Seam Ports', 'harbor', 'Targets'],
+    });
+    expect(targetsFrame({ named: undefined, pending: true }).path).toEqual([
+      'Seam Ports',
+      'Targets',
+    ]);
   });
 
   it('says the connection in the marked face of the lane', () => {
-    expect(targetsFrame({ named: 'harbor', pending: false }).scope).toEqual([{ label: 'Connection', icon: 'server', text: 'harbor', role: 'connection' }]);
+    expect(targetsFrame({ named: 'harbor', pending: false }).scope).toEqual([
+      { label: 'Connection', icon: 'server', text: 'harbor', role: 'connection' },
+    ]);
   });
 
   it('says no connection when the route names none, and not the one the plugin would have chosen: a page open in none is not open in the first', () => {
@@ -1121,7 +1324,10 @@ describe('the page', () => {
 
     expect(frameConnectionOf('harbor-9c41e07ab2', chosen)).toBe(chosen);
     expect(frameConnectionOf(undefined, chosen)).toEqual({ named: undefined, pending: false });
-    expect(targetsFrame(frameConnectionOf(undefined, chosen))).toMatchObject({ path: ['Seam Ports', 'Targets'], scope: [{ label: 'Connection', icon: 'server', text: 'None', role: 'connection' }] });
+    expect(targetsFrame(frameConnectionOf(undefined, chosen))).toMatchObject({
+      path: ['Seam Ports', 'Targets'],
+      scope: [{ label: 'Connection', icon: 'server', text: 'None', role: 'connection' }],
+    });
   });
 });
 

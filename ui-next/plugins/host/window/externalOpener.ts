@@ -20,7 +20,13 @@ export type ExternalOpenerDeps = {
 /** Opens addresses for the pages of a window. Null: this window has no way to. */
 export const ExternalOpenContext = createContext<ExternalOpen | null>(null);
 
-const HOST_REASONS: ReadonlySet<string> = new Set<OpenExternalRefusalV1>(['scheme', 'userinfo', 'own-server', 'malformed', 'too-long']);
+const HOST_REASONS: ReadonlySet<string> = new Set<OpenExternalRefusalV1>([
+  'scheme',
+  'userinfo',
+  'own-server',
+  'malformed',
+  'too-long',
+]);
 const isHostReason = (reason: string): reason is OpenExternalRefusalV1 => HOST_REASONS.has(reason);
 
 const refused = (reason: OpenExternalRefusalV1): OpenExternalResultV1 => ({ ok: false, reason });
@@ -29,7 +35,12 @@ const refused = (reason: OpenExternalRefusalV1): OpenExternalResultV1 => ({ ok: 
 export const OPEN_TIMEOUT_MS = 10_000;
 
 /** One address at a time, and one for each press: a press is used up when an address was opened for it, or may have been. */
-export function createExternalOpener({ open, userActivation, lastPress, focused }: ExternalOpenerDeps): ExternalOpen {
+export function createExternalOpener({
+  open,
+  userActivation,
+  lastPress,
+  focused,
+}: ExternalOpenerDeps): ExternalOpen {
   let used: number | undefined;
   let opening = false;
   return async (address) => {
@@ -62,7 +73,11 @@ export function createExternalOpener({ open, userActivation, lastPress, focused 
       used = press;
       return answer === 'late' ? refused('timeout') : { ok: true };
     } catch (error) {
-      return refused(error instanceof ExternalURLRefusedError && isHostReason(error.reason) ? error.reason : 'failed');
+      return refused(
+        error instanceof ExternalURLRefusedError && isHostReason(error.reason)
+          ? error.reason
+          : 'failed',
+      );
     } finally {
       clearTimeout(timer);
       opening = false;

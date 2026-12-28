@@ -8,7 +8,11 @@ import { tiers, zones } from './testing';
 
 const dimensions = [zones, tiers];
 const any = (dimension: string): ScopeSelectionV1 => ({ dimension, match: 'any' });
-const oneOf = (dimension: string, ...values: string[]): ScopeSelectionV1 => ({ dimension, match: 'oneOf', values });
+const oneOf = (dimension: string, ...values: string[]): ScopeSelectionV1 => ({
+  dimension,
+  match: 'oneOf',
+  values,
+});
 
 describe('the choice of a connection', () => {
   it('is every value of every declared dimension, in their order, until something is chosen', () => {
@@ -49,7 +53,10 @@ describe('the choice of a connection', () => {
   // The store tells nobody of a refusal (its listeners are for what changed), so it answers the one who asked: the window says it to the person.
   it('answers whether the choice stands as it was asked: it does for one made, for the one held and for one taken away, and does not for one that is refused', () => {
     const store = createScopeSelection();
-    const tooMany = Array.from({ length: MAX_VALUES + 1 }, (_, index) => `z${String(index).padStart(4, '0')}`);
+    const tooMany = Array.from(
+      { length: MAX_VALUES + 1 },
+      (_, index) => `z${String(index).padStart(4, '0')}`,
+    );
 
     expect(store.set('acme', 'k1', zones, ['north'])).toBe(true);
     expect(store.set('acme', 'k1', zones, ['north'])).toBe(true);
@@ -61,7 +68,10 @@ describe('the choice of a connection', () => {
 
   it('holds a choice of 256 values, and refuses one of more, leaving the choice it holds and telling nobody', () => {
     const store = createScopeSelection();
-    const values = Array.from({ length: MAX_VALUES }, (_, index) => `z${String(index).padStart(4, '0')}`);
+    const values = Array.from(
+      { length: MAX_VALUES },
+      (_, index) => `z${String(index).padStart(4, '0')}`,
+    );
     store.set('acme', 'k1', zones, values);
     const held = store.get('acme', 'k1', [zones]);
     const listener = vi.fn();
@@ -96,7 +106,9 @@ describe('the choice of a connection', () => {
     expect(saved.choices).toHaveLength(MAX_CHOICES);
     const read = restoreScopes(JSON.stringify(saved));
     expect(read.problems).toEqual([]);
-    expect(read.choices.map(({ connection: name }) => name)).toEqual(saved.choices.map(({ connection: name }) => name));
+    expect(read.choices.map(({ connection: name }) => name)).toEqual(
+      saved.choices.map(({ connection: name }) => name),
+    );
 
     expect(store.set('acme', connection(0), zones, ['south'])).toBe(true);
     expect(store.get('acme', connection(0), [zones])).toEqual([oneOf('zone', 'south')]);
@@ -109,9 +121,15 @@ describe('the choice of a connection', () => {
 
   it('drops a value of more than 253 characters and keeps the rest', () => {
     const store = createScopeSelection();
-    store.set('acme', 'k1', zones, ['north', 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)]);
+    store.set('acme', 'k1', zones, [
+      'north',
+      'x'.repeat(MAX_VALUE_LENGTH + 1),
+      'y'.repeat(MAX_VALUE_LENGTH),
+    ]);
 
-    expect(store.get('acme', 'k1', [zones])).toEqual([oneOf('zone', 'north', 'y'.repeat(MAX_VALUE_LENGTH))]);
+    expect(store.get('acme', 'k1', [zones])).toEqual([
+      oneOf('zone', 'north', 'y'.repeat(MAX_VALUE_LENGTH)),
+    ]);
   });
 
   it('hands out values that nobody can change', () => {
@@ -149,7 +167,9 @@ describe('the choice of a connection', () => {
       const first = store.get('acme', 'k1', dimensions);
       expect(store.get('acme', 'k1', dimensions)).toBe(first);
       expect(store.get('acme', 'k1', [{ ...zones }, { ...tiers }])).toBe(first);
-      expect(store.get('acme', 'nothing', dimensions)).toBe(store.get('acme', 'nothing', dimensions));
+      expect(store.get('acme', 'nothing', dimensions)).toBe(
+        store.get('acme', 'nothing', dimensions),
+      );
     });
 
     it('answers the same array for an equal choice, however it is made again', () => {
@@ -213,7 +233,10 @@ describe('the choice of a connection', () => {
 
       const again = createScopeSelection(store.serialise().choices);
 
-      expect(again.get('acme', 'k1', dimensions)).toEqual([oneOf('zone', 'north', 'south'), any('tier')]);
+      expect(again.get('acme', 'k1', dimensions)).toEqual([
+        oneOf('zone', 'north', 'south'),
+        any('tier'),
+      ]);
       expect(again.get('acme', 'k2', dimensions)).toEqual([any('zone'), oneOf('tier', 'gold')]);
     });
 
@@ -237,7 +260,9 @@ describe('the choice of a connection', () => {
     });
 
     it('narrows several saved values to one for a dimension that now takes one', () => {
-      const store = createScopeSelection([{ plugin: 'acme', connection: 'k1', dimension: 'tier', values: ['bronze', 'gold'] }]);
+      const store = createScopeSelection([
+        { plugin: 'acme', connection: 'k1', dimension: 'tier', values: ['bronze', 'gold'] },
+      ]);
 
       const [entry] = store.get('acme', 'k1', [tiers]);
       expect(entry).toEqual(oneOf('tier', 'gold'));

@@ -141,7 +141,15 @@ describe('PageFrames at the door', () => {
 
 describe('a page that stays mounted while its tab goes away from its route and comes back', () => {
   /** What the pages of the host do: publish in a layout effect that reads whether a tab is at the route, with the same route object throughout. */
-  function Page({ frames, at, title }: { readonly frames: PageFrames; readonly at: Route; readonly title: string }) {
+  function Page({
+    frames,
+    at,
+    title,
+  }: {
+    readonly frames: PageFrames;
+    readonly at: Route;
+    readonly title: string;
+  }) {
     const generation = useRouteGeneration(frames, at);
     const value = useMemo(() => frame(title), [title]);
     useLayoutEffect(() => {
@@ -151,7 +159,7 @@ describe('a page that stays mounted while its tab goes away from its route and c
     return null;
   }
 
-  it('publishes its frame again when its route is a tab\'s again, with nothing else about it changed', () => {
+  it("publishes its frame again when its route is a tab's again, with nothing else about it changed", () => {
     const { tabs, frames } = world();
     const stop = frames.attach();
     const id = openTab(tabs, WIDGETS);
@@ -170,7 +178,7 @@ describe('a page that stays mounted while its tab goes away from its route and c
     stop();
   });
 
-  it('publishes its frame again when the tab left and came back inside one batch, where the route is a tab\'s before and after', () => {
+  it("publishes its frame again when the tab left and came back inside one batch, where the route is a tab's before and after", () => {
     const { tabs, frames } = world();
     const stop = frames.attach();
     const id = openTab(tabs, WIDGETS);

@@ -27,7 +27,9 @@ function legendBox(dock: Dock, open: boolean): Box {
   const height = open ? Math.round(globalThis.innerHeight * PANEL.share) : PILL.height;
   return {
     x: dock.endsWith('start') ? MARGIN : globalThis.innerWidth - MARGIN - width,
-    y: dock.startsWith('bottom') ? globalThis.innerHeight - STATUS_BAR - MARGIN - height : TAB_STRIP + MARGIN,
+    y: dock.startsWith('bottom')
+      ? globalThis.innerHeight - STATUS_BAR - MARGIN - height
+      : TAB_STRIP + MARGIN,
     width,
     height,
   };
@@ -43,7 +45,10 @@ const readFacts = (authority: ExtensionAuthority): Pick<SlotFacts, 'live' | 'cat
  * The facts, read when the layer is mounted and again each time the authority tells those who watch the live slots. Every change of the sources, of the switches and of a page's placement does (the authority's refresh ends in it), and nothing else changes what the legend says, so
  * this is the one subscription the overlay holds, and only while it is on. The tests pin what it says after each of those changes.
  */
-function useFacts(authority: ExtensionAuthority, { name, connection }: Pick<SlotFacts, 'name' | 'connection'>): SlotFacts {
+function useFacts(
+  authority: ExtensionAuthority,
+  { name, connection }: Pick<SlotFacts, 'name' | 'connection'>,
+): SlotFacts {
   const [told, setTold] = useState(() => readFacts(authority));
   useEffect(() => {
     const refresh = (): void => {
@@ -74,7 +79,9 @@ function useEscape(slots: SlotSwitch): void {
  */
 function useFocusReturn(): void {
   useEffect(() => {
-    const outside = (target: EventTarget | null): target is HTMLElement => target instanceof HTMLElement && target.closest('[data-extension-overlay], [role="dialog"]') === null;
+    const outside = (target: EventTarget | null): target is HTMLElement =>
+      target instanceof HTMLElement &&
+      target.closest('[data-extension-overlay], [role="dialog"]') === null;
     let last = outside(document.activeElement) ? document.activeElement : undefined;
     const remember = (event: FocusEvent): void => {
       if (outside(event.target)) {
@@ -107,7 +114,17 @@ type LegendProps = {
   readonly slots: SlotSwitch;
 };
 
-function LegendRow({ n, labels, active, onActive }: { readonly n: number | undefined; readonly labels: readonly SlotLabel[]; readonly active: boolean; readonly onActive: (n: number | undefined) => void }) {
+function LegendRow({
+  n,
+  labels,
+  active,
+  onActive,
+}: {
+  readonly n: number | undefined;
+  readonly labels: readonly SlotLabel[];
+  readonly active: boolean;
+  readonly onActive: (n: number | undefined) => void;
+}) {
   const light = (on: boolean) => () => {
     if (n !== undefined) {
       onActive(on ? n : undefined);
@@ -116,7 +133,18 @@ function LegendRow({ n, labels, active, onActive }: { readonly n: number | undef
 
   return (
     <li>
-      <button type="button" tabIndex={0} className={styles.row} data-ext-row={n} data-ext-active={active ? '' : undefined} onClick={light(true)} onFocus={light(true)} onBlur={light(false)} onPointerEnter={light(true)} onPointerLeave={light(false)}>
+      <button
+        type="button"
+        tabIndex={0}
+        className={styles.row}
+        data-ext-row={n}
+        data-ext-active={active ? '' : undefined}
+        onClick={light(true)}
+        onFocus={light(true)}
+        onBlur={light(false)}
+        onPointerEnter={light(true)}
+        onPointerLeave={light(false)}
+      >
         <span className={styles.number}>{n ?? '–'}</span>
         <span className={styles.what}>
           {labels.map((label) => (
@@ -140,14 +168,18 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
   const name = `Extension slots · ${String(total)}`;
   useEffect(() => {
     if (open && active !== undefined) {
-      scroller.current?.querySelector(`[data-ext-row="${String(active)}"]`)?.scrollIntoView({ block: 'nearest' });
+      scroller.current
+        ?.querySelector(`[data-ext-row="${String(active)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
     }
   }, [open, active]);
   // The control that was pressed is gone once the list opens or collapses: the focus goes to the one that took its place and is not left on the document.
   useEffect(() => {
     if (pressed.current) {
       pressed.current = false;
-      section.current?.querySelector<HTMLElement>(open ? '[data-ext-part="hide"]' : '[data-ext-part="expand"]')?.focus();
+      section.current
+        ?.querySelector<HTMLElement>(open ? '[data-ext-part="hide"]' : '[data-ext-part="expand"]')
+        ?.focus();
     }
   }, [open]);
   const show = (next: boolean): void => {
@@ -160,7 +192,13 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
   };
 
   return (
-    <section ref={section} className={styles.legend} aria-label="Extension slots" data-ext-part="legend" data-ext-dock={dock}>
+    <section
+      ref={section}
+      className={styles.legend}
+      aria-label="Extension slots"
+      data-ext-part="legend"
+      data-ext-dock={dock}
+    >
       {open ? (
         <div className={styles.panel}>
           <div className={styles.head}>
@@ -185,20 +223,45 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
             >
               Hide
             </Button>
-            <Button variant="ghost" size="compact" icon="eye-off" data-ext-part="off" onClick={turnOff}>
+            <Button
+              variant="ghost"
+              size="compact"
+              icon="eye-off"
+              data-ext-part="off"
+              onClick={turnOff}
+            >
               Turn off
             </Button>
           </div>
-          <div className={styles.scroll} ref={scroller} role="region" data-ov-scroll-region="" aria-label="Places plugins may extend" tabIndex={0}>
+          <div
+            className={styles.scroll}
+            ref={scroller}
+            role="region"
+            data-ov-scroll-region=""
+            aria-label="Places plugins may extend"
+            tabIndex={0}
+          >
             {total === 0 ? (
               <p className={styles.note}>No page on this window has a place plugins may extend.</p>
             ) : (
               <ol className={styles.list}>
                 {rows.map((row) => (
-                  <LegendRow key={row.n} n={row.n} labels={row.labels} active={active === row.n} onActive={onActive} />
+                  <LegendRow
+                    key={row.n}
+                    n={row.n}
+                    labels={row.labels}
+                    active={active === row.n}
+                    onActive={onActive}
+                  />
                 ))}
                 {extra.map((label) => (
-                  <LegendRow key={label.point} n={undefined} labels={[label]} active={false} onActive={onActive} />
+                  <LegendRow
+                    key={label.point}
+                    n={undefined}
+                    labels={[label]}
+                    active={false}
+                    onActive={onActive}
+                  />
                 ))}
               </ol>
             )}
@@ -216,14 +279,29 @@ function Legend({ rows, extra, active, onActive, dock, onDock, open, onOpen, slo
           >
             {name}
           </Button>
-          <IconButton icon="close" size="row" variant="ghost" label="Turn off extension slots" data-ext-part="off" onClick={turnOff} />
+          <IconButton
+            icon="close"
+            size="row"
+            variant="ghost"
+            label="Turn off extension slots"
+            data-ext-part="off"
+            onClick={turnOff}
+          />
         </div>
       )}
     </section>
   );
 }
 
-function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority } & Pick<SlotFacts, 'name' | 'connection'>) {
+function Layer({
+  slots,
+  authority,
+  name,
+  connection,
+}: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority } & Pick<
+  SlotFacts,
+  'name' | 'connection'
+>) {
   const facts = useFacts(authority, { name, connection });
   const markers = useMarkers();
   const [open, setOpen] = useState(false);
@@ -232,9 +310,16 @@ function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwi
   useEscape(slots);
   useFocusReturn();
 
-  const rows = markers.map((marker, i) => ({ n: i + 1, marker, labels: marker.points.flatMap((token) => labelsOf(token, facts)) }));
+  const rows = markers.map((marker, i) => ({
+    n: i + 1,
+    marker,
+    labels: marker.points.flatMap((token) => labelsOf(token, facts)),
+  }));
   const listed = new Set(rows.flatMap((row) => row.labels.map((label) => label.point)));
-  const extra = [...facts.live.keys()].toSorted().filter((point) => !listed.has(point)).flatMap((point) => labelsOf(point, facts));
+  const extra = [...facts.live.keys()]
+    .toSorted()
+    .filter((point) => !listed.has(point))
+    .flatMap((point) => labelsOf(point, facts));
   const width = badgeWidth(rows.length);
   const spots = placeBadges(markers, [legendBox(dock, open)], width);
 
@@ -250,7 +335,12 @@ function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwi
           data-ext-points={marker.points.join(' ')}
           data-ext-filled={labels.some((label) => label.state === 'filled') ? '' : undefined}
           data-ext-active={active === n ? '' : undefined}
-          style={{ '--_x': `${String(marker.home.x)}px`, '--_y': `${String(marker.home.y)}px`, '--_w': `${String(marker.home.width)}px`, '--_h': `${String(marker.home.height)}px` }}
+          style={{
+            '--_x': `${String(marker.home.x)}px`,
+            '--_y': `${String(marker.home.y)}px`,
+            '--_w': `${String(marker.home.width)}px`,
+            '--_h': `${String(marker.home.height)}px`,
+          }}
         />
       ))}
       {rows.map(({ n, labels }, i) => {
@@ -262,8 +352,14 @@ function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwi
             aria-hidden="true"
             data-ext-badge={n}
             data-ext-active={active === n ? '' : undefined}
-            style={{ '--_x': `${String(spot.x)}px`, '--_y': `${String(spot.y)}px`, '--_w': `${String(width)}px` }}
-            {...tip(labels.map((label) => `${label.point} · ${label.what} · ${label.fill}`).join('\n'))}
+            style={{
+              '--_x': `${String(spot.x)}px`,
+              '--_y': `${String(spot.y)}px`,
+              '--_w': `${String(width)}px`,
+            }}
+            {...tip(
+              labels.map((label) => `${label.point} · ${label.what} · ${label.fill}`).join('\n'),
+            )}
             onPointerEnter={() => {
               setActive(n);
             }}
@@ -275,13 +371,33 @@ function Layer({ slots, authority, name, connection }: { readonly slots: SlotSwi
           </span>
         );
       })}
-      <Legend rows={rows} extra={extra} active={active} onActive={setActive} dock={dock} onDock={setDock} open={open} onOpen={setOpen} slots={slots} />
+      <Legend
+        rows={rows}
+        extra={extra}
+        active={active}
+        onActive={setActive}
+        dock={dock}
+        onDock={setDock}
+        open={open}
+        onOpen={setOpen}
+        slots={slots}
+      />
     </div>
   );
 }
 
 /** The overlay, mounted while the switch is on and nothing otherwise. A window with no extension authority has no places to show. `name` and `connection` say how a plugin and a connection are called, as the rest of the window says them. */
-export function SlotOverlay({ slots, authority, name, connection }: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority | null } & Pick<SlotFacts, 'name' | 'connection'>) {
+export function SlotOverlay({
+  slots,
+  authority,
+  name,
+  connection,
+}: { readonly slots: SlotSwitch; readonly authority: ExtensionAuthority | null } & Pick<
+  SlotFacts,
+  'name' | 'connection'
+>) {
   const on = useSyncExternalStore(slots.subscribe, slots.getSnapshot);
-  return on && authority !== null ? <Layer slots={slots} authority={authority} name={name} connection={connection} /> : null;
+  return on && authority !== null ? (
+    <Layer slots={slots} authority={authority} name={name} connection={connection} />
+  ) : null;
 }

@@ -6,8 +6,14 @@ describe('createBurst', () => {
     let now = 0;
     const take = createBurst(2, 1000, () => now);
 
-    expect([take(), take()]).toEqual([{ allowed: true, first: false }, { allowed: true, first: false }]);
-    expect([take(), take()]).toEqual([{ allowed: false, first: true }, { allowed: false, first: false }]);
+    expect([take(), take()]).toEqual([
+      { allowed: true, first: false },
+      { allowed: true, first: false },
+    ]);
+    expect([take(), take()]).toEqual([
+      { allowed: false, first: true },
+      { allowed: false, first: false },
+    ]);
     now = 999;
     expect(take()).toEqual({ allowed: false, first: false });
     now = 1000;

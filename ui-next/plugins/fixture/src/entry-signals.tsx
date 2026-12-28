@@ -9,7 +9,14 @@ export const contributionV1 = {
   sidebar: {
     label: 'Seam Signals navigation',
     title: 'Signals',
-    nodes: [{ id: 'things', label: 'Things', icon: 'layers', children: [{ id: 'signals', label: 'Signals', icon: 'activity' }] }],
+    nodes: [
+      {
+        id: 'things',
+        label: 'Things',
+        icon: 'layers',
+        children: [{ id: 'signals', label: 'Signals', icon: 'activity' }],
+      },
+    ],
   },
   pages: { signals: signalsPage },
   home: 'signals',

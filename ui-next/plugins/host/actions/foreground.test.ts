@@ -23,15 +23,47 @@ vi.mock('../pages/sidebarMount', async (importOriginal) => {
 });
 
 const Body: CustomPageV1['Body'] = () => null;
-const detail = { kind: 'detail', definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] } } as unknown as PageV1;
-const ready = (id: string, contribution = acme({ pages: { ...acme().pages, widget: detail, lobby: { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'box', Body } } })): PluginEntry =>
-  ({ id, name: id, phase: 'ready', generation: 'first', contribution });
+const detail = {
+  kind: 'detail',
+  definition: {
+    kind: 'Widget',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
+} as unknown as PageV1;
+const ready = (
+  id: string,
+  contribution = acme({
+    pages: {
+      ...acme().pages,
+      widget: detail,
+      lobby: { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'box', Body },
+    },
+  }),
+): PluginEntry => ({ id, name: id, phase: 'ready', generation: 'first', contribution });
 const acmeEntry = ready('acme');
-const tools = ready('tools', acme({ pages: { board: { kind: 'custom', scope: 'plugin', title: 'Board', icon: 'box', Body } }, home: 'board' }));
+const tools = ready(
+  'tools',
+  acme({
+    pages: { board: { kind: 'custom', scope: 'plugin', title: 'Board', icon: 'box', Body } },
+    home: 'board',
+  }),
+);
 const north = connection('acme', 'north', 'North');
 const south = connection('acme', 'south', 'South');
-const page = (contribution: string, connectionKey?: string, plugin = 'acme'): TabRoute => ({ plugin, contribution, params: connectionKey === undefined ? {} : { connection: connectionKey } });
-const view = (connectionKey?: string): TabRoute => ({ kind: 'extension-view', plugin: 'acme', point: 'sidebar', offer: 'peer/manager', connection: connectionKey });
+const page = (contribution: string, connectionKey?: string, plugin = 'acme'): TabRoute => ({
+  plugin,
+  contribution,
+  params: connectionKey === undefined ? {} : { connection: connectionKey },
+});
+const view = (connectionKey?: string): TabRoute => ({
+  kind: 'extension-view',
+  plugin: 'acme',
+  point: 'sidebar',
+  offer: 'peer/manager',
+  connection: connectionKey,
+});
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -40,15 +72,36 @@ afterEach(() => {
   }
 });
 
-type Known = { readonly connections: readonly HostConnection[]; readonly loaded?: boolean; readonly failed?: boolean };
+type Known = {
+  readonly connections: readonly HostConnection[];
+  readonly loaded?: boolean;
+  readonly failed?: boolean;
+};
 
 /** A window as `createHost` makes it: the tabs, the plugins, the connections, and the action host over them, attached. */
 function windowOf(entries: readonly PluginEntry[], known: Known) {
   const plugins = pluginSource(entries);
-  const connections = connectionStore(known.connections, { ...(known.loaded === undefined ? {} : { loaded: known.loaded }), ...(known.failed === undefined ? {} : { failed: known.failed }) });
-  const tabs = createTabsStore({ contributions: { describe: () => undefined, describeView: (route) => ({ title: 'View', path: [route.plugin] }), availability: () => ({ state: 'available' }) } });
+  const connections = connectionStore(known.connections, {
+    ...(known.loaded === undefined ? {} : { loaded: known.loaded }),
+    ...(known.failed === undefined ? {} : { failed: known.failed }),
+  });
+  const tabs = createTabsStore({
+    contributions: {
+      describe: () => undefined,
+      describeView: (route) => ({ title: 'View', path: [route.plugin] }),
+      availability: () => ({ state: 'available' }),
+    },
+  });
   // The window's facts of the page on screen come first: the action host reads them, as `createHost` makes them.
-  const { facts } = createPageContext({ tabs, plugins, connections, scopes: undefined, parts: createTabContextStore(), panel: boot().store, actions: () => undefined });
+  const { facts } = createPageContext({
+    tabs,
+    plugins,
+    connections,
+    scopes: undefined,
+    parts: createTabContextStore(),
+    panel: boot().store,
+    actions: () => undefined,
+  });
   const actions = createActionHost({ plugins, connections, tabs, facts, load: async () => [] });
   stops.push(actions.attach());
   const open = (route: TabRoute): string => {
@@ -66,42 +119,141 @@ function windowOf(entries: readonly PluginEntry[], known: Known) {
   /** The connection the foreground holds a lease of, for the tab on screen: none for no tab, a page that leases none, or no foreground. */
   const leased = (): string | undefined => {
     const { active } = tabs.getSnapshot();
-    return active === null ? undefined : ['north', 'south', 'west', 'main'].find((key) => {
-      const at = place(active, key);
-      return at !== undefined && actions.visit(at) !== undefined;
-    });
+    return active === null
+      ? undefined
+      : ['north', 'south', 'west', 'main'].find((key) => {
+          const at = place(active, key);
+          return at !== undefined && actions.visit(at) !== undefined;
+        });
   };
 
   return { plugins, connections, tabs, actions, open, place, leased };
 }
 
-type Row = { readonly name: string; readonly entries?: readonly PluginEntry[]; readonly route: TabRoute; readonly known: Known; readonly leased: string | undefined };
+type Row = {
+  readonly name: string;
+  readonly entries?: readonly PluginEntry[];
+  readonly route: TabRoute;
+  readonly known: Known;
+  readonly leased: string | undefined;
+};
 
 const table: readonly Row[] = [
-  { name: 'a route that names a connection of a list of two', route: page('widgets', 'north'), known: { connections: [north, south] }, leased: 'north' },
-  { name: 'a route that names none, with one connection', route: page('widgets'), known: { connections: [north] }, leased: 'north' },
-  { name: 'a detail route that names none, with one connection', route: page('widget'), known: { connections: [north] }, leased: 'north' },
-  { name: 'a route that names none, with two', route: page('widgets'), known: { connections: [north, south] }, leased: undefined },
-  { name: 'a route that names none, with none', route: page('widgets'), known: { connections: [] }, leased: undefined },
-  { name: 'a route that names a connection that is not listed', route: page('widgets', 'west'), known: { connections: [north] }, leased: undefined },
-  { name: 'a route that names a connection that is not connected', route: page('widgets', 'north'), known: { connections: [connection('acme', 'north', 'North', 'disconnected')] }, leased: undefined },
-  { name: 'a list that is not read yet', route: page('widgets', 'north'), known: { connections: [], loaded: false }, leased: undefined },
-  { name: 'a list whose first read failed', route: page('widgets', 'north'), known: { connections: [], failed: true }, leased: undefined },
-  { name: 'a list that failed after one that worked', route: page('widgets', 'north'), known: { connections: [north], failed: true }, leased: undefined },
-  { name: 'a connection that is busy', route: page('widgets', 'north'), known: { connections: [connection('acme', 'north', 'North', 'connected', { busy: 'checking' })] }, leased: undefined },
-  { name: 'a page of no connection, with one connection to read it in', route: page('lobby'), known: { connections: [north] }, leased: undefined },
-  { name: 'an unscoped workspace', entries: [tools], route: page('board', undefined, 'tools'), known: { connections: [connection('tools', 'main', 'Main')] }, leased: undefined },
-  { name: 'an extension view that names a connection', route: view('north'), known: { connections: [north, south] }, leased: 'north' },
-  { name: 'an extension view that names none, with one connection', route: view(), known: { connections: [north] }, leased: undefined },
-  { name: 'a page of a plugin that is not ready', entries: [{ id: 'acme', name: 'Acme', phase: 'loading' }], route: page('widgets', 'north'), known: { connections: [north] }, leased: undefined },
-  { name: 'a page of the host that names a connection', route: page('graph', 'north', 'host'), known: { connections: [north] }, leased: undefined },
+  {
+    name: 'a route that names a connection of a list of two',
+    route: page('widgets', 'north'),
+    known: { connections: [north, south] },
+    leased: 'north',
+  },
+  {
+    name: 'a route that names none, with one connection',
+    route: page('widgets'),
+    known: { connections: [north] },
+    leased: 'north',
+  },
+  {
+    name: 'a detail route that names none, with one connection',
+    route: page('widget'),
+    known: { connections: [north] },
+    leased: 'north',
+  },
+  {
+    name: 'a route that names none, with two',
+    route: page('widgets'),
+    known: { connections: [north, south] },
+    leased: undefined,
+  },
+  {
+    name: 'a route that names none, with none',
+    route: page('widgets'),
+    known: { connections: [] },
+    leased: undefined,
+  },
+  {
+    name: 'a route that names a connection that is not listed',
+    route: page('widgets', 'west'),
+    known: { connections: [north] },
+    leased: undefined,
+  },
+  {
+    name: 'a route that names a connection that is not connected',
+    route: page('widgets', 'north'),
+    known: { connections: [connection('acme', 'north', 'North', 'disconnected')] },
+    leased: undefined,
+  },
+  {
+    name: 'a list that is not read yet',
+    route: page('widgets', 'north'),
+    known: { connections: [], loaded: false },
+    leased: undefined,
+  },
+  {
+    name: 'a list whose first read failed',
+    route: page('widgets', 'north'),
+    known: { connections: [], failed: true },
+    leased: undefined,
+  },
+  {
+    name: 'a list that failed after one that worked',
+    route: page('widgets', 'north'),
+    known: { connections: [north], failed: true },
+    leased: undefined,
+  },
+  {
+    name: 'a connection that is busy',
+    route: page('widgets', 'north'),
+    known: {
+      connections: [connection('acme', 'north', 'North', 'connected', { busy: 'checking' })],
+    },
+    leased: undefined,
+  },
+  {
+    name: 'a page of no connection, with one connection to read it in',
+    route: page('lobby'),
+    known: { connections: [north] },
+    leased: undefined,
+  },
+  {
+    name: 'an unscoped workspace',
+    entries: [tools],
+    route: page('board', undefined, 'tools'),
+    known: { connections: [connection('tools', 'main', 'Main')] },
+    leased: undefined,
+  },
+  {
+    name: 'an extension view that names a connection',
+    route: view('north'),
+    known: { connections: [north, south] },
+    leased: 'north',
+  },
+  {
+    name: 'an extension view that names none, with one connection',
+    route: view(),
+    known: { connections: [north] },
+    leased: undefined,
+  },
+  {
+    name: 'a page of a plugin that is not ready',
+    entries: [{ id: 'acme', name: 'Acme', phase: 'loading' }],
+    route: page('widgets', 'north'),
+    known: { connections: [north] },
+    leased: undefined,
+  },
+  {
+    name: 'a page of the host that names a connection',
+    route: page('graph', 'north', 'host'),
+    known: { connections: [north] },
+    leased: undefined,
+  },
 ];
 
 describe('the connection the action host leases for the page on screen', () => {
   it.each(table)('is the one the window proves, for $name', ({ entries, route, known, leased }) => {
     const win = windowOf(entries ?? [acmeEntry], known);
     win.open(route);
-    expect(win.tabs.getSnapshot().tabs[win.tabs.getSnapshot().active ?? '']?.location.route).toEqual(route);
+    expect(
+      win.tabs.getSnapshot().tabs[win.tabs.getSnapshot().active ?? '']?.location.route,
+    ).toEqual(route);
     expect(win.leased()).toBe(leased);
   });
 
@@ -113,7 +265,7 @@ describe('the connection the action host leases for the page on screen', () => {
     expect(win.leased()).toBeUndefined();
   });
 
-  it('is the tab on screen\'s, never a tab in the background', () => {
+  it("is the tab on screen's, never a tab in the background", () => {
     const win = windowOf([acmeEntry], { connections: [north, south] });
     const behind = win.open(page('widgets', 'north'));
     const front = win.open(page('widgets', 'south'));

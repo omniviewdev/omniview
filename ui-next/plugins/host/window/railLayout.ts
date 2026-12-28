@@ -50,9 +50,17 @@ const NO_PLACES: readonly RailPlace[] = [];
  * The places after `id` was dropped before `before` (none: last). The host's rule (`backend/pkg/plugin/rail`, `moved`) applied at once, so that the rail shows the drop in the frame it is made in; the host's
  * answer then replaces it. A place the order does not hold changes nothing, as the host refuses it.
  */
-export function moved(places: readonly RailPlace[], id: string, before: string | undefined): readonly RailPlace[] {
+export function moved(
+  places: readonly RailPlace[],
+  id: string,
+  before: string | undefined,
+): readonly RailPlace[] {
   const place = places.find((one) => one.id === id);
-  if (place === undefined || id === before || (before !== undefined && !places.some((one) => one.id === before))) {
+  if (
+    place === undefined ||
+    id === before ||
+    (before !== undefined && !places.some((one) => one.id === before))
+  ) {
     return places;
   }
 
@@ -63,7 +71,11 @@ export function moved(places: readonly RailPlace[], id: string, before: string |
 }
 
 /** The places with the visibility of `id` set. A place the order does not hold, and one that is so already, change nothing. */
-export function shown(places: readonly RailPlace[], id: string, hidden: boolean): readonly RailPlace[] {
+export function shown(
+  places: readonly RailPlace[],
+  id: string,
+  hidden: boolean,
+): readonly RailPlace[] {
   const at = places.findIndex((place) => place.id === id);
   if (at < 0 || places[at]?.hidden === hidden) {
     return places;
@@ -72,7 +84,9 @@ export function shown(places: readonly RailPlace[], id: string, hidden: boolean)
   return places.map((place, index) => (index === at ? { id, hidden } : place));
 }
 
-const sameAs = (a: readonly RailPlace[], b: readonly RailPlace[]): boolean => a.length === b.length && a.every((place, index) => place.id === b[index]?.id && place.hidden === b[index].hidden);
+const sameAs = (a: readonly RailPlace[], b: readonly RailPlace[]): boolean =>
+  a.length === b.length &&
+  a.every((place, index) => place.id === b[index]?.id && place.hidden === b[index].hidden);
 
 export type RailLayoutStore = {
   readonly getSnapshot: () => RailLayoutState;
@@ -90,7 +104,10 @@ export type RailLayoutStore = {
  * answer that has a later change of the person's behind it would put the rail back for a moment, so it waits). A change the host refused, or could not keep, is told to `fail` and the order is read again.
  * Something else that moves the order (another window, a plugin installed) arrives as the host's event and is read again, with one read on its way at a time.
  */
-export function createRailLayout(client: RailClient, fail: (message: string, error: unknown) => void = () => undefined): RailLayoutStore {
+export function createRailLayout(
+  client: RailClient,
+  fail: (message: string, error: unknown) => void = () => undefined,
+): RailLayoutStore {
   let state: RailLayoutState = { status: 'loading', places: NO_PLACES };
   const listeners = new Set<() => void>();
   let running = 0;
@@ -215,7 +232,9 @@ export function createRailLayout(client: RailClient, fail: (message: string, err
   };
 }
 
-const placesOf = (layout: { readonly entries: ReadonlyArray<{ readonly id: string; readonly hidden: boolean }> }): readonly RailPlace[] => layout.entries.map(({ id, hidden }) => ({ id, hidden }));
+const placesOf = (layout: {
+  readonly entries: ReadonlyArray<{ readonly id: string; readonly hidden: boolean }>;
+}): readonly RailPlace[] => layout.entries.map(({ id, hidden }) => ({ id, hidden }));
 
 /** The host's own: the runtime's calls and events. The order is read again when a plugin is installed, updated or turned on or off (a plugin new to the order is placed when the host is asked) and when the events connection comes back. */
 export const hostRailClient: RailClient = {
@@ -223,7 +242,10 @@ export const hostRailClient: RailClient = {
   move: async (id, before) => placesOf(await PluginManager.MoveRailEntry(id, before)),
   hide: async (id, hidden) => placesOf(await PluginManager.SetRailEntryHidden(id, hidden)),
   onChanged: (listener) => {
-    const stops = [...[...inventoryEvents, RAIL_CHANGED_EVENT].map((name) => Events.On(name, listener)), onEventsReconnect(listener)];
+    const stops = [
+      ...[...inventoryEvents, RAIL_CHANGED_EVENT].map((name) => Events.On(name, listener)),
+      onEventsReconnect(listener),
+    ];
     return () => {
       for (const stop of stops) {
         stop();

@@ -8,7 +8,13 @@ import type { BarFace, ItemPlacement } from './itemResult';
 // arranges them as any other item of the bar (`arrange.ts`).
 
 /** What a press on a host item does: draws content of the host's in a popover, as wide as the content needs (narrow where it says nothing), or calls a function. An item with neither is a mark only. */
-export type HostPress = { readonly kind: 'popover'; readonly content: ReactNode; readonly width?: PopoverWidth | undefined } | { readonly kind: 'press'; readonly run: () => void };
+export type HostPress =
+  | {
+      readonly kind: 'popover';
+      readonly content: ReactNode;
+      readonly width?: PopoverWidth | undefined;
+    }
+  | { readonly kind: 'press'; readonly run: () => void };
 
 type Spec<P extends ItemPlacement> = {
   /** `host/<name>`: a qualified id, so that the layout document's ids are one kind. */
@@ -47,11 +53,18 @@ function samePress(a: HostPress | undefined, b: HostPress | undefined): boolean 
     return false;
   }
 
-  return a.kind === 'popover' ? b.kind === 'popover' && a.content === b.content && a.width === b.width : b.kind === 'press' && a.run === b.run;
+  return a.kind === 'popover'
+    ? b.kind === 'popover' && a.content === b.content && a.width === b.width
+    : b.kind === 'press' && a.run === b.run;
 }
 
 const sameSpec = (a: HostBarSpec, b: HostBarSpec): boolean =>
-  a.id === b.id && a.point === b.point && a.label === b.label && a.order === b.order && sameFace(a.face, b.face) && samePress(a.press, b.press);
+  a.id === b.id &&
+  a.point === b.point &&
+  a.label === b.label &&
+  a.order === b.order &&
+  sameFace(a.face, b.face) &&
+  samePress(a.press, b.press);
 
 export function createHostItems(): HostItemStore {
   const specs = new Map<string, HostBarSpec>();

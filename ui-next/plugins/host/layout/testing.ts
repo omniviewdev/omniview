@@ -44,7 +44,17 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
   const listeners = new Set<(categories: readonly string[]) => void>();
 
   const snapshot = (): HostSnapshot => ({
-    categories: { layout: { id: 'layout', label: 'Layout', description: '', icon: '', settings: { document: { id: 'document', label: 'Layout', description: '', type: 'text', value: text } } } },
+    categories: {
+      layout: {
+        id: 'layout',
+        label: 'Layout',
+        description: '',
+        icon: '',
+        settings: {
+          document: { id: 'document', label: 'Layout', description: '', type: 'text', value: text },
+        },
+      },
+    },
   });
 
   const say = (categories: readonly string[]): void => {
@@ -66,7 +76,12 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
 
   const revisionOf = (value: string): number => {
     const parsed: unknown = JSON.parse(value);
-    return typeof parsed === 'object' && parsed !== null && 'revision' in parsed && typeof parsed.revision === 'number' ? parsed.revision : 0;
+    return typeof parsed === 'object' &&
+      parsed !== null &&
+      'revision' in parsed &&
+      typeof parsed.revision === 'number'
+      ? parsed.revision
+      : 0;
   };
 
   const guard = (proposed: unknown): string => {
@@ -81,7 +96,14 @@ export function memoryLayoutHost(initial: unknown = JSON.parse(EMPTY_DOCUMENT)):
       throw new Error(REFUSED);
     }
 
-    if (typeof value !== 'object' || value === null || Array.isArray(value) || !('version' in value) || value.version !== 1 || revisionOf(proposed) !== revisionOf(text) + 1) {
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      Array.isArray(value) ||
+      !('version' in value) ||
+      value.version !== 1 ||
+      revisionOf(proposed) !== revisionOf(text) + 1
+    ) {
       throw new Error(REFUSED);
     }
 

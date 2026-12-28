@@ -1,6 +1,10 @@
 import { SettingsService } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import { HOST_SCOPE, type HostCommit, type HostSnapshot } from '../../../shell/settings/model/types';
+import {
+  HOST_SCOPE,
+  type HostCommit,
+  type HostSnapshot,
+} from '../../../shell/settings/model/types';
 import { onHostCategories } from '../../../shell/settings/changes';
 import { sameSwitches, type ExtensionSwitches } from './extensionAuthority';
 
@@ -25,7 +29,10 @@ const CATEGORY = 'extensions';
 /** What a write that the host could not vouch for says when the host gave no sentence of its own. */
 const NOT_VOUCHED = 'The host did not say that the change took effect.';
 
-const NOTHING_OFF: ExtensionSwitches = Object.freeze({ enabled: true, disabled: new Set<string>() });
+const NOTHING_OFF: ExtensionSwitches = Object.freeze({
+  enabled: true,
+  disabled: new Set<string>(),
+});
 
 export type ExtensionSettingsClient = {
   /** The host's snapshot of its own settings. */
@@ -67,7 +74,9 @@ function offersOf(text: unknown): ReadonlySet<string> {
 
   try {
     const list: unknown = JSON.parse(text);
-    return new Set(Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []);
+    return new Set(
+      Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [],
+    );
   } catch {
     return new Set();
   }
@@ -145,36 +154,39 @@ export function createExtensionSettings(client: ExtensionSettingsClient): Extens
     clearTimeout(retry);
     asked += 1;
     const mine = asked;
-    const done = client.snapshot().then(
-      (snapshot) => {
-        if (mine === asked) {
-          failures = 0;
-          hear(snapshot);
-        }
-      },
-      (error: unknown) => {
-        if (mine !== asked) {
-          return;
-        }
+    const done = client
+      .snapshot()
+      .then(
+        (snapshot) => {
+          if (mine === asked) {
+            failures = 0;
+            hear(snapshot);
+          }
+        },
+        (error: unknown) => {
+          if (mine !== asked) {
+            return;
+          }
 
-        if (failures === 0) {
-          console.warn('[extensions] the extension switches could not be read', error);
-        }
+          if (failures === 0) {
+            console.warn('[extensions] the extension switches could not be read', error);
+          }
 
-        // Nothing is off for now, and the host is asked again soon, while somebody listens.
-        const wait: number | undefined = RETRY_WAITS_MS[failures];
-        failures += 1;
-        if (wait !== undefined && listeners.size > 0) {
-          retry = setTimeout(() => {
-            void ask();
-          }, wait);
+          // Nothing is off for now, and the host is asked again soon, while somebody listens.
+          const wait: number | undefined = RETRY_WAITS_MS[failures];
+          failures += 1;
+          if (wait !== undefined && listeners.size > 0) {
+            retry = setTimeout(() => {
+              void ask();
+            }, wait);
+          }
+        },
+      )
+      .then(() => {
+        if (inflight === done) {
+          inflight = undefined;
         }
-      },
-    ).then(() => {
-      if (inflight === done) {
-        inflight = undefined;
-      }
-    });
+      });
     inflight = done;
     return done;
   };
@@ -231,26 +243,27 @@ export function createExtensionSettings(client: ExtensionSettingsClient): Extens
       }
     },
     setEnabled: async (on) => queue(async () => wrote(await client.commit({ [ENABLED]: on }))),
-    setOfferOff: async (offer, off) => queue(async () => {
-      // The host's list as it is now, not what this window last heard and not what is live: another window may have changed it, a change that the host saved without taking it into effect is still in it, and a write replaces the whole list.
-      const fresh = await client.snapshot();
-      asked += 1;
-      hear(fresh);
-      const held = switchesOf(fresh)?.disabled ?? current.disabled;
-      // A change that is only saved is written again: the host may take it into effect this time.
-      if (held.has(offer) === off && unapplied === undefined) {
-        return { applied: true, message: '' };
-      }
+    setOfferOff: async (offer, off) =>
+      queue(async () => {
+        // The host's list as it is now, not what this window last heard and not what is live: another window may have changed it, a change that the host saved without taking it into effect is still in it, and a write replaces the whole list.
+        const fresh = await client.snapshot();
+        asked += 1;
+        hear(fresh);
+        const held = switchesOf(fresh)?.disabled ?? current.disabled;
+        // A change that is only saved is written again: the host may take it into effect this time.
+        if (held.has(offer) === off && unapplied === undefined) {
+          return { applied: true, message: '' };
+        }
 
-      const next = new Set(held);
-      if (off) {
-        next.add(offer);
-      } else {
-        next.delete(offer);
-      }
+        const next = new Set(held);
+        if (off) {
+          next.add(offer);
+        } else {
+          next.delete(offer);
+        }
 
-      return wrote(await client.commit({ [DISABLED]: JSON.stringify([...next].toSorted()) }));
-    }),
+        return wrote(await client.commit({ [DISABLED]: JSON.stringify([...next].toSorted()) }));
+      }),
   };
 }
 
@@ -263,4 +276,5 @@ const hostClient: ExtensionSettingsClient = {
 };
 
 /** The store of the app: the host's settings service. */
-export const createHostExtensionSettings = (): ExtensionSettings => createExtensionSettings(hostClient);
+export const createHostExtensionSettings = (): ExtensionSettings =>
+  createExtensionSettings(hostClient);

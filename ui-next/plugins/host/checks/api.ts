@@ -1,9 +1,23 @@
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { onPlanProgress, StopPlan } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { runAction } from '../../../../packages/omniviewdev-runtime/src/action/service';
-import type { ApplyAllAnswer, ApplyAnswer, ChecksAnswer, CoverageAnswer, Explanation, FixesAnswer, OffersAnswer, PreviewAnswer, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type {
+  ApplyAllAnswer,
+  ApplyAnswer,
+  ChecksAnswer,
+  CoverageAnswer,
+  Explanation,
+  FixesAnswer,
+  OffersAnswer,
+  PreviewAnswer,
+  SuppressionsAnswer,
+} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
-import type { Row, SearchAnswer, SubjectAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type {
+  Row,
+  SearchAnswer,
+  SubjectAnswer,
+} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import * as problems from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
 import { openExternal } from '../../../shell/openExternal';
 
@@ -32,7 +46,10 @@ export type FindingApi = {
   readonly applyFix: (encoded: string) => PromiseLike<ApplyAnswer | null>;
   readonly applyFixAll: (encoded: string) => PromiseLike<ApplyAllAnswer | null>;
   /** Tells how far the press of `token` is, until the function it answers is called. */
-  readonly onFixProgress: (token: string, told: (writing: number, of: number) => void) => () => void;
+  readonly onFixProgress: (
+    token: string,
+    told: (writing: number, of: number) => void,
+  ) => () => void;
   /** Stops the press of `token`: what it wrote stays. */
   readonly stopFixAll: (plugin: string, token: string) => PromiseLike<unknown>;
   readonly rollback: (encoded: string) => PromiseLike<ApplyAnswer | null>;
@@ -63,9 +80,12 @@ export const productionFindingApi: FindingApi = {
   fixRuns: async (encoded) => checks.Fixes(encoded),
   run: async (encoded) => runAction(HOST, 'host', encoded),
   onChange: (changed) => {
-    const stops = [Events.On('checks:findings', () => {
-      changed();
-    }), onEventsReconnect(changed)];
+    const stops = [
+      Events.On('checks:findings', () => {
+        changed();
+      }),
+      onEventsReconnect(changed),
+    ];
     return () => {
       for (const stop of stops) {
         stop();

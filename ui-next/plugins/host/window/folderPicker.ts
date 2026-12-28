@@ -20,13 +20,33 @@ export type FolderPicker = (plugin: string, setting: string) => Promise<PickFold
 /** The one picker of a window. Null: the window has none. */
 export const FolderPickerContext = createContext<FolderPicker | null>(null);
 
-const OUTCOMES: readonly PickFolderResultV1[] = ['added', 'saved', 'there', 'cancelled', 'failed', 'busy', 'unavailable'];
+const OUTCOMES: readonly PickFolderResultV1[] = [
+  'added',
+  'saved',
+  'there',
+  'cancelled',
+  'failed',
+  'busy',
+  'unavailable',
+];
 
-export const pickFolder: FolderPickerDeps['pick'] = async (plugin, setting) => SettingsService.PickFolder(plugin, setting);
+export const pickFolder: FolderPickerDeps['pick'] = async (plugin, setting) =>
+  SettingsService.PickFolder(plugin, setting);
 
-export function createFolderPicker({ pick, userActivation, lastPress, focused }: FolderPickerDeps): FolderPicker {
+export function createFolderPicker({
+  pick,
+  userActivation,
+  lastPress,
+  focused,
+}: FolderPickerDeps): FolderPicker {
   let used: number | undefined;
-  let open: { readonly plugin: string; readonly setting: string; readonly answer: Promise<PickFolderResultV1> } | undefined;
+  let open:
+    | {
+        readonly plugin: string;
+        readonly setting: string;
+        readonly answer: Promise<PickFolderResultV1>;
+      }
+    | undefined;
   const ask = async (plugin: string, setting: string): Promise<PickFolderResultV1> => {
     try {
       const outcome = await pick(plugin, setting);
@@ -44,7 +64,9 @@ export function createFolderPicker({ pick, userActivation, lastPress, focused }:
 
     const press = lastPress();
     if (userActivation() !== true || press === used || !focused() || typeof setting !== 'string') {
-      console.warn(`[plugins] ${plugin}: pickFolder was ignored: it opens for a person's press in the window in front, once for each`);
+      console.warn(
+        `[plugins] ${plugin}: pickFolder was ignored: it opens for a person's press in the window in front, once for each`,
+      );
       return 'failed';
     }
 

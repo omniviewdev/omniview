@@ -17,11 +17,27 @@ afterEach(() => {
 
 describe('what a page reads of its findings when the code that reads them cannot be loaded', () => {
   it('is unavailable, and not loading for ever', async () => {
-    const problems = createHostProblems(fakeProblemsService(fakeFindingService()).api, (plugin) => plugin, () => undefined);
+    const problems = createHostProblems(
+      fakeProblemsService(fakeFindingService()).api,
+      (plugin) => plugin,
+      () => undefined,
+    );
     const handle = pageFindingsOf(problems)('alpha');
     const said: FindingsV1[] = [];
     function Reads() {
-      said[0] = useFindings(handle, { pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address: { provider: 'p', authority: 'a-1', type: 'group::v1::Widget', id: 'w-1', scope: [] } } });
+      said[0] = useFindings(handle, {
+        pluginID: 'alpha',
+        route: { connection: 'c-1' },
+        reference: {
+          address: {
+            provider: 'p',
+            authority: 'a-1',
+            type: 'group::v1::Widget',
+            id: 'w-1',
+            scope: [],
+          },
+        },
+      });
       return null;
     }
 

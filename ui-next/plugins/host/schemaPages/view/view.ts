@@ -24,12 +24,34 @@ export type Row = ValueSpec & { readonly label: string };
 export type Column = ValueSpec & { readonly title: string };
 
 /** An amount, and what it is an amount of. Without `of` it is drawn alone. */
-export type Meter = { readonly id: string; readonly label: string; readonly value: Path; readonly of?: Path; readonly unit?: UnitId };
+export type Meter = {
+  readonly id: string;
+  readonly label: string;
+  readonly value: Path;
+  readonly of?: Path;
+  readonly unit?: UnitId;
+};
 
 export type Section =
-  | { readonly id: string; readonly kind: 'facts'; readonly title: string; readonly rows: readonly Row[] }
-  | { readonly id: string; readonly kind: 'meters'; readonly title: string; readonly meters: readonly Meter[] }
-  | { readonly id: string; readonly kind: 'table'; readonly title: string; readonly items: Path; readonly columns: readonly Column[] }
+  | {
+      readonly id: string;
+      readonly kind: 'facts';
+      readonly title: string;
+      readonly rows: readonly Row[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'meters';
+      readonly title: string;
+      readonly meters: readonly Meter[];
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'table';
+      readonly title: string;
+      readonly items: Path;
+      readonly columns: readonly Column[];
+    }
   | { readonly id: string; readonly kind: 'tags'; readonly title: string; readonly items: Path }
   /** The host's own: a view only places them. `fields` are the trees of everything, which the page draws after its own sections. */
   | { readonly id: string; readonly kind: 'identity' | 'conditions' | 'fields' };
@@ -43,4 +65,10 @@ export type View = {
 };
 
 /** The host's own view of a type, which a person sees where no plugin lays the Overview out. What the type's presentation says decides what its identity and conditions hold. */
-export const DERIVED_VIEW: View = { sections: [{ id: 'identity', kind: 'identity' }, { id: 'conditions', kind: 'conditions' }, { id: 'fields', kind: 'fields' }] };
+export const DERIVED_VIEW: View = {
+  sections: [
+    { id: 'identity', kind: 'identity' },
+    { id: 'conditions', kind: 'conditions' },
+    { id: 'fields', kind: 'fields' },
+  ],
+};

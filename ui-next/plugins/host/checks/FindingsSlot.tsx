@@ -25,7 +25,12 @@ export function FindingsSlot(props: FindingsSlotProps) {
 
   const { plugin, connection, address } = props.subject;
   return (
-    <HostSection id={SECTION_ID} title={TITLE} identity={JSON.stringify([plugin, connection, addressKey(address)])} awaited>
+    <HostSection
+      id={SECTION_ID}
+      title={TITLE}
+      identity={JSON.stringify([plugin, connection, addressKey(address)])}
+      awaited
+    >
       <FindingsSection {...props} />
     </HostSection>
   );

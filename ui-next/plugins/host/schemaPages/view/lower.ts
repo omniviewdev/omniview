@@ -1,8 +1,30 @@
-import { formatUnit, isStatusRole, type Cell, type CellTag, type MeterStripItem, type StatusRole, type TagItem, type UnitId } from '@omniviewdev/kit';
-import type { DetailKvRow, DetailSection, DetailTableColumn } from '@omniviewdev/runtime/ui/pages/v1';
+import {
+  formatUnit,
+  isStatusRole,
+  type Cell,
+  type CellTag,
+  type MeterStripItem,
+  type StatusRole,
+  type TagItem,
+  type UnitId,
+} from '@omniviewdev/kit';
+import type {
+  DetailKvRow,
+  DetailSection,
+  DetailTableColumn,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, COLUMN_ROOM, HIDDEN_CELL, HIDDEN_DOTS, ONE_LINE_ROWS, PENDING_CELL, TAGS_STATE, UNSHOWN_TAGS } from '../../../../page/sectionClip';
+import {
+  clipText,
+  COLUMN_ROOM,
+  HIDDEN_CELL,
+  HIDDEN_DOTS,
+  ONE_LINE_ROWS,
+  PENDING_CELL,
+  TAGS_STATE,
+  UNSHOWN_TAGS,
+} from '../../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../../page/sectionLimits';
 import { own } from '../cells';
 import { COVERED } from '../conceal';
@@ -61,21 +83,30 @@ function walk(from: unknown, path: string): Value | Not {
     return 'hidden';
   }
 
-  return typeof at !== 'object' || at === null || own(at, 'kind') === 'null' ? 'absent' : (at as Value);
+  return typeof at !== 'object' || at === null || own(at, 'kind') === 'null'
+    ? 'absent'
+    : (at as Value);
 }
 
 /** The text of a value that is one. A time is written as a text. */
 function textOf(value: unknown): string | undefined {
   const kind = own(value, 'kind');
   const scalar = own(value, 'value');
-  return (kind === 'string' || kind === 'timestamp') && typeof scalar === 'string' ? scalar : undefined;
+  return (kind === 'string' || kind === 'timestamp') && typeof scalar === 'string'
+    ? scalar
+    : undefined;
 }
 
 /** The finite number of a value that is one. */
 function numberOf(value: unknown): number | undefined {
   const kind = own(value, 'kind');
   const scalar = own(value, 'value');
-  const number = kind === 'int64' || kind === 'uint64' ? Number(scalar) : kind === 'double' && typeof scalar === 'number' ? scalar : Number.NaN;
+  const number =
+    kind === 'int64' || kind === 'uint64'
+      ? Number(scalar)
+      : kind === 'double' && typeof scalar === 'number'
+        ? scalar
+        : Number.NaN;
   return Number.isFinite(number) ? number : undefined;
 }
 
@@ -84,7 +115,8 @@ const amountOf = (value: unknown, unit: UnitId | undefined): number | undefined 
   return text === undefined ? numberOf(value) : parseAmount(text, unit);
 };
 
-const textCell = (text: string): Cell => (text === '' ? DASH : { kind: 'text', text: clipText(text, CELL_LIMITS.text) });
+const textCell = (text: string): Cell =>
+  text === '' ? DASH : { kind: 'text', text: clipText(text, CELL_LIMITS.text) };
 
 /** Whether a cell can hold a number: beyond this it is said as words. */
 const held = (number: number): boolean => Math.abs(number) <= Number.MAX_SAFE_INTEGER;
@@ -131,7 +163,11 @@ function tagsOf(value: unknown): { readonly tags: TagItem[]; readonly more: numb
       continue;
     }
 
-    tags.push(kind === 'map' && text !== '' ? { key: clipText(key, CELL_LIMITS.word), value: clipText(text, CELL_LIMITS.word) } : { key: clipText(key, CELL_LIMITS.word) });
+    tags.push(
+      kind === 'map' && text !== ''
+        ? { key: clipText(key, CELL_LIMITS.word), value: clipText(text, CELL_LIMITS.word) }
+        : { key: clipText(key, CELL_LIMITS.word) },
+    );
   }
 
   return { tags, more };
@@ -147,10 +183,13 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
         return textCell(text);
       }
 
-      return kind === 'bool' || numberOf(value) !== undefined ? textCell(String(own(value, 'value'))) : undefined;
+      return kind === 'bool' || numberOf(value) !== undefined
+        ? textCell(String(own(value, 'value')))
+        : undefined;
     }
 
-    case 'text': return text === undefined ? undefined : textCell(text);
+    case 'text':
+      return text === undefined ? undefined : textCell(text);
     case 'number': {
       const number = numberOf(value);
       if (number === undefined) {
@@ -158,32 +197,45 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
       }
 
       // A number a cell cannot hold is said by its digits.
-      return held(number) ? { kind: 'number', value: number, ...(unit === undefined ? {} : { unit }) } : { kind: 'text', text: String(own(value, 'value')), mono: true };
+      return held(number)
+        ? { kind: 'number', value: number, ...(unit === undefined ? {} : { unit }) }
+        : { kind: 'text', text: String(own(value, 'value')), mono: true };
     }
 
     case 'bool': {
       const said = own(value, 'kind') === 'bool' ? String(own(value, 'value')) : text;
-      return said === 'true' || said === 'false' ? { kind: 'bool', value: said === 'true' } : undefined;
+      return said === 'true' || said === 'false'
+        ? { kind: 'bool', value: said === 'true' }
+        : undefined;
     }
 
-    case 'age': case 'time': {
+    case 'age':
+    case 'time': {
       const at = text === undefined ? undefined : parseTime(text);
       return at === undefined ? undefined : { kind: cell, at };
     }
 
     case 'duration': {
       // A number says no length of time unless the view states its unit.
-      const seconds = text === undefined ? (unit === 'seconds' ? numberOf(value) : undefined) : parseDuration(text);
+      const seconds =
+        text === undefined
+          ? unit === 'seconds'
+            ? numberOf(value)
+            : undefined
+          : parseDuration(text);
       return amountCell(seconds, 'seconds');
     }
 
-    case 'quantity': return amountCell(amountOf(value, unit), unit ?? 'none');
+    case 'quantity':
+      return amountCell(amountOf(value, unit), unit ?? 'none');
     case 'status': {
       if (text === undefined) {
         return undefined;
       }
 
-      return text === '' ? DASH : { kind: 'status', label: clipText(text, CELL_LIMITS.word), role: roleOf(roles, text) };
+      return text === ''
+        ? DASH
+        : { kind: 'status', label: clipText(text, CELL_LIMITS.word), role: roleOf(roles, text) };
     }
 
     case 'tags': {
@@ -192,7 +244,9 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
         return undefined;
       }
 
-      const items = read.tags.map(({ key, value }): CellTag => (value === undefined ? { text: key } : { text: key, value }));
+      const items = read.tags.map(({ key, value }): CellTag =>
+        value === undefined ? { text: key } : { text: key, value },
+      );
       // A cell that holds no more says it as every cell of a page does: in the place of its last tag.
       if (read.more > 0) {
         items[CELL_LIMITS.tags - 1] = { text: `${String(read.more + 1)} more` };
@@ -203,7 +257,8 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
   }
 }
 
-const cellOf = (spec: ValueSpec, at: Value | Not): Cell => (typeof at === 'string' ? SAID[at] : drawn(spec, at) ?? SAID.unknown);
+const cellOf = (spec: ValueSpec, at: Value | Not): Cell =>
+  typeof at === 'string' ? SAID[at] : (drawn(spec, at) ?? SAID.unknown);
 
 const formats = new Map<UnitId, (value: number) => string>();
 
@@ -211,14 +266,18 @@ const formats = new Map<UnitId, (value: number) => string>();
 function formatOf(unit: UnitId): (value: number) => string {
   let format = formats.get(unit);
   if (format === undefined) {
-    formats.set(unit, format = (value) => formatUnit(value, unit));
+    formats.set(unit, (format = (value) => formatUnit(value, unit)));
   }
 
   return format;
 }
 
 /** One amount and what it is an amount of. An amount that is not there is a dash, one that cannot be read says so under its bar, and no bar is drawn against a bound that is not known. */
-function meterItem({ id, label, value, of, unit = 'none' }: Meter, body: Value | undefined, missing: 'pending' | 'unknown'): MeterStripItem {
+function meterItem(
+  { id, label, value, of, unit = 'none' }: Meter,
+  body: Value | undefined,
+  missing: 'pending' | 'unknown',
+): MeterStripItem {
   const format = formatOf(unit);
   const item = { id, label, format };
   if (body === undefined) {
@@ -246,7 +305,9 @@ function meterItem({ id, label, value, of, unit = 'none' }: Meter, body: Value |
   return {
     ...item,
     ...(amount === undefined ? {} : { value: amount }),
-    ...(bound === undefined ? {} : { references: [{ role: 'ceiling' as const, name: 'Limit', value: bound }] }),
+    ...(bound === undefined
+      ? {}
+      : { references: [{ role: 'ceiling' as const, name: 'Limit', value: bound }] }),
     ...(note === undefined ? {} : { note }),
   };
 }
@@ -259,7 +320,11 @@ const rowKey = (row: TableRow): string => row.key;
 /** A table of a view is as wide where its values are on their way as where they are drawn: each column has its room from the file alone, a column of tags twice as much. */
 const columnsOf = (columns: readonly Column[]): ReadonlyArray<DetailTableColumn<TableRow>> =>
   columns.map(({ id, title, cell }, at) => {
-    const column: DetailTableColumn<TableRow> = { id, header: title, cell: (row) => row.cells[at] ?? DASH };
+    const column: DetailTableColumn<TableRow> = {
+      id,
+      header: title,
+      cell: (row) => row.cells[at] ?? DASH,
+    };
     COLUMN_ROOM.set(column, 'n'.repeat(cell === 'tags' ? 32 : 16));
     return column;
   });
@@ -294,7 +359,12 @@ function same(a: unknown, b: unknown): boolean {
   }
 
   const names = Object.keys(a);
-  return names.length === Object.keys(b).length && names.every((name) => same((a as Record<string, unknown>)[name], (b as Record<string, unknown>)[name]));
+  return (
+    names.length === Object.keys(b).length &&
+    names.every((name) =>
+      same((a as Record<string, unknown>)[name], (b as Record<string, unknown>)[name]),
+    )
+  );
 }
 
 /**
@@ -316,19 +386,37 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
       return kept;
     };
 
-    const read = (path: string, from: unknown = body): Value | Not => (body === undefined ? missing : walk(from, path));
+    const read = (path: string, from: unknown = body): Value | Not =>
+      body === undefined ? missing : walk(from, path);
     const sections: DetailSection[] = [];
     const conditionsHere = () => {
       const hint = presentation?.conditionsField;
-      const said = body === undefined || presentation === undefined || hint === undefined ? undefined : conditions(body, presentation, hint);
+      const said =
+        body === undefined || presentation === undefined || hint === undefined
+          ? undefined
+          : conditions(body, presentation, hint);
       if (view.file !== true) {
         if (said !== undefined) {
           sections.push(said);
         }
       } else if (hint !== undefined) {
         // In a file's view the section stands from the first frame, for an object that has no condition too: one row says so.
-        const why = body === undefined ? SAID[missing] : said !== undefined && said.kind !== 'list' ? SAID.unknown : SAID.absent;
-        sections.push(said?.kind === 'list' && said.rows.length > 0 ? said : { id: 'conditions', kind: 'list', title: 'Conditions', rows: [{ id: 'why', title: why }] });
+        const why =
+          body === undefined
+            ? SAID[missing]
+            : said !== undefined && said.kind !== 'list'
+              ? SAID.unknown
+              : SAID.absent;
+        sections.push(
+          said?.kind === 'list' && said.rows.length > 0
+            ? said
+            : {
+                id: 'conditions',
+                kind: 'list',
+                title: 'Conditions',
+                rows: [{ id: 'why', title: why }],
+              },
+        );
       }
     };
 
@@ -357,7 +445,13 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
 
       switch (section.kind) {
         case 'identity': {
-          const said = identity(address, displayName, body, presentation, view.file === true ? SAID[missing] : undefined);
+          const said = identity(
+            address,
+            displayName,
+            body,
+            presentation,
+            view.file === true ? SAID[missing] : undefined,
+          );
           if (said.kind === 'kv') {
             stands(said.rows);
           }
@@ -371,12 +465,29 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
           break;
         case 'facts':
           sections.push({
-            id: ownId(section.id), kind: 'kv', title: section.title,
-            rows: stands(section.rows.map((row) => keep<DetailKvRow>(section.id, row.id, { id: row.id, label: row.label, cell: cellOf(row, read(row.value)) }))),
+            id: ownId(section.id),
+            kind: 'kv',
+            title: section.title,
+            rows: stands(
+              section.rows.map((row) =>
+                keep<DetailKvRow>(section.id, row.id, {
+                  id: row.id,
+                  label: row.label,
+                  cell: cellOf(row, read(row.value)),
+                }),
+              ),
+            ),
           });
           break;
         case 'meters':
-          sections.push({ id: ownId(section.id), kind: 'meters', title: section.title, items: section.meters.map((meter) => keep(section.id, meter.id, meterItem(meter, body, missing))) });
+          sections.push({
+            id: ownId(section.id),
+            kind: 'meters',
+            title: section.title,
+            items: section.meters.map((meter) =>
+              keep(section.id, meter.id, meterItem(meter, body, missing)),
+            ),
+          });
           break;
         case 'tags': {
           const at = read(section.items);
@@ -401,18 +512,39 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
           const items = itemsOf(at);
           let columns = tables.get(section);
           if (columns === undefined) {
-            tables.set(section, columns = columnsOf(section.columns));
+            tables.set(section, (columns = columnsOf(section.columns)));
           }
 
           // A table that has nothing to list stays a table, with one row that says why: its place on the page is the same before and after the body is judged.
-          const rows = typeof items === 'string'
-            ? [{ key: items, cells: section.columns.map(() => SAID[items]) }]
-            : items.map((item, index): TableRow => (index < SECTION_LIMITS.tableRows
-              ? keep(section.id, String(index), { key: String(index), cells: section.columns.map((column) => cellOf(column, walk(item, column.value))) })
-              : CUT));
+          const rows =
+            typeof items === 'string'
+              ? [{ key: items, cells: section.columns.map(() => SAID[items]) }]
+              : items.map((item, index): TableRow =>
+                  index < SECTION_LIMITS.tableRows
+                    ? keep(section.id, String(index), {
+                        key: String(index),
+                        cells: section.columns.map((column) =>
+                          cellOf(column, walk(item, column.value)),
+                        ),
+                      })
+                    : CUT,
+                );
           // A list that is not there is not an empty one: it has no count.
-          const count = typeof items !== 'string' ? items.length : items === 'absent' && typeof at !== 'string' && own(at, 'kind') === 'list' ? 0 : undefined;
-          sections.push({ id: ownId(section.id), kind: 'table', title: section.title, ...(count === undefined ? {} : { count }), columns, rows, getRowKey: rowKey });
+          const count =
+            typeof items !== 'string'
+              ? items.length
+              : items === 'absent' && typeof at !== 'string' && own(at, 'kind') === 'list'
+                ? 0
+                : undefined;
+          sections.push({
+            id: ownId(section.id),
+            kind: 'table',
+            title: section.title,
+            ...(count === undefined ? {} : { count }),
+            columns,
+            rows,
+            getRowKey: rowKey,
+          });
           break;
         }
 

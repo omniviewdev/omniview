@@ -1,13 +1,20 @@
 import type { PLACEMENTS, PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { activePageIn } from '../../../shell/core/context';
-import { NO_CONTEXT, type TabContext, type TabsState, type TabsStore } from '../../../shell/core/tabs';
+import {
+  NO_CONTEXT,
+  type TabContext,
+  type TabsState,
+  type TabsStore,
+} from '../../../shell/core/tabs';
 
 // The facts of the window's chrome points (`host/status-bar`, `host/top-bar`): what the tab on screen says of where it is. They are the host's own, made from the tab's context (`TabContext`), and no code of a plugin has a part in them. Every one is
 // optional: a tab that says nothing of a connection or a resource has none of it, and the member is absent, never an empty string, so that `projectExtension` takes it as unknown. What a fact is, and which facts a point has, is the catalogue's
 // (`facts` of every item placement); this file only says where each one comes from, and the compiler and the test of this file hold the two to each other.
 
 /** The facts any item placement of the catalogue has. */
-type FactName = { [P in PlacementOf<'item'>]: keyof (typeof PLACEMENTS)[P]['facts'] }[PlacementOf<'item'>];
+type FactName = {
+  [P in PlacementOf<'item'>]: keyof (typeof PLACEMENTS)[P]['facts'];
+}[PlacementOf<'item'>];
 
 /** Where each fact comes from: a fact the catalogue lists and no source is made for is a type error, and so is a source of a fact it does not list. A source answers one line of text, or nothing. */
 const SOURCES: Readonly<Record<FactName, (context: TabContext) => string | undefined>> = {
@@ -53,7 +60,10 @@ type ChromeTabs = Pick<TabsStore, 'getSnapshot' | 'subscribeTo' | 'selectors'>;
  */
 const activeContext = (tabs: ChromeTabs, state: TabsState): TabContext => {
   const active = activePageIn(tabs, state)?.tabId;
-  return (active === undefined ? undefined : tabs.selectors.stripItem(state, active)?.context) ?? NO_CONTEXT;
+  return (
+    (active === undefined ? undefined : tabs.selectors.stripItem(state, active)?.context) ??
+    NO_CONTEXT
+  );
 };
 
 /** The facts as an external store: the same object while they are the same, and the listener is called for a change of the tab on screen or of what it says, which may change none of them. */
@@ -66,8 +76,12 @@ export function createChromeFacts(tabs: ChromeTabs): ChromeFactsStore {
   let facts = NO_FACTS;
   return {
     getSnapshot: () => (facts = chromeFacts(activeContext(tabs, tabs.getSnapshot()), facts)),
-    subscribe: (listener) => tabs.subscribeTo((state) => activeContext(tabs, state), () => {
-      listener();
-    }),
+    subscribe: (listener) =>
+      tabs.subscribeTo(
+        (state) => activeContext(tabs, state),
+        () => {
+          listener();
+        },
+      ),
   };
 }

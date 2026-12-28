@@ -14,14 +14,22 @@ export class DetailFocus extends Component<Props> {
     const panel = document.getElementById(`${this.props.id}-panel`);
     const popup = active.closest('[role="menu"]');
     if (popup?.id) {
-      const trigger = [...panel?.querySelectorAll('[aria-haspopup="menu"][aria-controls]') ?? []].find(t => t.getAttribute('aria-controls') === popup.id);
+      const trigger = [
+        ...(panel?.querySelectorAll('[aria-haspopup="menu"][aria-controls]') ?? []),
+      ].find((t) => t.getAttribute('aria-controls') === popup.id);
       if (trigger) {
         return { node: active, trigger };
       }
     }
 
     // The page's layer (the sheets and dialogs its sections open) is outside the panel's box and is part of the page's focus.
-    if (active.closest('[data-detail-layer]') !== null || (panel && (panel.contains(active) || (active.getAttribute('role') === 'tab' && active.getAttribute('aria-controls') === panel.id)))) {
+    if (
+      active.closest('[data-detail-layer]') !== null ||
+      (panel &&
+        (panel.contains(active) ||
+          (active.getAttribute('role') === 'tab' &&
+            active.getAttribute('aria-controls') === panel.id)))
+    ) {
       return { node: active, inDialog: active.closest('dialog') !== null };
     }
 
@@ -36,7 +44,9 @@ export class DetailFocus extends Component<Props> {
     const restore = () => {
       const active = document.activeElement;
       const panel = `${this.props.id}-panel`;
-      const lost = !focused.node.isConnected || (before.selected !== this.props.selected && focused.node.id === panel);
+      const lost =
+        !focused.node.isConnected ||
+        (before.selected !== this.props.selected && focused.node.id === panel);
       if (!lost || document.hidden || (active !== document.body && active?.id !== panel)) {
         return;
       }
@@ -49,7 +59,10 @@ export class DetailFocus extends Component<Props> {
     };
 
     // Let Sheet restore its opener and MenuHost release its portal before falling back to the tab.
-    if (focused.inDialog === true || (focused.trigger && !focused.trigger.isConnected && focused.node.isConnected)) {
+    if (
+      focused.inDialog === true ||
+      (focused.trigger && !focused.trigger.isConnected && focused.node.isConnected)
+    ) {
       queueMicrotask(restore);
     } else {
       restore();

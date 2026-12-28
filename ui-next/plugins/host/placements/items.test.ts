@@ -1,4 +1,9 @@
-import { HOST_GENERATION, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  HOST_GENERATION,
+  OFFER_ORDER,
+  PLACEMENTS,
+  PLACEMENTS_BY_KIND,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import type { CommandContextV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useSyncExternalStore } from 'react';
@@ -12,7 +17,15 @@ import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigat
 import { EXTENSION_DEADLINE_MS } from '../extensions/extensionRoleLoader';
 import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts';
 import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
-import { createItemController, ITEM_LANE, ITEM_REPAINT_MS, type BarEntry, type BarStore, type ChromeNavigation, type ItemController } from './items';
+import {
+  createItemController,
+  ITEM_LANE,
+  ITEM_REPAINT_MS,
+  type BarEntry,
+  type BarStore,
+  type ChromeNavigation,
+  type ItemController,
+} from './items';
 import type { ItemPlacement } from './itemResult';
 // The host reads these with `import()`: the run of a command at the first press, the `api` entry at the first role it loads. Read with the file, neither is waited for in a test: a first read lasts as long as the machine makes it, and after `settle` a test says that nothing ran.
 import '@omniviewdev/runtime/api';
@@ -23,15 +36,22 @@ import '../extensions/extensionCommandRun';
 
 // The native read is mocked where the runtime's `api` entry takes it from: more than one load is in flight at once here, and Vitest's VM pool hands the mock to only the first of several concurrent dynamic imports of a mocked specifier.
 const native = vi.hoisted(() => vi.fn());
-vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/servicewrapper', () => ({ ReadExtensionAsset: native }));
+vi.mock(
+  '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/servicewrapper',
+  () => ({ ReadExtensionAsset: native }),
+);
 // The native question a command that declares one is asked first: only its transport is stubbed, and no renderer can answer it.
 const confirmation = vi.hoisted(() => vi.fn());
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), confirmExtensionCommand: confirmation }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  confirmExtensionCommand: confirmation,
+}));
 
 const realTimeout = globalThis.setTimeout;
-const tick = async (): Promise<void> => new Promise((resolve) => {
-  realTimeout(resolve, 0);
-});
+const tick = async (): Promise<void> =>
+  new Promise((resolve) => {
+    realTimeout(resolve, 0);
+  });
 /** The running test's own signal, which Vitest aborts when its time is up. */
 let testSignal: AbortSignal;
 
@@ -69,62 +89,132 @@ const frame = () => {
 
 // ── what the contributors' code does ──────────────────────────────────────────
 
-type Live = { readonly input: unknown; readonly emit: (value: unknown) => void; readonly signal: AbortSignal };
+type Live = {
+  readonly input: unknown;
+  readonly emit: (value: unknown) => void;
+  readonly signal: AbortSignal;
+};
 const live = new Map<string, Live>();
 const watched: string[] = [];
 const behaviour = new Map<string, () => unknown>();
 /** What a contributor's module exports: the watch of each item under its id, and the command of an item that carries one under the id and the word Command. */
 type Exports = { readonly ids: readonly string[]; readonly commands: readonly string[] };
 const modules = new Map<string, Exports>();
-const response = (source: string | Promise<string>): PromiseLike<string> & { readonly cancel: () => Promise<void> } => Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
-const moduleOf = (plugin: string, { ids, commands }: Exports) => `System.register([], function (publish) { return { execute: function () {
+const response = (
+  source: string | Promise<string>,
+): PromiseLike<string> & { readonly cancel: () => Promise<void> } =>
+  Object.assign(Promise.resolve(source), { cancel: vi.fn(async () => undefined) });
+const moduleOf = (
+  plugin: string,
+  { ids, commands }: Exports,
+) => `System.register([], function (publish) { return { execute: function () {
   publish({ ${[
-    ...ids.map((id) => `${JSON.stringify(id)}: function (input, emit, signal) { return __watch(${JSON.stringify(plugin)}, ${JSON.stringify(id)}, input, emit, signal); }`),
-    ...commands.map((id) => `${JSON.stringify(`${id}Command`)}: function (input, context) { return __command(${JSON.stringify(plugin)}, ${JSON.stringify(id)}, input, context); }`),
+    ...ids.map(
+      (id) =>
+        `${JSON.stringify(id)}: function (input, emit, signal) { return __watch(${JSON.stringify(plugin)}, ${JSON.stringify(id)}, input, emit, signal); }`,
+    ),
+    ...commands.map(
+      (id) =>
+        `${JSON.stringify(`${id}Command`)}: function (input, context) { return __command(${JSON.stringify(plugin)}, ${JSON.stringify(id)}, input, context); }`,
+    ),
   ].join(',')} });
 } }; });`;
 /** What the command of each item did: the facts it was given and the context of its run, in the order the runs began, and what it answers. */
-const ran: Array<{ readonly key: string; readonly input: unknown; readonly context: CommandContextV1 }> = [];
+const ran: Array<{
+  readonly key: string;
+  readonly input: unknown;
+  readonly context: CommandContextV1;
+}> = [];
 const answers = new Map<string, () => unknown>();
 
 type Wanted = {
-  readonly id: string; readonly placement: ItemPlacement; readonly hint?: number; readonly requests?: readonly string[]; readonly info?: true;
+  readonly id: string;
+  readonly placement: ItemPlacement;
+  readonly hint?: number;
+  readonly requests?: readonly string[];
+  readonly info?: true;
   /** The offer carries a command: one that runs at once, or one that asks the person first. */
   readonly command?: 'runs' | 'asks';
   /** The offer opens a view: the contributor's own local view offer, bound to the sidebar point of another plugin. */
   readonly opens?: true;
 };
-const QUESTION = { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep', destructive: true };
+const QUESTION = {
+  title: 'Sweep the cache',
+  body: 'Everything it holds is lost.',
+  verb: 'Sweep',
+  destructive: true,
+};
 /** The sidebar point of another plugin that an item opens a view at, and the view offer of the contributor that it names. */
 const SIDEBAR = 'owner/sidebar';
 const TOOLS = 'tools';
 /** A route-less contributor with the items it offers, each at the point of its placement. */
 function contributor(id: string, items: readonly Wanted[], generation = 'one'): ExtensionSource {
-  modules.set(id, { ids: items.map((item) => item.id), commands: items.filter((item) => item.command !== undefined).map((item) => item.id) });
-  const offers: unknown[] = items.map(({ id: offer, placement, hint, requests = [], info, command, opens }) => ({
-    id: offer, label: offer, kind: 'item', protocol: PLACEMENTS[placement].hostPoint.protocol, requests,
-    ...(hint === undefined ? {} : { order: hint }), ...(info === undefined ? {} : { action: { kind: 'info' } }),
-    ...(command === undefined ? {} : { action: command === 'asks' ? { kind: 'command', confirm: QUESTION } : { kind: 'command' } }),
-    ...(opens === undefined ? {} : { action: { kind: 'openView', point: SIDEBAR, offer: TOOLS } }),
+  modules.set(id, {
+    ids: items.map((item) => item.id),
+    commands: items.filter((item) => item.command !== undefined).map((item) => item.id),
+  });
+  const offers: unknown[] = items.map(
+    ({ id: offer, placement, hint, requests = [], info, command, opens }) => ({
+      id: offer,
+      label: offer,
+      kind: 'item',
+      protocol: PLACEMENTS[placement].hostPoint.protocol,
+      requests,
+      ...(hint === undefined ? {} : { order: hint }),
+      ...(info === undefined ? {} : { action: { kind: 'info' } }),
+      ...(command === undefined
+        ? {}
+        : {
+            action:
+              command === 'asks' ? { kind: 'command', confirm: QUESTION } : { kind: 'command' },
+          }),
+      ...(opens === undefined
+        ? {}
+        : { action: { kind: 'openView', point: SIDEBAR, offer: TOOLS } }),
+    }),
+  );
+  const bindings: unknown[] = items.map(({ id: offer, placement }) => ({
+    offer,
+    target: `host/${PLACEMENTS[placement].hostPoint.id}`,
   }));
-  const bindings: unknown[] = items.map(({ id: offer, placement }) => ({ offer, target: `host/${PLACEMENTS[placement].hostPoint.id}` }));
   if (items.some((item) => item.opens !== undefined)) {
     // The view the items open: an offer of this contributor at the sidebar point of another plugin, whose code is in a module of its own that nothing here reads.
-    offers.push({ id: TOOLS, label: 'Tools', kind: 'view', protocol: 'owner/tools@1', fields: {}, requests: [] });
+    offers.push({
+      id: TOOLS,
+      label: 'Tools',
+      kind: 'view',
+      protocol: 'owner/tools@1',
+      fields: {},
+      requests: [],
+    });
     bindings.push({ offer: TOOLS, target: SIDEBAR });
   }
 
-  return { id, generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }) };
+  return {
+    id,
+    generation,
+    ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }),
+  };
 }
 
-const one = (id: string, placement: ItemPlacement, extra: Partial<Wanted> = {}) => contributor(id, [{ id: 'item', placement, ...extra }]);
+const one = (id: string, placement: ItemPlacement, extra: Partial<Wanted> = {}) =>
+  contributor(id, [{ id: 'item', placement, ...extra }]);
 const keyOf = (plugin: string, offer = 'item') => `${plugin}/${offer}`;
 /** An item of the host's own at a bar, that says `text`. */
-const hostSpec = (placement: ItemPlacement, id: `host/${string}`, text: string, extra: { readonly order?: number; readonly press?: HostPress } = {}): HostBarSpec =>
-  placement === 'status-bar' ? { id, point: placement, label: id, face: { text }, ...extra } : { id, point: placement, label: id, face: { icon: 'bell', tip: text }, ...extra };
+const hostSpec = (
+  placement: ItemPlacement,
+  id: `host/${string}`,
+  text: string,
+  extra: { readonly order?: number; readonly press?: HostPress } = {},
+): HostBarSpec =>
+  placement === 'status-bar'
+    ? { id, point: placement, label: id, face: { text }, ...extra }
+    : { id, point: placement, label: id, face: { icon: 'bell', tip: text }, ...extra };
 
 /** A value an item of the placement may emit, that says `text`. */
-const valueOf = (placement: ItemPlacement, text: string): Record<string, unknown> => (placement === 'status-bar' ? { text } : { icon: 'bell', tip: text });
+const valueOf = (placement: ItemPlacement, text: string): Record<string, unknown> =>
+  placement === 'status-bar' ? { text } : { icon: 'bell', tip: text };
 const textOf = (entry: BarEntry | undefined): string | undefined => {
   const face = entry?.face;
   return face === undefined ? undefined : 'text' in face ? face.text : face.tip;
@@ -155,8 +245,13 @@ function fakeLayouts() {
     writer: () => () => undefined,
   };
   return {
-    store, subscribers: () => listeners.size,
-    set: (next: Partial<Pick<ChromeLayoutSnapshot, 'statusBar' | 'topBar'>> & { readonly waiting?: boolean }) => {
+    store,
+    subscribers: () => listeners.size,
+    set: (
+      next: Partial<Pick<ChromeLayoutSnapshot, 'statusBar' | 'topBar'>> & {
+        readonly waiting?: boolean;
+      },
+    ) => {
       const { waiting: wait, ...arranged } = next;
       state = { ...state, ...arranged };
       waiting = wait ?? waiting;
@@ -178,7 +273,8 @@ function fakeFacts(initial: ChromeFacts = NO_FACTS) {
     },
   };
   return {
-    store, subscribers: () => listeners.size,
+    store,
+    subscribers: () => listeners.size,
     set: (next: ChromeFacts) => {
       facts = next;
       for (const listener of [...listeners]) {
@@ -204,7 +300,8 @@ function fakeNavigation(initial: ExtensionMenuNavigation | null) {
     },
   };
   return {
-    store, subscribers: () => listeners.size,
+    store,
+    subscribers: () => listeners.size,
     set: (next: ExtensionMenuNavigation | null) => {
       navigation = next;
       for (const listener of [...listeners]) {
@@ -216,16 +313,37 @@ function fakeNavigation(initial: ExtensionMenuNavigation | null) {
 
 /** A navigation whose sidebar is mounted for the connections `can` says, as the window's is for the one it was mounted for: it opens a view where it can, and only while the guard it is given holds. */
 function navigationOf(can: (connection: string | undefined) => boolean = () => true) {
-  const canOpenSidebar = vi.fn<ExtensionMenuNavigation['canOpenSidebar']>((_menu, connection) => can(connection));
-  const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>((_menu, connection, current) => current() && can(connection));
-  const navigation: ExtensionMenuNavigation = { canOpenSidebar, openSidebar, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined, viewsAt: () => () => undefined };
+  const canOpenSidebar = vi.fn<ExtensionMenuNavigation['canOpenSidebar']>((_menu, connection) =>
+    can(connection),
+  );
+  const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>(
+    (_menu, connection, current) => current() && can(connection),
+  );
+  const navigation: ExtensionMenuNavigation = {
+    canOpenSidebar,
+    openSidebar,
+    canOpenOwnView: () => false,
+    openOwnView: () => false,
+    canOpenDetail: () => false,
+    openDetail: () => false,
+    onDetailReady: () => undefined,
+    openPage: () => false,
+    openOwnPage: () => undefined,
+    viewsAt: () => () => undefined,
+  };
   return { navigation, canOpenSidebar, openSidebar };
 }
 
 type World = Awaited<ReturnType<typeof start>>;
 async function start(
   sources: readonly ExtensionSource[],
-  options: { readonly facts?: ChromeFacts; readonly waiting?: boolean; readonly open?: boolean; readonly awaitSwitches?: boolean; readonly navigation?: ExtensionMenuNavigation } = {},
+  options: {
+    readonly facts?: ChromeFacts;
+    readonly waiting?: boolean;
+    readonly open?: boolean;
+    readonly awaitSwitches?: boolean;
+    readonly navigation?: ExtensionMenuNavigation;
+  } = {},
 ) {
   const authority = new ExtensionAuthority({ awaitSwitches: options.awaitSwitches === true });
   const layouts = fakeLayouts();
@@ -234,7 +352,13 @@ async function start(
   const hostItems = createHostItems();
   // What runs a command is the one every surface is given: the real run, which tells the person in the contributor's name. Its `run` is counted, which is how a press is told to have reached it.
   const notices = makeNotices();
-  const acts = commandActs(authority, notices.store, () => true, (contributor) => contributor, () => null);
+  const acts = commandActs(
+    authority,
+    notices.store,
+    () => true,
+    (contributor) => contributor,
+    () => null,
+  );
   const run = vi.fn(acts.run);
   const command = { commands: acts.commands, run };
   if (options.waiting === true) {
@@ -243,13 +367,36 @@ async function start(
 
   await authority.replaceSources(sources);
   const begin = vi.spyOn(authority, 'beginDemand');
-  const controller = createItemController({ authority, facts: facts.store, layouts: layouts.store, hostItems, command, navigation: navigation.store });
-  const told = () => notices.store.selectors.recent().map((record) => [record.source, record.title, record.text, record.severity]);
-  const world = { authority, layouts, facts, navigation, hostItems, controller, begin, run, commands: acts.commands, told, bars: (placement: ItemPlacement) => controller.bar(placement), open: async () => {
-    frame();
-    frame();
-    await vi.advanceTimersByTimeAsync(0);
-  } };
+  const controller = createItemController({
+    authority,
+    facts: facts.store,
+    layouts: layouts.store,
+    hostItems,
+    command,
+    navigation: navigation.store,
+  });
+  const told = () =>
+    notices.store.selectors
+      .recent()
+      .map((record) => [record.source, record.title, record.text, record.severity]);
+  const world = {
+    authority,
+    layouts,
+    facts,
+    navigation,
+    hostItems,
+    controller,
+    begin,
+    run,
+    commands: acts.commands,
+    told,
+    bars: (placement: ItemPlacement) => controller.bar(placement),
+    open: async () => {
+      frame();
+      frame();
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
   if (options.open !== false) {
     await world.open();
   }
@@ -286,19 +433,37 @@ beforeEach(({ signal }) => {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => {
     frames.delete(id);
   });
-  vi.stubGlobal('__watch', (plugin: string, id: string, input: unknown, emit: (value: unknown) => void, signal: AbortSignal) => {
-    const key = keyOf(plugin, id);
-    live.set(key, { input, emit, signal });
-    watched.push(key);
-    return behaviour.get(key)?.();
-  });
-  vi.stubGlobal('__command', (plugin: string, id: string, input: unknown, context: CommandContextV1) => {
-    const key = keyOf(plugin, id);
-    ran.push({ key, input, context });
-    return answers.get(key)?.() ?? { ok: true, message: 'Done' };
-  });
-  native.mockReset().mockImplementation((plugin: string) => response(moduleOf(plugin, modules.get(plugin) ?? { ids: [], commands: [] })));
-  confirmation.mockReset().mockReturnValue(Object.assign(Promise.resolve(false), { cancel: async () => undefined }));
+  vi.stubGlobal(
+    '__watch',
+    (
+      plugin: string,
+      id: string,
+      input: unknown,
+      emit: (value: unknown) => void,
+      signal: AbortSignal,
+    ) => {
+      const key = keyOf(plugin, id);
+      live.set(key, { input, emit, signal });
+      watched.push(key);
+      return behaviour.get(key)?.();
+    },
+  );
+  vi.stubGlobal(
+    '__command',
+    (plugin: string, id: string, input: unknown, context: CommandContextV1) => {
+      const key = keyOf(plugin, id);
+      ran.push({ key, input, context });
+      return answers.get(key)?.() ?? { ok: true, message: 'Done' };
+    },
+  );
+  native
+    .mockReset()
+    .mockImplementation((plugin: string) =>
+      response(moduleOf(plugin, modules.get(plugin) ?? { ids: [], commands: [] })),
+    );
+  confirmation
+    .mockReset()
+    .mockReturnValue(Object.assign(Promise.resolve(false), { cancel: async () => undefined }));
   muted = false;
   console_ = vi.spyOn(console, 'error');
 });
@@ -335,7 +500,12 @@ describe('before the first paint', () => {
     const sources = PLACEMENTS_BY_KIND.item.map((placement) => one(`peer-${placement}`, placement));
     const { authority, begin, facts, layouts } = await made(sources, { open: false });
     for (const placement of PLACEMENTS_BY_KIND.item) {
-      expect(authority.slots().find((slot) => slot.point === `host/${PLACEMENTS[placement].hostPoint.id}`), placement).toMatchObject({ placed: true, owner: 'host' });
+      expect(
+        authority
+          .slots()
+          .find((slot) => slot.point === `host/${PLACEMENTS[placement].hostPoint.id}`),
+        placement,
+      ).toMatchObject({ placed: true, owner: 'host' });
     }
 
     frame();
@@ -355,7 +525,10 @@ describe('before the first paint', () => {
     // Two frames, and then the next task where the engine has no idle callback.
     await vi.advanceTimersByTimeAsync(0);
     expect(begin).toHaveBeenCalledTimes(PLACEMENTS_BY_KIND.item.length + 1);
-    await watching(...PLACEMENTS_BY_KIND.item.map((placement) => keyOf(`peer-${placement}`)), keyOf('late'));
+    await watching(
+      ...PLACEMENTS_BY_KIND.item.map((placement) => keyOf(`peer-${placement}`)),
+      keyOf('late'),
+    );
   });
 
   it('waits for an idle moment, with a timeout, where the engine has an idle callback, and calls no timer instead', async () => {
@@ -377,7 +550,10 @@ describe('before the first paint', () => {
   });
 
   it('begins no demand while the layout document is read, and none for an item the person hid, even for the moment the document takes to arrive', async () => {
-    const { begin, layouts, open } = await made([one('a-shown', 'status-bar'), one('b-hidden', 'status-bar')], { waiting: true, open: false });
+    const { begin, layouts, open } = await made(
+      [one('a-shown', 'status-bar'), one('b-hidden', 'status-bar')],
+      { waiting: true, open: false },
+    );
     await open();
     await settle();
     expect(begin).not.toHaveBeenCalled();
@@ -400,7 +576,13 @@ describe('before the first paint', () => {
 
 describe('what loads, and how many at once', () => {
   it('reads one module for all the items of a contributor, and begins them all', async () => {
-    const { begin } = await made([contributor('peer', [{ id: 'one', placement: 'status-bar' }, { id: 'two', placement: 'status-bar' }, { id: 'three', placement: 'top-bar' }])]);
+    const { begin } = await made([
+      contributor('peer', [
+        { id: 'one', placement: 'status-bar' },
+        { id: 'two', placement: 'status-bar' },
+        { id: 'three', placement: 'top-bar' },
+      ]),
+    ]);
     await watching(keyOf('peer', 'one'), keyOf('peer', 'two'), keyOf('peer', 'three'));
     expect(begin).toHaveBeenCalledTimes(3);
     expect(native.mock.calls).toEqual([['peer', 'one', 'features']]);
@@ -408,11 +590,15 @@ describe('what loads, and how many at once', () => {
 
   it(`runs at most ${String(ITEM_LANE)} loads and first calls at a time, and the next as one ends`, async () => {
     const reads: Array<(source: string) => void> = [];
-    native.mockImplementation(() => response(new Promise<string>((resolve) => {
-      reads.push((source) => {
-        resolve(source);
-      });
-    })));
+    native.mockImplementation(() =>
+      response(
+        new Promise<string>((resolve) => {
+          reads.push((source) => {
+            resolve(source);
+          });
+        }),
+      ),
+    );
     const ids = Array.from({ length: ITEM_LANE + 2 }, (_, i) => `p${String(i)}`);
     await made(ids.map((id) => one(id, 'status-bar')));
     await until(() => native.mock.calls.length === ITEM_LANE, `${String(ITEM_LANE)} reads`);
@@ -442,7 +628,9 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
     bar(world).subscribe(told);
     frame();
     expect(told).toHaveBeenCalledTimes(1);
-    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', label: 'item', failed: false, press: 'none' }]);
+    expect(entriesOf(bar(world))).toMatchObject([
+      { id: 'peer/item', label: 'item', failed: false, press: 'none' },
+    ]);
     expect(textOf(bar(world).entry('peer/item'))).toBe('first');
     expect(Object.isFrozen(bar(world).entry('peer/item'))).toBe(true);
     expect(frames.size + vi.getTimerCount()).toBe(0);
@@ -519,16 +707,23 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
     emit(valueOf(placement, 'fine'));
     frame();
     const binding = world.authority.point(`host/${PLACEMENTS[placement].hostPoint.id}`)[0];
-    const failure = () => world.authority.diagnostics.getSnapshot().records.get(recordKey(binding))?.failure;
+    const failure = () =>
+      world.authority.diagnostics.getSnapshot().records.get(recordKey(binding))?.failure;
     for (let i = 0; i < 50; i++) {
       emit({ ...valueOf(placement, 'wrong'), tone: 'danger' });
     }
 
     frame();
     expect(bar(world).entry('peer/item')).toMatchObject({ failed: true, face: undefined });
-    expect(failure()).toMatchObject({ stage: 'evaluate', message: 'It emitted a value the bar cannot draw: tone.' });
+    expect(failure()).toMatchObject({
+      stage: 'evaluate',
+      message: 'It emitted a value the bar cannot draw: tone.',
+    });
     expect(console_).toHaveBeenCalledTimes(1);
-    expect(console_).toHaveBeenCalledWith(`[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`, 'It emitted a value the bar cannot draw: tone.');
+    expect(console_).toHaveBeenCalledWith(
+      `[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`,
+      'It emitted a value the bar cannot draw: tone.',
+    );
     emit({ ...valueOf(placement, 'wrong'), extra: 1 });
     frame();
     expect(failure()?.message).toBe('It emitted a value the bar cannot draw: extra.');
@@ -541,21 +736,32 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
     expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false); // The watch runs on through a failure of what it said.
   });
 
-  it.each(['throws', 'rejects'] as const)('draws its failure look for a watch that %s, once, with what it threw on the console', async (how) => {
-    mute();
-    const wrong = new Error('no data');
-    behaviour.set(keyOf('peer'), how === 'throws' ? () => {
-      throw wrong;
-    } : async () => {
-      throw wrong;
-    });
-    const world = await made([one('peer', placement)]);
-    await until(() => entriesOf(bar(world)).length > 0 || frames.size > 0, 'a failure to paint');
-    frame();
-    expect(bar(world).entry('peer/item')).toMatchObject({ failed: true });
-    expect(console_).toHaveBeenCalledTimes(1);
-    expect(console_).toHaveBeenCalledWith(`[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`, wrong);
-  });
+  it.each(['throws', 'rejects'] as const)(
+    'draws its failure look for a watch that %s, once, with what it threw on the console',
+    async (how) => {
+      mute();
+      const wrong = new Error('no data');
+      behaviour.set(
+        keyOf('peer'),
+        how === 'throws'
+          ? () => {
+              throw wrong;
+            }
+          : async () => {
+              throw wrong;
+            },
+      );
+      const world = await made([one('peer', placement)]);
+      await until(() => entriesOf(bar(world)).length > 0 || frames.size > 0, 'a failure to paint');
+      frame();
+      expect(bar(world).entry('peer/item')).toMatchObject({ failed: true });
+      expect(console_).toHaveBeenCalledTimes(1);
+      expect(console_).toHaveBeenCalledWith(
+        `[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`,
+        wrong,
+      );
+    },
+  );
 
   it(`draws its failure look when its first value does not come in ${String(EXTENSION_DEADLINE_MS / 1000)} s, keeps the watch running, and is well when a valid value comes`, async () => {
     mute();
@@ -566,7 +772,10 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
     await vi.advanceTimersByTimeAsync(1);
     frame();
     expect(bar(world).entry('peer/item')).toMatchObject({ failed: true });
-    expect(console_).toHaveBeenCalledWith(`[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`, 'It did not answer within 5 s.');
+    expect(console_).toHaveBeenCalledWith(
+      `[extensions] peer/item at host/${PLACEMENTS[placement].hostPoint.id}`,
+      'It did not answer within 5 s.',
+    );
     expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
     live.get(keyOf('peer'))!.emit(valueOf(placement, 'late'));
     frame();
@@ -576,7 +785,9 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
   });
 
   it('has a face that belongs to its input: it is gone when the input changes, and its watch is run again with the new one', async () => {
-    const world = await made([one('peer', placement, { requests: ['connection'] })], { facts: { connection: 'alpha' } });
+    const world = await made([one('peer', placement, { requests: ['connection'] })], {
+      facts: { connection: 'alpha' },
+    });
     await watching(keyOf('peer'));
     const first = live.get(keyOf('peer'))!;
     expect(first.input).toEqual({ connection: 'alpha' });
@@ -605,7 +816,9 @@ describe.each(PLACEMENTS_BY_KIND.item)('the item of %s', (placement) => {
 
 describe('what the authority admits', () => {
   it('begins nothing before the switches are told, none of an offer a person turned off, and takes it away when it is turned off, and back when it is turned on', async () => {
-    const world = await made([one('a-first', 'status-bar'), one('b-second', 'status-bar')], { awaitSwitches: true });
+    const world = await made([one('a-first', 'status-bar'), one('b-second', 'status-bar')], {
+      awaitSwitches: true,
+    });
     await settle();
     expect(world.begin).not.toHaveBeenCalled();
     world.authority.setSwitches({ enabled: true, disabled: new Set(['b-second/item']) });
@@ -651,7 +864,10 @@ describe('what the authority admits', () => {
 describe('a window that is not shown', () => {
   it('runs no watch and holds no timer, frame or idle callback while it is hidden, keeps what the bars showed, and runs again when it is shown', async () => {
     const shown = hidden();
-    const world = await made([one('first', 'status-bar', { requests: ['connection'] }), one('second', 'top-bar')], { facts: { connection: 'alpha' } });
+    const world = await made(
+      [one('first', 'status-bar', { requests: ['connection'] }), one('second', 'top-bar')],
+      { facts: { connection: 'alpha' } },
+    );
     await watching(keyOf('first'), keyOf('second'));
     live.get(keyOf('first'))!.emit({ text: 'kept' });
     // `second` has not said anything yet: its deadline is the one timer.
@@ -735,136 +951,205 @@ describe('what the controller waits for', () => {
   });
 
   it('adds no subscription of its own for an item, takes none of the catalogue, and lets go of all it took', async () => {
-    const world = await made(Array.from({ length: 4 }, (_, i) => one(`p${String(i)}`, 'status-bar')));
+    const world = await made(
+      Array.from({ length: 4 }, (_, i) => one(`p${String(i)}`, 'status-bar')),
+    );
     const subscribeCatalogue = vi.spyOn(world.authority, 'subscribeCatalogue');
     const catalogue = vi.spyOn(world.authority, 'catalogue');
     const points = vi.spyOn(world.authority, 'subscribePoint');
     await watching(...Array.from({ length: 4 }, (_, i) => keyOf(`p${String(i)}`)));
-    expect([world.layouts.subscribers(), world.facts.subscribers(), world.navigation.subscribers()]).toEqual([1, 1, 1]);
+    expect([
+      world.layouts.subscribers(),
+      world.facts.subscribers(),
+      world.navigation.subscribers(),
+    ]).toEqual([1, 1, 1]);
     // Arranging a bar is a change of order and hiding at the point, and the catalogue is not told of any of it.
-    world.layouts.set({ statusBar: [{ id: 'p3/item' }, { id: 'p1/item', hidden: true }, { id: 'gone/item', hidden: true }] });
+    world.layouts.set({
+      statusBar: [
+        { id: 'p3/item' },
+        { id: 'p1/item', hidden: true },
+        { id: 'gone/item', hidden: true },
+      ],
+    });
     await settle();
     world.layouts.set({ statusBar: [] });
     await settle();
     expect(subscribeCatalogue).not.toHaveBeenCalled();
     expect(catalogue).not.toHaveBeenCalled();
     expect(points).not.toHaveBeenCalled(); // Its points are subscribed once, at the start.
-    expect(world.authority.catalogue().points.find((point) => point.point === 'host/status-bar')!.entries.map((entry) => entry.state)).toEqual(['active', 'active', 'active', 'active']);
+    expect(
+      world.authority
+        .catalogue()
+        .points.find((point) => point.point === 'host/status-bar')!
+        .entries.map((entry) => entry.state),
+    ).toEqual(['active', 'active', 'active', 'active']);
     world.controller.dispose();
-    expect([world.layouts.subscribers(), world.facts.subscribers(), world.navigation.subscribers()]).toEqual([0, 0, 0]);
+    expect([
+      world.layouts.subscribers(),
+      world.facts.subscribers(),
+      world.navigation.subscribers(),
+    ]).toEqual([0, 0, 0]);
     expect(world.authority.slots().some((slot) => slot.placed)).toBe(false);
     expect(vi.getTimerCount() + frames.size).toBe(0);
     expect(live.get(keyOf('p0'))!.signal.aborted).toBe(true);
   });
 });
 
-describe.each(PLACEMENTS_BY_KIND.item)('the order, caps and hiding of the items of %s', (placement) => {
-  const { surface, contributor: perContributor } = PLACEMENTS[placement].caps;
-  const ids = Array.from({ length: surface + 1 }, (_, i) => `p${String(i).padStart(2, '0')}`);
-  const sources = () => ids.map((id) => one(id, placement));
+describe.each(PLACEMENTS_BY_KIND.item)(
+  'the order, caps and hiding of the items of %s',
+  (placement) => {
+    const { surface, contributor: perContributor } = PLACEMENTS[placement].caps;
+    const ids = Array.from({ length: surface + 1 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    const sources = () => ids.map((id) => one(id, placement));
 
-  it('runs and shows at most as many as the surface takes, and a hidden one frees its slot for the next', async () => {
-    const world = await made(sources());
-    const everyone = ids.slice(0, surface).map((id) => keyOf(id));
-    await watching(...everyone);
-    await settle();
-    expect(watched).toHaveLength(surface);
-    expect(live.has(keyOf(ids[surface]))).toBe(false); // Past the cap: no demand, no module of its own.
-    for (const key of everyone) {
-      live.get(key)!.emit(valueOf(placement, key));
-    }
+    it('runs and shows at most as many as the surface takes, and a hidden one frees its slot for the next', async () => {
+      const world = await made(sources());
+      const everyone = ids.slice(0, surface).map((id) => keyOf(id));
+      await watching(...everyone);
+      await settle();
+      expect(watched).toHaveLength(surface);
+      expect(live.has(keyOf(ids[surface]))).toBe(false); // Past the cap: no demand, no module of its own.
+      for (const key of everyone) {
+        live.get(key)!.emit(valueOf(placement, key));
+      }
 
-    frame();
-    expect(idsOf(world.bars(placement))).toEqual(ids.slice(0, surface).map((id) => `${id}/item`));
-    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
-    world.layouts.set({ [key]: [{ id: 'p00/item', hidden: true }] });
-    await watching(keyOf(ids[surface]));
-    expect(live.get(keyOf('p00'))!.signal.aborted).toBe(true);
-    live.get(keyOf(ids[surface]))!.emit(valueOf(placement, 'next'));
-    frame();
-    expect(idsOf(world.bars(placement))).toEqual(ids.slice(1).map((id) => `${id}/item`));
-  });
+      frame();
+      expect(idsOf(world.bars(placement))).toEqual(ids.slice(0, surface).map((id) => `${id}/item`));
+      const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+      world.layouts.set({ [key]: [{ id: 'p00/item', hidden: true }] });
+      await watching(keyOf(ids[surface]));
+      expect(live.get(keyOf('p00'))!.signal.aborted).toBe(true);
+      live.get(keyOf(ids[surface]))!.emit(valueOf(placement, 'next'));
+      frame();
+      expect(idsOf(world.bars(placement))).toEqual(ids.slice(1).map((id) => `${id}/item`));
+    });
 
-  it('shows what the person ordered first, in the order they gave, and the rest in the host\'s order by hint and then by id', async () => {
-    const hints = [['x-late', 90], ['y-early', 10], ['z-plain', undefined]] as const;
-    const world = await made(hints.map(([id, hint]) => one(id, placement, hint === undefined ? {} : { hint })));
-    await watching(...hints.map(([id]) => keyOf(id)));
-    for (const [id] of hints) {
-      live.get(keyOf(id))!.emit(valueOf(placement, id));
-    }
+    it("shows what the person ordered first, in the order they gave, and the rest in the host's order by hint and then by id", async () => {
+      const hints = [
+        ['x-late', 90],
+        ['y-early', 10],
+        ['z-plain', undefined],
+      ] as const;
+      const world = await made(
+        hints.map(([id, hint]) => one(id, placement, hint === undefined ? {} : { hint })),
+      );
+      await watching(...hints.map(([id]) => keyOf(id)));
+      for (const [id] of hints) {
+        live.get(keyOf(id))!.emit(valueOf(placement, id));
+      }
 
-    frame();
-    expect(idsOf(world.bars(placement))).toEqual(['y-early/item', 'z-plain/item', 'x-late/item']);
-    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
-    world.layouts.set({ [key]: [{ id: 'x-late/item' }, { id: 'not-offered/item' }, { id: 'z-plain/item' }] });
-    await settle();
-    expect(idsOf(world.bars(placement))).toEqual(['x-late/item', 'z-plain/item', 'y-early/item']);
-    expect(perContributor).toBeGreaterThan(0);
-  });
+      frame();
+      expect(idsOf(world.bars(placement))).toEqual(['y-early/item', 'z-plain/item', 'x-late/item']);
+      const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+      world.layouts.set({
+        [key]: [{ id: 'x-late/item' }, { id: 'not-offered/item' }, { id: 'z-plain/item' }],
+      });
+      await settle();
+      expect(idsOf(world.bars(placement))).toEqual(['x-late/item', 'z-plain/item', 'y-early/item']);
+      expect(perContributor).toBeGreaterThan(0);
+    });
 
-  it('is in the order the authority lists them for the same lease, whatever stands between them', async () => {
-    const hints = Array.from({ length: Math.min(surface, 4) }, (_, i) => [`q${String(i)}`, (i * 37) % 100] as const);
-    const world = await made(hints.map(([id, hint]) => one(id, placement, { hint })));
-    await watching(...hints.map(([id]) => keyOf(id)));
-    for (const [id] of hints) {
-      live.get(keyOf(id))!.emit(valueOf(placement, id));
-    }
+    it('is in the order the authority lists them for the same lease, whatever stands between them', async () => {
+      const hints = Array.from(
+        { length: Math.min(surface, 4) },
+        (_, i) => [`q${String(i)}`, (i * 37) % 100] as const,
+      );
+      const world = await made(hints.map(([id, hint]) => one(id, placement, { hint })));
+      await watching(...hints.map(([id]) => keyOf(id)));
+      for (const [id] of hints) {
+        live.get(keyOf(id))!.emit(valueOf(placement, id));
+      }
 
-    world.hostItems.set(hostSpec(placement, 'host/between', 'h', { order: 50 }));
-    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
-    world.layouts.set({ [key]: [{ id: `${hints[1][0]}/item` }] });
-    frame();
-    const listed = world.authority.slots().find((slot) => slot.point === `host/${PLACEMENTS[placement].hostPoint.id}`)!.filledBy.map(({ offer }) => offer);
-    expect(idsOf(world.bars(placement)).filter((id) => !id.startsWith('host/'))).toEqual(listed);
-    expect(idsOf(world.bars(placement))).toContain('host/between');
-  });
-});
+      world.hostItems.set(hostSpec(placement, 'host/between', 'h', { order: 50 }));
+      const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+      world.layouts.set({ [key]: [{ id: `${hints[1][0]}/item` }] });
+      frame();
+      const listed = world.authority
+        .slots()
+        .find((slot) => slot.point === `host/${PLACEMENTS[placement].hostPoint.id}`)!
+        .filledBy.map(({ offer }) => offer);
+      expect(idsOf(world.bars(placement)).filter((id) => !id.startsWith('host/'))).toEqual(listed);
+      expect(idsOf(world.bars(placement))).toContain('host/between');
+    });
+  },
+);
 
-describe('the host\'s own items', () => {
-  it.each(PLACEMENTS_BY_KIND.item)('stand beside the offers of plugins at %s, with no module read for them, in the one order, hidden as any is, and a press on one acts', async (placement) => {
-    const world = await made([one('peer', placement, { hint: 50 })]);
-    await watching(keyOf('peer'));
-    const run = vi.fn();
-    const first = hostSpec(placement, 'host/first', 'host', { order: 0, press: { kind: 'press', run } });
-    const second = hostSpec(placement, 'host/second', 'host', { press: { kind: 'popover', content: 'inside', width: 'wide' } });
-    const told = vi.fn();
-    world.bars(placement).subscribe(told);
-    world.hostItems.set(first);
-    world.hostItems.set(second);
-    expect(told).toHaveBeenCalledTimes(2); // A host item is as soon as it is said: no frame, no interval.
-    live.get(keyOf('peer'))!.emit(valueOf(placement, 'peer'));
-    frame();
-    expect(idsOf(world.bars(placement))).toEqual(['host/first', 'host/second', 'peer/item']);
-    expect(entriesOf(world.bars(placement))).toMatchObject([{ press: 'press' }, { press: 'popover', content: 'inside', width: 'wide' }, { press: 'none' }]);
-    world.controller.activate(placement, 'host/first');
-    world.controller.activate(placement, 'host/second');
-    world.controller.activate(placement, 'peer/item');
-    expect(run).toHaveBeenCalledTimes(1);
-    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
-    world.layouts.set({ [key]: [{ id: 'peer/item' }, { id: 'host/first', hidden: true }] });
-    expect(idsOf(world.bars(placement))).toEqual(['peer/item', 'host/second']);
-    world.hostItems.remove('host/second');
-    expect(idsOf(world.bars(placement))).toEqual(['peer/item']);
-    expect(native).toHaveBeenCalledTimes(1); // The plugin's.
-  });
+describe("the host's own items", () => {
+  it.each(PLACEMENTS_BY_KIND.item)(
+    'stand beside the offers of plugins at %s, with no module read for them, in the one order, hidden as any is, and a press on one acts',
+    async (placement) => {
+      const world = await made([one('peer', placement, { hint: 50 })]);
+      await watching(keyOf('peer'));
+      const run = vi.fn();
+      const first = hostSpec(placement, 'host/first', 'host', {
+        order: 0,
+        press: { kind: 'press', run },
+      });
+      const second = hostSpec(placement, 'host/second', 'host', {
+        press: { kind: 'popover', content: 'inside', width: 'wide' },
+      });
+      const told = vi.fn();
+      world.bars(placement).subscribe(told);
+      world.hostItems.set(first);
+      world.hostItems.set(second);
+      expect(told).toHaveBeenCalledTimes(2); // A host item is as soon as it is said: no frame, no interval.
+      live.get(keyOf('peer'))!.emit(valueOf(placement, 'peer'));
+      frame();
+      expect(idsOf(world.bars(placement))).toEqual(['host/first', 'host/second', 'peer/item']);
+      expect(entriesOf(world.bars(placement))).toMatchObject([
+        { press: 'press' },
+        { press: 'popover', content: 'inside', width: 'wide' },
+        { press: 'none' },
+      ]);
+      world.controller.activate(placement, 'host/first');
+      world.controller.activate(placement, 'host/second');
+      world.controller.activate(placement, 'peer/item');
+      expect(run).toHaveBeenCalledTimes(1);
+      const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+      world.layouts.set({ [key]: [{ id: 'peer/item' }, { id: 'host/first', hidden: true }] });
+      expect(idsOf(world.bars(placement))).toEqual(['peer/item', 'host/second']);
+      world.hostItems.remove('host/second');
+      expect(idsOf(world.bars(placement))).toEqual(['peer/item']);
+      expect(native).toHaveBeenCalledTimes(1); // The plugin's.
+    },
+  );
 
-  it.each(PLACEMENTS_BY_KIND.item)('stand after the offers of plugins at %s when they ask for the end of the order, whatever the ids, and a person\'s arrangement moves them as it moves any item', async (placement) => {
-    const world = await made([one('zeta', placement, {}), one('alpha', placement, { hint: OFFER_ORDER.max - 1 })]);
-    await watching(keyOf('zeta'), keyOf('alpha'));
-    for (const id of ['zeta', 'alpha']) {
-      live.get(keyOf(id))!.emit(valueOf(placement, id));
-    }
+  it.each(PLACEMENTS_BY_KIND.item)(
+    "stand after the offers of plugins at %s when they ask for the end of the order, whatever the ids, and a person's arrangement moves them as it moves any item",
+    async (placement) => {
+      const world = await made([
+        one('zeta', placement, {}),
+        one('alpha', placement, { hint: OFFER_ORDER.max - 1 }),
+      ]);
+      await watching(keyOf('zeta'), keyOf('alpha'));
+      for (const id of ['zeta', 'alpha']) {
+        live.get(keyOf(id))!.emit(valueOf(placement, id));
+      }
 
-    world.hostItems.set(hostSpec(placement, 'host/theme-preview', 't', { order: OFFER_ORDER.max }));
-    world.hostItems.set(hostSpec(placement, 'host/profiling', 'p', { order: OFFER_ORDER.max }));
-    frame();
-    // The offers by their hints, then the host's own, as they have always stood: `zeta` sorts after `host/` by id, and still stands before them, by its hint.
-    expect(idsOf(world.bars(placement))).toEqual(['zeta/item', 'alpha/item', 'host/profiling', 'host/theme-preview']);
+      world.hostItems.set(
+        hostSpec(placement, 'host/theme-preview', 't', { order: OFFER_ORDER.max }),
+      );
+      world.hostItems.set(hostSpec(placement, 'host/profiling', 'p', { order: OFFER_ORDER.max }));
+      frame();
+      // The offers by their hints, then the host's own, as they have always stood: `zeta` sorts after `host/` by id, and still stands before them, by its hint.
+      expect(idsOf(world.bars(placement))).toEqual([
+        'zeta/item',
+        'alpha/item',
+        'host/profiling',
+        'host/theme-preview',
+      ]);
 
-    const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
-    world.layouts.set({ [key]: [{ id: 'host/theme-preview' }, { id: 'host/profiling', hidden: true }] });
-    expect(idsOf(world.bars(placement))).toEqual(['host/theme-preview', 'zeta/item', 'alpha/item']);
-  });
+      const key = placement === 'status-bar' ? 'statusBar' : 'topBar';
+      world.layouts.set({
+        [key]: [{ id: 'host/theme-preview' }, { id: 'host/profiling', hidden: true }],
+      });
+      expect(idsOf(world.bars(placement))).toEqual([
+        'host/theme-preview',
+        'zeta/item',
+        'alpha/item',
+      ]);
+    },
+  );
 
   it('keep the entry of an item while it says the same, so that a change to one replaces that one alone', async () => {
     const world = await made([]);
@@ -881,223 +1166,310 @@ describe('the host\'s own items', () => {
 });
 
 /** What a bar's consumer makes of the controller's entries: a toolbar with one button for each, in its order, named by the item's label, that says whether its command runs and presses through the controller. The shell draws the same entries its own way. */
-function BarOf({ controller, placement }: { readonly controller: ItemController; readonly placement: ItemPlacement }) {
+function BarOf({
+  controller,
+  placement,
+}: {
+  readonly controller: ItemController;
+  readonly placement: ItemPlacement;
+}) {
   const bar = controller.bar(placement);
   const ids = useSyncExternalStore(bar.subscribe, bar.ids);
-  return createElement('div', { role: 'toolbar', 'aria-label': 'Items' }, ...ids.map((id) => createElement(ButtonOf, { key: id, controller, placement, id })));
+  return createElement(
+    'div',
+    { role: 'toolbar', 'aria-label': 'Items' },
+    ...ids.map((id) => createElement(ButtonOf, { key: id, controller, placement, id })),
+  );
 }
 
-function ButtonOf({ controller, placement, id }: { readonly controller: ItemController; readonly placement: ItemPlacement; readonly id: string }) {
+function ButtonOf({
+  controller,
+  placement,
+  id,
+}: {
+  readonly controller: ItemController;
+  readonly placement: ItemPlacement;
+  readonly id: string;
+}) {
   const bar = controller.bar(placement);
   const entry = useSyncExternalStore(bar.subscribe, () => bar.entry(id));
-  return entry === undefined ? null : createElement('button', {
-    type: 'button', 'aria-busy': entry.busy, disabled: entry.press !== 'press', onClick: () => {
-      controller.activate(placement, id);
-    },
-  }, entry.label);
+  return entry === undefined
+    ? null
+    : createElement(
+        'button',
+        {
+          type: 'button',
+          'aria-busy': entry.busy,
+          disabled: entry.press !== 'press',
+          onClick: () => {
+            controller.activate(placement, id);
+          },
+        },
+        entry.label,
+      );
 }
 
 // What a person is shown of an item that carries a command, read from a bar that draws the controller's entries: nothing until it says something, then a button that a click presses once, that says it is busy while the command runs, and the notice that tells what came of it.
-describe.each(PLACEMENTS_BY_KIND.item)('what a person sees of an item of %s that carries a command', (placement) => {
-  it('is a button that a click presses, busy while the command runs and pressed once whatever the clicks, and free again with the notice that says what came of it', async () => {
-    const world = await made([one('peer', placement, { command: 'runs' })]);
-    await watching(keyOf('peer'));
-    const finish = Promise.withResolvers<unknown>();
-    answers.set(keyOf('peer'), async () => finish.promise);
-    render(createElement(BarOf, { controller: world.controller, placement }));
-    expect(screen.getByRole('toolbar', { name: 'Items' }).children).toHaveLength(0);
-    live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
-    act(() => {
-      frame();
+describe.each(PLACEMENTS_BY_KIND.item)(
+  'what a person sees of an item of %s that carries a command',
+  (placement) => {
+    it('is a button that a click presses, busy while the command runs and pressed once whatever the clicks, and free again with the notice that says what came of it', async () => {
+      const world = await made([one('peer', placement, { command: 'runs' })]);
+      await watching(keyOf('peer'));
+      const finish = Promise.withResolvers<unknown>();
+      answers.set(keyOf('peer'), async () => finish.promise);
+      render(createElement(BarOf, { controller: world.controller, placement }));
+      expect(screen.getByRole('toolbar', { name: 'Items' }).children).toHaveLength(0);
+      live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
+      act(() => {
+        frame();
+      });
+      expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('false');
+      // The clock of this file is fake, which user-event waits on: a click is an event, sent as one.
+      fireEvent.click(screen.getByRole('button', { name: 'item' }));
+      await until(() => ran.length === 1, 'the command to begin');
+      expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'item' }));
+      await settle();
+      expect(ran).toHaveLength(1);
+      await act(async () => {
+        finish.resolve({ ok: true, message: 'Swept.' });
+        await until(() => world.told().length === 1, 'the notice');
+      });
+      expect(world.told()).toEqual([['peer', 'item', 'Swept.', 'info']]);
+      expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('false');
     });
-    expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('false');
-    // The clock of this file is fake, which user-event waits on: a click is an event, sent as one.
-    fireEvent.click(screen.getByRole('button', { name: 'item' }));
-    await until(() => ran.length === 1, 'the command to begin');
-    expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'item' }));
-    await settle();
-    expect(ran).toHaveLength(1);
-    await act(async () => {
-      finish.resolve({ ok: true, message: 'Swept.' });
-      await until(() => world.told().length === 1, 'the notice');
-    });
-    expect(world.told()).toEqual([['peer', 'item', 'Swept.', 'info']]);
-    expect(screen.getByRole('button', { name: 'item' }).getAttribute('aria-busy')).toBe('false');
-  });
-});
+  },
+);
 
 // A command on an item is run for a press and for nothing else, by the one run every surface has, under a lease of its own. The bar draws a press and the busy mark from what it is handed: the entry says that the item acts and that it runs.
-describe.each(PLACEMENTS_BY_KIND.item)('a press on an item of %s that carries a command', (placement) => {
-  const bar = (world: World) => world.bars(placement);
-  const point = `host/${PLACEMENTS[placement].hostPoint.id}`;
-  /** A world with the items given, each with a first value shown. */
-  async function drawn(...items: readonly ExtensionSource[]): Promise<World> {
-    const world = await made(items);
-    await watching(...items.map(({ id }) => keyOf(id)));
-    for (const { id } of items) {
-      live.get(keyOf(id))!.emit(valueOf(placement, id));
+describe.each(PLACEMENTS_BY_KIND.item)(
+  'a press on an item of %s that carries a command',
+  (placement) => {
+    const bar = (world: World) => world.bars(placement);
+    const point = `host/${PLACEMENTS[placement].hostPoint.id}`;
+    /** A world with the items given, each with a first value shown. */
+    async function drawn(...items: readonly ExtensionSource[]): Promise<World> {
+      const world = await made(items);
+      await watching(...items.map(({ id }) => keyOf(id)));
+      for (const { id } of items) {
+        live.get(keyOf(id))!.emit(valueOf(placement, id));
+      }
+
+      frame();
+      return world;
     }
 
-    frame();
-    return world;
-  }
+    /** The question is asked of a person who has not answered: it is theirs to answer, and the test's to release. */
+    function asking() {
+      const gate = Promise.withResolvers<boolean>();
+      const cancel = vi.fn(async () => undefined);
+      confirmation.mockReturnValueOnce(Object.assign(gate.promise, { cancel }));
+      return { answer: gate.resolve, cancel };
+    }
 
-  /** The question is asked of a person who has not answered: it is theirs to answer, and the test's to release. */
-  function asking() {
-    const gate = Promise.withResolvers<boolean>();
-    const cancel = vi.fn(async () => undefined);
-    confirmation.mockReturnValueOnce(Object.assign(gate.promise, { cancel }));
-    return { answer: gate.resolve, cancel };
-  }
-
-  it('hands the bar an entry that acts and is not busy, runs no code of its command before a press, and a press reaches the one run every surface has, once, and tells the person in the contributor\'s name', async () => {
-    const world = await drawn(one('peer', placement, { command: 'runs', requests: ['plugin'] }));
-    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', label: 'item', press: 'press', busy: false, failed: false }]);
-    // Placed, drawn, hidden and shown again: it is code that runs for a press, and for nothing else.
-    const shown = hidden();
-    shown.mockReturnValue(true);
-    document.dispatchEvent(new Event('visibilitychange'));
-    shown.mockReturnValue(false);
-    document.dispatchEvent(new Event('visibilitychange'));
-    await settle();
-    expect(world.run).not.toHaveBeenCalled();
-    expect(ran).toEqual([]);
-    world.controller.activate(placement, 'peer/item');
-    await until(() => world.told().length === 1, 'the notice that tells what the command came to');
-    expect(world.run).toHaveBeenCalledOnce();
-    expect(world.run).toHaveBeenCalledWith(expect.objectContaining({ offer: 'peer/item', point }), expect.anything(), expect.objectContaining({ about: undefined, release: expect.any(Function) }));
-    expect(ran.map(({ key, input }) => [key, input])).toEqual([['peer/item', {}]]);
-    expect(world.told()).toEqual([['peer', 'item', 'Done', 'info']]);
-    // The command is in the module the watch was read from: a press reads nothing.
-    expect(native).toHaveBeenCalledTimes(1);
-    expect(entriesOf(bar(world))).toMatchObject([{ press: 'press', busy: false }]);
-  });
-
-  it('is busy for as long as its command runs, does nothing for a press meanwhile, is not busy when it ends, and only its own entry changes', async () => {
-    const world = await drawn(one('peer', placement, { command: 'runs' }), one('quiet', placement));
-    const quiet = bar(world).entry('quiet/item');
-    const before = bar(world).entry('peer/item');
-    const finish = Promise.withResolvers<unknown>();
-    answers.set(keyOf('peer'), async () => finish.promise);
-    const told = vi.fn();
-    bar(world).subscribe(told);
-    world.controller.activate(placement, 'peer/item');
-    await until(() => ran.length === 1, 'the run to begin');
-    expect(bar(world).entry('peer/item')).toMatchObject({ busy: true, press: 'press' });
-    expect(bar(world).entry('quiet/item')).toBe(quiet);
-    expect(told).toHaveBeenCalledTimes(1);
-    world.controller.activate(placement, 'peer/item');
-    world.controller.activate(placement, 'peer/item');
-    await settle();
-    expect(world.run).toHaveBeenCalledOnce();
-    expect(ran).toHaveLength(1);
-    finish.resolve({ ok: true, message: 'Swept.' });
-    await until(() => world.told().length === 1, 'the notice');
-    expect(world.told()).toEqual([['peer', 'item', 'Swept.', 'info']]);
-    expect(bar(world).entry('peer/item')).toMatchObject({ busy: false });
-    expect(bar(world).entry('peer/item')).not.toBe(before);
-    expect(bar(world).entry('quiet/item')).toBe(quiet);
-    world.controller.activate(placement, 'peer/item');
-    await until(() => ran.length === 2, 'the next run');
-  });
-
-  it('takes a lease of its own for the press, with the facts as they are and no connection or scope key of its own, leaves the watch of the item as it is, and ends the lease with the run', async () => {
-    const source = one('peer', placement, { command: 'asks', requests: ['connection'] });
-    const world = await made([source], { facts: { connection: 'west' } });
-    await watching(keyOf('peer'));
-    live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
-    frame();
-    const place = vi.spyOn(world.authority, 'setPlacement');
-    const end = vi.spyOn(world.authority, 'endPlacement');
-    const [first] = world.begin.mock.calls[0];
-    world.begin.mockClear();
-    const question = asking();
-    world.controller.activate(placement, 'peer/item');
-    await until(() => confirmation.mock.calls.length === 1, 'the question');
-    expect(place).toHaveBeenCalledOnce();
-    const [, outlet] = place.mock.calls[0];
-    expect(outlet).toMatchObject({ point, owner: 'host', placement, subject: 'host', place: `chrome/${placement}`, ready: true, visible: true, context: { connection: 'west' } });
-    expect(outlet).not.toHaveProperty('connection');
-    expect(outlet).not.toHaveProperty('scopeKey');
-    const lease = place.mock.results[0].value;
-    expect(world.begin).toHaveBeenCalledOnce();
-    expect(world.begin).toHaveBeenCalledWith(lease, expect.objectContaining({ offer: 'peer/item' }));
-    expect(lease).not.toBe(first);
-    expect(end).not.toHaveBeenCalled();
-    // The watch of the item goes on under the lease it has.
-    expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
-    expect(watched).toEqual([keyOf('peer')]);
-    question.answer(false);
-    await until(() => end.mock.calls.length === 1, 'the lease to end');
-    expect(end).toHaveBeenCalledWith(lease);
-    expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
-  });
-
-  it('asks the question its offer declares before the person is told or any code of the command runs, with a scope that is the placement and the connection it was given, and runs nothing when it is declined', async () => {
-    const world = await made([one('peer', placement, { command: 'asks', requests: ['connection'] })], { facts: { connection: 'west' } });
-    await watching(keyOf('peer'));
-    live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
-    frame();
-    world.controller.activate(placement, 'peer/item');
-    await until(() => confirmation.mock.calls.length === 1, 'the question');
-    expect(confirmation).toHaveBeenCalledWith('peer', {
-      point, offer: 'peer/item', ownerGeneration: HOST_GENERATION, contributorGeneration: 'one', input: { connection: 'west' },
-      target: { subject: 'host', scopeKey: placement, connection: 'west' },
+    it("hands the bar an entry that acts and is not busy, runs no code of its command before a press, and a press reaches the one run every surface has, once, and tells the person in the contributor's name", async () => {
+      const world = await drawn(one('peer', placement, { command: 'runs', requests: ['plugin'] }));
+      expect(entriesOf(bar(world))).toMatchObject([
+        { id: 'peer/item', label: 'item', press: 'press', busy: false, failed: false },
+      ]);
+      // Placed, drawn, hidden and shown again: it is code that runs for a press, and for nothing else.
+      const shown = hidden();
+      shown.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      shown.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(world.run).not.toHaveBeenCalled();
+      expect(ran).toEqual([]);
+      world.controller.activate(placement, 'peer/item');
+      await until(
+        () => world.told().length === 1,
+        'the notice that tells what the command came to',
+      );
+      expect(world.run).toHaveBeenCalledOnce();
+      expect(world.run).toHaveBeenCalledWith(
+        expect.objectContaining({ offer: 'peer/item', point }),
+        expect.anything(),
+        expect.objectContaining({ about: undefined, release: expect.any(Function) }),
+      );
+      expect(ran.map(({ key, input }) => [key, input])).toEqual([['peer/item', {}]]);
+      expect(world.told()).toEqual([['peer', 'item', 'Done', 'info']]);
+      // The command is in the module the watch was read from: a press reads nothing.
+      expect(native).toHaveBeenCalledTimes(1);
+      expect(entriesOf(bar(world))).toMatchObject([{ press: 'press', busy: false }]);
     });
-    // Declined: nothing ran, nothing is said, and the item is not busy any more.
-    await until(() => !world.commands.running(JSON.stringify([point, 'peer/item', 'one', 'host', null, null])), 'the item to be free');
-    expect(ran).toEqual([]);
-    expect(world.told()).toEqual([]);
-    expect(bar(world).entry('peer/item')).toMatchObject({ busy: false });
-    // Accepted: the command runs with the facts it asked for, and the person is told.
-    confirmation.mockReturnValueOnce(Object.assign(Promise.resolve(true), { cancel: async () => undefined }));
-    world.controller.activate(placement, 'peer/item');
-    await until(() => world.told().length === 1, 'the notice');
-    expect(ran.map(({ key, input }) => [key, input])).toEqual([['peer/item', { connection: 'west' }]]);
-  });
 
-  it('says no connection in the scope of the question when its offer asked for none, whatever the tab has', async () => {
-    const world = await made([one('peer', placement, { command: 'asks' })], { facts: { connection: 'west', plugin: 'aws' } });
-    await watching(keyOf('peer'));
-    live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
-    frame();
-    world.controller.activate(placement, 'peer/item');
-    await until(() => confirmation.mock.calls.length === 1, 'the question');
-    expect(confirmation).toHaveBeenCalledWith('peer', expect.objectContaining({ input: {}, target: { subject: 'host', scopeKey: placement } }));
-  });
+    it('is busy for as long as its command runs, does nothing for a press meanwhile, is not busy when it ends, and only its own entry changes', async () => {
+      const world = await drawn(
+        one('peer', placement, { command: 'runs' }),
+        one('quiet', placement),
+      );
+      const quiet = bar(world).entry('quiet/item');
+      const before = bar(world).entry('peer/item');
+      const finish = Promise.withResolvers<unknown>();
+      answers.set(keyOf('peer'), async () => finish.promise);
+      const told = vi.fn();
+      bar(world).subscribe(told);
+      world.controller.activate(placement, 'peer/item');
+      await until(() => ran.length === 1, 'the run to begin');
+      expect(bar(world).entry('peer/item')).toMatchObject({ busy: true, press: 'press' });
+      expect(bar(world).entry('quiet/item')).toBe(quiet);
+      expect(told).toHaveBeenCalledTimes(1);
+      world.controller.activate(placement, 'peer/item');
+      world.controller.activate(placement, 'peer/item');
+      await settle();
+      expect(world.run).toHaveBeenCalledOnce();
+      expect(ran).toHaveLength(1);
+      finish.resolve({ ok: true, message: 'Swept.' });
+      await until(() => world.told().length === 1, 'the notice');
+      expect(world.told()).toEqual([['peer', 'item', 'Swept.', 'info']]);
+      expect(bar(world).entry('peer/item')).toMatchObject({ busy: false });
+      expect(bar(world).entry('peer/item')).not.toBe(before);
+      expect(bar(world).entry('quiet/item')).toBe(quiet);
+      world.controller.activate(placement, 'peer/item');
+      await until(() => ran.length === 2, 'the next run');
+    });
 
-  it('does nothing for a press on an item that carries information or no action, on one that is not on the bar, on an id nothing offers, and on one the person hid', async () => {
-    const world = await drawn(
-      contributor('inform', [{ id: 'item', placement, info: true }]), one('plain', placement), one('peer', placement, { command: 'runs' }),
-    );
-    expect(entriesOf(bar(world)).map((entry) => [entry.id, entry.press])).toEqual([['inform/item', 'popover'], ['peer/item', 'press'], ['plain/item', 'none']]);
-    for (const id of ['inform/item', 'plain/item', 'nobody/item', 'host/nothing']) {
-      world.controller.activate(placement, id);
-    }
+    it('takes a lease of its own for the press, with the facts as they are and no connection or scope key of its own, leaves the watch of the item as it is, and ends the lease with the run', async () => {
+      const source = one('peer', placement, { command: 'asks', requests: ['connection'] });
+      const world = await made([source], { facts: { connection: 'west' } });
+      await watching(keyOf('peer'));
+      live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
+      frame();
+      const place = vi.spyOn(world.authority, 'setPlacement');
+      const end = vi.spyOn(world.authority, 'endPlacement');
+      const [first] = world.begin.mock.calls[0];
+      world.begin.mockClear();
+      const question = asking();
+      world.controller.activate(placement, 'peer/item');
+      await until(() => confirmation.mock.calls.length === 1, 'the question');
+      expect(place).toHaveBeenCalledOnce();
+      const [, outlet] = place.mock.calls[0];
+      expect(outlet).toMatchObject({
+        point,
+        owner: 'host',
+        placement,
+        subject: 'host',
+        place: `chrome/${placement}`,
+        ready: true,
+        visible: true,
+        context: { connection: 'west' },
+      });
+      expect(outlet).not.toHaveProperty('connection');
+      expect(outlet).not.toHaveProperty('scopeKey');
+      const lease = place.mock.results[0].value;
+      expect(world.begin).toHaveBeenCalledOnce();
+      expect(world.begin).toHaveBeenCalledWith(
+        lease,
+        expect.objectContaining({ offer: 'peer/item' }),
+      );
+      expect(lease).not.toBe(first);
+      expect(end).not.toHaveBeenCalled();
+      // The watch of the item goes on under the lease it has.
+      expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
+      expect(watched).toEqual([keyOf('peer')]);
+      question.answer(false);
+      await until(() => end.mock.calls.length === 1, 'the lease to end');
+      expect(end).toHaveBeenCalledWith(lease);
+      expect(live.get(keyOf('peer'))!.signal.aborted).toBe(false);
+    });
 
-    world.layouts.set({ [placement === 'status-bar' ? 'statusBar' : 'topBar']: [{ id: 'peer/item', hidden: true }] });
-    expect(idsOf(bar(world))).not.toContain('peer/item');
-    world.controller.activate(placement, 'peer/item');
-    await settle();
-    expect(world.run).not.toHaveBeenCalled();
-    expect(ran).toEqual([]);
-  });
+    it('asks the question its offer declares before the person is told or any code of the command runs, with a scope that is the placement and the connection it was given, and runs nothing when it is declined', async () => {
+      const world = await made(
+        [one('peer', placement, { command: 'asks', requests: ['connection'] })],
+        { facts: { connection: 'west' } },
+      );
+      await watching(keyOf('peer'));
+      live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
+      frame();
+      world.controller.activate(placement, 'peer/item');
+      await until(() => confirmation.mock.calls.length === 1, 'the question');
+      expect(confirmation).toHaveBeenCalledWith('peer', {
+        point,
+        offer: 'peer/item',
+        ownerGeneration: HOST_GENERATION,
+        contributorGeneration: 'one',
+        input: { connection: 'west' },
+        target: { subject: 'host', scopeKey: placement, connection: 'west' },
+      });
+      // Declined: nothing ran, nothing is said, and the item is not busy any more.
+      await until(
+        () =>
+          !world.commands.running(JSON.stringify([point, 'peer/item', 'one', 'host', null, null])),
+        'the item to be free',
+      );
+      expect(ran).toEqual([]);
+      expect(world.told()).toEqual([]);
+      expect(bar(world).entry('peer/item')).toMatchObject({ busy: false });
+      // Accepted: the command runs with the facts it asked for, and the person is told.
+      confirmation.mockReturnValueOnce(
+        Object.assign(Promise.resolve(true), { cancel: async () => undefined }),
+      );
+      world.controller.activate(placement, 'peer/item');
+      await until(() => world.told().length === 1, 'the notice');
+      expect(ran.map(({ key, input }) => [key, input])).toEqual([
+        ['peer/item', { connection: 'west' }],
+      ]);
+    });
 
-  it('is fenced when the window lets go while the person is asked: the question is withdrawn, nothing runs, and the item is free', async () => {
-    const world = await drawn(one('peer', placement, { command: 'asks' }));
-    const question = asking();
-    world.controller.activate(placement, 'peer/item');
-    await until(() => confirmation.mock.calls.length === 1, 'the question');
-    expect(bar(world).entry('peer/item')).toMatchObject({ busy: true });
-    world.controller.dispose();
-    await until(() => question.cancel.mock.calls.length === 1, 'the question to be withdrawn');
-    await settle();
-    expect(ran).toEqual([]);
-    expect(world.told()).toEqual([]);
-    expect(world.commands.running(JSON.stringify([point, 'peer/item', 'one', 'host', null, null]))).toBe(false);
-  });
-});
+    it('says no connection in the scope of the question when its offer asked for none, whatever the tab has', async () => {
+      const world = await made([one('peer', placement, { command: 'asks' })], {
+        facts: { connection: 'west', plugin: 'aws' },
+      });
+      await watching(keyOf('peer'));
+      live.get(keyOf('peer'))!.emit(valueOf(placement, 'shown'));
+      frame();
+      world.controller.activate(placement, 'peer/item');
+      await until(() => confirmation.mock.calls.length === 1, 'the question');
+      expect(confirmation).toHaveBeenCalledWith(
+        'peer',
+        expect.objectContaining({ input: {}, target: { subject: 'host', scopeKey: placement } }),
+      );
+    });
+
+    it('does nothing for a press on an item that carries information or no action, on one that is not on the bar, on an id nothing offers, and on one the person hid', async () => {
+      const world = await drawn(
+        contributor('inform', [{ id: 'item', placement, info: true }]),
+        one('plain', placement),
+        one('peer', placement, { command: 'runs' }),
+      );
+      expect(entriesOf(bar(world)).map((entry) => [entry.id, entry.press])).toEqual([
+        ['inform/item', 'popover'],
+        ['peer/item', 'press'],
+        ['plain/item', 'none'],
+      ]);
+      for (const id of ['inform/item', 'plain/item', 'nobody/item', 'host/nothing']) {
+        world.controller.activate(placement, id);
+      }
+
+      world.layouts.set({
+        [placement === 'status-bar' ? 'statusBar' : 'topBar']: [{ id: 'peer/item', hidden: true }],
+      });
+      expect(idsOf(bar(world))).not.toContain('peer/item');
+      world.controller.activate(placement, 'peer/item');
+      await settle();
+      expect(world.run).not.toHaveBeenCalled();
+      expect(ran).toEqual([]);
+    });
+
+    it('is fenced when the window lets go while the person is asked: the question is withdrawn, nothing runs, and the item is free', async () => {
+      const world = await drawn(one('peer', placement, { command: 'asks' }));
+      const question = asking();
+      world.controller.activate(placement, 'peer/item');
+      await until(() => confirmation.mock.calls.length === 1, 'the question');
+      expect(bar(world).entry('peer/item')).toMatchObject({ busy: true });
+      world.controller.dispose();
+      await until(() => question.cancel.mock.calls.length === 1, 'the question to be withdrawn');
+      await settle();
+      expect(ran).toEqual([]);
+      expect(world.told()).toEqual([]);
+      expect(
+        world.commands.running(JSON.stringify([point, 'peer/item', 'one', 'host', null, null])),
+      ).toBe(false);
+    });
+  },
+);
 
 // An item that opens a view is a button where the window has somewhere to open it, and a mark where it has none. The window's navigation is what says so (`canOpenSidebar`), and what opens it (`openSidebar`); the controller asks it with the connection of the tab on screen, again when
 // either changes, and never reads the code of the view.
@@ -1105,7 +1477,10 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
   const bar = (world: World) => world.bars(placement);
   const point = `host/${PLACEMENTS[placement].hostPoint.id}`;
   /** A world with the items given, each with a first value shown. */
-  async function drawn(options: Parameters<typeof start>[1], ...items: readonly ExtensionSource[]): Promise<World> {
+  async function drawn(
+    options: Parameters<typeof start>[1],
+    ...items: readonly ExtensionSource[]
+  ): Promise<World> {
     const world = await made(items, options);
     await watching(...items.map(({ id }) => keyOf(id)));
     for (const { id } of items) {
@@ -1118,7 +1493,10 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
 
   it('is a button where the window has somewhere to open the view and a mark where it has none, asks nothing of the window before the first paint, and asks again when the navigation or the connection changes, and renews no other entry', async () => {
     const west = navigationOf((connection) => connection === 'west');
-    const world = await made([one('peer', placement, { opens: true }), one('quiet', placement)], { navigation: west.navigation, open: false });
+    const world = await made([one('peer', placement, { opens: true }), one('quiet', placement)], {
+      navigation: west.navigation,
+      open: false,
+    });
     expect(west.canOpenSidebar).not.toHaveBeenCalled();
     await world.open();
     await watching(keyOf('peer'), keyOf('quiet'));
@@ -1126,16 +1504,30 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
     live.get(keyOf('quiet'))!.emit(valueOf(placement, 'quiet'));
     frame();
     // The tab on screen has no connection, and the sidebar is mounted for one: nowhere to open it. The window was asked once the items were there, with the connection the tab says.
-    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'none', failed: false }, { id: 'quiet/item', press: 'none' }]);
-    expect(west.canOpenSidebar).toHaveBeenCalledWith(expect.objectContaining({ offer: 'peer/item', point }), undefined);
-    expect(west.canOpenSidebar.mock.calls.every(([binding]) => binding.offer === 'peer/item')).toBe(true); // An item that names no view is not asked about.
+    expect(entriesOf(bar(world))).toMatchObject([
+      { id: 'peer/item', press: 'none', failed: false },
+      { id: 'quiet/item', press: 'none' },
+    ]);
+    expect(west.canOpenSidebar).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: 'peer/item', point }),
+      undefined,
+    );
+    expect(west.canOpenSidebar.mock.calls.every(([binding]) => binding.offer === 'peer/item')).toBe(
+      true,
+    ); // An item that names no view is not asked about.
     const quiet = bar(world).entry('quiet/item');
     const told = vi.fn();
     bar(world).subscribe(told);
     world.facts.set({ connection: 'west' });
     await settle();
-    expect(west.canOpenSidebar).toHaveBeenLastCalledWith(expect.objectContaining({ offer: 'peer/item' }), 'west');
-    expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'press' }, { id: 'quiet/item', press: 'none' }]);
+    expect(west.canOpenSidebar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offer: 'peer/item' }),
+      'west',
+    );
+    expect(entriesOf(bar(world))).toMatchObject([
+      { id: 'peer/item', press: 'press' },
+      { id: 'quiet/item', press: 'none' },
+    ]);
     expect(bar(world).entry('quiet/item')).toBe(quiet);
     expect(told).toHaveBeenCalledTimes(1);
     // Another page is on screen: the window's navigation is another, and what it says is the controller's answer, with no change of the facts.
@@ -1153,7 +1545,10 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
 
   it('opens the view for the connection of the tab on screen on a press, through a lease of its own that ends with the call, and reads no code for it: the watch goes on and no module but its own is read', async () => {
     const there = navigationOf();
-    const world = await drawn({ facts: { connection: 'west' }, navigation: there.navigation }, one('peer', placement, { opens: true, requests: ['plugin'] }));
+    const world = await drawn(
+      { facts: { connection: 'west' }, navigation: there.navigation },
+      one('peer', placement, { opens: true, requests: ['plugin'] }),
+    );
     expect(entriesOf(bar(world))).toMatchObject([{ id: 'peer/item', press: 'press', busy: false }]);
     const place = vi.spyOn(world.authority, 'setPlacement');
     const end = vi.spyOn(world.authority, 'endPlacement');
@@ -1167,13 +1562,25 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
     expect(connection).toBe('west');
     expect(place).toHaveBeenCalledOnce();
     const [, outlet] = place.mock.calls[0];
-    expect(outlet).toMatchObject({ point, owner: 'host', placement, subject: 'host', place: `chrome/${placement}`, ready: true, visible: true, context: { connection: 'west' } });
+    expect(outlet).toMatchObject({
+      point,
+      owner: 'host',
+      placement,
+      subject: 'host',
+      place: `chrome/${placement}`,
+      ready: true,
+      visible: true,
+      context: { connection: 'west' },
+    });
     expect(outlet).not.toHaveProperty('connection');
     expect(outlet).not.toHaveProperty('scopeKey');
     const lease = place.mock.results[0].value;
     expect(lease).not.toBe(first);
     expect(world.begin).toHaveBeenCalledOnce();
-    expect(world.begin).toHaveBeenCalledWith(lease, expect.objectContaining({ offer: 'peer/item' }));
+    expect(world.begin).toHaveBeenCalledWith(
+      lease,
+      expect.objectContaining({ offer: 'peer/item' }),
+    );
     expect(end).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledWith(lease);
     // The watch of the item is as it was, nothing of a command ran, and the only module read is the one the watch came from.
@@ -1197,7 +1604,9 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
     expect(nowhere.openSidebar).not.toHaveBeenCalled();
     const there = navigationOf();
     world.navigation.set(there.navigation);
-    world.layouts.set({ [placement === 'status-bar' ? 'statusBar' : 'topBar']: [{ id: 'peer/item', hidden: true }] });
+    world.layouts.set({
+      [placement === 'status-bar' ? 'statusBar' : 'topBar']: [{ id: 'peer/item', hidden: true }],
+    });
     world.controller.activate(placement, 'peer/item');
     world.controller.activate(placement, 'nobody/item');
     world.controller.activate(placement, 'host/nothing');
@@ -1207,7 +1616,10 @@ describe.each(PLACEMENTS_BY_KIND.item)('an item of %s that opens a view', (place
 
   it('ends the lease of a press whose view the window does not open after all', async () => {
     const shut = navigationOf();
-    const world = await drawn({ navigation: shut.navigation }, one('peer', placement, { opens: true }));
+    const world = await drawn(
+      { navigation: shut.navigation },
+      one('peer', placement, { opens: true }),
+    );
     // The window mounts nothing between the answer that made the item a button and the press that came: it says no.
     shut.openSidebar.mockReturnValue(false);
     const end = vi.spyOn(world.authority, 'endPlacement');

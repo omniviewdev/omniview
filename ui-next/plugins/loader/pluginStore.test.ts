@@ -4,14 +4,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from './failure';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
-import { PluginStore, sameLoad, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
+import {
+  PluginStore,
+  sameLoad,
+  type LoaderDeps,
+  type PluginDescriptor,
+  type PluginEntry,
+} from './pluginStore';
 
 // The store with an injected loader: what a load comes to, one at a time, in a bounded pool, and a retry that supersedes a stale answer. No bundle, no browser.
 
 const descriptor = (id: string): PluginDescriptor => ({ id, name: `Plugin ${id}` });
 const good = () => ({ [CONTRIBUTION_EXPORT_V1]: acme() });
 
-function deps(importBundle: LoaderDeps['importBundle']): LoaderDeps & { cleared: string[]; logged: string[] } {
+function deps(
+  importBundle: LoaderDeps['importBundle'],
+): LoaderDeps & { cleared: string[]; logged: string[] } {
   const cleared: string[] = [];
   const logged: string[] = [];
   return {
@@ -27,7 +35,8 @@ function deps(importBundle: LoaderDeps['importBundle']): LoaderDeps & { cleared:
   };
 }
 
-const entry = (store: PluginStore, id: string): PluginEntry | undefined => store.getSnapshot().find((candidate) => candidate.id === id);
+const entry = (store: PluginStore, id: string): PluginEntry | undefined =>
+  store.getSnapshot().find((candidate) => candidate.id === id);
 
 describe('load', () => {
   it('a new generation reloads the page', async () => {
@@ -102,7 +111,10 @@ describe('load', () => {
     release.resolve(good());
     await loading;
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', contribution: { plugin: { name: 'Acme' } } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'ready',
+      contribution: { plugin: { name: 'Acme' } },
+    });
   });
 
   it('is a failed entry, never a throw, when the bundle cannot be read, and logs it', async () => {
@@ -120,15 +132,26 @@ describe('load', () => {
 
     await store.load(descriptor('acme'));
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'contract', detail: 'the bundle exports no contributionV1' } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'contract', detail: 'the bundle exports no contributionV1' },
+    });
   });
 
   it('binds status declarations to their installed owner without reserving local ids across loads', async () => {
-    const store = new PluginStore(deps(async (id) => ({
-      [CONTRIBUTION_EXPORT_V1]: acme({
-        statusRefinements: [{ owner: id === 'foreign' ? 'acme' : id, id: 'status-stalled', refines: 'status-error' }],
-      }),
-    })));
+    const store = new PluginStore(
+      deps(async (id) => ({
+        [CONTRIBUTION_EXPORT_V1]: acme({
+          statusRefinements: [
+            {
+              owner: id === 'foreign' ? 'acme' : id,
+              id: 'status-stalled',
+              refines: 'status-error',
+            },
+          ],
+        }),
+      })),
+    );
 
     await store.load({ ...descriptor('acme'), generation: 'one' });
     await store.load(descriptor('other'));
@@ -139,7 +162,10 @@ describe('load', () => {
     expect(entry(store, 'other')).toMatchObject({ phase: 'ready' });
     expect(entry(store, 'foreign')).toMatchObject({
       phase: 'failed',
-      failure: { kind: 'contract', detail: 'statusRefinements[0].owner must match the installed plugin ID "foreign"' },
+      failure: {
+        kind: 'contract',
+        detail: 'statusRefinements[0].owner must match the installed plugin ID "foreign"',
+      },
     });
   });
 
@@ -172,12 +198,17 @@ describe('a plugin linked to its source tree', () => {
     await store.load(linked);
     await store.load(descriptor('other'));
 
-    expect(importBundle.mock.calls.map(([id, dev]) => [id, dev])).toEqual([['acme', true], ['other', false]]);
+    expect(importBundle.mock.calls.map(([id, dev]) => [id, dev])).toEqual([
+      ['acme', true],
+      ['other', false],
+    ]);
     expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', dev: true });
   });
 
   it('is imported from its dev server again by a retry, and by the load after the host restarted it', async () => {
-    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () =>
+      Promise.reject(new Error('Failed to fetch')),
+    );
     const store = new PluginStore(deps(importBundle));
     await store.load(linked);
     importBundle.mockImplementation(async () => good());
@@ -206,7 +237,9 @@ describe('a plugin linked to its source tree', () => {
   });
 
   it('is held as loading, and no longer as the failure it had, when its dev server is answering again', async () => {
-    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () => Promise.reject(new Error('Failed to fetch')));
+    const importBundle = vi.fn<LoaderDeps['importBundle']>(async () =>
+      Promise.reject(new Error('Failed to fetch')),
+    );
     const store = new PluginStore(deps(importBundle));
     await store.load(linked);
     expect(entry(store, 'acme')).toMatchObject({ phase: 'failed' });
@@ -236,7 +269,7 @@ describe('a plugin linked to its source tree', () => {
 });
 
 describe('retry', () => {
-  it('drops the plugin\'s modules before it loads again, and the new answer replaces the failure', async () => {
+  it("drops the plugin's modules before it loads again, and the new answer replaces the failure", async () => {
     let attempt = 0;
     const loader = deps(async () => {
       attempt += 1;
@@ -257,13 +290,15 @@ describe('retry', () => {
     const second = Promise.withResolvers<unknown>();
     const started = Promise.withResolvers<AbortSignal>();
     const answers = [first, second];
-    const store = new PluginStore(deps(async (_id, _dev, signal) => {
-      if (answers.length === 2) {
-        started.resolve(signal);
-      }
+    const store = new PluginStore(
+      deps(async (_id, _dev, signal) => {
+        if (answers.length === 2) {
+          started.resolve(signal);
+        }
 
-      return answers.shift()!.promise;
-    }));
+        return answers.shift()!.promise;
+      }),
+    );
 
     const stale = store.load(descriptor('acme'));
     const signal = await started.promise;
@@ -274,7 +309,10 @@ describe('retry', () => {
     first.resolve({ [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: 'Older' } }) });
     await stale;
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', contribution: { plugin: { name: 'Newer' } } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'ready',
+      contribution: { plugin: { name: 'Newer' } },
+    });
   });
 });
 
@@ -302,7 +340,13 @@ describe('the pool', () => {
     await vi.waitFor(() => {
       expect(gates.size).toBe(2);
     });
-    expect(store.getSnapshot().map((candidate) => candidate.phase)).toEqual(['loading', 'loading', 'loading', 'loading', 'loading']);
+    expect(store.getSnapshot().map((candidate) => candidate.phase)).toEqual([
+      'loading',
+      'loading',
+      'loading',
+      'loading',
+      'loading',
+    ]);
 
     for (const id of ['a', 'b', 'c', 'd', 'e']) {
       await vi.waitFor(() => {
@@ -314,7 +358,13 @@ describe('the pool', () => {
     await Promise.all(all);
 
     expect(peak).toBe(2);
-    expect(store.getSnapshot().map((candidate) => candidate.phase)).toEqual(['ready', 'ready', 'ready', 'ready', 'ready']);
+    expect(store.getSnapshot().map((candidate) => candidate.phase)).toEqual([
+      'ready',
+      'ready',
+      'ready',
+      'ready',
+      'ready',
+    ]);
   });
 });
 
@@ -350,7 +400,7 @@ describe('the snapshot', () => {
 // contribution. A process that crashed and a plugin that is reloading are plugins the window will want again, so they stay, as a failed entry with the host's own sentence (the plugin's words are
 // never read); a plugin that was removed or turned off is gone, and the store holds nothing of it, as it would not if the window had opened now.
 
-const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t load data.';
+const CRASHED = "The plugin process stopped unexpectedly, so its pages can't load data.";
 
 /** A store with these plugins loaded and ready. `read` changes what the bundles answer from then on. */
 async function loaded(...ids: readonly string[]) {
@@ -371,13 +421,18 @@ async function loaded(...ids: readonly string[]) {
 }
 
 describe('unload', () => {
-  it('keeps a plugin whose process crashed as a failed entry that says so in the host\'s words, and touches no other plugin', async () => {
+  it("keeps a plugin whose process crashed as a failed entry that says so in the host's words, and touches no other plugin", async () => {
     const { store } = await loaded('acme', 'other');
     const other = entry(store, 'other');
 
     store.unload('acme', 'crashed');
 
-    expect(entry(store, 'acme')).toEqual({ id: 'acme', name: 'Plugin acme', phase: 'failed', failure: { kind: 'unloaded', cause: 'crashed', message: CRASHED } });
+    expect(entry(store, 'acme')).toEqual({
+      id: 'acme',
+      name: 'Plugin acme',
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'crashed', message: CRASHED },
+    });
     expect(entry(store, 'other')).toBe(other);
   });
 
@@ -386,21 +441,33 @@ describe('unload', () => {
 
     store.unload('acme', 'reloaded');
 
-    expect(entry(store, 'acme')).toEqual({ id: 'acme', name: 'Plugin acme', phase: 'failed', failure: { kind: 'unloaded', cause: 'reloaded', message: 'The plugin is starting again. The page opens when it is ready.' } });
+    expect(entry(store, 'acme')).toEqual({
+      id: 'acme',
+      name: 'Plugin acme',
+      phase: 'failed',
+      failure: {
+        kind: 'unloaded',
+        cause: 'reloaded',
+        message: 'The plugin is starting again. The page opens when it is ready.',
+      },
+    });
   });
 
-  it.each(['uninstalled', 'disabled'] as const)('forgets a plugin that was %s: the store holds nothing of it, as it would not if the window had opened now', async (cause) => {
-    const { store } = await loaded('acme', 'other');
-    const listener = vi.fn();
-    store.subscribe(listener);
+  it.each(['uninstalled', 'disabled'] as const)(
+    'forgets a plugin that was %s: the store holds nothing of it, as it would not if the window had opened now',
+    async (cause) => {
+      const { store } = await loaded('acme', 'other');
+      const listener = vi.fn();
+      store.subscribe(listener);
 
-    store.unload('acme', cause);
+      store.unload('acme', cause);
 
-    expect(store.getSnapshot().map((candidate) => candidate.id)).toEqual(['other']);
-    expect(listener).toHaveBeenCalledTimes(1);
-  });
+      expect(store.getSnapshot().map((candidate) => candidate.id)).toEqual(['other']);
+      expect(listener).toHaveBeenCalledTimes(1);
+    },
+  );
 
-  it('drops the plugin\'s modules as it goes, so what loads next is read from its files', async () => {
+  it("drops the plugin's modules as it goes, so what loads next is read from its files", async () => {
     const { store, loader } = await loaded('acme');
 
     store.unload('acme', 'crashed');
@@ -445,17 +512,23 @@ describe('unload', () => {
     answer.resolve(good());
     await loading;
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'crashed' } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'crashed' },
+    });
   });
 
-  it('replaces a failure to load: the plugin\'s files are changing, and it loads again when it runs', async () => {
+  it("replaces a failure to load: the plugin's files are changing, and it loads again when it runs", async () => {
     const store = new PluginStore(deps(async () => Promise.reject(new Error('boom'))));
     await store.load(descriptor('acme'));
     expect(entry(store, 'acme')).toMatchObject({ failure: { kind: 'broken' } });
 
     store.unload('acme', 'reloaded');
 
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'reloaded' } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'unloaded', cause: 'reloaded' },
+    });
   });
 });
 
@@ -472,7 +545,11 @@ describe('revive', () => {
     await store.revive('acme');
 
     expect(loader.cleared).toEqual(['acme']);
-    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', name: 'Plugin acme', contribution: { plugin: { name: 'Newer' } } });
+    expect(entry(store, 'acme')).toMatchObject({
+      phase: 'ready',
+      name: 'Plugin acme',
+      contribution: { plugin: { name: 'Newer' } },
+    });
   });
 
   it('shows the plugin as loading while it loads again, and not as gone', async () => {
@@ -490,7 +567,9 @@ describe('revive', () => {
   });
 
   it('leaves alone a plugin that is ready, one that is loading and one that failed on its own: a retry is explicit', async () => {
-    const importBundle = vi.fn(async (id: string) => (id === 'broken' ? Promise.reject(new Error('boom')) : good()));
+    const importBundle = vi.fn(async (id: string) =>
+      id === 'broken' ? Promise.reject(new Error('boom')) : good(),
+    );
     const store = new PluginStore(deps(importBundle));
     await store.load(descriptor('acme'));
     await store.load(descriptor('broken'));
@@ -537,7 +616,10 @@ describe('a plugin that goes and comes back', () => {
       store.unload('acme', causes[round % 2] ?? 'crashed');
       expect(entry(store, 'acme')).toMatchObject({ phase: 'failed' });
       await store.revive('acme');
-      expect(store.getSnapshot().map((candidate) => `${candidate.id}:${candidate.phase}`)).toEqual(['acme:ready', 'other:ready']);
+      expect(store.getSnapshot().map((candidate) => `${candidate.id}:${candidate.phase}`)).toEqual([
+        'acme:ready',
+        'other:ready',
+      ]);
     }
 
     // A round is the stop, the load and the answer: three changes, and the other plugin is never one of them.
@@ -562,11 +644,16 @@ describe('a plugin that goes and comes back', () => {
 
 // The order of the host's rail is told to the store (`arrange`): each entry carries its place, from the moment it is made, and nothing is loaded or unloaded by it.
 describe('arrange', () => {
-  const placesOf = (store: PluginStore) => Object.fromEntries(store.getSnapshot().map((one) => [one.id, one.place]));
+  const placesOf = (store: PluginStore) =>
+    Object.fromEntries(store.getSnapshot().map((one) => [one.id, one.place]));
 
   it('gives each entry its place in the order, and an entry the order does not name has none', async () => {
     const store = new PluginStore(deps(async () => good()));
-    await Promise.all([store.load(descriptor('a')), store.load(descriptor('b')), store.load(descriptor('c'))]);
+    await Promise.all([
+      store.load(descriptor('a')),
+      store.load(descriptor('b')),
+      store.load(descriptor('c')),
+    ]);
     store.arrange(['c', 'a', 'gone']);
     expect(placesOf(store)).toEqual({ a: 1, b: undefined, c: 0 });
     expect(entry(store, 'b')).toMatchObject({ phase: 'ready' });
@@ -645,93 +732,149 @@ describe('arrange', () => {
 
 describe('the inventory while a plugin that crashed is not served', () => {
   // What `ListPlugins` says of a package with extension files: a generation only while its process runs.
-  const listed = (phase: string, generation?: string) => describePlugins([{ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } }])[0];
+  const listed = (phase: string, generation?: string) =>
+    describePlugins([
+      {
+        id: 'acme',
+        origin: '',
+        enabled: true,
+        phase,
+        hasPage: true,
+        ...(generation === undefined ? {} : { extension: { generation } }),
+        metadata: { name: 'Acme' },
+      },
+    ])[0];
 
-  it.each(['before', 'after'])('loads nothing and keeps the plugin stopped, so that its row stands once until it really runs, where the list is read %s the word of the crash', async (order) => {
-    const loader = deps(async () => good());
-    const imports = vi.spyOn(loader, 'importBundle');
-    const store = new PluginStore(loader);
-    await store.load(listed('Running', 'g1'));
-    const rows: string[] = [];
-    let held: ReturnType<typeof pluginConditions> = [];
-    store.subscribe(() => {
-      held = pluginConditions(store.getSnapshot(), held);
-      const said = held.map((row) => row.label).join();
-      if (rows.at(-1) !== said) {
-        rows.push(said);
+  it.each(['before', 'after'])(
+    'loads nothing and keeps the plugin stopped, so that its row stands once until it really runs, where the list is read %s the word of the crash',
+    async (order) => {
+      const loader = deps(async () => good());
+      const imports = vi.spyOn(loader, 'importBundle');
+      const store = new PluginStore(loader);
+      await store.load(listed('Running', 'g1'));
+      const rows: string[] = [];
+      let held: ReturnType<typeof pluginConditions> = [];
+      store.subscribe(() => {
+        held = pluginConditions(store.getSnapshot(), held);
+        const said = held.map((row) => row.label).join();
+        if (rows.at(-1) !== said) {
+          rows.push(said);
+        }
+      });
+
+      if (order === 'before') {
+        await store.load(listed('Running'));
       }
-    });
 
-    if (order === 'before') {
-      await store.load(listed('Running'));
-    }
+      store.unload('acme', 'crashed');
+      await store.load(listed('Recovering'));
+      await store.load(listed('Failed'));
+      await store.load(listed('Stopped'));
+      expect(imports).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot()[0]).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause: 'crashed' },
+      });
+      expect(rows.at(-1), 'the row stands while the process is gone').toBe('Stopped');
+      store.unload('acme', 'reloaded');
+      await store.load(listed('Running', 'g2'));
 
-    store.unload('acme', 'crashed');
-    await store.load(listed('Recovering'));
-    await store.load(listed('Failed'));
-    await store.load(listed('Stopped'));
-    expect(imports).toHaveBeenCalledTimes(1);
-    expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'crashed' } });
-    expect(rows.at(-1), 'the row stands while the process is gone').toBe('Stopped');
-    store.unload('acme', 'reloaded');
-    await store.load(listed('Running', 'g2'));
-
-    expect(store.getSnapshot()[0].phase).toBe('ready');
-    expect(rows).toEqual(['Stopped', '']);
-  });
+      expect(store.getSnapshot()[0].phase).toBe('ready');
+      expect(rows).toEqual(['Stopped', '']);
+    },
+  );
 });
 
 describe('a plugin that crashed, as two windows report it', () => {
   type Listed = Parameters<typeof describePlugins>[0][number];
-  const installed = (phase: string, generation?: string): Listed => ({ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } });
+  const installed = (phase: string, generation?: string): Listed => ({
+    id: 'acme',
+    origin: '',
+    enabled: true,
+    phase,
+    hasPage: true,
+    ...(generation === undefined ? {} : { extension: { generation } }),
+    metadata: { name: 'Acme' },
+  });
   // Of a plugin linked to its source tree the host says nothing of a page while it serves no load.
-  const linked = (phase: string, generation?: string): Listed => ({ id: 'acme', origin: '', enabled: true, phase, devMode: true, ...(generation === undefined ? {} : { hasPage: true, extension: { generation } }), metadata: { name: 'Acme' } });
+  const linked = (phase: string, generation?: string): Listed => ({
+    id: 'acme',
+    origin: '',
+    enabled: true,
+    phase,
+    devMode: true,
+    ...(generation === undefined ? {} : { hasPage: true, extension: { generation } }),
+    metadata: { name: 'Acme' },
+  });
   const read = (plugin: Listed) => describePlugins([plugin])[0];
 
-  it.each([['installed', installed], ['linked', linked]] as const)('is one problem, one time, where the slower one says it after the other read the list: %s', async (_kind, listed) => {
-    // What the host keeps of the rows: those of any window.
-    const said = new Map<string, number>();
-    let times = 0;
-    const open = async () => {
-      const store = new PluginStore(deps(async () => good()));
-      await store.load(read(listed('Running', 'g1')));
-      let held: ReturnType<typeof pluginConditions> = [];
-      const name = String(said.size);
-      said.set(name, 0);
-      store.subscribe(() => {
-        const listedBefore = [...said.values()].some((rows) => rows > 0);
-        held = pluginConditions(store.getSnapshot(), held);
-        said.set(name, held.length);
-        if (!listedBefore && held.length > 0) {
-          times += 1;
-        }
-      });
-      return store;
-    };
+  it.each([
+    ['installed', installed],
+    ['linked', linked],
+  ] as const)(
+    'is one problem, one time, where the slower one says it after the other read the list: %s',
+    async (_kind, listed) => {
+      // What the host keeps of the rows: those of any window.
+      const said = new Map<string, number>();
+      let times = 0;
+      const open = async () => {
+        const store = new PluginStore(deps(async () => good()));
+        await store.load(read(listed('Running', 'g1')));
+        let held: ReturnType<typeof pluginConditions> = [];
+        const name = String(said.size);
+        said.set(name, 0);
+        store.subscribe(() => {
+          const listedBefore = [...said.values()].some((rows) => rows > 0);
+          held = pluginConditions(store.getSnapshot(), held);
+          said.set(name, held.length);
+          if (!listedBefore && held.length > 0) {
+            times += 1;
+          }
+        });
+        return store;
+      };
 
-    const fast = await open();
-    const slow = await open();
+      const fast = await open();
+      const slow = await open();
 
-    fast.unload('acme', 'crashed');
-    await fast.load(read(listed('Recovering')));
-    slow.unload('acme', 'crashed');
-    await slow.load(read(listed('Recovering')));
+      fast.unload('acme', 'crashed');
+      await fast.load(read(listed('Recovering')));
+      slow.unload('acme', 'crashed');
+      await slow.load(read(listed('Recovering')));
 
-    expect(times).toBe(1);
-  });
+      expect(times).toBe(1);
+    },
+  );
 });
 
 describe('the inventory after an announced reload', () => {
   it('takes a failed load that the window was not told, so that it can be tried again', async () => {
     const store = new PluginStore(deps(async () => good()));
-    const listed = (phase: string, generation?: string) => describePlugins([{ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } }])[0];
-    for (const before of [listed('Running', 'g1'), { ...listed('Running', 'g1'), generation: undefined }]) {
+    const listed = (phase: string, generation?: string) =>
+      describePlugins([
+        {
+          id: 'acme',
+          origin: '',
+          enabled: true,
+          phase,
+          hasPage: true,
+          ...(generation === undefined ? {} : { extension: { generation } }),
+          metadata: { name: 'Acme' },
+        },
+      ])[0];
+    for (const before of [
+      listed('Running', 'g1'),
+      { ...listed('Running', 'g1'), generation: undefined },
+    ]) {
       store.retract('acme');
       await store.load(before);
       store.unload('acme', 'reloaded');
       await store.load(listed('Failed'));
 
-      expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'failed' } });
+      expect(store.getSnapshot()[0]).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'unloaded', cause: 'failed' },
+      });
     }
   });
 });

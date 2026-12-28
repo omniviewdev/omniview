@@ -16,39 +16,64 @@ export function projectHeader(
     return own;
   }
 
-  const candidates = items.filter(({ descriptor }) => descriptor.scope === scope && isOfferedToPeople(descriptor));
+  const candidates = items.filter(
+    ({ descriptor }) => descriptor.scope === scope && isOfferedToPeople(descriptor),
+  );
   if (candidates.length === 0) {
     return own;
   }
 
   // Kit may move further secondary commands into overflow. Reserve all of their IDs too.
   const reserved = new Set(['refresh']);
-  for (const command of [own?.primary, own?.danger, own?.utility, ...(own?.secondary ?? []), ...(own?.menu ?? [])]) {
+  for (const command of [
+    own?.primary,
+    own?.danger,
+    own?.utility,
+    ...(own?.secondary ?? []),
+    ...(own?.menu ?? []),
+  ]) {
     if (command !== undefined) {
       reserved.add(command.id);
     }
   }
 
-  candidates.sort(({ descriptor: a }, { descriptor: b }) =>
-    (a.group ?? '').localeCompare(b.group ?? '') || (a.order ?? 0) - (b.order ?? 0)
-    || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  candidates.sort(
+    ({ descriptor: a }, { descriptor: b }) =>
+      (a.group ?? '').localeCompare(b.group ?? '') ||
+      (a.order ?? 0) - (b.order ?? 0) ||
+      a.label.localeCompare(b.label) ||
+      a.id.localeCompare(b.id),
+  );
 
   let primary = own?.primary;
   let menu: PageHeaderMenuItem[] | undefined;
   let fallbackMenuIndex = 0;
   for (const item of candidates) {
-    const { descriptor: { id, label, icon, effect, presentation }, disabledReason } = item;
+    const {
+      descriptor: { id, label, icon, effect, presentation },
+      disabledReason,
+    } = item;
     if (reserved.has(id)) {
       continue;
     }
 
     reserved.add(id);
     const waiting = pending(item);
-    const command = { id, label, icon: isIconName(icon) ? icon : undefined, onSelect: () => {
-      select(item);
-    } };
-    if (own?.primary === undefined && presentation?.primary === true && effect !== 'destructive'
-      && (primary === undefined || (primary.disabledReason !== undefined && disabledReason === undefined))) {
+    const command = {
+      id,
+      label,
+      icon: isIconName(icon) ? icon : undefined,
+      onSelect: () => {
+        select(item);
+      },
+    };
+    if (
+      own?.primary === undefined &&
+      presentation?.primary === true &&
+      effect !== 'destructive' &&
+      (primary === undefined ||
+        (primary.disabledReason !== undefined && disabledReason === undefined))
+    ) {
       if (primary !== undefined) {
         const { disabledReason: disabled, ...fallback } = primary;
         menu ??= [...(own?.menu ?? [])];
@@ -65,7 +90,11 @@ export function projectHeader(
 
     menu ??= [...(own?.menu ?? [])];
     // Kit groups destructive entries last, including the owner's, behind its separator.
-    menu.push({ ...command, disabled: disabledReason ?? (waiting ? PENDING_REASON : undefined), destructive: effect === 'destructive' });
+    menu.push({
+      ...command,
+      disabled: disabledReason ?? (waiting ? PENDING_REASON : undefined),
+      destructive: effect === 'destructive',
+    });
   }
 
   if (primary === own?.primary && menu === undefined) {

@@ -4,13 +4,16 @@ import type { WindowCommand } from '../../../shell/palette/host';
 export const followSources: NonNullable<WindowCommand['needs']> = (tell) => {
   let stop: (() => void) | undefined;
   let stopped = false;
-  void import('../../../shell/data-sources-page/needsYou').then(({ followNeeds }) => {
-    if (!stopped) {
-      stop = followNeeds(tell);
-    }
-  }, (error: unknown) => {
-    console.warn('[data-sources] the sources cannot be followed', error);
-  });
+  void import('../../../shell/data-sources-page/needsYou').then(
+    ({ followNeeds }) => {
+      if (!stopped) {
+        stop = followNeeds(tell);
+      }
+    },
+    (error: unknown) => {
+      console.warn('[data-sources] the sources cannot be followed', error);
+    },
+  );
   return () => {
     stopped = true;
     stop?.();
