@@ -1,4 +1,4 @@
-package main
+package hostcli
 
 import (
 	"archive/zip"
@@ -16,7 +16,7 @@ func TestDiagnosticsBundleWritesAZipFromAStateDirectory(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "bundle.zip")
 
 	var stdout, stderr bytes.Buffer
-	handled, exit := diagnosticsBundle([]string{"diagnostics", "bundle", "--state-dir", state, "--include", "system,plugins,logs", "--out", out}, &stdout, &stderr)
+	handled, exit := DiagnosticsBundle([]string{"diagnostics", "bundle", "--state-dir", state, "--include", "system,plugins,logs", "--out", out}, &stdout, &stderr)
 	require.True(t, handled)
 	require.Equal(t, 0, exit, stderr.String())
 
@@ -35,7 +35,7 @@ func TestDiagnosticsBundleWritesAZipFromAStateDirectory(t *testing.T) {
 func TestDiagnosticsBundleLeavesOtherRunsAlone(t *testing.T) {
 	for _, args := range [][]string{nil, {}, {"diagnostics"}, {"diagnostics", "other"}, {"--telemetry-catalog"}, {"x", "diagnostics", "bundle"}} {
 		var out, errOut bytes.Buffer
-		handled, exit := diagnosticsBundle(args, &out, &errOut)
+		handled, exit := DiagnosticsBundle(args, &out, &errOut)
 		require.False(t, handled, "%q", args)
 		require.Equal(t, 0, exit)
 		require.Empty(t, out.String())
@@ -45,7 +45,7 @@ func TestDiagnosticsBundleLeavesOtherRunsAlone(t *testing.T) {
 
 func TestDiagnosticsBundleReportsUsageErrors(t *testing.T) {
 	var out, errOut bytes.Buffer
-	handled, exit := diagnosticsBundle([]string{"diagnostics", "bundle", "--include", "nope", "--state-dir", t.TempDir()}, &out, &errOut)
+	handled, exit := DiagnosticsBundle([]string{"diagnostics", "bundle", "--include", "nope", "--state-dir", t.TempDir()}, &out, &errOut)
 	require.True(t, handled)
 	require.Equal(t, 2, exit)
 	require.Contains(t, errOut.String(), "unknown bundle item")

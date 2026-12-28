@@ -1,4 +1,4 @@
-package main
+package hostcli
 
 import (
 	"bytes"
@@ -23,7 +23,7 @@ func TestTelemetrySentPrintsTheLedgerWithoutTheApp(t *testing.T) {
 	stateRoot := func() (string, error) { return root, nil }
 
 	var out, errOut bytes.Buffer
-	handled, exit := telemetrySent([]string{"telemetry", "sent", "--since", "7d"}, &out, &errOut, stateRoot)
+	handled, exit := TelemetrySent([]string{"telemetry", "sent", "--since", "7d"}, &out, &errOut, stateRoot)
 	require.True(t, handled)
 	require.Equal(t, 0, exit, errOut.String())
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -32,14 +32,14 @@ func TestTelemetrySentPrintsTheLedgerWithoutTheApp(t *testing.T) {
 	require.Contains(t, lines[1], `"signal":"logs"`)
 
 	out.Reset()
-	handled, exit = telemetrySent([]string{"telemetry", "sent", "--signal", "logs"}, &out, &errOut, stateRoot)
+	handled, exit = TelemetrySent([]string{"telemetry", "sent", "--signal", "logs"}, &out, &errOut, stateRoot)
 	require.True(t, handled)
 	require.Equal(t, 0, exit)
 	require.Len(t, strings.Split(strings.TrimSpace(out.String()), "\n"), 1)
 
 	// Nothing sent: no output and success.
 	out.Reset()
-	handled, exit = telemetrySent([]string{"telemetry", "sent"}, &out, &errOut, func() (string, error) { return t.TempDir(), nil })
+	handled, exit = TelemetrySent([]string{"telemetry", "sent"}, &out, &errOut, func() (string, error) { return t.TempDir(), nil })
 	require.True(t, handled)
 	require.Equal(t, 0, exit)
 	require.Empty(t, out.String())
@@ -56,19 +56,19 @@ func TestTelemetrySentUsageAndFailures(t *testing.T) {
 		{"telemetry", "sent", "--nope"},
 	} {
 		var out, errOut bytes.Buffer
-		handled, exit := telemetrySent(args, &out, &errOut, stateRoot)
+		handled, exit := TelemetrySent(args, &out, &errOut, stateRoot)
 		require.True(t, handled, "%q", args)
 		require.Equal(t, telemetrySentUsage, exit, "%q", args)
 		require.Empty(t, out.String())
 		require.NotEmpty(t, errOut.String())
 	}
 	var out, errOut bytes.Buffer
-	handled, exit := telemetrySent([]string{"telemetry", "sent"}, &out, &errOut, func() (string, error) { return "", errors.New("no profile") })
+	handled, exit := TelemetrySent([]string{"telemetry", "sent"}, &out, &errOut, func() (string, error) { return "", errors.New("no profile") })
 	require.True(t, handled)
 	require.Equal(t, telemetrySentFailed, exit)
 
 	for _, args := range [][]string{nil, {"--telemetry-catalog"}, {"x", "telemetry"}} {
-		got, _ := telemetrySent(args, &out, &errOut, stateRoot)
+		got, _ := TelemetrySent(args, &out, &errOut, stateRoot)
 		require.False(t, got, "%q", args)
 	}
 }
