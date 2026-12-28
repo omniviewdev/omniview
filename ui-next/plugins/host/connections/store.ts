@@ -484,6 +484,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       publish();
     }
 
+    // The list may still hold the failure of the attempt before, which is not how a start that a person took back ended.
+    if (outcome.status === 'failed' && outcome.cancelled === true) {
+      return outcome;
+    }
+
     // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
     // A read that did not land left the rows of before the start, which say nothing of how it ended.
     const row = lists > before ? rowOf(plugin, key) : undefined;

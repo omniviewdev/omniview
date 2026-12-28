@@ -1355,6 +1355,20 @@ describe('a start that needs a sign-in', () => {
     expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason });
   });
 
+  it('stays cancelled where the list still holds the failure of the attempt before', async () => {
+    const world = build();
+    const before = record('main', 'Main', 'FAILED', NOT_RESPONDING);
+    await loadedWith(world, { acme: [before] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [before] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
   it('is not asked of a host that offers no sign-in', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
