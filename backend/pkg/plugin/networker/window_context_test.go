@@ -77,7 +77,7 @@ func TestWindowRealmForwardBindingPreservesOwnerAndSessionLifetime(t *testing.T)
 			}))
 			ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return boundary.Admit(realm.Context(ctx), operation, invocation.Target{Provider: plugin, Connection: route.Connection})
-			})
+			}, func(context.Context) error { return nil })
 			options := sdknetworker.PortForwardSessionOptions{
 				ConnectionType: sdknetworker.PortForwardConnectionTypeResource,
 				Protocol:       sdknetworker.PortForwardProtocolTCP,
@@ -125,7 +125,7 @@ func TestForwardControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
 	}))
 	ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 		return boundary.Admit(ctx, operation, invocation.Target{Provider: plugin, Connection: route.Connection})
-	})
+	}, func(context.Context) error { return nil })
 	_, err := ctrl.StartResourcePortForwardingSession(scope.Context(context.Background()), "plugin", "connection", sdknetworker.PortForwardSessionOptions{
 		ConnectionType: sdknetworker.PortForwardConnectionTypeResource,
 		Connection: &sdknetworker.PortForwardResourceConnection{

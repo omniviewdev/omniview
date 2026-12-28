@@ -176,7 +176,7 @@ func newUICapabilityControllers(
 	logsV2Controller := pluginlogsv2.NewController(log, resourceController)
 	metricController := pluginmetric.NewController(log, settingsProvider, resourceController)
 	execController.SetReferenceAdmitter(admitReference)
-	networkerController.SetReferenceAdmitter(admitReference)
+	networkerController.SetReferenceAdmitter(admitReference, resourceController.ReferenceCurrent)
 	logsController.SetReferenceAdmitter(resourceController.AdmitReference)
 	logsController.SetUIReferenceAdmitter(admitReference)
 	logsV2Controller.SetReferenceAdmitter(resourceController.AdmitReference)
@@ -536,6 +536,9 @@ func main() {
 		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
 		Tracer: bindingtrace.GlobalTracer,
 	}), options.Assets.Middleware)
+	if serverMode {
+		hostruntime.LimitServerAnswers(&options)
+	}
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
