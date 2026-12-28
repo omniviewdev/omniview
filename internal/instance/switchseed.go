@@ -359,10 +359,10 @@ func DropSwitchCopy(root string) error {
 		}
 	}
 	staging := filepath.Join(root, switchStagingDir)
-	if err := errors.Join(removeStagedDatabase(staging), removeCopied(staging)); err != nil {
+	if err = errors.Join(removeStagedDatabase(staging), removeCopied(staging)); err != nil {
 		return fmt.Errorf("remove switch staging: %w", err)
 	}
-	if err := os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err = os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove switch seed: %w", err)
 	}
 	return nil

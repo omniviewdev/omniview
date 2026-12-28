@@ -1087,7 +1087,9 @@ func TestQuitDuringTheDownloadTakesBackTheCopy(t *testing.T) {
 	}
 	left := fileExists(target)
 	close(quit)
-	<-switched
+	if err := <-switched; err == nil {
+		t.Error("the switch went on after the quit")
+	}
 	if left {
 		t.Fatal("the other channel still has the request when the quit is over")
 	}

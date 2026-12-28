@@ -76,10 +76,10 @@ func TestAFailedCopyIsStillAPendingRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = release() }()
-	if err := DiscardPendingSwitchCopy(target, source); err != nil {
+	if err = DiscardPendingSwitchCopy(target, source); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+	if _, err = os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatalf("the request or its copy is still there: %v", err)
 	}
 }
