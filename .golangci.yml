@@ -7,6 +7,7 @@ linters:
     - bidichk
     - bodyclose
     - cyclop
+    - depguard
     - dupl
     - durationcheck
     - errcheck
@@ -69,6 +70,41 @@ linters:
     cyclop:
       max-complexity: 30
       package-average: 10
+    # Product features live in backend/, platform and development tooling in internal/, and internal/ never imports backend/.
+    # The packages below did so before the rule (docs/codebase/violations.md, S5). Remove a line when its package is free of backend/; never add one.
+    depguard:
+      rules:
+        internal-below-backend:
+          list-mode: lax
+          files:
+            - "**/internal/**"
+            - "!**/backend/**"
+            - "!**/scripts/**"
+            - "!**/ui-next/**"
+            - "!**/internal/auditgate/*.go"
+            - "!**/internal/bootstrap/*.go"
+            - "!**/internal/builtinplugins/grafana/*.go"
+            - "!**/internal/consent/*.go"
+            - "!**/internal/devcontrol/*.go"
+            - "!**/internal/devcontrol/host/*.go"
+            - "!**/internal/devworkspace/*.go"
+            - "!**/internal/estatepolicy/*.go"
+            - "!**/internal/hostruntime/*.go"
+            - "!**/internal/mcprelay/*.go"
+            - "!**/internal/osnotice/*.go"
+            - "!**/internal/processinfo/*.go"
+            - "!**/internal/resourcenamesearchtest/*.go"
+            - "!**/internal/settings/*.go"
+            - "!**/internal/settings/store/*.go"
+            - "!**/internal/telemetry/*.go"
+            - "!**/internal/telemetry/bindingtrace/*.go"
+            - "!**/internal/telemetry/hub/bundle/*.go"
+            - "!**/internal/wailslog/*.go"
+            - "!**/internal/windowmaterial/*.go"
+            - "!**/internal/wkperf/*.go"
+          deny:
+            - pkg: github.com/omniviewdev/omniview/backend
+              desc: internal/ is below backend/. Take what you need through an interface declared here, or put this package in backend/.
     errcheck:
       check-type-assertions: true
     exhaustive:

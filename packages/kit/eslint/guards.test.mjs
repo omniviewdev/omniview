@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import tsParser from '@typescript-eslint/parser';
@@ -9,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '../../..');
 const fragment = require('./config.cjs');
+const hostImporters = require('./hostImporters.cjs');
 
 const eslint = new ESLint({
   cwd: root,
@@ -130,6 +132,32 @@ describe('the kit knows nothing of the host, and the host uses the kit by its en
   it('ui-next cannot reach into the kit', async () => {
     expect(await rulesFired("import { tokenVar } from '@omniviewdev/kit/src/theme/tokenVar'; export { tokenVar };", 'ui-next/Probe.tsx')).toContain('no-restricted-imports');
     expect(await rulesFired("import { tokenVar } from '../packages/kit/src/theme/tokenVar'; export { tokenVar };", 'ui-next/Probe.tsx')).toContain('no-restricted-imports');
+  });
+});
+
+describe('the shell and the page are below the plugin host', () => {
+  const code = "import type { A } from '../plugins/host/a'; export type B = A;";
+  for (const file of ['ui-next/shell/Probe.tsx', 'ui-next/shell/deep/er/Probe.ts', 'ui-next/page/Probe.tsx']) {
+    it(`${file} cannot import it`, async () => {
+      expect(await rulesFired(code, file)).toEqual(['no-restricted-imports']);
+      expect(await rulesFired("export { a } from '../../plugins/host';", file)).toEqual(['no-restricted-imports']);
+    });
+  }
+
+  it('still refuses the previous libraries and the inside of the kit there', async () => {
+    expect(await rulesFired("import '@omniviewdev/base-ui';", 'ui-next/shell/Probe.tsx')).toEqual(['no-restricted-imports']);
+    expect(await rulesFired("import '@omniviewdev/kit/examples';", 'ui-next/shell/Probe.tsx')).toEqual(['no-restricted-imports']);
+  });
+
+  it('allows the loader, a test, and the layers above', async () => {
+    expect(await rulesFired("import { a } from '../plugins/loader/a'; export { a };", 'ui-next/shell/Probe.tsx')).toEqual([]);
+    expect(await rulesFired(code, 'ui-next/shell/Probe.test.tsx')).toEqual([]);
+    expect(await rulesFired(code, 'ui-next/graph/Probe.tsx')).toEqual([]);
+  });
+
+  it('lists no file that has stopped importing it', () => {
+    const needless = hostImporters.filter((file) => !/['"](?:\.\.\/)+plugins\/host[/'"]/.test(readFileSync(path.join(root, file), 'utf8')));
+    expect(needless).toEqual([]);
   });
 });
 

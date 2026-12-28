@@ -9,12 +9,12 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| S1 | Feature code in the root `package main` | 142 Go files, 10,104 source lines, 115 package imports | A test with the allowed list of root `.go` files | open |
+| S1 | Feature code in the root `package main` | 142 Go files, 10,104 source lines, 115 package imports | `internal/repolayout`: the root files are listed, and the list only gets shorter | rule on |
 | S2 | `main()` builds everything in one function | 1,918 lines | `funlen` without a suppression on `main` | open |
 | S3 | God objects: one type is the whole package | `resource.controller` 626 methods, 84 fields, 91 files; `plugin.pluginManager` 532 methods, 83 fields, 74 files | Method and field ceiling for each, lowered by every extraction | open |
 | S4 | An interface is taken, then cast to the private concrete type | 35 casts to `*controller` or `*pluginManager` | `forbidigo` or `ruleguard` on the two casts | open |
-| S5 | `backend/` and `internal/` import each other, and nothing says what belongs in which | 54 edges each way | `depguard`: `internal/**` does not import `backend/**` | open |
-| S6 | `ui-next/shell` and `ui-next/plugins` import each other | 377 edges down, 92 up | `no-restricted-imports`: `shell/**` and `page/**` do not import `plugins/host/**` | open |
+| S5 | `backend/` and `internal/` import each other, and nothing says what belongs in which | 54 edges each way | `depguard` in `.golangci.yml`: `internal/` is below `backend/`; 21 packages listed | rule on |
+| S6 | `ui-next/shell` and `ui-next/plugins` import each other | 377 edges down, 92 up | `no-restricted-imports` in `packages/kit/eslint/config.cjs`; 62 files listed in `hostImporters.cjs`. It does not see `import()` | rule on |
 | S7 | Flat folders too large to scan | `plugin/resource` 628 files, `plugin` 385, `ui-next/plugins/host` 377, `internal/devworkspace` 232, `internal/mcprelay` 211 | File ceiling for each folder, only lowered | open |
 | S8 | A UI file that is a subsystem | `PluginHost.tsx` 3,941 lines; `graph/core/model.ts` 4,009 | `max-lines` on new files, listed exceptions | open |
 | S9 | Import cycle | 1 (4 files in `ui-next/graph/view`) | `import/no-cycle` in oxlint | open |
@@ -38,7 +38,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 | X3 | Root npm dependencies that nothing imports, left by the old window | 16: `@reduxjs/toolkit`, `@uiw/react-markdown-preview`, `autoprefixer`, `framer-motion`, `identity-obj-proxy`, `immer`, `js-base64`, `jsonpath`, `lodash.get`, `monaco-editor-nginx`, `react-error-boundary`, `react-redux`, `react-use`, `tinycolor2`, `tsrs`, `why-did-you-render` | `knip` | open |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |
 | X5 | Names that describe history: `ui-next`, `logsv2`, `feature-ui-next` | n/a | Rename once, last | open |
-| X7 | The old window's shared-package path (`omniviewExternals`, 34 shim files, 13,110 lines, and the dependencies it alone names, such as `@dnd-kit/*` and `date-fns`) | Every shim reads `window.__OMNIVIEW_SHARED__`; nothing in this repository sets it | Delete after a check that no plugin still builds with it | open |
+| X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | Move the development server out, then delete (branch `cleanup/s6-work`) | open |
 | X6 | Finished work logs kept as documentation | 712 files in `docs/ui-next/status`, 8 in `plans/`; `pkg/` holds only a README | Status files are deleted when their row closes | open |
 
 ## Lint debt
