@@ -4,7 +4,14 @@ import type { IconName } from '../Icon';
  * Where a user-started operation is (the mock's `Shell.ops` states). `queued`, `running` and `paused` are active: the work is not over.
  * `succeeded` and `cancelled` end calmly; `failed` and `unknown` (the outcome could not be established) need the person to see them.
  */
-export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type PageOperationState =
+  | 'queued'
+  | 'running'
+  | 'paused'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'unknown';
 
 /** One command the operation offers: Cancel while it runs, the recovery (Retry) or the follow-up (Open) once it ended. */
 export type PageOperationAction = {

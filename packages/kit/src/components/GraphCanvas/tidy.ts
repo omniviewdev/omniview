@@ -1,7 +1,14 @@
 import { NODE_GAP, type Span } from './contours';
 import type { GraphPoint, GraphRect, GraphSceneGroup } from './engine';
 import type { FlowArrangement } from './flow';
-import { FRAME_PAD, LABEL_ROW, RANK_GAP, packSiblings, reservedBox, sceneGroup } from './flowFrames';
+import {
+  FRAME_PAD,
+  LABEL_ROW,
+  RANK_GAP,
+  packSiblings,
+  reservedBox,
+  sceneGroup,
+} from './flowFrames';
 import type { FlowOptions } from './layout';
 import type { GraphModel } from './model';
 import { flowAxes, type Axes, type Frame as SteadyFrame } from './steadyFrames';
@@ -10,14 +17,22 @@ import type { GraphGroup } from './types';
 // Main coordinates run along the flow. Only the working spans mutate; their origins retain
 // the drawing's cross-axis order even when a vacancy lets a later span slide back.
 type Block = Span & { origin: number; fresh: boolean };
-type Slot = Block & { readonly id: string | undefined; readonly row: Row; readonly band: Band; readonly frame: Frame; readonly order: number };
-type Band = { rank: number; start: number; end: number; centre: number | undefined; radius: number };
-type Row = { main: number; before: number; after: number; moved: boolean; slots: Slot[] };
-type Tier = {
-  tails: Map<string | undefined, Slot>;
-  last?: Slot;
-  vacancy?: Slot;
+type Slot = Block & {
+  readonly id: string | undefined;
+  readonly row: Row;
+  readonly band: Band;
+  readonly frame: Frame;
+  readonly order: number;
 };
+type Band = {
+  rank: number;
+  start: number;
+  end: number;
+  centre: number | undefined;
+  radius: number;
+};
+type Row = { main: number; before: number; after: number; moved: boolean; slots: Slot[] };
+type Tier = { tails: Map<string | undefined, Slot>; last?: Slot; vacancy?: Slot };
 
 type Frame = Block & {
   group: GraphGroup | undefined;
@@ -36,15 +51,28 @@ type Frame = Block & {
 
 function frameOf(group?: GraphGroup, old?: GraphRect): Frame {
   return {
-    group, old, fresh: old === undefined, depth: -1, tiers: new Map(), rows: new Map(), parts: [], changed: false,
-    first: Infinity, last: -Infinity, oldHigh: -Infinity, origin: 0, offset: 0, width: 0, shift: 0,
+    group,
+    old,
+    fresh: old === undefined,
+    depth: -1,
+    tiers: new Map(),
+    rows: new Map(),
+    parts: [],
+    changed: false,
+    first: Infinity,
+    last: -Infinity,
+    oldHigh: -Infinity,
+    origin: 0,
+    offset: 0,
+    width: 0,
+    shift: 0,
   };
 }
 
 /** A wrapped row that disappears entirely leaves a main-axis vacancy too. Treat overlapping
  * old rows as one strip: independently packed frames can share all or part of a strip. */
 function closeRows(rows: Row[]): void {
-  rows.sort((a, b) => (a.main - a.before) - (b.main - b.before));
+  rows.sort((a, b) => a.main - a.before - (b.main - b.before));
   let vacancy: { start: number; gap: number } | undefined;
   let cut = 0;
   let prior = -Infinity;
@@ -187,7 +215,12 @@ function settle(frame: Frame, axis: Axes): void {
 
 /** Compact the steady drawing, never its forest. Ranks, parents, wraps and reading order
  * come from that drawing. A hole contributes space, never an identity or a connection. */
-export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArrangement, hierarchy: readonly SteadyFrame[]): FlowArrangement {
+export function tidyFlow(
+  model: GraphModel,
+  options: FlowOptions,
+  live: FlowArrangement,
+  hierarchy: readonly SteadyFrame[],
+): FlowArrangement {
   const holes = live.steady!.holes;
   if (holes.length === 0 && live.positions.size === model.nodes.length) {
     return live;
@@ -217,8 +250,15 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
   const bands = new Map<number, Band>();
   const rows: Row[] = [];
   const placed: Slot[] = [];
-  function add(id: string | undefined, rank: number, group: string | undefined, box: GraphRect, at: GraphPoint | undefined, index: number): void {
-    const frame = group === undefined ? root : frames.get(group) ?? root;
+  function add(
+    id: string | undefined,
+    rank: number,
+    group: string | undefined,
+    box: GraphRect,
+    at: GraphPoint | undefined,
+    index: number,
+  ): void {
+    const frame = group === undefined ? root : (frames.get(group) ?? root);
     let tier = frame.tiers.get(rank);
     if (tier === undefined) {
       tier = { tails: new Map() };
@@ -226,7 +266,8 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
     }
 
     const parent = id === undefined ? undefined : live.flow.parent.get(id);
-    const anchor = at === undefined ? tier.tails.get(parent) ?? tier.last ?? tier.vacancy : undefined;
+    const anchor =
+      at === undefined ? (tier.tails.get(parent) ?? tier.last ?? tier.vacancy) : undefined;
     let band = bands.get(rank);
     if (band === undefined) {
       band = { rank, start: Infinity, end: -Infinity, centre: at?.[axis.main], radius: 0 };
@@ -244,10 +285,22 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
     const width = box[axis.high] - box[axis.low];
     const radius = (box[axis.end] - box[axis.start]) / 2;
-    const origin = at === undefined ? anchor?.origin ?? frame.origin + (frame === root ? 0 : inset) : at[axis.cross] - width / 2;
+    const origin =
+      at === undefined
+        ? (anchor?.origin ?? frame.origin + (frame === root ? 0 : inset))
+        : at[axis.cross] - width / 2;
     const slot = {
-      id, frame, row, band, order: anchor?.order ?? index, fresh: at === undefined && anchor === undefined,
-      origin, offset: origin, width, first: -radius, last: radius,
+      id,
+      frame,
+      row,
+      band,
+      order: anchor?.order ?? index,
+      fresh: at === undefined && anchor === undefined,
+      origin,
+      offset: origin,
+      width,
+      first: -radius,
+      last: radius,
     };
     row.slots.push(slot);
     if (at !== undefined) {
@@ -271,7 +324,14 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
   for (const [index, id] of live.order.entries()) {
     const node = model.byId.get(id)!;
-    add(id, live.flow.rank.get(id)!, node.groupId, reservedBox(node, options.docked?.get(id)?.length ?? 0), live.positions.get(id), index);
+    add(
+      id,
+      live.flow.rank.get(id)!,
+      node.groupId,
+      reservedBox(node, options.docked?.get(id)?.length ?? 0),
+      live.positions.get(id),
+      index,
+    );
   }
 
   for (const hole of holes) {
@@ -280,7 +340,14 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
 
   for (const node of model.nodes) {
     if (!live.positions.has(node.id)) {
-      add(node.id, live.flow.rank.get(node.id)!, node.groupId, reservedBox(node, options.docked?.get(node.id)?.length ?? 0), undefined, live.order.length);
+      add(
+        node.id,
+        live.flow.rank.get(node.id)!,
+        node.groupId,
+        reservedBox(node, options.docked?.get(node.id)?.length ?? 0),
+        undefined,
+        live.order.length,
+      );
     }
   }
 
@@ -311,7 +378,9 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
       frame.shift = frame.parent!.shift + frame.offset - frame.origin;
       const low = frame.origin + frame.shift;
       const high = low + frame.width;
-      const box = down ? { x0: low, y0: frame.first, x1: high, y1: frame.last } : { x0: frame.first, y0: low, x1: frame.last, y1: high };
+      const box = down
+        ? { x0: low, y0: frame.first, x1: high, y1: frame.last }
+        : { x0: frame.first, y0: low, x1: frame.last, y1: high };
       groups.push(sceneGroup(frame.group, frame.depth, box));
     }
   }
@@ -321,7 +390,12 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
   for (const slot of placed) {
     const id = slot.id!;
     const old = live.positions.get(id);
-    if (old !== undefined && !slot.row.moved && slot.frame.shift === 0 && slot.offset === slot.origin) {
+    if (
+      old !== undefined &&
+      !slot.row.moved &&
+      slot.frame.shift === 0 &&
+      slot.offset === slot.origin
+    ) {
       positions.set(id, old);
     } else {
       const cross = slot.frame.shift + slot.offset + slot.width / 2;
@@ -332,6 +406,8 @@ export function tidyFlow(model: GraphModel, options: FlowOptions, live: FlowArra
     order.push(id);
   }
 
-  const occupied = ordered.filter(({ start }) => start !== Infinity).map(({ rank, start, end }) => ({ rank, start, end }));
+  const occupied = ordered
+    .filter(({ start }) => start !== Infinity)
+    .map(({ rank, start, end }) => ({ rank, start, end }));
   return { ...live, positions, groups, order, flow: { ...live.flow, bands: occupied } };
 }

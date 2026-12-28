@@ -37,7 +37,8 @@ export type ResourceChipProps = {
 const isGlyph = (name: string): name is IconName => Object.hasOwn(GLYPHS, name);
 
 /** Whether `whole` says `part`, in any case: a tip that says the name already needs no second one. */
-const says = (whole: string, part: string): boolean => whole.toLowerCase().includes(part.toLowerCase());
+const says = (whole: string, part: string): boolean =>
+  whole.toLowerCase().includes(part.toLowerCase());
 
 /**
  * A reference to a thing, as a small bordered chip: the glyph of its kind and its name. It is a `Chip` of the small size with a quiet edge, so it matches the chips around it. It is a link when it has somewhere to go (`to`), in the link colour and with the Tab stop, the address and the
@@ -47,15 +48,41 @@ const says = (whole: string, part: string): boolean => whole.toLowerCase().inclu
  * @category Chips & badges
  * @icon link
  */
-export function ResourceChip({ children, kind, icon, type, visual, to, mono, tail, cut, tip: said, ...rest }: ResourceChipProps) {
+export function ResourceChip({
+  children,
+  kind,
+  icon,
+  type,
+  visual,
+  to,
+  mono,
+  tail,
+  cut,
+  tip: said,
+  ...rest
+}: ResourceChipProps) {
   const resolved = useResolvedVisual(visual, type);
   const glyph = resolved?.icon !== undefined && isGlyph(resolved.icon) ? resolved.icon : icon;
   const named = kind === undefined ? undefined : `${kind} ${children}`;
-  const whole = said === undefined ? named : says(said, children) ? said : `${named ?? children} · ${said}`;
+  const whole =
+    said === undefined ? named : says(said, children) ? said : `${named ?? children} · ${said}`;
   const face = (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="resource-chip" data-ov-linked={to === undefined ? undefined : 'true'}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="resource-chip"
+      data-ov-linked={to === undefined ? undefined : 'true'}
+    >
       {kind === undefined ? null : <span className={hidden.root}>{`${kind} `}</span>}
-      <Chip size="small" tone="neutral" icon={glyph} mono={mono} cut={cut ?? 'middle'} tail={tail} tip={whole}>
+      <Chip
+        size="small"
+        tone="neutral"
+        icon={glyph}
+        mono={mono}
+        cut={cut ?? 'middle'}
+        tail={tail}
+        tip={whole}
+      >
         {children}
       </Chip>
     </span>

@@ -80,7 +80,18 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
  * lifts the header, which then follows the pointer with one write of its `translate` and nothing else moves, and the release tells the owner once. A press on a handle is the handle's own, and
  * one that does not travel is a click on the sort button. A header has no key to move it and is no new Tab stop.
  */
-export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, sizable, reorder, menu }: HeaderProps<TRow>) {
+export function TableHeader<TRow>({
+  columns,
+  selection,
+  reason,
+  reasonId,
+  sort,
+  onSort,
+  pins,
+  sizable,
+  reorder,
+  menu,
+}: HeaderProps<TRow>) {
   const shift = selection === undefined ? 0 : 1;
   const dragRef = useSortable({
     axis: 'inline',
@@ -103,7 +114,15 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
             data-ov-edge={pins.edge === 0 ? '' : undefined}
             aria-label={selection.all === undefined ? 'Selection' : undefined}
           >
-            {selection.all === undefined ? null : <SelectAll state={selection.all.state} label={selection.all.label} onToggle={selection.all.onToggle} reason={reason} reasonId={reasonId} />}
+            {selection.all === undefined ? null : (
+              <SelectAll
+                state={selection.all.state}
+                label={selection.all.label}
+                onToggle={selection.all.onToggle}
+                reason={reason}
+                reasonId={reasonId}
+              />
+            )}
           </th>
         )}
         {columns.map((column, position) => {
@@ -113,7 +132,16 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
           const sized = sizable?.[position] === true;
           // Whose the column is, said with its word: one name and one tip.
           const said = column.note === undefined ? undefined : `${column.header}, ${column.note}`;
-          const mark = column.mark === undefined || column.head ? null : <PluginIcon src={column.mark.image} fallback={column.mark.icon} brand={column.mark.brand} tone={column.mark.tone} size={16} />;
+          const mark =
+            column.mark === undefined || column.head ? null : (
+              <PluginIcon
+                src={column.mark.image}
+                fallback={column.mark.icon}
+                brand={column.mark.brand}
+                tone={column.mark.tone}
+                size={16}
+              />
+            );
           return (
             <th
               key={column.id}
@@ -128,40 +156,62 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               // The handle is in the cell, and a cell is named from what is in it: the cell keeps the name of its column, not "Group Resize Group column".
               aria-label={said ?? (sized || column.head ? column.header : undefined)}
               data-ov-tip={said}
-              {...dataAttributes(reorder?.draggable.has(column.id) === true ? sortableItem(column.id) : {})}
+              {...dataAttributes(
+                reorder?.draggable.has(column.id) === true ? sortableItem(column.id) : {},
+              )}
             >
-              {column.head ?? (sortable ? (
+              {column.head ??
+                (sortable ? (
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.sort}
+                    aria-description={column.note}
+                    onClick={() => {
+                      onSort(column.id);
+                    }}
+                  >
+                    {mark}
+                    {column.header}
+                    {direction === undefined ? null : (
+                      <Icon
+                        name={direction === 'ascending' ? 'arrow-up' : 'arrow-down'}
+                        size={12}
+                      />
+                    )}
+                  </button>
+                ) : column.hideHeader === true ? (
+                  <span className={styles.hidden} data-ov-hidden="">
+                    {column.header}
+                  </span>
+                ) : mark === null ? (
+                  column.header
+                ) : (
+                  <span className={styles.marked}>
+                    {mark}
+                    {column.header}
+                  </span>
+                ))}
+              {sized ? (
                 <button
                   type="button"
                   tabIndex={0}
-                  className={styles.sort}
-                  aria-description={column.note}
-                  onClick={() => {
-                    onSort(column.id);
-                  }}
-                >
-                  {mark}
-                  {column.header}
-                  {direction === undefined ? null : <Icon name={direction === 'ascending' ? 'arrow-up' : 'arrow-down'} size={12} />}
-                </button>
-              ) : column.hideHeader === true ? (
-                <span className={styles.hidden} data-ov-hidden="">
-                  {column.header}
-                </span>
-              ) : mark === null ? (
-                column.header
-              ) : (
-                <span className={styles.marked}>
-                  {mark}
-                  {column.header}
-                </span>
-              ))}
-              {sized ? <button type="button" tabIndex={0} className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
+                  className={styles.resize}
+                  data-ov-resize={column.id}
+                  aria-label={`Resize ${column.header} column`}
+                  aria-description={RESIZE_HINT}
+                />
+              ) : null}
             </th>
           );
         })}
         {menu ? (
-          <th scope="col" className={styles.head} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
+          <th
+            scope="col"
+            className={styles.head}
+            data-ov-kind="menu"
+            data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}
+          >
             <span className={styles.hidden} data-ov-hidden="">
               Actions
             </span>

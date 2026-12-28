@@ -84,7 +84,12 @@ function detachFootnotes(parent: Element, notes?: Element[]): Element[] | undefi
   let end = 0;
   for (const child of parent.children) {
     if (child.type === 'element') {
-      if (child.tagName === 'sup' && child.children.some(ref => ref.type === 'element' && ref.properties.dataFootnoteRef !== undefined)) {
+      if (
+        child.tagName === 'sup' &&
+        child.children.some(
+          (ref) => ref.type === 'element' && ref.properties.dataFootnoteRef !== undefined,
+        )
+      ) {
         (notes ??= []).push(child);
         continue;
       }
@@ -130,11 +135,12 @@ export function prepareMarkdownHtml() {
 
       if (node.type === 'element' && node.tagName === 'li') {
         // Read the rendered task text after filling empty links. A loose list keeps its first paragraph.
-        const first = node.children.find(child => child.type === 'element');
+        const first = node.children.find((child) => child.type === 'element');
         const children = first?.tagName === 'p' ? first.children : node.children;
         const checkbox = first?.tagName === 'p' ? children[0] : first;
         if (checkbox?.type === 'element' && checkbox.tagName === 'input') {
-          checkbox.properties.ariaLabel = visibleTaskText(children).replace(/\s+/g, ' ').trim() || 'Task';
+          checkbox.properties.ariaLabel =
+            visibleTaskText(children).replace(/\s+/g, ' ').trim() || 'Task';
         }
       }
     }

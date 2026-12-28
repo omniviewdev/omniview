@@ -27,8 +27,18 @@ describe('the sources lines name', () => {
     sources.note('svc/app');
     sources.note('svc/sidecar');
     expect(sources.count).toBe(2);
-    expect(sources.tag('svc/app')).toEqual({ id: 'svc/app', label: 'svc/app', text: 'svc/app', hue: 'blue' });
-    expect(sources.tag('svc/sidecar')).toEqual({ id: 'svc/sidecar', label: 'svc/sidecar', text: 'svc/sidecar', hue: 'purple' });
+    expect(sources.tag('svc/app')).toEqual({
+      id: 'svc/app',
+      label: 'svc/app',
+      text: 'svc/app',
+      hue: 'blue',
+    });
+    expect(sources.tag('svc/sidecar')).toEqual({
+      id: 'svc/sidecar',
+      label: 'svc/sidecar',
+      text: 'svc/sidecar',
+      hue: 'purple',
+    });
   });
 
   it('keep the hue of their first place when they speak again, in any order', () => {
@@ -71,7 +81,7 @@ describe('the sources the feed lists', () => {
     expect(sources.tag('y')).toEqual({ id: 'y', label: 'Why', text: 'Why', hue: 'purple' });
   });
 
-  it('give a source a label it did not have, and change nothing else: only that source\'s tag is a new object', () => {
+  it("give a source a label it did not have, and change nothing else: only that source's tag is a new object", () => {
     const sources = new LogSources();
     sources.note('a');
     sources.note('b');
@@ -100,16 +110,29 @@ describe('the sources the feed lists', () => {
     expect(sources.learn([{ id: 'a', label: 'Alpha' }, { id: 'b' }])).toBe(false);
   });
 
-  it('follow the latest listing for a name: a later listing without a label, or with an empty one, gives the id again (the rows of the log and the card of the host say the same, each from the listing it has), and only that source\'s tag is a new object', () => {
+  it("follow the latest listing for a name: a later listing without a label, or with an empty one, gives the id again (the rows of the log and the card of the host say the same, each from the listing it has), and only that source's tag is a new object", () => {
     const sources = new LogSources();
-    sources.learn([{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }]);
+    sources.learn([
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'Beta' },
+    ]);
     const b = sources.tag('b');
     expect(sources.learn([{ id: 'a' }, { id: 'b', label: 'Beta' }])).toBe(true);
     expect(sources.tag('a')).toEqual({ id: 'a', label: 'a', text: 'a', hue: 'blue' });
     expect(sources.tag('b')).toBe(b);
-    expect(sources.learn([{ id: 'a', label: '' }, { id: 'b', label: 'Beta' }])).toBe(false);
+    expect(
+      sources.learn([
+        { id: 'a', label: '' },
+        { id: 'b', label: 'Beta' },
+      ]),
+    ).toBe(false);
     expect(sources.tag('a')?.label).toBe('a');
-    expect(sources.learn([{ id: 'a', label: 'Alpha again' }, { id: 'b', label: 'Beta' }])).toBe(true);
+    expect(
+      sources.learn([
+        { id: 'a', label: 'Alpha again' },
+        { id: 'b', label: 'Beta' },
+      ]),
+    ).toBe(true);
     expect(sources.tag('a')?.label).toBe('Alpha again');
   });
 
@@ -140,36 +163,72 @@ describe('the sources the feed says are only available (LOGS-MS review finding 1
   // A catalog lists sources that nobody selected: `available`. Nothing of them is streamed, so they are not sources of this log: they do not make the Source column, they do not start the 150 ms hold, and they do not
   // take a hue from the sources that are streamed. A source is heard of when its state is any other, or when a line names it. A feed that says nothing of states follows what it lists.
   const WORKER: LogFeedDimension = { key: 'worker', label: 'Worker' };
-  const worker = (index: number, state: LogFeedSourceState): LogFeedSource => ({ id: `worker${String(index)}`, labels: { worker: `worker${String(index)}` }, state });
+  const worker = (index: number, state: LogFeedSourceState): LogFeedSource => ({
+    id: `worker${String(index)}`,
+    labels: { worker: `worker${String(index)}` },
+    state,
+  });
 
   it('are not counted: a source is heard of when its state moves on or a line names it, and not before', () => {
     const sources = new LogSources();
-    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'available' }, { id: 'c', state: 'available' }]);
+    sources.learn([
+      { id: 'a', state: 'streaming' },
+      { id: 'b', state: 'available' },
+      { id: 'c', state: 'available' },
+    ]);
     expect(sources.count).toBe(1);
     expect(sources.tag('b')).toBeUndefined();
-    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'connecting' }, { id: 'c', state: 'available' }]);
+    sources.learn([
+      { id: 'a', state: 'streaming' },
+      { id: 'b', state: 'connecting' },
+      { id: 'c', state: 'available' },
+    ]);
     expect(sources.count).toBe(2);
     sources.note('c');
     expect(sources.count).toBe(3);
   });
 
-  it.each(['waiting', 'pending', 'connecting', 'streaming', 'reconnecting', 'ended', 'failed', 'removed'] as const)('count a source that is %s: it was selected, whatever it delivers now', (state) => {
+  it.each([
+    'waiting',
+    'pending',
+    'connecting',
+    'streaming',
+    'reconnecting',
+    'ended',
+    'failed',
+    'removed',
+  ] as const)('count a source that is %s: it was selected, whatever it delivers now', (state) => {
     const sources = new LogSources();
-    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state }]);
+    sources.learn([
+      { id: 'a', state: 'streaming' },
+      { id: 'b', state },
+    ]);
     expect(sources.count).toBe(2);
   });
 
   it('keep a source they have heard of when it goes back to available: its lines are in the log', () => {
     const sources = new LogSources();
-    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'streaming' }]);
-    sources.learn([{ id: 'a', state: 'streaming' }, { id: 'b', state: 'available' }]);
+    sources.learn([
+      { id: 'a', state: 'streaming' },
+      { id: 'b', state: 'streaming' },
+    ]);
+    sources.learn([
+      { id: 'a', state: 'streaming' },
+      { id: 'b', state: 'available' },
+    ]);
     expect(sources.count).toBe(2);
   });
 
   it('give a source that a line names the label and the values the listing gave it while it was available', () => {
     const sources = new LogSources();
     const group: LogFeedDimension = { key: 'group', label: 'Group' };
-    sources.learn([{ id: 'a', state: 'streaming', label: 'Ay', labels: { group: 'g0' } }, { id: 'b', state: 'available', label: 'Bee', labels: { group: 'g1' } }], [group]);
+    sources.learn(
+      [
+        { id: 'a', state: 'streaming', label: 'Ay', labels: { group: 'g0' } },
+        { id: 'b', state: 'available', label: 'Bee', labels: { group: 'g1' } },
+      ],
+      [group],
+    );
     sources.note('a');
     sources.note('b');
     expect(sources.tag('b')).toEqual({ id: 'b', label: 'Bee', text: 'g1', hue: 'purple' });
@@ -177,7 +236,9 @@ describe('the sources the feed says are only available (LOGS-MS review finding 1
 
   it('do not take a hue: of eight workers that are listed, the two that stream are told apart', () => {
     const sources = new LogSources();
-    const workers = Array.from({ length: 8 }, (_, index) => worker(index + 1, index === 0 || index === 7 ? 'streaming' : 'available'));
+    const workers = Array.from({ length: 8 }, (_, index) =>
+      worker(index + 1, index === 0 || index === 7 ? 'streaming' : 'available'),
+    );
     sources.learn(workers, [WORKER]);
     sources.note('worker1');
     sources.note('worker8');
@@ -194,7 +255,11 @@ describe('the sources the feed says are only available (LOGS-MS review finding 1
 
 describe('the hue of a value that is listed with a state (LOGS-MS review finding 1)', () => {
   const WORKER: LogFeedDimension = { key: 'worker', label: 'Worker' };
-  const streaming = (id: string): LogFeedSource => ({ id, labels: { worker: id }, state: 'streaming' });
+  const streaming = (id: string): LogFeedSource => ({
+    id,
+    labels: { worker: id },
+    state: 'streaming',
+  });
 
   it('is given when the first source of the value delivers a line, in the order the values speak, and not when it is listed: a source that has said nothing takes none', () => {
     const sources = new LogSources();
@@ -212,7 +277,11 @@ describe('the hue of a value that is listed with a state (LOGS-MS review finding
 
   it('does not use up the series: eight sources that wait for a slot leave the first hues to the two that stream, whatever their place in the listing', () => {
     const sources = new LogSources();
-    const list: LogFeedSource[] = Array.from({ length: 10 }, (_, index) => ({ id: `p${String(index)}`, labels: { worker: `p${String(index)}` }, state: index >= 8 ? 'streaming' : 'waiting' }));
+    const list: LogFeedSource[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `p${String(index)}`,
+      labels: { worker: `p${String(index)}` },
+      state: index >= 8 ? 'streaming' : 'waiting',
+    }));
     sources.learn(list, [WORKER]);
     sources.note('p8');
     sources.note('p9');
@@ -285,21 +354,44 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
   const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
   const PART: LogFeedDimension = { key: 'part', label: 'Part' };
   /** A source of a service that runs in several places: the group says which place, the part which process; its full label says both, in words of its own. */
-  const member = (group: string, part: string, extra: Readonly<Record<string, string>> = {}): LogFeedSource => ({ id: `${group}/${part}`, label: `${group} (${part})`, labels: { group, part, ...extra } });
-  const hues = (sources: LogSources, list: readonly LogFeedSource[]) => list.map((source) => sources.tag(source.id)?.hue);
-  const texts = (sources: LogSources, list: readonly LogFeedSource[]) => list.map((source) => sources.tag(source.id)?.text);
+  const member = (
+    group: string,
+    part: string,
+    extra: Readonly<Record<string, string>> = {},
+  ): LogFeedSource => ({
+    id: `${group}/${part}`,
+    label: `${group} (${part})`,
+    labels: { group, part, ...extra },
+  });
+  const hues = (sources: LogSources, list: readonly LogFeedSource[]) =>
+    list.map((source) => sources.tag(source.id)?.hue);
+  const texts = (sources: LogSources, list: readonly LogFeedSource[]) =>
+    list.map((source) => sources.tag(source.id)?.text);
 
   describe('the hue', () => {
-    it.each([2, 3, 4, 5, 6, 7])('tells %i values of the first dimension that varies apart: each has a hue of its own, taken in the order of the series, and the two sources of a value share it', (count) => {
-      const sources = new LogSources();
-      const list = Array.from({ length: count }, (_, index) => [member(`g${String(index)}`, 'app'), member(`g${String(index)}`, 'sidecar')]).flat();
-      sources.learn(list, [GROUP, PART]);
-      expect(hues(sources, list)).toEqual(SOURCE_HUES.slice(0, count).flatMap((hue) => [hue, hue]));
-    });
+    it.each([2, 3, 4, 5, 6, 7])(
+      'tells %i values of the first dimension that varies apart: each has a hue of its own, taken in the order of the series, and the two sources of a value share it',
+      (count) => {
+        const sources = new LogSources();
+        const list = Array.from({ length: count }, (_, index) => [
+          member(`g${String(index)}`, 'app'),
+          member(`g${String(index)}`, 'sidecar'),
+        ]).flat();
+        sources.learn(list, [GROUP, PART]);
+        expect(hues(sources, list)).toEqual(
+          SOURCE_HUES.slice(0, count).flatMap((hue) => [hue, hue]),
+        );
+      },
+    );
 
     it('gives the sources of one value the hue of the value, and goes by the first dimension that varies and not by the ones after it', () => {
       const sources = new LogSources();
-      const list = [member('g0', 'app'), member('g0', 'sidecar'), member('g1', 'app'), member('g1', 'sidecar')];
+      const list = [
+        member('g0', 'app'),
+        member('g0', 'sidecar'),
+        member('g1', 'app'),
+        member('g1', 'sidecar'),
+      ];
       sources.learn(list, [GROUP, PART]);
       expect(hues(sources, list)).toEqual(['blue', 'blue', 'purple', 'purple']);
     });
@@ -315,21 +407,35 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     it('keeps the hue of a value while others come and go: a new value takes a hue no value the view has heard of has, and a value that comes back has the hue it had', () => {
       const sources = new LogSources();
       sources.learn([member('g0', 'app'), member('g1', 'app'), member('g2', 'app')], [GROUP, PART]);
-      expect(hues(sources, [member('g0', 'app'), member('g1', 'app'), member('g2', 'app')])).toEqual(['blue', 'purple', 'cyan']);
+      expect(
+        hues(sources, [member('g0', 'app'), member('g1', 'app'), member('g2', 'app')]),
+      ).toEqual(['blue', 'purple', 'cyan']);
       // g1 is not listed any more and g3 is: g3 does not take g1's hue (g1 may come back), and g0 and g2 keep theirs.
       sources.learn([member('g0', 'app'), member('g2', 'app'), member('g3', 'app')], [GROUP, PART]);
-      expect(hues(sources, [member('g0', 'app'), member('g2', 'app'), member('g3', 'app')])).toEqual(['blue', 'cyan', 'green']);
+      expect(
+        hues(sources, [member('g0', 'app'), member('g2', 'app'), member('g3', 'app')]),
+      ).toEqual(['blue', 'cyan', 'green']);
       // g1 is back: it has its hue again, and the four differ.
-      const all = [member('g0', 'app'), member('g1', 'app'), member('g2', 'app'), member('g3', 'app')];
+      const all = [
+        member('g0', 'app'),
+        member('g1', 'app'),
+        member('g2', 'app'),
+        member('g3', 'app'),
+      ];
       sources.learn(all, [GROUP, PART]);
       expect(hues(sources, all)).toEqual(['blue', 'purple', 'cyan', 'green']);
     });
 
     it('gives the eighth value, and each one after it, the hue least used: the series again, ties in its order', () => {
       const sources = new LogSources();
-      const list = Array.from({ length: 15 }, (_, index) => [member(`g${String(index)}`, 'app'), member(`g${String(index)}`, 'sidecar')]).flat();
+      const list = Array.from({ length: 15 }, (_, index) => [
+        member(`g${String(index)}`, 'app'),
+        member(`g${String(index)}`, 'sidecar'),
+      ]).flat();
       sources.learn(list, [GROUP, PART]);
-      expect(hues(sources, list)).toEqual([...SOURCE_HUES, ...SOURCE_HUES, 'blue'].flatMap((hue) => [hue, hue]));
+      expect(hues(sources, list)).toEqual(
+        [...SOURCE_HUES, ...SOURCE_HUES, 'blue'].flatMap((hue) => [hue, hue]),
+      );
     });
 
     it('gives each source a hue of its own when the sources carry no labels: the id is the value', () => {
@@ -340,7 +446,10 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
     it('does the same when the sources carry labels and no dimension varies: two sources with the same values are told apart by their ids', () => {
       const sources = new LogSources();
-      const list: LogFeedSource[] = [{ id: 'one', labels: { group: 'g0', part: 'app' } }, { id: 'two', labels: { group: 'g0', part: 'app' } }];
+      const list: LogFeedSource[] = [
+        { id: 'one', labels: { group: 'g0', part: 'app' } },
+        { id: 'two', labels: { group: 'g0', part: 'app' } },
+      ];
       sources.learn(list, [GROUP, PART]);
       expect(hues(sources, list)).toEqual(['blue', 'purple']);
       expect(texts(sources, list)).toEqual(['one', 'two']);
@@ -348,7 +457,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
     it('gives a source that has no value for the dimension a hue of its own and says its label, among sources that have one', () => {
       const sources = new LogSources();
-      const list = [member('g0', 'app'), member('g1', 'app'), { id: 'extra', label: 'the odd one out' }];
+      const list = [
+        member('g0', 'app'),
+        member('g1', 'app'),
+        { id: 'extra', label: 'the odd one out' },
+      ];
       sources.learn(list, [GROUP, PART]);
       expect(hues(sources, list)).toEqual(['blue', 'purple', 'cyan']);
       expect(texts(sources, list)).toEqual(['g0', 'g1', 'the odd one out']);
@@ -357,9 +470,17 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     it('moves a source to the hue of its new value when the feed changes the value, and leaves the hues of the others', () => {
       const sources = new LogSources();
       sources.learn([member('g0', 'app'), member('g1', 'app'), member('g2', 'app')], [GROUP, PART]);
-      const moved: LogFeedSource = { id: 'g1/app', label: 'g1 (app)', labels: { group: 'g2', part: 'app' } };
+      const moved: LogFeedSource = {
+        id: 'g1/app',
+        label: 'g1 (app)',
+        labels: { group: 'g2', part: 'app' },
+      };
       sources.learn([member('g0', 'app'), moved, member('g2', 'app')], [GROUP, PART]);
-      expect(hues(sources, [member('g0', 'app'), moved, member('g2', 'app')])).toEqual(['blue', 'cyan', 'cyan']);
+      expect(hues(sources, [member('g0', 'app'), moved, member('g2', 'app')])).toEqual([
+        'blue',
+        'cyan',
+        'cyan',
+      ]);
     });
   });
 
@@ -373,7 +494,7 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
       expect(texts(sources, list)).toEqual(['app · g0', 'sidecar · g0', 'app · g1']);
     });
 
-    it('is the key order of the first source\'s labels when the feed declares none', () => {
+    it("is the key order of the first source's labels when the feed declares none", () => {
       const sources = new LogSources();
       sources.learn(list);
       expect(hues(sources, list)).toEqual(['blue', 'blue', 'purple']);
@@ -397,7 +518,7 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
       expect(texts(sources, placed)).toEqual(['g0', 'g1']);
     });
 
-    it('follows a change of the declared dimensions that comes with the same listing: it is the feed\'s word as it stands', () => {
+    it("follows a change of the declared dimensions that comes with the same listing: it is the feed's word as it stands", () => {
       const sources = new LogSources();
       sources.learn(list, [GROUP, PART]);
       expect(texts(sources, list)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
@@ -410,27 +531,45 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
   describe('what the column says', () => {
     it('is the values of the dimensions that vary, in the order of the dimensions, joined with a dot between spaces; the full label stays apart for the tip and the copy', () => {
       const sources = new LogSources();
-      const placed = [member('g0', 'app', { host: 'h1' }), member('g0', 'sidecar', { host: 'h1' }), member('g1', 'app', { host: 'h1' })];
+      const placed = [
+        member('g0', 'app', { host: 'h1' }),
+        member('g0', 'sidecar', { host: 'h1' }),
+        member('g1', 'app', { host: 'h1' }),
+      ];
       sources.learn(placed, [GROUP, PART, { key: 'host', label: 'Host' }]);
       // `host` is the same for every source: it tells none apart and is not said.
       expect(texts(sources, placed)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
-      expect(placed.map((source) => sources.tag(source.id)?.label)).toEqual(['g0 (app)', 'g0 (sidecar)', 'g1 (app)']);
+      expect(placed.map((source) => sources.tag(source.id)?.label)).toEqual([
+        'g0 (app)',
+        'g0 (sidecar)',
+        'g1 (app)',
+      ]);
     });
 
     // Rewritten for the first real run of LOGS-MS (evidence 24-ux-source-column-truncation): this test said that a value is said whole, whatever a plugin's naming looks like. It was said whole and a cell that is too narrow cut it
     // in the middle, which kept the start the names of one set share and lost the only word that tells them apart. The column leaves out what every known value of the dimension starts with (the describe below).
     it('says a value without the start that every known value of its dimension has, cut back to a whole word: the names of the instances of one set differ in their last word, and that is what the column says', () => {
       const sources = new LogSources();
-      const placed = [member('orders-7d8c6f49b-f8q4m', 'app'), member('orders-7d8c6f49b-x2k9z', 'app')];
+      const placed = [
+        member('orders-7d8c6f49b-f8q4m', 'app'),
+        member('orders-7d8c6f49b-x2k9z', 'app'),
+      ];
       sources.learn(placed, [GROUP, PART]);
       expect(texts(sources, placed)).toEqual(['f8q4m', 'x2k9z']);
       // The label is what it was: the tip and the copy say the whole name.
-      expect(placed.map((source) => sources.tag(source.id)?.label)).toEqual(['orders-7d8c6f49b-f8q4m (app)', 'orders-7d8c6f49b-x2k9z (app)']);
+      expect(placed.map((source) => sources.tag(source.id)?.label)).toEqual([
+        'orders-7d8c6f49b-f8q4m (app)',
+        'orders-7d8c6f49b-x2k9z (app)',
+      ]);
     });
 
     it('leaves out a value the source does not have, and says the full label for a source that has none of the dimensions that vary', () => {
       const sources = new LogSources();
-      const partial: LogFeedSource = { id: 'partial', label: 'partial label', labels: { part: 'app' } };
+      const partial: LogFeedSource = {
+        id: 'partial',
+        label: 'partial label',
+        labels: { part: 'app' },
+      };
       const bare: LogFeedSource = { id: 'bare' };
       const placed = [member('g0', 'app'), member('g1', 'sidecar'), partial, bare];
       sources.learn(placed, [GROUP, PART]);
@@ -445,23 +584,45 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
   describe('what the column leaves out: the start that every known value of a dimension has', () => {
     const INSTANCE: LogFeedDimension = { key: 'instance', label: 'Instance' };
     /** A source of a set of instances: the instance is a name that starts as its siblings' do, the part is one of its processes; its label says both. */
-    const instance = (name: string, part: string, state?: LogFeedSourceState): LogFeedSource => ({ id: `${name}/${part}`, label: `${name}/${part}`, ...(state === undefined ? {} : { state }), labels: { instance: name, part } });
-    const SET = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-abcde', 'sidecar'), instance('web-7b56c9d8f4-fghij', 'app'), instance('web-7b56c9d8f4-fghij', 'sidecar')];
-    const labels = (sources: LogSources, list: readonly LogFeedSource[]) => list.map((source) => sources.tag(source.id)?.label);
+    const instance = (name: string, part: string, state?: LogFeedSourceState): LogFeedSource => ({
+      id: `${name}/${part}`,
+      label: `${name}/${part}`,
+      ...(state === undefined ? {} : { state }),
+      labels: { instance: name, part },
+    });
+    const SET = [
+      instance('web-7b56c9d8f4-abcde', 'app'),
+      instance('web-7b56c9d8f4-abcde', 'sidecar'),
+      instance('web-7b56c9d8f4-fghij', 'app'),
+      instance('web-7b56c9d8f4-fghij', 'sidecar'),
+    ];
+    const labels = (sources: LogSources, list: readonly LogFeedSource[]) =>
+      list.map((source) => sources.tag(source.id)?.label);
 
     it('is the words after the start the instances share, and the label stays whole: the rows of one set are told apart by what differs, not by what they have in common', () => {
       const sources = new LogSources();
       sources.learn(SET, [INSTANCE, PART]);
-      expect(texts(sources, SET)).toEqual(['abcde · app', 'abcde · sidecar', 'fghij · app', 'fghij · sidecar']);
+      expect(texts(sources, SET)).toEqual([
+        'abcde · app',
+        'abcde · sidecar',
+        'fghij · app',
+        'fghij · sidecar',
+      ]);
       expect(labels(sources, SET)).toEqual(SET.map((source) => source.label));
     });
 
-    it.each(['-', '_', '.', '/', ':'])('is cut back to the last separator, so that a word is never split: the separator is %j', (separator) => {
-      const sources = new LogSources();
-      const list = [instance(`web${separator}7b56${separator}abcde`, 'app'), instance(`web${separator}7b56${separator}abxyz`, 'app')];
-      sources.learn(list, [INSTANCE, PART]);
-      expect(texts(sources, list)).toEqual(['abcde', 'abxyz']);
-    });
+    it.each(['-', '_', '.', '/', ':'])(
+      'is cut back to the last separator, so that a word is never split: the separator is %j',
+      (separator) => {
+        const sources = new LogSources();
+        const list = [
+          instance(`web${separator}7b56${separator}abcde`, 'app'),
+          instance(`web${separator}7b56${separator}abxyz`, 'app'),
+        ];
+        sources.learn(list, [INSTANCE, PART]);
+        expect(texts(sources, list)).toEqual(['abcde', 'abxyz']);
+      },
+    );
 
     it('leaves a value alone when the values share no start, and when what they share holds no whole word: the column never says half a word', () => {
       const sources = new LogSources();
@@ -487,7 +648,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     it('leaves the start in for every value when one value is that start and no more: the column would say nothing of it, so each value says what it is', () => {
       const sources = new LogSources();
       // `web-` is a value and the start of the others: leaving it out would leave that value empty. (`web` is a value too in the second set: it has no separator after it, so there is nothing to cut back to.)
-      const empty = [instance('web-', 'app'), instance('web-abc', 'app'), instance('web-abd', 'app')];
+      const empty = [
+        instance('web-', 'app'),
+        instance('web-abc', 'app'),
+        instance('web-abd', 'app'),
+      ];
       sources.learn(empty, [INSTANCE, PART]);
       expect(texts(sources, empty)).toEqual(['web-', 'web-abc', 'web-abd']);
       const bare = new LogSources();
@@ -506,14 +671,46 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     // The floor of the column (the follow-up to the first real run of LOGS-MS: leaving out `worker-` of `worker-1` and `worker-2` said `1` and `2`, and `db-0`, `db-1` and `db-2` said `0`, `1` and `2`). A start goes only while every value keeps
     // four characters at least; the cut moves back one separator at a time until they do, and when no cut does, the values of the dimension are said whole.
     it.each([
-      { why: 'says a name whole when what is left of each is a number', names: ['db-0', 'db-1', 'db-2'], said: ['db-0', 'db-1', 'db-2'] },
-      { why: 'says a name whole when what is left of each is one character', names: ['worker-1', 'worker-2'], said: ['worker-1', 'worker-2'] },
-      { why: 'leaves out the start when what is left of each is a word', names: ['web-7b56c9d8f4-abcde', 'web-7b56c9d8f4-fghij'], said: ['abcde', 'fghij'] },
-      { why: 'cuts back one separator when the last leaves too little: `api-server-1` says `server-1`', names: ['api-server-1', 'api-server-2'], said: ['server-1', 'server-2'] },
-      { why: 'cuts back two separators when one is not enough', names: ['abcd-e-f-1', 'abcd-e-f-2'], said: ['e-f-1', 'e-f-2'] },
-      { why: 'keeps three characters of each value whole: it is not enough', names: ['ab-cde', 'ab-cdf'], said: ['ab-cde', 'ab-cdf'] },
-      { why: 'leaves out the start when four characters are left of each value: it is enough', names: ['ab-cdef', 'ab-cdeg'], said: ['cdef', 'cdeg'] },
-      { why: 'moves the cut back for every value when one value is too short for it', names: ['web-7b56c9d8f4-abcde', 'web-7b56c9d8f4-fghij', 'web-7b56c9d8f4-x'], said: ['7b56c9d8f4-abcde', '7b56c9d8f4-fghij', '7b56c9d8f4-x'] },
+      {
+        why: 'says a name whole when what is left of each is a number',
+        names: ['db-0', 'db-1', 'db-2'],
+        said: ['db-0', 'db-1', 'db-2'],
+      },
+      {
+        why: 'says a name whole when what is left of each is one character',
+        names: ['worker-1', 'worker-2'],
+        said: ['worker-1', 'worker-2'],
+      },
+      {
+        why: 'leaves out the start when what is left of each is a word',
+        names: ['web-7b56c9d8f4-abcde', 'web-7b56c9d8f4-fghij'],
+        said: ['abcde', 'fghij'],
+      },
+      {
+        why: 'cuts back one separator when the last leaves too little: `api-server-1` says `server-1`',
+        names: ['api-server-1', 'api-server-2'],
+        said: ['server-1', 'server-2'],
+      },
+      {
+        why: 'cuts back two separators when one is not enough',
+        names: ['abcd-e-f-1', 'abcd-e-f-2'],
+        said: ['e-f-1', 'e-f-2'],
+      },
+      {
+        why: 'keeps three characters of each value whole: it is not enough',
+        names: ['ab-cde', 'ab-cdf'],
+        said: ['ab-cde', 'ab-cdf'],
+      },
+      {
+        why: 'leaves out the start when four characters are left of each value: it is enough',
+        names: ['ab-cdef', 'ab-cdeg'],
+        said: ['cdef', 'cdeg'],
+      },
+      {
+        why: 'moves the cut back for every value when one value is too short for it',
+        names: ['web-7b56c9d8f4-abcde', 'web-7b56c9d8f4-fghij', 'web-7b56c9d8f4-x'],
+        said: ['7b56c9d8f4-abcde', '7b56c9d8f4-fghij', '7b56c9d8f4-x'],
+      },
     ])('$why', ({ names, said }) => {
       const sources = new LogSources();
       const list = names.map((name) => instance(name, 'app'));
@@ -523,7 +720,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
     it('works the start out for each dimension on its own, and says each value of the dimensions that vary without its own', () => {
       const sources = new LogSources();
-      const list = [instance('web-7b56-abcde', 'proc-alpha'), instance('web-7b56-fghij', 'proc-alpha'), instance('web-7b56-abcde', 'proc-bravo')];
+      const list = [
+        instance('web-7b56-abcde', 'proc-alpha'),
+        instance('web-7b56-fghij', 'proc-alpha'),
+        instance('web-7b56-abcde', 'proc-bravo'),
+      ];
       sources.learn(list, [INSTANCE, PART]);
       expect(texts(sources, list)).toEqual(['abcde · alpha', 'fghij · alpha', 'abcde · bravo']);
     });
@@ -541,7 +742,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
       // Its state moves on and it is heard of: the instances no longer share `web-7b56c9d8f4-`, so each says what it is.
       sources.learn([first, { ...other, state: 'waiting' }, second], [INSTANCE, PART]);
       sources.note(other.id);
-      expect(texts(sources, [first, second, other])).toEqual(['web-7b56c9d8f4-abcde', 'web-7b56c9d8f4-fghij', 'batch-3a-zzzzz']);
+      expect(texts(sources, [first, second, other])).toEqual([
+        'web-7b56c9d8f4-abcde',
+        'web-7b56c9d8f4-fghij',
+        'batch-3a-zzzzz',
+      ]);
     });
 
     it('does not count a source that has no value for the dimension, and says its label when it has none of the dimensions that vary', () => {
@@ -549,7 +754,13 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
       const bare: LogFeedSource = { id: 'batch', label: 'the nightly batch' };
       const list = [...SET, bare];
       sources.learn(list, [INSTANCE, PART]);
-      expect(texts(sources, list)).toEqual(['abcde · app', 'abcde · sidecar', 'fghij · app', 'fghij · sidecar', 'the nightly batch']);
+      expect(texts(sources, list)).toEqual([
+        'abcde · app',
+        'abcde · sidecar',
+        'fghij · app',
+        'fghij · sidecar',
+        'the nightly batch',
+      ]);
     });
 
     describe('when the set of values changes', () => {
@@ -562,7 +773,13 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
         const before = [...SET, bare].map((source) => sources.tag(source.id));
         expect(sources.learn([...SET, bare, joiner], [INSTANCE, PART])).toBe(true);
         // The two sets share `web-` now, and no more.
-        expect(texts(sources, [...SET, joiner])).toEqual(['7b56c9d8f4-abcde · app', '7b56c9d8f4-abcde · sidecar', '7b56c9d8f4-fghij · app', '7b56c9d8f4-fghij · sidecar', '6c4d8f9b7-qrstu · app']);
+        expect(texts(sources, [...SET, joiner])).toEqual([
+          '7b56c9d8f4-abcde · app',
+          '7b56c9d8f4-abcde · sidecar',
+          '7b56c9d8f4-fghij · app',
+          '7b56c9d8f4-fghij · sidecar',
+          '6c4d8f9b7-qrstu · app',
+        ]);
         // The sources whose words changed have a new tag; the one with none to change is the same object, so that its rows are not drawn again.
         [...SET].forEach((source, index) => {
           expect(sources.tag(source.id)).not.toBe(before[index]);
@@ -600,11 +817,17 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
         try {
           const sources = new LogSources();
           // One source for each value, so that listing the same values again takes each value out of the set before it is put back, unless the new values are counted first.
-          const list = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-fghij', 'app')];
+          const list = [
+            instance('web-7b56c9d8f4-abcde', 'app'),
+            instance('web-7b56c9d8f4-fghij', 'app'),
+          ];
           sources.learn(list, [INSTANCE, PART]);
           const first = passes.mock.calls.length;
           expect(first).toBeGreaterThan(0);
-          sources.learn(list.map((source) => ({ ...source, labels: { ...source.labels } })), [INSTANCE, PART]);
+          sources.learn(
+            list.map((source) => ({ ...source, labels: { ...source.labels } })),
+            [INSTANCE, PART],
+          );
           expect(passes.mock.calls.length).toBe(first);
           sources.learn([...list, instance('web-6c4d8f9b7-qrstu', 'app')], [INSTANCE, PART]);
           expect(passes.mock.calls.length).toBeGreaterThan(first);
@@ -615,19 +838,39 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
       it('keeps the words of a value that stays while another source gives it up: a value that two sources have is in the set until both have given it up', () => {
         const sources = new LogSources();
-        const [first, second, third] = [instance('web-alpha-1', 'app'), instance('web-bravo-2', 'app'), instance('web-alpha-1', 'sidecar')];
+        const [first, second, third] = [
+          instance('web-alpha-1', 'app'),
+          instance('web-bravo-2', 'app'),
+          instance('web-alpha-1', 'sidecar'),
+        ];
         const one = [first, second, third];
         sources.learn(one, [INSTANCE, PART]);
-        expect(texts(sources, one)).toEqual(['alpha-1 · app', 'bravo-2 · app', 'alpha-1 · sidecar']);
+        expect(texts(sources, one)).toEqual([
+          'alpha-1 · app',
+          'bravo-2 · app',
+          'alpha-1 · sidecar',
+        ]);
         // The third source gives up `web-alpha-1` for `web-bravo-2`: the first still has the value, so the set of values is what it was, and so are the words of the first two.
-        const moved = [first, second, { ...third, labels: { instance: 'web-bravo-2', part: 'sidecar' } }];
+        const moved = [
+          first,
+          second,
+          { ...third, labels: { instance: 'web-bravo-2', part: 'sidecar' } },
+        ];
         sources.learn(moved, [INSTANCE, PART]);
-        expect(texts(sources, moved)).toEqual(['alpha-1 · app', 'bravo-2 · app', 'bravo-2 · sidecar']);
+        expect(texts(sources, moved)).toEqual([
+          'alpha-1 · app',
+          'bravo-2 · app',
+          'bravo-2 · sidecar',
+        ]);
       });
 
       it('says less of the words when the value that shortened the start goes: the start is worked out again from the values that are left', () => {
         const sources = new LogSources();
-        const [low, odd, high] = [instance('web-alpha-0001', 'app'), instance('web-bravo-0002', 'app'), instance('web-alpha-0003', 'app')];
+        const [low, odd, high] = [
+          instance('web-alpha-0001', 'app'),
+          instance('web-bravo-0002', 'app'),
+          instance('web-alpha-0003', 'app'),
+        ];
         const list = [low, odd, high];
         sources.learn(list, [INSTANCE, PART]);
         expect(texts(sources, list)).toEqual(['alpha-0001', 'bravo-0002', 'alpha-0003']);
@@ -639,15 +882,27 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
 
       it('moves the cut back for every value while a value is too short for it, and forward again when the source that has it gives it up', () => {
         const sources = new LogSources();
-        const [abcde, fghij, short] = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-fghij', 'app'), instance('web-7b56c9d8f4-x', 'app')];
+        const [abcde, fghij, short] = [
+          instance('web-7b56c9d8f4-abcde', 'app'),
+          instance('web-7b56c9d8f4-fghij', 'app'),
+          instance('web-7b56c9d8f4-x', 'app'),
+        ];
         sources.learn([abcde, fghij], [INSTANCE, PART]);
         expect(texts(sources, [abcde, fghij])).toEqual(['abcde', 'fghij']);
         // `x` is too short for the cut that leaves `abcde`: the cut moves back for all three.
         const three = [abcde, fghij, short];
         expect(sources.learn(three, [INSTANCE, PART])).toBe(true);
-        expect(texts(sources, three)).toEqual(['7b56c9d8f4-abcde', '7b56c9d8f4-fghij', '7b56c9d8f4-x']);
+        expect(texts(sources, three)).toEqual([
+          '7b56c9d8f4-abcde',
+          '7b56c9d8f4-fghij',
+          '7b56c9d8f4-x',
+        ]);
         // The source gives `x` up for a value that is long enough: the cut is where it was.
-        const grown = [abcde, fghij, { ...short, labels: { instance: 'web-7b56c9d8f4-klmno', part: 'app' } }];
+        const grown = [
+          abcde,
+          fghij,
+          { ...short, labels: { instance: 'web-7b56c9d8f4-klmno', part: 'app' } },
+        ];
         expect(sources.learn(grown, [INSTANCE, PART])).toBe(true);
         expect(texts(sources, grown)).toEqual(['abcde', 'fghij', 'klmno']);
       });
@@ -683,7 +938,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
       sources.note('a');
       sources.note('b');
       sources.note('c');
-      const listed: LogFeedSource[] = [{ id: 'a', labels: { group: 'x' } }, { id: 'b', labels: { group: 'x' } }, { id: 'c', labels: { group: 'y' } }];
+      const listed: LogFeedSource[] = [
+        { id: 'a', labels: { group: 'x' } },
+        { id: 'b', labels: { group: 'x' } },
+        { id: 'c', labels: { group: 'y' } },
+      ];
       sources.learn(listed, [GROUP]);
       expect(hues(sources, listed)).toEqual(['blue', 'blue', 'cyan']);
       sources.learn([...listed, { id: 'd', labels: { group: 'z' } }], [GROUP]);
@@ -721,21 +980,34 @@ describe('labels that are not a record of text (LOGS-MS review notes)', () => {
   // A Go nil map is sent as JSON null: the listing of a source that carries one is the listing of a source with no values, and no frame of the view throws for it.
   const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
 
-  it.each([null, 'text', 3, true, ['a', 'b']])('are no values at all when they are %j: the listing does not throw, and the source says its name', (labels) => {
-    const list = [{ id: 'odd', labels }, { id: 'a', labels: { group: 'g0' } }, { id: 'b', labels: { group: 'g1' } }] as unknown as LogFeedSource[];
-    for (const declared of [[GROUP], undefined]) {
-      const sources = new LogSources();
-      expect(() => {
-        sources.learn(list, declared);
-      }).not.toThrow();
-      expect(sources.tag('odd')).toMatchObject({ label: 'odd', text: 'odd' });
-      expect(sources.tag('a')?.text).toBe('g0');
-    }
-  });
+  it.each([null, 'text', 3, true, ['a', 'b']])(
+    'are no values at all when they are %j: the listing does not throw, and the source says its name',
+    (labels) => {
+      const list = [
+        { id: 'odd', labels },
+        { id: 'a', labels: { group: 'g0' } },
+        { id: 'b', labels: { group: 'g1' } },
+      ] as unknown as LogFeedSource[];
+      for (const declared of [[GROUP], undefined]) {
+        const sources = new LogSources();
+        expect(() => {
+          sources.learn(list, declared);
+        }).not.toThrow();
+        expect(sources.tag('odd')).toMatchObject({ label: 'odd', text: 'odd' });
+        expect(sources.tag('a')?.text).toBe('g0');
+      }
+    },
+  );
 
   it('are no values for a source that a line named before the listing gave them', () => {
     const sources = new LogSources();
-    sources.learn([{ id: 'a', state: 'available', labels: null } as unknown as LogFeedSource, { id: 'b', labels: { group: 'g1' } }], [GROUP]);
+    sources.learn(
+      [
+        { id: 'a', state: 'available', labels: null } as unknown as LogFeedSource,
+        { id: 'b', labels: { group: 'g1' } },
+      ],
+      [GROUP],
+    );
     expect(() => {
       sources.note('a');
     }).not.toThrow();
@@ -744,8 +1016,15 @@ describe('labels that are not a record of text (LOGS-MS review notes)', () => {
 });
 
 describe('the tags of all the sources', () => {
-  const listing = (...entries: Array<readonly [string, LogFeedSourceState | undefined, Record<string, string>?]>): LogFeedSource[] =>
-    entries.map(([id, state, labels]) => ({ id, label: id, state, ...(labels === undefined ? {} : { labels }) }));
+  const listing = (
+    ...entries: Array<readonly [string, LogFeedSourceState | undefined, Record<string, string>?]>
+  ): LogFeedSource[] =>
+    entries.map(([id, state, labels]) => ({
+      id,
+      label: id,
+      state,
+      ...(labels === undefined ? {} : { labels }),
+    }));
 
   it('are the tags of the sources that have one, by id: a source that was not heard of has none', () => {
     const sources = new LogSources();
@@ -786,7 +1065,11 @@ describe('the tags of all the sources', () => {
   it('say what the Source column says, with the hue of the value of the first dimension that varies', () => {
     const sources = new LogSources();
     sources.learn(
-      listing(['x/1', 'streaming', { group: 'x', part: 'app' }], ['x/2', 'streaming', { group: 'x', part: 'side' }], ['y/1', 'streaming', { group: 'y', part: 'app' }]),
+      listing(
+        ['x/1', 'streaming', { group: 'x', part: 'app' }],
+        ['x/2', 'streaming', { group: 'x', part: 'side' }],
+        ['y/1', 'streaming', { group: 'y', part: 'app' }],
+      ),
       [
         { key: 'group', label: 'Group' },
         { key: 'part', label: 'Part' },
@@ -811,7 +1094,12 @@ describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', ()
   const MEMBER: LogFeedDimension = { key: 'member', label: 'Member' };
   const OFF = 'levels-58878c5d56-q28cq';
   const ON = 'levels-58878c5d56-t7v6w';
-  const member = (name: string, state: LogFeedSourceState): LogFeedSource => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
+  const member = (name: string, state: LogFeedSourceState): LogFeedSource => ({
+    id: `${name}/app`,
+    label: `${name}/app`,
+    state,
+    labels: { member: name },
+  });
   const before = (): LogSources => {
     const sources = new LogSources();
     sources.learn([member(OFF, 'streaming'), member(ON, 'streaming')], [MEMBER]);
@@ -836,7 +1124,10 @@ describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', ()
     const next = new LogSources();
     next.remember(before().memory());
     expect(next.count).toBe(0);
-    expect([...next.words()]).toEqual([[`${OFF}/app`, 'q28cq'], [`${ON}/app`, 't7v6w']]);
+    expect([...next.words()]).toEqual([
+      [`${OFF}/app`, 'q28cq'],
+      [`${ON}/app`, 't7v6w'],
+    ]);
   });
 
   it('are the same words whether the sibling is on or off: the source says what it said when both were on', () => {
@@ -851,7 +1142,13 @@ describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', ()
   it('are taken over by the listing: a known source that is listed with other values has them, and one that is heard of is no longer only known', () => {
     const next = new LogSources();
     next.remember(before().memory());
-    next.learn([{ ...member(OFF, 'available'), labels: { member: 'levels-58878c5d56-zzzzz' } }, member(ON, 'streaming')], [MEMBER]);
+    next.learn(
+      [
+        { ...member(OFF, 'available'), labels: { member: 'levels-58878c5d56-zzzzz' } },
+        member(ON, 'streaming'),
+      ],
+      [MEMBER],
+    );
     expect(next.words().get(`${OFF}/app`)).toBe('zzzzz');
     next.learn([member(OFF, 'waiting'), member(ON, 'streaming')], [MEMBER]);
     expect(next.count).toBe(2);
@@ -865,7 +1162,12 @@ describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', ()
     next.note(`${ON}/app`);
     expect(next.slotIfKnown(`${OFF}/app`)).toBeUndefined();
     expect(next.slotOf(`${OFF}/app`)).toBe(2);
-    expect(next.tag(`${OFF}/app`)).toEqual({ id: `${OFF}/app`, label: `${OFF}/app`, text: 'q28cq', hue: expect.any(String) });
+    expect(next.tag(`${OFF}/app`)).toEqual({
+      id: `${OFF}/app`,
+      label: `${OFF}/app`,
+      text: 'q28cq',
+      hue: expect.any(String),
+    });
   });
 
   it('are handed on: a log that is read twice knows the source that was off in the first reading in the third view', () => {
@@ -909,4 +1211,3 @@ describe('the sources an earlier view of the same log heard of (LOGS-MS D9)', ()
     expect(next.words()).toBe(words);
   });
 });
-

@@ -33,7 +33,11 @@ export function instantAt(scale: TimeScale, x: number): bigint {
   }
 
   const across = BigInt(Math.round(Math.min(Math.max(x, 0), scale.width) * SUB));
-  return clamp(scale.from + (span * across) / BigInt(Math.round(scale.width * SUB)), scale.from, scale.to);
+  return clamp(
+    scale.from + (span * across) / BigInt(Math.round(scale.width * SUB)),
+    scale.from,
+    scale.to,
+  );
 }
 
 /**

@@ -26,7 +26,13 @@ describe('groupBy', () => {
   });
 
   it('says how many parts a figure does not know', () => {
-    expect(b!.values).toEqual({ total: { value: 7, unknown: 1 }, top: { value: 5, unknown: 1 }, low: { value: 2, unknown: 1 }, n: 3, state: { value: 'bad', unknown: 1 } });
+    expect(b!.values).toEqual({
+      total: { value: 7, unknown: 1 },
+      top: { value: 5, unknown: 1 },
+      low: { value: 2, unknown: 1 },
+      n: 3,
+      state: { value: 'bad', unknown: 1 },
+    });
   });
 
   it('keeps zero apart from unknown', () => {
@@ -36,7 +42,11 @@ describe('groupBy', () => {
   });
 
   it('counts a state outside the order, and a number that is none, as unknown', () => {
-    const [only] = groupBy<Row, typeof figures>([{ group: 'x', size: Number.NaN, state: 'other' }], (row) => row.group, figures);
+    const [only] = groupBy<Row, typeof figures>(
+      [{ group: 'x', size: Number.NaN, state: 'other' }],
+      (row) => row.group,
+      figures,
+    );
     expect(only!.values.total).toEqual({ value: undefined, unknown: 1 });
     expect(only!.values.state).toEqual({ value: undefined, unknown: 1 });
   });

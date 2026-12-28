@@ -20,9 +20,23 @@ export type DividerProps = {
  * @category Layout
  * @icon minus
  */
-export function Divider({ bleed = 'none', inset = 0, orientation = 'horizontal', ...rest }: DividerProps) {
+export function Divider({
+  bleed = 'none',
+  inset = 0,
+  orientation = 'horizontal',
+  ...rest
+}: DividerProps) {
   if (orientation === 'vertical') {
-    return <div {...dataAttributes(rest)} className={styles.root} role="separator" aria-orientation="vertical" data-ov-part="divider" data-ov-orientation="vertical" />;
+    return (
+      <div
+        {...dataAttributes(rest)}
+        className={styles.root}
+        role="separator"
+        aria-orientation="vertical"
+        data-ov-part="divider"
+        data-ov-orientation="vertical"
+      />
+    );
   }
 
   return (

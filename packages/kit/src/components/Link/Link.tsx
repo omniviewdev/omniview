@@ -1,10 +1,22 @@
-import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { MissingValue } from '../MissingValue';
 import styles from './Link.module.css';
 
 /** A page of the plugin the link is in, in the host's words: one of its pages, and that page's parameters. */
-export type PageLinkTarget = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined };
+export type PageLinkTarget = {
+  readonly page: string;
+  readonly params?: Readonly<Record<string, string>> | undefined;
+};
 
 /**
  * The address of a resource as a link names it: what tells the resource apart inside its connection, and no authority. The host issues an authority for each start of a connection, so an authority that a link kept would be refused by the next one, and
@@ -27,7 +39,10 @@ export type LinkedResource = {
   /** The connection the resource is in, which the opened page is read in. */
   readonly connection: string;
   /** Which resource. The incarnation says which object of the name it was when the link was made; no page reads it yet. */
-  readonly reference: { readonly address: LinkedAddress; readonly incarnation?: string | undefined };
+  readonly reference: {
+    readonly address: LinkedAddress;
+    readonly incarnation?: string | undefined;
+  };
   /** One part of the resource that has no address of its own (a column of a table, say). The page of the whole resource opens, and the part says what is meant by it: no page narrows to a part yet. */
   readonly part?: { readonly kind: string; readonly name: string } | undefined;
 };
@@ -63,10 +78,15 @@ export type ResourceLinkHandler = {
 };
 
 /** Where a row that the host named by a handle goes: its address, the link's `href`, and the opening. */
-export type LinkedRowOpening = { readonly href: string; readonly open: (activation: LinkActivation) => void };
+export type LinkedRowOpening = {
+  readonly href: string;
+  readonly open: (activation: LinkActivation) => void;
+};
 
 /** What became of an external link: opened, or the reason it was not. */
-export type ExternalOpening = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type ExternalOpening =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
 
 export type LinkHandler = {
   /** The address a target stands for: the link's `href` (a real anchor: the platform shows it, "Copy Link" copies it). */
@@ -91,7 +111,9 @@ export type LinkHandler = {
    * Pointer intent starts when a mouse or pen moves over the link without a button held. Entry alone (such as a row scrolling under a stationary pointer) does not start it. Leaving, pressing, or opening the context menu ends pointer intent.
    * Focus starts a separate intent that ends on blur. Unmounting the link or hiding its tab ends both, with `off` sent for the same target and to the same handler as `on`. The host decides how long each intent must last before acting.
    */
-  readonly onIntent?: ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
+  readonly onIntent?:
+    | ((target: PageLinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void)
+    | undefined;
 };
 
 const LinkContext = createContext<LinkHandler | null>(null);
@@ -125,10 +147,7 @@ function observePointer(): () => void {
   return stopObservingPointer;
 }
 
-export type LinkProviderProps = {
-  readonly handler: LinkHandler;
-  readonly children: ReactNode;
-};
+export type LinkProviderProps = { readonly handler: LinkHandler; readonly children: ReactNode };
 
 /** Says what a link's address is and what choosing it does. The kit knows no router and no shell: the host (or a test, or an example) is the handler. */
 export function LinkProvider({ handler, children }: LinkProviderProps): ReactElement {
@@ -153,7 +172,14 @@ export type LinkProps = {
 } & DataAttributes;
 
 function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
-  return { type: event.type, button: event.button, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey };
+  return {
+    type: event.type,
+    button: event.button,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+  };
 }
 
 type IntentHow = 'pointer' | 'focus';
@@ -179,7 +205,10 @@ type Opening = { readonly href: string; readonly open: (activation: LinkActivati
  * Where the host takes a target. A page target always goes somewhere. `undefined` for a resource that it has no page for (or no way to open: a host without `resources`), and for a row under a host that handed none out; a row that
  * the host opens nothing for has the reason.
  */
-function openingOf(handler: LinkHandler, to: LinkTarget | LinkedRowLinkTarget): Opening | string | undefined {
+function openingOf(
+  handler: LinkHandler,
+  to: LinkTarget | LinkedRowLinkTarget,
+): Opening | string | undefined {
   if ('linked' in to) {
     return handler.linked?.(to.linked);
   }
@@ -256,8 +285,15 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     // A mark that names why, and never a sentence on the page. It stands outside of what a short line cuts, or a long name would take it away.
     return (
       <span className={styles.shut}>
-        <span className={styles.words} data-ov-clip="">{children}</span>{' '}
-        <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} />
+        <span className={styles.words} data-ov-clip="">
+          {children}
+        </span>{' '}
+        <MissingValue
+          name="Link"
+          reason={opening}
+          data-ov-tip={opening}
+          {...dataAttributes(rest)}
+        />
       </span>
     );
   }
@@ -304,7 +340,12 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
   };
 
-  const onPointerEnter = ({ pointerId, pointerType, clientX, clientY }: ReactPointerEvent<HTMLAnchorElement>) => {
+  const onPointerEnter = ({
+    pointerId,
+    pointerType,
+    clientX,
+    clientY,
+  }: ReactPointerEvent<HTMLAnchorElement>) => {
     if (pointerType === 'touch') {
       return;
     }
@@ -315,7 +356,14 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     previous.y = lastPointer.id === pointerId ? lastPointer.y : clientY;
   };
 
-  const onPointerMove = ({ pointerId, pointerType, buttons, clientX, clientY, nativeEvent }: ReactPointerEvent<HTMLAnchorElement>) => {
+  const onPointerMove = ({
+    pointerId,
+    pointerType,
+    buttons,
+    clientX,
+    clientY,
+    nativeEvent,
+  }: ReactPointerEvent<HTMLAnchorElement>) => {
     const previous = told.current;
     if (pointerType === 'touch' || previous.pointer !== null) {
       return;
@@ -323,7 +371,9 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
 
     // Zero native deltas can mean either a stationary pointer or real motion the engine didn't report.
     // Client coordinates don't change when the page scrolls under the pointer.
-    const moved = nativeEvent.movementX || nativeEvent.movementY ||
+    const moved =
+      nativeEvent.movementX ||
+      nativeEvent.movementY ||
       (previous.pointerId === pointerId && (clientX !== previous.x || clientY !== previous.y));
     previous.pointerId = pointerId;
     previous.x = clientX;

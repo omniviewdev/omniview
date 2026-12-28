@@ -67,8 +67,13 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   // The rows of the body that are drawn and have a lane in this column, in their order.
   const laneRows = () => {
     const column = root.closest('th')!.cellIndex;
-    return Array.from(region?.querySelectorAll<HTMLTableRowElement>(':scope > table > tbody > tr[data-ov-index]') ?? []).flatMap((element) => {
-      const lane = element.cells[column]?.querySelector('[data-ov-part="lane-cell"], [data-ov-part="span-cell"]');
+    return Array.from(
+      region?.querySelectorAll<HTMLTableRowElement>(':scope > table > tbody > tr[data-ov-index]') ??
+        [],
+    ).flatMap((element) => {
+      const lane = element.cells[column]?.querySelector(
+        '[data-ov-part="lane-cell"], [data-ov-part="span-cell"]',
+      );
       const reader = lane == null ? undefined : lanes.get(lane);
       return reader === undefined ? [] : [{ element, reader }];
     });
@@ -79,13 +84,19 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
 
   // While the slider has the focus, the row it reads is marked.
   const mark = (element: Element | undefined) => {
-    region?.querySelector(':scope > table > tbody > [data-ov-axis-row]')?.removeAttribute('data-ov-axis-row');
+    region
+      ?.querySelector(':scope > table > tbody > [data-ov-axis-row]')
+      ?.removeAttribute('data-ov-axis-row');
     element?.setAttribute('data-ov-axis-row', '');
   };
 
   const ticks = Array.from(root.querySelectorAll<HTMLElement>('[data-ov-part="tick"]'));
   // Where each drawn time stands, from the start of the column.
-  let spans: ReadonlyArray<{ readonly tick: HTMLElement; readonly left: number; readonly right: number }> = [];
+  let spans: ReadonlyArray<{
+    readonly tick: HTMLElement;
+    readonly left: number;
+    readonly right: number;
+  }> = [];
 
   // Every time where there is room, else every second one, or third: the fewest left out with which no two touch.
   const fit = () => {
@@ -99,7 +110,15 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
       return { tick, left: left - from, right: right - from };
     });
     let every = 1;
-    while (every < boxes.length && boxes.some((each, index) => index >= every && index % every === 0 && each.left < boxes[index - every]!.right + TICK_ROOM)) {
+    while (
+      every < boxes.length &&
+      boxes.some(
+        (each, index) =>
+          index >= every &&
+          index % every === 0 &&
+          each.left < boxes[index - every]!.right + TICK_ROOM,
+      )
+    ) {
       every += 1;
     }
 
@@ -118,7 +137,10 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
 
   const draw = (value: number | undefined, seen = view()) => {
     const { box, left, right, bottom } = seen;
-    const x = value === undefined || !(end > start) ? undefined : ((value - start) / (end - start)) * box.width;
+    const x =
+      value === undefined || !(end > start)
+        ? undefined
+        : ((value - start) / (end - start)) * box.width;
     const shown = x !== undefined && box.left + x >= left - 0.5 && box.left + x <= right + 0.5;
     line.hidden = !shown;
     readout.hidden = !shown;
@@ -126,7 +148,10 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
     const said = value === undefined ? 'No time' : words(value);
     const read = slider.ownerDocument.activeElement === slider ? chosen() : undefined;
     mark(read?.element);
-    const here = read === undefined ? '' : `, ${read.reader.label}${value === undefined ? '' : `: ${read.reader.at(value)}`}`;
+    const here =
+      read === undefined
+        ? ''
+        : `, ${read.reader.label}${value === undefined ? '' : `: ${read.reader.at(value)}`}`;
     slider.setAttribute('aria-valuetext', `${said}${here}`);
     if (value === undefined || !shown) {
       cover(Infinity, -Infinity);
@@ -174,7 +199,12 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
 
     const seen = view();
     const { box, left, right, bottom } = seen;
-    const over = pointer.x >= left && pointer.x <= right && pointer.y >= box.top && pointer.y <= bottom && box.width > 0;
+    const over =
+      pointer.x >= left &&
+      pointer.x <= right &&
+      pointer.y >= box.top &&
+      pointer.y <= bottom &&
+      box.width > 0;
     const value = over ? start + ((pointer.x - box.left) / box.width) * (end - start) : undefined;
     if (value === cursor.value()) {
       draw(value, seen);
@@ -214,10 +244,13 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   // Up and Down take the row above or below; with none chosen, the first in view. The table scrolls to it.
   const choose = (by: -1 | 1) => {
     const rows = laneRows();
-    const top = (region?.getBoundingClientRect().top ?? 0) + (root.closest('th')!.getBoundingClientRect().height);
+    const top =
+      (region?.getBoundingClientRect().top ?? 0) +
+      root.closest('th')!.getBoundingClientRect().height;
     const at = rows.findIndex(({ reader }) => reader.row === row);
     const inView = rows.findIndex(({ element }) => element.getBoundingClientRect().top >= top - 1);
-    const next = rows[at < 0 ? Math.max(0, inView) : Math.min(rows.length - 1, Math.max(0, at + by))];
+    const next =
+      rows[at < 0 ? Math.max(0, inView) : Math.min(rows.length - 1, Math.max(0, at + by))];
     if (next === undefined) {
       return;
     }
@@ -317,10 +350,13 @@ function track(root: HTMLElement, cursor: AxisCursor, words: (time: number) => s
   const table = region?.querySelector(':scope > table');
   const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scroll);
   // A column made narrower or wider has room for other times. A drag of its edge does this with no render.
-  const column = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-    fit();
-    draw(cursor.value());
-  });
+  const column =
+    typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => {
+          fit();
+          draw(cursor.value());
+        });
   column?.observe(root);
   sizes?.observe(area);
   if (table != null) {
@@ -363,7 +399,16 @@ export function AxisHead({ cursor, label, ...rest }: AxisHeadProps) {
   return (
     <span {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="axis-head">
       {ticks.map((tick) => (
-        <span key={tick.at} className={styles.tick} aria-hidden="true" data-ov-part="tick" data-ov-align={tick.at < END_SHARE ? 'start' : tick.at > 1 - END_SHARE ? 'end' : undefined} style={{ '--_at': tick.at }}>
+        <span
+          key={tick.at}
+          className={styles.tick}
+          aria-hidden="true"
+          data-ov-part="tick"
+          data-ov-align={
+            tick.at < END_SHARE ? 'start' : tick.at > 1 - END_SHARE ? 'end' : undefined
+          }
+          style={{ '--_at': tick.at }}
+        >
           {tick.text}
         </span>
       ))}

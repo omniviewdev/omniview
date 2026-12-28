@@ -1,14 +1,34 @@
-import { Badge, Icon, SEVERITIES, SEVERITY_PRESENTATION, Stack, Text, formatSeverity } from '@omniviewdev/kit';
+import {
+  Badge,
+  Icon,
+  SEVERITIES,
+  SEVERITY_PRESENTATION,
+  Stack,
+  Text,
+  formatSeverity,
+} from '@omniviewdev/kit';
 import styles from './Badge.examples.module.css';
 
 /** A glyph with a name and no text: the name is what a screen reader says and the whole of the tip (a tip is a name). Hover it, or Tab to it, to read it. A sentence goes in `description`: assistive technology reads it after the name, and it is never drawn or shown in the tip. */
-export const Glyph = () => <Badge icon="lock" label="Value not kept" description="The value of this label is not kept." />;
+export const Glyph = () => (
+  <Badge icon="lock" label="Value not kept" description="The value of this label is not kept." />
+);
 
 /** A sentence for the tip as a second line, as other surfaces still carry one: `detail` is the tip's second line and the description. */
-export const Detailed = () => <Badge icon="shield" label="Sensitive" detail="Only identity and relationships are recorded." />;
+export const Detailed = () => (
+  <Badge icon="shield" label="Sensitive" detail="Only identity and relationships are recorded." />
+);
 
 /** A number that was cut: a plus follows it, and the name says `or more`. A tone draws the chip's edge and fill. */
-export const AtLeast = () => <Badge count={250} atLeast tone="warning" label="Row limit" description="More exist than are shown." />;
+export const AtLeast = () => (
+  <Badge
+    count={250}
+    atLeast
+    tone="warning"
+    label="Row limit"
+    description="More exist than are shown."
+  />
+);
 
 /** A time that is known only as a range, as the lists draw one: a tilde, with the range in the name and the tip. With a count, how many things have one. */
 export const Range = () => (
@@ -22,10 +42,20 @@ export const Range = () => (
 export const GlyphAndCount = () => <Badge icon="eye-off" count={3} label="Not observed" />;
 
 /** Live: the glyph pulses. Under reduced motion it holds still, and the name still says it. */
-export const Live = () => <Badge icon="dot" pulse tone="success" label="Live" description="Following now." />;
+export const Live = () => (
+  <Badge icon="dot" pulse tone="success" label="Live" description="Following now." />
+);
 
 /** Work under way: the glyph turns. */
-export const Working = () => <Badge icon="loader-circle" spin tone="info" label="Starting" description="Recording has begun." />;
+export const Working = () => (
+  <Badge
+    icon="loader-circle"
+    spin
+    tone="info"
+    label="Starting"
+    description="Recording has begun."
+  />
+);
 
 /** The tones of a state, each with the glyph that says it: a tone is never the only cue. */
 export const Tones = () => (
@@ -52,7 +82,13 @@ export const InRow = () => (
 const tokenName = (reference: string): string => reference.slice(4, -1);
 
 /** One theme's panel of the scale: the six steps, quietest to loudest, each as its glyph in its ink, its word, the colour it is drawn in, and its badge alone and with a count. */
-function SeverityPanel({ theme, title }: { readonly theme: 'void' | 'light'; readonly title: string }) {
+function SeverityPanel({
+  theme,
+  title,
+}: {
+  readonly theme: 'void' | 'light';
+  readonly title: string;
+}) {
   return (
     <section className={styles.panel} data-ov-theme={theme} aria-label={title}>
       <Text variant="title">{title}</Text>

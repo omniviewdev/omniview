@@ -13,7 +13,10 @@ let anyFooter = false;
 const observers = new Set<(entries: never[]) => void>();
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 800,
+  });
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
     configurable: true,
     get(this: HTMLElement) {
@@ -21,29 +24,41 @@ beforeAll(() => {
         return height;
       }
 
-      const footer = this.closest('[data-ov-part="graph-canvas"]')?.querySelector('[data-ov-part="reductions"]');
-      const takes = anyFooter ? footer !== null && footer !== undefined : footer?.textContent?.includes('Collapse') === true;
+      const footer = this.closest('[data-ov-part="graph-canvas"]')?.querySelector(
+        '[data-ov-part="reductions"]',
+      );
+      const takes = anyFooter
+        ? footer !== null && footer !== undefined
+        : footer?.textContent?.includes('Collapse') === true;
       return height - (takes ? FOOTER : 0);
     },
   });
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: (entries: never[]) => void) {
-      observers.add(callback);
-    }
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: (entries: never[]) => void) {
+        observers.add(callback);
+      }
 
-    observe() {
-      return undefined;
-    }
+      observe() {
+        return undefined;
+      }
 
-    unobserve() {
-      return undefined;
-    }
+      unobserve() {
+        return undefined;
+      }
 
-    disconnect() {
-      return undefined;
-    }
-  });
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
 });
 
 afterEach(() => {
@@ -53,7 +68,8 @@ afterEach(() => {
   anyFooter = false;
 });
 
-const poseOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-camera]')?.style.transform;
+const poseOf = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>('[data-ov-camera]')?.style.transform;
 const scaleOf = (pose: string | undefined) => Number(/matrix\(([^,]+),/u.exec(pose ?? '')?.[1]);
 
 /** What the browser does after a layout: the observer of each canvas reports the sizes it now has. */
@@ -65,19 +81,49 @@ function observe(): void {
   });
 }
 
-const loose: CanvasNode = { id: 'loose', kind: 'application', label: 'loose', step: 1, state: 'present' };
+const loose: CanvasNode = {
+  id: 'loose',
+  kind: 'application',
+  label: 'loose',
+  step: 1,
+  state: 'present',
+};
 
 // A fit of this many resources is below full zoom in the box, where a frame's own button is too small to press and the footer offers the command instead.
 const release = graphScenarios.cluster250();
 const framed = release.nodes.find((node) => node.groupId !== undefined)!.id;
 
 function canvas(selectedId?: string) {
-  return <GraphCanvas state="ready" label="Release" nodes={[...release.nodes, loose]} edges={release.edges} groups={release.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" selectedId={selectedId} onSelect={() => undefined} onCollapse={() => undefined} />;
+  return (
+    <GraphCanvas
+      state="ready"
+      label="Release"
+      nodes={[...release.nodes, loose]}
+      edges={release.edges}
+      groups={release.groups}
+      kinds={FLOW_KINDS}
+      nouns={SAMPLE_NOUNS}
+      layout="flow"
+      selectedId={selectedId}
+      onSelect={() => undefined}
+      onCollapse={() => undefined}
+    />
+  );
 }
 
 describe('the view of a flow when its box changes size', () => {
   it('keeps fit and list access in a wide panel without duplicating the full zoom controls', () => {
-    const props = { state: 'ready', layout: 'flow', label: 'Release', nodes: [loose], edges: [], kinds: FLOW_KINDS, nouns: SAMPLE_NOUNS, onSelect: vi.fn(), onViewChange: vi.fn() } as const;
+    const props = {
+      state: 'ready',
+      layout: 'flow',
+      label: 'Release',
+      nodes: [loose],
+      edges: [],
+      kinds: FLOW_KINDS,
+      nouns: SAMPLE_NOUNS,
+      onSelect: vi.fn(),
+      onViewChange: vi.fn(),
+    } as const;
     const view = render(<GraphCanvas {...props} />);
     expect(view.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
     view.rerender(<GraphCanvas {...props} presentation="panel" />);
@@ -88,7 +134,9 @@ describe('the view of a flow when its box changes size', () => {
   });
 
   it('fits a view the person has not moved to the new box, and keeps one they moved', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
     const { container } = render(canvas());
     const fitted = poseOf(container);
     expect(fitted).toMatch(/^matrix\(/u);
@@ -116,7 +164,9 @@ describe('the view of a flow when its box changes size', () => {
     const { container, rerender } = render(canvas());
     const fitted = poseOf(container);
     expect(fitted).toMatch(/^matrix\(/u);
-    const collapse = () => container.querySelector('[data-ov-part="reductions"]')?.textContent?.includes('Collapse') === true;
+    const collapse = () =>
+      container.querySelector('[data-ov-part="reductions"]')?.textContent?.includes('Collapse') ===
+      true;
     expect(collapse()).toBe(false);
 
     // A node in a frame: the footer offers to collapse the frame, and the viewport row has that much less.
@@ -153,15 +203,44 @@ describe('the view of a flow the person panned', () => {
 describe('the fit tool of a flow', () => {
   const chain = graphScenarios.dependencies();
   const offered = (viewport: { x: number; y: number; k: number }) => {
-    const view = render(<GraphCanvas state="ready" label="Release" nodes={chain.nodes} edges={chain.edges} groups={chain.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" viewport={viewport} onSelect={() => undefined} />);
-    const result = view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered') === 'true';
+    const view = render(
+      <GraphCanvas
+        state="ready"
+        label="Release"
+        nodes={chain.nodes}
+        edges={chain.edges}
+        groups={chain.groups}
+        kinds={FLOW_KINDS}
+        nouns={SAMPLE_NOUNS}
+        layout="flow"
+        viewport={viewport}
+        onSelect={() => undefined}
+      />,
+    );
+    const result =
+      view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered') === 'true';
     cleanup();
     return result;
   };
 
   const fitted = () => {
-    const view = render(<GraphCanvas state="ready" label="Release" nodes={chain.nodes} edges={chain.edges} groups={chain.groups} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />);
-    const [k, , , , x, y] = /matrix\(([^)]+)\)/u.exec(poseOf(view.container)!)![1]!.split(',').map(Number);
+    const view = render(
+      <GraphCanvas
+        state="ready"
+        label="Release"
+        nodes={chain.nodes}
+        edges={chain.edges}
+        groups={chain.groups}
+        kinds={FLOW_KINDS}
+        nouns={SAMPLE_NOUNS}
+        layout="flow"
+        onSelect={() => undefined}
+      />,
+    );
+    const [k, , , , x, y] = /matrix\(([^)]+)\)/u
+      .exec(poseOf(view.container)!)![1]!
+      .split(',')
+      .map(Number);
     cleanup();
     return { k: k!, x: x!, y: y! };
   };
@@ -180,8 +259,33 @@ describe('the fit tool of a flow', () => {
   });
   it('is offered for an untouched view once Tidy has put cards below the edge', () => {
     const hub = { ...loose, id: 'hub', label: 'hub' };
-    const leaves = Array.from({ length: 40 }, (_, i) => ({ ...loose, id: `leaf-${String(i)}`, label: `leaf ${String(i)}`, step: 2, fold: { stackAt: 100 } }));
-    const tree = (n: number) => <GraphCanvas state="ready" label="Release" nodes={[hub, ...leaves.slice(0, n)]} edges={leaves.slice(0, n).map((leaf) => ({ id: leaf.id, from: 'hub', to: leaf.id, role: 'flow' as const, state: 'present' as const }))} kinds={FLOW_KINDS} nouns={SAMPLE_NOUNS} layout="flow" onSelect={() => undefined} />;
+    const leaves = Array.from({ length: 40 }, (_, i) => ({
+      ...loose,
+      id: `leaf-${String(i)}`,
+      label: `leaf ${String(i)}`,
+      step: 2,
+      fold: { stackAt: 100 },
+    }));
+    const tree = (n: number) => (
+      <GraphCanvas
+        state="ready"
+        label="Release"
+        nodes={[hub, ...leaves.slice(0, n)]}
+        edges={leaves
+          .slice(0, n)
+          .map((leaf) => ({
+            id: leaf.id,
+            from: 'hub',
+            to: leaf.id,
+            role: 'flow' as const,
+            state: 'present' as const,
+          }))}
+        kinds={FLOW_KINDS}
+        nouns={SAMPLE_NOUNS}
+        layout="flow"
+        onSelect={() => undefined}
+      />
+    );
     const view = render(tree(3));
     view.rerender(tree(40));
     fireEvent.click(view.getByRole('button', { name: 'Tidy' }));

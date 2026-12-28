@@ -11,15 +11,24 @@ const examples = [
 ] as const;
 
 describe('distributed author examples', () => {
-  it.each(examples)('%s/%s/%s passes plugin admission', (directory, owner, variant, role, paint) => {
-    const path = join(import.meta.dirname, '../../../ui-next/plugins/fixture', directory, 'themes', `${owner}.theme.json`);
-    const family = JSON.parse(readFileSync(path, 'utf8'));
-    const result = compileThemeVariant(family, variant, { owner });
-    if (!result.ok) {
-      throw new Error(JSON.stringify(result.errors));
-    }
+  it.each(examples)(
+    '%s/%s/%s passes plugin admission',
+    (directory, owner, variant, role, paint) => {
+      const path = join(
+        import.meta.dirname,
+        '../../../ui-next/plugins/fixture',
+        directory,
+        'themes',
+        `${owner}.theme.json`,
+      );
+      const family = JSON.parse(readFileSync(path, 'utf8'));
+      const result = compileThemeVariant(family, variant, { owner });
+      if (!result.ok) {
+        throw new Error(JSON.stringify(result.errors));
+      }
 
-    expect(result.definition.id).toBe(`plugin:${owner}/${owner}/${variant}`);
-    expect(result.definition.colors[role]).toBe(paint);
-  });
+      expect(result.definition.id).toBe(`plugin:${owner}/${owner}/${variant}`);
+      expect(result.definition.colors[role]).toBe(paint);
+    },
+  );
 });

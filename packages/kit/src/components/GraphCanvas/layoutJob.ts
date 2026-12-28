@@ -1,4 +1,11 @@
-import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout, type PlacedEdge, type PlacedNode } from './layout';
+import {
+  layoutGraph,
+  tidyGraph,
+  type FlowOptions,
+  type GraphLayout,
+  type PlacedEdge,
+  type PlacedNode,
+} from './layout';
 import type { GraphModel } from './model';
 import { flowWordPlaces, type WordPlaces } from './scene';
 import { shapeOpened, type ShapedGraph, type ShapeInput } from './shape';
@@ -9,8 +16,20 @@ import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
  * change of them asks for no new layout.
  */
 export type LayoutJob = { readonly slots?: readonly GraphSlot[] | undefined } & (
-  | { readonly op: 'layout'; readonly model: GraphModel; readonly steps: number; readonly flow: FlowOptions; readonly seed: GraphLayout | undefined }
-  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: GraphLayout });
+  | {
+      readonly op: 'layout';
+      readonly model: GraphModel;
+      readonly steps: number;
+      readonly flow: FlowOptions;
+      readonly seed: GraphLayout | undefined;
+    }
+  | {
+      readonly op: 'tidy';
+      readonly model: GraphModel;
+      readonly flow: FlowOptions;
+      readonly previous: GraphLayout;
+    }
+);
 
 export type ShapeJob = { readonly op: 'shape'; readonly input: ShapeInput };
 
@@ -39,14 +58,32 @@ export function sameJob(a: EngineJob, b: EngineJob): boolean {
       }
 
       const [x, y] = [a.input, b.input];
-      return x.nodes === y.nodes && x.edges === y.edges && x.groups === y.groups && x.centreId === y.centreId && x.selectedId === y.selectedId
-        && x.selectedEdgeId === y.selectedEdgeId && x.protectedIds === y.protectedIds && x.expanded === y.expanded && x.expandedGroups === y.expandedGroups && x.budget === y.budget;
+      return (
+        x.nodes === y.nodes &&
+        x.edges === y.edges &&
+        x.groups === y.groups &&
+        x.centreId === y.centreId &&
+        x.selectedId === y.selectedId &&
+        x.selectedEdgeId === y.selectedEdgeId &&
+        x.protectedIds === y.protectedIds &&
+        x.expanded === y.expanded &&
+        x.expandedGroups === y.expandedGroups &&
+        x.budget === y.budget
+      );
     }
 
     case 'tidy':
-      return b.op === 'tidy' && a.model === b.model && a.flow === b.flow && a.previous === b.previous;
+      return (
+        b.op === 'tidy' && a.model === b.model && a.flow === b.flow && a.previous === b.previous
+      );
     case 'layout':
-      return b.op === 'layout' && a.model === b.model && a.flow === b.flow && a.steps === b.steps && a.seed === b.seed;
+      return (
+        b.op === 'layout' &&
+        a.model === b.model &&
+        a.flow === b.flow &&
+        a.steps === b.steps &&
+        a.seed === b.seed
+      );
   }
 }
 
@@ -56,22 +93,47 @@ export function sameJob(a: EngineJob, b: EngineJob): boolean {
  */
 export type WireLayout =
   | { readonly token: number; readonly layout?: GraphLayout }
-  | { readonly token: number; readonly base: number; readonly relabelled: Required<Pick<GraphLayout, 'nodes' | 'groups' | 'groupPaths'>> };
+  | {
+      readonly token: number;
+      readonly base: number;
+      readonly relabelled: Required<Pick<GraphLayout, 'nodes' | 'groups' | 'groupPaths'>>;
+    };
 
 export type WireJob =
-  | { readonly op: 'layout'; readonly model: GraphModel; readonly steps: number; readonly flow: FlowOptions; readonly seed: WireLayout | undefined; readonly slots: LayoutJob['slots'] }
-  | { readonly op: 'tidy'; readonly model: GraphModel; readonly flow: FlowOptions; readonly previous: WireLayout; readonly slots: LayoutJob['slots'] }
+  | {
+      readonly op: 'layout';
+      readonly model: GraphModel;
+      readonly steps: number;
+      readonly flow: FlowOptions;
+      readonly seed: WireLayout | undefined;
+      readonly slots: LayoutJob['slots'];
+    }
+  | {
+      readonly op: 'tidy';
+      readonly model: GraphModel;
+      readonly flow: FlowOptions;
+      readonly previous: WireLayout;
+      readonly slots: LayoutJob['slots'];
+    }
   | WireShape;
 
 /** What a shaping needs besides its nodes and lines, which cross before it (`WirePart`). The choices hold sets, which JSON has not. */
-export type WireShape = { readonly op: 'shape'; readonly rest: Omit<ShapeInput, 'nodes' | 'edges'> };
+export type WireShape = {
+  readonly op: 'shape';
+  readonly rest: Omit<ShapeInput, 'nodes' | 'edges'>;
+};
 
 /**
  * The nodes and lines of a shaping cross as strings: at 4,096 nodes and 13,884 lines WebKit takes 1 ms to write them and 11 ms to clone the same objects. They are
  * written in parts, so that the page can stop between two of them. JSON has no Infinity, NaN or -0, which mean something to the shaper (a `stackAt` of Infinity never
  * stacks), so a node that holds one crosses in `exact` as well, cloned whole, by its index. Lines hold no numbers.
  */
-export type WirePart = { readonly nodes: string; readonly exact: ReadonlyArray<readonly [index: number, node: CanvasNode]> } | { readonly edges: string };
+export type WirePart =
+  | {
+      readonly nodes: string;
+      readonly exact: ReadonlyArray<readonly [index: number, node: CanvasNode]>;
+    }
+  | { readonly edges: string };
 
 /** The nodes or lines of one part: a small share of a millisecond to write. */
 const PART = 256;
@@ -86,7 +148,13 @@ export function* wireOriginals({ nodes, edges }: ShapeInput): Generator<WirePart
     const exact: Array<readonly [number, CanvasNode]> = [];
     const part = nodes.slice(start, start + PART);
     for (const [i, node] of part.entries()) {
-      if (!plain(node.step) || !plain(node.tier) || !plain(node.hiddenConnections) || !plain(node.fold?.stackAt) || !plain(node.findings?.count)) {
+      if (
+        !plain(node.step) ||
+        !plain(node.tier) ||
+        !plain(node.hiddenConnections) ||
+        !plain(node.fold?.stackAt) ||
+        !plain(node.findings?.count)
+      ) {
         exact.push([start + i, node]);
       }
     }
@@ -113,7 +181,10 @@ export type ToWorker =
 export type WireList<T> = { readonly from: Int32Array; readonly made: readonly T[] };
 
 /** The routing state stays in the worker with the layout: only the next layout reads it. A page without its worker routes the lines afresh and moves no card. */
-export type WireAnswer = Omit<GraphLayout, 'nodes' | 'byId' | 'edges' | 'routing'> & { readonly nodes: WireList<PlacedNode>; readonly edges: WireList<PlacedEdge> };
+export type WireAnswer = Omit<GraphLayout, 'nodes' | 'byId' | 'edges' | 'routing'> & {
+  readonly nodes: WireList<PlacedNode>;
+  readonly edges: WireList<PlacedEdge>;
+};
 
 export type WireShaped = Omit<ShapedGraph, 'nodes' | 'edges' | 'groups'> & {
   readonly nodes: WireList<ShapedGraph['nodes'][number]>;
@@ -122,9 +193,20 @@ export type WireShaped = Omit<ShapedGraph, 'nodes' | 'edges' | 'groups'> & {
 };
 
 export type FromWorker =
-  | { readonly type: 'done'; readonly id: number; readonly layout: WireAnswer; readonly words: WordPlaces }
+  | {
+      readonly type: 'done';
+      readonly id: number;
+      readonly layout: WireAnswer;
+      readonly words: WordPlaces;
+    }
   | { readonly type: 'shaped'; readonly id: number; readonly shaped: WireShaped }
-  | { readonly type: 'failed'; readonly id: number; readonly name: string; readonly message: string; readonly stack: string | undefined };
+  | {
+      readonly type: 'failed';
+      readonly id: number;
+      readonly name: string;
+      readonly message: string;
+      readonly stack: string | undefined;
+    };
 
 function wireList<T>(items: readonly T[], input: readonly T[]): WireList<T> {
   const index = new Map<T, number>();
@@ -151,25 +233,40 @@ function restore<T>({ from, made }: WireList<T>, input: readonly T[]): readonly 
   }
 
   let next = 0;
-  return Array.from(from, (at) => at < 0 ? made[next++]! : input[at]!);
+  return Array.from(from, (at) => (at < 0 ? made[next++]! : input[at]!));
 }
 
 /** The shaped graph with the caller's own nodes, lines and frames in it. */
 export function restoreShaped(shaped: WireShaped, input: ShapeInput): ShapedGraph {
-  return { ...shaped, nodes: restore(shaped.nodes, input.nodes), edges: restore(shaped.edges, input.edges), groups: restore(shaped.groups, input.groups ?? []) };
+  return {
+    ...shaped,
+    nodes: restore(shaped.nodes, input.nodes),
+    edges: restore(shaped.edges, input.edges),
+    groups: restore(shaped.groups, input.groups ?? []),
+  };
 }
 
 /** The layout with the cards and lines of `previous`, the layout the job was seeded with, wherever the worker kept them. */
 export function restoreLayout(answer: WireAnswer, previous: GraphLayout | undefined): GraphLayout {
   const nodes = restore(answer.nodes, previous?.nodes ?? []);
-  return { ...answer, nodes, byId: indexNodes(nodes), edges: restore(answer.edges, previous?.edges ?? []) };
+  return {
+    ...answer,
+    nodes,
+    byId: indexNodes(nodes),
+    edges: restore(answer.edges, previous?.edges ?? []),
+  };
 }
 
 /**
  * The places the worker found for the words of a layout's lines, and what else they were found from. A drawing of the layout with anything else finds them again.
  * Never the job: it holds the layout before, which is a key here too, so each layout would keep every one before it.
  */
-type FoundWords = { readonly model: GraphModel; readonly docked: FlowOptions['docked']; readonly slots: LayoutJob['slots']; readonly words: WordPlaces };
+type FoundWords = {
+  readonly model: GraphModel;
+  readonly docked: FlowOptions['docked'];
+  readonly slots: LayoutJob['slots'];
+  readonly words: WordPlaces;
+};
 
 const foundWords = new WeakMap<GraphLayout, FoundWords>();
 
@@ -182,9 +279,16 @@ export function keepWords(layout: GraphLayout, found: FoundWords): void {
   foundWords.set(layout, found);
 }
 
-export function wordsFound(layout: GraphLayout, model: GraphModel, docked: FlowOptions['docked'], slots: LayoutJob['slots']): WordPlaces | undefined {
+export function wordsFound(
+  layout: GraphLayout,
+  model: GraphModel,
+  docked: FlowOptions['docked'],
+  slots: LayoutJob['slots'],
+): WordPlaces | undefined {
   const found = foundWords.get(layout);
-  return found?.model === model && found.docked === docked && found.slots === slots ? found.words : undefined;
+  return found?.model === model && found.docked === docked && found.slots === slots
+    ? found.words
+    : undefined;
 }
 
 function indexNodes(nodes: GraphLayout['nodes']): GraphLayout['byId'] {
@@ -193,14 +297,20 @@ function indexNodes(nodes: GraphLayout['nodes']): GraphLayout['byId'] {
 
 function wireAnswer(layout: GraphLayout, previous: GraphLayout | undefined): WireAnswer {
   const { nodes, byId: _byId, edges, routing: _routing, ...rest } = layout;
-  return { ...rest, nodes: wireList(nodes, previous?.nodes ?? []), edges: wireList(edges, previous?.edges ?? []) };
+  return {
+    ...rest,
+    nodes: wireList(nodes, previous?.nodes ?? []),
+    edges: wireList(edges, previous?.edges ?? []),
+  };
 }
 
 /**
  * The worker's side of the protocol. It keeps every layout it made, and every seed it was sent whole, under its token, so that a seed crosses once;
  * the page drops a token when it lets the layout go (`layoutClient.ts`). A shaped graph is not kept.
  */
-export function serveLayouts(post: (message: FromWorker, transfer: Transferable[]) => void): (message: ToWorker) => void {
+export function serveLayouts(
+  post: (message: FromWorker, transfer: Transferable[]) => void,
+): (message: ToWorker) => void {
   const held = new Map<number, GraphLayout>();
   const parts = new Map<number, { readonly nodes: CanvasNode[]; readonly edges: CanvasEdge[] }>();
   const resolve = (wire: WireLayout): GraphLayout => {
@@ -248,11 +358,11 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
       }
 
       if ('edges' in part) {
-        originals.edges.push(...JSON.parse(part.edges) as CanvasEdge[]);
+        originals.edges.push(...(JSON.parse(part.edges) as CanvasEdge[]));
         return;
       }
 
-      originals.nodes.push(...JSON.parse(part.nodes) as CanvasNode[]);
+      originals.nodes.push(...(JSON.parse(part.nodes) as CanvasNode[]));
       for (const [index, node] of part.exact) {
         originals.nodes[index] = node;
       }
@@ -266,21 +376,40 @@ export function serveLayouts(post: (message: FromWorker, transfer: Transferable[
         const input: ShapeInput = { nodes: [], edges: [], ...parts.get(id), ...job.rest };
         parts.delete(id);
         const drawn = shapeOpened(input);
-        const shaped: WireShaped = { ...drawn, nodes: wireList(drawn.nodes, input.nodes), edges: wireList(drawn.edges, input.edges), groups: wireList(drawn.groups, input.groups ?? []) };
-        post({ type: 'shaped', id, shaped }, [shaped.nodes.from.buffer, shaped.edges.from.buffer, shaped.groups.from.buffer]);
+        const shaped: WireShaped = {
+          ...drawn,
+          nodes: wireList(drawn.nodes, input.nodes),
+          edges: wireList(drawn.edges, input.edges),
+          groups: wireList(drawn.groups, input.groups ?? []),
+        };
+        post({ type: 'shaped', id, shaped }, [
+          shaped.nodes.from.buffer,
+          shaped.edges.from.buffer,
+          shaped.groups.from.buffer,
+        ]);
         return;
       }
 
       const wire = job.op === 'tidy' ? job.previous : job.seed;
       const previous = wire === undefined ? undefined : resolve(wire);
-      const layout = job.op === 'tidy' ? runJob({ ...job, previous: previous! }) : runJob({ ...job, seed: previous });
+      const layout =
+        job.op === 'tidy'
+          ? runJob({ ...job, previous: previous! })
+          : runJob({ ...job, seed: previous });
       held.set(id, layout);
       const answer = wireAnswer(layout, previous);
       const words = flowWordPlaces(job.model, layout, job.flow.docked, job.slots);
-      post({ type: 'done', id, layout: answer, words }, [answer.nodes.from.buffer, answer.edges.from.buffer, words.buffer]);
+      post({ type: 'done', id, layout: answer, words }, [
+        answer.nodes.from.buffer,
+        answer.edges.from.buffer,
+        words.buffer,
+      ]);
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
-      post({ type: 'failed', id, name: failure.name, message: failure.message, stack: failure.stack }, []);
+      post(
+        { type: 'failed', id, name: failure.name, message: failure.message, stack: failure.stack },
+        [],
+      );
     }
   };
 }

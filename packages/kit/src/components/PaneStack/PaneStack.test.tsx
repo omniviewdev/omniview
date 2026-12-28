@@ -25,15 +25,18 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {
     queue = [];
   });
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(run: () => void) {
-      resized.push(run);
-    }
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(run: () => void) {
+        resized.push(run);
+      }
 
-    observe = () => undefined;
-    unobserve = () => undefined;
-    disconnect = () => undefined;
-  });
+      observe = () => undefined;
+      unobserve = () => undefined;
+      disconnect = () => undefined;
+    },
+  );
 });
 
 afterEach(() => {
@@ -47,8 +50,28 @@ afterEach(() => {
 });
 
 const PANES: readonly PaneStackPane[] = [
-  { id: 'one', title: 'One', weight: 1, defaultWeight: 1, collapsed: false, children: <button type="button">In one</button> },
-  { id: 'two', title: 'Two', weight: 1, defaultWeight: 1, collapsed: false, status: { role: 'error', label: '2 failed' }, current: true, actions: <button type="button">Add</button>, end: <button type="button">End</button>, closedTitle: { 'data-stop': '' }, 'data-region': 'two', children: <button type="button">In two</button> },
+  {
+    id: 'one',
+    title: 'One',
+    weight: 1,
+    defaultWeight: 1,
+    collapsed: false,
+    children: <button type="button">In one</button>,
+  },
+  {
+    id: 'two',
+    title: 'Two',
+    weight: 1,
+    defaultWeight: 1,
+    collapsed: false,
+    status: { role: 'error', label: '2 failed' },
+    current: true,
+    actions: <button type="button">Add</button>,
+    end: <button type="button">End</button>,
+    closedTitle: { 'data-stop': '' },
+    'data-region': 'two',
+    children: <button type="button">In two</button>,
+  },
 ];
 
 const onChange = vi.fn();
@@ -72,14 +95,26 @@ function Stack({ initial }: { readonly initial: readonly PaneStackPane[] }) {
 
 function setup(change: Partial<PaneStackPane> = {}, extra: readonly PaneStackPane[] = []) {
   onChange.mockClear();
-  const { container } = render(<Stack initial={[PANES[0]!, { ...PANES[1]!, ...change }, ...extra]} />);
+  const { container } = render(
+    <Stack initial={[PANES[0]!, { ...PANES[1]!, ...change }, ...extra]} />,
+  );
   draws.mockClear();
   const stack = container.querySelector<HTMLElement>('[data-stack]')!;
-  return { container, stack, tracks: () => stack.style.gridTemplateRows || stack.style.getPropertyValue('--_tracks'), title: (name: string) => screen.getByRole('button', { name }), edge: () => screen.getByRole('separator') };
+  return {
+    container,
+    stack,
+    tracks: () => stack.style.gridTemplateRows || stack.style.getPropertyValue('--_tracks'),
+    title: (name: string) => screen.getByRole('button', { name }),
+    edge: () => screen.getByRole('separator'),
+  };
 }
 
 /** jsdom has no PointerEvent, so a mouse event carries what the splitter reads. */
-function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture', clientY = 0) {
+function pointer(
+  target: Element,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture',
+  clientY = 0,
+) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientY });
   Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
   fireEvent(target, event);
@@ -102,22 +137,41 @@ describe('PaneStack', () => {
     expect(two.dataset.region).toBe('two');
     expect(title('Two').parentElement?.tagName).toBe('H2');
     expect(title('Two').getAttribute('aria-expanded')).toBe('true');
-    expect(document.getElementById(title('Two').getAttribute('aria-controls')!)?.textContent).toBe('In two');
+    expect(document.getElementById(title('Two').getAttribute('aria-controls')!)?.textContent).toBe(
+      'In two',
+    );
     // What a closed pane has to say is not said by an open one.
     expect(within(two).queryByText('2 failed')).toBeNull();
     expect(title('Two').hasAttribute('aria-current')).toBe(false);
     expect(title('Two').hasAttribute('data-stop')).toBe(false);
     expect(title('Two').hasAttribute('aria-describedby')).toBe(false);
-    expect((await axe.run(container, { rules: { region: { enabled: false }, 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    expect(
+      (
+        await axe.run(container, {
+          rules: { region: { enabled: false }, 'color-contrast': { enabled: false } },
+        })
+      ).violations,
+    ).toEqual([]);
   });
 
   it('gives every element an id of its own, whatever the panes are called', () => {
-    const { container } = render(<PaneStack onChange={onChange} panes={['orders', 'orders-title', 'orders-status', 'orders-note'].map((id) => ({ ...PANES[0]!, id, note: 'Note', collapsed: true, status: { role: 'error', label: 'Bad' } }))} />);
+    const { container } = render(
+      <PaneStack
+        onChange={onChange}
+        panes={['orders', 'orders-title', 'orders-status', 'orders-note'].map((id) => ({
+          ...PANES[0]!,
+          id,
+          note: 'Note',
+          collapsed: true,
+          status: { role: 'error', label: 'Bad' },
+        }))}
+      />,
+    );
     const ids = [...container.querySelectorAll('[id]')].map((element) => element.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('a closed pane is its header: no body, no edge and no actions, its status, its mark and its title\'s attributes', async () => {
+  it("a closed pane is its header: no body, no edge and no actions, its status, its mark and its title's attributes", async () => {
     const { container, tracks, title } = setup({ collapsed: true });
     expect(tracks()).toBe('41px 500px 32px 0px 1fr');
     expect(screen.queryByText('In two')).toBeNull();
@@ -127,23 +181,34 @@ describe('PaneStack', () => {
     expect(screen.getByText('2 failed')).toBeTruthy();
     // The status is why the pane is worth opening, so the title says it to a reader, and a tip has all of it when it is cut.
     expect(title('Two')).toBe(screen.getByRole('button', { name: 'Two', description: '2 failed' }));
-    expect(screen.getByText('2 failed').closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('2 failed');
+    expect(screen.getByText('2 failed').closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe(
+      '2 failed',
+    );
     expect(title('Two').getAttribute('aria-expanded')).toBe('false');
     expect(title('Two').hasAttribute('aria-controls')).toBe(false);
     expect(title('Two').getAttribute('aria-current')).toBe('true');
     expect(title('Two').hasAttribute('data-stop')).toBe(true);
-    expect((await axe.run(container, { rules: { region: { enabled: false }, 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    expect(
+      (
+        await axe.run(container, {
+          rules: { region: { enabled: false }, 'color-contrast': { enabled: false } },
+        })
+      ).violations,
+    ).toEqual([]);
   });
 
   it('a press on a title closes and opens it, and keeps its weight', () => {
     const { title, tracks } = setup({ weight: 3 });
     fireEvent.click(title('Two'));
-    expect(onChange).toHaveBeenLastCalledWith({ one: { weight: 1, collapsed: false }, two: { weight: 3, collapsed: true } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      one: { weight: 1, collapsed: false },
+      two: { weight: 3, collapsed: true },
+    });
     fireEvent.click(title('Two'));
     expect(tracks()).toBe('41px 125px 32px 375px 1fr');
   });
 
-  it('the title\'s keys: Left closes, Right opens, Up and Down go to the next title', () => {
+  it("the title's keys: Left closes, Right opens, Up and Down go to the next title", () => {
     const { title } = setup();
     title('Two').focus();
     fireEvent.keyDown(title('Two'), { key: 'ArrowRight' });
@@ -166,7 +231,9 @@ describe('the edge between two panes', () => {
     const { edge } = setup();
     expect(edge().getAttribute('aria-label')).toBe('Resize One and Two');
     expect(edge().getAttribute('aria-orientation')).toBe('horizontal');
-    expect(['aria-valuemin', 'aria-valuenow', 'aria-valuemax'].map((name) => edge().getAttribute(name))).toEqual(['88', '250', '412']);
+    expect(
+      ['aria-valuemin', 'aria-valuenow', 'aria-valuemax'].map((name) => edge().getAttribute(name)),
+    ).toEqual(['88', '250', '412']);
     expect(edge().getAttribute('aria-valuetext')).toBe('One 250 pixels, Two 250 pixels');
   });
 
@@ -189,32 +256,41 @@ describe('the edge between two panes', () => {
     expect(draws).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     pointer(edge(), 'pointerup', 50);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ one: { weight: 1.2, collapsed: false }, two: { weight: 0.8, collapsed: false } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      one: { weight: 1.2, collapsed: false },
+      two: { weight: 0.8, collapsed: false },
+    });
     expect(tracks()).toBe('41px 300px 32px 200px 1fr');
     expect(edge().getAttribute('aria-valuenow')).toBe('300');
   });
 
-  it.each(['Escape', 'pointercancel', 'lostpointercapture'] as const)('%s puts a drag back', (how) => {
-    const { edge, tracks } = setup();
-    pointer(edge(), 'pointerdown');
-    move(edge(), 50);
-    if (how === 'Escape') {
-      fireEvent.keyDown(window, { key: 'Escape' });
-    } else {
-      pointer(edge(), how);
-    }
+  it.each(['Escape', 'pointercancel', 'lostpointercapture'] as const)(
+    '%s puts a drag back',
+    (how) => {
+      const { edge, tracks } = setup();
+      pointer(edge(), 'pointerdown');
+      move(edge(), 50);
+      if (how === 'Escape') {
+        fireEvent.keyDown(window, { key: 'Escape' });
+      } else {
+        pointer(edge(), how);
+      }
 
-    expect(tracks()).toBe('41px 250px 32px 250px 1fr');
-    expect(onChange).not.toHaveBeenCalled();
-  });
+      expect(tracks()).toBe('41px 250px 32px 250px 1fr');
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
 
-  it('a drag far under a pane\'s minimum closes it, on either side, and the focus goes to its title', () => {
+  it("a drag far under a pane's minimum closes it, on either side, and the focus goes to its title", () => {
     const { edge, tracks, title } = setup();
     pointer(edge(), 'pointerdown');
     move(edge(), 192);
     expect(tracks()).toBe('41px 500px 32px 0px 1fr');
     pointer(edge(), 'pointerup', 192);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ one: { weight: 1, collapsed: false }, two: { weight: 1, collapsed: true } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      one: { weight: 1, collapsed: false },
+      two: { weight: 1, collapsed: true },
+    });
     expect(document.activeElement).toBe(title('Two'));
 
     fireEvent.click(title('Two'));
@@ -237,13 +313,31 @@ describe('the edge between two panes', () => {
   });
 
   it('a reset leaves a closed pane closed', () => {
-    const { container } = render(<PaneStack onChange={onChange} panes={[{ ...PANES[0]!, weight: 3 }, PANES[1]!, { ...PANES[0]!, id: 'three', title: 'Three', weight: 2, collapsed: true }]} />);
+    const { container } = render(
+      <PaneStack
+        onChange={onChange}
+        panes={[
+          { ...PANES[0]!, weight: 3 },
+          PANES[1]!,
+          { ...PANES[0]!, id: 'three', title: 'Three', weight: 2, collapsed: true },
+        ]}
+      />,
+    );
     fireEvent.doubleClick(within(container).getByRole('separator'));
-    expect(onChange).toHaveBeenLastCalledWith({ one: { collapsed: false }, two: { collapsed: false }, three: { collapsed: true } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      one: { collapsed: false },
+      two: { collapsed: false },
+      three: { collapsed: true },
+    });
   });
 
   it.each([
-    ['ArrowDown', false, '266'], ['ArrowUp', false, '234'], ['ArrowDown', true, '314'], ['ArrowUp', true, '186'], ['Home', false, '88'], ['End', false, '412'],
+    ['ArrowDown', false, '266'],
+    ['ArrowUp', false, '234'],
+    ['ArrowDown', true, '314'],
+    ['ArrowUp', true, '186'],
+    ['Home', false, '88'],
+    ['End', false, '412'],
   ])('%s with Shift %s sizes to %s', (key, shiftKey, now) => {
     const { edge } = setup();
     fireEvent.keyDown(edge(), { key, shiftKey });
@@ -252,33 +346,66 @@ describe('the edge between two panes', () => {
 
   it('sizes the open panes on both sides of a closed one', () => {
     const { container } = render(
-      <PaneStack onChange={onChange} panes={[PANES[0]!, { ...PANES[1]!, collapsed: true }, { ...PANES[0]!, id: 'three', title: 'Three' }]} />,
+      <PaneStack
+        onChange={onChange}
+        panes={[
+          PANES[0]!,
+          { ...PANES[1]!, collapsed: true },
+          { ...PANES[0]!, id: 'three', title: 'Three' },
+        ]}
+      />,
     );
-    expect(within(container).getByRole('separator').getAttribute('aria-label')).toBe('Resize One and Three');
+    expect(within(container).getByRole('separator').getAttribute('aria-label')).toBe(
+      'Resize One and Three',
+    );
   });
 });
 
-const paneOf = (at: number, change: Partial<PaneStackPane> = {}): PaneStackPane => ({ id: `p${String(at)}`, title: `Pane ${String(at)}`, defaultWeight: 1, collapsed: false, children: <button type="button">{`In ${String(at)}`}</button>, ...change });
+const paneOf = (at: number, change: Partial<PaneStackPane> = {}): PaneStackPane => ({
+  id: `p${String(at)}`,
+  title: `Pane ${String(at)}`,
+  defaultWeight: 1,
+  collapsed: false,
+  children: <button type="button">{`In ${String(at)}`}</button>,
+  ...change,
+});
 const several = (count: number) => Array.from({ length: count }, (_, at) => paneOf(at));
 
 describe('any number of panes', () => {
-  it.each([1, 3, 6, 12])('%i of them: no open body is under four rows, and none is closed for want of room', async (count) => {
-    height = 760;
-    const { container } = render(<PaneStack panes={several(count)} onChange={onChange} />);
-    const stack = container.querySelector<HTMLElement>('[data-ov-part="pane-stack"]')!;
-    const bodies = stack.style.getPropertyValue('--_tracks').split(' ').filter((_, at) => at % 2 === 1).map(parseFloat);
-    expect(bodies).toHaveLength(count);
-    expect(bodies.every((size) => size >= 88)).toBe(true);
-    expect(screen.getAllByRole('region')).toHaveLength(count);
-    expect(stack.hasAttribute('data-ov-scrolls')).toBe(count > 6);
-    // A stack that scrolls has no height to divide.
-    expect(screen.queryAllByRole('separator')).toHaveLength(count > 6 ? 0 : count - 1);
-    expect((await axe.run(container, { rules: { region: { enabled: false }, 'color-contrast': { enabled: false } } })).violations).toEqual([]);
-  });
+  it.each([1, 3, 6, 12])(
+    '%i of them: no open body is under four rows, and none is closed for want of room',
+    async (count) => {
+      height = 760;
+      const { container } = render(<PaneStack panes={several(count)} onChange={onChange} />);
+      const stack = container.querySelector<HTMLElement>('[data-ov-part="pane-stack"]')!;
+      const bodies = stack.style
+        .getPropertyValue('--_tracks')
+        .split(' ')
+        .filter((_, at) => at % 2 === 1)
+        .map(parseFloat);
+      expect(bodies).toHaveLength(count);
+      expect(bodies.every((size) => size >= 88)).toBe(true);
+      expect(screen.getAllByRole('region')).toHaveLength(count);
+      expect(stack.hasAttribute('data-ov-scrolls')).toBe(count > 6);
+      // A stack that scrolls has no height to divide.
+      expect(screen.queryAllByRole('separator')).toHaveLength(count > 6 ? 0 : count - 1);
+      expect(
+        (
+          await axe.run(container, {
+            rules: { region: { enabled: false }, 'color-contrast': { enabled: false } },
+          })
+        ).violations,
+      ).toEqual([]);
+    },
+  );
 
   it('brings the pane whose title takes the focus, and the one that is opened, into view where the stack scrolls', () => {
     height = 400;
-    render(<Stack initial={several(6).map((pane, at) => (at === 5 ? { ...pane, collapsed: true } : pane))} />);
+    render(
+      <Stack
+        initial={several(6).map((pane, at) => (at === 5 ? { ...pane, collapsed: true } : pane))}
+      />,
+    );
     const title = (at: number) => screen.getByRole('button', { name: `Pane ${String(at)}` });
     act(() => {
       title(3).focus();
@@ -301,7 +428,9 @@ describe('any number of panes', () => {
 
 describe('a pane that nobody sized', () => {
   const laidOut = (heights: Readonly<Record<string, number>>) => {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(
+      this: Element,
+    ) {
       return DOMRect.fromRect({ width: 200, height: heights[this.textContent] ?? 0 });
     });
   };
@@ -322,7 +451,11 @@ describe('a pane that nobody sized', () => {
     expect(tracks()).toBe('41px 300px 32px 160px 1fr');
     // The rest of the height is empty: the edge gives it to the pane below.
     const edge = screen.getByRole('separator');
-    expect([edge.getAttribute('aria-valuenow'), edge.getAttribute('aria-valuemax'), edge.getAttribute('aria-valuetext')]).toEqual(['300', '412', 'Pane 0 300 pixels, Pane 1 160 pixels']);
+    expect([
+      edge.getAttribute('aria-valuenow'),
+      edge.getAttribute('aria-valuemax'),
+      edge.getAttribute('aria-valuetext'),
+    ]).toEqual(['300', '412', 'Pane 0 300 pixels, Pane 1 160 pixels']);
     fireEvent.keyDown(edge, { key: 'ArrowUp' });
     expect(tracks()).toBe('41px 284px 32px 216px 1fr');
   });
@@ -331,19 +464,27 @@ describe('a pane that nobody sized', () => {
     render(<Stack initial={several(2)} />);
     onChange.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Pane 1' }));
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ p0: { collapsed: false }, p1: { collapsed: true } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      p0: { collapsed: false },
+      p1: { collapsed: true },
+    });
   });
 });
 
 it('takes any text for the id of a pane', () => {
-  render(<PaneStack onChange={onChange} panes={[paneOf(0, { id: 'North shelf / "2"', note: 'from Acme' })]} />);
+  render(
+    <PaneStack
+      onChange={onChange}
+      panes={[paneOf(0, { id: 'North shelf / "2"', note: 'from Acme' })]}
+    />,
+  );
   const title = screen.getByRole('button', { name: 'Pane 0' });
   expect(screen.getByRole('region', { name: 'Pane 0 from Acme' })).toBeTruthy();
   expect(document.getElementById(title.getAttribute('aria-controls')!)?.textContent).toBe('In 0');
 });
 
 describe('the words after a title', () => {
-  it('are in the name of the region and not in the title\'s, with a tip that has them whole', () => {
+  it("are in the name of the region and not in the title's, with a tip that has them whole", () => {
     setup({ note: 'from Acme' });
     expect(screen.getByRole('region', { name: 'Two from Acme' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Two' })).toBeTruthy();
@@ -352,7 +493,11 @@ describe('the words after a title', () => {
 });
 
 describe('the order', () => {
-  const Ordered = ({ onMove }: { readonly onMove: (id: string, before: string | undefined) => void }) => {
+  const Ordered = ({
+    onMove,
+  }: {
+    readonly onMove: (id: string, before: string | undefined) => void;
+  }) => {
     const [panes, setPanes] = useState(several(3));
     return (
       <PaneStack
@@ -361,7 +506,11 @@ describe('the order', () => {
         onMove={(id, before) => {
           onMove(id, before);
           const rest = panes.filter((pane) => pane.id !== id);
-          rest.splice(before === undefined ? rest.length : rest.findIndex((pane) => pane.id === before), 0, panes.find((pane) => pane.id === id)!);
+          rest.splice(
+            before === undefined ? rest.length : rest.findIndex((pane) => pane.id === before),
+            0,
+            panes.find((pane) => pane.id === id)!,
+          );
           setPanes(rest);
         }}
       />
@@ -401,7 +550,17 @@ describe('the order', () => {
 describe('a pane that is a row', () => {
   const press = vi.fn();
   const panes: readonly PaneStackPane[] = [
-    { id: 'row', title: 'Probe', weight: 1, defaultWeight: 1, collapsed: true, current: true, mark: { icon: 'box' }, onPress: press, children: null },
+    {
+      id: 'row',
+      title: 'Probe',
+      weight: 1,
+      defaultWeight: 1,
+      collapsed: true,
+      current: true,
+      mark: { icon: 'box' },
+      onPress: press,
+      children: null,
+    },
     { id: 'pane', title: 'Releases', weight: 1, defaultWeight: 1, collapsed: true, children: null },
   ];
 
@@ -424,7 +583,9 @@ describe('a pane that is a row', () => {
     expect(press).toHaveBeenCalledTimes(2);
     expect(onChanged).not.toHaveBeenCalled();
     // The pane beside it is a disclosure as before.
-    expect(screen.getByRole('button', { name: 'Releases' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Releases' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 });
 

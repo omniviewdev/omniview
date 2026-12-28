@@ -28,7 +28,14 @@ export type RowWindow = { readonly start: number; readonly end: number };
 export const BOTTOM_EDGE = 1e-6;
 
 /** The rows `[start, end)` to mount for the viewport at `scrollTop`. */
-export function windowOf({ count, rowHeight, viewport, scrollTop, overscan, step }: WindowInput): RowWindow {
+export function windowOf({
+  count,
+  rowHeight,
+  viewport,
+  scrollTop,
+  overscan,
+  step,
+}: WindowInput): RowWindow {
   if (count <= 0) {
     return { start: 0, end: 0 };
   }
@@ -61,7 +68,14 @@ export type PxWindowInput = {
  * The rows `[start, end)` to mount when the rows are not one height: those that hold the px from `overscan` above the viewport to `overscan` below it, each edge rounded outwards to whole steps of px as `windowOf` rounds its rows (the window changes once per step
  * of scrolling, and not for every px). A row is mounted whole when any of it is in that range, so a row taller than the overscan is one row at each edge, whatever it is tall.
  */
-export function windowOfPx({ count, rowAt, viewport, scrollTop, overscan, step }: PxWindowInput): RowWindow {
+export function windowOfPx({
+  count,
+  rowAt,
+  viewport,
+  scrollTop,
+  overscan,
+  step,
+}: PxWindowInput): RowWindow {
   if (count <= 0) {
     return { start: 0, end: 0 };
   }

@@ -1,4 +1,11 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, type RefCallback } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  type RefCallback,
+} from 'react';
 import type { GraphScene, GraphSceneNode } from './engine';
 import { MAX_MOVING } from './motion';
 import type { CanvasNode } from './types';
@@ -7,7 +14,11 @@ const WINDOW_MS = 30_000;
 const TURN_MS = 1_200; // Same cadence as Icon's progress glyph, but never an infinite animation.
 const turn = [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }];
 
-type Observation = Pick<CanvasNode, 'id' | 'state' | 'stateLabel' | 'activity' | 'status' | 'label' | 'sublabel' | 'reason' | 'mark'> & Pick<GraphSceneNode, 'rollup' | 'fullLabel' | 'fullSublabel'>;
+type Observation = Pick<
+  CanvasNode,
+  'id' | 'state' | 'stateLabel' | 'activity' | 'status' | 'label' | 'sublabel' | 'reason' | 'mark'
+> &
+  Pick<GraphSceneNode, 'rollup' | 'fullLabel' | 'fullSublabel'>;
 type Clock = {
   seen: number;
   readonly until: number;
@@ -41,15 +52,28 @@ export type ProgressMotion = {
 export const ProgressMotionContext = createContext<ProgressMotion | undefined>(undefined);
 
 /** The status holder also contains a word or a dot's backing disc. Only the glyph turns: the holder's first or last child, or the holder itself when it is the arc or the badge that turns. */
-export function useProgressTarget(id: string | undefined, position: 'first' | 'last' | 'self' = 'first'): RefCallback<Element> | undefined {
+export function useProgressTarget(
+  id: string | undefined,
+  position: 'first' | 'last' | 'self' = 'first',
+): RefCallback<Element> | undefined {
   const motion = useContext(ProgressMotionContext);
-  const ref = useCallback((holder: Element | null) => {
-    if (holder === null || id === undefined) {
-      return undefined;
-    }
+  const ref = useCallback(
+    (holder: Element | null) => {
+      if (holder === null || id === undefined) {
+        return undefined;
+      }
 
-    return motion?.attach(id, position === 'self' ? holder : position === 'first' ? holder.firstElementChild! : holder.lastElementChild!);
-  }, [id, motion, position]);
+      return motion?.attach(
+        id,
+        position === 'self'
+          ? holder
+          : position === 'first'
+            ? holder.firstElementChild!
+            : holder.lastElementChild!,
+      );
+    },
+    [id, motion, position],
+  );
   return id === undefined || motion === undefined ? undefined : ref;
 }
 
@@ -72,7 +96,8 @@ function progressController() {
 
   function remember(node: Observation, now: number) {
     const role = node.rollup?.role ?? node.status?.role;
-    const active = node.state === 'present' && (role === 'progress' || node.activity === 'progress');
+    const active =
+      node.state === 'present' && (role === 'progress' || node.activity === 'progress');
     if (!active && !(node.state === 'group' && node.rollup?.role === 'progress')) {
       return;
     }
@@ -85,13 +110,38 @@ function progressController() {
     const moving = node.rollup?.moving;
     const total = node.rollup?.total;
     const last = clocks.get(node.id);
-    if (last?.name === name && last.detail === detail && last.state === node.state && last.stateLabel === node.stateLabel && last.activity === node.activity
-      && last.mark === node.mark && last.role === role && last.word === word && last.affected === affected && last.moving === moving && last.total === total) {
+    if (
+      last?.name === name &&
+      last.detail === detail &&
+      last.state === node.state &&
+      last.stateLabel === node.stateLabel &&
+      last.activity === node.activity &&
+      last.mark === node.mark &&
+      last.role === role &&
+      last.word === word &&
+      last.affected === affected &&
+      last.moving === moving &&
+      last.total === total
+    ) {
       last.seen = generation;
       return;
     }
 
-    clocks.set(node.id, { seen: generation, until: now + WINDOW_MS, name, detail, state: node.state, stateLabel: node.stateLabel, activity: node.activity, mark: node.mark, role, word, affected, moving, total });
+    clocks.set(node.id, {
+      seen: generation,
+      until: now + WINDOW_MS,
+      name,
+      detail,
+      state: node.state,
+      stateLabel: node.stateLabel,
+      activity: node.activity,
+      mark: node.mark,
+      role,
+      word,
+      affected,
+      moving,
+      total,
+    });
   }
 
   function schedule(until: number) {
@@ -101,11 +151,14 @@ function progressController() {
 
     window.clearTimeout(alarm);
     wakeAt = until;
-    alarm = until === Infinity ? undefined : window.setTimeout(() => {
-      wakeAt = Infinity;
-      alarm = undefined;
-      reconcile();
-    }, until - Date.now());
+    alarm =
+      until === Infinity
+        ? undefined
+        : window.setTimeout(() => {
+            wakeAt = Infinity;
+            alarm = undefined;
+            reconcile();
+          }, until - Date.now());
   }
 
   function watch(target: Target) {
@@ -115,20 +168,23 @@ function progressController() {
 
     if (observer === undefined) {
       // The implicit root clips through every ancestor, including the graph viewport and page.
-      const viewport = new IntersectionObserver(entries => {
-        if (observer !== viewport) {
-          return;
-        }
-
-        for (const entry of entries) {
-          const current = targets.get(entry.target);
-          if (current?.watching) {
-            current.visible = entry.isIntersecting && entry.intersectionRatio > 0;
+      const viewport = new IntersectionObserver(
+        (entries) => {
+          if (observer !== viewport) {
+            return;
           }
-        }
 
-        reconcile();
-      }, { threshold: Number.EPSILON });
+          for (const entry of entries) {
+            const current = targets.get(entry.target);
+            if (current?.watching) {
+              current.visible = entry.isIntersecting && entry.intersectionRatio > 0;
+            }
+          }
+
+          reconcile();
+        },
+        { threshold: Number.EPSILON },
+      );
       observer = viewport;
     }
 
@@ -160,7 +216,7 @@ function progressController() {
     let remaining = playing ? 0 : MAX_MOVING;
     // Only a contested budget needs a tie-break. Never choose by observer delivery order.
     if (targets.size > MAX_MOVING && order === undefined) {
-      order = [...targets.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      order = [...targets.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     }
 
     for (const target of order ?? targets.values()) {
@@ -183,7 +239,11 @@ function progressController() {
         target.until = until;
         // Even if the main thread is busy when the one alarm fires, the compositor stops on time.
         // A glyph that a scene places by its own `transform` is turned by a group inside it, never by that element: an animated `transform` replaces the attribute.
-        target.animation = target.glyph.animate(turn, { duration: TURN_MS, iterations: (until - now) / TURN_MS, easing: 'linear' });
+        target.animation = target.glyph.animate(turn, {
+          duration: TURN_MS,
+          iterations: (until - now) / TURN_MS,
+          easing: 'linear',
+        });
       }
     }
 
@@ -196,7 +256,14 @@ function progressController() {
         return undefined;
       }
 
-      const target: Target = { id, glyph, visible: false, watching: false, until: 0, animation: undefined };
+      const target: Target = {
+        id,
+        glyph,
+        visible: false,
+        watching: false,
+        until: 0,
+        animation: undefined,
+      };
       targets.set(glyph, target);
       order = undefined;
       const until = clocks.get(id)?.until;
@@ -262,12 +329,23 @@ function progressController() {
 }
 
 /** Only live flow opts in. The app and OS gates suspend targets without renewing any deadline. */
-export function useProgressMotion(scene: GraphScene | undefined, allowed: boolean, animate: boolean): ProgressMotion | undefined {
+export function useProgressMotion(
+  scene: GraphScene | undefined,
+  allowed: boolean,
+  animate: boolean,
+): ProgressMotion | undefined {
   const enabled = animate && scene !== undefined;
-  const controller = useMemo(() => enabled && typeof IntersectionObserver === 'function' ? progressController() : undefined, [enabled]);
-  useLayoutEffect(() => () => {
-    controller?.clear(); 
-  }, [controller]);
+  const controller = useMemo(
+    () =>
+      enabled && typeof IntersectionObserver === 'function' ? progressController() : undefined,
+    [enabled],
+  );
+  useLayoutEffect(
+    () => () => {
+      controller?.clear();
+    },
+    [controller],
+  );
   useLayoutEffect(() => {
     if (scene !== undefined) {
       controller?.project(scene);

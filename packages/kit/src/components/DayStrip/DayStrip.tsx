@@ -40,22 +40,30 @@ const TOP = 4;
 const TALL = HEIGHT - TOP;
 const STEPS = 5;
 
-const box = (x: number, y: number, width: number, height: number) => `M${String(x)} ${String(y)}h${String(width)}v${String(height)}h${String(-width)}z`;
+const box = (x: number, y: number, width: number, height: number) =>
+  `M${String(x)} ${String(y)}h${String(width)}v${String(height)}h${String(-width)}z`;
 const frame = (x: number) => box(x, TOP, 8, TALL) + box(x + 1, TOP + 1, 6, TALL - 2);
 
-const known = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value);
+const known = (value: number | undefined): value is number =>
+  value !== undefined && Number.isFinite(value);
 
 /** What a day's items add up to. A figure none of them knows stays unknown; `partly` says that one does not know the count another does. */
 type Day = DayItem & { readonly partly?: boolean | undefined };
 
-const plus = (a: number | undefined, b: number | undefined) => (known(a) ? (known(b) ? a + Math.max(0, b) : a) : known(b) ? Math.max(0, b) : undefined);
+const plus = (a: number | undefined, b: number | undefined) =>
+  known(a) ? (known(b) ? a + Math.max(0, b) : a) : known(b) ? Math.max(0, b) : undefined;
 
 function added(held: Day | undefined, item: DayItem): Day {
   return {
     at: item.at,
     count: plus(held?.count, item.count),
     failed: plus(held?.failed, item.failed),
-    mark: held?.mark === undefined ? item.mark : item.mark === undefined ? held.mark : `${held.mark}, ${item.mark}`,
+    mark:
+      held?.mark === undefined
+        ? item.mark
+        : item.mark === undefined
+          ? held.mark
+          : `${held.mark}, ${item.mark}`,
     waiting: held?.waiting ?? item.waiting,
     partly: held !== undefined && (held.partly === true || known(held.count) !== known(item.count)),
   };
@@ -142,7 +150,13 @@ export function DayStrip({ label, end, days, timeZone, items, onSelect, ...rest 
     const item = slots[slot];
     const count = item?.count;
     const failed = item?.failed ?? 0;
-    const said = [known(count) ? `${item?.partly ? 'at least ' : ''}${String(count)}` : failed > 0 ? 'no count' : 'no data'];
+    const said = [
+      known(count)
+        ? `${item?.partly ? 'at least ' : ''}${String(count)}`
+        : failed > 0
+          ? 'no count'
+          : 'no data',
+    ];
     if (failed > 0) {
       said.push(`${String(failed)} failed`);
     }
@@ -159,7 +173,9 @@ export function DayStrip({ label, end, days, timeZone, items, onSelect, ...rest 
   };
 
   const partly = slots.some((item) => item?.partly);
-  const said = [unknown === places ? 'no data' : `${partly ? 'at least ' : ''}${String(total)} in all`];
+  const said = [
+    unknown === places ? 'no data' : `${partly ? 'at least ' : ''}${String(total)} in all`,
+  ];
   if (failures > 0) {
     said.push(`${String(failures)} failed`);
   }
@@ -180,10 +196,20 @@ export function DayStrip({ label, end, days, timeZone, items, onSelect, ...rest 
     onSelect === undefined
       ? undefined
       : (slot) => {
-        onSelect(calendar.starts[slot]!);
-      },
+          onSelect(calendar.starts[slot]!);
+        },
   );
-  const path = (part: string, d: string, step?: number) => (d === '' ? null : <path key={step ?? part} className={styles[part]} data-ov-part={part} data-ov-step={step} fillRule="evenodd" d={d} />);
+  const path = (part: string, d: string, step?: number) =>
+    d === '' ? null : (
+      <path
+        key={step ?? part}
+        className={styles[part]}
+        data-ov-part={part}
+        data-ov-step={step}
+        fillRule="evenodd"
+        d={d}
+      />
+    );
 
   return (
     <span

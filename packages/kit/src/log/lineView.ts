@@ -87,7 +87,9 @@ export class LineView {
       index -= 1;
     }
 
-    return !this.filtering ? this.source.at(index) : this.source.at((this.ordinals[this.start + index] ?? 0) - this.source.first);
+    return !this.filtering
+      ? this.source.at(index)
+      : this.source.at((this.ordinals[this.start + index] ?? 0) - this.source.first);
   }
 
   ordinalAt(index: number): number {

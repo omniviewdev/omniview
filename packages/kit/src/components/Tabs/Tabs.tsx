@@ -1,4 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusEntry, requestFocus, tryFocus } from '../../shared/entry';
 import { Count } from '../Count';
@@ -138,18 +146,29 @@ function enterPanel(panel: Element): boolean {
  * @category Navigation
  * @icon folder
  */
-export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', ...rest }: TabsProps): ReactElement | null {
+export function Tabs({
+  label,
+  tabs,
+  selected,
+  onSelect,
+  id,
+  variant = 'plain',
+  ...rest
+}: TabsProps): ReactElement | null {
   const strip = useRef<HTMLDivElement>(null);
   // A click requests entry after the controlled selection commits. Arrows only
   // browse: taking focus from the strip would break consecutive arrow presses.
   const pending = useRef<HTMLButtonElement | null>(null);
   const cancelEntry = useRef<(() => void) | undefined>(undefined);
-  const activate = useCallback((face: HTMLElement) => {
-    const panel = face.ownerDocument.getElementById(panelId(id));
-    cancelEntry.current?.();
-    cancelEntry.current = panel ? requestFocus(panel, enterPanel) : undefined;
-    return panel !== null && cancelEntry.current === undefined;
-  }, [id]);
+  const activate = useCallback(
+    (face: HTMLElement) => {
+      const panel = face.ownerDocument.getElementById(panelId(id));
+      cancelEntry.current?.();
+      cancelEntry.current = panel ? requestFocus(panel, enterPanel) : undefined;
+      return panel !== null && cancelEntry.current === undefined;
+    },
+    [id],
+  );
   useLayoutEffect(() => {
     const face = pending.current;
     pending.current = null;
@@ -164,8 +183,14 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
   const [thumb, setThumb] = useState<Thumb | undefined>(undefined);
   const segmented = variant === 'segmented';
   // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
-  const stopIndex = Math.max(0, tabs.findIndex((tab) => tab.id === selected));
-  useLayoutEffect(() => (strip.current === null ? undefined : scrollable(strip.current, stopIndex)), [stopIndex, tabs.length]);
+  const stopIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.id === selected),
+  );
+  useLayoutEffect(
+    () => (strip.current === null ? undefined : scrollable(strip.current, stopIndex)),
+    [stopIndex, tabs.length],
+  );
 
   // The thumb follows the selected face: placed before the paint when the selection changes, and again when any face or the strip
   // changes size (a font arrives, a count grows, the text size changes). The faces are observed, not only the strip: a face before
@@ -182,7 +207,9 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
       const w = face?.offsetWidth ?? 0;
       const x = face?.offsetLeft ?? 0;
       // A face with no width has no layout yet: no thumb, so the selected face paints itself.
-      setThumb((previous) => (w <= 0 ? undefined : previous?.x === x && previous.w === w ? previous : { x, w }));
+      setThumb((previous) =>
+        w <= 0 ? undefined : previous?.x === x && previous.w === w ? previous : { x, w },
+      );
     };
 
     place();
@@ -211,12 +238,23 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key that something else took, a composition, and a chord are not the strip's.
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
     const { key } = event;
-    if (key === 'Enter' && event.target instanceof HTMLElement && event.target.id === tabId(id, selected)) {
+    if (
+      key === 'Enter' &&
+      event.target instanceof HTMLElement &&
+      event.target.id === tabId(id, selected)
+    ) {
       if (activate(event.target)) {
         event.preventDefault();
       }
@@ -236,7 +274,14 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
 
     event.preventDefault();
     const last = faces.length - 1;
-    const to = key === 'Home' ? 0 : key === 'End' ? last : key === 'ArrowLeft' ? (at + last) % faces.length : (at + 1) % faces.length;
+    const to =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? last
+          : key === 'ArrowLeft'
+            ? (at + last) % faces.length
+            : (at + 1) % faces.length;
     const face = faces[to];
     const tab = tabs[to];
     if (face === undefined || tab === undefined || to === at) {
@@ -263,7 +308,12 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
       onKeyDown={onKeyDown}
     >
       {drawn === undefined ? null : (
-        <span className={styles.thumb} aria-hidden="true" data-ov-part="tab-thumb" style={{ '--_thumb-x': `${drawn.x}px`, '--_thumb-w': `${drawn.w}px` }} />
+        <span
+          className={styles.thumb}
+          aria-hidden="true"
+          data-ov-part="tab-thumb"
+          style={{ '--_thumb-x': `${drawn.x}px`, '--_thumb-w': `${drawn.w}px` }}
+        />
       )}
       {tabs.map((tab) => {
         const isSelected = tab.id === selected;
@@ -294,7 +344,15 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
               }
             }}
           >
-            {tab.mark === undefined ? null : <PluginIcon src={tab.mark.image} fallback={tab.mark.icon} brand={tab.mark.brand} tone={tab.mark.tone} size={16} />}
+            {tab.mark === undefined ? null : (
+              <PluginIcon
+                src={tab.mark.image}
+                fallback={tab.mark.icon}
+                brand={tab.mark.brand}
+                tone={tab.mark.tone}
+                size={16}
+              />
+            )}
             {tab.icon === undefined ? null : <Icon name={tab.icon} />}
             {tab.label}
             {tab.count === undefined ? null : (
@@ -327,7 +385,16 @@ export type TabPanelProps = {
  */
 export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelProps): ReactElement {
   return (
-    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role={alone === true ? undefined : 'tabpanel'} aria-labelledby={alone === true ? undefined : tabId(id, selected)} tabIndex={alone === true ? undefined : 0} data-ov-scroll-region="" data-ov-part="tab-panel">
+    <div
+      {...dataAttributes(rest)}
+      id={panelId(id)}
+      className={styles.panel}
+      role={alone === true ? undefined : 'tabpanel'}
+      aria-labelledby={alone === true ? undefined : tabId(id, selected)}
+      tabIndex={alone === true ? undefined : 0}
+      data-ov-scroll-region=""
+      data-ov-part="tab-panel"
+    >
       {children}
     </div>
   );

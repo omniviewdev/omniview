@@ -5,10 +5,25 @@ import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './la
 import { buildModel, type GraphModel } from './model';
 import type { CanvasEdge, CanvasNode } from './types';
 
-const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({ id, label: id, kind: 'item', state: 'present', step: 1, ...more });
-const link = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, role: 'hierarchy', state: 'present' });
-const graph = (nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]) => buildModel(nodes, edges, undefined, false);
-const contains = (outer: GraphRect, box: GraphRect) => outer.x0 <= box.x0 && outer.y0 <= box.y0 && box.x1 <= outer.x1 && box.y1 <= outer.y1;
+const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({
+  id,
+  label: id,
+  kind: 'item',
+  state: 'present',
+  step: 1,
+  ...more,
+});
+const link = (from: string, to: string): CanvasEdge => ({
+  id: `${from}>${to}`,
+  from,
+  to,
+  role: 'hierarchy',
+  state: 'present',
+});
+const graph = (nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]) =>
+  buildModel(nodes, edges, undefined, false);
+const contains = (outer: GraphRect, box: GraphRect) =>
+  outer.x0 <= box.x0 && outer.y0 <= box.y0 && box.x1 <= outer.x1 && box.y1 <= outer.y1;
 
 function expectComplete(model: GraphModel, layout: GraphLayout): void {
   expect(layout.steady!.holes).toEqual([]);
@@ -19,7 +34,12 @@ function expectComplete(model: GraphModel, layout: GraphLayout): void {
   expect(layout.edges.map(({ id }) => id)).toEqual(model.edges.map(({ id }) => id));
   for (const [index, placed] of layout.nodes.entries()) {
     const box = flowBox(model.byId.get(placed.id)!);
-    expect(placed.box).toEqual({ x0: placed.x + box.x0, x1: placed.x + box.x1, y0: placed.y + box.y0, y1: placed.y + box.y1 });
+    expect(placed.box).toEqual({
+      x0: placed.x + box.x0,
+      x1: placed.x + box.x1,
+      y0: placed.y + box.y0,
+      y1: placed.y + box.y1,
+    });
     for (let i = index + 1; i < layout.nodes.length; i += 1) {
       const other = layout.nodes.at(i)!;
       expect(overlaps(placed.box, other.box), `${placed.id} and ${other.id}`).toBe(false);
@@ -30,14 +50,28 @@ function expectComplete(model: GraphModel, layout: GraphLayout): void {
 describe.each(['right', 'down'] as const)('Tidy flowing %s', (direction) => {
   const main = direction === 'down' ? 'y' : 'x';
   const cross = direction === 'down' ? 'x' : 'y';
-  const options: FlowOptions = { direction, groups: [], spareSlots: 0, aspect: direction === 'down' ? 30 : 0.05 };
+  const options: FlowOptions = {
+    direction,
+    groups: [],
+    spareSlots: 0,
+    aspect: direction === 'down' ? 30 : 0.05,
+  };
 
   it('closes just the vacancy, keeping the live ranks and a disconnected descendant in place', () => {
     const children = ['z', 'retired', 'a', 'b'].map((id, tier) => node(id, { tier: tier + 1 }));
     const nodes = [node('parent'), ...children, node('end')];
     const edges = children.map(({ id }) => link('parent', id));
-    const before = layoutGraph(graph(nodes, [...edges, link('b', 'end')]), 'flow', 0, undefined, options);
-    const next = graph(nodes.filter(({ id }) => id !== 'retired'), edges);
+    const before = layoutGraph(
+      graph(nodes, [...edges, link('b', 'end')]),
+      'flow',
+      0,
+      undefined,
+      options,
+    );
+    const next = graph(
+      nodes.filter(({ id }) => id !== 'retired'),
+      edges,
+    );
     const live = layoutGraph(next, 'flow', 0, before, options);
     const tidy = tidyGraph(next, live, options);
     expectComplete(next, tidy);
@@ -67,7 +101,10 @@ describe.each(['right', 'down'] as const)('Tidy flowing %s', (direction) => {
     expect(row.length).toBeGreaterThan(2);
     expect(row.length).toBeLessThan(leaves.length);
     const retire = row.at(1)!;
-    const next = graph(nodes.filter(({ id }) => id !== retire.id), edges);
+    const next = graph(
+      nodes.filter(({ id }) => id !== retire.id),
+      edges,
+    );
     const live = layoutGraph(next, 'flow', 0, before, wrapped);
     const tidy = tidyGraph(next, live, wrapped);
     expectComplete(next, tidy);
@@ -87,9 +124,14 @@ describe.each(['right', 'down'] as const)('Tidy flowing %s', (direction) => {
     const nodes = [node('parent'), ...leaves];
     const edges = leaves.map(({ id }) => link('parent', id));
     const before = layoutGraph(graph(nodes, edges), 'flow', 0, undefined, wrapped);
-    const rows = [...new Set(leaves.map(({ id }) => before.byId.get(id)![main]))].sort((a, b) => a - b);
+    const rows = [...new Set(leaves.map(({ id }) => before.byId.get(id)![main]))].sort(
+      (a, b) => a - b,
+    );
     expect(rows.length).toBeGreaterThan(2);
-    const next = graph(nodes.filter(({ id }) => before.byId.get(id)![main] !== rows.at(1)), edges);
+    const next = graph(
+      nodes.filter(({ id }) => before.byId.get(id)![main] !== rows.at(1)),
+      edges,
+    );
     const live = layoutGraph(next, 'flow', 0, before, wrapped);
     const tidy = tidyGraph(next, live, wrapped);
     expectComplete(next, tidy);
@@ -139,12 +181,19 @@ describe.each(['right', 'down'] as const)('Tidy flowing %s', (direction) => {
     const live = layoutGraph(graph(nodes, edges), 'flow', 0, before, framed);
     const waiting = live.steady!.waiting.get('inside-parent')!;
     expect(waiting.length).toBeGreaterThan(1);
-    const next = graph(nodes.filter(({ id }) => id !== waiting.at(0)), edges);
+    const next = graph(
+      nodes.filter(({ id }) => id !== waiting.at(0)),
+      edges,
+    );
     const tidy = tidyGraph(next, live, framed);
     expectComplete(next, tidy);
-    expect(tidy.nodes.filter(({ id }) => live.byId.has(id)).map(({ id }) => id)).toEqual(live.nodes.map(({ id }) => id));
+    expect(tidy.nodes.filter(({ id }) => live.byId.has(id)).map(({ id }) => id)).toEqual(
+      live.nodes.map(({ id }) => id),
+    );
     for (const id of waiting.slice(1)) {
-      expect(tidy.groupPaths!.get(id)).toEqual(id === 'new-child' ? ['Middle', 'Inside', 'New'] : ['Middle', 'Inside']);
+      expect(tidy.groupPaths!.get(id)).toEqual(
+        id === 'new-child' ? ['Middle', 'Inside', 'New'] : ['Middle', 'Inside'],
+      );
       expect(tidy.flow!.rank.get(id)).toBe(before.flow!.rank.get('inside-a'));
     }
 

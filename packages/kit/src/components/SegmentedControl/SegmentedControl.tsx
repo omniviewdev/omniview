@@ -22,7 +22,12 @@ type TextOption<Value extends string> = OptionBase<Value> & {
   readonly count?: number | undefined;
 };
 /** An icon-only option: it has no label, so its tip is its accessible name. */
-type IconOption<Value extends string> = OptionBase<Value> & { readonly label?: undefined; readonly icon: IconName; readonly tip: string; readonly count?: undefined };
+type IconOption<Value extends string> = OptionBase<Value> & {
+  readonly label?: undefined;
+  readonly icon: IconName;
+  readonly tip: string;
+  readonly count?: undefined;
+};
 
 export type SegmentedOption<Value extends string = string> = TextOption<Value> | IconOption<Value>;
 
@@ -36,7 +41,8 @@ export type SegmentedControlProps<Value extends string = string> = {
   readonly onValueChange: (value: Value) => void;
 } & DataAttributes;
 
-const available = (option: SegmentedOption) => option.disabledReason === undefined || option.disabledReason.trim() === '';
+const available = (option: SegmentedOption) =>
+  option.disabledReason === undefined || option.disabledReason.trim() === '';
 
 /**
  * One choice out of a few, as a row of joined buttons: a radiogroup of native buttons with the radio role. It is one Tab stop (the
@@ -46,20 +52,45 @@ const available = (option: SegmentedOption) => option.disabledReason === undefin
  * @category Inputs
  * @icon circle-dot
  */
-export function SegmentedControl<Value extends string>({ label, options, value, onValueChange, ...rest }: SegmentedControlProps<Value>) {
+export function SegmentedControl<Value extends string>({
+  label,
+  options,
+  value,
+  onValueChange,
+  ...rest
+}: SegmentedControlProps<Value>) {
   const base = useId();
-  const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason: undefined });
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly: undefined,
+    disabledReason: undefined,
+  });
   const chosen = options.findIndex((option) => option.value === value && available(option));
   const stop = chosen >= 0 ? chosen : options.findIndex(available);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key that something else took, a composition, and a chord are not the group's.
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
     const { key } = event;
-    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Home' && key !== 'End') {
+    if (
+      key !== 'ArrowLeft' &&
+      key !== 'ArrowRight' &&
+      key !== 'ArrowUp' &&
+      key !== 'ArrowDown' &&
+      key !== 'Home' &&
+      key !== 'End'
+    ) {
       return;
     }
 
@@ -125,8 +156,14 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
             role="radio"
             className={styles.option}
             aria-checked={isChosen}
-            aria-label={option.count ? `${text} ${option.count.toLocaleString('en-US')}` : (option.label ?? option.tip)}
-            aria-disabled={reason !== undefined || control.reason !== undefined ? 'true' : undefined}
+            aria-label={
+              option.count
+                ? `${text} ${option.count.toLocaleString('en-US')}`
+                : (option.label ?? option.tip)
+            }
+            aria-disabled={
+              reason !== undefined || control.reason !== undefined ? 'true' : undefined
+            }
             aria-describedby={reason === undefined ? undefined : reasonId}
             tabIndex={index === stop ? 0 : -1}
             onClick={() => {
@@ -137,8 +174,16 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
           >
             {option.icon === undefined ? null : <Icon name={option.icon} />}
             {/* A layout switch hides the word on a narrow page (the stylesheet), which needs an element of its own; no other control pays for one. */}
-            {rest['data-ov-layout-switch'] === undefined ? text : <span data-ov-part="label">{text}</span>}
-            {option.count === undefined ? null : <span className={styles.count}>{option.count === 0 ? '' : option.count > 99 ? '99+' : option.count}</span>}
+            {rest['data-ov-layout-switch'] === undefined ? (
+              text
+            ) : (
+              <span data-ov-part="label">{text}</span>
+            )}
+            {option.count === undefined ? null : (
+              <span className={styles.count}>
+                {option.count === 0 ? '' : option.count > 99 ? '99+' : option.count}
+              </span>
+            )}
             {reason === undefined ? null : (
               <span id={reasonId} hidden>
                 {reason}
@@ -147,7 +192,11 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
           </button>
         );
       })}
-      {control.reasonId === undefined ? null : <span id={control.reasonId} hidden>{control.reason}</span>}
+      {control.reasonId === undefined ? null : (
+        <span id={control.reasonId} hidden>
+          {control.reason}
+        </span>
+      )}
     </div>
   );
 }

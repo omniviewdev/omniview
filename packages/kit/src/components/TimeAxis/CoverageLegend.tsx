@@ -6,10 +6,22 @@ import styles from './CoverageLegend.module.css';
 import { WORDS } from './words';
 
 /** What a key entry names: each state of the coverage band, the change bars, and the bars of changes found after a gap. */
-export type CoverageLegendEntry = 'observed' | 'partial' | 'not-observed' | 'before-start' | 'changes' | 'undated-changes';
+export type CoverageLegendEntry =
+  | 'observed'
+  | 'partial'
+  | 'not-observed'
+  | 'before-start'
+  | 'changes'
+  | 'undated-changes';
 
 /** The default key: observed, not observed, before history starts, changes, and changes found after a gap. */
-export const DEFAULT_LEGEND_ENTRIES: readonly CoverageLegendEntry[] = ['observed', 'not-observed', 'before-start', 'changes', 'undated-changes'];
+export const DEFAULT_LEGEND_ENTRIES: readonly CoverageLegendEntry[] = [
+  'observed',
+  'not-observed',
+  'before-start',
+  'changes',
+  'undated-changes',
+];
 
 export type CoverageLegendProps = {
   /** The entries to name, in order. Name only what the strip shows: a key that lists a state nobody can see is noise. */
@@ -38,9 +50,18 @@ function Swatch({ entry }: { readonly entry: CoverageLegendEntry }) {
   const ids = usePatternIds();
   const bar = entry === 'changes' || entry === 'undated-changes';
   const width = bar ? 6 : 16;
-  const swatch = (className: string | undefined, fill?: string) => <rect className={className} fill={fill} x={0.5} y={0.5} width={width - 1} height={9} />;
+  const swatch = (className: string | undefined, fill?: string) => (
+    <rect className={className} fill={fill} x={0.5} y={0.5} width={width - 1} height={9} />
+  );
   return (
-    <svg className={styles.swatch} width={width} height={10} viewBox={`0 0 ${width} 10`} aria-hidden="true" focusable="false">
+    <svg
+      className={styles.swatch}
+      width={width}
+      height={10}
+      viewBox={`0 0 ${width} 10`}
+      aria-hidden="true"
+      focusable="false"
+    >
       <PatternDefs ids={ids} />
       {entry === 'observed' ? swatch(layers.observed) : null}
       {entry === 'partial' ? swatch(layers.partial, `url(#${ids.partial})`) : null}
@@ -57,7 +78,14 @@ function Swatch({ entry }: { readonly entry: CoverageLegendEntry }) {
  * changes found after a gap), and optionally the button that shows the same facts as a list. Each swatch is drawn with the strip's own
  * fills and hatches. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function CoverageLegend({ entries = DEFAULT_LEGEND_ENTRIES, label = WORDS.keyToStrip, onToggleList, listShown, listId, ...rest }: CoverageLegendProps) {
+export function CoverageLegend({
+  entries = DEFAULT_LEGEND_ENTRIES,
+  label = WORDS.keyToStrip,
+  onToggleList,
+  listShown,
+  listId,
+  ...rest
+}: CoverageLegendProps) {
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="coverage-legend">
       <ul className={styles.items} aria-label={label}>
@@ -69,7 +97,13 @@ export function CoverageLegend({ entries = DEFAULT_LEGEND_ENTRIES, label = WORDS
         ))}
       </ul>
       {onToggleList === undefined ? null : (
-        <Button variant="ghost" size="compact" aria-expanded={listShown === true} aria-controls={listShown === true ? listId : undefined} onClick={onToggleList}>
+        <Button
+          variant="ghost"
+          size="compact"
+          aria-expanded={listShown === true}
+          aria-controls={listShown === true ? listId : undefined}
+          onClick={onToggleList}
+        >
           {listShown === true ? WORDS.hideList : WORDS.showAsList}
         </Button>
       )}

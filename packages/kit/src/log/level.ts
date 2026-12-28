@@ -5,7 +5,14 @@ import type { Severity } from '../signals/vocabulary';
 import type { LogLevel } from './types';
 
 /** The step of the scale each level of a log is. */
-export const LEVEL_SEVERITY: Readonly<Record<LogLevel, Severity>> = { trace: 'trace', debug: 'debug', info: 'info', warn: 'warning', error: 'error', fatal: 'fatal' };
+export const LEVEL_SEVERITY: Readonly<Record<LogLevel, Severity>> = {
+  trace: 'trace',
+  debug: 'debug',
+  info: 'info',
+  warn: 'warning',
+  error: 'error',
+  fatal: 'fatal',
+};
 
 const rankOf = (level: LogLevel): number => SEVERITY_RANK[LEVEL_SEVERITY[level]];
 

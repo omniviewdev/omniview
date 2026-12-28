@@ -40,7 +40,11 @@ export const Dirty = () => {
 export const Validating = () => {
   const [value, setValue] = useState('6060');
   return (
-    <Field label="Profiling port" layout="stacked" message={{ kind: 'checking', text: 'Checking the port…' }}>
+    <Field
+      label="Profiling port"
+      layout="stacked"
+      message={{ kind: 'checking', text: 'Checking the port…' }}
+    >
       <NumberInput value={value} min={1024} max={65535} onValueChange={setValue} />
     </Field>
   );
@@ -50,7 +54,11 @@ export const Validating = () => {
 export const Invalid = () => {
   const [value, setValue] = useState('99');
   return (
-    <Field label="Font size" layout="stacked" message={{ kind: 'error', text: 'Out of range. Use 8 to 32.' }}>
+    <Field
+      label="Font size"
+      layout="stacked"
+      message={{ kind: 'error', text: 'Out of range. Use 8 to 32.' }}
+    >
       <NumberInput value={value} min={8} max={32} unit="px" onValueChange={setValue} />
     </Field>
   );
@@ -64,7 +72,11 @@ export const CouldNotCheck = () => {
     <Field
       label="Profiling port"
       layout="stacked"
-      message={asked ? { kind: 'checking', text: 'Checking the port…' } : { kind: 'retry', text: '', retry: true }}
+      message={
+        asked
+          ? { kind: 'checking', text: 'Checking the port…' }
+          : { kind: 'retry', text: '', retry: true }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -83,7 +95,12 @@ export const DisabledWithReason = () => (
 
 /** A number of a kind this version does not know: read-only and not dimmed, with no value to show. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Retries" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Retries"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <NumberInput value="" onValueChange={() => undefined} />
   </Field>
 );
@@ -102,7 +119,11 @@ export const WithUnit = () => {
 export const Decimals = () => {
   const [value, setValue] = useState('1.4');
   return (
-    <Field label="Line height" layout="stacked" message={{ kind: 'hint', text: '1 to 3, in steps of 0.1' }}>
+    <Field
+      label="Line height"
+      layout="stacked"
+      message={{ kind: 'hint', text: '1 to 3, in steps of 0.1' }}
+    >
       <NumberInput value={value} min={1} max={3} step={0.1} unit="×" onValueChange={setValue} />
     </Field>
   );

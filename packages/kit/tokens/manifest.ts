@@ -25,9 +25,25 @@ export const CONTRACT_VERSION = 3;
 
 const coreColorRoleGroups = {
   /** Planes. The window plane around the work is lighter than the island that holds it. */
-  surface: ['bg-window', 'bg-island', 'bg-editor', 'bg-dialog', 'bg-inline', 'bg-popup', 'bg-feedback'],
+  surface: [
+    'bg-window',
+    'bg-island',
+    'bg-editor',
+    'bg-dialog',
+    'bg-inline',
+    'bg-popup',
+    'bg-feedback',
+  ],
   /** Text. `fg-secondary` is for nonessential text only; `fg-on-data` is the text on a solid data fill. */
-  text: ['fg', 'fg-muted', 'fg-secondary', 'fg-disabled', 'fg-editor', 'fg-over-accent', 'fg-on-data'],
+  text: [
+    'fg',
+    'fg-muted',
+    'fg-secondary',
+    'fg-disabled',
+    'fg-editor',
+    'fg-over-accent',
+    'fg-on-data',
+  ],
   icon: ['icon', 'icon-disabled', 'icon-active'],
   border: ['border-subtle', 'border-popup', 'border-control', 'border-disabled', 'border-raised'],
   /** Primary action and link. */
@@ -95,15 +111,20 @@ const coreColorRoleGroups = {
    * writes no colour function, so a theme carries each mix as a literal, and `tint.test.ts` holds every literal to the mix of its own
    * theme.
    */
-  tint: ['tint-blue', 'tint-green', 'tint-amber', 'tint-red', 'tint-purple', 'tint-cyan', 'tint-gray'],
+  tint: [
+    'tint-blue',
+    'tint-green',
+    'tint-amber',
+    'tint-red',
+    'tint-purple',
+    'tint-cyan',
+    'tint-gray',
+  ],
 } as const;
 
 const colorSources = {
   /** The outer focus ring and its inner separation from the control. */
-  focus: {
-    'focus-ring': 'accent',
-    'focus-ring-inner': 'bg-island',
-  },
+  focus: { 'focus-ring': 'accent', 'focus-ring-inner': 'bg-island' },
   /** The screen and ANSI palette, following the original terminal swatches. */
   terminal: {
     'terminal-bg': 'bg-editor',
@@ -176,7 +197,8 @@ const colorSources = {
   },
 } as const;
 
-const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] => Object.keys(sources) as Role[];
+const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] =>
+  Object.keys(sources) as Role[];
 
 /** These roles can be omitted even in a parentless variant. */
 export const COLOR_ROLE_DEFAULTS = { 'shadow-color': '#000000' } as const;
@@ -197,7 +219,9 @@ export type ColorRoleGroup = keyof typeof COLOR_ROLE_GROUPS;
 export type ColorRole = (typeof COLOR_ROLE_GROUPS)[ColorRoleGroup][number];
 
 export const COLOR_ROLES: readonly ColorRole[] = Object.values(COLOR_ROLE_GROUPS).flat();
-export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(role => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role));
+export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(
+  (role) => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role),
+);
 
 const tintSources = {
   'tint-blue': 'data-blue',
@@ -209,8 +233,12 @@ const tintSources = {
   'tint-gray': 'data-gray',
 } as const satisfies Record<(typeof coreColorRoleGroups.tint)[number], ColorRole>;
 
-const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): Array<ColorDerivation<ColorRole>> =>
-  Object.entries(sources).flatMap(([role, from]) => (from === null ? [] : [[role as ColorRole, from]]));
+const copyRules = (
+  sources: Readonly<Record<string, ColorRole | null>>,
+): Array<ColorDerivation<ColorRole>> =>
+  Object.entries(sources).flatMap(([role, from]) =>
+    from === null ? [] : [[role as ColorRole, from]],
+  );
 
 const { data: dataSources, ...dependentSources } = colorSources;
 
@@ -231,7 +259,10 @@ export const SURFACE_FILLS = {
   menu: { colour: 'bg-popup', opacity: 'menu' },
   sheet: { colour: 'bg-dialog', opacity: 'sheet' },
   'sheet-raised': { colour: 'bg-popup', opacity: 'sheet' },
-} as const satisfies Record<string, { colour: ColorRole; opacity: 'chrome' | 'content' | 'menu' | 'sheet' }>;
+} as const satisfies Record<
+  string,
+  { colour: ColorRole; opacity: 'chrome' | 'content' | 'menu' | 'sheet' }
+>;
 
 /**
  * Font families. The faces register under these aliases (`Int UI Inter` 400 and 600, `Int UI Mono` 400). Delivering the font
@@ -240,9 +271,9 @@ export const SURFACE_FILLS = {
  * multiplication sign and turn `->` into an arrow, and a name must read as it is stored.
  */
 export const FONTS = {
-  ui: '\'Int UI Inter\', -apple-system, BlinkMacSystemFont, \'Segoe UI\', sans-serif',
-  code: '\'Int UI Mono\', monospace',
-  features: '\'calt\' 0',
+  ui: "'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  code: "'Int UI Mono', monospace",
+  features: "'calt' 0",
 } as const;
 
 /**

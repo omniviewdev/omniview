@@ -38,7 +38,14 @@ export type AxisHandlesProps = {
   readonly onKeyDown: (end: TimeEnd, event: KeyboardEvent<HTMLElement>) => void;
 };
 
-type Slot = { readonly key: string; readonly center: number; readonly text: string; readonly marker: string | undefined; readonly tone: HandleLabelTone; readonly note: string | undefined };
+type Slot = {
+  readonly key: string;
+  readonly center: number;
+  readonly text: string;
+  readonly marker: string | undefined;
+  readonly tone: HandleLabelTone;
+  readonly note: string | undefined;
+};
 
 /**
  * What stands over the strip for the axis: a line, a thumb and a label for each handle, and for a comparison the time between them. A
@@ -53,37 +60,81 @@ export function AxisHandles({ ends, describedBy, onKeyDown }: AxisHandlesProps) 
     const slots: Slot[] = [];
     for (const handle of ends) {
       if (handle.labelled) {
-        slots.push({ key: handle.end, center: pixel(handle.shown), text: handle.labelText, marker: handle.marker, tone: handle.tone, note: handle.note });
+        slots.push({
+          key: handle.end,
+          center: pixel(handle.shown),
+          text: handle.labelText,
+          marker: handle.marker,
+          tone: handle.tone,
+          note: handle.note,
+        });
       }
 
       if (handle.shown !== handle.committed) {
-        slots.push({ key: `${handle.end}-read`, center: pixel(handle.committed), text: handle.ghostText, marker: handle.marker, tone: handle.tone, note: undefined });
+        slots.push({
+          key: `${handle.end}-read`,
+          center: pixel(handle.committed),
+          text: handle.ghostText,
+          marker: handle.marker,
+          tone: handle.tone,
+          note: undefined,
+        });
       }
     }
 
     const centers = placeLabels(
-      slots.map((slot) => ({ center: slot.center, width: estimateLabelWidth(slot.text) + (slot.marker === undefined ? 0 : 14) + (slot.note === undefined ? 0 : estimateLabelWidth(slot.note) - 8) })),
+      slots.map((slot) => ({
+        center: slot.center,
+        width:
+          estimateLabelWidth(slot.text) +
+          (slot.marker === undefined ? 0 : 14) +
+          (slot.note === undefined ? 0 : estimateLabelWidth(slot.note) - 8),
+      })),
       width,
     );
-    return { slots: slots.map((slot, index) => ({ ...slot, left: centers[index] ?? slot.center })), pixel };
+    return {
+      slots: slots.map((slot, index) => ({ ...slot, left: centers[index] ?? slot.center })),
+      pixel,
+    };
   }, [ends, scale, width]);
 
   const first = ends[0];
   const second = ends[1];
-  const between = first === undefined || second === undefined ? undefined : { from: Math.min(placed.pixel(first.shown), placed.pixel(second.shown)), to: Math.max(placed.pixel(first.shown), placed.pixel(second.shown)) };
+  const between =
+    first === undefined || second === undefined
+      ? undefined
+      : {
+          from: Math.min(placed.pixel(first.shown), placed.pixel(second.shown)),
+          to: Math.max(placed.pixel(first.shown), placed.pixel(second.shown)),
+        };
   return (
     <>
-      {between === undefined ? null : <div className={styles.between} style={{ '--_from': `${between.from}px`, '--_span': `${between.to - between.from}px` }} />}
+      {between === undefined ? null : (
+        <div
+          className={styles.between}
+          style={{ '--_from': `${between.from}px`, '--_span': `${between.to - between.from}px` }}
+        />
+      )}
       {ends.map((handle) => {
         const previewing = handle.shown !== handle.committed;
         return (
           <Fragment key={handle.end}>
             {previewing ? (
-              <div className={styles.ghost} data-ov-tone={handle.tone} style={{ '--_x': `${placed.pixel(handle.committed)}px` }}>
+              <div
+                className={styles.ghost}
+                data-ov-tone={handle.tone}
+                style={{ '--_x': `${placed.pixel(handle.committed)}px` }}
+              >
                 <span className={styles.ghostLine} />
               </div>
             ) : null}
-            <div className={styles.handle} data-ov-handle={handle.end} data-ov-tone={handle.tone} data-ov-previewing={previewing ? 'true' : undefined} style={{ '--_x': `${placed.pixel(handle.shown)}px` }}>
+            <div
+              className={styles.handle}
+              data-ov-handle={handle.end}
+              data-ov-tone={handle.tone}
+              data-ov-previewing={previewing ? 'true' : undefined}
+              style={{ '--_x': `${placed.pixel(handle.shown)}px` }}
+            >
               <span className={styles.line} />
               <div
                 role="slider"

@@ -1,5 +1,8 @@
 import {
-  compileThemeVariant, getBuiltinDefinition, type CompileThemeFamily, type EffectiveThemeDefinition,
+  compileThemeVariant,
+  getBuiltinDefinition,
+  type CompileThemeFamily,
+  type EffectiveThemeDefinition,
 } from '../src/theme/compiler.ts';
 import type { ContrastFinding } from '../tokens/contrast.ts';
 
@@ -27,7 +30,12 @@ type CompiledVariant = {
 };
 
 /** Author tools embed this pure entry to run the kit compiler without a kit install or checkout. */
-export function compileThemeRequest({ owner, families = [], builtins = [], includeVariants }: LintRequest) {
+export function compileThemeRequest({
+  owner,
+  families = [],
+  builtins = [],
+  includeVariants,
+}: LintRequest) {
   const findings: LintFinding[] = [];
   const variants: CompiledVariant[] = [];
   for (const id of builtins) {
@@ -54,7 +62,11 @@ export function compileThemeRequest({ owner, families = [], builtins = [], inclu
             collectContrast(error.finding);
           } else {
             findings.push({
-              file, variant, severity: 'error', rule: error.code, message: error.message,
+              file,
+              variant,
+              severity: 'error',
+              rule: error.code,
+              message: error.message,
               ...('role' in error && error.role !== undefined && { role: error.role }),
             });
           }

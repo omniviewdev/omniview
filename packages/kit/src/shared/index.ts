@@ -13,4 +13,8 @@ export {
   scoreCandidate as scoreTextMatch,
   wordsOf as searchWords,
 } from './textMatch';
-export type { Fields as TextMatchFields, LabelPart as TextMatchPart, Range as TextMatchRange } from './textMatch';
+export type {
+  Fields as TextMatchFields,
+  LabelPart as TextMatchPart,
+  Range as TextMatchRange,
+} from './textMatch';

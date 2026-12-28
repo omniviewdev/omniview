@@ -17,7 +17,10 @@ export function useThrottled<T>(value: T | undefined, ms: number): T | undefined
     }
 
     // What the render gives while either is undefined is the value as it is; the timer brings `given` along, and makes it undefined when the value went.
-    const wait = value === undefined || given === undefined ? 0 : Math.max(0, since.current + ms - performance.now());
+    const wait =
+      value === undefined || given === undefined
+        ? 0
+        : Math.max(0, since.current + ms - performance.now());
     const timer = setTimeout(() => {
       setGiven(value);
     }, wait);

@@ -53,8 +53,23 @@ export type RichSelectProps = {
  * @category Pickers
  * @icon layout-list
  */
-export function RichSelect({ value, onValueChange, options, placeholder, label, invalid, readOnly, disabledReason, ...rest }: RichSelectProps) {
-  const control = useFieldControl({ label, invalid, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
+export function RichSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  label,
+  invalid,
+  readOnly,
+  disabledReason,
+  ...rest
+}: RichSelectProps) {
+  const control = useFieldControl({
+    label,
+    invalid,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
   const { trigger, anchor, open, setOpen, close } = usePicker(control.locked);
   const listId = useId();
   /** What was typed while the select is closed, to choose the option that starts with it. */
@@ -100,7 +115,13 @@ export function RichSelect({ value, onValueChange, options, placeholder, label, 
           }
 
           // The arrows open it, as they open a select; Enter and Space are the button's own click.
-          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          if (
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
             event.preventDefault();
             typed.current = undefined;
             setOpen(true);
@@ -111,7 +132,14 @@ export function RichSelect({ value, onValueChange, options, placeholder, label, 
           const now = Date.now();
           if (isTyping(event, typed.current, now)) {
             event.preventDefault();
-            const found = typeahead(typed.current, event.key, now, options.map((option) => option.label), (index) => reasonOf(options[index]) !== undefined, options.findIndex((option) => option.value === value));
+            const found = typeahead(
+              typed.current,
+              event.key,
+              now,
+              options.map((option) => option.label),
+              (index) => reasonOf(options[index]) !== undefined,
+              options.findIndex((option) => option.value === value),
+            );
             typed.current = found.typed;
             const next = options[found.index];
             if (next !== undefined && next.value !== value) {

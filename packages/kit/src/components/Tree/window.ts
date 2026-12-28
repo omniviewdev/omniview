@@ -11,11 +11,19 @@ export function topRowOf(scrollTop: number, rowHeight: number): number {
 
 /** The rows to draw for a view that starts at row `topRow` and holds `inView` rows (a partly shown row counts): those, and `OVERSCAN` more on each side. */
 export function rangeOf(total: number, topRow: number, inView: number): RowRange {
-  return { start: Math.max(0, topRow - OVERSCAN), end: Math.min(total, topRow + inView + OVERSCAN) };
+  return {
+    start: Math.max(0, topRow - OVERSCAN),
+    end: Math.min(total, topRow + inView + OVERSCAN),
+  };
 }
 
 /** The `scrollTop` that shows row `index` whole with the least movement: the one given when it is whole already. */
-export function scrollFor(index: number, rowHeight: number, scrollTop: number, viewport: number): number {
+export function scrollFor(
+  index: number,
+  rowHeight: number,
+  scrollTop: number,
+  viewport: number,
+): number {
   const top = index * rowHeight;
   if (top < scrollTop) {
     return top;

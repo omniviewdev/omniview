@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { adjacentChange, bucketMinutesFor, changeDensityOf, changeTimes, isRangePresetValue, observedBandsOf, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChangePage, type AxisCoverage } from './axisData';
+import {
+  adjacentChange,
+  bucketMinutesFor,
+  changeDensityOf,
+  changeTimes,
+  isRangePresetValue,
+  observedBandsOf,
+  presetInForce,
+  presetRange,
+  presetsForRecord,
+  undatedChangeTimes,
+  type AxisChangePage,
+  type AxisCoverage,
+} from './axisData';
 import { MICROS } from './instant';
 
 const HOUR = MICROS.hour;
@@ -8,13 +21,23 @@ const NOW = 1_800_000_000_000_000n;
 
 describe('the range a preset shows', () => {
   it('ends at now, and starts a day or a week before it', () => {
-    expect(presetRange('24h', NOW, undefined)).toEqual({ from: String(NOW - DAY), to: String(NOW) });
-    expect(presetRange('7d', NOW, undefined)).toEqual({ from: String(NOW - 7n * DAY), to: String(NOW) });
+    expect(presetRange('24h', NOW, undefined)).toEqual({
+      from: String(NOW - DAY),
+      to: String(NOW),
+    });
+    expect(presetRange('7d', NOW, undefined)).toEqual({
+      from: String(NOW - 7n * DAY),
+      to: String(NOW),
+    });
   });
 
   it('starts a small fixed lead-in before the record for all of it: a fiftieth of its age, the same share of the strip for a record of any age', () => {
-    expect(presetRange('all', NOW, NOW - 30n * DAY).from).toBe(String(NOW - 30n * DAY - (30n * DAY) / 50n));
-    expect(presetRange('all', NOW, NOW - 10n * MICROS.minute).from).toBe(String(NOW - 10n * MICROS.minute - (10n * MICROS.minute) / 50n));
+    expect(presetRange('all', NOW, NOW - 30n * DAY).from).toBe(
+      String(NOW - 30n * DAY - (30n * DAY) / 50n),
+    );
+    expect(presetRange('all', NOW, NOW - 10n * MICROS.minute).from).toBe(
+      String(NOW - 10n * MICROS.minute - (10n * MICROS.minute) / 50n),
+    );
     expect(presetRange('all', NOW, undefined).from).toBe(String(NOW - DAY));
     for (const age of [10n * MICROS.minute, 3n * DAY, 400n * DAY]) {
       const { from } = presetRange('all', NOW, NOW - age);
@@ -27,16 +50,23 @@ describe('the range a preset shows', () => {
   it('shows a record younger than the preset from its start, whichever preset is chosen: the smaller of the preset and the age', () => {
     const start = NOW - 10n * MICROS.minute;
     for (const preset of ['24h', '7d', 'all'] as const) {
-      expect(presetRange(preset, NOW, start)).toEqual({ from: String(start - (10n * MICROS.minute) / 50n), to: String(NOW) });
+      expect(presetRange(preset, NOW, start)).toEqual({
+        from: String(start - (10n * MICROS.minute) / 50n),
+        to: String(NOW),
+      });
     }
 
     // A record older than the preset does not narrow it.
     expect(presetRange('24h', NOW, NOW - 3n * DAY).from).toBe(String(NOW - DAY));
-    expect(presetRange('7d', NOW, NOW - 3n * DAY).from).toBe(String(NOW - 3n * DAY - (3n * DAY) / 50n));
+    expect(presetRange('7d', NOW, NOW - 3n * DAY).from).toBe(
+      String(NOW - 3n * DAY - (3n * DAY) / 50n),
+    );
   });
 
   it('is never shorter than a few minutes, though the record began a moment ago', () => {
-    expect(presetRange('all', NOW, NOW - 20n * MICROS.second).from).toBe(String(NOW - 5n * MICROS.minute));
+    expect(presetRange('all', NOW, NOW - 20n * MICROS.second).from).toBe(
+      String(NOW - 5n * MICROS.minute),
+    );
   });
 
   it('never starts before the epoch', () => {
@@ -93,7 +123,10 @@ describe('the width of a bar', () => {
 });
 
 /** A read of changes: a thing changed at each instant, and the instant a gap started at when the time is not known. */
-const page = (at: readonly string[], gap = ''): AxisChangePage => ({ nodes: at.map((instant) => ({ at: instant, atGap: gap })), edges: [] });
+const page = (at: readonly string[], gap = ''): AxisChangePage => ({
+  nodes: at.map((instant) => ({ at: instant, atGap: gap })),
+  edges: [],
+});
 
 describe('the bars of the changes', () => {
   const range = { from: String(NOW - DAY), to: String(NOW) };
@@ -124,8 +157,17 @@ describe('the bars of the changes', () => {
 
 describe('the changes a read holds', () => {
   it('are the instants of its things and its links, in order and once each', () => {
-    const withLink: AxisChangePage = { nodes: page(['30', '10', '20', '10']).nodes, edges: [{ at: '25', atGap: '' }] };
-    expect(changeTimes([withLink, page(['40', 'not an instant'])])).toEqual([10n, 20n, 25n, 30n, 40n]);
+    const withLink: AxisChangePage = {
+      nodes: page(['30', '10', '20', '10']).nodes,
+      edges: [{ at: '25', atGap: '' }],
+    };
+    expect(changeTimes([withLink, page(['40', 'not an instant'])])).toEqual([
+      10n,
+      20n,
+      25n,
+      30n,
+      40n,
+    ]);
   });
 
   it('leave a change found after a gap out of the instants, and put it at the start of its gap instead', () => {
@@ -148,27 +190,56 @@ describe('the changes a read holds', () => {
 });
 
 describe('the stretches of the axis', () => {
-  const kindName = (type: string): string => ({ widgets: 'Widgets', sprockets: 'Sprockets' })[type] ?? type;
-  const population = (type: string, gaps: ReadonlyArray<readonly [bigint, bigint]>): AxisCoverage['populations'][number] => ({
+  const kindName = (type: string): string =>
+    ({ widgets: 'Widgets', sprockets: 'Sprockets' })[type] ?? type;
+  const population = (
+    type: string,
+    gaps: ReadonlyArray<readonly [bigint, bigint]>,
+  ): AxisCoverage['populations'][number] => ({
     population: { type },
     gaps: gaps.map(([from, to]) => ({ from: String(from), to: String(to) })),
   });
-  const covering = (populations: AxisCoverage['populations'], truncated = false): AxisCoverage => ({ populations, truncation: { truncated } });
+  const covering = (populations: AxisCoverage['populations'], truncated = false): AxisCoverage => ({
+    populations,
+    truncation: { truncated },
+  });
   const range = { from: '0', to: '1000' };
 
   it('are one observed stretch when no population had a gap', () => {
-    expect(observedBandsOf({ coverage: covering([population('widgets', [])]), range, recordStart: 0n, kindName })).toEqual([{ kind: 'observed', span: range }]);
+    expect(
+      observedBandsOf({
+        coverage: covering([population('widgets', [])]),
+        range,
+        recordStart: 0n,
+        kindName,
+      }),
+    ).toEqual([{ kind: 'observed', span: range }]);
   });
 
   it('mark the time before the record starts as its own stretch, and say nothing of it being observed', () => {
-    expect(observedBandsOf({ coverage: covering([population('widgets', [])]), range, recordStart: 400n, kindName })).toEqual([
+    expect(
+      observedBandsOf({
+        coverage: covering([population('widgets', [])]),
+        range,
+        recordStart: 400n,
+        kindName,
+      }),
+    ).toEqual([
       { kind: 'before-start', span: { from: '0', to: '400' } },
       { kind: 'observed', span: { from: '400', to: '1000' } },
     ]);
   });
 
   it('is not observed where every population had a gap, and partly observed, naming the kinds, where only some did', () => {
-    const bands = observedBandsOf({ coverage: covering([population('widgets', [[200n, 500n]]), population('sprockets', [[400n, 700n]])]), range, recordStart: 0n, kindName });
+    const bands = observedBandsOf({
+      coverage: covering([
+        population('widgets', [[200n, 500n]]),
+        population('sprockets', [[400n, 700n]]),
+      ]),
+      range,
+      recordStart: 0n,
+      kindName,
+    });
     expect(bands).toEqual([
       { kind: 'observed', span: { from: '0', to: '200' } },
       { kind: 'partial', span: { from: '200', to: '400' }, note: 'Widgets' },
@@ -179,7 +250,18 @@ describe('the stretches of the axis', () => {
   });
 
   it('join stretches that are the same and clip a gap to the range and to the record', () => {
-    const bands = observedBandsOf({ coverage: covering([population('widgets', [[100n, 300n], [300n, 600n], [900n, 5000n]])]), range, recordStart: 150n, kindName });
+    const bands = observedBandsOf({
+      coverage: covering([
+        population('widgets', [
+          [100n, 300n],
+          [300n, 600n],
+          [900n, 5000n],
+        ]),
+      ]),
+      range,
+      recordStart: 150n,
+      kindName,
+    });
     expect(bands).toEqual([
       { kind: 'before-start', span: { from: '0', to: '150' } },
       { kind: 'not-observed', span: { from: '150', to: '600' } },
@@ -189,17 +271,51 @@ describe('the stretches of the axis', () => {
   });
 
   it('count a population once however many gaps overlap', () => {
-    const bands = observedBandsOf({ coverage: covering([population('widgets', [[100n, 300n], [200n, 400n]]), population('sprockets', [])]), range, recordStart: 0n, kindName });
+    const bands = observedBandsOf({
+      coverage: covering([
+        population('widgets', [
+          [100n, 300n],
+          [200n, 400n],
+        ]),
+        population('sprockets', []),
+      ]),
+      range,
+      recordStart: 0n,
+      kindName,
+    });
     expect(bands?.map((band) => band.kind)).toEqual(['observed', 'partial', 'observed']);
   });
 
   it('draw nothing before the start of a range that lies wholly before the record', () => {
-    expect(observedBandsOf({ coverage: covering([population('widgets', [])]), range, recordStart: 5000n, kindName })).toEqual([{ kind: 'before-start', span: range }]);
+    expect(
+      observedBandsOf({
+        coverage: covering([population('widgets', [])]),
+        range,
+        recordStart: 5000n,
+        kindName,
+      }),
+    ).toEqual([{ kind: 'before-start', span: range }]);
   });
 
   it('are not known when no population answered, when the read was cut, or when the range is not a range: unknown time is never drawn as observed', () => {
-    expect(observedBandsOf({ coverage: covering([]), range, recordStart: 0n, kindName })).toBeUndefined();
-    expect(observedBandsOf({ coverage: covering([population('widgets', [])], true), range, recordStart: 0n, kindName })).toBeUndefined();
-    expect(observedBandsOf({ coverage: covering([population('widgets', [])]), range: { from: '5', to: '5' }, recordStart: 0n, kindName })).toBeUndefined();
+    expect(
+      observedBandsOf({ coverage: covering([]), range, recordStart: 0n, kindName }),
+    ).toBeUndefined();
+    expect(
+      observedBandsOf({
+        coverage: covering([population('widgets', [])], true),
+        range,
+        recordStart: 0n,
+        kindName,
+      }),
+    ).toBeUndefined();
+    expect(
+      observedBandsOf({
+        coverage: covering([population('widgets', [])]),
+        range: { from: '5', to: '5' },
+        recordStart: 0n,
+        kindName,
+      }),
+    ).toBeUndefined();
   });
 });

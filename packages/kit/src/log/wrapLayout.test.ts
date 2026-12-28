@@ -7,7 +7,16 @@ import { LineBuffer } from './lineBuffer';
 import type { GapEntry, LineEntry, LogEntry } from './types';
 import { WrapLayout } from './wrapLayout';
 
-const line = (n: number, text: string): LineEntry => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined, runs: undefined });
+const line = (n: number, text: string): LineEntry => ({
+  kind: 'line',
+  n,
+  seq: n,
+  source: '',
+  timestamp: '',
+  text,
+  level: undefined,
+  runs: undefined,
+});
 const gap = (n: number): GapEntry => ({ kind: 'gap', n, dropped: 5 });
 
 /** 80 columns of 8 px, a 24 px row and an 18 px line: the numbers the tests of a row are written in. */
@@ -32,7 +41,7 @@ function world(capacity: number, options: { readonly maxHeight?: number } = {}) 
 const lineOf = (characters: number, n: number) => line(n, 'x'.repeat(characters));
 
 describe('a row that is a marker, or one line', () => {
-  it('is the height of the density\'s row while no width has been measured: a line is not made taller by a width nobody knows', () => {
+  it("is the height of the density's row while no width has been measured: a line is not made taller by a width nobody knows", () => {
     const { layout, push } = world(10);
     const unmeasured = new WrapLayout(10);
     expect(unmeasured.columns).toBe(0);
@@ -58,7 +67,12 @@ describe('a row that is a marker, or one line', () => {
   it('gives a marker one row, whatever the columns: a gap, and the marker of a source that joined', () => {
     const { layout, push, heights } = world(10);
     push(gap(1));
-    push({ kind: 'marker', n: 2, text: `${'a very long sentence '.repeat(40)}joined`, sourceIndex: 0 });
+    push({
+      kind: 'marker',
+      n: 2,
+      text: `${'a very long sentence '.repeat(40)}joined`,
+      sourceIndex: 0,
+    });
     expect(heights()).toEqual([24, 24]);
     expect(layout.total).toBe(48);
   });
@@ -98,7 +112,11 @@ describe('the columns', () => {
     expect(layout.measure(0, tabbed, 18 * 5)).toBe(true);
     expect(layout.heightAt(0)).toBe(24 + 4 * 18);
     const epoch = layout.epoch;
-    for (const hidden of [{ lineHeight: 0, cellWidth: 0, width: 0 }, { ...GEOMETRY, width: 0 }, { ...GEOMETRY, cellWidth: 0 }]) {
+    for (const hidden of [
+      { lineHeight: 0, cellWidth: 0, width: 0 },
+      { ...GEOMETRY, width: 0 },
+      { ...GEOMETRY, cellWidth: 0 },
+    ]) {
       expect(layout.setMetrics(hidden)).toBe(false);
     }
 
@@ -114,9 +132,13 @@ describe('the columns', () => {
   it('are told again when the line height or the cell changes, because every row is another height', () => {
     const { layout } = world(10);
     expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20 })).toBe(true);
-    expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20, cellWidth: 8.5, width: 680 })).toBe(true);
+    expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20, cellWidth: 8.5, width: 680 })).toBe(
+      true,
+    );
     expect(layout.columns).toBe(80);
-    expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20, cellWidth: 8.5, width: 680 })).toBe(false);
+    expect(layout.setMetrics({ ...GEOMETRY, lineHeight: 20, cellWidth: 8.5, width: 680 })).toBe(
+      false,
+    );
   });
 
   it('are built in one pass: each row of the buffer is asked once, the rows the filter hides take no room, and nothing of what the layout held before is left', () => {
@@ -126,12 +148,23 @@ describe('the columns', () => {
     }
 
     const asked: number[] = [];
-    layout.rebuild(buffer, (entry) => {
-      asked.push(entry.n);
-      return entry.n % 2 === 1;
-    }, false);
+    layout.rebuild(
+      buffer,
+      (entry) => {
+        asked.push(entry.n);
+        return entry.n % 2 === 1;
+      },
+      false,
+    );
     expect(asked).toEqual([1, 2, 3, 4, 5, 6]);
-    expect([0, 1, 2, 3, 4, 5].map((index) => layout.heightAt(index))).toEqual([42, 0, 24 + 18 * 3, 0, 24 + 18 * 6, 0]);
+    expect([0, 1, 2, 3, 4, 5].map((index) => layout.heightAt(index))).toEqual([
+      42,
+      0,
+      24 + 18 * 3,
+      0,
+      24 + 18 * 6,
+      0,
+    ]);
     expect(layout.total).toBe(42 + 78 + 132);
   });
 
@@ -283,10 +316,16 @@ describe('the index of a buffer that is full', () => {
       told.layout.place(told.buffer.at(position), true);
     }
 
-    told.layout.finish({ length: 300, at: (index) => {
-      reads += 1;
-      return told.buffer.at(index);
-    } }, told.everyRow);
+    told.layout.finish(
+      {
+        length: 300,
+        at: (index) => {
+          reads += 1;
+          return told.buffer.at(index);
+        },
+      },
+      told.everyRow,
+    );
     expect(told.layout.cap).toBe(35);
     expect(told.layout.cap).toBe(whole.layout.cap);
     expect(told.layout.total).toBe(whole.layout.total);
@@ -306,10 +345,16 @@ describe('the index of a buffer that is full', () => {
       layout.place(buffer.at(position), true);
     }
 
-    layout.finish({ length: 10, at: (index) => {
-      reads += 1;
-      return buffer.at(index);
-    } }, everyRow);
+    layout.finish(
+      {
+        length: 10,
+        at: (index) => {
+          reads += 1;
+          return buffer.at(index);
+        },
+      },
+      everyRow,
+    );
     expect(reads).toBe(0);
     expect(layout.total).toBe(10 * (24 + 12 * 18));
   });
@@ -348,7 +393,12 @@ describe('a line of more than 50 rows', () => {
     const long = lineOf(8000, 1);
     push(long);
     expect(layout.toggle(0, long)).toBe('toggled');
-    expect(layout.shape(long)).toMatchObject({ rows: 100, control: 'less', height: 24 + 99 * 18 + 18, cut: 0 });
+    expect(layout.shape(long)).toMatchObject({
+      rows: 100,
+      control: 'less',
+      height: 24 + 99 * 18 + 18,
+      cut: 0,
+    });
     expect(layout.heightAt(0)).toBe(24 + 99 * 18 + 18);
     expect(layout.total).toBe(24 + 99 * 18 + 18);
     expect(layout.toggle(0, long)).toBe('toggled');
@@ -435,12 +485,22 @@ describe('a line whose rows are said by the DOM', () => {
     expect(layout.shape(drawn)).toMatchObject({ rows: 38, control: undefined, measure: true });
     // The text takes 75 rows of 18 px (its scroll height: the block is clipped to the 38 that were estimated, and its box would say so).
     expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
-    expect(layout.shape(drawn)).toMatchObject({ rows: 50, control: 'more', height: 924, measure: false });
+    expect(layout.shape(drawn)).toMatchObject({
+      rows: 50,
+      control: 'more',
+      height: 924,
+      measure: false,
+    });
     expect(layout.toggle(0, drawn)).toBe('toggled');
     expect(layout.shape(drawn)).toMatchObject({ rows: 38, control: undefined, measure: true });
     // Expanded and drawn whole it is 75 rows again, which is a line that is cut with its control "Show less".
     expect(layout.measure(0, drawn, 75 * 18)).toBe(true);
-    expect(layout.shape(drawn)).toMatchObject({ rows: 75, control: 'less', height: 24 + 74 * 18 + 18, measure: false });
+    expect(layout.shape(drawn)).toMatchObject({
+      rows: 75,
+      control: 'less',
+      height: 24 + 74 * 18 + 18,
+      measure: false,
+    });
   });
 
   it('is not asked again when the filter builds the rows again, and is when the columns change, because its rows were for another width', () => {
@@ -462,7 +522,12 @@ describe('a line whose rows are said by the DOM', () => {
     const long = line(1, `日 ${'x'.repeat(9000)}`);
     push(long);
     // 9,002 characters at 80 columns are 113 rows, so it is cut: the DOM is given the first 2 x 4,000 characters, and says how tall they are.
-    expect(layout.shape(long)).toMatchObject({ rows: 50, control: 'more', cut: 8000, measure: true });
+    expect(layout.shape(long)).toMatchObject({
+      rows: 50,
+      control: 'more',
+      cut: 8000,
+      measure: true,
+    });
     layout.measure(0, long, 100 * 18);
     expect(layout.shape(long)).toMatchObject({ rows: 50, control: 'more', measure: false });
     layout.toggle(0, long);
@@ -611,7 +676,11 @@ describe('the height the list can scroll', () => {
     layout.setMetrics(GEOMETRY);
     layout.rebuild(buffer, everyRow, false);
     expect(layout.cap).toBe(50);
-    expect(layout.shape(lineOf(2000, 1))).toMatchObject({ rows: 25, control: undefined, height: 456 });
+    expect(layout.shape(lineOf(2000, 1))).toMatchObject({
+      rows: 25,
+      control: undefined,
+      height: 456,
+    });
     expect(layout.total).toBe(8 * 456);
   });
 
@@ -675,7 +744,10 @@ describe('the height the list can scroll', () => {
           return { text: 'x'.repeat(characters) };
         }
 
-        return { text: `日${'y'.repeat(characters - 1)}`, said: 1 + (next() % (2 * Math.ceil(characters / 20))) };
+        return {
+          text: `日${'y'.repeat(characters - 1)}`,
+          said: 1 + (next() % (2 * Math.ceil(characters / 20))),
+        };
       });
     }
 
@@ -698,7 +770,9 @@ describe('the height the list can scroll', () => {
         layout.rebuild(buffer, everyRow, false);
         const expected = fittingCap(specs, 20, bound);
         expect(layout.cap, `at ${String(fraction)} of the rows at 50`).toBe(expected);
-        expect(layout.total, `at ${String(fraction)} of the rows at 50`).toBe(totalAt(specs, 20, expected));
+        expect(layout.total, `at ${String(fraction)} of the rows at 50`).toBe(
+          totalAt(specs, 20, expected),
+        );
         expect(layout.tooTall).toBe(false);
       }
     });
@@ -711,10 +785,13 @@ describe('the height the list can scroll', () => {
 
       // 20 rows a line at 80 columns, 366 px: 109,800 px, which fits. At 40 columns it is 40 rows and 726 px: 217,800 px, and the most rows that fit are 35 (300 x (24 + 18 x 35) = 196,200).
       let reads = 0;
-      const counted = { length: buffer.length, at: (index: number) => {
-        reads += 1;
-        return buffer.at(index);
-      } };
+      const counted = {
+        length: buffer.length,
+        at: (index: number) => {
+          reads += 1;
+          return buffer.at(index);
+        },
+      };
       layout.rebuild(counted, everyRow, false);
       expect(reads).toBe(300);
       expect(layout.cap).toBe(50);

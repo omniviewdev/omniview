@@ -5,7 +5,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
  * Keep it mounted after the first visit so scrolling does not discard edits or restart a session. Without
  * IntersectionObserver, mount immediately. This helper belongs only to the examples entry.
  */
-export function ExampleStage({ boxClass, children }: { readonly boxClass: string | undefined; readonly children: ReactNode }) {
+export function ExampleStage({
+  boxClass,
+  children,
+}: {
+  readonly boxClass: string | undefined;
+  readonly children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   useEffect(() => {

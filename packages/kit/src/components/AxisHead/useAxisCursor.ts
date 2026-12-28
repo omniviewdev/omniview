@@ -26,7 +26,10 @@ export function createAxisCursor(start: number, end: number, timeZone: string): 
     timeZone,
     value: () => held,
     set(value) {
-      const next = value === undefined || Number.isNaN(value) ? undefined : Math.min(end, Math.max(start, value));
+      const next =
+        value === undefined || Number.isNaN(value)
+          ? undefined
+          : Math.min(end, Math.max(start, value));
       if (next !== held) {
         held = next;
         for (const listener of listeners) {

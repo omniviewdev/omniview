@@ -10,7 +10,9 @@ export type StatusRefinement = {
   readonly owner: string;
   readonly id: string;
   readonly refines: `status-${StatusRole}`;
-  readonly defaults?: { readonly dark?: string | undefined; readonly light?: string | undefined } | undefined;
+  readonly defaults?:
+    | { readonly dark?: string | undefined; readonly light?: string | undefined }
+    | undefined;
 };
 
 function parentRole(value: unknown): StatusRole | undefined {
@@ -24,31 +26,52 @@ function parentRole(value: unknown): StatusRole | undefined {
 
 /** Checks an untyped declaration before the host admits a plugin's contribution. */
 export function isStatusRefinement(value: unknown): value is StatusRefinement {
-  if (typeof value !== 'object' || value === null || !('owner' in value) || !('id' in value) || !('refines' in value)
-    || typeof value.owner !== 'string' || typeof value.id !== 'string'
-    || pluginColorProperty(value.owner, value.id) === undefined || parentRole(value.refines) === undefined) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('owner' in value) ||
+    !('id' in value) ||
+    !('refines' in value) ||
+    typeof value.owner !== 'string' ||
+    typeof value.id !== 'string' ||
+    pluginColorProperty(value.owner, value.id) === undefined ||
+    parentRole(value.refines) === undefined
+  ) {
     return false;
   }
 
   const defaults = 'defaults' in value ? value.defaults : undefined;
-  return defaults === undefined || (typeof defaults === 'object' && defaults !== null && !Array.isArray(defaults)
-    && (!('dark' in defaults) || defaults.dark === undefined || isThemeColor(defaults.dark))
-    && (!('light' in defaults) || defaults.light === undefined || isThemeColor(defaults.light)));
+  return (
+    defaults === undefined ||
+    (typeof defaults === 'object' &&
+      defaults !== null &&
+      !Array.isArray(defaults) &&
+      (!('dark' in defaults) || defaults.dark === undefined || isThemeColor(defaults.dark)) &&
+      (!('light' in defaults) || defaults.light === undefined || isThemeColor(defaults.light)))
+  );
 }
 
 /** Icon-only status surfaces take a role or use the refinement's parent role. */
-export function statusRoleOf(status: StatusRole | StatusRefinement | undefined): StatusRole | undefined {
+export function statusRoleOf(
+  status: StatusRole | StatusRefinement | undefined,
+): StatusRole | undefined {
   return typeof status === 'string' ? status : parentRole(status?.refines);
 }
 
 /** The theme override wins; the active CSS scope chooses a validated default or the unrefined ink. */
-export function refinementInk(role: StatusRole | undefined, refinement: StatusRefinement | undefined): string | undefined {
+export function refinementInk(
+  role: StatusRole | undefined,
+  refinement: StatusRefinement | undefined,
+): string | undefined {
   if (role === undefined || refinement?.refines !== `status-${role}`) {
     return undefined;
   }
 
   const { owner, id } = refinement;
-  const property = typeof owner === 'string' && typeof id === 'string' ? pluginColorProperty(owner, id) : undefined;
+  const property =
+    typeof owner === 'string' && typeof id === 'string'
+      ? pluginColorProperty(owner, id)
+      : undefined;
   if (property === undefined) {
     return undefined;
   }

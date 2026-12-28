@@ -35,7 +35,13 @@
   }
 
   .root[data-ov-more='both'] {
-    mask-image: linear-gradient(to right, transparent, var(--ov-fg) 32px, var(--ov-fg) calc(100% - 32px), transparent);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--ov-fg) 32px,
+      var(--ov-fg) calc(100% - 32px),
+      transparent
+    );
   }
 
   /* A face: the control height, a 1 px transparent edge, the tab radius, 13/16 type on one line. The

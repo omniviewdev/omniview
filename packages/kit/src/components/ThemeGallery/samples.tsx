@@ -8,7 +8,13 @@ import { SYNTAX_ROLES } from '../CodeEditor/syntax';
 import { Button } from '../Button';
 import { DiffView, diffRecords, type DiffEnd } from '../DiffView';
 import { Field } from '../Field';
-import { GraphCanvas, type CanvasEdge, type GraphKind, type CanvasNode, type GraphView } from '../GraphCanvas';
+import {
+  GraphCanvas,
+  type CanvasEdge,
+  type GraphKind,
+  type CanvasNode,
+  type GraphView,
+} from '../GraphCanvas';
 import { Icon } from '../Icon';
 import { SegmentedControl } from '../SegmentedControl';
 import { TextInput } from '../TextInput';
@@ -27,8 +33,28 @@ function Tile({ title, children }: { readonly title: string; readonly children: 
 const code = [
   [['// Launch a service', 'comment']],
   [['@managed', 'annotation']],
-  [['let', 'keyword'], [' '], ['app', 'variable'], [':', 'operator'], [' '], ['Service', 'type'], [' = ', 'operator'], ['launch', 'function'], ['(']],
-  [['  { '], ['name', 'key'], [': ', 'operator'], ['"gateway"', 'string'], [', '], ['replicas', 'key'], [': ', 'operator'], ['3', 'number'], [' }']],
+  [
+    ['let', 'keyword'],
+    [' '],
+    ['app', 'variable'],
+    [':', 'operator'],
+    [' '],
+    ['Service', 'type'],
+    [' = ', 'operator'],
+    ['launch', 'function'],
+    ['('],
+  ],
+  [
+    ['  { '],
+    ['name', 'key'],
+    [': ', 'operator'],
+    ['"gateway"', 'string'],
+    [', '],
+    ['replicas', 'key'],
+    [': ', 'operator'],
+    ['3', 'number'],
+    [' }'],
+  ],
   [[')']],
 ] as const satisfies ReadonlyArray<ReadonlyArray<readonly [text: string, role?: EditorSyntaxRole]>>;
 
@@ -36,30 +62,38 @@ const code = [
 export function EditorSample({ syntaxStyle }: Pick<ThemeGalleryDefinition, 'syntaxStyle'>) {
   return (
     <Tile title="Code editor">
-      <pre className={styles.editor} data-ov-selectable><code>
-        {code.map((line, row) => (
-          <span className={styles.codeLine} key={row}>
-            <span className={styles.lineNumber} aria-hidden="true">{row + 1}</span>
-            <span>{line.map(([text, role], column) => {
-              if (role === undefined) {
-                return text;
-              }
+      <pre className={styles.editor} data-ov-selectable>
+        <code>
+          {code.map((line, row) => (
+            <span className={styles.codeLine} key={row}>
+              <span className={styles.lineNumber} aria-hidden="true">
+                {row + 1}
+              </span>
+              <span>
+                {line.map(([text, role], column) => {
+                  if (role === undefined) {
+                    return text;
+                  }
 
-              const style = syntaxStyle?.[`syntax-${role}`];
-              return (
-                <span
-                  key={column}
-                  className={styles.ink}
-                  style={{ '--_ink': SYNTAX_ROLES[role] }}
-                  data-bold={style?.includes('bold') ? '' : undefined}
-                  data-italic={style?.includes('italic') ? '' : undefined}
-                  data-underline={style?.includes('underline') ? '' : undefined}
-                >{text}</span>
-              );
-            })}</span>
-          </span>
-        ))}
-      </code></pre>
+                  const style = syntaxStyle?.[`syntax-${role}`];
+                  return (
+                    <span
+                      key={column}
+                      className={styles.ink}
+                      style={{ '--_ink': SYNTAX_ROLES[role] }}
+                      data-bold={style?.includes('bold') ? '' : undefined}
+                      data-italic={style?.includes('italic') ? '' : undefined}
+                      data-underline={style?.includes('underline') ? '' : undefined}
+                    >
+                      {text}
+                    </span>
+                  );
+                })}
+              </span>
+            </span>
+          ))}
+        </code>
+      </pre>
     </Tile>
   );
 }
@@ -70,21 +104,38 @@ export function TerminalSample() {
   return (
     <Tile title="Terminal">
       <div className={styles.terminal} data-ov-selectable>
-        <code>$ show-palette <span className={styles.cursor}>_</span></code>
+        <code>
+          $ show-palette <span className={styles.cursor}>_</span>
+        </code>
         <ul className={styles.ansi} role="list" aria-label="ANSI colors">
           {ansiRoles.map((role) => (
-            <li className={styles.ink} key={role} style={{ '--_ink': tokenVar(`${THEME_TOKEN_PREFIX}${role}`) }}>
+            <li
+              className={styles.ink}
+              key={role}
+              style={{ '--_ink': tokenVar(`${THEME_TOKEN_PREFIX}${role}`) }}
+            >
               {role.slice('ansi-'.length)}
             </li>
           ))}
         </ul>
-        <code><span className={styles.terminalSelected}>Selected</span>{' '}<span className={styles.terminalInactive}>Inactive</span></code>
+        <code>
+          <span className={styles.terminalSelected}>Selected</span>{' '}
+          <span className={styles.terminalInactive}>Inactive</span>
+        </code>
       </div>
     </Tile>
   );
 }
 
-const chartHeight = { blue: 52, green: 43, amber: 34, red: 18, purple: 62, cyan: 38, gray: 27 } as const;
+const chartHeight = {
+  blue: 52,
+  green: 43,
+  amber: 34,
+  red: 18,
+  purple: 62,
+  cyan: 38,
+  gray: 27,
+} as const;
 
 export function ChartSample() {
   return (
@@ -95,14 +146,30 @@ export function ChartSample() {
           <path className={styles.chartAxis} d="M10 8V86H268" />
           {DATA_COLORS.map((hue, index) => (
             <g key={hue}>
-              <rect x={18 + index * 36} y={86 - chartHeight[hue]} width="26" height={chartHeight[hue]} fill={dataColorVar(hue)} />
-              <text x={31 + index * 36} y={82} textAnchor="middle" className={styles.barValue}>{chartHeight[hue]}</text>
+              <rect
+                x={18 + index * 36}
+                y={86 - chartHeight[hue]}
+                width="26"
+                height={chartHeight[hue]}
+                fill={dataColorVar(hue)}
+              />
+              <text x={31 + index * 36} y={82} textAnchor="middle" className={styles.barValue}>
+                {chartHeight[hue]}
+              </text>
             </g>
           ))}
         </svg>
         <ul className={styles.chartLegend} role="list" aria-label="Chart series">
           {DATA_COLORS.map((hue) => (
-            <li key={hue} style={{ '--_tint': tokenVar(`${THEME_TOKEN_PREFIX}tint-${hue}`), '--_hue': dataColorVar(hue) }}>{hue}</li>
+            <li
+              key={hue}
+              style={{
+                '--_tint': tokenVar(`${THEME_TOKEN_PREFIX}tint-${hue}`),
+                '--_hue': dataColorVar(hue),
+              }}
+            >
+              {hue}
+            </li>
           ))}
         </ul>
       </div>
@@ -110,8 +177,14 @@ export function ChartSample() {
   );
 }
 
-const graphTimes = [{ value: 'live', label: 'Live' }, { value: 'past', label: 'Past' }] as const;
-const graphNouns = { node: { noun: 'resource', plural: 'resources' }, edge: { noun: 'connection', plural: 'connections' } } as const;
+const graphTimes = [
+  { value: 'live', label: 'Live' },
+  { value: 'past', label: 'Past' },
+] as const;
+const graphNouns = {
+  node: { noun: 'resource', plural: 'resources' },
+  edge: { noun: 'connection', plural: 'connections' },
+} as const;
 const graphKinds = {
   service: { label: 'Service', hue: 'blue', glyph: 'box' },
   store: { label: 'Store', hue: 'purple', glyph: 'database' },
@@ -136,7 +209,12 @@ export function GraphSample() {
   return (
     <Tile title="Graph">
       <div className={styles.graphOptions}>
-        <SegmentedControl label="Graph time" options={graphTimes} value={time} onValueChange={setTime} />
+        <SegmentedControl
+          label="Graph time"
+          options={graphTimes}
+          value={time}
+          onValueChange={setTime}
+        />
       </div>
       <div className={styles.graph}>
         <GraphCanvas
@@ -161,19 +239,31 @@ export function GraphSample() {
 
 const before: DiffEnd = { label: 'Before', at: '1764576000000000', state: 'present' };
 const after: DiffEnd = { label: 'After', at: '1764662400000000', state: 'present' };
-const groups = [{
-  id: 'settings', title: 'Settings',
-  ...diffRecords({ replicas: 2 }, { replicas: 3 }, { code: true }),
-}];
+const groups = [
+  {
+    id: 'settings',
+    title: 'Settings',
+    ...diffRecords({ replicas: 2 }, { replicas: 3 }, { code: true }),
+  },
+];
 
 export function DiffSample() {
   return (
     <Tile title="Diff">
-      <pre className={styles.patch} aria-label="Source changes" data-ov-selectable><code>
-        <del>− replicas: 2</del>
-        <ins>+ replicas: 3</ins>
-      </code></pre>
-      <DiffView aria-label="Example settings comparison" zone="utc" state="ready" before={before} after={after} groups={groups} />
+      <pre className={styles.patch} aria-label="Source changes" data-ov-selectable>
+        <code>
+          <del>− replicas: 2</del>
+          <ins>+ replicas: 3</ins>
+        </code>
+      </pre>
+      <DiffView
+        aria-label="Example settings comparison"
+        zone="utc"
+        state="ready"
+        before={before}
+        after={after}
+        groups={groups}
+      />
     </Tile>
   );
 }
@@ -189,10 +279,22 @@ export function StateSample() {
         <li className={styles.focused}>Keyboard focus</li>
       </ul>
       <div className={styles.fields}>
-        <Field label="Target name" layout="stacked" message={target.trim() ? undefined : { kind: 'error', text: 'Enter a target name.' }}>
+        <Field
+          label="Target name"
+          layout="stacked"
+          message={target.trim() ? undefined : { kind: 'error', text: 'Enter a target name.' }}
+        >
           <TextInput value={target} onValueChange={setTarget} />
         </Field>
-        <Field label="Retry limit" layout="stacked" message={Number(retries) > 5 ? { kind: 'warning', text: 'More than five retries may delay work.' } : undefined}>
+        <Field
+          label="Retry limit"
+          layout="stacked"
+          message={
+            Number(retries) > 5
+              ? { kind: 'warning', text: 'More than five retries may delay work.' }
+              : undefined
+          }
+        >
           <TextInput value={retries} onValueChange={setRetries} />
         </Field>
       </div>
@@ -215,19 +317,40 @@ export function OverlaySamples() {
       <Tile title="Menu">
         <menu className={styles.menu} aria-label="Resource commands">
           <li>
-            <button type="button" tabIndex={0} className={styles.menuSelected} ref={trigger} aria-haspopup="dialog" aria-describedby={`${id}-tip`} onClick={() => {
-              setResult(undefined);
-            }}>
-              <Icon name="external-link" size={12} />Open details
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.menuSelected}
+              ref={trigger}
+              aria-haspopup="dialog"
+              aria-describedby={`${id}-tip`}
+              onClick={() => {
+                setResult(undefined);
+              }}
+            >
+              <Icon name="external-link" size={12} />
+              Open details
             </button>
           </li>
-          <li><a href={`#${id}-tip`} tabIndex={0}><Icon name="info" size={12} />Usage notes</a></li>
-          <li><Button icon="archive" size="compact" disabledReason="Read-only resource">Archive</Button></li>
+          <li>
+            <a href={`#${id}-tip`} tabIndex={0}>
+              <Icon name="info" size={12} />
+              Usage notes
+            </a>
+          </li>
+          <li>
+            <Button icon="archive" size="compact" disabledReason="Read-only resource">
+              Archive
+            </Button>
+          </li>
         </menu>
       </Tile>
       <Tile title="Tooltip">
         <div className={styles.tooltip} role="tooltip" id={`${id}-tip`}>
-          <strong><Icon name="info" size={16} />Open details</strong>
+          <strong>
+            <Icon name="info" size={16} />
+            Open details
+          </strong>
           <span>Review resource settings before applying changes.</span>
         </div>
       </Tile>
@@ -237,15 +360,30 @@ export function OverlaySamples() {
             <strong>Save changes</strong>
             <p>Apply these settings to the resource.</p>
             <div className={styles.actions}>
-              <Button size="compact" onClick={() => {
-                close('Changes discarded.');
-              }}>Cancel</Button>
-              <Button size="compact" variant="primary" onClick={() => {
-                close('Changes saved.');
-              }}>Save</Button>
+              <Button
+                size="compact"
+                onClick={() => {
+                  close('Changes discarded.');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="compact"
+                variant="primary"
+                onClick={() => {
+                  close('Changes saved.');
+                }}
+              >
+                Save
+              </Button>
             </div>
           </dialog>
-        ) : <p className={styles.detail} role="status">{result}</p>}
+        ) : (
+          <p className={styles.detail} role="status">
+            {result}
+          </p>
+        )}
       </Tile>
     </div>
   );

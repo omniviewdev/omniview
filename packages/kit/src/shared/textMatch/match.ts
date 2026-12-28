@@ -84,7 +84,11 @@ function boundary(text: string, index: number): boolean {
   }
 
   const current = text.charAt(index);
-  return previous === previous.toLowerCase() && current !== current.toLowerCase() && LETTER.test(previous);
+  return (
+    previous === previous.toLowerCase() &&
+    current !== current.toLowerCase() &&
+    LETTER.test(previous)
+  );
 }
 
 export function mergeRuns(runs: readonly Range[]): Range[] {
@@ -103,7 +107,13 @@ export function mergeRuns(runs: readonly Range[]): Range[] {
 }
 
 /** The letters of `word`, in order, inside `lower[from, to)`; the window may be no wider than twice the word plus two, so a long word never strings far-apart letters together. */
-function lettersIn(word: string, text: string, lower: string, from: number, to: number): Match | undefined {
+function lettersIn(
+  word: string,
+  text: string,
+  lower: string,
+  from: number,
+  to: number,
+): Match | undefined {
   let found = 0;
   let end = -1;
   for (let index = from; index < to && found < word.length; index += 1) {
@@ -134,7 +144,10 @@ function lettersIn(word: string, text: string, lower: string, from: number, to: 
   }
 
   const bonus = Math.min(12, at.filter((index) => boundary(text, index)).length * 3);
-  return { score: 24 + Math.min(18, Math.round((18 * word.length) / span)) + bonus, runs: at.map((index): Range => [index, index + 1]) };
+  return {
+    score: 24 + Math.min(18, Math.round((18 * word.length) / span)) + bonus,
+    runs: at.map((index): Range => [index, index + 1]),
+  };
 }
 
 /** The first letters of consecutive words of the text: "ei" is the E of EC2 and the I of Instances. */
@@ -156,7 +169,13 @@ function initialsOf(word: string, text: string, lower: string): Match | undefine
     }
 
     if (all) {
-      return { score: 34 + Math.min(8, word.length * 2), runs: Array.from({ length: word.length }, (_, k): Range => [starts[from + k] ?? 0, (starts[from + k] ?? 0) + 1]) };
+      return {
+        score: 34 + Math.min(8, word.length * 2),
+        runs: Array.from({ length: word.length }, (_, k): Range => [
+          starts[from + k] ?? 0,
+          (starts[from + k] ?? 0) + 1,
+        ]),
+      };
     }
   }
 
@@ -202,7 +221,11 @@ function matchFolded(word: string, text: string, lower: string, loose: boolean):
   if (at >= 0) {
     let best = at;
     if (!boundary(text, at)) {
-      for (let next = lower.indexOf(word, at + 1); next >= 0; next = lower.indexOf(word, next + 1)) {
+      for (
+        let next = lower.indexOf(word, at + 1);
+        next >= 0;
+        next = lower.indexOf(word, next + 1)
+      ) {
         if (boundary(text, next)) {
           best = next;
           break;
@@ -355,7 +378,12 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
  * The ranges to draw, word by word: the title where it matches the word, the context for a word the title does not hold. A word that matched only a keyword is drawn nowhere: the
  * user cannot see a keyword, and a run that points at nothing is noise.
  */
-export function highlight(words: readonly string[], title: string, context: string, loose = true): { readonly title: Range[]; readonly context: Range[] } {
+export function highlight(
+  words: readonly string[],
+  title: string,
+  context: string,
+  loose = true,
+): { readonly title: Range[]; readonly context: Range[] } {
   const inTitle: Range[] = [];
   const inContext: Range[] = [];
   const titleLower = fold(title);
@@ -409,4 +437,5 @@ export function partsOf(text: string, ranges: readonly Range[]): LabelPart[] {
  * A unique DOM id for an active descendant. Anything outside letters, digits and hyphen is encoded as its UTF-16 code unit,
  * so for example a space cannot collide with an underscore or a hyphen, and distinct emoji never share an id.
  */
-export const domId = (prefix: string, id: string): string => `${prefix}-${id.replace(/[^A-Za-z0-9-]/g, (unit) => `_${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)}`;
+export const domId = (prefix: string, id: string): string =>
+  `${prefix}-${id.replace(/[^A-Za-z0-9-]/g, (unit) => `_${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)}`;

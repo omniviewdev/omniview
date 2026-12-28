@@ -8,16 +8,28 @@ import { IconButton } from './IconButton';
 describe('IconButton popup', () => {
   it('says it opens a menu with the dropdown trigger attributes', () => {
     render(<IconButton icon="ellipsis" label="More actions" {...menuTrigger('actions')} />);
-    expect(screen.getByRole('button', { name: 'More actions' }).getAttribute('aria-haspopup')).toBe('menu');
+    expect(screen.getByRole('button', { name: 'More actions' }).getAttribute('aria-haspopup')).toBe(
+      'menu',
+    );
   });
 
   it('does not advertise a context trigger as a menu button', () => {
-    render(<IconButton icon="ellipsis" label="More actions" {...menuTrigger('actions', undefined, 'context')} />);
-    expect(screen.getByRole('button', { name: 'More actions' }).hasAttribute('aria-haspopup')).toBe(false);
+    render(
+      <IconButton
+        icon="ellipsis"
+        label="More actions"
+        {...menuTrigger('actions', undefined, 'context')}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'More actions' }).hasAttribute('aria-haspopup')).toBe(
+      false,
+    );
   });
 
   it('says nothing of a popup otherwise', () => {
     render(<IconButton icon="ellipsis" label="More actions" />);
-    expect(screen.getByRole('button', { name: 'More actions' }).hasAttribute('aria-haspopup')).toBe(false);
+    expect(screen.getByRole('button', { name: 'More actions' }).hasAttribute('aria-haspopup')).toBe(
+      false,
+    );
   });
 });

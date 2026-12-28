@@ -25,7 +25,11 @@ type Playback = {
   readonly animation: Pick<Animation, 'playState' | 'cancel'> & { onfinish: (() => void) | null };
 };
 
-type VisibilityCallback = (entries: ReadonlyArray<Pick<IntersectionObserverEntry, 'target' | 'isIntersecting' | 'intersectionRatio'>>) => void;
+type VisibilityCallback = (
+  entries: ReadonlyArray<
+    Pick<IntersectionObserverEntry, 'target' | 'isIntersecting' | 'intersectionRatio'>
+  >,
+) => void;
 
 type MotionDom = {
   readonly calls: readonly Playback[];
@@ -53,49 +57,79 @@ function replaceMethod(target: Element | Document, key: string, value: unknown) 
 // and its keyframes, with a clock-backed WAAPI surface and explicit visibility reports.
 function installDom(): MotionDom {
   const calls: Playback[] = [];
-  const restoreAnimate = replaceMethod(Element.prototype, 'animate', function (this: Element, frames: Playback['frames'], options?: number | KeyframeAnimationOptions) {
-    const timing: KeyframeAnimationOptions | undefined = typeof options === 'number' ? { duration: options } : options;
-    const duration = typeof timing?.duration === 'number' ? timing.duration : 0;
-    const { delay = 0, iterations = 1, fill = 'auto', composite = 'replace' } = timing ?? {};
-    const end = Date.now() + delay + duration * iterations;
-    let cancelled = false;
-    let finish: number | undefined;
-    let onfinish: (() => void) | null = null;
-    const animation: Playback['animation'] = {
-      cancel() {
-        cancelled = true;
-        window.clearTimeout(finish);
-      },
-      get playState() {
-        return cancelled ? 'idle' : Date.now() >= end ? 'finished' : 'running';
-      },
-      get onfinish() {
-        return onfinish;
-      },
-      set onfinish(callback) {
-        window.clearTimeout(finish);
-        onfinish = callback;
-        if (callback !== null && Number.isFinite(end)) {
-          finish = window.setTimeout(callback, Math.max(0, end - Date.now()));
-        }
-      },
-    };
-    calls.push({ target: this, id: this.closest('[data-ov-id]')?.getAttribute('data-ov-id') ?? null, frames, delay, duration, iterations, fill, composite, animation });
-    return animation;
-  });
-  const restoreGetAnimations = replaceMethod(document, 'getAnimations', () => calls.filter(({ target, animation, fill }) =>
-    target.isConnected && (animation.playState === 'running' || (animation.playState === 'finished' && (fill === 'both' || fill === 'forwards'))),
-  ).map(({ animation }) => animation));
+  const restoreAnimate = replaceMethod(
+    Element.prototype,
+    'animate',
+    function (
+      this: Element,
+      frames: Playback['frames'],
+      options?: number | KeyframeAnimationOptions,
+    ) {
+      const timing: KeyframeAnimationOptions | undefined =
+        typeof options === 'number' ? { duration: options } : options;
+      const duration = typeof timing?.duration === 'number' ? timing.duration : 0;
+      const { delay = 0, iterations = 1, fill = 'auto', composite = 'replace' } = timing ?? {};
+      const end = Date.now() + delay + duration * iterations;
+      let cancelled = false;
+      let finish: number | undefined;
+      let onfinish: (() => void) | null = null;
+      const animation: Playback['animation'] = {
+        cancel() {
+          cancelled = true;
+          window.clearTimeout(finish);
+        },
+        get playState() {
+          return cancelled ? 'idle' : Date.now() >= end ? 'finished' : 'running';
+        },
+        get onfinish() {
+          return onfinish;
+        },
+        set onfinish(callback) {
+          window.clearTimeout(finish);
+          onfinish = callback;
+          if (callback !== null && Number.isFinite(end)) {
+            finish = window.setTimeout(callback, Math.max(0, end - Date.now()));
+          }
+        },
+      };
+      calls.push({
+        target: this,
+        id: this.closest('[data-ov-id]')?.getAttribute('data-ov-id') ?? null,
+        frames,
+        delay,
+        duration,
+        iterations,
+        fill,
+        composite,
+        animation,
+      });
+      return animation;
+    },
+  );
+  const restoreGetAnimations = replaceMethod(document, 'getAnimations', () =>
+    calls
+      .filter(
+        ({ target, animation, fill }) =>
+          target.isConnected &&
+          (animation.playState === 'running' ||
+            (animation.playState === 'finished' && (fill === 'both' || fill === 'forwards'))),
+      )
+      .map(({ animation }) => animation),
+  );
 
   const media = Object.assign(new EventTarget(), { media: REDUCE, matches: false });
-  vi.stubGlobal('matchMedia', (query: string) => query === REDUCE ? media : Object.assign(new EventTarget(), { media: query, matches: false }));
+  vi.stubGlobal('matchMedia', (query: string) =>
+    query === REDUCE ? media : Object.assign(new EventTarget(), { media: query, matches: false }),
+  );
   const root = document.documentElement;
   const previousMotion = root.dataset.ovMotion;
   delete root.dataset.ovMotion;
 
   let hidden = false;
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible');
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() =>
+    hidden ? 'hidden' : 'visible',
+  );
 
   const observers = new Map<VisibilityCallback, Map<Element, boolean | undefined>>();
   vi.stubGlobal('IntersectionObserver', function (callback: VisibilityCallback) {
@@ -108,10 +142,11 @@ function installDom(): MotionDom {
         }
       },
       unobserve(target: Element) {
-        targets.delete(target); 
+        targets.delete(target);
       },
       disconnect() {
-        targets.clear(); observers.delete(callback); 
+        targets.clear();
+        observers.delete(callback);
       },
     };
   });
@@ -123,7 +158,9 @@ function installDom(): MotionDom {
         root.dataset.ovMotion = reduced ? 'reduced' : 'normal';
       } else {
         media.matches = reduced;
-        media.dispatchEvent(Object.assign(new Event('change'), { matches: reduced, media: REDUCE }));
+        media.dispatchEvent(
+          Object.assign(new Event('change'), { matches: reduced, media: REDUCE }),
+        );
       }
     },
     app(value: 'reduced' | 'normal' | undefined) {
@@ -160,7 +197,16 @@ function installDom(): MotionDom {
 let dom: MotionDom;
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  vi.useFakeTimers({
+    toFake: [
+      'Date',
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+    ],
+  });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
   dom = installDom();
@@ -174,11 +220,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const advance = async (ms: number) => act(async () => {
-  await vi.advanceTimersByTimeAsync(ms); 
-});
+const advance = async (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const drawing = () => screen.getByRole('group', { name: LABEL });
-const card = (id: string) => drawing().querySelector<HTMLElement>(`[data-ov-id="${id}"][data-ov-form="card"]`);
+const card = (id: string) =>
+  drawing().querySelector<HTMLElement>(`[data-ov-id="${id}"][data-ov-form="card"]`);
 const outgoing = () => drawing().querySelectorAll(OUTGOING);
 
 function values({ frames }: Playback, property: string): readonly unknown[] {
@@ -202,11 +250,22 @@ function edge(to: string): CanvasEdge {
   return { id: `hub:${to}`, from: 'hub', to, role: 'flow', state: 'present' };
 }
 
-function ready(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[] = [], fields: Partial<Ready> = {}): Ready {
+function ready(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[] = [],
+  fields: Partial<Ready> = {},
+): Ready {
   return {
-    state: 'ready', layout: 'flow', label: LABEL, nodes, edges,
+    state: 'ready',
+    layout: 'flow',
+    label: LABEL,
+    nodes,
+    edges,
     kinds: { application: { label: 'Application', hue: 'purple', glyph: 'layers' } },
-    nouns: { node: { noun: 'task', plural: 'tasks' }, edge: { noun: 'connection', plural: 'connections' } },
+    nouns: {
+      node: { noun: 'task', plural: 'tasks' },
+      edge: { noun: 'connection', plural: 'connections' },
+    },
     onSelect: vi.fn(),
     ...fields,
   };
@@ -215,7 +274,9 @@ function ready(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[] = [], 
 function liveBatch() {
   const hub = node('hub', { status: { role: 'healthy', label: 'Ready' } });
   const failed = { ...hub, status: { role: 'error', label: 'Check failed' } } as const;
-  const before = ready([hub, node('departing', { label: 'Departing task' })], [edge('departing')], { centreId: hub.id });
+  const before = ready([hub, node('departing', { label: 'Departing task' })], [edge('departing')], {
+    centreId: hub.id,
+  });
   const after = { ...before, nodes: [failed, node('arriving')], edges: [edge('arriving')] };
   return { before, after };
 }
@@ -239,10 +300,12 @@ describe('GraphCanvas motion', () => {
     expect(card('departing')).toBeNull();
     expect(card('arriving')).not.toBeNull();
     expect(card('hub')?.dataset.ovStatus).toBe('error');
-    const glyph = card('work')!.querySelector('[data-ov-role="progress"] > [data-ov-status-glyph]')!;
+    const glyph = card('work')!.querySelector(
+      '[data-ov-role="progress"] > [data-ov-status-glyph]',
+    )!;
     expect(glyph).not.toBeNull();
     act(() => {
-      dom.intersect(glyph, true); 
+      dom.intersect(glyph, true);
     });
     await advance(1000);
     expect(outgoing()).toHaveLength(0);
@@ -258,8 +321,12 @@ describe('GraphCanvas motion', () => {
 
     const exit = dom.calls.find(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`));
     const enter = dom.calls.find((call) => call.id === 'arriving' && shrinks(call));
-    const line = dom.calls.find((call) => call.id === 'hub:arriving' && values(call, 'strokeDashoffset').length > 0);
-    const status = dom.calls.find((call) => call.delay === 270 && values(call, 'opacity').length > 0);
+    const line = dom.calls.find(
+      (call) => call.id === 'hub:arriving' && values(call, 'strokeDashoffset').length > 0,
+    );
+    const status = dom.calls.find(
+      (call) => call.delay === 270 && values(call, 'opacity').length > 0,
+    );
     const pulses = dom.calls.filter(({ target }) => target.hasAttribute('data-ov-pulse'));
     expect(exit).toMatchObject({ delay: 0, duration: 120 });
     expect(shrinks(exit!)).toBe(true);
@@ -294,18 +361,29 @@ describe('GraphCanvas motion', () => {
     try {
       const { before, after } = liveBatch();
       const hover = () => ({ label: 'Connection', content: <p>Connection</p> });
-      const tree = (input: Ready) => <HoverCardHost><GraphCanvas {...input} animate renderEdgeHover={hover} /></HoverCardHost>;
+      const tree = (input: Ready) => (
+        <HoverCardHost>
+          <GraphCanvas {...input} animate renderEdgeHover={hover} />
+        </HoverCardHost>
+      );
       const { rerender } = render(tree(before));
-      const old = drawing().querySelector('g[data-ov-id="hub:departing"] use[data-ov-part="line"]')!;
+      const old = drawing().querySelector(
+        'g[data-ov-id="hub:departing"] use[data-ov-part="line"]',
+      )!;
       expect(old).not.toBeNull();
       const ink = old.getAttribute('class');
       rerender(tree(after));
 
       // The new line is revealed along its route, which is what the dash is measured on, and the length goes with the reveal.
-      const line = dom.calls.find((call) => call.id === 'hub:arriving' && values(call, 'strokeDashoffset').length > 0);
+      const line = dom.calls.find(
+        (call) => call.id === 'hub:arriving' && values(call, 'strokeDashoffset').length > 0,
+      );
       expect(line?.target.localName).toBe('use');
       const route = document.getElementById(line!.target.getAttribute('href')!.slice(1))!;
-      expect([line!.target.getAttribute('pathLength'), route.getAttribute('pathLength')]).toEqual(['1', '1']);
+      expect([line!.target.getAttribute('pathLength'), route.getAttribute('pathLength')]).toEqual([
+        '1',
+        '1',
+      ]);
 
       // The old line leaves as a copy that draws it with the same ink, and needs nothing of the scene it left.
       const copy = drawing().querySelector('[data-ov-outgoing][data-ov-art="edge"]')!;
@@ -314,7 +392,10 @@ describe('GraphCanvas motion', () => {
       expect(copy.querySelector(`path[d][class="${String(ink)}"]`)).not.toBeNull();
 
       await advance(270);
-      expect([line!.target.hasAttribute('pathLength'), route.hasAttribute('pathLength')]).toEqual([false, false]);
+      expect([line!.target.hasAttribute('pathLength'), route.hasAttribute('pathLength')]).toEqual([
+        false,
+        false,
+      ]);
       await advance(730);
       expect(outgoing()).toHaveLength(0);
     } finally {
@@ -327,41 +408,55 @@ describe('GraphCanvas motion', () => {
     const nodes = [node('hub'), node('a'), node('b')];
     const lines = [edge('a'), edge('b')];
     const uses = { id: 'uses', from: 'a', to: 'b', role: 'reference', state: 'present' } as const;
-    const { rerender } = render(<GraphCanvas {...ready(nodes, [...lines, uses], { centreId: 'hub' })} animate />);
-    expect(drawing().querySelector('g[data-ov-id="uses"]')!.getAttribute('data-ov-quiet')).toBe('true');
+    const { rerender } = render(
+      <GraphCanvas {...ready(nodes, [...lines, uses], { centreId: 'hub' })} animate />,
+    );
+    expect(drawing().querySelector('g[data-ov-id="uses"]')!.getAttribute('data-ov-quiet')).toBe(
+      'true',
+    );
     rerender(<GraphCanvas {...ready(nodes, lines, { centreId: 'hub' })} animate />);
     const copy = drawing().querySelector('[data-ov-outgoing][data-ov-art="edge"]')!;
-    expect(copy.matches('[data-ov-quiet="true"]') || copy.querySelector('[data-ov-quiet="true"]') !== null).toBe(true);
+    expect(
+      copy.matches('[data-ov-quiet="true"]') ||
+        copy.querySelector('[data-ov-quiet="true"]') !== null,
+    ).toBe(true);
   });
 
-  it.each(['OS', 'app'] as const)('honors the %s gate when it changes during playback', async (gate) => {
-    const { before, after } = liveBatch();
-    const { rerender } = render(<GraphCanvas {...before} animate />);
-    rerender(<GraphCanvas {...after} animate />);
-    const interrupted = dom.calls.slice();
-    expect(outgoing().length).toBeGreaterThan(0);
+  it.each(['OS', 'app'] as const)(
+    'honors the %s gate when it changes during playback',
+    async (gate) => {
+      const { before, after } = liveBatch();
+      const { rerender } = render(<GraphCanvas {...before} animate />);
+      rerender(<GraphCanvas {...after} animate />);
+      const interrupted = dom.calls.slice();
+      expect(outgoing().length).toBeGreaterThan(0);
 
-    await act(async () => {
-      dom.reduce(gate, true); 
-    });
-    expectCancelled(interrupted);
-    expect(document.getAnimations()).toHaveLength(0);
-    expect(outgoing()).toHaveLength(0);
+      await act(async () => {
+        dom.reduce(gate, true);
+      });
+      expectCancelled(interrupted);
+      expect(document.getAnimations()).toHaveLength(0);
+      expect(outgoing()).toHaveLength(0);
 
-    const latest = addTask(after, 'latest');
-    rerender(<GraphCanvas {...latest} animate />);
-    expect(card('latest')).not.toBeNull();
-    await advance(1000);
-    expect(dom.calls).toHaveLength(interrupted.length);
+      const latest = addTask(after, 'latest');
+      rerender(<GraphCanvas {...latest} animate />);
+      expect(card('latest')).not.toBeNull();
+      await advance(1000);
+      expect(dom.calls).toHaveLength(interrupted.length);
 
-    await act(async () => {
-      dom.reduce(gate, false); 
-    });
-    expect(dom.calls).toHaveLength(interrupted.length);
-    rerender(<GraphCanvas {...after} animate />);
-    expect(card('latest')).toBeNull();
-    expect(dom.calls.slice(interrupted.length).some(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`))).toBe(true);
-  });
+      await act(async () => {
+        dom.reduce(gate, false);
+      });
+      expect(dom.calls).toHaveLength(interrupted.length);
+      rerender(<GraphCanvas {...after} animate />);
+      expect(card('latest')).toBeNull();
+      expect(
+        dom.calls
+          .slice(interrupted.length)
+          .some(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`)),
+      ).toBe(true);
+    },
+  );
 
   it('coalesces a queued batch to its final scene without ever showing a transient card', async () => {
     const { before, after } = liveBatch();
@@ -391,7 +486,9 @@ describe('GraphCanvas motion', () => {
     expectCancelled(first);
     const second = dom.calls.slice(first.length + held.length);
     expect(second.filter((call) => call.id === 'latest' && shrinks(call))).toHaveLength(1);
-    expect(second.some(({ id, target }) => id === 'transient' || target.closest(EXIT) !== null)).toBe(false);
+    expect(
+      second.some(({ id, target }) => id === 'transient' || target.closest(EXIT) !== null),
+    ).toBe(false);
     await advance(1000);
     expect(card('transient')).toBeNull();
     expect(card('latest')).not.toBeNull();
@@ -411,7 +508,7 @@ describe('GraphCanvas motion', () => {
 
     if (action === 'hide') {
       await act(async () => {
-        dom.hide(true); 
+        dom.hide(true);
       });
       expect(outgoing()).toHaveLength(0);
     } else {
@@ -422,7 +519,7 @@ describe('GraphCanvas motion', () => {
     await advance(1000);
     if (action === 'hide') {
       await act(async () => {
-        dom.hide(false); 
+        dom.hide(false);
       });
       expect(card('latest')).not.toBeNull();
     }
@@ -444,7 +541,13 @@ describe('GraphCanvas motion', () => {
     const task = node('task-a', { label: 'Moving task', groupId: 'left' });
     const input = ready([...anchors, task], [], { groups });
     const { rerender } = render(<GraphCanvas {...input} animate />);
-    rerender(<GraphCanvas {...input} animate nodes={[...anchors, { ...task, id: nextId, groupId: 'right' }]} />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        animate
+        nodes={[...anchors, { ...task, id: nextId, groupId: 'right' }]}
+      />,
+    );
 
     const ghosts = dom.calls.filter(({ target }) => target.closest(GHOST) !== null);
     expect(ghosts).toHaveLength(expectedGhosts);
@@ -467,7 +570,9 @@ describe('GraphCanvas motion', () => {
 
   it('keeps a survivor in its slot on a live deletion and moves it only on Tidy', async () => {
     const input = ready(
-      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id)),
+      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) =>
+        node(id),
+      ),
       ['alpha', 'beta', 'gamma'].map(edge),
       { centreId: 'hub' },
     );
@@ -475,7 +580,14 @@ describe('GraphCanvas motion', () => {
     const gammaY = () => Number.parseFloat(card('gamma')?.style.getPropertyValue('--_y') ?? '');
     const initialY = gammaY();
     const nodes = input.nodes.filter(({ id }) => id !== 'beta' && id !== 'audit-d');
-    rerender(<GraphCanvas {...input} animate nodes={nodes} edges={input.edges.filter(({ to }) => to !== 'beta')} />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        animate
+        nodes={nodes}
+        edges={input.edges.filter(({ to }) => to !== 'beta')}
+      />,
+    );
     expect(gammaY()).toBe(initialY);
     expect(dom.calls.some(({ id }) => id === 'gamma')).toBe(false);
     await advance(1000);
@@ -483,7 +595,9 @@ describe('GraphCanvas motion', () => {
     const start = dom.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
     expect(gammaY()).toBeLessThan(initialY);
-    const move = dom.calls.slice(start).find((call) => call.id === 'gamma' && new Set(values(call, 'transform')).size > 1);
+    const move = dom.calls
+      .slice(start)
+      .find((call) => call.id === 'gamma' && new Set(values(call, 'transform')).size > 1);
     expect(move).toBeDefined();
     expect(move!.duration).toBeGreaterThanOrEqual(200);
     expect(move!.duration).toBeLessThanOrEqual(300);
@@ -493,26 +607,31 @@ describe('GraphCanvas motion', () => {
     const pending = node('work', { status: { role: 'progress', label: 'Checking' } });
     const input = ready([pending]);
     const { rerender } = render(<GraphCanvas {...input} animate />);
-    const glyph = () => card('work')!.querySelector('[data-ov-role="progress"] > [data-ov-status-glyph]')!;
+    const glyph = () =>
+      card('work')!.querySelector('[data-ov-role="progress"] > [data-ov-status-glyph]')!;
     const spins = () => {
       const target = glyph();
-      return dom.calls.filter((call) => call.target === target && values(call, 'transform').some((value) => String(value).startsWith('rotate(')));
+      return dom.calls.filter(
+        (call) =>
+          call.target === target &&
+          values(call, 'transform').some((value) => String(value).startsWith('rotate(')),
+      );
     };
 
     expect(document.getAnimations()).toHaveLength(0);
 
     act(() => {
-      dom.intersect(glyph(), true); 
+      dom.intersect(glyph(), true);
     });
     expect(spins()).toHaveLength(1);
     await advance(10_000);
     act(() => {
-      dom.intersect(glyph(), false); 
+      dom.intersect(glyph(), false);
     });
     expectCancelled(spins());
     await advance(10_000);
     act(() => {
-      dom.intersect(glyph(), true); 
+      dom.intersect(glyph(), true);
     });
     expect(spins()).toHaveLength(2);
     rerender(<GraphCanvas {...input} animate selectedId="work" />);
@@ -526,17 +645,23 @@ describe('GraphCanvas motion', () => {
     const updated = { ...pending, status: { role: 'progress', label: 'Checking again' } } as const;
     rerender(<GraphCanvas {...input} animate nodes={[updated]} />);
     act(() => {
-      dom.intersect(glyph(), true); 
+      dom.intersect(glyph(), true);
     });
     await advance(600);
     expect(spins()[2]?.animation.playState).toBe('running');
   });
 
   it.each([
-    [60, 'full'], [61, 'fade'], [150, 'fade'], [151, 'instant'],
+    [60, 'full'],
+    [61, 'fade'],
+    [150, 'fade'],
+    [151, 'instant'],
   ] as const)('uses %s changed cards as a %s batch', async (count, mode) => {
     const anchor = node('anchor');
-    const nodes = [anchor, ...Array.from({ length: count }, (_, index) => node(`task-${String(index)}`))];
+    const nodes = [
+      anchor,
+      ...Array.from({ length: count }, (_, index) => node(`task-${String(index)}`)),
+    ];
     const input = ready(nodes, [], { viewport: { x: 400, y: 250, k: 0.08 } });
     const { rerender } = render(<GraphCanvas {...input} animate />);
     // A first drawing has nothing to animate from: its cards mount in slices, with motion as without.
@@ -559,7 +684,11 @@ describe('GraphCanvas motion', () => {
       if (mode === 'full') {
         expect(dom.calls.every(shrinks)).toBe(true);
       } else {
-        expect(dom.calls.every((call) => values(call, 'opacity').length > 0 && values(call, 'transform').length === 0)).toBe(true);
+        expect(
+          dom.calls.every(
+            (call) => values(call, 'opacity').length > 0 && values(call, 'transform').length === 0,
+          ),
+        ).toBe(true);
       }
     }
 
@@ -568,24 +697,34 @@ describe('GraphCanvas motion', () => {
     expect(document.getAnimations()).toHaveLength(0);
   });
   it.each([
-    ['the window asks for reduced motion', () => {
-      dom.app('reduced');
-    }],
-    ['the system asks for reduced motion and the window says nothing', () => {
-      dom.reduce('OS', true);
-    }],
+    [
+      'the window asks for reduced motion',
+      () => {
+        dom.app('reduced');
+      },
+    ],
+    [
+      'the system asks for reduced motion and the window says nothing',
+      () => {
+        dom.reduce('OS', true);
+      },
+    ],
   ] as const)('plays no animation of any kind when %s', async (_gate, close) => {
     close();
     const { before, after } = liveBatch();
     const work = node('work', { status: { role: 'progress', label: 'Checking' } });
-    const { rerender } = render(<GraphCanvas {...before} nodes={[...before.nodes, work]} animate />);
+    const { rerender } = render(
+      <GraphCanvas {...before} nodes={[...before.nodes, work]} animate />,
+    );
     rerender(<GraphCanvas {...after} nodes={[...after.nodes, work]} animate />);
     expect(card('departing')).toBeNull();
     expect(card('arriving')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }));
-    const glyph = card('work')!.querySelector('[data-ov-role="progress"] > [data-ov-status-glyph]')!;
+    const glyph = card('work')!.querySelector(
+      '[data-ov-role="progress"] > [data-ov-status-glyph]',
+    )!;
     act(() => {
       dom.intersect(glyph, true);
     });
@@ -595,7 +734,7 @@ describe('GraphCanvas motion', () => {
     expect(outgoing()).toHaveLength(0);
   });
 
-  it('plays when the window says normal though the system asks for reduced motion, as every part\'s own CSS does', () => {
+  it("plays when the window says normal though the system asks for reduced motion, as every part's own CSS does", () => {
     dom.app('normal');
     dom.reduce('OS', true);
     const { before, after } = liveBatch();
@@ -609,16 +748,33 @@ describe('GraphCanvas motion', () => {
     const hub = node('hub');
     const old = Array.from({ length: 10 }, (_, index) => node(`old-${String(index)}`));
     const fresh = Array.from({ length: 10 }, (_, index) => node(`new-${String(index)}`));
-    const before = ready([hub, ...old], old.map(({ id }) => edge(id)), { centreId: 'hub' });
+    const before = ready(
+      [hub, ...old],
+      old.map(({ id }) => edge(id)),
+      { centreId: 'hub' },
+    );
     const { rerender } = render(<GraphCanvas {...before} animate />);
-    rerender(<GraphCanvas {...before} animate nodes={[hub, ...fresh]} edges={fresh.map(({ id }) => edge(id))} />);
+    rerender(
+      <GraphCanvas
+        {...before}
+        animate
+        nodes={[hub, ...fresh]}
+        edges={fresh.map(({ id }) => edge(id))}
+      />,
+    );
 
-    const end = Math.max(...dom.calls.map(({ delay, duration, iterations }) => delay + duration * iterations));
+    const end = Math.max(
+      ...dom.calls.map(({ delay, duration, iterations }) => delay + duration * iterations),
+    );
     expect(end).toBeLessThanOrEqual(600);
     expect(new Set(dom.calls.map(({ target }) => target)).size).toBeLessThanOrEqual(60);
     // Every card that leaves fades out and every card that arrives fades in, each with its line.
-    expect(dom.calls.filter(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`))).toHaveLength(10);
-    expect(dom.calls.filter((call) => call.id !== null && call.id.startsWith('new-') && shrinks(call))).toHaveLength(10);
+    expect(
+      dom.calls.filter(({ target }) => target.matches(`${EXIT}[data-ov-form="card"]`)),
+    ).toHaveLength(10);
+    expect(
+      dom.calls.filter((call) => call.id !== null && call.id.startsWith('new-') && shrinks(call)),
+    ).toHaveLength(10);
     await advance(600);
     expect(document.getAnimations()).toHaveLength(0);
     await advance(1000);
@@ -627,21 +783,36 @@ describe('GraphCanvas motion', () => {
 
   it('moves the cards that stay, over 200 to 300 ms, when Re-arrange makes a new layout', async () => {
     const input = ready(
-      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id, id === 'gamma' ? { hiddenConnections: 2 } : {})),
+      ['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) =>
+        node(id, id === 'gamma' ? { hiddenConnections: 2 } : {}),
+      ),
       ['alpha', 'beta', 'gamma'].map(edge),
       { centreId: 'hub' },
     );
     const { rerender } = render(<GraphCanvas {...input} animate />);
     const y = (id: string) => Number.parseFloat(card(id)?.style.getPropertyValue('--_y') ?? '');
     const before = y('gamma');
-    rerender(<GraphCanvas {...input} animate nodes={input.nodes.filter(({ id }) => id !== 'beta' && id !== 'audit-d')} edges={input.edges.filter(({ to }) => to !== 'beta')} />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        animate
+        nodes={input.nodes.filter(({ id }) => id !== 'beta' && id !== 'audit-d')}
+        edges={input.edges.filter(({ to }) => to !== 'beta')}
+      />,
+    );
     expect(y('gamma')).toBe(before);
     await advance(1000);
 
     const start = dom.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }));
     expect(y('gamma')).not.toBe(before);
-    const moved = dom.calls.slice(start).filter((call) => call.target.matches('[data-ov-form="card"]') && new Set(values(call, 'transform')).size > 1);
+    const moved = dom.calls
+      .slice(start)
+      .filter(
+        (call) =>
+          call.target.matches('[data-ov-form="card"]') &&
+          new Set(values(call, 'transform')).size > 1,
+      );
     expect(moved.length).toBeGreaterThan(0);
     for (const move of moved) {
       expect(move.duration).toBeGreaterThanOrEqual(200);
@@ -651,7 +822,13 @@ describe('GraphCanvas motion', () => {
 
     // The `+2` pill beside a card goes where its card goes, at its pace.
     const card_ = moved.find((call) => call.target === card('gamma'));
-    const along = dom.calls.slice(start).filter((call) => call.target.matches('[data-ov-expand="gamma"]') && new Set(values(call, 'transform')).size > 1);
+    const along = dom.calls
+      .slice(start)
+      .filter(
+        (call) =>
+          call.target.matches('[data-ov-expand="gamma"]') &&
+          new Set(values(call, 'transform')).size > 1,
+      );
     expect(card_).toBeDefined();
     expect(along).toHaveLength(1);
     expect(along.at(0)).toMatchObject({ delay: card_!.delay, duration: card_!.duration });
@@ -663,7 +840,11 @@ describe('GraphCanvas motion', () => {
   it('folds the members of a frame into its card and unfolds them as the frame is closed and opened', async () => {
     const pool: GraphGroup = { id: 'pool', label: 'Pool', kind: 'scope' };
     const members = ['m1', 'm2', 'm3'].map((id) => node(id, { groupId: pool.id }));
-    const input = ready([node('hub'), ...members], members.map(({ id }) => edge(id)), { centreId: 'hub', groups: [pool], onCollapse: vi.fn() });
+    const input = ready(
+      [node('hub'), ...members],
+      members.map(({ id }) => edge(id)),
+      { centreId: 'hub', groups: [pool], onCollapse: vi.fn() },
+    );
     const { rerender } = render(<GraphCanvas {...input} animate />);
     const frame = () => drawing().querySelector('[data-ov-group-id="pool"]');
     expect(frame()).not.toBeNull();
@@ -674,7 +855,9 @@ describe('GraphCanvas motion', () => {
     const summary = size()!;
     expect(summary).not.toBeNull();
     expect(frame()).toBeNull();
-    const fades = dom.calls.filter(({ target }) => target.matches('[data-ov-outgoing="fade-out"][data-ov-form="card"]'));
+    const fades = dom.calls.filter(({ target }) =>
+      target.matches('[data-ov-outgoing="fade-out"][data-ov-form="card"]'),
+    );
     expect(fades).toHaveLength(3);
     for (const fade of fades) {
       expect(shrinks(fade)).toBe(false);
@@ -682,7 +865,11 @@ describe('GraphCanvas motion', () => {
     }
 
     // The card grows out of the frame it closed: it starts at the size of the frame and settles at its own.
-    const resize = dom.calls.find((call) => call.target === summary && values(call, 'transform').some((value) => /scale\((?!1,)/.test(String(value))));
+    const resize = dom.calls.find(
+      (call) =>
+        call.target === summary &&
+        values(call, 'transform').some((value) => /scale\((?!1,)/.test(String(value))),
+    );
     expect(resize).toBeDefined();
     expect(resize!.duration).toBeGreaterThanOrEqual(200);
     expect(resize!.duration).toBeLessThanOrEqual(300);
@@ -694,9 +881,18 @@ describe('GraphCanvas motion', () => {
     rerender(<GraphCanvas {...input} animate groups={[pool]} />);
     const opened = dom.calls.slice(start);
     expect(frame()).not.toBeNull();
-    expect(opened.some((call) => call.target === frame() && new Set(values(call, 'transform')).size > 1)).toBe(true);
+    expect(
+      opened.some((call) => call.target === frame() && new Set(values(call, 'transform')).size > 1),
+    ).toBe(true);
     for (const member of members) {
-      expect(opened.some((call) => call.id === member.id && values(call, 'opacity').length > 0 && Number(values(call, 'opacity')[0]) === 0)).toBe(true);
+      expect(
+        opened.some(
+          (call) =>
+            call.id === member.id &&
+            values(call, 'opacity').length > 0 &&
+            Number(values(call, 'opacity')[0]) === 0,
+        ),
+      ).toBe(true);
     }
 
     await advance(1000);
@@ -707,15 +903,19 @@ describe('GraphCanvas motion', () => {
     const dot = (id: string) => node(id, { form: 'dot' });
     const before = ready([dot('hub'), dot('old')], [edge('old')], { centreId: 'hub' });
     const { rerender } = render(<GraphCanvas {...before} animate />);
-    const body = (id: string) => drawing().querySelector(`g[data-ov-form="dot"][data-ov-id="${id}"]`);
+    const body = (id: string) =>
+      drawing().querySelector(`g[data-ov-form="dot"][data-ov-id="${id}"]`);
     // An animated `transform` replaces the attribute that places a dot, and not every engine adds to it: the keyframes name the place themselves.
     const place = (element: Element | null) => {
-      const [, x = '', y = ''] = /^translate\((\S+)\s+(\S+)\)$/.exec(element?.getAttribute('transform') ?? '') ?? [];
+      const [, x = '', y = ''] =
+        /^translate\((\S+)\s+(\S+)\)$/.exec(element?.getAttribute('transform') ?? '') ?? [];
       return `translate(${x}px, ${y}px)`;
     };
 
     expect(body('old')).not.toBeNull();
-    rerender(<GraphCanvas {...before} animate nodes={[dot('hub'), dot('new')]} edges={[edge('new')]} />);
+    rerender(
+      <GraphCanvas {...before} animate nodes={[dot('hub'), dot('new')]} edges={[edge('new')]} />,
+    );
 
     expect(body('old')).toBeNull();
     const arriving = body('new');
@@ -729,7 +929,9 @@ describe('GraphCanvas motion', () => {
     expect(entry.at(-1)).toBe(place(arriving));
     expect(Number(values(enter, 'opacity').at(0))).toBe(0);
     // Its copy is one animation of one element: it fades and shrinks from where the dot was.
-    const leaving = dom.calls.filter(({ target }) => target.matches(`g${EXIT}`) && target.getAttribute('data-ov-form') === 'dot');
+    const leaving = dom.calls.filter(
+      ({ target }) => target.matches(`g${EXIT}`) && target.getAttribute('data-ov-form') === 'dot',
+    );
     expect(leaving).toHaveLength(1);
     const exit = leaving.at(0)!;
     const exitFrames = values(exit, 'transform').map(String);
@@ -744,7 +946,12 @@ describe('GraphCanvas motion', () => {
 
   it('turns the glyph of a dot in a group inside the badge that places it, which keeps its transform', async () => {
     const busy = node('busy', { form: 'dot', status: { role: 'progress', label: 'Starting' } });
-    render(<GraphCanvas {...ready([node('hub', { form: 'dot' }), busy], [edge('busy')], { centreId: 'hub' })} animate />);
+    render(
+      <GraphCanvas
+        {...ready([node('hub', { form: 'dot' }), busy], [edge('busy')], { centreId: 'hub' })}
+        animate
+      />,
+    );
     const badge = drawing().querySelector('g[data-ov-id="busy"] [data-ov-part="status"]')!;
     const turning = badge.firstElementChild!;
     expect(badge.hasAttribute('transform')).toBe(true);
@@ -763,11 +970,17 @@ describe('GraphCanvas motion', () => {
     const hub = node('hub', { status: { role: 'healthy', label: 'Ready' } });
     const stay = node('stay', { status: { role: 'healthy', label: 'Ready' } });
     const ids = ['gone', 'alpha', 'beta', 'gamma'];
-    const start = ready([hub, stay, ...ids.map((id) => node(id))], ['stay', ...ids].map(edge), { centreId: 'hub' });
+    const start = ready([hub, stay, ...ids.map((id) => node(id))], ['stay', ...ids].map(edge), {
+      centreId: 'hub',
+    });
     const { rerender } = render(<GraphCanvas {...start} animate />);
     // One: the hub fails and a task arrives. It plays for 600 ms, with a pulse.
     const failed = { ...hub, status: { role: 'error', label: 'Check failed' } } as const;
-    const first: Ready = { ...start, nodes: [failed, ...start.nodes.slice(1), node('arrival')], edges: [...start.edges, edge('arrival')] };
+    const first: Ready = {
+      ...start,
+      nodes: [failed, ...start.nodes.slice(1), node('arrival')],
+      edges: [...start.edges, edge('arrival')],
+    };
     rerender(<GraphCanvas {...first} animate />);
     await advance(100);
 
@@ -775,7 +988,13 @@ describe('GraphCanvas motion', () => {
     const mark = dom.calls.length;
     const second: Ready = {
       ...first,
-      nodes: first.nodes.filter(({ id }) => id !== 'gone').map((entry) => entry.id === 'stay' ? { ...entry, status: { role: 'running' as const, label: 'Running' } } : entry),
+      nodes: first.nodes
+        .filter(({ id }) => id !== 'gone')
+        .map((entry) =>
+          entry.id === 'stay'
+            ? { ...entry, status: { role: 'running' as const, label: 'Running' } }
+            : entry,
+        ),
       edges: first.edges.filter(({ to }) => to !== 'gone'),
     };
     rerender(<GraphCanvas {...second} animate />);
@@ -795,14 +1014,22 @@ describe('GraphCanvas motion', () => {
     const copies = () => drawing().querySelectorAll(`${EXIT}[data-ov-form="card"]`).length;
     expect(copies()).toBe(1);
     expect(card('stay')?.querySelector('[data-ov-outgoing="status"]')).not.toBeNull();
-    const words = queued.filter(({ target }) => target.matches('[data-ov-part="status"]') && target.closest('[data-ov-id="stay"]') === card('stay'));
+    const words = queued.filter(
+      ({ target }) =>
+        target.matches('[data-ov-part="status"]') &&
+        target.closest('[data-ov-id="stay"]') === card('stay'),
+    );
     expect(words.length).toBeGreaterThan(0);
     for (const word of words) {
       expect(Number(values(word, 'opacity').at(0))).toBe(0);
     }
 
     // The cards that move wait where they were: the first keyframe is the old place.
-    const moves = queued.filter((call) => call.target.matches('[data-ov-form="card"]:not([data-ov-outgoing])') && new Set(values(call, 'transform')).size > 1);
+    const moves = queued.filter(
+      (call) =>
+        call.target.matches('[data-ov-form="card"]:not([data-ov-outgoing])') &&
+        new Set(values(call, 'transform')).size > 1,
+    );
     expect(moves.length).toBeGreaterThan(0);
     for (const move of moves) {
       expect(move.fill).toBe('backwards');
@@ -832,15 +1059,29 @@ describe('GraphCanvas motion', () => {
 
   it('fades the pills beside a card in and out with the card', async () => {
     const withPill = (id: string) => node(id, { hiddenConnections: 3 });
-    const before = ready([node('hub'), withPill('leaving')], [edge('leaving')], { centreId: 'hub' });
+    const before = ready([node('hub'), withPill('leaving')], [edge('leaving')], {
+      centreId: 'hub',
+    });
     const { rerender } = render(<GraphCanvas {...before} animate />);
     const pill = (id: string) => drawing().querySelector<HTMLElement>(`[data-ov-expand="${id}"]`);
     expect(pill('leaving')).not.toBeNull();
-    rerender(<GraphCanvas {...before} animate nodes={[node('hub'), withPill('arriving')]} edges={[edge('arriving')]} />);
+    rerender(
+      <GraphCanvas
+        {...before}
+        animate
+        nodes={[node('hub'), withPill('arriving')]}
+        edges={[edge('arriving')]}
+      />,
+    );
 
     // The pill of the card that left is drawn as a copy of its own, and fades as the card does.
     expect(pill('leaving')).toBeNull();
-    const gone = dom.calls.filter(({ target }) => target.matches(EXIT) && !(target instanceof SVGElement) && !target.hasAttribute('data-ov-form'));
+    const gone = dom.calls.filter(
+      ({ target }) =>
+        target.matches(EXIT) &&
+        !(target instanceof SVGElement) &&
+        !target.hasAttribute('data-ov-form'),
+    );
     expect(gone).toHaveLength(1);
     expect(gone.at(0)).toMatchObject({ delay: 0, duration: 120 });
     // The pill of the card that arrived waits unseen, and comes in with it.
@@ -860,13 +1101,23 @@ describe('the Live changes example', () => {
   };
 
   const live = () => screen.getByRole('group', { name: /^Live API release/ });
-  const instance = (id: string) => live().querySelector<HTMLElement>(`[data-ov-id="${id}"][data-ov-form="card"]`);
+  const instance = (id: string) =>
+    live().querySelector<HTMLElement>(`[data-ov-id="${id}"][data-ov-form="card"]`);
   const since = (mark: number) => dom.calls.slice(mark);
-  const art = (calls: readonly Playback[], kind: string) => calls.filter(({ target }) => target.closest(`[data-ov-outgoing="${kind}"]`) !== null);
-  const enters = (calls: readonly Playback[], id: string) => calls.filter((call) => call.id === id && shrinks(call) && Number(values(call, 'opacity')[0]) === 0);
-  const draws = (calls: readonly Playback[]) => calls.filter((call) => values(call, 'strokeDashoffset').length > 0);
-  const pulses = (calls: readonly Playback[]) => calls.filter(({ target }) => target.hasAttribute('data-ov-pulse'));
-  const moved = (calls: readonly Playback[], id: string) => calls.filter((call) => call.id === id && !shrinks(call) && new Set(values(call, 'transform')).size > 1);
+  const art = (calls: readonly Playback[], kind: string) =>
+    calls.filter(({ target }) => target.closest(`[data-ov-outgoing="${kind}"]`) !== null);
+  const enters = (calls: readonly Playback[], id: string) =>
+    calls.filter(
+      (call) => call.id === id && shrinks(call) && Number(values(call, 'opacity')[0]) === 0,
+    );
+  const draws = (calls: readonly Playback[]) =>
+    calls.filter((call) => values(call, 'strokeDashoffset').length > 0);
+  const pulses = (calls: readonly Playback[]) =>
+    calls.filter(({ target }) => target.hasAttribute('data-ov-pulse'));
+  const moved = (calls: readonly Playback[], id: string) =>
+    calls.filter(
+      (call) => call.id === id && !shrinks(call) && new Set(values(call, 'transform')).size > 1,
+    );
   // A timer's update is drawn when the `act` that advanced it ends, so the readiness tick is advanced past in one step and its sequence is run out in the next.
   const settle = async () => {
     await advance(1500);
@@ -874,7 +1125,12 @@ describe('the Live changes example', () => {
     expect(document.getAnimations()).toHaveLength(0);
   };
 
-  const cards = () => new Set(Array.from(live().querySelectorAll('[data-ov-form="card"][data-ov-id]'), (card) => card.getAttribute('data-ov-id')!));
+  const cards = () =>
+    new Set(
+      Array.from(live().querySelectorAll('[data-ov-form="card"][data-ov-id]'), (card) =>
+        card.getAttribute('data-ov-id')!,
+      ),
+    );
   const added = (before: ReadonlySet<string>) => [...cards()].filter((id) => !before.has(id));
 
   it('plays each event of the motion table, one button at a time, and nothing at rest', async () => {
@@ -943,7 +1199,13 @@ describe('the Live changes example', () => {
     await settle();
     mark = dom.calls.length;
     press('Expand host-b');
-    expect(since(mark).some((call) => call.target.hasAttribute('data-ov-group-id') && new Set(values(call, 'transform')).size > 1)).toBe(true);
+    expect(
+      since(mark).some(
+        (call) =>
+          call.target.hasAttribute('data-ov-group-id') &&
+          new Set(values(call, 'transform')).size > 1,
+      ),
+    ).toBe(true);
     await settle();
   });
 
@@ -961,7 +1223,11 @@ describe('the Live changes example', () => {
     // The failing instance is kept out of the stack, and enters beside it, from where the stack is.
     mark = dom.calls.length;
     press('Instance turns unready');
-    const leaves = since(mark).filter((call) => call.id === 'api-7d9f-m8tz' && values(call, 'transform').some((value) => /translate\((?!0px, 0px)/.test(String(value))));
+    const leaves = since(mark).filter(
+      (call) =>
+        call.id === 'api-7d9f-m8tz' &&
+        values(call, 'transform').some((value) => /translate\((?!0px, 0px)/.test(String(value))),
+    );
     expect(leaves.length).toBeGreaterThan(0);
     expect(pulses(since(mark))).toHaveLength(1);
     await settle();
@@ -972,11 +1238,27 @@ describe('the Live changes example', () => {
     await settle();
     mark = dom.calls.length;
     press('Tidy');
-    expect(since(mark).some((call) => call.target.matches('[data-ov-form="card"]') && new Set(values(call, 'transform')).size > 1 && call.duration >= 200 && call.duration <= 300)).toBe(true);
+    expect(
+      since(mark).some(
+        (call) =>
+          call.target.matches('[data-ov-form="card"]') &&
+          new Set(values(call, 'transform')).size > 1 &&
+          call.duration >= 200 &&
+          call.duration <= 300,
+      ),
+    ).toBe(true);
     await settle();
     mark = dom.calls.length;
     press('Re-arrange');
-    expect(since(mark).some((call) => call.target.matches('[data-ov-form="card"]') && new Set(values(call, 'transform')).size > 1 && call.duration >= 200 && call.duration <= 300)).toBe(true);
+    expect(
+      since(mark).some(
+        (call) =>
+          call.target.matches('[data-ov-form="card"]') &&
+          new Set(values(call, 'transform')).size > 1 &&
+          call.duration >= 200 &&
+          call.duration <= 300,
+      ),
+    ).toBe(true);
     await settle();
   });
 

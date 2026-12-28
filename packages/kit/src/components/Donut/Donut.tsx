@@ -53,9 +53,20 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
  * @category Charts & metrics
  * @icon circle
  */
-export function Donut({ label, parts, center, centerNote, size = 128, legend, ...rest }: DonutProps) {
+export function Donut({
+  label,
+  parts,
+  center,
+  centerNote,
+  size = 128,
+  legend,
+  ...rest
+}: DonutProps) {
   // The figure of a part is the same words in the donut's name, in its arc's tip and in the key.
-  const figured = parts.map((part) => ({ part, figure: part.valueText ?? NUMBER.format(part.value) }));
+  const figured = parts.map((part) => ({
+    part,
+    figure: part.valueText ?? NUMBER.format(part.value),
+  }));
   const drawn = figured.filter(({ part }) => Number.isFinite(part.value) && part.value > 0);
   const total = drawn.reduce((sum, { part }) => sum + part.value, 0);
   const percents = shares(
@@ -66,25 +77,59 @@ export function Donut({ label, parts, center, centerNote, size = 128, legend, ..
   const radius = (size - thick) / 2;
   const circumference = 2 * Math.PI * radius;
   const middle = size / 2;
-  const arcs: Array<{ readonly tone: DonutPart['tone']; readonly words: string; readonly dash: string; readonly offset: number }> = [];
+  const arcs: Array<{
+    readonly tone: DonutPart['tone'];
+    readonly words: string;
+    readonly dash: string;
+    readonly offset: number;
+  }> = [];
   let travelled = 0;
   for (const [index, { part, figure }] of drawn.entries()) {
     const length = (part.value / total) * circumference;
     const percent = percents[index] ?? 0;
     // One part is the whole ring; an arc too short to give up its gap keeps its length.
     const visible = drawn.length > 1 && length > GAP * 2 ? length - GAP : length;
-    arcs.push({ tone: part.tone, words: `${part.label} ${figure} (${percent === 0 ? '<1' : String(percent)}%)`, dash: `${String(round(visible))} ${String(round(circumference - visible))}`, offset: round(-travelled) });
+    arcs.push({
+      tone: part.tone,
+      words: `${part.label} ${figure} (${percent === 0 ? '<1' : String(percent)}%)`,
+      dash: `${String(round(visible))} ${String(round(circumference - visible))}`,
+      offset: round(-travelled),
+    });
     travelled += length;
   }
 
-  const middleWords = [center, centerNote].filter((text): text is string => text !== undefined && text !== '').join(' ');
+  const middleWords = [center, centerNote]
+    .filter((text): text is string => text !== undefined && text !== '')
+    .join(' ');
   const name = `${label}${middleWords === '' ? '' : `, ${middleWords}`}${arcs.length === 0 ? '' : `: ${arcs.map((arc) => arc.words).join('; ')}`}`;
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="donut" data-ov-legend={legend}>
-      <div className={styles.figure} role="img" aria-label={name} data-ov-part="donut-figure" data-ov-size={size}>
-        <svg className={styles.ring} viewBox={`0 0 ${String(size)} ${String(size)}`} aria-hidden="true">
-          <circle className={styles.track} cx={middle} cy={middle} r={radius} strokeWidth={thick} data-ov-part="track" />
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="donut"
+      data-ov-legend={legend}
+    >
+      <div
+        className={styles.figure}
+        role="img"
+        aria-label={name}
+        data-ov-part="donut-figure"
+        data-ov-size={size}
+      >
+        <svg
+          className={styles.ring}
+          viewBox={`0 0 ${String(size)} ${String(size)}`}
+          aria-hidden="true"
+        >
+          <circle
+            className={styles.track}
+            cx={middle}
+            cy={middle}
+            r={radius}
+            strokeWidth={thick}
+            data-ov-part="track"
+          />
           {arcs.map((arc, index) => (
             <circle
               key={index}
@@ -104,12 +149,25 @@ export function Donut({ label, parts, center, centerNote, size = 128, legend, ..
         </svg>
         {middleWords === '' ? null : (
           <span className={styles.center} data-ov-part="center">
-            {center === undefined || center === '' ? null : <b className={styles.value}>{center}</b>}
-            {centerNote === undefined || centerNote === '' ? null : <span className={styles.note}>{centerNote}</span>}
+            {center === undefined || center === '' ? null : (
+              <b className={styles.value}>{center}</b>
+            )}
+            {centerNote === undefined || centerNote === '' ? null : (
+              <span className={styles.note}>{centerNote}</span>
+            )}
           </span>
         )}
       </div>
-      {legend === undefined ? null : <Legend layout={legend} items={figured.map(({ part, figure }) => ({ label: part.label, tone: part.tone, value: figure }))} />}
+      {legend === undefined ? null : (
+        <Legend
+          layout={legend}
+          items={figured.map(({ part, figure }) => ({
+            label: part.label,
+            tone: part.tone,
+            value: figure,
+          }))}
+        />
+      )}
     </div>
   );
 }

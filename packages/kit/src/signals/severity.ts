@@ -33,19 +33,69 @@ export type SeverityPresentation = {
  * stands over an error.
  */
 export const SEVERITY_PRESENTATION = {
-  trace: { glyph: 'activity', word: 'Trace', role: undefined, ink: tokenVar('--ov-fg-secondary'), fill: undefined, onFill: tokenVar('--ov-fg-secondary') },
-  debug: { glyph: 'bug', word: 'Debug', role: undefined, ink: tokenVar('--ov-data-cyan'), fill: tokenVar('--ov-tint-cyan'), onFill: tokenVar('--ov-data-cyan') },
-  info: { glyph: 'status-info', word: 'Info', role: 'info', ink: tokenVar('--ov-status-info'), fill: tokenVar('--ov-status-info-tint'), onFill: tokenVar('--ov-status-info') },
-  warning: { glyph: 'status-warning', word: 'Warning', role: 'attention', ink: tokenVar('--ov-status-attention'), fill: tokenVar('--ov-status-attention-tint'), onFill: tokenVar('--ov-status-attention') },
-  error: { glyph: 'status-error', word: 'Error', role: 'error', ink: tokenVar('--ov-status-error'), fill: tokenVar('--ov-status-error-tint'), onFill: tokenVar('--ov-status-error') },
-  fatal: { glyph: 'octagon-x', word: 'Fatal', role: 'error', ink: tokenVar('--ov-error-fg'), fill: tokenVar('--ov-error-control'), onFill: tokenVar('--ov-fg-over-accent') },
+  trace: {
+    glyph: 'activity',
+    word: 'Trace',
+    role: undefined,
+    ink: tokenVar('--ov-fg-secondary'),
+    fill: undefined,
+    onFill: tokenVar('--ov-fg-secondary'),
+  },
+  debug: {
+    glyph: 'bug',
+    word: 'Debug',
+    role: undefined,
+    ink: tokenVar('--ov-data-cyan'),
+    fill: tokenVar('--ov-tint-cyan'),
+    onFill: tokenVar('--ov-data-cyan'),
+  },
+  info: {
+    glyph: 'status-info',
+    word: 'Info',
+    role: 'info',
+    ink: tokenVar('--ov-status-info'),
+    fill: tokenVar('--ov-status-info-tint'),
+    onFill: tokenVar('--ov-status-info'),
+  },
+  warning: {
+    glyph: 'status-warning',
+    word: 'Warning',
+    role: 'attention',
+    ink: tokenVar('--ov-status-attention'),
+    fill: tokenVar('--ov-status-attention-tint'),
+    onFill: tokenVar('--ov-status-attention'),
+  },
+  error: {
+    glyph: 'status-error',
+    word: 'Error',
+    role: 'error',
+    ink: tokenVar('--ov-status-error'),
+    fill: tokenVar('--ov-status-error-tint'),
+    onFill: tokenVar('--ov-status-error'),
+  },
+  fatal: {
+    glyph: 'octagon-x',
+    word: 'Fatal',
+    role: 'error',
+    ink: tokenVar('--ov-error-fg'),
+    fill: tokenVar('--ov-error-control'),
+    onFill: tokenVar('--ov-fg-over-accent'),
+  },
 } as const satisfies Readonly<Record<Severity, SeverityPresentation>>;
 
 /** Whether a name is a step of the severity scale. A guard for what a host or a plugin sends as text. */
-export const isSeverity = (name: string): name is Severity => (SEVERITIES as readonly string[]).includes(name);
+export const isSeverity = (name: string): name is Severity =>
+  (SEVERITIES as readonly string[]).includes(name);
 
 /** The place of a step on the scale: 1 for trace up to 6 for fatal, the SDK's own ranks and the numbers a frame's severity column carries. A higher rank is more severe. */
-export const SEVERITY_RANK: Readonly<Record<Severity, number>> = { trace: 1, debug: 2, info: 3, warning: 4, error: 5, fatal: 6 };
+export const SEVERITY_RANK: Readonly<Record<Severity, number>> = {
+  trace: 1,
+  debug: 2,
+  info: 3,
+  warning: 4,
+  error: 5,
+  fatal: 6,
+};
 
 /** A step in a word: `Warning`. The same words every surface says it in. */
 export function formatSeverity(severity: Severity): string {

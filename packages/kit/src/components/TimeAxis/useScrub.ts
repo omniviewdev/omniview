@@ -39,7 +39,10 @@ export type Scrub<E extends string> = {
 };
 
 /** Every end at the preview where there is one, else at the caller's position. */
-function overlay<E extends string>(committed: Positions<E>, previewed: Partial<Record<E, bigint>> | undefined): Positions<E> {
+function overlay<E extends string>(
+  committed: Positions<E>,
+  previewed: Partial<Record<E, bigint>> | undefined,
+): Positions<E> {
   const merged: Record<E, bigint> = { ...committed };
   if (previewed !== undefined) {
     for (const end of Object.keys(previewed) as E[]) {
@@ -103,7 +106,9 @@ export function useScrub<E extends string>(options: ScrubOptions<E>): Scrub<E> {
 
     const { committed, onCommit } = latest.current;
     const merged = overlay(committed, previewed);
-    const changed = (Object.keys(previewed) as E[]).filter((end) => previewed[end] !== undefined && previewed[end] !== committed[end]);
+    const changed = (Object.keys(previewed) as E[]).filter(
+      (end) => previewed[end] !== undefined && previewed[end] !== committed[end],
+    );
     if (changed.length === 0) {
       return;
     }
@@ -158,5 +163,15 @@ export function useScrub<E extends string>(options: ScrubOptions<E>): Scrub<E> {
 
   const read = () => overlay(latest.current.committed, pending.current);
   const previewing = () => pending.current !== undefined;
-  return { shown: overlay(options.committed, working), via, holding, preview, hold, commit, cancel, read, previewing };
+  return {
+    shown: overlay(options.committed, working),
+    via,
+    holding,
+    preview,
+    hold,
+    commit,
+    cancel,
+    read,
+    previewing,
+  };
 }

@@ -20,17 +20,43 @@ describe('laneMode', () => {
 
   it('is beside for four controls or more that fit one row of 700 px with a short title', () => {
     // Scale, Edit, Restart, Delete (80.5 + 73 + 95.5 + 88 = 337) + 2 icon controls (56) + 5 gaps (40) = 433; title 10 x 10; tile 32; air 12 = 577
-    expect(lane({ labels: ['Scale', 'Edit', 'Restart', 'Delete'], icons: 2, titleLength: 10, hasTile: true })).toBe('beside');
+    expect(
+      lane({
+        labels: ['Scale', 'Edit', 'Restart', 'Delete'],
+        icons: 2,
+        titleLength: 10,
+        hasTile: true,
+      }),
+    ).toBe('beside');
   });
 
   it('is default for four controls or more with a title that leaves them no room: they drop under the identity line below 800 px', () => {
-    expect(lane({ labels: ['Scale', 'Edit', 'Restart', 'Delete'], icons: 2, titleLength: 60, hasTile: true })).toBe('default');
+    expect(
+      lane({
+        labels: ['Scale', 'Edit', 'Restart', 'Delete'],
+        icons: 2,
+        titleLength: 60,
+        hasTile: true,
+      }),
+    ).toBe('default');
   });
 
   it('counts the secondary run of the title as part of the title, and a space before it', () => {
-    const short = lane({ labels: ['Scale', 'Edit', 'Restart', 'Delete'], icons: 2, titleLength: 10 + 1 + 10, hasTile: true });
+    const short = lane({
+      labels: ['Scale', 'Edit', 'Restart', 'Delete'],
+      icons: 2,
+      titleLength: 10 + 1 + 10,
+      hasTile: true,
+    });
     expect(short).toBe('beside');
-    expect(lane({ labels: ['Scale', 'Edit', 'Restart', 'Delete'], icons: 2, titleLength: 10 + 1 + 80, hasTile: true })).toBe('default');
+    expect(
+      lane({
+        labels: ['Scale', 'Edit', 'Restart', 'Delete'],
+        icons: 2,
+        titleLength: 10 + 1 + 80,
+        hasTile: true,
+      }),
+    ).toBe('default');
   });
 
   it('puts the line exactly at 700: that still fits, one more character does not', () => {
@@ -51,6 +77,8 @@ describe('laneMode', () => {
   });
 
   it('does not make a lane of three controls or fewer anything but short, whatever its chevrons', () => {
-    expect(lane({ labels: ['Logs', 'Shell'], icons: 1, titleLength: 60, hasTile: true, chevrons: 2 })).toBe('short');
+    expect(
+      lane({ labels: ['Logs', 'Shell'], icons: 1, titleLength: 60, hasTile: true, chevrons: 2 }),
+    ).toBe('short');
   });
 });

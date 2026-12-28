@@ -20,7 +20,10 @@ type Paint = {
 
 // A missing fact is a gap, not a slow update. Withdraw only the missing chips immediately; all
 // replacements, additions and changes of order still share one budget for the entire card.
-function surviving(before: readonly GraphChip[] | undefined, after: readonly GraphChip[]): readonly GraphChip[] | undefined {
+function surviving(
+  before: readonly GraphChip[] | undefined,
+  after: readonly GraphChip[],
+): readonly GraphChip[] | undefined {
   if (before === undefined || before.every((chip, index) => after[index]?.id === chip.id)) {
     return before;
   }
@@ -67,7 +70,11 @@ function project(source: GraphScene, before: Paint | undefined): Paint {
   }
 
   if (source.nodes === before.source.nodes) {
-    return { ...before, source, shown: before.held.length === 0 ? source : { ...source, nodes: before.shown.nodes } };
+    return {
+      ...before,
+      source,
+      shown: before.held.length === 0 ? source : { ...source, nodes: before.shown.nodes },
+    };
   }
 
   const prior = before.shown.nodes;
@@ -102,7 +109,8 @@ function project(source: GraphScene, before: Paint | undefined): Paint {
       if (card !== undefined && !sameChips(card.chips, node.chips)) {
         const chips = surviving(card.chips, node.chips);
         if (chips === card.chips || !sameChips(chips, node.chips)) {
-          shown = chips === card.chips && sameExcept(card, node, 'chips') ? card : { ...node, chips };
+          shown =
+            chips === card.chips && sameExcept(card, node, 'chips') ? card : { ...node, chips };
           held.push({ index, node: shown, due: deadline ?? 0 });
           due = Math.min(due, deadline ?? 0);
         }
@@ -112,7 +120,8 @@ function project(source: GraphScene, before: Paint | undefined): Paint {
     same &&= shown === previous;
   }
 
-  const shown = same && sameExcept(before.shown, source, 'nodes') ? before.shown : withHeld(source, held);
+  const shown =
+    same && sameExcept(before.shown, source, 'nodes') ? before.shown : withHeld(source, held);
   return { source, shown, held, due, deadlines };
 }
 
@@ -140,7 +149,10 @@ function release(before: Paint, now: number): Paint {
  * With `active` false (a list, rings, a history) the scene is drawn as it comes and every pending row is dropped. The only wakeup is one timeout or frame
  * while a row waits, so a canvas at rest holds no timer.
  */
-export function useChipCadence(scene: GraphScene | undefined, active: boolean): GraphScene | undefined {
+export function useChipCadence(
+  scene: GraphScene | undefined,
+  active: boolean,
+): GraphScene | undefined {
   const source = active ? scene : undefined;
   const [previous, setPaint] = useState<Paint>();
   let paint = previous;
@@ -163,7 +175,9 @@ export function useChipCadence(scene: GraphScene | undefined, active: boolean): 
       frame = requestAnimationFrame(() => {
         // The timer says that `due` has come, even where a coarse clock still reads earlier. A row never waits for the next update.
         const now = Math.max(performance.now(), due);
-        setPaint((current) => current !== undefined && current.due <= now ? release(current, now) : current);
+        setPaint((current) =>
+          current !== undefined && current.due <= now ? release(current, now) : current,
+        );
       });
     };
 

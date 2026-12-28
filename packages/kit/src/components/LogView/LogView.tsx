@@ -1,4 +1,16 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
@@ -112,7 +124,24 @@ const OPENING_SAID_MS = 1000;
  * takes Enter and Shift+Enter for the next and previous match. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Logs & history
  */
-export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuery = '', timestamps = 'local', controls, hiddenSources = NO_SOURCES, onSourcesChange, readOptions, sources, emptyNotice, statusNote, wrap = false, excerpt, noticeAction, ...rest }: LogViewProps) {
+export function LogView({
+  label,
+  feed,
+  maxLines = DEFAULT_MAX_LINES,
+  defaultQuery = '',
+  timestamps = 'local',
+  controls,
+  hiddenSources = NO_SOURCES,
+  onSourcesChange,
+  readOptions,
+  sources,
+  emptyNotice,
+  statusNote,
+  wrap = false,
+  excerpt,
+  noticeAction,
+  ...rest
+}: LogViewProps) {
   const whole = excerpt === undefined;
   // The view of a feed is made once for it: the feed gives each line once, so a view made again would have lost every line it had already given. The cap is told to the view that
   // exists in the layout phase of the commit that changes it, which no animation frame comes between: a frame that read in the gap between that commit and its passive effects would
@@ -121,10 +150,17 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   const [firstWrap] = useState(wrap);
   // A feed that replaces the one before is the same log read again, and its view starts from what the view before knew of the sources, so that a source says the same words whether its sibling is on or off and whether the new feed has
   // listed it yet (LOGS-MS D9). The view is made in the render that has the new feed (state adjusted while rendering), from the view that goes.
-  const [made, setMade] = useState(() => ({ feed, model: new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap }) }));
+  const [made, setMade] = useState(() => ({
+    feed,
+    model: new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap }),
+  }));
   let { model } = made;
   if (made.feed !== feed) {
-    model = new LogViewModel(feed, { maxLines: firstMaxLines, wrap: firstWrap, earlier: made.model.sourceMemory() });
+    model = new LogViewModel(feed, {
+      maxLines: firstMaxLines,
+      wrap: firstWrap,
+      earlier: made.model.sourceMemory(),
+    });
     setMade({ feed, model });
   }
 
@@ -149,20 +185,34 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
     };
   }, [model]);
   // Before the first paint, so a toolbar is drawn with what the view is and not with what a view is before it begins.
-  useLayoutEffect(() => (controls === undefined ? undefined : bindLogViewControls(controls, model)), [controls, model]);
+  useLayoutEffect(
+    () => (controls === undefined ? undefined : bindLogViewControls(controls, model)),
+    [controls, model],
+  );
 
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
-  const strip = useMemo(() => ({ tags: snapshot.sourceTags, words: snapshot.sourceWords }), [snapshot.sourceTags, snapshot.sourceWords]);
+  const strip = useMemo(
+    () => ({ tags: snapshot.sourceTags, words: snapshot.sourceWords }),
+    [snapshot.sourceTags, snapshot.sourceWords],
+  );
   const status = useSyncExternalStore(feed.subscribe, feed.getSnapshot);
   // The list is a polite live region and a screen reader says every change of its words: how far the first screen is changes with each source that catches up, so it is said at most once a second, and the last of them.
   const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
   // The strip's note of the rows a long line shows is one too: a log that grows while it is too tall lowers the cap a row at a time, and the words that say it come once, and change at most once a second.
   const wrapNote = useThrottled(wrapCapNote(snapshot.wrap?.cap), OPENING_SAID_MS);
-  const [options, setOptions] = useState<SearchOptions>({ query: whole ? defaultQuery : '', regex: false, caseSensitive: false });
+  const [options, setOptions] = useState<SearchOptions>({
+    query: whole ? defaultQuery : '',
+    regex: false,
+    caseSensitive: false,
+  });
   // Lines that are JSON are drawn as their message and fields. The choice to see them as written is offered once the list has drawn such a line, and stays offered: what scrolls by does not take the control away.
   const [asWritten, setAsWritten] = useState(false);
   const [json, setJson] = useState(false);
-  if (!json && whole && snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry) !== undefined)) {
+  if (
+    !json &&
+    whole &&
+    snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry) !== undefined)
+  ) {
     setJson(true);
   }
 
@@ -208,7 +258,9 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
     }
 
     // Find in logs: ⌘F on macOS, Ctrl+Shift+F elsewhere (the mock's `host.panel.find`), from anywhere in the view.
-    const chord = MAC ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && event.shiftKey && !event.metaKey;
+    const chord = MAC
+      ? event.metaKey && !event.ctrlKey && !event.shiftKey
+      : event.ctrlKey && event.shiftKey && !event.metaKey;
     if (chord && !event.altKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       const input = rootRef.current?.querySelector('input[type="search"]');
@@ -220,7 +272,10 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
   };
 
   // A stream that was created has started, whatever lines it brought: only a creation that failed (stage `create`) is one that never started. Lines held are proof of a stream that ran too.
-  const failed = status.state === 'failed' && status.cause !== undefined ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0) : undefined;
+  const failed =
+    status.state === 'failed' && status.cause !== undefined
+      ? failureWords(status.cause, status.cause.stage !== 'create' || snapshot.buffered > 0)
+      : undefined;
   // A log that is still starting and has said nothing says so after a while: "Connecting…" for minutes reads as if the answer were on its way.
   const silent = status.state === 'starting' && snapshot.count === 0;
   const [unanswered, setUnanswered] = useState<LogFeed>();
@@ -237,11 +292,22 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
     };
   }, [silent, feed]);
   const empty =
-    snapshot.count === 0 ? emptyText({ state: status.state, filtered: snapshot.minRank > 0, buffered: snapshot.buffered, opening, sourcesHidden: snapshot.sourcesHidden, notice: emptyNotice, unanswered: unanswered === feed }) : undefined;
+    snapshot.count === 0
+      ? emptyText({
+          state: status.state,
+          filtered: snapshot.minRank > 0,
+          buffered: snapshot.buffered,
+          opening,
+          sourcesHidden: snapshot.sourcesHidden,
+          notice: emptyNotice,
+          unanswered: unanswered === feed,
+        })
+      : undefined;
   // The cause is the body of the log only when there is nothing else to say in the body: no line to show and no filter to clear. A filter that hides every
   // line gets its own message and its button, and the cause stays at the foot of the list, as it does when there are lines: the failure is the stream's, and
   // the reader must not have to clear a filter to learn it. The sources the reader hides are a filter too.
-  const failureIsBody = failed !== undefined && empty !== undefined && !empty.clear && empty.choose !== true;
+  const failureIsBody =
+    failed !== undefined && empty !== undefined && !empty.clear && empty.choose !== true;
   const failure =
     failed === undefined ? null : (
       <div className={styles.notice} role="alert">
@@ -295,11 +361,23 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
               {readOptions}
             </div>
           )}
-          {sources === undefined ? null : <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>}
+          {sources === undefined ? null : (
+            <SourceTagsContext.Provider value={strip}>{sources}</SourceTagsContext.Provider>
+          )}
         </div>
       ) : null}
       <div className={styles.main}>
-        <LogList model={model} snapshot={snapshot} label={label} listRef={listRef} timestamps={timestamps} formatted={formatted} timeColumn={whole || snapshot.timed} levelColumn={whole || snapshot.leveled} grows={!whole} />
+        <LogList
+          model={model}
+          snapshot={snapshot}
+          label={label}
+          listRef={listRef}
+          timestamps={timestamps}
+          formatted={formatted}
+          timeColumn={whole || snapshot.timed}
+          levelColumn={whole || snapshot.leveled}
+          grows={!whole}
+        />
         {empty === undefined ? null : (
           <div className={styles.overlay}>
             {failureIsBody ? (
@@ -335,7 +413,9 @@ export function LogView({ label, feed, maxLines = DEFAULT_MAX_LINES, defaultQuer
             )}
           </div>
         )}
-        {failed !== undefined && !failureIsBody ? <div className={styles.failure}>{failure}</div> : null}
+        {failed !== undefined && !failureIsBody ? (
+          <div className={styles.failure}>{failure}</div>
+        ) : null}
       </div>
       {whole ? (
         <StatusStrip

@@ -34,7 +34,6 @@ afterEach(() => {
   latest = undefined;
 });
 
-
 function mount(probe: Probe) {
   const view = render(
     <Profiler id="rows" onRender={() => (commits += 1)}>
@@ -43,14 +42,15 @@ function mount(probe: Probe) {
   );
   const scroll = view.getByTestId('scroll');
   let offset = 0;
-  Object.defineProperty(scroll, 'scrollTop', { configurable: true, get: () => offset, set: (value: number) => (offset = value) });
+  Object.defineProperty(scroll, 'scrollTop', {
+    configurable: true,
+    get: () => offset,
+    set: (value: number) => (offset = value),
+  });
   return {
     view,
     items: () =>
-      (view.getByTestId('items').textContent ?? '')
-        .split(',')
-        .filter(Boolean)
-        .map(Number),
+      (view.getByTestId('items').textContent ?? '').split(',').filter(Boolean).map(Number),
     size: () => Number(view.getByTestId('size').textContent),
     scrollTo: (top: number) => {
       act(() => {
@@ -63,7 +63,7 @@ function mount(probe: Probe) {
         <Profiler id="rows" onRender={() => (commits += 1)}>
           <Rows {...next} />
         </Profiler>,
-      ); 
+      );
     },
   };
 }
@@ -119,7 +119,13 @@ describe('windowing', () => {
   it('covers the next fast stride and drops speculation on a distant jump', () => {
     const rows = mount({ ...base, anticipate: true });
     expect(rows.items().at(-1)).toBe(23);
-    for (const [top, next] of [[480, 960], [960, 1440], [1440, 1920], [960, 480], [480, 0]] as const) {
+    for (const [top, next] of [
+      [480, 960],
+      [960, 1440],
+      [1440, 1920],
+      [960, 480],
+      [480, 0],
+    ] as const) {
       rows.scrollTo(top);
       expect(rows.items()[0]).toBeLessThanOrEqual(next / 40);
       expect(rows.items().at(-1)).toBeGreaterThanOrEqual(next / 40 + 14);
@@ -192,7 +198,9 @@ describe('windowing', () => {
         expect(mounted.at(-1)).toBeGreaterThanOrEqual(top + 31);
         rows.scrollTo(top * 28);
         const lead = stride + Math.max(8, stride + 4);
-        expect(rows.items().length).toBeLessThanOrEqual(32 + lead + (i === 0 ? 20 : Math.max(8, stride)) + 6);
+        expect(rows.items().length).toBeLessThanOrEqual(
+          32 + lead + (i === 0 ? 20 : Math.max(8, stride)) + 6,
+        );
       }
     }
   });

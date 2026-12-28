@@ -13,9 +13,7 @@ const ACCESS: Readonly<Record<AccessMode, { readonly code: string; readonly word
   'read-write': { code: 'RW', words: 'Read and write' },
 };
 
-export type AccessChipProps = {
-  readonly mode: AccessMode;
-} & DataAttributes;
+export type AccessChipProps = { readonly mode: AccessMode } & DataAttributes;
 
 /**
  * How a file, a mount or a handle is opened, as a small bordered chip: `RO` with a lock, `WO` or `RW`. It is a `Chip` of the small size with a quiet edge: the code is short and the words are whole (a screen
@@ -28,7 +26,15 @@ export type AccessChipProps = {
 export function AccessChip({ mode, ...rest }: AccessChipProps) {
   const { code, words } = ACCESS[mode];
   return (
-    <span {...dataAttributes(rest)} {...dataAttributes(tip(words))} className={styles.root} role="img" aria-label={words} data-ov-part="access-chip" data-ov-mode={mode}>
+    <span
+      {...dataAttributes(rest)}
+      {...dataAttributes(tip(words))}
+      className={styles.root}
+      role="img"
+      aria-label={words}
+      data-ov-part="access-chip"
+      data-ov-mode={mode}
+    >
       <Chip size="small" tone="neutral" icon={mode === 'read-only' ? 'lock' : undefined}>
         {code}
       </Chip>

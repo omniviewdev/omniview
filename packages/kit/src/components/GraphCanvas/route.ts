@@ -53,7 +53,11 @@ const LOOP_ANGLE = Math.PI / 9;
  * A dot's loop leaves and returns on its visible circle, not its label room.
  * Both ends stay put for every loop of a node; further loops push their
  * controls out so that they enclose the ones before and each can be picked. */
-function loop({ box, form, x: cx, y: cy, centre }: PlacedNode, down: boolean, slot: number): readonly GraphPoint[] {
+function loop(
+  { box, form, x: cx, y: cy, centre }: PlacedNode,
+  down: boolean,
+  slot: number,
+): readonly GraphPoint[] {
   let from: GraphPoint;
   let to: GraphPoint;
   if (form === 'dot') {
@@ -66,11 +70,19 @@ function loop({ box, form, x: cx, y: cy, centre }: PlacedNode, down: boolean, sl
   }
 
   const grow = LOOP_STEP * slot;
-  const points = [from, { x: from.x + 24 + grow, y: from.y - grow }, { x: to.x - grow, y: to.y + 24 + grow }, to];
+  const points = [
+    from,
+    { x: from.x + 24 + grow, y: from.y - grow },
+    { x: to.x - grow, y: to.y + 24 + grow },
+    to,
+  ];
   return down ? points.reverse() : points;
 }
 
-function movedNodes(before: RoutingInput['byId'], after: RoutingInput['byId']): ReadonlySet<string> {
+function movedNodes(
+  before: RoutingInput['byId'],
+  after: RoutingInput['byId'],
+): ReadonlySet<string> {
   const moved = new Set<string>();
   for (const [id, { box }] of after) {
     const old = before.get(id)?.box;
@@ -88,7 +100,11 @@ function movedNodes(before: RoutingInput['byId'], after: RoutingInput['byId']): 
   return moved;
 }
 
-function* footprints(changed: ReadonlySet<string>, before: RoutingInput['byId'], after: RoutingInput['byId']): Iterable<PlacedNode> {
+function* footprints(
+  changed: ReadonlySet<string>,
+  before: RoutingInput['byId'],
+  after: RoutingInput['byId'],
+): Iterable<PlacedNode> {
   for (const id of changed) {
     const old = before.get(id);
     const next = after.get(id);
@@ -117,12 +133,20 @@ function ordered(input: RoutingInput): RoutingInput {
 
 /** Route in the original direction. A ranker's reversed edge needs the same gap
  * assignment as its peers, but its arrow still belongs at the original target. */
-function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?: RoutedLines, changed?: ReadonlySet<string>): RoutedLines {
+function routeLines(
+  input: RoutingInput,
+  obstacles: () => RouteIndex,
+  previous?: RoutedLines,
+  changed?: ReadonlySet<string>,
+): RoutedLines {
   const { byId, options } = input;
   const down = options.direction === 'down';
   const prior = previous?.down === down ? previous : undefined;
-  const moved = prior === undefined ? undefined : changed ?? movedNodes(prior.byId, byId);
-  const changes = prior !== undefined && moved !== undefined && moved.size > 0 ? routeIndex(footprints(moved, prior.byId, byId)) : undefined;
+  const moved = prior === undefined ? undefined : (changed ?? movedNodes(prior.byId, byId));
+  const changes =
+    prior !== undefined && moved !== undefined && moved.size > 0
+      ? routeIndex(footprints(moved, prior.byId, byId))
+      : undefined;
   const ends = ports(input);
   const assignment = rails(input, ends, prior?.assignment, moved);
   const paths = new Map<string, GraphScenePath>();
@@ -144,7 +168,10 @@ function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?:
     const old = prior?.paths.get(id);
     if (old !== undefined && old.count === count && !moved?.has(from) && !moved?.has(to)) {
       const trials = prior?.probes.get(id);
-      const stable = self ? prior?.loops.get(id) === loops.get(id) : !assignment.dirty.has(id) && (changes === undefined || !obstructionChanged(changes, edge, old, trials));
+      const stable = self
+        ? prior?.loops.get(id) === loops.get(id)
+        : !assignment.dirty.has(id) &&
+          (changes === undefined || !obstructionChanged(changes, edge, old, trials));
       if (stable) {
         paths.set(id, old);
         if (trials !== undefined) {
@@ -165,7 +192,11 @@ function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?:
       const points = elbow(input, edge, pins, assignment.byEdge.get(id)!, obstacles(), probes);
       paths.set(id, { kind: 'elbow', points, radius: 8, trunk: pins.trunk, count });
     } else {
-      paths.set(id, { kind: 'curve', points: curve(input, edge, pins, obstacles(), probes), count });
+      paths.set(id, {
+        kind: 'curve',
+        points: curve(input, edge, pins, obstacles(), probes),
+        count,
+      });
     }
   }
 
@@ -173,7 +204,12 @@ function routeLines(input: RoutingInput, obstacles: () => RouteIndex, previous?:
 }
 
 /** Set the lines apart and draw them. One that ends where it was keeps its drawn route. */
-function drawLines({ edges, byId, groups = [] }: RoutingInput, lines: RoutedLines, obstacles: () => RouteIndex, previous: RoutingResult | undefined): RoutingResult {
+function drawLines(
+  { edges, byId, groups = [] }: RoutingInput,
+  lines: RoutedLines,
+  obstacles: () => RouteIndex,
+  previous: RoutingResult | undefined,
+): RoutingResult {
   const wires: Wire[] = [];
   for (const { id, from, to } of edges) {
     const { kind, points, trunk } = lines.paths.get(id)!;
@@ -202,7 +238,10 @@ function drawLines({ edges, byId, groups = [] }: RoutingInput, lines: RoutedLine
       }
 
       const drawn = old?.path.points;
-      if (drawn?.length !== path.points.length || drawn.some(({ x, y }, i) => x !== path.points[i]!.x || y !== path.points[i]!.y)) {
+      if (
+        drawn?.length !== path.points.length ||
+        drawn.some(({ x, y }, i) => x !== path.points[i]!.x || y !== path.points[i]!.y)
+      ) {
         old = undefined;
       }
     }
@@ -215,13 +254,20 @@ function drawLines({ edges, byId, groups = [] }: RoutingInput, lines: RoutedLine
 
 function indexOf(byId: RoutingInput['byId']): () => RouteIndex {
   let index: RouteIndex | undefined;
-  return () => index ??= routeIndex(byId.values())!;
+  return () => (index ??= routeIndex(byId.values())!);
 }
 
-type Widened = Required<Pick<RoutingInput, 'byId' | 'flow' | 'groups'>> & { readonly changed: ReadonlySet<string> };
+type Widened = Required<Pick<RoutingInput, 'byId' | 'flow' | 'groups'>> & {
+  readonly changed: ReadonlySet<string>;
+};
 
 /** `widen` places the same graph with more room at each cut: first where the rails of a gap need it, then where an aisle is full. A live update has no `widen`: it moves no card. */
-export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed?: ReadonlySet<string>, widen?: (cuts: Cuts) => Widened): RoutingResult {
+export function routeFlow(
+  input: RoutingInput,
+  previous?: RoutingResult,
+  changed?: ReadonlySet<string>,
+  widen?: (cuts: Cuts) => Widened,
+): RoutingResult {
   let drawing = ordered(input);
   let obstacles = indexOf(drawing.byId);
   let lines = routeLines(drawing, obstacles, previous, changed);
@@ -237,7 +283,10 @@ export function routeFlow(input: RoutingInput, previous?: RoutingResult, changed
     return false;
   };
 
-  const { flow: { bands }, options: { direction } } = drawing;
+  const {
+    flow: { bands },
+    options: { direction },
+  } = drawing;
   const cuts = widen === undefined ? [] : gapCuts(bands, lines.gaps);
   reroute(direction === 'down' ? { x: [], y: cuts } : { x: cuts, y: [] });
   let result = drawLines(drawing, lines, obstacles, previous);

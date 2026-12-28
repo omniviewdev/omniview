@@ -5,16 +5,26 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DataTable } from '../components/DataTable/DataTable';
-import type { DataTableColumn, DataTableLayout, DataTableSort } from '../components/DataTable/types';
+import type {
+  DataTableColumn,
+  DataTableLayout,
+  DataTableSort,
+} from '../components/DataTable/types';
 import { fieldColumn, type FieldColumnValue } from './fieldColumn';
 
 const isRegion = (element: HTMLElement) => element.getAttribute('role') === 'region';
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 type Item = { readonly key: string; readonly value: FieldColumnValue };
@@ -47,7 +57,13 @@ describe('one read for each row object', () => {
   it('serves the text of the sample, the key of the sort and the cell: however often each is asked for, a row is read once', () => {
     const read = vi.fn(valueOf);
     const column = fieldColumn<Item>({ id: 'note', header: 'Note', read });
-    const rows = [item('a', 'alpha'), item('b', 7), item('c', true), item('d', null), item('e', undefined)];
+    const rows = [
+      item('a', 'alpha'),
+      item('b', 7),
+      item('c', true),
+      item('d', null),
+      item('e', undefined),
+    ];
     for (let pass = 0; pass < 3; pass += 1) {
       for (const row of rows) {
         column.text?.(row);
@@ -83,7 +99,12 @@ describe('one read for each row object', () => {
     const one = fieldColumn<Item>({ id: 'one', header: 'One', read: first });
     const two = fieldColumn<Item>({ id: 'two', header: 'Two', read: second });
     const row = item('a', 'x');
-    expect([one.cell(row), two.cell(row), one.cell(row), two.cell(row)]).toEqual(['x', 'x!', 'x', 'x!']);
+    expect([one.cell(row), two.cell(row), one.cell(row), two.cell(row)]).toEqual([
+      'x',
+      'x!',
+      'x',
+      'x!',
+    ]);
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 1]);
   });
 });
@@ -133,7 +154,11 @@ describe('what a value is', () => {
     expect(cell.querySelectorAll('*')).toHaveLength(1);
     const dash = within(cell).getByRole('img', { name: /^Not available: .+/ });
     expect(dash.textContent).toBe('\u2014');
-    expect(dash.getAttribute('aria-label')).not.toBe(within(drawn(column, item('b', undefined))).getByRole('img').getAttribute('aria-label'));
+    expect(dash.getAttribute('aria-label')).not.toBe(
+      within(drawn(column, item('b', undefined)))
+        .getByRole('img')
+        .getAttribute('aria-label'),
+    );
   });
 
   it('takes a number that is not a number for no value: it has no digits to draw and would break the order of the rows', () => {
@@ -153,7 +178,12 @@ describe('what a value is', () => {
 });
 
 describe('a number column', () => {
-  const column = fieldColumn<Item>({ id: 'count', header: 'Count', kind: 'number', read: (row) => (typeof row.value === 'number' ? row.value : undefined) });
+  const column = fieldColumn<Item>({
+    id: 'count',
+    header: 'Count',
+    kind: 'number',
+    read: (row) => (typeof row.value === 'number' ? row.value : undefined),
+  });
 
   it('aligns to the end and sorts as numbers, so that 9 comes before 10', () => {
     expect(column.align).toBe('end');
@@ -181,11 +211,20 @@ describe('the column it makes', () => {
     const column = fieldColumn<Item>({ id: 'note', header: 'Note', read: valueOf });
     expect(column).toMatchObject({ id: 'note', header: 'Note', fit: 'flex' });
     expect(column.defaultHidden).toBeUndefined();
-    expect(fieldColumn<Item>({ id: 'note', header: 'Note', read: valueOf, defaultHidden: true }).defaultHidden).toBe(true);
+    expect(
+      fieldColumn<Item>({ id: 'note', header: 'Note', read: valueOf, defaultHidden: true })
+        .defaultHidden,
+    ).toBe(true);
   });
 
   it('is a fixed column of the width it was given, with no text to measure for a width that is declared', () => {
-    const column = fieldColumn<Item>({ id: 'note', header: 'Note', read: valueOf, fit: 'fixed', width: 90 });
+    const column = fieldColumn<Item>({
+      id: 'note',
+      header: 'Note',
+      read: valueOf,
+      fit: 'fixed',
+      width: 90,
+    });
     expect(column).toMatchObject({ fit: 'fixed', width: 90 });
     expect(column.text).toBeUndefined();
   });
@@ -212,8 +251,21 @@ describe('the column it makes', () => {
 });
 
 describe('in a table', () => {
-  const rowsOf = (count: number): Item[] => Array.from({ length: count }, (_, index) => item(`k${index}`, index % 4 === 0 ? undefined : index % 4 === 1 ? true : `value-${(index * 7) % 23}`));
-  const name: DataTableColumn<Item> = { id: 'name', header: 'Name', fit: 'id', cell: (row) => row.key, text: (row) => row.key, sortKey: (row) => row.key };
+  const rowsOf = (count: number): Item[] =>
+    Array.from({ length: count }, (_, index) =>
+      item(
+        `k${index}`,
+        index % 4 === 0 ? undefined : index % 4 === 1 ? true : `value-${(index * 7) % 23}`,
+      ),
+    );
+  const name: DataTableColumn<Item> = {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    cell: (row) => row.key,
+    text: (row) => row.key,
+    sortKey: (row) => row.key,
+  };
   const getRowKey = (row: Item) => row.key;
   const noop = () => undefined;
   const byField: DataTableSort = { column: 'note', direction: 'ascending' };
@@ -222,13 +274,43 @@ describe('in a table', () => {
     const rows = rowsOf(60);
     const read = vi.fn(valueOf);
     const columns = [name, fieldColumn<Item>({ id: 'note', header: 'Note', read })];
-    const { rerender } = render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} sort={byField} onSortChange={noop} rowsAreImmutable />);
+    const { rerender } = render(
+      <DataTable
+        label="Items"
+        rows={rows}
+        getRowKey={getRowKey}
+        columns={columns}
+        sort={byField}
+        onSortChange={noop}
+        rowsAreImmutable
+      />,
+    );
     expect(read).toHaveBeenCalledTimes(rows.length);
     // The same rows drawn again, and the same rows with one of them replaced: the table asks the column again and only the replacement is read.
-    rerender(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} sort={byField} onSortChange={noop} rowsAreImmutable />);
+    rerender(
+      <DataTable
+        label="Items"
+        rows={rows}
+        getRowKey={getRowKey}
+        columns={columns}
+        sort={byField}
+        onSortChange={noop}
+        rowsAreImmutable
+      />,
+    );
     expect(read).toHaveBeenCalledTimes(rows.length);
     const patched = rows.map((row, index) => (index === 3 ? { ...row, value: 'patched' } : row));
-    rerender(<DataTable label="Items" rows={patched} getRowKey={getRowKey} columns={columns} sort={byField} onSortChange={noop} rowsAreImmutable />);
+    rerender(
+      <DataTable
+        label="Items"
+        rows={patched}
+        getRowKey={getRowKey}
+        columns={columns}
+        sort={byField}
+        onSortChange={noop}
+        rowsAreImmutable
+      />,
+    );
     expect(read).toHaveBeenCalledTimes(rows.length + 1);
   });
 
@@ -236,17 +318,47 @@ describe('in a table', () => {
     const read = vi.fn(valueOf);
     const columns = [name, fieldColumn<Item>({ id: 'note', header: 'Note', read })];
     const layout: DataTableLayout = { order: ['name', 'note'], hidden: ['note'] };
-    render(<DataTable label="Items" rows={rowsOf(60)} getRowKey={getRowKey} columns={columns} layout={layout} />);
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Name']);
+    render(
+      <DataTable
+        label="Items"
+        rows={rowsOf(60)}
+        getRowKey={getRowKey}
+        columns={columns}
+        layout={layout}
+      />,
+    );
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Name',
+    ]);
     expect(read).not.toHaveBeenCalled();
   });
 
   it('sorts the rows by the field in both directions: the values in natural order, the marks ahead of them, and the dash and the unknown last either way', () => {
-    const rows = [item('a', 'item-10'), item('b', undefined), item('c', 'item-2'), item('d', null), item('e', true), item('f', 'item-1')];
+    const rows = [
+      item('a', 'item-10'),
+      item('b', undefined),
+      item('c', 'item-2'),
+      item('d', null),
+      item('e', true),
+      item('f', 'item-1'),
+    ];
     const column = fieldColumn<Item>({ id: 'note', header: 'Note', read: valueOf });
     const orders = (direction: DataTableSort['direction']) => {
-      const { unmount } = render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={[name, column]} sort={{ column: 'note', direction }} onSortChange={noop} rowsAreImmutable />);
-      const keys = within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+      const { unmount } = render(
+        <DataTable
+          label="Items"
+          rows={rows}
+          getRowKey={getRowKey}
+          columns={[name, column]}
+          sort={{ column: 'note', direction }}
+          onSortChange={noop}
+          rowsAreImmutable
+        />,
+      );
+      const keys = within(screen.getByRole('table'))
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
       unmount();
       return keys;
     };

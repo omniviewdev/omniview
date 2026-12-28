@@ -32,7 +32,11 @@ function setup() {
       measure: () => ({ size: 200, min: 88, max: 412 }),
       collapses: (raw) => raw < 59,
       collapsedSize: 0,
-      other: { collapses: (raw) => 500 - raw < 59, size: () => 500, collapse: () => said.push('other') > 0 },
+      other: {
+        collapses: (raw) => 500 - raw < 59,
+        size: () => 500,
+        collapse: () => said.push('other') > 0,
+      },
       commit: (change) => said.push('size' in change ? `size ${String(change.size)}` : 'this') < 0,
       key: () => false,
       reset: () => undefined,
@@ -40,7 +44,13 @@ function setup() {
   });
   const at = (clientY: number) => ({ pointerId: 1, clientX: 0, clientY });
   const press = (): void => {
-    const event: PointerLike = { ...at(0), button: 0, isPrimary: true, preventDefault: () => undefined, currentTarget: { focus: () => undefined, toggleAttribute: () => undefined } };
+    const event: PointerLike = {
+      ...at(0),
+      button: 0,
+      isPrimary: true,
+      preventDefault: () => undefined,
+      currentTarget: { focus: () => undefined, toggleAttribute: () => undefined },
+    };
     splitter.pointerDown(event);
   };
 
@@ -51,13 +61,20 @@ function setup() {
     }
   };
 
-  return { element, said, splitter, press, move, release: (clientY: number) => {
-    splitter.pointerUp(at(clientY));
-  } };
+  return {
+    element,
+    said,
+    splitter,
+    press,
+    move,
+    release: (clientY: number) => {
+      splitter.pointerUp(at(clientY));
+    },
+  };
 }
 
 describe('a separator between two regions', () => {
-  it('draws through `apply` and never writes the element\'s own size', () => {
+  it("draws through `apply` and never writes the element's own size", () => {
     const { element, said, press, move, release } = setup();
     press();
     move(50);

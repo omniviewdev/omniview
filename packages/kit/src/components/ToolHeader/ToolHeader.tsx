@@ -70,7 +70,14 @@ export function ToolHeader({ label, title, actions = [], ...rest }: ToolHeaderPr
                   }}
                 />
               ) : (
-                <IconButton key={action.id} icon={action.icon} label={action.label} variant="ghost" data-ov-tip={action.label} {...menuTrigger(action.menu)} />
+                <IconButton
+                  key={action.id}
+                  icon={action.icon}
+                  label={action.label}
+                  variant="ghost"
+                  data-ov-tip={action.label}
+                  {...menuTrigger(action.menu)}
+                />
               ),
             )}
           </RovingGroup>

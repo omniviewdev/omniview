@@ -34,36 +34,32 @@ export type ListRowPanel = { readonly label: string; readonly content: ReactNode
 /** A row is text, or one control: a button (`onActivate`, or `panel`) or a link (`to`). Only one of them. */
 export type ListRow = ListRowCells &
   (
+    | { readonly onActivate?: undefined; readonly to?: undefined; readonly panel?: undefined }
     | {
-      readonly onActivate?: undefined;
-      readonly to?: undefined;
-      readonly panel?: undefined;
-    }
+        /**
+         * The row is a button that opens a panel beside it, over the page: what the row has no room for, so that the row stays its lines whatever it holds. The panel is a `dialog`: the focus goes into it, Escape and a press elsewhere close it.
+         * What it holds is drawn only while it is open and follows the row.
+         */
+        readonly panel: ListRowPanel;
+        readonly onActivate?: undefined;
+        readonly to?: undefined;
+      }
     | {
-      /**
-       * The row is a button that opens a panel beside it, over the page: what the row has no room for, so that the row stays its lines whatever it holds. The panel is a `dialog`: the focus goes into it, Escape and a press elsewhere close it.
-       * What it holds is drawn only while it is open and follows the row.
-       */
-      readonly panel: ListRowPanel;
-      readonly onActivate?: undefined;
-      readonly to?: undefined;
-    }
+        /** The row is a button: the whole of its cells is one control, a Tab stop. */
+        readonly onActivate: () => void;
+        readonly to?: undefined;
+        readonly panel?: undefined;
+        /** The row's state as a toggle (`aria-pressed`) and its selected fill. Absent, the row is a plain command. */
+        readonly selected?: boolean | undefined;
+        /** Why the row cannot be activated. It stays focusable with `aria-disabled`, does nothing, and has this as its description. */
+        readonly disabledReason?: string | undefined;
+      }
     | {
-      /** The row is a button: the whole of its cells is one control, a Tab stop. */
-      readonly onActivate: () => void;
-      readonly to?: undefined;
-      readonly panel?: undefined;
-      /** The row's state as a toggle (`aria-pressed`) and its selected fill. Absent, the row is a plain command. */
-      readonly selected?: boolean | undefined;
-      /** Why the row cannot be activated. It stays focusable with `aria-disabled`, does nothing, and has this as its description. */
-      readonly disabledReason?: string | undefined;
-    }
-    | {
-      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). The anchor is the title, with a `detail` that is a string, and its press covers the row: a control in another cell stands beside the anchor and takes its own press. The title holds no control, and the tip of what stands in `meta` and is no control does not show: say it in the row's `tip`. Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
-      readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
-      readonly onActivate?: undefined;
-      readonly panel?: undefined;
-    }
+        /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). The anchor is the title, with a `detail` that is a string, and its press covers the row: a control in another cell stands beside the anchor and takes its own press. The title holds no control, and the tip of what stands in `meta` and is no control does not show: say it in the row's `tip`. Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
+        readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
+        readonly onActivate?: undefined;
+        readonly panel?: undefined;
+      }
   );
 
 export type ListRowsProps = {
@@ -73,7 +69,8 @@ export type ListRowsProps = {
 } & DataAttributes;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /**
  * A list of rows that are text (the mock's `H.listrows` of `H.listrow`, as the Recent warnings card draws them): an optional glyph, a title
@@ -109,7 +106,13 @@ export function ListRows({ label, rows, ...rest }: ListRowsProps) {
   );
 
   // Rows with panels are one Tab stop with the arrows inside: a long list of them is not a long walk.
-  return rows.some((row) => row.panel !== undefined) ? <RovingGroup label={label} kind="column">{list}</RovingGroup> : list;
+  return rows.some((row) => row.panel !== undefined) ? (
+    <RovingGroup label={label} kind="column">
+      {list}
+    </RovingGroup>
+  ) : (
+    list
+  );
 }
 
 function Item({ row }: { readonly row: ListRow }) {
@@ -121,7 +124,12 @@ function Item({ row }: { readonly row: ListRow }) {
   // The words of a row that is a link are the link. What may hold a control of its own stands beside it, never in it.
   const worded = typeof row.detail === 'string';
   const room = typeof row.detail === 'string' && row.detail !== '' && row.detail.trim() === '';
-  const detail = drawn(row.detail) && !room ? <div className={styles.detail} data-ov-part="detail" data-ov-clip="">{row.detail}</div> : null;
+  const detail =
+    drawn(row.detail) && !room ? (
+      <div className={styles.detail} data-ov-part="detail" data-ov-clip="">
+        {row.detail}
+      </div>
+    ) : null;
   const lines = (
     <>
       <div className={styles.title} data-ov-part="title" data-ov-clip="">
@@ -138,7 +146,13 @@ function Item({ row }: { readonly row: ListRow }) {
         </span>
       ) : null}
       <div className={styles.text} data-ov-part="text" data-ov-room={room ? '' : undefined}>
-        {row.to === undefined || shut ? lines : <Link to={row.to} data-ov-stretch="">{lines}</Link>}
+        {row.to === undefined || shut ? (
+          lines
+        ) : (
+          <Link to={row.to} data-ov-stretch="">
+            {lines}
+          </Link>
+        )}
         {worded ? null : detail}
       </div>
       {drawn(row.meta) ? (
@@ -156,26 +170,44 @@ function Item({ row }: { readonly row: ListRow }) {
     // The row's tip is the control's, so that it is not said over the panel, which is a child of the row.
     body = (
       <>
-        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
-          setOpen(!open);
-        }}>
+        <button
+          {...dataAttributes(tip(row.tip))}
+          ref={trigger}
+          type="button"
+          data-ov-action="panel"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
           {cells}
         </button>
         {open ? (
-          <PopoverPanel id={reasonId} label={row.panel.label} anchor={trigger} width={360} align="start" onClose={(back) => {
-            if (back) {
-              trigger.current?.focus({ preventScroll: true });
-            }
+          <PopoverPanel
+            id={reasonId}
+            label={row.panel.label}
+            anchor={trigger}
+            width={360}
+            align="start"
+            onClose={(back) => {
+              if (back) {
+                trigger.current?.focus({ preventScroll: true });
+              }
 
-            setOpen(false);
-          }}>
+              setOpen(false);
+            }}
+          >
             {row.panel.content}
           </PopoverPanel>
         ) : null}
       </>
     );
   } else if (row.onActivate !== undefined) {
-    const reason = row.disabledReason !== undefined && row.disabledReason.trim() !== '' ? row.disabledReason : undefined;
+    const reason =
+      row.disabledReason !== undefined && row.disabledReason.trim() !== ''
+        ? row.disabledReason
+        : undefined;
     const activate = row.onActivate;
     body = (
       <button
@@ -202,7 +234,13 @@ function Item({ row }: { readonly row: ListRow }) {
   }
 
   return (
-    <li {...dataAttributes(tip(row.panel === undefined ? row.tip : undefined))} data-ov-tip-covers={row.to !== undefined && !shut ? '' : undefined} className={styles.row} data-ov-part="list-row" data-ov-removed={row.removed === true ? 'true' : undefined}>
+    <li
+      {...dataAttributes(tip(row.panel === undefined ? row.tip : undefined))}
+      data-ov-tip-covers={row.to !== undefined && !shut ? '' : undefined}
+      className={styles.row}
+      data-ov-part="list-row"
+      data-ov-removed={row.removed === true ? 'true' : undefined}
+    >
       {body}
       {drawn(row.aside) ? (
         <div className={styles.aside} data-ov-part="aside">

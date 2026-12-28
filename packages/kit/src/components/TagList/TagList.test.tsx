@@ -15,7 +15,11 @@ const count = (element: ReactElement) => {
   return total;
 };
 
-const items = (total: number): TagItem[] => Array.from({ length: total }, (_unused, index) => ({ key: `key-${String(index)}`, value: `value-${String(index)}` }));
+const items = (total: number): TagItem[] =>
+  Array.from({ length: total }, (_unused, index) => ({
+    key: `key-${String(index)}`,
+    value: `value-${String(index)}`,
+  }));
 
 /** The chips of a rendered list: each one's key text, value text and tip. */
 const chipsOf = (container: HTMLElement) =>
@@ -45,11 +49,18 @@ describe('TagList', () => {
   });
 
   it('draws a tag as a chip of a key and a value, with the whole pair as its tip', () => {
-    const { container } = render(<TagList label="Labels" items={[{ key: 'app', value: 'orders-api' }]} />);
-    expect(chipsOf(container)).toEqual([{ key: 'app', value: 'orders-api', tip: 'app = orders-api' }]);
+    const { container } = render(
+      <TagList label="Labels" items={[{ key: 'app', value: 'orders-api' }]} />,
+    );
+    expect(chipsOf(container)).toEqual([
+      { key: 'app', value: 'orders-api', tip: 'app = orders-api' },
+    ]);
     const tag = container.querySelector('[data-ov-part="tag"]')!;
     expect(tag.tagName).toBe('SPAN');
-    expect([...tag.children].map((child) => child.getAttribute('data-ov-part'))).toEqual(['tag-key', 'tag-value']);
+    expect([...tag.children].map((child) => child.getAttribute('data-ov-part'))).toEqual([
+      'tag-key',
+      'tag-value',
+    ]);
     for (const attribute of ['role', 'tabindex', 'title', 'aria-label']) {
       expect(tag.hasAttribute(attribute), attribute).toBe(false);
     }
@@ -58,14 +69,19 @@ describe('TagList', () => {
   it('draws a tag with no value as its key alone, and the key alone is its tip', () => {
     const { container } = render(<TagList label="Selectors" items={[{ key: 'orders-api' }]} />);
     expect(chipsOf(container)).toEqual([{ key: 'orders-api', value: null, tip: 'orders-api' }]);
-    expect(container.querySelector('[data-ov-part="tag-key"]')).toHaveProperty('dataset.ovLone', 'true');
+    expect(container.querySelector('[data-ov-part="tag-key"]')).toHaveProperty(
+      'dataset.ovLone',
+      'true',
+    );
     expect(container.querySelector('[data-ov-part="tag-value"]')).toBeNull();
   });
 
   it('draws an empty value as an empty value box, and the tip is the key alone', () => {
     const { container } = render(<TagList label="Labels" items={[{ key: 'canary', value: '' }]} />);
     expect(chipsOf(container)).toEqual([{ key: 'canary', value: '', tip: 'canary' }]);
-    expect(container.querySelector('[data-ov-part="tag-key"]')?.hasAttribute('data-ov-lone')).toBe(false);
+    expect(container.querySelector('[data-ov-part="tag-key"]')?.hasAttribute('data-ov-lone')).toBe(
+      false,
+    );
   });
 
   it('draws a key of twelve characters or fewer whole, and a longer one in two halves that keep its end', () => {
@@ -97,7 +113,9 @@ describe('TagList', () => {
         ]}
       />,
     );
-    const tails = [...container.querySelectorAll('[data-ov-part="tag-key"]')].map((key) => key.querySelectorAll('[data-ov-text]')[1]?.getAttribute('data-ov-text'));
+    const tails = [...container.querySelectorAll('[data-ov-part="tag-key"]')].map((key) =>
+      key.querySelectorAll('[data-ov-text]')[1]?.getAttribute('data-ov-text'),
+    );
     // 21 characters, slash at 10: 10 characters stay; 26 with no slash: a third, 8; "e.io/a" is short and whole; the last is capped at 28
     expect(tails[0]).toBe('managed-by');
     expect(tails[1]).toBe('h-at-all');
@@ -169,7 +187,9 @@ describe('TagList', () => {
     expect(screen.queryByRole('button')).toBeNull();
     rerender(<TagList label="Labels" items={items(3)} visible={0} />);
     expect(chipsOf(container)).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Show all 3' }).hasAttribute('aria-controls')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Show all 3' }).hasAttribute('aria-controls')).toBe(
+      false,
+    );
   });
 
   it('opens on "Show all N" and closes on "Show fewer", saying which with aria-expanded', () => {
@@ -181,7 +201,9 @@ describe('TagList', () => {
     expect(screen.queryByRole('button', { name: 'Show all 9' })).toBeNull();
     fireEvent.click(toggle);
     expect(chipsOf(container)).toHaveLength(6);
-    expect(screen.getByRole('button', { name: 'Show all 9' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Show all 9' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 
   it('starts open with `defaultExpanded`, and the state is its own: two lists open and close alone', () => {
@@ -191,7 +213,10 @@ describe('TagList', () => {
         <TagList label="Annotations" items={items(8)} />
       </>,
     );
-    const [labels, annotations] = [...container.querySelectorAll('[data-ov-part="tag-list"]')] as [HTMLElement, HTMLElement];
+    const [labels, annotations] = [...container.querySelectorAll('[data-ov-part="tag-list"]')] as [
+      HTMLElement,
+      HTMLElement,
+    ];
     expect(chipsOf(labels)).toHaveLength(8);
     expect(chipsOf(annotations)).toHaveLength(6);
     fireEvent.click(within(annotations).getByRole('button', { name: 'Show all 8' }));
@@ -214,7 +239,9 @@ describe('TagList', () => {
 
     const controlled = toggle.getAttribute('aria-controls');
     expect(controlled).not.toBeNull();
-    expect(container.querySelector(`[id="${String(controlled)}"]`)).toBe(container.querySelector('[data-ov-part="tag-list"] > div'));
+    expect(container.querySelector(`[id="${String(controlled)}"]`)).toBe(
+      container.querySelector('[data-ov-part="tag-list"] > div'),
+    );
     toggle.focus();
     expect(document.activeElement).toBe(toggle);
     fireEvent.click(toggle);
@@ -243,14 +270,27 @@ describe('TagList', () => {
     expect(count(<TagList label="Labels" items={items(2)} />)).toBe(8);
     expect(count(<TagList label="Labels" items={items(8)} />)).toBe(2 + 6 * 3 + 2);
     // a long key adds its middle ellipsis: a clipping box, two halves and the name
-    expect(count(<TagList label="Labels" items={[{ key: 'example.io/managed-by', value: 'helm' }]} />)).toBe(5 + 4);
+    expect(
+      count(<TagList label="Labels" items={[{ key: 'example.io/managed-by', value: 'helm' }]} />),
+    ).toBe(5 + 4);
     // and a key of more than 38 characters adds the chip of its value: a group, a row box, the key chip (a chip, a key, the four of a middle ellipsis) and the value chip (a chip, a value)
-    expect(count(<TagList label="Labels" items={[{ key: 'k'.repeat(40), value: 'v' }]} />)).toBe(2 + 6 + 2);
+    expect(count(<TagList label="Labels" items={[{ key: 'k'.repeat(40), value: 'v' }]} />)).toBe(
+      2 + 6 + 2,
+    );
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = TagList as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { label: 'Labels', items: items(1), 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', role: 'list' };
+    const loose: Record<string, unknown> = {
+      label: 'Labels',
+      items: items(1),
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      role: 'list',
+    };
     render(<Loose {...loose} />);
     const group = screen.getByTestId('probe');
     expect(group.getAttribute('role')).toBe('group');
@@ -264,7 +304,12 @@ describe('TagList', () => {
     // Types only: these are never rendered.
     const accepted: TagListProps[] = [
       { label: 'Labels', items: [] },
-      { label: 'Labels', items: [{ key: 'app' }, { key: 'tier', value: 'backend' }, { key: 'x', value: undefined }], visible: 3, defaultExpanded: true },
+      {
+        label: 'Labels',
+        items: [{ key: 'app' }, { key: 'tier', value: 'backend' }, { key: 'x', value: undefined }],
+        visible: 3,
+        defaultExpanded: true,
+      },
       { label: 'Labels', items: [], visible: undefined, defaultExpanded: undefined },
     ];
     // @ts-expect-error className is not a prop of a kit part
@@ -281,7 +326,16 @@ describe('TagList', () => {
     const numberValue: TagListProps = { label: 'Labels', items: [{ key: 'x', value: 3 }] };
     // @ts-expect-error `visible` is a number
     const textVisible: TagListProps = { label: 'Labels', items: [], visible: 'all' };
-    expect([accepted, withClass, withStyle, withTitle, unnamed, keyless, numberValue, textVisible]).toHaveLength(8);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      withTitle,
+      unnamed,
+      keyless,
+      numberValue,
+      textVisible,
+    ]).toHaveLength(8);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -333,13 +387,24 @@ const MATRIX: Readonly<Record<string, Row>> = {
       ['example.io/managed-by', 'helm'],
     ],
   },
-  ManyTagsCollapsed: { label: 'Labels', chips: TWELVE.slice(0, 6), toggle: { name: 'Show all 12', expanded: false } },
+  ManyTagsCollapsed: {
+    label: 'Labels',
+    chips: TWELVE.slice(0, 6),
+    toggle: { name: 'Show all 12', expanded: false },
+  },
   Expanded: { label: 'Labels', chips: TWELVE, toggle: { name: 'Show fewer', expanded: true } },
-  ThreeVisible: { label: 'Labels', chips: TWELVE.slice(0, 3), toggle: { name: 'Show all 12', expanded: false } },
+  ThreeVisible: {
+    label: 'Labels',
+    chips: TWELVE.slice(0, 3),
+    toggle: { name: 'Show all 12', expanded: false },
+  },
   LongValueClamped: {
     label: 'Annotations',
     chips: [
-      ['description', 'receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment'],
+      [
+        'description',
+        'receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment',
+      ],
       ['tier', 'backend'],
     ],
   },
@@ -439,13 +504,24 @@ describe('the TagList stylesheet', () => {
   });
 
   it('stacks the chips and the toggle 12 px apart', () => {
-    expect(rule('.root')).toMatchObject({ display: 'flex', 'flex-direction': 'column', gap: 'var(--ov-spacing-12)', 'min-width': '0' });
+    expect(rule('.root')).toMatchObject({
+      display: 'flex',
+      'flex-direction': 'column',
+      gap: 'var(--ov-spacing-12)',
+      'min-width': '0',
+    });
     expect(rule('.root')['font-family']).toBe('var(--ov-font-ui)');
     expect(rule('.root')['font-feature-settings']).toBe('var(--ov-font-features)');
   });
 
   it('wraps the chips in rows 8 px apart, in both directions', () => {
-    expect(rule('.chips')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap', gap: 'var(--ov-spacing-8)', 'align-items': 'center', 'min-width': '0' });
+    expect(rule('.chips')).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'wrap',
+      gap: 'var(--ov-spacing-8)',
+      'align-items': 'center',
+      'min-width': '0',
+    });
   });
 
   it('draws a chip as the mock does: inline flex, a 1 px subtle edge, the control radius, the code face at 12/16, never wider than the line', () => {
@@ -467,8 +543,23 @@ describe('the TagList stylesheet', () => {
   });
 
   it('gives the key and the value 2 px by 6 px, the key on one line clipped with an ellipsis, and the value on four at most', () => {
-    expect(rule('.key')).toMatchObject({ padding: 'var(--ov-spacing-2) var(--ov-spacing-6)', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'font-weight': '400', 'font-style': 'normal' });
-    expect(rule('.value')).toMatchObject({ padding: 'var(--ov-spacing-2) var(--ov-spacing-6)', 'min-width': '0', overflow: 'hidden', 'white-space': 'normal', 'overflow-wrap': 'anywhere', '-webkit-line-clamp': '4' });
+    expect(rule('.key')).toMatchObject({
+      padding: 'var(--ov-spacing-2) var(--ov-spacing-6)',
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap',
+      'font-weight': '400',
+      'font-style': 'normal',
+    });
+    expect(rule('.value')).toMatchObject({
+      padding: 'var(--ov-spacing-2) var(--ov-spacing-6)',
+      'min-width': '0',
+      overflow: 'hidden',
+      'white-space': 'normal',
+      'overflow-wrap': 'anywhere',
+      '-webkit-line-clamp': '4',
+    });
   });
 
   it('gives way in a fixed order: the value shrinks first, the key never shrinks and is capped at the chip', () => {
@@ -478,12 +569,19 @@ describe('the TagList stylesheet', () => {
   });
 
   it('paints the key muted on the inline fill and the value in the plain colour', () => {
-    expect(rule('.key')).toMatchObject({ 'background-color': 'var(--ov-bg-inline)', color: 'var(--ov-fg-muted)' });
+    expect(rule('.key')).toMatchObject({
+      'background-color': 'var(--ov-bg-inline)',
+      color: 'var(--ov-fg-muted)',
+    });
     expect(rule('.value').color).toBe('var(--ov-fg)');
   });
 
   it('draws a key with no value in the plain colour on no fill, and lets it shrink as the only box of the chip', () => {
-    expect(rule('.key[data-ov-lone=\'true\']')).toEqual({ flex: '0 1 auto', 'background-color': 'transparent', color: 'var(--ov-fg)' });
+    expect(rule(".key[data-ov-lone='true']")).toEqual({
+      flex: '0 1 auto',
+      'background-color': 'transparent',
+      color: 'var(--ov-fg)',
+    });
   });
 
   it('draws the toggle as a link-looking button: the link role, the row height, no box, a hand, underlined on hover', () => {
@@ -500,11 +598,17 @@ describe('the TagList stylesheet', () => {
       'line-height': 'var(--ov-lh-16)',
       'font-weight': '400',
     });
-    expect(rule('.toggle:hover')).toEqual({ background: 'transparent', 'text-decoration': 'underline' });
+    expect(rule('.toggle:hover')).toEqual({
+      background: 'transparent',
+      'text-decoration': 'underline',
+    });
   });
 
   it('draws a focus ring on the toggle for the keyboard only', () => {
-    expect(rule('.toggle:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
+    expect(rule('.toggle:focus-visible')).toEqual({
+      outline: '2px solid var(--ov-focus-ring)',
+      'outline-offset': '2px',
+    });
     expect(css).not.toMatch(/:focus[^-]/);
   });
 });

@@ -6,7 +6,7 @@ import { RovingGroup } from './RovingGroup';
 // The role of a roving group (P1b-4a). A group is the default. A toolbar is the ARIA pattern of a set of controls that is one Tab stop and moves by arrows (the mock's panel toolbar is `role="toolbar"
 // aria-orientation="vertical"`, shell-regions.js 319): the same keys and the same Tab stop, said with the role that names the pattern, and its orientation when it is a column.
 
-describe('RovingGroup\'s role', () => {
+describe("RovingGroup's role", () => {
   it('is a named group unless it is told it is a toolbar, and says no orientation', () => {
     render(
       <RovingGroup label="Actions">
@@ -35,6 +35,8 @@ describe('RovingGroup\'s role', () => {
         <IconButton icon="plus" label="Add" />
       </RovingGroup>,
     );
-    expect(screen.getByRole('toolbar', { name: 'Tools' }).getAttribute('aria-orientation')).toBe('horizontal');
+    expect(screen.getByRole('toolbar', { name: 'Tools' }).getAttribute('aria-orientation')).toBe(
+      'horizontal',
+    );
   });
 });

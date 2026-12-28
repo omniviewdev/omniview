@@ -1,7 +1,12 @@
 // The selection of a paged picker, as a value with a few operations on it. The picker edits a draft of the caller's selection, and it reads a row's tick from the draft with no help from the
 // catalog: a rule is read here with the matcher the catalog's own search uses (LOGS-MS 3.3: the text is a case-insensitive substring of the label, the id and the values; OR inside a filter,
 // AND across filters; a row without the key fails a positive filter and passes a negated one), so the tick answers at once, for a rule the user has just added too.
-import type { PagedPickerFilter, PagedPickerRow, PagedPickerRule, PagedPickerSelection } from './types';
+import type {
+  PagedPickerFilter,
+  PagedPickerRow,
+  PagedPickerRule,
+  PagedPickerSelection,
+} from './types';
 
 /** A selection with nothing in it: it chooses nothing. */
 export const NO_SELECTION: PagedPickerSelection = { rules: [], include: [], exclude: [] };
@@ -22,7 +27,10 @@ export function matchesRule(rule: PagedPickerRule, row: PagedPickerRow): boolean
 
   const text = rule.text?.trim().toLowerCase() ?? '';
   // The text a search of text reads in a row: its label, its id and what it holds for each dimension. The keys of the values are no text of the row.
-  if (text !== '' && ![row.label, row.id, ...Object.values(row.values ?? {})].join('\n').toLowerCase().includes(text)) {
+  if (
+    text !== '' &&
+    ![row.label, row.id, ...Object.values(row.values ?? {})].join('\n').toLowerCase().includes(text)
+  ) {
     return false;
   }
 
@@ -72,7 +80,11 @@ export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedP
  * ticked by naming it and left by forgetting the name. A name is a pin and means more than a rule, so a row that is named and covered keeps its name when it is left, with the exclusion beside it (the exclusion wins
  * while it stands), and ticking it again takes the exclusion out and finds the pin where it was. The same selection comes back when the row is as asked.
  */
-export function setChecked(selection: PagedPickerSelection, row: PagedPickerRow, checked: boolean): PagedPickerSelection {
+export function setChecked(
+  selection: PagedPickerSelection,
+  row: PagedPickerRow,
+  checked: boolean,
+): PagedPickerSelection {
   const covered = covers(selection, row);
   let { include, exclude } = selection;
   if (checked) {
@@ -91,7 +103,9 @@ export function setChecked(selection: PagedPickerSelection, row: PagedPickerRow,
     include = include.filter((id) => id !== row.id);
   }
 
-  return include === selection.include && exclude === selection.exclude ? selection : { rules: selection.rules, include, exclude };
+  return include === selection.include && exclude === selection.exclude
+    ? selection
+    : { rules: selection.rules, include, exclude };
 }
 
 /** The rule a search is: its text, trimmed, and its filters, and nothing it does not say. A search that says nothing covers every row. */
@@ -102,19 +116,30 @@ export function ruleOfQuery(text: string, where: readonly PagedPickerFilter[]): 
 
 /** A rule as text that two rules that say the same thing have in common: the order of the filters and of their values is no difference, and nor is an absent flag. */
 function ruleKey(rule: PagedPickerRule): string {
-  const where = (rule.where ?? []).map((filter) => JSON.stringify([filter.key, filter.not === true, [...filter.values].sort()])).sort();
+  const where = (rule.where ?? [])
+    .map((filter) => JSON.stringify([filter.key, filter.not === true, [...filter.values].sort()]))
+    .sort();
   return JSON.stringify([rule.defaultsOnly === true, rule.text?.trim() ?? '', where]);
 }
 
 /** The selection with the rule of a search added, once: a search that is a rule of the selection already adds nothing. The rows the user named or left out stay as they were. */
-export function selectAllMatching(selection: PagedPickerSelection, text: string, where: readonly PagedPickerFilter[]): PagedPickerSelection {
+export function selectAllMatching(
+  selection: PagedPickerSelection,
+  text: string,
+  where: readonly PagedPickerFilter[],
+): PagedPickerSelection {
   const rule = ruleOfQuery(text, where);
   const key = ruleKey(rule);
-  return selection.rules.some((existing) => ruleKey(existing) === key) ? selection : { ...selection, rules: [...selection.rules, rule] };
+  return selection.rules.some((existing) => ruleKey(existing) === key)
+    ? selection
+    : { ...selection, rules: [...selection.rules, rule] };
 }
 
 /** The selection with every one of these rows ticked: a row that was left out is taken back, and a row no rule covers is named, in the order given. The same selection comes back when every row is ticked already. */
-export function selectRows(selection: PagedPickerSelection, rows: readonly PagedPickerRow[]): PagedPickerSelection {
+export function selectRows(
+  selection: PagedPickerSelection,
+  rows: readonly PagedPickerRow[],
+): PagedPickerSelection {
   const { include, exclude } = namesOf(selection);
   const named = new Set<string>();
   const taken = new Set<string>();
@@ -139,7 +164,8 @@ export function selectRows(selection: PagedPickerSelection, rows: readonly Paged
   return {
     rules: selection.rules,
     include: named.size === 0 ? selection.include : [...selection.include, ...named],
-    exclude: taken.size === 0 ? selection.exclude : selection.exclude.filter((id) => !taken.has(id)),
+    exclude:
+      taken.size === 0 ? selection.exclude : selection.exclude.filter((id) => !taken.has(id)),
   };
 }
 
@@ -155,8 +181,14 @@ export function sameSelection(a: PagedPickerSelection, b: PagedPickerSelection):
     return true;
   }
 
-  const keys = (selection: PagedPickerSelection) => [...new Set(selection.rules.map(ruleKey))].sort();
+  const keys = (selection: PagedPickerSelection) =>
+    [...new Set(selection.rules.map(ruleKey))].sort();
   const left = keys(a);
   const right = keys(b);
-  return left.length === right.length && left.every((key, index) => key === right[index]) && sameSet(a.include, b.include) && sameSet(a.exclude, b.exclude);
+  return (
+    left.length === right.length &&
+    left.every((key, index) => key === right[index]) &&
+    sameSet(a.include, b.include) &&
+    sameSet(a.exclude, b.exclude)
+  );
 }

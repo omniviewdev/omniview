@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { SearchField } from '../components/SearchField';
 import { focusSearch, searchTarget } from './entry';
 
-const field = (label: string, value = '') => <SearchField label={label} value={value} onValueChange={() => undefined} />;
+const field = (label: string, value = '') => (
+  <SearchField label={label} value={value} onValueChange={() => undefined} />
+);
 
 describe('focusSearch', () => {
   it('focuses the search field of the surface and selects what it holds', () => {
@@ -15,8 +17,13 @@ describe('focusSearch', () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
   });
 
-  it('moves nothing when the surface has no search field, and ignores a plain search input that is not the kit\'s', () => {
-    const { container } = render(<section><button type="button">Act</button><input type="search" aria-label="Elsewhere" /></section>);
+  it("moves nothing when the surface has no search field, and ignores a plain search input that is not the kit's", () => {
+    const { container } = render(
+      <section>
+        <button type="button">Act</button>
+        <input type="search" aria-label="Elsewhere" />
+      </section>,
+    );
     screen.getByRole('button', { name: 'Act' }).focus();
 
     expect(focusSearch(container)).toBe(false);

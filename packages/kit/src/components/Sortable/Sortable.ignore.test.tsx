@@ -45,7 +45,9 @@ beforeEach(() => {
     );
   }
 
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+    this: HTMLElement,
+  ) {
     if (this.getAttribute('data-testid') === 'list') {
       return new DOMRect(0, 0, SIZE, SIZE * IDS.length);
     }
@@ -92,7 +94,15 @@ function List({ onMove, ignore, onGrip }: ListProps) {
 }
 
 const pointer = (type: string, target: Element | Window, init: PointerEventInit = {}) => {
-  const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init });
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    ...init,
+  });
   act(() => {
     target.dispatchEvent(event);
     flush();
@@ -166,7 +176,12 @@ describe('useSortable: ignore', () => {
     render(<List onMove={onMove} ignore="[data-grip]" />);
 
     grip('b').focus();
-    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true });
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
     act(() => {
       grip('b').dispatchEvent(event);
       flush();

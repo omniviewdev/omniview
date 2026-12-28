@@ -32,9 +32,33 @@ export type ModelLease = {
 };
 
 const admitted = new WeakMap<EditorSchema, boolean>();
-const subschemas = new Set(['additionalItems', 'additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items', 'not',
-  'propertyNames', 'then', 'unevaluatedItems', 'unevaluatedProperties', 'allOf', 'anyOf', 'oneOf', 'prefixItems', 'schemaSequence']);
-const schemaMaps = new Set(['$defs', 'definitions', 'dependencies', 'dependentSchemas', 'patternProperties', 'properties']);
+const subschemas = new Set([
+  'additionalItems',
+  'additionalProperties',
+  'contains',
+  'contentSchema',
+  'else',
+  'if',
+  'items',
+  'not',
+  'propertyNames',
+  'then',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'prefixItems',
+  'schemaSequence',
+]);
+const schemaMaps = new Set([
+  '$defs',
+  'definitions',
+  'dependencies',
+  'dependentSchemas',
+  'patternProperties',
+  'properties',
+]);
 
 function localSchema(schema: EditorSchema | undefined): EditorSchema | undefined {
   if (!schema) {
@@ -62,7 +86,10 @@ function localSchema(schema: EditorSchema | undefined): EditorSchema | undefined
       }
 
       for (const [key, value] of Object.entries(node)) {
-        if ((key === '$ref' || key === '$dynamicRef' || key === '$recursiveRef') && (typeof value !== 'string' || !value.startsWith('#'))) {
+        if (
+          (key === '$ref' || key === '$dynamicRef' || key === '$recursiveRef') &&
+          (typeof value !== 'string' || !value.startsWith('#'))
+        ) {
           valid = false;
           break;
         }
@@ -88,7 +115,13 @@ function localSchema(schema: EditorSchema | undefined): EditorSchema | undefined
 }
 
 /** The lines that occur once in both ranges, as `[index in old, index in next]`: the longest run of them that is in the same order in both. */
-function anchorsOf(old: readonly string[], next: readonly string[], head: number, oldEnd: number, nextEnd: number) {
+function anchorsOf(
+  old: readonly string[],
+  next: readonly string[],
+  head: number,
+  oldEnd: number,
+  nextEnd: number,
+) {
   const seen = new Map<string, [number, number]>();
   for (let x = head; x < oldEnd; x++) {
     const line = old[x]!;
@@ -149,7 +182,12 @@ function anchorsOf(old: readonly string[], next: readonly string[], head: number
 function lineEdits(old: readonly string[], next: readonly string[]) {
   const edits: editor.IIdentifiedSingleEditOperation[] = [];
   const count = old.length;
-  const span = (startLineNumber: number, startColumn: number, endLineNumber: number, endColumn: number) => ({ startLineNumber, startColumn, endLineNumber, endColumn });
+  const span = (
+    startLineNumber: number,
+    startColumn: number,
+    endLineNumber: number,
+    endColumn: number,
+  ) => ({ startLineNumber, startColumn, endLineNumber, endColumn });
 
   function between(a: number, aEnd: number, b: number, bEnd: number) {
     while (a < aEnd && b < bEnd && old[a] === next[b]) {
@@ -175,11 +213,18 @@ function lineEdits(old: readonly string[], next: readonly string[]) {
     const text = next.slice(b, bEnd).join('\n');
     if (aEnd < count) {
       // An insertion moves what starts its line down with the line.
-      edits.push({ range: span(a + 1, 1, aEnd + 1, 1), text: b < bEnd ? `${text}\n` : '', forceMoveMarkers: a === aEnd });
+      edits.push({
+        range: span(a + 1, 1, aEnd + 1, 1),
+        text: b < bEnd ? `${text}\n` : '',
+        forceMoveMarkers: a === aEnd,
+      });
     } else if (a === 0) {
       edits.push({ range: span(1, 1, count, old[count - 1]!.length + 1), text });
     } else {
-      edits.push({ range: span(a, old[a - 1]!.length + 1, count, old[count - 1]!.length + 1), text: b < bEnd ? `\n${text}` : '' });
+      edits.push({
+        range: span(a, old[a - 1]!.length + 1, count, old[count - 1]!.length + 1),
+        text: b < bEnd ? `\n${text}` : '',
+      });
     }
   }
 
@@ -212,9 +257,10 @@ function write(model: editor.ITextModel, value: string, undoable: boolean) {
   // As the editor reads a new text: no byte order mark, and the line break that most lines end with.
   const lines = (value.startsWith('\uFEFF') ? value.slice(1) : value).split(/\r\n|\r|\n/);
   const crlf = lines.length > 1 && (value.match(/\r/g)?.length ?? 0) > (lines.length - 1) / 2;
-  const eol = lines.length > 1 && crlf !== (model.getEOL() === '\r\n')
-    ? editor.EndOfLineSequence[crlf ? 'CRLF' : 'LF']
-    : undefined;
+  const eol =
+    lines.length > 1 && crlf !== (model.getEOL() === '\r\n')
+      ? editor.EndOfLineSequence[crlf ? 'CRLF' : 'LF']
+      : undefined;
   const edits = lineEdits(model.getLinesContent(), lines);
   if (!undoable) {
     // A step of the history counts on the text it was made of, so what was there goes with it.
@@ -240,7 +286,9 @@ function write(model: editor.ITextModel, value: string, undoable: boolean) {
   model.updateOptions({ trimAutoWhitespace });
 }
 
-export function createModels(updateSchemas: (language: ModelLanguage, schemas: SchemaAssociation[]) => void) {
+export function createModels(
+  updateSchemas: (language: ModelLanguage, schemas: SchemaAssociation[]) => void,
+) {
   const workspaces = new Map<EditorScope, Map<string, ModelEntry>>();
   const dirty = new Set<ModelLanguage>();
   const pending = new Set<ModelEntry>();
@@ -272,8 +320,13 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
       }
 
       const previous = applied.get(language) ?? [];
-      if (previous.length === schemas.length && schemas.every((schema, index) =>
-        schema.uri === previous[index]?.uri && schema.schema === previous[index].schema)) {
+      if (
+        previous.length === schemas.length &&
+        schemas.every(
+          (schema, index) =>
+            schema.uri === previous[index]?.uri && schema.schema === previous[index].schema,
+        )
+      ) {
         continue;
       }
 
@@ -284,7 +337,10 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
     dirty.clear();
     // Apply settings before the first real model can activate a language worker.
     for (const entry of pending) {
-      editor.setModelLanguage(entry.model, entry.language === 'text' ? 'plaintext' : entry.language);
+      editor.setModelLanguage(
+        entry.model,
+        entry.language === 'text' ? 'plaintext' : entry.language,
+      );
     }
 
     pending.clear();
@@ -297,7 +353,13 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
     }
   }
 
-  function acquire(scope: EditorScope, role: ModelRole, uri: string, language: ModelLanguage, value: string): ModelLease {
+  function acquire(
+    scope: EditorScope,
+    role: ModelRole,
+    uri: string,
+    language: ModelLanguage,
+    value: string,
+  ): ModelLease {
     let entries = workspaces.get(scope);
     if (!entries) {
       entries = new Map();
@@ -308,7 +370,11 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
     let found = entries.get(key);
     if (!found) {
       const path = `${++id}.${language}`;
-      const model = editor.createModel(value, 'plaintext', Uri.from({ scheme: 'inmemory', authority: 'ov-editor', path: `/${path}` }));
+      const model = editor.createModel(
+        value,
+        'plaintext',
+        Uri.from({ scheme: 'inmemory', authority: 'ov-editor', path: `/${path}` }),
+      );
       found = {
         model,
         owners: new Set(),
@@ -339,14 +405,15 @@ export function createModels(updateSchemas: (language: ModelLanguage, schemas: S
     return {
       model: entry.model,
       get muted() {
-        return entry.muted; 
+        return entry.muted;
       },
       text,
       configure(nextLanguage: ModelLanguage, nextSchema?: EditorSchema) {
         const oldSchema = schemaOf(entry);
         const oldLanguage = entry.language;
         // Plain text and a language a caller defined have no schema to check the text against: one that is given is not applied, and the part says so, as it does for a schema it cannot use.
-        const schema = nextLanguage === 'yaml' || nextLanguage === 'json' ? localSchema(nextSchema) : undefined;
+        const schema =
+          nextLanguage === 'yaml' || nextLanguage === 'json' ? localSchema(nextSchema) : undefined;
         owner.schema = schema;
         const newSchema = schemaOf(entry);
         if (oldLanguage !== nextLanguage) {

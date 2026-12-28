@@ -19,8 +19,13 @@ function isStatic(node) {
   if (STATIC_NODE_TYPES.includes(node.type)) return true;
   if (node.type === 'TemplateLiteral') return node.expressions.length === 0;
   if (node.type === 'UnaryExpression') return isStatic(node.argument);
-  if (node.type === 'BinaryExpression' || node.type === 'LogicalExpression') return isStatic(node.left) && isStatic(node.right);
-  if (node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression' || node.type === 'TSNonNullExpression') {
+  if (node.type === 'BinaryExpression' || node.type === 'LogicalExpression')
+    return isStatic(node.left) && isStatic(node.right);
+  if (
+    node.type === 'TSAsExpression' ||
+    node.type === 'TSSatisfiesExpression' ||
+    node.type === 'TSNonNullExpression'
+  ) {
     return isStatic(node.expression);
   }
   return false;
@@ -49,13 +54,17 @@ function propertyName(property) {
 export const noStaticStyle = {
   meta: {
     type: 'problem',
-    docs: { description: 'Allow an inline style only as a data parameter: custom properties with computed values' },
+    docs: {
+      description:
+        'Allow an inline style only as a data parameter: custom properties with computed values',
+    },
     messages: {
       notObject:
         'A style is an inline object of custom properties with computed values (a data parameter). Anything else is a class in a CSS Module.',
       notCustomProperty:
         '"{{name}}" is not a custom property. An inline style carries data parameters only (`--name`); presentation is a CSS Module.',
-      staticValue: '"{{name}}" has a static value. A value that does not change is a rule in a CSS Module, not an inline style.',
+      staticValue:
+        '"{{name}}" has a static value. A value that does not change is a rule in a CSS Module, not an inline style.',
     },
     schema: [],
   },
@@ -80,7 +89,11 @@ export const noStaticStyle = {
           }
           const name = propertyName(property);
           if (name === undefined || !name.startsWith('--')) {
-            context.report({ node: property, messageId: 'notCustomProperty', data: { name: name ?? '[computed]' } });
+            context.report({
+              node: property,
+              messageId: 'notCustomProperty',
+              data: { name: name ?? '[computed]' },
+            });
           } else if (isStatic(unwrap(property.value))) {
             context.report({ node: property, messageId: 'staticValue', data: { name } });
           }
@@ -106,11 +119,19 @@ function importsMenuTrigger(callee, context) {
     const binding = scope.set.get(callee.name);
     if (binding === undefined) continue;
     const definition = binding.defs[0];
-    if (binding.defs.length !== 1 || definition?.type !== 'ImportBinding' || definition.node.type !== 'ImportSpecifier') return false;
+    if (
+      binding.defs.length !== 1 ||
+      definition?.type !== 'ImportBinding' ||
+      definition.node.type !== 'ImportSpecifier'
+    )
+      return false;
     if (definition.node.imported.name !== 'menuTrigger') return false;
     const source = definition.parent.source.value;
-    return source === '@omniviewdev/kit' ||
-      (source.startsWith('.') && path.resolve(path.dirname(context.physicalFilename), source) === MENU_DIRECTORY);
+    return (
+      source === '@omniviewdev/kit' ||
+      (source.startsWith('.') &&
+        path.resolve(path.dirname(context.physicalFilename), source) === MENU_DIRECTORY)
+    );
   }
   return false;
 }
@@ -119,7 +140,10 @@ function importsMenuTrigger(callee, context) {
 export const closedProps = {
   meta: {
     type: 'problem',
-    docs: { description: 'Kit parts have closed props: no className, no style, no HTML attributes, no spread onto the DOM' },
+    docs: {
+      description:
+        'Kit parts have closed props: no className, no style, no HTML attributes, no spread onto the DOM',
+    },
     messages: {
       restyleProp:
         '"{{name}}" must not be a prop of a kit part. Parts are closed (strategy R7): a variant or a typed layout prop, or the plugin\'s own CSS Module.',
@@ -134,7 +158,8 @@ export const closedProps = {
     return {
       TSPropertySignature(node) {
         const name = propertyName(node);
-        if (name !== undefined && RESTYLE_PROPS.includes(name)) context.report({ node, messageId: 'restyleProp', data: { name } });
+        if (name !== undefined && RESTYLE_PROPS.includes(name))
+          context.report({ node, messageId: 'restyleProp', data: { name } });
       },
       ObjectPattern(node) {
         for (const property of node.properties) {
@@ -147,21 +172,29 @@ export const closedProps = {
       },
       TSInterfaceHeritage(node) {
         const name = heritageName(node);
-        if (ATTRIBUTE_TYPE_PATTERN.test(name)) context.report({ node, messageId: 'attributeTypes', data: { name } });
+        if (ATTRIBUTE_TYPE_PATTERN.test(name))
+          context.report({ node, messageId: 'attributeTypes', data: { name } });
       },
       TSExpressionWithTypeArguments(node) {
         const name = heritageName(node);
-        if (ATTRIBUTE_TYPE_PATTERN.test(name)) context.report({ node, messageId: 'attributeTypes', data: { name } });
+        if (ATTRIBUTE_TYPE_PATTERN.test(name))
+          context.report({ node, messageId: 'attributeTypes', data: { name } });
       },
       TSTypeReference(node) {
-        const name = node.typeName.type === 'Identifier' ? node.typeName.name : node.typeName.right?.name ?? '';
-        if (ATTRIBUTE_TYPE_PATTERN.test(name)) context.report({ node, messageId: 'attributeTypes', data: { name } });
+        const name =
+          node.typeName.type === 'Identifier'
+            ? node.typeName.name
+            : (node.typeName.right?.name ?? '');
+        if (ATTRIBUTE_TYPE_PATTERN.test(name))
+          context.report({ node, messageId: 'attributeTypes', data: { name } });
       },
       JSXSpreadAttribute(node) {
         const argument = unwrap(node.argument);
         const sanctioned =
-          argument?.type === 'CallExpression' && argument.callee.type === 'Identifier' &&
-          (argument.callee.name === 'dataAttributes' || importsMenuTrigger(argument.callee, context));
+          argument?.type === 'CallExpression' &&
+          argument.callee.type === 'Identifier' &&
+          (argument.callee.name === 'dataAttributes' ||
+            importsMenuTrigger(argument.callee, context));
         if (!sanctioned) context.report({ node, messageId: 'spread' });
       },
     };
@@ -172,7 +205,9 @@ export const closedProps = {
 export const noRestyle = {
   meta: {
     type: 'problem',
-    docs: { description: 'Do not pass className or style to a component imported from @omniviewdev/kit' },
+    docs: {
+      description: 'Do not pass className or style to a component imported from @omniviewdev/kit',
+    },
     messages: {
       restyle:
         '"{{name}}" cannot be passed to <{{component}}>: kit parts are closed (strategy R7). Use its variants and layout props, or put your own element and CSS Module around it.',
@@ -191,9 +226,14 @@ export const noRestyle = {
       JSXOpeningElement(node) {
         if (node.name.type !== 'JSXIdentifier' || !kitComponents.has(node.name.name)) return;
         for (const attribute of node.attributes) {
-          if (attribute.type !== 'JSXAttribute' || attribute.name.type !== 'JSXIdentifier') continue;
+          if (attribute.type !== 'JSXAttribute' || attribute.name.type !== 'JSXIdentifier')
+            continue;
           if (RESTYLE_PROPS.includes(attribute.name.name)) {
-            context.report({ node: attribute, messageId: 'restyle', data: { name: attribute.name.name, component: node.name.name } });
+            context.report({
+              node: attribute,
+              messageId: 'restyle',
+              data: { name: attribute.name.name, component: node.name.name },
+            });
           }
         }
       },
@@ -211,7 +251,9 @@ const WRITE_MESSAGE =
 export const noRuntimeStyleWrite = {
   meta: {
     type: 'problem',
-    docs: { description: 'No custom property writes, document root or body style, or cssText at run time' },
+    docs: {
+      description: 'No custom property writes, document root or body style, or cssText at run time',
+    },
     messages: {
       setProperty: WRITE_MESSAGE,
       root: 'Do not touch the document root or body style: the theme is data-ov-* attributes on <html> and static CSS.',
@@ -222,18 +264,26 @@ export const noRuntimeStyleWrite = {
   create(context) {
     return {
       CallExpression(node) {
-        if (node.callee.type === 'MemberExpression' && node.callee.property.name === 'setProperty') {
+        if (
+          node.callee.type === 'MemberExpression' &&
+          node.callee.property.name === 'setProperty'
+        ) {
           context.report({ node, messageId: 'setProperty' });
         }
       },
       MemberExpression(node) {
         const { object, property } = node;
-        if (property.name === 'style' && object.type === 'MemberExpression' && ['documentElement', 'body'].includes(object.property.name)) {
+        if (
+          property.name === 'style' &&
+          object.type === 'MemberExpression' &&
+          ['documentElement', 'body'].includes(object.property.name)
+        ) {
           context.report({ node, messageId: 'root' });
         }
       },
       AssignmentExpression(node) {
-        if (node.left.type === 'MemberExpression' && node.left.property.name === 'cssText') context.report({ node, messageId: 'cssText' });
+        if (node.left.type === 'MemberExpression' && node.left.property.name === 'cssText')
+          context.report({ node, messageId: 'cssText' });
       },
     };
   },
@@ -246,7 +296,9 @@ export const noRawTokenString = {
   meta: {
     type: 'problem',
     docs: { description: 'Name a token through tokenVar(), never as a raw string' },
-    messages: { raw: 'Refer to a token with tokenVar("--ov-…"): a misspelled raw string is not checked.' },
+    messages: {
+      raw: 'Refer to a token with tokenVar("--ov-…"): a misspelled raw string is not checked.',
+    },
     schema: [],
   },
   create(context) {
