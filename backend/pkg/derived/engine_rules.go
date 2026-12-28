@@ -35,7 +35,7 @@ type typeEntry struct {
 
 func (t *typeEntry) hasIcon() bool { return t.style.Icon != "" || t.asset != nil }
 
-// typeInfo is a resource type the store knows: from a catalog or an entity.
+// typeInfo is a resource type the store knows: from a catalog, an entity or a pack that names it.
 type typeInfo struct {
 	provider  string
 	typ       string
@@ -45,6 +45,8 @@ type typeInfo struct {
 	dims      []string
 	parts     []string
 	style     *VisualStyle
+	// met says that a catalog or an entity told of the type. One that only a pack names is styled and nothing else.
+	met bool
 	// declared says that a catalog told of the type, and history is its rule of what may be said of its labels.
 	declared bool
 	history  *resourcev2.HistoryPolicy
@@ -377,12 +379,34 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	if sameDefaults {
 		return // Graph-only changes never invalidate entity bindings.
 	}
+	e.seedTypes()
 	for _, members := range e.byType {
 		for n := range members {
-			if n.style != nil {
+			// A described thing answers with its type's default, which may only now exist.
+			if n.style != nil || n.described {
 				e.enqueue(n, flagDirty)
 			}
 		}
+	}
+}
+
+// seedTypes styles each type that a pack names exactly, so that a window draws it before any catalog or entity told of it,
+// and forgets those that no pack names any more. The caller holds e.mu for writing.
+func (e *Engine) seedTypes() {
+	named := make(map[typeKey]bool, len(e.entries))
+	for i := range e.entries {
+		if entry := &e.entries[i]; entry.spec == specExact {
+			named[typeKey{provider: entry.provider, typ: entry.pattern, part: ""}] = true
+		}
+	}
+	for key, info := range e.known {
+		if !info.met && !named[key] {
+			delete(e.known, key)
+			delete(e.typeKeys, info.visualKey)
+		}
+	}
+	for key := range named {
+		e.addType(key.provider, key.typ)
 	}
 }
 
@@ -445,12 +469,19 @@ func betterEntry(a, b *typeEntry) bool {
 	return a.index < b.index
 }
 
+// knowType records that a catalog or an entity told of a type. The caller holds e.mu for writing.
 func (e *Engine) knowType(provider, typ string) *typeInfo {
+	info := e.addType(provider, typ)
+	info.met = true
+	return info
+}
+
+func (e *Engine) addType(provider, typ string) *typeInfo {
 	key := typeKey{provider: provider, typ: typ, part: ""}
 	if info := e.known[key]; info != nil {
 		return info
 	}
-	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil, declared: false, history: nil}
+	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil, met: false, declared: false, history: nil}
 	e.known[key] = info
 	e.typeKeys[info.visualKey] = info
 	e.refreshTypeStyle(info, nil)

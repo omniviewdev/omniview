@@ -24,8 +24,8 @@ export function resourceVisualKey(
 export type DescribedFacts = Readonly<Record<string, string | readonly string[] | undefined>>;
 
 /**
- * The key of something that is no resource of any view, by what it would be if it were one: the rules of the person and of the packs, and the logo its facts name, apply as they do to a resource of the type with these facts. A window asks for it with
- * `useWatchedVisual`, at most 1,024 at once. The same facts give the same key, whatever their order; a fact that is `undefined` or empty is not said. A host that predates it resolves nothing, and the glyph that stands in is drawn.
+ * The key of something that is no resource of any view, by what it would be if it were one: the rules of the person and of the packs, and the logo its facts name, apply as they do to a resource of the type with these facts. Reading it (`ResourceGlyph`,
+ * `useVisual`) asks the host for it, at most 1,024 at once. The same facts give the same key, whatever their order; a fact that is `undefined` or empty is not said. A host that predates it resolves nothing, and the glyph that stands in is drawn.
  */
 export function describedVisualKey(
   provider: string,

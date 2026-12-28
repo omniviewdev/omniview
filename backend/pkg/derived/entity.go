@@ -558,7 +558,10 @@ func (e *Engine) resolve(n *entity) {
 		}
 	}
 	value := resolveEntity(n.user, n.pack, e.artwork(e.logoOf(n, n.user, n.pack, parent), n.described), release, parent, e.defaultFor(n.provider, n.typ))
-	self := e.styles.swap(&n.style, value, value.above)
+	// A resource with nothing above the default has no binding: the window draws its type's. A described thing has no key
+	// of a type that the window knows to fall back on, so it answers with the default itself.
+	defaulted := n.described && !e.defaultFor(n.provider, n.typ).empty()
+	self := e.styles.swap(&n.style, value, value.above || defaulted)
 	if self {
 		e.emit(n, n.visualKey, n.style)
 	}

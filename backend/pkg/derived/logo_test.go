@@ -193,9 +193,11 @@ func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
 	key := likeKey(t, "release", chartFacts("redis", logoURL))
 	h.engine.Pin([]string{key, key})
 	bindings := h.engine.Bindings([]string{key})
-	if len(bindings) != 1 || bindings[0].Key != key || bindings[0].Style != nil {
+	if len(bindings) != 1 || bindings[0].Key != key {
 		t.Fatalf("bindings %+v", bindings)
 	}
+	// No rule matches: it is what its type's default says.
+	expectStyle(t, bindings[0].Style, VisualStyle{Icon: "box"})
 	if h.sink.keyed(key) != 0 {
 		t.Fatal("the answer of the watch says it already")
 	}
@@ -211,7 +213,7 @@ func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
 		t.Fatalf("the preview counts %d described things", got)
 	}
 	h.userRules(visuals.Rule{ID: "named", Target: target("release"), When: []visuals.Selector{{Field: "name", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "star"}})
-	expectDefault(t, h.engine.Visual(key))
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "box"})
 
 	h.engine.Unpin([]string{key})
 	if h.engine.entities[key] == nil {
@@ -311,4 +313,58 @@ func TestASessionWithoutLabelsTakesNoneAway(t *testing.T) {
 	h.detach(full, h.key("deployment", "web"))
 	h.upsert(index, bare)
 	expectDefault(t, h.style("deployment", "web"))
+}
+
+func TestDescribedThingAnswersWithItsGroupsDefaultAndFollowsThePack(t *testing.T) {
+	h := started(t)
+	key := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{"kind": resourcev2.StringFact("Widget")})
+	h.engine.Pin([]string{key})
+	expectDefault(t, h.engine.Visual(key))
+
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("example.com/*"), Style: visuals.Style{Icon: "star"}}}})
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	expectDefault(t, h.engine.Visual(key))
+	h.engine.SetUserRules(Rules{}, nil)
+	h.settle()
+	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+}
+
+// A window draws kinds before any cluster is connected.
+func TestExactPackTypesAreStyledBeforeAnyCatalog(t *testing.T) {
+	h := started(t)
+	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{
+		{Target: target("pods"), Style: visuals.Style{Icon: "box"}},
+		{Target: target("apps/*"), Style: visuals.Style{Icon: "star"}},
+	}})
+	pods := TypeKeyPrefix + fixtureProvider + "/pods"
+	styled := h.engine.TypeStyles()
+	if len(styled) != 1 {
+		t.Fatalf("styled %+v", styled)
+	}
+	expectStyle(t, styled[pods], VisualStyle{Icon: "box"})
+	expectStyle(t, h.engine.Visual(pods), VisualStyle{Icon: "box"})
+	// Nobody has told of the type: it is no target of the editor.
+	if targets := h.engine.Catalog().Targets; len(targets) != 0 {
+		t.Fatalf("targets %+v", targets)
+	}
+
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	if styled = h.engine.TypeStyles(); len(styled) != 0 || len(h.engine.known) != 0 || len(h.engine.typeKeys) != 0 {
+		t.Fatalf("left of a disabled pack: %+v", styled)
+	}
+
+	h.engine.SetUserRules(Rules{}, nil)
+	h.engine.ObserveCatalog("plugin", "one", resourcev2.Catalog{Provider: fixtureProvider, Revision: "1", Types: []resourcev2.ResourceType{{Type: "pods", DisplayName: "Pod"}}})
+	h.settle()
+	if targets := h.engine.Catalog().Targets; len(targets) != 1 {
+		t.Fatalf("targets %+v", targets)
+	}
+	// What a catalog told of stays when its pack goes.
+	h.packs()
+	if len(h.engine.known) != 1 || len(h.engine.TypeStyles()) != 0 {
+		t.Fatalf("known %d", len(h.engine.known))
+	}
 }

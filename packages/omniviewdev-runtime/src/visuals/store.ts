@@ -153,7 +153,10 @@ export class VisualStore {
     return (ofOneThing(key) ? this.#resources : this.#types).get(key);
   }
 
-  /** Calls the listener, at most once per frame, after the key's visual changed. */
+  /**
+   * Calls the listener, at most once per frame, after the key's visual changed. A described thing (`like:`) is told of by nothing but a watch,
+   * so reading one watches it: no reader has to.
+   */
   subscribe(key: VisualKey, listener: Listener): () => void {
     let listeners = this.#listeners.get(key);
     if (listeners === undefined) {
@@ -164,7 +167,9 @@ export class VisualStore {
     listeners.add(listener);
     this.#start();
     const held = listeners;
+    const unwatch = key.startsWith('like:') ? this.watch(key) : undefined;
     return () => {
+      unwatch?.();
       held.delete(listener);
       if (held.size === 0 && this.#listeners.get(key) === held) {
         this.#listeners.delete(key);
@@ -216,6 +221,15 @@ export class VisualStore {
         this.#unwatch(oldest);
       }
     };
+  }
+
+  /** The described things that nobody reads give up their places, for keys the host had no room for. */
+  #giveWay(): void {
+    for (const key of this.#resting) {
+      this.#unwatch(key);
+    }
+
+    this.#resting.clear();
   }
 
   #unwatch(key: VisualKey): void {
@@ -704,6 +718,11 @@ export class VisualStore {
       }
     }
 
+    // Released first, so that the host has room for what is added.
+    for (const batch of batches(remove)) {
+      this.#host.unwatch(batch).catch(noop);
+    }
+
     for (const batch of batches(add)) {
       const epoch = this.#epoch;
       this.#host.watch(batch).then(
@@ -721,6 +740,10 @@ export class VisualStore {
             if (skipped.has(key)) {
               this.#sent.delete(key);
             }
+          }
+
+          if (skipped.size > 0) {
+            this.#giveWay();
           }
 
           const answered = new Set<VisualKey>();
@@ -752,10 +775,6 @@ export class VisualStore {
           }
         },
       );
-    }
-
-    for (const batch of batches(remove)) {
-      this.#host.unwatch(batch).catch(noop);
     }
   }
 }
