@@ -1,15 +1,15 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { IconName, TabsItem } from '@omniviewdev/kit';
-import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
-import { activePageIn } from '../../shell/core/context';
-import { line } from '../../shell/core/notices/text';
-import type { TabRoute } from '../../shell/core/tabs';
-import { routeKey, type PluginSource } from './contributions';
-import type { PluginEntry } from './pluginStore';
-import { DEFAULT_RAIL_ICON, railOf } from './rail';
-import type { ExtensionAuthority } from './extensions/extensionAuthority';
-import { createHostValue, type HostValue } from '../../shell/settings/hostValue';
-import type { HostCategory, SettingsClient } from '../../shell/settings/model/types';
+import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../../shell';
+import { activePageIn } from '../../../shell/core/context';
+import { line } from '../../../shell/core/notices/text';
+import type { TabRoute } from '../../../shell/core/tabs';
+import { routeKey, type PluginSource } from '../contributions';
+import type { PluginEntry } from '../pluginStore';
+import { DEFAULT_RAIL_ICON, railOf } from '../rail';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import { createHostValue, type HostValue } from '../../../shell/settings/hostValue';
+import type { HostCategory, SettingsClient } from '../../../shell/settings/model/types';
 
 // The host's side of the notices (ui-next/shell/core/notices is the model, ui-next/shell/notices draws its toasts): the store with the host's seam behind it, the one real source that feeds it, and what keeps it true
 // while the window lives. The model is plugin-agnostic and so is this: which plugins exist and what a route can do come from what the host already answers (the plugin source, the tab model's contributions), and the
@@ -55,7 +55,7 @@ export function toastMsOf(category: HostCategory | undefined): number {
 }
 
 /** The notification duration of the app: the host's settings service, loaded with the first `attach` (the settings client is the sheet's lazy chunk). */
-export function appToastDuration(load: () => Promise<SettingsClient> = async () => import('../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient())): HostValue<number> {
+export function appToastDuration(load: () => Promise<SettingsClient> = async () => import('../../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient())): HostValue<number> {
   return createHostValue({ category: 'notifications', read: toastMsOf, client: load });
 }
 

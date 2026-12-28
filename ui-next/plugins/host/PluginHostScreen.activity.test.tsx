@@ -60,7 +60,7 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
   Events: { On: () => () => undefined },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+  // oxlint-disable-next-line conventions/naming-convention -- the runtime names its browser call `OpenURL`
   Browser: { OpenURL: vi.fn() },
 }));
 

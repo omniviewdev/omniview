@@ -22,7 +22,7 @@ import type { LinkedWant } from './extensions/extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensions/extensionMenu';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensions/extensionMenuNavigation';
-import { contributorMark, contributorName, contributorSignature } from './notices';
+import { contributorMark, contributorName, contributorSignature } from './notices/notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
@@ -112,7 +112,7 @@ export function useResourceOffers(...points: readonly string[]): boolean {
       }
     };
   // The points are the same names at every call of a place.
-  }, [authority]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authority]); // oxlint-disable-line react/exhaustive-deps
   return useSyncExternalStore(subscribe, () => points.some(point => authority !== null && authority.point(point).length > 0));
 }
 
@@ -177,7 +177,7 @@ function useSameObject(object: LinkedObject | undefined): LinkedObject | undefin
   return useMemo(
     () => object && { ...object, reference: () => newest.current?.reference() },
     // A version of the same object is not another object.
-    [key], // eslint-disable-line react-hooks/exhaustive-deps
+    [key], // oxlint-disable-line react/exhaustive-deps
   );
 }
 

@@ -5,4 +5,4 @@
  * and removes crash reports. Import it from here, never from the runtime package, and never share it through the loader's shared modules (`ui-next/plugins/loader/shared.ts`). It is not an access check: the Go service cannot tell
  * host code from plugin code in the same window.
  */
-export * as CrashNoticeBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/crashsend/binding';
+export * as CrashNoticeBinding from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/telemetry/crashsend/binding';

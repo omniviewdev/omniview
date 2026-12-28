@@ -2,7 +2,7 @@
  * The vocabulary guard (decision A13): the host, kit and page contract are plugin-agnostic. The scan reads `ui-next/`, `packages/kit/` and the published
  * declarations in `packages/omniviewdev-runtime/pages-v1/`. It leaves out three places where plugin words are the subject and not a leak:
  *
- *   packages/kit/eslint        this guard: it defines the words, and its tests spell them
+ *   packages/kit/lint        this guard: it defines the words, and its tests spell them
  *   packages/kit/probes        the recordings of the design mock, whose sample data is Kubernetes
  *   ui-next/plugins/fixture    the neutral fixture plugin: a plugin is not the host, and the words of a plugin's domain are its own
  *
@@ -13,7 +13,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-/** The repository root (this file is `packages/kit/eslint/vocabulary.mjs`). */
+/** The repository root (this file is `packages/kit/lint/vocabulary.mjs`). */
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
 
 /** Whole words that name a plugin's domain. Bare "cluster" is ordinary UI English (a cluster of items), so it is NOT matched. */
@@ -24,7 +24,7 @@ const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage', '.tool-cache'
 
 /** The trees the scan reads, each with the directories (repo-relative, posix) it leaves out. */
 const TREES = [
-  { dir: 'packages/kit', skipped: ['packages/kit/eslint', 'packages/kit/probes'] },
+  { dir: 'packages/kit', skipped: ['packages/kit/lint', 'packages/kit/probes'] },
   { dir: 'packages/omniviewdev-runtime/pages-v1', skipped: [] },
   { dir: 'ui-next', skipped: ['ui-next/plugins/fixture'] },
 ];
@@ -142,7 +142,7 @@ export function ratchetFailures(hits, allowed = RATCHET) {
 export function formatFailures(hits) {
   return [
     "Plugin vocabulary in the host, kit or page contract (decision A13: all are plugin-agnostic; a plugin's code and its words live in the plugin's own repository).",
-    'Name the thing neutrally. The only places these words may stand are the guard itself (packages/kit/eslint), the mock recordings (packages/kit/probes) and the neutral fixture plugin (ui-next/plugins/fixture); the name of a brand in the files of an allowance (packages/kit/eslint/vocabulary.mjs, ALLOWANCES) stands too.',
+    'Name the thing neutrally. The only places these words may stand are the guard itself (packages/kit/lint), the mock recordings (packages/kit/probes) and the neutral fixture plugin (ui-next/plugins/fixture); the name of a brand in the files of an allowance (packages/kit/lint/vocabulary.mjs, ALLOWANCES) stands too.',
     ...hits.map(({ file, line, word }) => `  ${file}:${line}:${word}`),
   ].join('\n');
 }

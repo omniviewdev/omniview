@@ -17,7 +17,7 @@ import type { ExtensionBinding } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { offerButtons, READING_ID } from './offerButtons';
 import { rowOutletOf, useRowOffers } from './rowOffers';
-import { contributorName } from './notices';
+import { contributorName } from './notices/notices';
 import { pageButtons } from '../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';

@@ -1,10 +1,29 @@
 {
+  "jsPlugins": [
+    "./oxlint/plugin.mjs"
+  ],
   "rules": {
     "no-debugger": "error",
     "no-dupe-keys": "error",
     "no-unsafe-finally": "error",
     "no-duplicate-case": "error",
     "no-cond-assign": "error",
-    "no-constant-binary-expression": "error"
-  }
+    "no-constant-binary-expression": "error",
+    "plugin-view/no-background-fetch-content-reset": "error",
+    "plugin-view/no-native-select-in-plugin-views": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/__tests__/**"
+      ],
+      "rules": {
+        "plugin-view/no-background-fetch-content-reset": "off",
+        "plugin-view/no-native-select-in-plugin-views": "off"
+      }
+    }
+  ]
 }

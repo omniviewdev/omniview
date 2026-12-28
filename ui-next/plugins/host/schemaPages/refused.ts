@@ -1,6 +1,7 @@
 import type { Value } from '@omniviewdev/runtime/ui/v2';
 import { own } from './cells';
-import { member, pointerOf, readingOf, same } from './editDraft';
+import { pointerOf } from '../pointer';
+import { member, readingOf, same } from './editDraft';
 import { reader, VALUE_DEPTH, type Node } from './typeSchema';
 
 // What the editor says at the fields of a form once its draft was refused as not valid: the limits of the schema that the draft breaks, and where the first of them is. A refusal names a place at most, never its limit, so both are read in the

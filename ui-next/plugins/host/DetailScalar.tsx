@@ -5,7 +5,7 @@ import { useShown } from './useShown';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensions/extensionAuthority';
 import { linkedOfferOf, pluginOf } from './extensions/extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensions/extensionFeature';
-import { besides, ownMark } from './notices';
+import { besides, ownMark } from './notices/notices';
 import styles from './DetailOutlets.module.css';
 
 type Result = ExtensionFeatureResult | 'failed';

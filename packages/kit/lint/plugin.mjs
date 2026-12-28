@@ -201,11 +201,76 @@ export const noRestyle = {
   },
 };
 
+const WRITE_MESSAGE =
+  'Do not write custom properties at run time (strategy R6): flip an attribute, or bind a value on one leaf with an inline `style` of custom properties.';
+
+/**
+ * Custom properties are never written at run time (strategy R6): theme, density and text size flip by attribute, and a
+ * per-instance value goes through one leaf's inline `style` (see no-static-style), never through the root.
+ */
+export const noRuntimeStyleWrite = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'No custom property writes, document root or body style, or cssText at run time' },
+    messages: {
+      setProperty: WRITE_MESSAGE,
+      root: 'Do not touch the document root or body style: the theme is data-ov-* attributes on <html> and static CSS.',
+      cssText: 'Do not assign cssText: an inline style is a data parameter on one leaf.',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (node.callee.type === 'MemberExpression' && node.callee.property.name === 'setProperty') {
+          context.report({ node, messageId: 'setProperty' });
+        }
+      },
+      MemberExpression(node) {
+        const { object, property } = node;
+        if (property.name === 'style' && object.type === 'MemberExpression' && ['documentElement', 'body'].includes(object.property.name)) {
+          context.report({ node, messageId: 'root' });
+        }
+      },
+      AssignmentExpression(node) {
+        if (node.left.type === 'MemberExpression' && node.left.property.name === 'cssText') context.report({ node, messageId: 'cssText' });
+      },
+    };
+  },
+};
+
+const TOKEN_NAME = /--ov-/;
+
+/** TypeScript refers to a token through tokenVar(), which is checked against the generated names. A raw string is not checked. */
+export const noRawTokenString = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Name a token through tokenVar(), never as a raw string' },
+    messages: { raw: 'Refer to a token with tokenVar("--ov-…"): a misspelled raw string is not checked.' },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Literal(node) {
+        if (typeof node.value !== 'string' || !TOKEN_NAME.test(node.value)) return;
+        // The one place a literal name belongs is the argument of tokenVar().
+        if (node.parent.type === 'CallExpression' && node.parent.callee.name === 'tokenVar') return;
+        context.report({ node, messageId: 'raw' });
+      },
+      TemplateElement(node) {
+        if (TOKEN_NAME.test(node.value.raw)) context.report({ node, messageId: 'raw' });
+      },
+    };
+  },
+};
+
 export default {
-  meta: { name: 'omniview-kit' },
+  meta: { name: 'kit' },
   rules: {
     'no-static-style': noStaticStyle,
     'closed-props': closedProps,
     'no-restyle': noRestyle,
+    'no-runtime-style-write': noRuntimeStyleWrite,
+    'no-raw-token-string': noRawTokenString,
   },
 };

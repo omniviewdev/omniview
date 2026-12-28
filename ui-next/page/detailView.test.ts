@@ -140,7 +140,6 @@ describe('deriveDetailModel: the tabs an object offers besides the definition\'s
       { label: 'No id at all' },
       { id: 'constructor', label: 'Inherited from every object, and not content of this view' },
     ] as unknown as DetailView['extraTabs'];
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- an empty tab id is what is under test
     const tabs = { overview: { kind: 'overview', sections: [] }, parts: { kind: 'custom', content: 'p' }, history: { kind: 'custom', content: 'h' }, nameless: { kind: 'custom', content: 'n' }, '': { kind: 'custom', content: 'e' } } satisfies DetailView['tabs'];
     const shown = model(source({ kind: 'ready' }, view({ extraTabs: bad, tabs })));
 

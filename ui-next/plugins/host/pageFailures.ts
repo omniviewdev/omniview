@@ -1,7 +1,7 @@
 import type { MenuItem, PageHeaderCommand, PageHeaderCommands, PageHeaderMenuItem } from '@omniviewdev/kit';
 import { useCallback, useMemo } from 'react';
 import { useNotices } from '../../shell';
-import { failureNotice } from './notices';
+import { failureNotice } from './notices/notices';
 
 // A failed action of a PAGE is the one real source of the toast layer (O1b-1; ch16 S75, S77, S85): the commands of a page's header are the plugin's callbacks (`onSelect`, typed as returning nothing, and a plugin's
 // handler is `async`), and what happens when one fails is the host's to say, because the plugin's own handler has no place to say it: a throw in an event handler ends at the window's error report, and a rejected

@@ -1,5 +1,4 @@
-import tsParser from '@typescript-eslint/parser';
-import { RuleTester } from 'eslint';
+import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, it } from 'vitest';
 import plugin from './plugin.mjs';
 
@@ -7,9 +6,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
-const tester = new RuleTester({
-  languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } }, sourceType: 'module' },
-});
+const tester = new RuleTester({ languageOptions: { parserOptions: { lang: 'tsx' }, sourceType: 'module' } });
 
 tester.run('no-static-style', plugin.rules['no-static-style'], {
   valid: [
@@ -70,5 +67,14 @@ tester.run('no-restyle', plugin.rules['no-restyle'], {
       code: 'import { Text as T } from "@omniviewdev/kit"; const a = <T style={{ "--c": c }} />;',
       errors: [{ messageId: 'restyle', data: { name: 'style', component: 'T' } }],
     },
+  ],
+});
+
+tester.run('no-raw-token-string', plugin.rules['no-raw-token-string'], {
+  valid: [{ code: "const a = tokenVar('--ov-bg-window');" }],
+  invalid: [
+    // Only tokenVar() checks the name: no other call takes a literal one.
+    { code: "const a = css('--ov-bg-window');", errors: [{ messageId: 'raw' }] },
+    { code: 'const a = `var(--ov-${name})`;', errors: [{ messageId: 'raw' }] },
   ],
 });

@@ -46,7 +46,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
   }
 };
 
-/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable conventions/naming-convention */
 /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
 const settle = (method: string, args: readonly unknown[]) => Object.assign(
   wire.failing.has(method) ? Promise.reject(new Error('The backend said no.')) : Promise.resolve(answer(method, args)), { cancel: async () => Promise.resolve() });
@@ -75,7 +75,7 @@ vi.mock('@wailsio/runtime', async importOriginal => {
     } },
   };
 });
-/* eslint-enable @typescript-eslint/naming-convention */
+/* oxlint-enable conventions/naming-convention */
 /* oxlint-enable typescript/promise-function-async */
 
 const OWNER = 'workspace';

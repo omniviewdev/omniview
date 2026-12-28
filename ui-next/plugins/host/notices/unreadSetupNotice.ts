@@ -1,6 +1,6 @@
-import type { NoticesStore } from '../../shell';
-import { MAIN_WINDOW, SESSION_SLOT, type WindowStorageOptions } from '../../shell/session/window';
-import { DATA_SOURCES_ROUTE } from '../../shell/data-sources-page';
+import type { NoticesStore } from '../../../shell';
+import { MAIN_WINDOW, SESSION_SLOT, type WindowStorageOptions } from '../../../shell/session/window';
+import { DATA_SOURCES_ROUTE } from '../../../shell/data-sources-page';
 
 // The notice of a setup that this version does not read. The host answers each built-in that has one a single time (`PluginManager.TakeUnreadSetups`), so what is taken is shown at once; the record keeps it, with its way to the page that
 // sets it up again.

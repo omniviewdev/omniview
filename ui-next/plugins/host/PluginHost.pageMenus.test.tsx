@@ -122,7 +122,7 @@ vi.mock('@wailsio/runtime', async original => {
           ? runtime.CancellablePromise.resolve(args[2] === nativeCatalog.type ? nativeCatalog.encoded : '[]')
           : runtime.Call.ByName(name, ...args);
       }),
-      // eslint-disable-next-line @typescript-eslint/naming-convention -- Wails names the binding entry point ByID.
+      // oxlint-disable-next-line conventions/naming-convention -- Wails names the binding entry point ByID.
       ByID: vi.fn(runtime.Call.ByID),
       Call: vi.fn(runtime.Call.Call),
     },

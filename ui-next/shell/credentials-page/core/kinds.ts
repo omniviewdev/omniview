@@ -2,7 +2,7 @@
 // gives each its title, fields and formats): the type, its schema and the host's check of the material stay the authority, and a kind may only TIGHTEN them (relabel a field, give it a line, an example or a default, hide a field that may be left empty, make such a field required,
 // hold what is typed to a prefix). It adds no field, changes no secret, and names a type that exists. What the record keeps is the type and its material: a kind is an entry-time choice, and a credential entered by one is told by its type afterwards.
 //
-// Built-in kinds name real products ("Kubernetes bearer token", the help that says a token comes from a service account): this is the page's one file that may, and the vocabulary guard (`packages/kit/eslint/vocabulary.mjs`) says so for this file and its test and for no other.
+// Built-in kinds name real products ("Kubernetes bearer token", the help that says a token comes from a service account): this is the page's one file that may, and the vocabulary guard (`packages/kit/lint/vocabulary.mjs`) says so for this file and its test and for no other.
 
 /** The glyphs a kind's tile is drawn with, which are all in the kit's registry (the compiler holds this list to `IconName` where the page draws them). */
 export type KindIcon = 'cloud' | 'ship' | 'database' | 'square-terminal' | 'git-branch' | 'shield-check' | 'key-round' | 'lock' | 'scroll-text' | 'globe' | 'code' | 'clock';

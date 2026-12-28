@@ -15,7 +15,7 @@ import type { ConnectionsApi } from './connections/api';
 import { windowSeenMoves } from './connections/seenMoves';
 import { productionProblemsApi } from './problems/api';
 import { openExternal } from './openExternal';
-import { appToastDuration } from './notices';
+import { appToastDuration } from './notices/notices';
 import { readRestoreSession } from './restoreSession';
 import { ExtensionAuthority } from './extensions/extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
@@ -35,10 +35,10 @@ import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
 import { refreshLinks } from './graphLinksClient';
-import { type CrashNoticeHost } from './crashNotice';
-import { CrashNoticeBinding } from './hostCrashClient';
+import { type CrashNoticeHost } from './notices/crashNotice';
+import { CrashNoticeBinding } from './notices/hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
-import { type WebviewNoticeSource } from './webviewNotice';
+import { type WebviewNoticeSource } from './notices/webviewNotice';
 import { PluginStore } from './pluginStore';
 import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
@@ -54,7 +54,7 @@ import { createScopeValues, productionReader, productionWatcher } from './scopes
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './extensions/ServesGate';
 import { followSources } from './extensions/followSources';
-import type { SourceChanges } from './sourceChangedNotice';
+import type { SourceChanges } from './notices/sourceChangedNotice';
 import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
 import { listedOf } from '../../shell/activity/leftopen/host';
 import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
@@ -413,7 +413,7 @@ export function PluginHostScreen() {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ earlierTabs: async () => (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });

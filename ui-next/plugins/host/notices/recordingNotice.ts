@@ -1,6 +1,6 @@
-import type { NoticesStore } from '../../shell';
-import { HISTORY_SETTINGS_TARGET } from '../../shell/settings/model/target';
-import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { NoticesStore } from '../../../shell';
+import { HISTORY_SETTINGS_TARGET } from '../../../shell/settings/model/target';
+import type { RecordedStore } from '../../../shell/settings/model/recordedConnections';
 
 // The one notice that recording began. A profile whose history records every connection (`all`, the default) while it is on was never asked: a notice, "Recording connections", with one sentence and Settings, says so once. It is shown the first
 // time a window sees the history on in `all` and has not been told that it was shown, and then it is remembered with the host's settings (`graphHistory.noticed`), so that no window shows it again, in this launch or another. A profile that chose its

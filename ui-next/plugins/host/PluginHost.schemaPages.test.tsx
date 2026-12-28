@@ -154,7 +154,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
   }
 };
 
-/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable conventions/naming-convention */
 /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
 vi.mock('@wailsio/runtime', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -182,7 +182,7 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
     System: { IsDesktop: () => false },
   };
 });
-/* eslint-enable @typescript-eslint/naming-convention */
+/* oxlint-enable conventions/naming-convention */
 /* oxlint-enable typescript/promise-function-async */
 
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
