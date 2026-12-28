@@ -107,10 +107,10 @@ func DiscardPendingSwitchCopy(root string) error {
 	if err != nil || !pending {
 		return err
 	}
-	if err := os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil {
+	if err = os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil {
 		return fmt.Errorf("remove switch seed: %w", err)
 	}
-	if err := os.Remove(root); err != nil {
+	if err = os.Remove(root); err != nil {
 		return fmt.Errorf("remove switch target: %w", err)
 	}
 	return nil

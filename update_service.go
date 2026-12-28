@@ -587,6 +587,40 @@ func (s *UpdateService) ListChannels() ChannelList {
 	return list
 }
 
+// claimSwitchTarget makes the state root of a channel ready for a switch to it. The request of a switch that was never
+// finished goes: the choice made now is the one that counts. A copy is refused when the channel has data. The guard that
+// this needs is held until the returned function is called.
+func claimSwitchTarget(targetRoot, target string, copyCurrentData bool) (_ func() error, err error) {
+	abandoned, err := instance.SwitchCopyPending(targetRoot)
+	if err != nil {
+		return nil, fmt.Errorf("check channel data: %w", err)
+	}
+	if !copyCurrentData && !abandoned {
+		return func() error { return nil }, nil
+	}
+	guard, err := instance.LockSwitchProfile(context.Background(), targetRoot)
+	if err != nil {
+		return nil, fmt.Errorf("acquire channel profile guard: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, guard())
+		}
+	}()
+	if err = instance.DiscardPendingSwitchCopy(targetRoot); err != nil {
+		return nil, fmt.Errorf("discard the earlier switch: %w", err)
+	}
+	if !copyCurrentData {
+		return guard, nil
+	}
+	if _, err = os.Lstat(targetRoot); err == nil {
+		return nil, fmt.Errorf("%s already has its own data; copy is only available for a new channel", target)
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("check channel data: %w", err)
+	}
+	return guard, nil
+}
+
 func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err error) {
 	s.flow.Lock()
 	defer s.flow.Unlock()
@@ -630,36 +664,20 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		return fmt.Errorf("find home directory: %w", err)
 	}
 	targetRoot := filepath.Join(home, releasechannel.StateLabel(target))
-	abandoned, err := instance.SwitchCopyPending(targetRoot)
+	releaseGuard, err := claimSwitchTarget(targetRoot, target, copyCurrentData)
 	if err != nil {
-		return fmt.Errorf("check channel data: %w", err)
+		return err
 	}
-	if copyCurrentData || abandoned {
-		releaseGuard, lockErr := instance.LockSwitchProfile(context.Background(), targetRoot)
-		if lockErr != nil {
-			return fmt.Errorf("acquire channel profile guard: %w", lockErr)
+	defer func() {
+		releaseErr := releaseGuard()
+		switch {
+		case releaseErr == nil:
+		case err != nil:
+			err = errors.Join(err, fmt.Errorf("release channel profile guard: %w", releaseErr))
+		default:
+			log.Printf("release channel profile guard: %v", releaseErr)
 		}
-		defer func() {
-			if releaseErr := releaseGuard(); releaseErr != nil {
-				if err != nil {
-					err = errors.Join(err, fmt.Errorf("release channel profile guard: %w", releaseErr))
-				} else {
-					log.Printf("release channel profile guard: %v", releaseErr)
-				}
-			}
-		}()
-		// The choice made now is the one that counts, not that of a switch that was never finished.
-		if err = instance.DiscardPendingSwitchCopy(targetRoot); err != nil {
-			return fmt.Errorf("discard the earlier switch: %w", err)
-		}
-	}
-	if copyCurrentData {
-		if _, statErr := os.Lstat(targetRoot); statErr == nil {
-			return fmt.Errorf("%s already has its own data; copy is only available for a new channel", target)
-		} else if !os.IsNotExist(statErr) {
-			return fmt.Errorf("check channel data: %w", statErr)
-		}
-	}
+	}()
 	if err = s.provider.SetTarget(target); err != nil {
 		return err
 	}
