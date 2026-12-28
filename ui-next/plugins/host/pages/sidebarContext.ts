@@ -2,9 +2,9 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { ConnectionsHostV1, ContributionV1, PanelHostV1, ScopeDimensionV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { Route } from '../../../shell';
-import { connectionOf, textParamsOf } from '../contributions';
-import type { Published } from '../published';
-import { useScope } from '../scopeHooks';
+import { connectionOf, textParamsOf } from '../context/contributions';
+import type { Published } from '../context/published';
+import { useScope } from '../scopes/scopeHooks';
 import type { ScopeSelectionStore } from '../scopes';
 
 // What the hooks of a plugin's sidebar are told, and what is said to the plugin's author of their answers.

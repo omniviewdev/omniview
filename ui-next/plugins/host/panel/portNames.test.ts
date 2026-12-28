@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConnectionNames } from '../connectionName';
+import { ConnectionNames } from '../connections/connectionName';
 import type { ConnectionsState, ConnectionsStore } from '../connections';
 import { portNamesOf } from './portNames';
 

@@ -6,7 +6,7 @@ import { clipText } from '../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../page/sectionLimits';
 import { copyToClipboard } from '../../../shell';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { pointerOf } from '../pointer';
+import { pointerOf } from '../actions/pointer';
 import { coveredJSON, declaredKey, type Covered } from './conceal';
 import { treeFields, type Said } from './fields';
 import { nameWords } from './words';

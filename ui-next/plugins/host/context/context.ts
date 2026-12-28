@@ -1,22 +1,22 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PageV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { addressKey, addressOfKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
-import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
-import { GRAPH_PAGE, requestOf, type GraphRequest } from '../../graph/route';
-import { useDrawnPage, type Location, type TabId, type TabsStore } from '../../shell';
-import { activePageIn, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type SelectionV1, type TabContextStore, type TabParts } from '../../shell/core/context';
-import type { PanelState, PanelStore } from '../../shell/core/panel';
-import type { TabContext, TabRoute, TabsState } from '../../shell/core/tabs';
-import type { ActionEvidence, ActionHost } from './actions/host';
-import type { ConnectionsStore } from './connections';
-import type { ConnectionsState } from './connections/store';
-import { pageConnection, samePageConnection, type PageConnection } from './context/connection';
+import { addressKey, addressOfKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
+import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { GRAPH_PAGE, requestOf, type GraphRequest } from '../../../graph/route';
+import { useDrawnPage, type Location, type TabId, type TabsStore } from '../../../shell';
+import { activePageIn, derivePageContext, type ActivePage, type PageContextV1, type PageInput, type PageInstance, type PageKindV1, type PanelToolV1, type SelectionV1, type TabContextStore, type TabParts } from '../../../shell/core/context';
+import type { PanelState, PanelStore } from '../../../shell/core/panel';
+import type { TabContext, TabRoute, TabsState } from '../../../shell/core/tabs';
+import type { ActionEvidence, ActionHost } from '../actions/host';
+import type { ConnectionsStore } from '../connections';
+import type { ConnectionsState } from '../connections/store';
+import { pageConnection, samePageConnection, type PageConnection } from './connection';
 import { pageOf, readsNoConnection, routeKey, type PageFrame, type PluginSource } from './contributions';
-import { hostPageOf } from './hostPages';
-import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
-import type { PluginEntry } from '../loader/pluginStore';
+import { hostPageOf } from '../hostPages';
+import { isSchemaPage, SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type { Published } from './published';
-import type { ScopeSelectionStore } from './scopes';
+import type { ScopeSelectionStore } from '../scopes';
 
 // The window's page context: what the person is looking at, worked out once for the window. Two values stand on the pure parts (`shell/core/context`, README.md there):
 //

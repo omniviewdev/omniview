@@ -2,7 +2,7 @@ import type { Approval } from '../../../../packages/omniviewdev-runtime/src/acti
 import type { ActionRequest, PluginActionRequest } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { loadAsking } from '../actions/dialogPart';
 import type { ActionRunner } from '../actions/run';
-import type { PageFacts } from '../context';
+import type { PageFacts } from '../context/context';
 
 /** What the window knows of the page on screen, and puts a question with. */
 export type PageFrontWindow = {

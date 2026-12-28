@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoticesStore, createTabsStore, type TabsStore } from '../../../shell';
 import type { FrameV1, PaletteCommandV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
-import { createContributions, type PluginSource } from '../contributions';
+import { createContributions, type PluginSource } from '../context/contributions';
 import { contributorName, createHostNotices, failureNotice, toastMsOf, type HostNotices } from './notices';
 import { setting } from '../../../shell/settings/model/testing';
 import type { HostCategory } from '../../../shell/settings/model/types';
 import { createHostPalette, type HostPalette } from '../palette/palette';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { Published } from '../published';
+import { Published } from '../context/published';
 
 // What the host does with the failure of a plugin's page command (ch16 S75, S77, S78, S85, S89a; docs/ui-next/status/E0-1.md): the command fails with the host's `apperror`, and the person gets a toast made of the
 // class's words and the plugin's one sentence, whose Retry asks the same command again. The palette is NOT a source (S85: never a toast for palette feedback), and while it is open it holds the stack back (S89a).

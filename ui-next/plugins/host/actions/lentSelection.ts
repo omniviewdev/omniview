@@ -5,7 +5,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, us
 import { identityName, rowName } from '../../../page/rowName';
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import type { ActivityFeed } from '../../../shell/panel/activity';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { namedBy, placeNow, type PlaceHost } from '../detail/detailScope';
 import { bindingLabel } from '../detail/detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding } from '../extensions/extensionAuthority';

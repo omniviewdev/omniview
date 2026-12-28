@@ -9,7 +9,7 @@ import { LIMITS } from '../../../shell/core/notices';
 import { line } from '../../../shell/core/notices/text';
 import type { ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { runBuiltinDelete, type DeleteActionHost } from '../actions/project/delete';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 
 const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;

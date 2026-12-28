@@ -1,6 +1,6 @@
 import { isIconName, type IconName } from '@omniviewdev/kit';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
-import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScopePicker } from '../../shell';
+import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScopePicker } from '../../../shell';
 
 // The ONE place a route's connection KEY becomes something a person reads (C1g). A route carries a connection by a key: the plugin's own id for it (`kind-kind-57a082bd74`), which the tab model compares and a plugin's
 // calls use and which nobody is meant to read. The NAME a person knows the connection by is what the plugin's page says in its scope lane (`FrameV1.scope`). The shell says the name, and where no name is known it says
@@ -25,7 +25,7 @@ export const NAME_MAX = 200;
 
 /**
  * The name a text says: trimmed, and clipped to `NAME_MAX` with the shell's own `clip` (the one every label of a tab's face is clipped with), or `undefined` when it is not text or says nothing. A name comes in here, from a page's lane, from what a window has learned and from
- * the host's own list of connections (`connections/words.ts`), so nothing that is made from a name is longer than `NAME_MAX`: the heading, the path, the tab, Home's rows, the picker's options.
+ * the host's own list of connections (`words.ts`), so nothing that is made from a name is longer than `NAME_MAX`: the heading, the path, the tab, Home's rows, the picker's options.
  */
 export function nameText(value: unknown): string | undefined {
   if (typeof value !== 'string') {

@@ -9,7 +9,7 @@ import { ROWS_REST_MS, type DrawnRows } from '../../../page/drawnRows';
 import type { OwnerDetailStrip } from '../../../page/DetailPage';
 import { useMaybeNotices } from '../../../shell/notices/context';
 import { useActionHost } from '../actions/context';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import { DetailFocus } from './DetailFocus';
 import { awayOf } from './serverAway';
 import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';

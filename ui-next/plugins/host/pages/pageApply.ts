@@ -2,7 +2,7 @@ import type { ActionRequest, ResourceReference, Value } from '@omniviewdev/runti
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { APPLY_ACTION, type PageApplyAdmission, type PageApplyAsk } from '../../loader/pageApplyGate';
 import type { AppliedRecord } from '../actions/host';
-import type { PageFacts } from '../context';
+import type { PageFacts } from '../context/context';
 
 /** What the window knows of the page on screen: its facts (`context.ts`), the record it published, verified (`ActionHost.applyRecord`), and a way to be told when either may have changed. */
 export type PageApplyWindow = {

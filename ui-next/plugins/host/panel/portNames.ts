@@ -1,5 +1,5 @@
 import type { PortNames } from '../../../shell';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import type { ConnectionsStore } from '../connections';
 
 // What the Ports tool reads of the window to name the connection of a forward. The host states a forward's connection by the plugin's own id for it, which is never drawn (`connectionName.ts`); the NAME a person knows it by is the window's:

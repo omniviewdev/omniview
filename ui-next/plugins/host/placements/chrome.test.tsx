@@ -16,7 +16,7 @@ import { staticPanel } from '../../../shell/panel/testing';
 import type { ShellRegistration } from '../../../shell/registration';
 import { Shell } from '../../../shell/Shell';
 import { staticTabs } from '../../../shell/testing';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type * as Chunk from './chrome';

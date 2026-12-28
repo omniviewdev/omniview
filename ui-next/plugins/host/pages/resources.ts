@@ -1,7 +1,7 @@
 import type { LinkActivation, LinkedResource, ResourceLinkHandler } from '@omniviewdev/kit';
 import type { OpenedResource } from '@omniviewdev/runtime/api';
 import { dispositionOf, type Route, type TabsStore } from '../../../shell';
-import { textParamsOf, type PluginSource } from '../contributions';
+import { textParamsOf, type PluginSource } from '../context/contributions';
 import { detailRoute } from '../palette/resourceSearch';
 import { addressOf } from './route';
 

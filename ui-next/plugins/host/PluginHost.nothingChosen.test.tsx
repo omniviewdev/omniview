@@ -7,7 +7,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
-import { iconOfPage } from './contributions';
+import { iconOfPage } from './context/contributions';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

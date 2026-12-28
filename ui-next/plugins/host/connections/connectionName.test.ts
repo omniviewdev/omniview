@@ -1,15 +1,15 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { restoreTabs, STATE_VERSION } from '../../shell/core/tabs';
-import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopePicker } from '../../shell';
+import { restoreTabs, STATE_VERSION } from '../../../shell/core/tabs';
+import { clip, createTabsStore, LIMITS, type Face, type Route, type ShellScopePicker } from '../../../shell';
 import type { FrameV1, ScopeDimensionV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
-import { acme } from '../testing';
+import { acme } from '../../testing';
 import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
-import { createContributions, routeKey, type PluginSource } from './contributions';
-import { connection, connectionStore } from './homeTesting';
-import type { PluginEntry } from '../loader/pluginStore';
-import { Published } from './published';
+import { createContributions, routeKey, type PluginSource } from '../context/contributions';
+import { connection, connectionStore } from '../homeTesting';
+import type { PluginEntry } from '../../loader/pluginStore';
+import { Published } from '../context/published';
 
 // The ONE place a route's connection key becomes something a person reads (C1g). A route carries a connection by a KEY (`kind-kind-57a082bd74`: the plugin's own id for it); the NAME a person knows it by is what the
 // plugin's page says in its scope lane. The shell says the name and never the key, and says nothing where no name is known. These tests hold the naming module, the face the host makes from it, and every
@@ -549,20 +549,20 @@ describe('through the tab model, with a key that is not a name', () => {
 // No code in the shell may build a string a person reads from a route's connection parameter: it says the name (this module) or nothing. A file that reads the parameter at all is named here with what it
 // reads it for, so a new reader is a decision of its author and a reviewer's, never an accident.
 describe('the files that read a route\'s connection parameter', () => {
-  const ROOT = path.resolve(__dirname, '../..');
+  const ROOT = path.resolve(__dirname, '../../..');
   /** The ways a file reads the parameter: the helper, a member (`params.connection`, `params?.connection`, `params['connection']`) and a destructuring of the parameters. */
   const READ = /\bconnectionOf\(|\bparams\??\.connection\b|\bparams\?*\[['"]connection['"]\]|\{[^{}]*\bconnection\b[^{}]*\}\s*=\s*[\w.?]*\bparams\b/;
   const SKIP = /(?:\.test\.tsx?|\.d\.ts)$|[\\/](?:probes|e2e|fixture|testing)[\\/]|[\\/]testing\.tsx?$/;
 
   const ALLOWED: Readonly<Record<string, string>> = {
     'graph/route.ts': 'reads the connection the Graph page is about from its route and writes it back: the key is the plugin\'s id for it, sent to the graph history and compared with the window\'s list, and never drawn (the page says the connection\'s name, which the list gives)',
-    'plugins/host/connectionName.ts': 'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
+    'plugins/host/connections/connectionName.ts': 'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
     'plugins/host/connections/actions.ts': 'changes a tab\'s connection and opens a plugin\'s first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone',
     'plugins/host/connections/moves.tsx': 'finds the pages of a connection that now reaches another system, and writes the key into the route a tab goes back to; the key is compared and carried, never drawn',
     'plugins/host/connections/reach.ts': 'counts the tabs and the live sessions of the bottom panel that are in one connection, for the question a disconnect asks: the number is drawn, never the key',
     'plugins/host/connections/recents.ts': 'remembers which connection a tab was in: the list of connections used last (Home\'s Recent, and the connection a plugin opens in when none is named) is made from the routes of the tabs the window came back with and of the tab on screen; it is never drawn',
     'plugins/host/context/connection.ts': 'resolves the connection of the page on screen once: the key its route names, the key it is read in and the key the loaded list proves, for the window\'s record and its readers; the key is compared, never displayed',
-    'plugins/host/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from; `panelConnectionOf` says the connection a page is read in for the bottom panel',
+    'plugins/host/context/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from; `panelConnectionOf` says the connection a page is read in for the bottom panel',
     'plugins/host/pages/draftPageOf.ts': 'keys the typed text the window keeps to the page, connection and object it was typed at; the key is compared, never displayed',
     'plugins/host/extensions/extensionMenuNavigation.ts': 'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
     'plugins/host/PluginHost.tsx': 'tells a page\'s hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for',
@@ -934,7 +934,7 @@ describe('the faces that are the control of a scope dimension (SC1)', () => {
 });
 
 // N2 of the review of HM3b: a connection NAME of 1,000,000 characters stalled WebKit for more than 45 s in the heading of the overview (the tab clipped it at `LIMITS.scopeLabel`, the heading did not). A name is clipped ONCE, where it comes in, so that no surface of the
-// window (a heading, a path, a tab, a Home row, a picker option) can draw an unclipped one: here the lane a page publishes and the names a window learns. The host's own list is held in `connections/words.test.ts` and `store.test.ts`.
+// window (a heading, a path, a tab, a Home row, a picker option) can draw an unclipped one: here the lane a page publishes and the names a window learns. The host's own list is held in `words.test.ts` and `store.test.ts`.
 describe('a name too long to read (N2)', () => {
   const HUGE = 'n'.repeat(1_000_000);
   const CLIPPED = `${'n'.repeat(NAME_MAX - 1)}…`;

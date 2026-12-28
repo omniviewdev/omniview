@@ -4,7 +4,7 @@ import { useReportSettled, type Route } from '../../../shell';
 import type { PageFrames } from './frameLifetime';
 import { SelectionCleared } from './pageSelection';
 import { askForConnectionPicker } from '../connections/picker';
-import { routeKey } from '../contributions';
+import { routeKey } from '../context/contributions';
 import { useRouteGeneration } from './useRouteGeneration';
 
 type NothingChosenProps = {

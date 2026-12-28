@@ -2,8 +2,8 @@ import { isIconName } from '@omniviewdev/kit';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { TabContext } from '../../../shell/core/tabs';
 import type { RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ConnectionNames } from '../connectionName';
-import type { PluginSource } from '../contributions';
+import type { ConnectionNames } from '../connections/connectionName';
+import type { PluginSource } from '../context/contributions';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { fallbackGlyphOf } from '../../../shell/pluginRail';
 

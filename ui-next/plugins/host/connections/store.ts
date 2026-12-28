@@ -1,6 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { isSilent, silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { nameText } from '../connectionName';
+import { nameText } from './connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';

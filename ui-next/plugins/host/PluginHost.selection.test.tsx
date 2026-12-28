@@ -5,8 +5,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Context from '../../shell/core/context';
 import type { PageContextV1, TabContextStore } from '../../shell/core/context';
-import type * as Page from './context';
-import type { PageContextSource } from './context';
+import type * as Page from './context/context';
+import type { PageContextSource } from './context/context';
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { TabsStore } from '../../shell';
 import { admitOrThrow } from '../contract/admit';
@@ -37,7 +37,7 @@ vi.mock('../../shell/core/context', async (original) => {
   };
 });
 
-vi.mock('./context', async (original) => {
+vi.mock('./context/context', async (original) => {
   const real = await original<typeof Page>();
   return {
     ...real,

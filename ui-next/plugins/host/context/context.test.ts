@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { ResourceAddress } from '@omniviewdev/runtime/ui/v2';
 import type { CustomPageV1, PageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
-import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
-import { createTabsStore, type Description, type Route } from '../../shell';
-import type { TabRoute } from '../../shell/core/tabs';
-import { createTabContextStore, type PageContextV1 } from '../../shell/core/context';
-import { boot, session, tool } from '../../shell/core/panel/testing';
-import { acme, widgetPage, WIDGETS } from '../testing';
-import type { ActionEvidence } from './actions/host';
+import { addressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
+import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { createTabsStore, type Description, type Route } from '../../../shell';
+import type { TabRoute } from '../../../shell/core/tabs';
+import { createTabContextStore, type PageContextV1 } from '../../../shell/core/context';
+import { boot, session, tool } from '../../../shell/core/panel/testing';
+import { acme, widgetPage, WIDGETS } from '../../testing';
+import type { ActionEvidence } from '../actions/host';
 import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
-import { registerHostPage } from './hostPages';
-import { connection, connectionStore, pluginSource } from './homeTesting';
-import type { PluginEntry } from '../loader/pluginStore';
+import { registerHostPage } from '../hostPages';
+import { connection, connectionStore, pluginSource } from '../homeTesting';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';
-import { createScopeSelection } from './scopes';
+import { createScopeSelection } from '../scopes';
 
 // The record of the page on screen for every kind of page, from the window's real stores: the tabs, the plugins, the connections, the scope choice, the per-tab store and the bottom panel. The action host is the one stand-in: it is given the evidence it
-// would project (its own tests are `actions/host.test.ts`), because what is under test here is what the window makes of it.
+// would project (its own tests are `../actions/host.test.ts`), because what is under test here is what the window makes of it.
 
 const Body: CustomPageV1['Body'] = () => null;
 // The host's pages these tests open, as the window registers them: a page of the host is one the host has registered, never a route whose plugin is the host's id.

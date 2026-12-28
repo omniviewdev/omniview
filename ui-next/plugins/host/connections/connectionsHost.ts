@@ -1,7 +1,7 @@
 import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { dispositionOf, platformOf } from '../../shell';
-import type { OpenHow } from '../../shell/core/tabs';
-import { faceOf, isCredentialRefusal, PAGE_SOURCE, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
+import { dispositionOf, platformOf } from '../../../shell';
+import type { OpenHow } from '../../../shell/core/tabs';
+import { faceOf, isCredentialRefusal, PAGE_SOURCE, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from '.';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read
 // the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made

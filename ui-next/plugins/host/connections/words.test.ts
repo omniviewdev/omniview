@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
-import { NAME_MAX } from '../connectionName';
+import { NAME_MAX } from './connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
 import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
 
