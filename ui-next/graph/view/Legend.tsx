@@ -1,4 +1,17 @@
-import { Badge, Icon, IconButton, ListRows, menuTrigger, Sheet, StatusSummary, Text, tip, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
+import {
+  Badge,
+  Icon,
+  IconButton,
+  ListRows,
+  menuTrigger,
+  Sheet,
+  StatusSummary,
+  Text,
+  tip,
+  useMenu,
+  type IconName,
+  type MenuItem,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import { LEGEND } from '../words';
 import styles from './Page.module.css';
@@ -9,9 +22,15 @@ import styles from './Page.module.css';
 const glyph = (name: IconName) => <Icon name={name} size={16} />;
 
 /** The swatch of a band of the axis or a ring of the canvas, drawn as the part draws it. */
-const swatch = (kind: 'hatch' | 'ring' | 'frame' | 'dashed' | 'dotted' | 'line') => <span className={styles.swatch} data-graph-swatch={kind} />;
+const swatch = (kind: 'hatch' | 'ring' | 'frame' | 'dashed' | 'dotted' | 'line') => (
+  <span className={styles.swatch} data-graph-swatch={kind} />
+);
 
-type Row = { readonly id: string; readonly mark: ReactNode; readonly words: { readonly name: string; readonly line?: string } };
+type Row = {
+  readonly id: string;
+  readonly mark: ReactNode;
+  readonly words: { readonly name: string; readonly line?: string };
+};
 type Section = { readonly id: string; readonly title: string; readonly rows: readonly Row[] };
 
 const { rows } = LEGEND;
@@ -24,7 +43,11 @@ const SECTIONS: readonly Section[] = [
       { id: 'not-observed', mark: swatch('hatch'), words: rows.notObserved },
       { id: 'range', mark: '~', words: rows.range },
       { id: 'start', mark: glyph('history'), words: rows.start },
-      { id: 'live', mark: <Badge icon="dot" tone="success" pulse label={rows.live.name} focusable={false} />, words: rows.live },
+      {
+        id: 'live',
+        mark: <Badge icon="dot" tone="success" pulse label={rows.live.name} focusable={false} />,
+        words: rows.live,
+      },
     ],
   },
   {
@@ -54,20 +77,65 @@ const SECTIONS: readonly Section[] = [
       { id: 'by-name', mark: glyph('lock'), words: rows.byName },
       { id: 'sensitive', mark: glyph('shield'), words: rows.sensitive },
       { id: 'at-least', mark: '12+', words: rows.atLeast },
-      { id: 'recording', mark: <Badge icon="dot" tone="success" label={rows.recording.name} focusable={false} />, words: rows.recording },
+      {
+        id: 'recording',
+        mark: <Badge icon="dot" tone="success" label={rows.recording.name} focusable={false} />,
+        words: rows.recording,
+      },
       { id: 'cant-show', mark: glyph('circle-dashed'), words: rows.cantShow },
       { id: 'no-value', mark: '\u2014', words: rows.noValue },
-      { id: 'maybe-incomplete', mark: <Badge icon="circle-dashed" tone="warning" label={rows.maybeIncomplete.name} focusable={false} />, words: rows.maybeIncomplete },
-      { id: 'limit-reached', mark: <StatusSummary label={rows.limitReached.name} items={[{ value: '500+', tone: 'warning' }]} />, words: rows.limitReached },
+      {
+        id: 'maybe-incomplete',
+        mark: (
+          <Badge
+            icon="circle-dashed"
+            tone="warning"
+            label={rows.maybeIncomplete.name}
+            focusable={false}
+          />
+        ),
+        words: rows.maybeIncomplete,
+      },
+      {
+        id: 'limit-reached',
+        mark: (
+          <StatusSummary
+            label={rows.limitReached.name}
+            items={[{ value: '500+', tone: 'warning' }]}
+          />
+        ),
+        words: rows.limitReached,
+      },
     ],
   },
   {
     id: 'query',
     title: LEGEND.query,
     rows: [
-      { id: 'plan-cost', mark: <StatusSummary label={rows.planCost.name} items={[{ value: '7/6', tone: 'warning' }]} />, words: rows.planCost },
-      { id: 'preview-cut', mark: <Badge icon="triangle-alert" tone="warning" label={rows.previewCut.name} focusable={false} />, words: rows.previewCut },
-      { id: 'copy-failed', mark: <Badge icon="ban" tone="warning" label={rows.copyFailed.name} focusable={false} />, words: rows.copyFailed },
+      {
+        id: 'plan-cost',
+        mark: (
+          <StatusSummary label={rows.planCost.name} items={[{ value: '7/6', tone: 'warning' }]} />
+        ),
+        words: rows.planCost,
+      },
+      {
+        id: 'preview-cut',
+        mark: (
+          <Badge
+            icon="triangle-alert"
+            tone="warning"
+            label={rows.previewCut.name}
+            focusable={false}
+          />
+        ),
+        words: rows.previewCut,
+      },
+      {
+        id: 'copy-failed',
+        mark: <Badge icon="ban" tone="warning" label={rows.copyFailed.name} focusable={false} />,
+        words: rows.copyFailed,
+      },
     ],
   },
 ];
@@ -121,7 +189,13 @@ export function PageMenu({ actions = [] }: { readonly actions?: readonly MenuIte
   ]);
   return (
     <>
-      <IconButton icon="ellipsis" label={LEGEND.more} variant="ghost" {...tip(LEGEND.more)} {...menuTrigger(menu)} />
+      <IconButton
+        icon="ellipsis"
+        label={LEGEND.more}
+        variant="ghost"
+        {...tip(LEGEND.more)}
+        {...menuTrigger(menu)}
+      />
       {open ? (
         <LegendSheet
           onClose={() => {

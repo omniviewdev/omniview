@@ -8,4 +8,7 @@ import { graphPageOf, lazyBody } from './page';
 /** Whether this build has a graph history: the window asks once as it starts. A build without the history provider has none, and the page is not offered in it. */
 export const graphHistoryOffer = createHistoryOffer(createGraphReads().info);
 
-export const graphPage = graphPageOf(lazyBody(async () => import('./body')), () => graphHistoryOffer.unavailable());
+export const graphPage = graphPageOf(
+  lazyBody(async () => import('./body')),
+  () => graphHistoryOffer.unavailable(),
+);

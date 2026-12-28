@@ -11,13 +11,20 @@ function setup(opts: { types?: readonly string[]; sampled?: boolean } = {}) {
   const rec = new RecordingRecorder();
   const contexts = new ContextManager(() => time.now());
   const il = new InteractionLatency({
-    env, recorder: rec, getSurface: () => 'resource_list', clock: time, contexts, ids: new IdGenerator(seqRandom(5)), sample: () => opts.sampled ?? true,
+    env,
+    recorder: rec,
+    getSurface: () => 'resource_list',
+    clock: time,
+    contexts,
+    ids: new IdGenerator(seqRandom(5)),
+    sample: () => opts.sampled ?? true,
   });
   il.start();
   return { time, env, rec, contexts, il };
 }
 
-const lat = (rec: RecordingRecorder) => rec.hist.filter((h) => h.name === METRIC.INTERACTION_LATENCY);
+const lat = (rec: RecordingRecorder) =>
+  rec.hist.filter((h) => h.name === METRIC.INTERACTION_LATENCY);
 
 test('rAF fallback: input timeStamp → setTimeout(0) after the next frame', () => {
   const { time, env, rec, contexts } = setup();
@@ -29,7 +36,11 @@ test('rAF fallback: input timeStamp → setTimeout(0) after the next frame', () 
   time.advance(2); // the timeout task runs when due
   assert.equal(lat(rec).length, 1);
   assert.equal(lat(rec)[0].value, 30);
-  assert.deepEqual(lat(rec)[0].attrs, { [ATTR.INTERACTION_TYPE]: 'pointer', [ATTR.UI_SURFACE]: 'resource_list', [ATTR.MEASURE_SOURCE]: 'raf' });
+  assert.deepEqual(lat(rec)[0].attrs, {
+    [ATTR.INTERACTION_TYPE]: 'pointer',
+    [ATTR.UI_SURFACE]: 'resource_list',
+    [ATTR.MEASURE_SOURCE]: 'raf',
+  });
   const span = rec.spans[0];
   assert.equal(span.name, SPAN.INTERACTION);
   assert.equal(span.traceId, amb.ctx.traceId);
@@ -46,7 +57,13 @@ test('several inputs before one frame share a rAF, each from its own timestamp; 
   assert.equal(env.pendingRaf(), 1);
   env.frame(6);
   time.advance(0);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['key', 16], ['pointer', 6]]);
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]),
+    [
+      ['key', 16],
+      ['pointer', 6],
+    ],
+  );
 });
 
 test('hidden window: no rAF ever fires, so measurements are dropped instead of hanging', () => {
@@ -68,7 +85,10 @@ test('hidden window: no rAF ever fires, so measurements are dropped instead of h
   assert.equal(env.pendingRaf(), 1, 'the next input arms a frame of its own');
   env.frame(12);
   time.advance(0);
-  assert.deepEqual(lat(rec).map((h) => h.value), [12]);
+  assert.deepEqual(
+    lat(rec).map((h) => h.value),
+    [12],
+  );
 });
 
 test('an input after the frame but before its post-frame task waits for its own frame', () => {
@@ -78,10 +98,20 @@ test('an input after the frame but before its post-frame task waits for its own 
   env.emit('window', 'keydown');
   assert.equal(env.pendingRaf(), 1, 'the keydown armed the next frame');
   time.advance(0);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['pointer', 16]], 'the post-frame task records only its frame\'s input');
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]),
+    [['pointer', 16]],
+    "the post-frame task records only its frame's input",
+  );
   env.frame(10);
   time.advance(0);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['pointer', 16], ['key', 10]]);
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]),
+    [
+      ['pointer', 16],
+      ['key', 10],
+    ],
+  );
 });
 
 test('stop cancels the fallback frame and its post-frame task; a restart measures afresh', () => {
@@ -101,7 +131,10 @@ test('stop cancels the fallback frame and its post-frame task; a restart measure
   assert.equal(env.pendingRaf(), 1, 'the restart arms its own frame');
   env.frame(20);
   time.advance(0);
-  assert.deepEqual(lat(rec).map((h) => h.value), [20]);
+  assert.deepEqual(
+    lat(rec).map((h) => h.value),
+    [20],
+  );
 });
 
 test('a future-epoch timeStamp is not trusted', () => {
@@ -127,10 +160,13 @@ test('Event Timing (WebView2): uses entry durations, max over the interaction; u
   assert.equal(env.pendingRaf(), 0, 'no rAF work when Event Timing exists');
   time.advance(1000);
   time.advance(1000);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value, h.attrs[ATTR.MEASURE_SOURCE]]), [
-    ['pointer', 152, 'event_timing'],
-    ['key', 8, 'event_timing'],
-  ]);
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value, h.attrs[ATTR.MEASURE_SOURCE]]),
+    [
+      ['pointer', 152, 'event_timing'],
+      ['key', 8, 'event_timing'],
+    ],
+  );
 });
 
 test('Event Timing: a slow pointerup or click whose pointerdown had no entry counts for that interaction', () => {
@@ -146,10 +182,14 @@ test('Event Timing: a slow pointerup or click whose pointerdown had no entry cou
   ]);
   time.advance(1000);
   time.advance(1000);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [
-    ['pointer', 8],
-    ['pointer', 200],
-  ], `the earlier interaction (${t0}) stays fast; the later one records the max of its click and pointerup`);
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]),
+    [
+      ['pointer', 8],
+      ['pointer', 200],
+    ],
+    `the earlier interaction (${t0}) stays fast; the later one records the max of its click and pointerup`,
+  );
 });
 
 test('unsampled interactions keep their span only when slow', () => {
@@ -199,9 +239,14 @@ test('Event Timing: a slow keyup whose keydown had no entry counts for that key 
   const { time, env, rec } = setup({ types: ['event'], sampled: false });
   env.emit('window', 'keydown'); // fast: no keydown entry
   const t0 = time.perf;
-  FakePerformanceObserver.deliver('event', [{ entryType: 'event', name: 'keyup', startTime: t0 + 60, duration: 200, interactionId: 4 }]);
+  FakePerformanceObserver.deliver('event', [
+    { entryType: 'event', name: 'keyup', startTime: t0 + 60, duration: 200, interactionId: 4 },
+  ]);
   time.advance(1000);
-  assert.deepEqual(lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]), [['key', 200]]);
+  assert.deepEqual(
+    lat(rec).map((h) => [h.attrs[ATTR.INTERACTION_TYPE], h.value]),
+    [['key', 200]],
+  );
   assert.equal(rec.spans.length, 1, 'the unsampled interaction keeps its slow span');
   assert.equal(rec.spans[0].attrs[ATTR.SAMPLING_REASON], 'slow');
 });
@@ -211,7 +256,11 @@ test('stop clears the ambient context it set, and leaves one set since by someon
   env.emit('window', 'pointerdown');
   assert.equal(contexts.active()?.via, 'ambient');
   il.stop();
-  assert.equal(contexts.active(), undefined, 'a call after an off → on switch does not join the discarded interaction');
+  assert.equal(
+    contexts.active(),
+    undefined,
+    'a call after an off → on switch does not join the discarded interaction',
+  );
 
   il.start();
   env.emit('window', 'pointerdown');

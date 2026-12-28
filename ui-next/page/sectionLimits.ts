@@ -75,8 +75,30 @@ const MEMBERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   stats: [...COMMON, 'items', 'columns'],
   meters: [...COMMON, 'items'],
   bar: [...COMMON, 'label', 'parts', 'max', 'legend'],
-  chart: [...COMMON, 'label', 'series', 'range', 'format', 'min', 'max', 'thresholds', 'height', 'needsSource', 'loading'],
-  buckets: [...COMMON, 'label', 'bucketMs', 'series', 'range', 'format', 'max', 'thresholds', 'height'],
+  chart: [
+    ...COMMON,
+    'label',
+    'series',
+    'range',
+    'format',
+    'min',
+    'max',
+    'thresholds',
+    'height',
+    'needsSource',
+    'loading',
+  ],
+  buckets: [
+    ...COMMON,
+    'label',
+    'bucketMs',
+    'series',
+    'range',
+    'format',
+    'max',
+    'thresholds',
+    'height',
+  ],
   donut: [...COMMON, 'label', 'parts', 'center', 'centerNote', 'legend'],
 });
 
@@ -89,7 +111,10 @@ export function forgetKindRefusal(): void {
 }
 
 /** The lists already taken, by the plugin's array: a table keeps its rows and its columns while the plugin gives the same arrays, so the page hands it the same lists. */
-const taken = new WeakMap<readonly unknown[], { readonly limit: number; readonly length: number; readonly list: readonly unknown[] }>();
+const taken = new WeakMap<
+  readonly unknown[],
+  { readonly limit: number; readonly length: number; readonly list: readonly unknown[] }
+>();
 
 /** The first `limit` members of a list, taken with the language's own `slice` (the plugin's array may say another): nothing when it is not a list or cannot be read. */
 export function firstOf(value: unknown, limit: number): readonly unknown[] | undefined {
@@ -103,7 +128,11 @@ export function firstOf(value: unknown, limit: number): readonly unknown[] | und
   }
 
   try {
-    const list = Array.prototype.slice.call<readonly unknown[], [number, number], unknown[]>(value, 0, limit);
+    const list = Array.prototype.slice.call<readonly unknown[], [number, number], unknown[]>(
+      value,
+      0,
+      limit,
+    );
     taken.set(value, { limit, length: value.length, list });
     return list;
   } catch {
@@ -128,7 +157,11 @@ const timeOf = (point: unknown): number => Number(own(point, 'timeMs'));
  * The series of a chart with the latest `latest` points of each. The parts of a stack, whose buckets are `bucketMs` long, all start where the most cut one does: a bar with a part missing would be shorter than its amount. Half a bucket is what
  * the kit allows between the starts of one bucket.
  */
-function latestOf(series: readonly unknown[], latest: number, bucketMs: number | undefined): readonly unknown[] {
+function latestOf(
+  series: readonly unknown[],
+  latest: number,
+  bucketMs: number | undefined,
+): readonly unknown[] {
   const how = `${String(latest)}/${String(bucketMs)}`;
   const kept = cutSeries.get(series) ?? new Map<string, readonly unknown[]>();
   const known = kept.get(how);
@@ -140,7 +173,10 @@ function latestOf(series: readonly unknown[], latest: number, bucketMs: number |
   if (bucketMs !== undefined) {
     for (const one of series) {
       const points = pointsOf(one);
-      since = points.length > latest ? Math.max(since, timeOf(points[points.length - latest]) - bucketMs / 2) : since;
+      since =
+        points.length > latest
+          ? Math.max(since, timeOf(points[points.length - latest]) - bucketMs / 2)
+          : since;
     }
   }
 
@@ -153,14 +189,28 @@ function latestOf(series: readonly unknown[], latest: number, bucketMs: number |
 
     return first === 0
       ? one
-      : Object.fromEntries([...OF_SERIES.map((name) => [name, own(one, name)]), ['points', Array.prototype.slice.call(points, first)]].filter(([, member]) => member !== undefined));
+      : Object.fromEntries(
+          [
+            ...OF_SERIES.map((name) => [name, own(one, name)]),
+            ['points', Array.prototype.slice.call(points, first)],
+          ].filter(([, member]) => member !== undefined),
+        );
   });
   cutSeries.set(series, kept.set(how, list));
   return list;
 }
 
 /** What the page draws of the series of a chart, with `budget` points left for the view. `bucketMs`: they are the parts of a stack. */
-function boundSeries(given: readonly unknown[], stacked: boolean, bucketMs: unknown, budget: number): { readonly series: readonly unknown[] | undefined; readonly points: number; readonly cut: Partial<Cut> } {
+function boundSeries(
+  given: readonly unknown[],
+  stacked: boolean,
+  bucketMs: unknown,
+  budget: number,
+): {
+  readonly series: readonly unknown[] | undefined;
+  readonly points: number;
+  readonly cut: Partial<Cut>;
+} {
   const hidden = given.length - SECTION_LIMITS.series;
   if (hidden > 0 && stacked) {
     return { series: undefined, points: 0, cut: { unstackable: given.length } };
@@ -176,7 +226,8 @@ function boundSeries(given: readonly unknown[], stacked: boolean, bucketMs: unkn
     lengths.push(pointsOf(one).length);
   }
 
-  const totalOf = (latest: number) => lengths.reduce((sum, length) => sum + Math.min(length, latest), 0);
+  const totalOf = (latest: number) =>
+    lengths.reduce((sum, length) => sum + Math.min(length, latest), 0);
   const fits = totalOf(SECTION_LIMITS.points) <= budget;
   const latest = fits ? SECTION_LIMITS.points : Math.floor(budget / series.length);
   if (latest === 0) {
@@ -185,7 +236,9 @@ function boundSeries(given: readonly unknown[], stacked: boolean, bucketMs: unkn
 
   const earlier = lengths.some((length) => length > latest);
   return {
-    series: earlier ? latestOf(series, latest, stacked && typeof bucketMs === 'number' ? bucketMs : undefined) : series,
+    series: earlier
+      ? latestOf(series, latest, stacked && typeof bucketMs === 'number' ? bucketMs : undefined)
+      : series,
     points: totalOf(latest),
     cut: { ...(hidden > 0 ? { hiddenSeries: hidden } : {}), ...(earlier ? { earlier } : {}) },
   };
@@ -204,8 +257,19 @@ export function limitSections(view: unknown): LimitedSections {
   const kept: DetailSection[] = [];
   for (const section of firstOf(view, SECTION_LIMITS.sections) ?? []) {
     const kind = own(section, 'kind');
-    if (typeof section !== 'object' || section === null || typeof kind !== 'string' || !Object.hasOwn(MEMBERS, kind)) {
-      if (typeof section === 'object' && section !== null && kind === undefined && 'kind' in section && !toldOfKind) {
+    if (
+      typeof section !== 'object' ||
+      section === null ||
+      typeof kind !== 'string' ||
+      !Object.hasOwn(MEMBERS, kind)
+    ) {
+      if (
+        typeof section === 'object' &&
+        section !== null &&
+        kind === undefined &&
+        'kind' in section &&
+        !toldOfKind
+      ) {
         toldOfKind = true;
         console.warn('[detail] a section of a view was refused: kind');
       }
@@ -216,10 +280,19 @@ export function limitSections(view: unknown): LimitedSections {
     const names = MEMBERS[kind] ?? [];
     if (kind !== 'kv' && kind !== 'list' && kind !== 'table') {
       // A kind that holds no rows: the page's own value of it, member by member.
-      const mine = Object.fromEntries([...names.map((name) => [name, own(section, name)]), ['kind', kind]].filter(([, member]) => member !== undefined)) as Record<string, unknown>;
+      const mine = Object.fromEntries(
+        [...names.map((name) => [name, own(section, name)]), ['kind', kind]].filter(
+          ([, member]) => member !== undefined,
+        ),
+      ) as Record<string, unknown>;
       if ((kind === 'chart' || kind === 'buckets') && Array.isArray(mine.series)) {
         try {
-          const { series, points, cut } = boundSeries(mine.series, kind === 'buckets', mine.bucketMs, pointsLeft);
+          const { series, points, cut } = boundSeries(
+            mine.series,
+            kind === 'buckets',
+            mine.bucketMs,
+            pointsLeft,
+          );
           pointsLeft -= points;
           mine.series = series;
           if (Object.keys(cut).length > 0) {
@@ -236,10 +309,20 @@ export function limitSections(view: unknown): LimitedSections {
     }
 
     const given: unknown = own(section, 'rows');
-    const cap = kind === 'kv' ? SECTION_LIMITS.pairs : kind === 'list' ? SECTION_LIMITS.listRows : SECTION_LIMITS.tableRows;
+    const cap =
+      kind === 'kv'
+        ? SECTION_LIMITS.pairs
+        : kind === 'list'
+          ? SECTION_LIMITS.listRows
+          : SECTION_LIMITS.tableRows;
     const columnsGiven: unknown = kind === 'table' ? own(section, 'columns') : undefined;
     const columns = firstOf(columnsGiven, SECTION_LIMITS.columns);
-    const perRow = kind === 'list' ? CELLS_OF_LIST_ROW : kind === 'table' ? Math.max(1, columns?.length ?? 0) : 1;
+    const perRow =
+      kind === 'list'
+        ? CELLS_OF_LIST_ROW
+        : kind === 'table'
+          ? Math.max(1, columns?.length ?? 0)
+          : 1;
     const total = Array.isArray(given) ? (given as readonly unknown[]).length : 0;
     const shown = Math.min(total, cap, Math.floor(budget / perRow));
     if (shown === 0 && total > 0) {
@@ -249,9 +332,19 @@ export function limitSections(view: unknown): LimitedSections {
     const rows = firstOf(given, shown);
     budget -= (rows?.length ?? 0) * perRow;
     // The page's own value of the section: a plain object of the members it reads, no more. One cast, for what `Object.fromEntries` cannot type.
-    const mine = Object.fromEntries([...names.map((name) => [name, own(section, name)]), ['kind', kind], ['rows', rows], ...(kind === 'table' ? [['columns', columns]] : [])].filter(([, member]) => member !== undefined)) as unknown as DetailSection;
+    const mine = Object.fromEntries(
+      [
+        ...names.map((name) => [name, own(section, name)]),
+        ['kind', kind],
+        ['rows', rows],
+        ...(kind === 'table' ? [['columns', columns]] : []),
+      ].filter(([, member]) => member !== undefined),
+    ) as unknown as DetailSection;
     const hiddenRows = rows === undefined ? 0 : total - rows.length;
-    const hiddenColumns = columns === undefined || !Array.isArray(columnsGiven) ? 0 : (columnsGiven as readonly unknown[]).length - columns.length;
+    const hiddenColumns =
+      columns === undefined || !Array.isArray(columnsGiven)
+        ? 0
+        : (columnsGiven as readonly unknown[]).length - columns.length;
     if (hiddenRows > 0 || hiddenColumns > 0) {
       cuts.set(mine, { hiddenRows, hiddenColumns });
     }

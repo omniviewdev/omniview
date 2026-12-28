@@ -11,7 +11,15 @@ const TABS: readonly TabsItem[] = [
 ];
 
 /** `id` is the strip's base id, the one the panel that it switches has too: it is made for each page, since several tabs of the page may be mounted at once. */
-export function ViewTabs({ id, model, state }: { readonly id: string; readonly model: GraphModel; readonly state: GraphSnapshot }) {
+export function ViewTabs({
+  id,
+  model,
+  state,
+}: {
+  readonly id: string;
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+}) {
   return (
     <Tabs
       id={id}

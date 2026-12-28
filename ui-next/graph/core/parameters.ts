@@ -27,7 +27,8 @@ export function parametersOf(text: string): readonly Parameter[] {
 }
 
 /** A name like `constructor` must be bound by the person, never by the prototype. */
-export const draftOf = (drafts: Drafts, name: string): string => Object.hasOwn(drafts, name) ? drafts[name] ?? '' : '';
+export const draftOf = (drafts: Drafts, name: string): string =>
+  Object.hasOwn(drafts, name) ? (drafts[name] ?? '') : '';
 
 type Bindings =
   | { readonly ok: true; readonly params?: Readonly<Record<string, unknown>> }
@@ -38,7 +39,17 @@ function refused(text: string, { name, start }: Parameter, message: string): Bin
   const lines = text.slice(0, start).split('\n');
   const line = lines.length;
   const column = Array.from(lines.at(-1) ?? '').length + 1;
-  return { ok: false, parameter: name, diagnostic: { message, line, column, endLine: line, endColumn: column + 1 + Array.from(name).length } };
+  return {
+    ok: false,
+    parameter: name,
+    diagnostic: {
+      message,
+      line,
+      column,
+      endLine: line,
+      endColumn: column + 1 + Array.from(name).length,
+    },
+  };
 }
 
 class UnsafeInteger extends RangeError {}
@@ -58,7 +69,11 @@ function checkedValue(_key: string, value: unknown): unknown {
   return value;
 }
 
-function parseDraft(json: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: (name: string) => string } {
+function parseDraft(
+  json: string,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly message: (name: string) => string } {
   try {
     return { ok: true, value: JSON.parse(json, checkedValue) as unknown };
   } catch (error) {
@@ -66,13 +81,20 @@ function parseDraft(json: string): { readonly ok: true; readonly value: unknown 
       throw error;
     }
 
-    return { ok: false, message: error instanceof UnsafeInteger ? STATEMENT.parameters.unsafe : STATEMENT.parameters.invalid };
+    return {
+      ok: false,
+      message:
+        error instanceof UnsafeInteger ? STATEMENT.parameters.unsafe : STATEMENT.parameters.invalid,
+    };
   }
 }
 
 /** Bound the tab's overflow, not the text being edited. When escapes or whitespace alone exceed the allowance,
  * keep each complete value independently. A missing or unfinished sibling must not discard another value. */
-export function keptDrafts(drafts: Drafts, entries: ReadonlyArray<readonly [string, string]>): Drafts {
+export function keptDrafts(
+  drafts: Drafts,
+  entries: ReadonlyArray<readonly [string, string]>,
+): Drafts {
   if (entries.reduce((size, [, json]) => size + json.length, 0) <= PARAMETER_BYTES) {
     return drafts;
   }
@@ -102,7 +124,11 @@ export function keptDrafts(drafts: Drafts, entries: ReadonlyArray<readonly [stri
 }
 
 /** Bind only the names this text uses. Measure the object as it will be sent, including the keys and JSON punctuation. */
-export function bindingsOf(text: string, drafts: Drafts, parameters = parametersOf(text)): Bindings {
+export function bindingsOf(
+  text: string,
+  drafts: Drafts,
+  parameters = parametersOf(text),
+): Bindings {
   if (parameters.length === 0) {
     return { ok: true };
   }

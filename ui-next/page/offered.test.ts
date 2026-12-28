@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { forgetOffered, MAX_OFFERED_LISTS, offeredCount, recallOffered, rememberOffered } from './offered';
+import {
+  forgetOffered,
+  MAX_OFFERED_LISTS,
+  offeredCount,
+  recallOffered,
+  rememberOffered,
+} from './offered';
 
 afterEach(forgetOffered);
 

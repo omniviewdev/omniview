@@ -6,13 +6,24 @@ import { COLUMNS } from './vocabulary';
 // kinds at its two ends. Then where the caret is: what is being typed and the kind of name the grammar expects there. All pure, and read from the text only: nothing is asked of anything else.
 
 /** A piece of the text, what the grammar makes of it, and where the statement is before and after it. */
-export type Classified = LexToken & { readonly role: Role; readonly before: Position; readonly after: Position };
+export type Classified = LexToken & {
+  readonly role: Role;
+  readonly before: Position;
+  readonly after: Position;
+};
 
 /** What a pattern variable or procedure column stands for: a node (with its known kind) or a relationship. */
-export type Binding = { readonly kind: 'node'; readonly label: string | undefined } | { readonly kind: 'rel' };
+export type Binding =
+  | { readonly kind: 'node'; readonly label: string | undefined }
+  | { readonly kind: 'rel' };
 
 /** A relationship of a pattern: where its brackets are (the end is the length of the text while they are not closed), and the labels of the nodes at its two ends, where they have one. */
-export type Site = { readonly start: number; end: number; readonly left: string | undefined; right: string | undefined };
+export type Site = {
+  readonly start: number;
+  end: number;
+  readonly left: string | undefined;
+  right: string | undefined;
+};
 
 export type Analysis = {
   readonly text: string;
@@ -24,13 +35,14 @@ export type Analysis = {
 /** What an open bracket has seen so far: the variable and the label of a node, the relationship that a `[` opened. */
 type Facts = { readonly kind: FrameKind; variable?: string; label?: string; site?: Site };
 
-const isName = (token: LexToken | undefined): token is LexToken => token !== undefined && (token.kind === 'word' || token.kind === 'name');
+const isName = (token: LexToken | undefined): token is LexToken =>
+  token !== undefined && (token.kind === 'word' || token.kind === 'name');
 
 const NODE: Binding = { kind: 'node', label: undefined };
 const EDGE: Binding = { kind: 'rel' };
 
 function columnOf(name: string): Binding | undefined {
-  return Object.hasOwn(COLUMNS, name) ? COLUMNS[name] === 'rel' ? EDGE : NODE : undefined;
+  return Object.hasOwn(COLUMNS, name) ? (COLUMNS[name] === 'rel' ? EDGE : NODE) : undefined;
 }
 
 export function analyse(text: string): Analysis {
@@ -45,7 +57,11 @@ export function analyse(text: string): Analysis {
   const { tokens: pieces } = lex(text);
   for (const [index, piece] of pieces.entries()) {
     const before = position;
-    const { role, position: after } = advance(before, { kind: piece.kind, text: text.slice(piece.start, piece.end), next: nextOf(text, pieces, index) });
+    const { role, position: after } = advance(before, {
+      kind: piece.kind,
+      text: text.slice(piece.start, piece.end),
+      next: nextOf(text, pieces, index),
+    });
     position = after;
     tokens.push({ ...piece, role, before, after });
 
@@ -70,7 +86,10 @@ export function analyse(text: string): Analysis {
     if (after.frames.length > before.frames.length) {
       const kind = top(after);
       if (kind !== undefined) {
-        const site: Site | undefined = kind === 'rel' ? { start: piece.start, end: text.length, left: lastLabel, right: undefined } : undefined;
+        const site: Site | undefined =
+          kind === 'rel'
+            ? { start: piece.start, end: text.length, left: lastLabel, right: undefined }
+            : undefined;
         if (site !== undefined) {
           sites.push(site);
         }
@@ -105,7 +124,10 @@ export function analyse(text: string): Analysis {
     }
 
     // Another part of the pattern, or another clause, starts with no node before it.
-    if (role === 'keyword' || (piece.kind === 'punct' && after.frames.length === 0 && text.charAt(piece.start) === ',')) {
+    if (
+      role === 'keyword' ||
+      (piece.kind === 'punct' && after.frames.length === 0 && text.charAt(piece.start) === ',')
+    ) {
       lastLabel = undefined;
       waiting = undefined;
     }
@@ -118,7 +140,12 @@ export function analyse(text: string): Analysis {
 export type Quote = 'none' | 'inside' | 'unclosed';
 
 /** What a completion replaces: the units of the text from where the word being typed begins to where it ends, and how it is quoted. */
-export type Spot = { readonly start: number; readonly end: number; readonly quote: Quote; readonly mark: string };
+export type Spot = {
+  readonly start: number;
+  readonly end: number;
+  readonly quote: Quote;
+  readonly mark: string;
+};
 
 /** The kind of name the grammar expects at the caret, with what is known of where it is. */
 export type Context =
@@ -126,9 +153,20 @@ export type Context =
   /** The label of a node pattern: a kind. */
   | { readonly kind: 'label'; readonly spot: Spot }
   /** The type of a relationship, with the labels of the nodes at its ends that the pattern gives. */
-  | { readonly kind: 'type'; readonly spot: Spot; readonly left: string | undefined; readonly right: string | undefined }
+  | {
+      readonly kind: 'type';
+      readonly spot: Spot;
+      readonly left: string | undefined;
+      readonly right: string | undefined;
+    }
   /** A property of a variable: after `n.`. Only a MATCH condition restricts what may be tested; a YIELD condition reads the returned values. */
-  | { readonly kind: 'property'; readonly spot: Spot; readonly variable: string; readonly binding: Binding | undefined; readonly where: boolean }
+  | {
+      readonly kind: 'property';
+      readonly spot: Spot;
+      readonly variable: string;
+      readonly binding: Binding | undefined;
+      readonly where: boolean;
+    }
   /** A label key of a node: after `n.labels.`. */
   | { readonly kind: 'labelKey'; readonly spot: Spot; readonly label: string | undefined }
   /** The key of the map of a node pattern. */
@@ -158,7 +196,11 @@ function chainBefore(analysis: Analysis, dot: number): readonly string[] {
     names.unshift(nameOf(analysis.text, token));
     mark = adjacent(analysis.tokens, index, -1);
     const before = analysis.tokens[mark];
-    if (before === undefined || analysis.text.charAt(before.start) !== '.' || before.kind !== 'punct') {
+    if (
+      before === undefined ||
+      analysis.text.charAt(before.start) !== '.' ||
+      before.kind !== 'punct'
+    ) {
       return names;
     }
   }
@@ -167,7 +209,13 @@ function chainBefore(analysis: Analysis, dot: number): readonly string[] {
 }
 
 /** The context of a caret that is where the grammar is at `position`, with `previous` the index of the piece before the name being typed. */
-function contextAfter(analysis: Analysis, position: Position, previous: number, spot: Spot, offset: number): Context {
+function contextAfter(
+  analysis: Analysis,
+  position: Position,
+  previous: number,
+  spot: Spot,
+  offset: number,
+): Context {
   const frame = top(position);
   if (position.prev === 'colon' && frame === 'node') {
     return { kind: 'label', spot };
@@ -181,13 +229,17 @@ function contextAfter(analysis: Analysis, position: Position, previous: number, 
   if (position.prev === 'colon' && frame === 'map' && position.clause === 'call') {
     const colon = adjacent(analysis.tokens, previous + 1, -1);
     const key = analysis.tokens[adjacent(analysis.tokens, colon, -1)];
-    return isName(key) && nameOf(analysis.text, key) === 'facet' ? { kind: 'facet', spot } : { kind: 'none' };
+    return isName(key) && nameOf(analysis.text, key) === 'facet'
+      ? { kind: 'facet', spot }
+      : { kind: 'none' };
   }
 
   if (position.prev === 'dot') {
     const chain = chainBefore(analysis, adjacent(analysis.tokens, previous + 1, -1));
     if (position.clause === 'call' && frame === undefined) {
-      return chain.length === 1 && chain[0]?.toLowerCase() === 'graph' ? { kind: 'procedure', spot, qualified: false } : { kind: 'none' };
+      return chain.length === 1 && chain[0]?.toLowerCase() === 'graph'
+        ? { kind: 'procedure', spot, qualified: false }
+        : { kind: 'none' };
     }
 
     const [variable, ...path] = chain;
@@ -200,18 +252,28 @@ function contextAfter(analysis: Analysis, position: Position, previous: number, 
       return { kind: 'property', spot, variable, binding, where: position.clause === 'where' };
     }
 
-    return path.length === 1 && path[0] === 'labels' && binding?.kind !== 'rel' ? { kind: 'labelKey', spot, label: binding?.kind === 'node' ? binding.label : undefined } : { kind: 'none' };
+    return path.length === 1 && path[0] === 'labels' && binding?.kind !== 'rel'
+      ? { kind: 'labelKey', spot, label: binding?.kind === 'node' ? binding.label : undefined }
+      : { kind: 'none' };
   }
 
   if (position.clause === 'call' && frame === undefined && position.prev === 'clause') {
     return { kind: 'procedure', spot, qualified: true };
   }
 
-  if (position.clause === 'asOf' && frame === undefined && (position.prev === 'clause' || position.prev === 'operator')) {
+  if (
+    position.clause === 'asOf' &&
+    frame === undefined &&
+    (position.prev === 'clause' || position.prev === 'operator')
+  ) {
     return { kind: 'time', spot, duration: position.prev === 'operator' };
   }
 
-  if (frame === 'map' && (position.prev === 'open' || position.prev === 'operator') && position.frames.at(-2) === 'node') {
+  if (
+    frame === 'map' &&
+    (position.prev === 'open' || position.prev === 'operator') &&
+    position.frames.at(-2) === 'node'
+  ) {
     return { kind: 'mapKey', spot };
   }
 
@@ -234,12 +296,23 @@ export function contextAt(analysis: Analysis, offset: number): Context {
   const token = tokens[found];
   if (token !== undefined && isInside(text, token, offset)) {
     if (token.kind === 'word') {
-      return contextAfter(analysis, token.before, found - 1, { start: token.start, end: token.end, quote: 'none', mark: '' }, offset);
+      return contextAfter(
+        analysis,
+        token.before,
+        found - 1,
+        { start: token.start, end: token.end, quote: 'none', mark: '' },
+        offset,
+      );
     }
 
     if (token.kind === 'name' || token.kind === 'string') {
       const mark = text.charAt(token.start);
-      const spot: Spot = { start: token.start + 1, end: token.open ? token.end : token.end - 1, quote: token.open ? 'unclosed' : 'inside', mark };
+      const spot: Spot = {
+        start: token.start + 1,
+        end: token.open ? token.end : token.end - 1,
+        quote: token.open ? 'unclosed' : 'inside',
+        mark,
+      };
       const context = contextAfter(analysis, token.before, found - 1, spot, offset);
       return token.kind === 'name' || context.kind === 'facet' ? context : { kind: 'none' };
     }

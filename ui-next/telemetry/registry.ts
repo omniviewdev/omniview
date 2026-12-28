@@ -79,14 +79,9 @@ export type UiSurface = UISurface;
 /** `omniview.query.category`: the closed category of a failed query's key (queryFailure.ts). */
 export type QueryCategory = RegistryQueryCategory;
 
-export const SPAN = {
-  INTERACTION: Span.UIInteraction,
-  BINDING: Span.BindingCall,
-} as const;
+export const SPAN = { INTERACTION: Span.UIInteraction, BINDING: Span.BindingCall } as const;
 
-export const EVENT = {
-  UI_ERROR: Event.UIError,
-} as const;
+export const EVENT = { UI_ERROR: Event.UIError } as const;
 
 export const METRIC = {
   BINDING_DURATION: Metric.BindingDuration,
@@ -101,32 +96,44 @@ export const METRIC = {
   PLUGIN_REJECTED: Metric.TelemetryPluginRejected,
 } as const;
 
-export type MetricDef = { readonly instrument: 'histogram' | 'counter'; readonly unit: string; readonly bounds?: readonly number[] };
+export type MetricDef = {
+  readonly instrument: 'histogram' | 'counter';
+  readonly unit: string;
+  readonly bounds?: readonly number[];
+};
 
 /**
  * The page's metrics with their registry instrument, unit and buckets. The host refuses a histogram whose bounds are not the registry's
  * buckets exactly, so they are read from the generated module, never written here. Only counters and histograms are aggregated in the page.
  */
-export const METRICS: Readonly<Record<string, MetricDef>> = Object.freeze(Object.fromEntries(
-  Object.values(METRIC).flatMap((name): Array<[string, MetricDef]> => {
-    const info = Metrics[name];
-    if (info.instrument === 'histogram') {
-      return [[name, { instrument: 'histogram', unit: info.unit, bounds: info.buckets ?? [] }]];
-    }
+export const METRICS: Readonly<Record<string, MetricDef>> = Object.freeze(
+  Object.fromEntries(
+    Object.values(METRIC).flatMap((name): Array<[string, MetricDef]> => {
+      const info = Metrics[name];
+      if (info.instrument === 'histogram') {
+        return [[name, { instrument: 'histogram', unit: info.unit, bounds: info.buckets ?? [] }]];
+      }
 
-    if (info.instrument === 'counter') {
-      return [[name, { instrument: 'counter', unit: info.unit }]];
-    }
+      if (info.instrument === 'counter') {
+        return [[name, { instrument: 'counter', unit: info.unit }]];
+      }
 
-    return [];
-  }),
-));
+      return [];
+    }),
+  ),
+);
 
 /** Long frame threshold (contract 7). */
 export const LONG_FRAME_MS = 50;
 
 /** Span/event name prefixes a plugin may never declare: they belong to the host. */
-export const HOST_RESERVED_PREFIXES = ['omniview.', 'ui.', 'binding.', 'frontend.', 'telemetry.'] as const;
+export const HOST_RESERVED_PREFIXES = [
+  'omniview.',
+  'ui.',
+  'binding.',
+  'frontend.',
+  'telemetry.',
+] as const;
 
 /** The plugin id shape the host's IngestFrontend accepts for `plugin_id` (`frontendIDPattern`); a record with any other value is refused whole. */
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;

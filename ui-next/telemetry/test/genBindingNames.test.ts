@@ -28,9 +28,19 @@ export function Log(level: string, msg: string, fields: { [_ in string]?: any })
 }`;
 
 test('parses generated modules and api.ts re-exports', () => {
-  assert.deepEqual(methodsFromModule(GENERATED), [['Ingest', 623015471], ['List', 11], ['GetState', 2822783534], ['ListStates', 3392737293], ['Log', 7]]);
-  const api = 'export * as TelemetryClient from \'./bindings/github.com/x/internal/telemetry/telemetrybinding\';\nexport * as ResourceClient from \'./resource/v2/client\';';
-  assert.deepEqual([...serviceNamesFromApi(api)], [['bindings/github.com/x/internal/telemetry/telemetrybinding', 'TelemetryClient']]);
+  assert.deepEqual(methodsFromModule(GENERATED), [
+    ['Ingest', 623015471],
+    ['List', 11],
+    ['GetState', 2822783534],
+    ['ListStates', 3392737293],
+    ['Log', 7],
+  ]);
+  const api =
+    "export * as TelemetryClient from './bindings/github.com/x/internal/telemetry/telemetrybinding';\nexport * as ResourceClient from './resource/v2/client';";
+  assert.deepEqual(
+    [...serviceNamesFromApi(api)],
+    [['bindings/github.com/x/internal/telemetry/telemetrybinding', 'TelemetryClient']],
+  );
 });
 
 test('builds the id table with api names and package-qualified fallbacks', () => {
@@ -38,10 +48,22 @@ test('builds the id table with api names and package-qualified fallbacks', () =>
   try {
     mkdirSync(join(dir, 'bindings/github.com/x/internal/telemetry'), { recursive: true });
     mkdirSync(join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource'), { recursive: true });
-    writeFileSync(join(dir, 'api.ts'), 'export * as TelemetryClient from \'./bindings/github.com/x/internal/telemetry/telemetrybinding\';\n');
-    writeFileSync(join(dir, 'bindings/github.com/x/internal/telemetry/telemetrybinding.ts'), GENERATED);
-    writeFileSync(join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource/servicewrapper.ts'), 'export function Get(a: string): P {\n    return $Call.ByID(42, a);\n}');
-    writeFileSync(join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource/models.ts'), 'export function NotABinding() { return $Call.ByID(1); }');
+    writeFileSync(
+      join(dir, 'api.ts'),
+      "export * as TelemetryClient from './bindings/github.com/x/internal/telemetry/telemetrybinding';\n",
+    );
+    writeFileSync(
+      join(dir, 'bindings/github.com/x/internal/telemetry/telemetrybinding.ts'),
+      GENERATED,
+    );
+    writeFileSync(
+      join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource/servicewrapper.ts'),
+      'export function Get(a: string): P {\n    return $Call.ByID(42, a);\n}',
+    );
+    writeFileSync(
+      join(dir, 'bindings/github.com/x/backend/pkg/plugin/resource/models.ts'),
+      'export function NotABinding() { return $Call.ByID(1); }',
+    );
     const { table, collisions } = buildTable(dir);
     assert.deepEqual(collisions, []);
     assert.deepEqual(table, {

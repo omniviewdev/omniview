@@ -100,12 +100,22 @@ export class PageStartup {
   }
 
   /** For tests and stats: the marks held now and whether the record went. */
-  state(): { readonly marks: Readonly<Partial<Record<StartupMarkName, number>>>; readonly done: boolean; readonly waiting: boolean } {
+  state(): {
+    readonly marks: Readonly<Partial<Record<StartupMarkName, number>>>;
+    readonly done: boolean;
+    readonly waiting: boolean;
+  } {
     return { marks: { ...this.#marks }, done: this.#done, waiting: this.#frame !== undefined };
   }
 
   #waitForPaint(): void {
-    if (!this.#settled || this.#level === undefined || this.#level === 'off' || this.#frame !== undefined || this.#marks.ui_interactive !== undefined) {
+    if (
+      !this.#settled ||
+      this.#level === undefined ||
+      this.#level === 'off' ||
+      this.#frame !== undefined ||
+      this.#marks.ui_interactive !== undefined
+    ) {
       return;
     }
 
@@ -120,12 +130,23 @@ export class PageStartup {
   }
 
   #trySend(): void {
-    if (this.#done || this.#send === undefined || this.#level === undefined || this.#level === 'off' || this.#marks.ui_interactive === undefined) {
+    if (
+      this.#done ||
+      this.#send === undefined ||
+      this.#level === undefined ||
+      this.#level === 'off' ||
+      this.#marks.ui_interactive === undefined
+    ) {
       return;
     }
 
     this.#done = true;
-    this.#send({ kind: 'startup', name: STARTUP_RECORD_NAME, timeOriginMs: this.#env.timeOrigin, marks: { ...this.#marks } });
+    this.#send({
+      kind: 'startup',
+      name: STARTUP_RECORD_NAME,
+      timeOriginMs: this.#env.timeOrigin,
+      marks: { ...this.#marks },
+    });
   }
 
   #stop(): void {
@@ -162,7 +183,8 @@ const MAIN_START = typeof performance === 'undefined' ? undefined : performance.
 const pageEnv = browserStartupEnv();
 
 /** This window's startup marks: `js.main.start` is taken as main.tsx's first import is evaluated. */
-export const pageStartup: PageStartup | undefined = pageEnv === undefined ? undefined : new PageStartup(pageEnv);
+export const pageStartup: PageStartup | undefined =
+  pageEnv === undefined ? undefined : new PageStartup(pageEnv);
 if (MAIN_START !== undefined) {
   pageStartup?.mark('js.main.start', MAIN_START);
 }

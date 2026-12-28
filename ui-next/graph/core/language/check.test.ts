@@ -11,7 +11,11 @@ function lane() {
   const check = createCheck(clock.timers, reads.statement);
   const target = { pluginID: PLUGIN, route: { connection: CONNECTION } };
   const edit = (text: string) => {
-    check.schedule(() => ({ target, text, params: { pick: 2 }, maxRows: 100, at: '1000000' }), answer, failed);
+    check.schedule(
+      () => ({ target, text, params: { pick: 2 }, maxRows: 100, at: '1000000' }),
+      answer,
+      failed,
+    );
   };
 
   return { clock, check, edit, answer, failed, reads: calls.statement, target };
@@ -22,7 +26,13 @@ describe('the check lane', () => {
     const { clock, check, edit, answer, failed, reads } = lane();
     edit('MATCH (w) RETURN w');
     clock.rest();
-    const error = { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'no', code: 'FORBIDDEN' };
+    const error = {
+      type: 'omniview:resource/forbidden',
+      title: 'Access denied',
+      status: 403,
+      detail: 'no',
+      code: 'FORBIDDEN',
+    };
     reads[0]?.reject(error);
     await Promise.resolve();
     await Promise.resolve();
@@ -45,7 +55,14 @@ describe('the check lane', () => {
     clock.advance(499);
     expect(reads).toHaveLength(0);
     clock.advance(1);
-    expect(reads[0]?.request).toEqual({ target, text: 'MATCH (w) RETURN w LIMIT $pick', params: { pick: 2 }, at: '1000000', maxRows: 100, explain: true });
+    expect(reads[0]?.request).toEqual({
+      target,
+      text: 'MATCH (w) RETURN w LIMIT $pick',
+      params: { pick: 2 },
+      at: '1000000',
+      maxRows: 100,
+      explain: true,
+    });
     reads[0]?.resolve(answerRows([], []));
     await Promise.resolve();
     expect(answer).toHaveBeenCalledWith(null);
@@ -61,7 +78,14 @@ describe('the check lane', () => {
     expect(reads[0]?.cancelled()).toBe(true);
     edit('MATCH (w) RETURN w.nme');
     clock.rest();
-    const current = { code: 'UNKNOWN_PROPERTY', message: 'nme', line: 1, column: 20, endLine: 1, endColumn: 23 };
+    const current = {
+      code: 'UNKNOWN_PROPERTY',
+      message: 'nme',
+      line: 1,
+      column: 20,
+      endLine: 1,
+      endColumn: 23,
+    };
     reads[1]?.resolve({ envelopeVersion: 0, envelope: null, diagnostic: current, skipped: [] });
     reads[0]?.resolve(refusal('Stale', 1, 1));
     await Promise.resolve();

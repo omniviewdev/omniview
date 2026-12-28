@@ -45,8 +45,13 @@ export class PlacementBoundary extends Component<BoundaryProps, BoundaryState> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
-  static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState): Partial<BoundaryState> | null {
-    return props.resetKey === state.resetKey ? null : { resetKey: props.resetKey, error: undefined };
+  static getDerivedStateFromProps(
+    props: BoundaryProps,
+    state: BoundaryState,
+  ): Partial<BoundaryState> | null {
+    return props.resetKey === state.resetKey
+      ? null
+      : { resetKey: props.resetKey, error: undefined };
   }
 
   declare context: PlacementReport | undefined;
@@ -73,6 +78,8 @@ export class PlacementBoundary extends Component<BoundaryProps, BoundaryState> {
   };
 
   render(): ReactNode {
-    return this.state.error === undefined ? this.props.children : this.props.fallback(this.retry, this.state.error);
+    return this.state.error === undefined
+      ? this.props.children
+      : this.props.fallback(this.retry, this.state.error);
   }
 }

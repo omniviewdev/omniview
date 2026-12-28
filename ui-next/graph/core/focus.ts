@@ -1,10 +1,17 @@
-import { boundedLabel, subjectFromJSON, type SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import {
+  boundedLabel,
+  subjectFromJSON,
+  type SubjectV1,
+} from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { sameRequest, type GraphRequest } from '../route';
 import type { NodeInspector } from './inspector';
 import type { GraphSnapshot } from './model';
 
 /** What the focus is read from: the page's own selection and what says whether what is drawn can be taken as the graph now. */
-export type FocusState = Pick<GraphSnapshot, 'request' | 'selection' | 'inspector' | 'following' | 'current' | 'compare'>;
+export type FocusState = Pick<
+  GraphSnapshot,
+  'request' | 'selection' | 'inspector' | 'following' | 'current' | 'compare'
+>;
 
 /** The resource of a node of the scene, as the model holds it. */
 export type FocusedResource = NodeInspector['node']['resource'];
@@ -20,14 +27,28 @@ export type FocusedResource = NodeInspector['node']['resource'];
  * only because the other could not observe it (`unknown`), and what is there as two objects (`replaced`).
  * None for a node of another plugin than the page's: a resource subject names no plugin, so the record would read it as one of the page's own.
  */
-export function selectedResourceOf(state: FocusState, drawn: GraphRequest): FocusedResource | undefined {
+export function selectedResourceOf(
+  state: FocusState,
+  drawn: GraphRequest,
+): FocusedResource | undefined {
   const { request, selection, inspector, following, current, compare } = state;
-  if (!sameRequest(request, drawn) || !following || !current || selection?.kind !== 'node' || inspector?.kind !== 'node') {
+  if (
+    !sameRequest(request, drawn) ||
+    !following ||
+    !current ||
+    selection?.kind !== 'node' ||
+    inspector?.kind !== 'node'
+  ) {
     return undefined;
   }
 
   const { node } = inspector;
-  if (node.state !== 'live' || node.unresolved || node.unobserved || node.resource.pluginID !== request.plugin) {
+  if (
+    node.state !== 'live' ||
+    node.unresolved ||
+    node.unobserved ||
+    node.resource.pluginID !== request.plugin
+  ) {
     return undefined;
   }
 
@@ -37,7 +58,11 @@ export function selectedResourceOf(state: FocusState, drawn: GraphRequest): Focu
     }
 
     const { data } = compare.view;
-    if (data.unknown.has(node.id) || data.replaced.has(node.id) || data.marks.nodes.get(node.id) === 'removed') {
+    if (
+      data.unknown.has(node.id) ||
+      data.replaced.has(node.id) ||
+      data.marks.nodes.get(node.id) === 'removed'
+    ) {
       return undefined;
     }
   }

@@ -8,7 +8,10 @@ import { Results } from './Results';
 const DIMENSIONS = ['rounds', 'operations', 'anchors', 'rows'] as const;
 
 /** A zero ceiling is a real limit. An unbounded caller has no denominator. */
-function marksOf(cost: GraphStatementCost, budget: GraphStatementBudget | undefined): readonly StatusSummaryItem[] {
+function marksOf(
+  cost: GraphStatementCost,
+  budget: GraphStatementBudget | undefined,
+): readonly StatusSummaryItem[] {
   return DIMENSIONS.map((key) => {
     const limit = budget === undefined || budget.unbounded ? undefined : budget[key];
     const used = grouped(cost[key]);
@@ -20,13 +23,20 @@ function marksOf(cost: GraphStatementCost, budget: GraphStatementBudget | undefi
   });
 }
 
-type Props = ComponentProps<typeof Results> & { readonly cost: GraphStatementCost | undefined; readonly budget: GraphStatementBudget | undefined };
+type Props = ComponentProps<typeof Results> & {
+  readonly cost: GraphStatementCost | undefined;
+  readonly budget: GraphStatementBudget | undefined;
+};
 
 /** The same grid as a run, with the four bounds beside the plan that produced them. */
 export default function Plan({ cost, budget, ...table }: Props) {
   return (
     <>
-      {cost === undefined ? null : <div className={styles.answerMarks}><StatusSummary label={STATEMENT.cost.label} items={marksOf(cost, budget)} /></div>}
+      {cost === undefined ? null : (
+        <div className={styles.answerMarks}>
+          <StatusSummary label={STATEMENT.cost.label} items={marksOf(cost, budget)} />
+        </div>
+      )}
       <Results {...table} />
     </>
   );

@@ -14,8 +14,14 @@ const ARMING_MS = 700;
  * `refusedNos` counts the noes that the host took none of yet, as its window had only just appeared: each holds the answers back for the moment too, so that the press
  * does not look taken.
  */
-export function useArmed(lines: string, refusedNos = 0): { readonly isArmed: boolean; readonly isHeld: boolean } {
-  const [state, setState] = useState<{ readonly lines: string; readonly guard: 'away' | 'held' | 'armed' }>({ lines, guard: 'held' });
+export function useArmed(
+  lines: string,
+  refusedNos = 0,
+): { readonly isArmed: boolean; readonly isHeld: boolean } {
+  const [state, setState] = useState<{
+    readonly lines: string;
+    readonly guard: 'away' | 'held' | 'armed';
+  }>({ lines, guard: 'held' });
   const isRefused = useRefusedNo(refusedNos);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
