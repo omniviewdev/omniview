@@ -157,6 +157,43 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('a list the host refuses while a connection is changing', () => {
+  const CHANGING = envelope({ type: 'omniview:resource/unavailable', title: 'Unavailable', status: 503, code: 'UNAVAILABLE', detail: 'Connection configuration is changing.' });
+
+  it('is asked again by the window itself, and is not said to have failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('is said to have failed where the host goes on refusing it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    for (const read of [1, 2, 3, 4]) {
+      world.reads[read].reject(wails(CHANGING));
+      await flush();
+      world.timers.at(-1)?.run();
+      await flush();
+    }
+
+    expect(world.reads).toHaveLength(5);
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, connections: [{ key: 'main' }] });
+  });
+});
+
 describe('a hold the host says ahead of its list', () => {
   it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
     let say: (plugin: string, key: string, held: boolean) => void = () => undefined;

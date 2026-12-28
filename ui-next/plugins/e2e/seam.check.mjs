@@ -1047,6 +1047,11 @@ const REFUSED_ON_PURPOSE = new Set();
 const VERIFIED_EXTENSION_COMMAND_REFUSALS = new WeakMap();
 const RUNTIME_ALLOW = [
   {
+    phases: ['extensions'],
+    reason: "scenario x replaces the plugin while a window is open: the host refuses a read of the list of connections that falls inside the change (503 UNAVAILABLE, `Connection configuration is changing.`), and the window asks again by itself (connections/store.ts)",
+    test: (failure) => failure.status === 503 && (failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.GetAllConnectionStates"`) || failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'GetAllConnectionStates'))},`)) && failure.answered.includes('Connection configuration is changing.'),
+  },
+  {
     phases: null,
     reason: 'a plugin with no bundle is a named state (scenario e): every page load asks for the bundle of each installed plugin and the host answers 400 for the one that has none',
     test: (failure) => failure.status === 400 && failure.path === `/_/plugins/${MISSING}/assets/entry.js`,

@@ -95,6 +95,12 @@ export type ConnectionsStoreOptions = {
 
 /** How long a burst of events is gathered before the one read it asks for. */
 const COALESCE_MS = 100;
+/**
+ * How long after each refusal a read of the list is asked again, before the list is said to have failed. The host refuses the WHOLE list while one connection's configuration is changing (`UNAVAILABLE`), or where one
+ * started or stopped while it was read (`RESET_REQUIRED`): both pass, and no event need follow.
+ */
+const ASK_AGAIN_MS = [250, 1000, 3000];
+const PASSES: ReadonlySet<unknown> = new Set(['UNAVAILABLE', 'RESET_REQUIRED']);
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
 
@@ -262,10 +268,32 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     publish();
   };
 
+  /** The host's list, asked again where it was refused for what passes. A read that a later one has answered for, or a window that left, asks no more. */
+  const states = async (generation: number) => {
+    for (const ms of ASK_AGAIN_MS) {
+      try {
+        return await api.states();
+      } catch (error) {
+        if (!PASSES.has(parseAppError(error).code)) {
+          throw error;
+        }
+
+        await new Promise<void>((resolve) => {
+          schedule(resolve, ms);
+        });
+        if (generation <= newest) {
+          throw error;
+        }
+      }
+    }
+
+    return api.states();
+  };
+
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
     try {
-      let listed = flatten(await api.states());
+      let listed = flatten(await states(generation));
       // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
       // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
       if (!moves && listed.some((entry) => entry.latest)) {
