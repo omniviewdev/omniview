@@ -31,6 +31,7 @@ func newCachedTestService(t *testing.T) (*UpdateService, *feedRequestCounts, fun
 		return &UpdateService{
 			updater: newTestUpdater(t, provider, testNightlyCurrent), provider: provider, configured: true,
 			channel: "nightly", root: root, version: testNightlyCurrent, appDir: filepath.Dir(exe),
+			prepareEnd: nothingEnds,
 			updateMode: func() string { return coresettings.UpdateModeCheckOnly },
 		}
 	}
