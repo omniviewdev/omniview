@@ -1799,16 +1799,16 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 	}
 
 	// A plugin that is still reading its connections has said none yet: the host's availability view (data sources, agents) does
-	// without it, as without any that could not say its states.
-	if discovery {
-		c.pluginsMu.RLock()
-		for pluginID, state := range c.plugins {
-			if state.reading.Load() {
-				delete(listed, pluginID)
-			}
+	// without it, as without any that could not say its states. A row of a plugin that is gone, which a start or a stop that
+	// is answered after it can write, is nobody's: it fails no read of the others.
+	c.pluginsMu.RLock()
+	for pluginID := range listed {
+		state := c.plugins[pluginID]
+		if state == nil || discovery && state.reading.Load() {
+			delete(listed, pluginID)
 		}
-		c.pluginsMu.RUnlock()
 	}
+	c.pluginsMu.RUnlock()
 
 	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
 	if only != "" {

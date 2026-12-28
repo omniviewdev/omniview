@@ -538,11 +538,18 @@ func TestConnectionStateAggregateCancellationStopsNativeRead(t *testing.T) {
 	}
 }
 
-func TestConnectionStateAggregateDoesNotHideMissingProvider(t *testing.T) {
+// A row of a plugin that is gone, which a start or a stop answered after it can write, is nobody's: it is not told as a stopped
+// connection, and fails no other plugin's read.
+func TestConnectionStateAggregateLeavesOutAPluginThatIsGone(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	ctrl.connections["p1"] = []types.Connection{{ID: "conn"}}
 	ctrl.connections["missing"] = []types.Connection{{ID: "conn"}}
 	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-	if states != nil || requireAppError(t, err).Type != apperror.TypePluginNotFound {
+	if err != nil || len(states["p1"]) != 1 {
+		t.Fatalf("the row of a gone plugin failed the read: %v, %v", states, err)
+	}
+	if _, told := states["missing"]; told {
 		t.Fatal("missing provider became a stopped connection")
 	}
 }
