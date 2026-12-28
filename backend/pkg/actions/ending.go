@@ -342,6 +342,8 @@ type Ending struct {
 	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on. What is unsaved is lost on the person's
 	// yes alone: with something unsaved and no window that could ask about it, the end is refused. A build that has no window at all goes on.
 	Certain bool
+	// Unattended says that no person asked for it: where nobody can be asked, it ends no terminal.
+	Unattended bool
 	// Cures says that a person ends it to have it work again, as they reload a plugin that hangs: where no operation runs, a question that cannot
 	// be shown does not keep them from it.
 	Cures bool
@@ -411,14 +413,19 @@ type Endings struct {
 
 	mu sync.Mutex
 	// named is what the last dialog of an uninstall said of each plugin, until its uninstall. mu guards it.
-	named map[string]AlsoEnds
+	named map[string]uninstallAnswer
 	open  *openEnd
 	line  []*waitingEnd // In the order they came.
 }
 
+type uninstallAnswer struct {
+	also AlsoEnds
+	at   time.Time
+}
+
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, named: map[string]AlsoEnds{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, named: map[string]uninstallAnswer{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
@@ -586,7 +593,7 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 				e.endsUnasked(also)
 				return nil
 			}
-			return apperror.ConfirmationUnavailable()
+			return apperror.ConfirmationUnavailableOver(also.String())
 		case endDenied, endRestate:
 		}
 		return endDeclined()
@@ -729,7 +736,11 @@ func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan
 		decided, _ := e.runs.decided(ending.Scope)
 		whole := !decided && ending.Scope.ConnectionID == ""
 		if whole {
-			if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
+			now := e.alsoEnds(ending.Scope)
+			if e.ask == nil && ending.Unattended && !named.covers(now) {
+				return nil, apperror.ConfirmationUnavailableOver(now.String())
+			}
+			if !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
 				if err := e.confirmAlsoEnds(ctx, ending, now, again); err != nil {
 					return nil, err
 				}
@@ -1249,6 +1260,9 @@ func countOf(operations []RunningOperation, one, many string) string {
 // pluginNameRunes keeps the name of a plugin on one line of a question.
 const pluginNameRunes = 48
 
+// uninstallAnswerLife is how long the answer of an uninstall's dialog stands for the press that follows it. After that the host asks itself.
+const uninstallAnswerLife = time.Minute
+
 // nameOf is the name of a plugin without quotation marks: they would end the quotation that it stands in.
 func (e *Endings) nameOf(pluginID string) string {
 	if e.PluginName != nil {
@@ -1290,7 +1304,7 @@ func (e *Endings) NameForUninstall(pluginID string) AlsoEnds {
 	also := e.alsoEnds(EndScope{PluginID: pluginID, ConnectionID: "", Removes: true})
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.named[pluginID] = also
+	e.named[pluginID] = uninstallAnswer{also, time.Now()}
 	return also
 }
 
@@ -1298,11 +1312,17 @@ func (e *Endings) NameForUninstall(pluginID string) AlsoEnds {
 // An uninstall asks of what ends beside the operations only where that is more than its dialog named (NameForUninstall).
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
-	ending := Ending{Scope: scope, Verb: verb, Do: do, Certain: false, Cures: do == "reload" || do == "restart"}
+	person, again := invocation.IsByPerson(ctx), do == "reload" || do == "restart"
+	ending := Ending{
+		Scope: scope, Verb: verb, Do: do, Certain: false,
+		Unattended: !person && (again || do == "rebuild" || do == "stop"), Cures: person && again,
+	}
 	var named AlsoEnds
 	if do == "uninstall" {
 		e.mu.Lock()
-		named = e.named[pluginID]
+		if answer := e.named[pluginID]; time.Since(answer.at) <= uninstallAnswerLife {
+			named = answer.also
+		}
 		delete(e.named, pluginID)
 		e.mu.Unlock()
 	}

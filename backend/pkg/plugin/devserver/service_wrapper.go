@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // ServiceWrapper exposes only frontend-safe methods of devserver.DevServerManager.
@@ -25,7 +27,7 @@ func (s *ServiceWrapper) ServiceShutdown() error {
 }
 func (s *ServiceWrapper) RebuildPlugin(ctx context.Context, pluginID string) error {
 	if s.PrepareEnd != nil {
-		asking := ctx
+		asking := invocation.ByPerson(ctx)
 		// Asked between the build and the reload: a build that fails ends nothing.
 		ctx = WithReloadGate(ctx, func() (func(), error) { return s.PrepareEnd(asking, pluginID, "Rebuild plugin", "rebuild") })
 	}

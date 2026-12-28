@@ -4,10 +4,13 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -156,7 +159,7 @@ func TestAReloadWithNoWindowToAskInGoesOnOverTheTerminals(t *testing.T) {
 	var said []string
 	endings.Warn = func(message string) { said = append(said, message) }
 
-	release, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Reload plugin", "reload")
+	release, err := endings.PreparePlugin(invocation.ByPerson(t.Context()), pipelineGuardPlugin, "Reload plugin", "reload")
 
 	require.NoError(t, err)
 	release()
@@ -204,7 +207,7 @@ func TestAReloadWhoseQuestionCannotBeShownGoesOnOverTheTerminals(t *testing.T) {
 		var said []string
 		endings.Warn = func(message string) { said = append(said, message) }
 
-		release, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Plugin", do)
+		release, err := endings.PreparePlugin(invocation.ByPerson(t.Context()), pipelineGuardPlugin, "Plugin", do)
 
 		if !goes {
 			require.Error(t, err, do)
@@ -214,4 +217,62 @@ func TestAReloadWhoseQuestionCannotBeShownGoesOnOverTheTerminals(t *testing.T) {
 		release()
 		require.Equal(t, []string{"no window could ask about what else ends: 1 terminal"}, said, do)
 	}
+}
+
+// An agent, an automation or a developer tool ends nobody's terminals where nobody can be asked: it is told what would have ended. Where nothing
+// but the plugin ends, it needs no question.
+func TestWhatNoPersonAskedForEndsNoTerminalUnasked(t *testing.T) {
+	for name, window := range map[string]EndWindow{"no window": nil, "a window that fails": &endWindow{broken: context.DeadlineExceeded}} {
+		for _, do := range []string{"reload", "restart", "rebuild", "stop"} {
+			for _, running := range []bool{false, true} {
+				var hub *Hub
+				if running {
+					hub = startEndRun(t, sdkaction.CancellationStop).hub
+				} else {
+					hub = newTrackedStopFixture(t, "", true).hub
+				}
+				endings, ends := NewEndings(hub, window), &countedEnds{}
+				endings.AlsoEnds = ends.now
+				ends.terminals.Store(1)
+
+				_, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Plugin", do)
+
+				require.Equal(t, apperror.CodeConfirmationUnavailable, endCode(t, err), "%s, %s, an operation runs: %v", name, do, running)
+				if window == nil || !running {
+					require.ErrorContains(t, err, "1 terminal", "%s, %s", name, do)
+				}
+				require.Empty(t, hub.runs.ending, "nothing is held after a refusal")
+
+				if !running {
+					ends.terminals.Store(0)
+					release, idleErr := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Plugin", do)
+					require.NoError(t, idleErr)
+					release()
+				}
+			}
+		}
+	}
+}
+
+// The answer of an uninstall's dialog is for the press that follows. One that was cancelled a while ago is no yes to another try.
+func TestTheAnswerOfAnUninstallsDialogDoesNotLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		endings := NewEndings(newTrackedStopFixture(t, "", true).hub, &endWindow{broken: context.DeadlineExceeded})
+		endings.AlsoEnds = func(string, string) AlsoEnds { return AlsoEnds{{Noun: "terminal", Count: 1}} }
+		uninstall := func() error {
+			release, err := endings.PreparePlugin(invocation.ByPerson(t.Context()), pipelineGuardPlugin, "Uninstall plugin", "uninstall")
+			if err == nil {
+				release()
+			}
+			return err
+		}
+
+		endings.NameForUninstall(pipelineGuardPlugin)
+		time.Sleep(uninstallAnswerLife)
+		require.NoError(t, uninstall())
+
+		endings.NameForUninstall(pipelineGuardPlugin)
+		time.Sleep(uninstallAnswerLife + time.Second)
+		require.Error(t, uninstall())
+	})
 }
