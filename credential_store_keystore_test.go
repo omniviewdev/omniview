@@ -43,7 +43,7 @@ func TestADescriptorThatIsNotExactlyAProductionInstanceGetsNoKeystore(t *testing
 		"no kind":                    with(func(d *devcontract.InstanceDescriptor) { d.Kind = "" }),
 		"the local channel":          with(func(d *devcontract.InstanceDescriptor) { d.Channel = "local" }),
 		"a channel that is no one's": with(func(d *devcontract.InstanceDescriptor) { d.Channel = "beta" }),
-		"a workspace":                with(func(d *devcontract.InstanceDescriptor) { d.WorkspaceID = credentialTestWorkspace }),
+		"a workspace":                with(func(d *devcontract.InstanceDescriptor) { d.WorkspaceID = hostCredentialTestWorkspace }),
 		"a relative state root":      with(func(d *devcontract.InstanceDescriptor) { d.StateRoot = "state" }),
 		"the zero descriptor":        {},
 	} {

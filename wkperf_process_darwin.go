@@ -14,8 +14,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/omniviewdev/omniview/internal/wkperf"
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 const wkPerfProcessStage = "host.webkit.process.sample"
@@ -142,20 +143,7 @@ func readWKPerfPID(pid int) (cpuNS, rss uint64, ok bool) {
 	return uint64(native.user_cpu_ns) + uint64(native.system_cpu_ns), uint64(native.rss_bytes), true
 }
 
-// wkperfPluginsOf lists the running plugins' processes that the host verified as its own.
-func wkperfPluginsOf(manager wkperfPluginProcesses) func() []wkperf.PluginProcess {
-	return func() []wkperf.PluginProcess {
-		var plugins []wkperf.PluginProcess
-		for _, entry := range manager.GetPluginProcesses() {
-			if entry.Ownership == "verified" && entry.Identity != nil {
-				plugins = append(plugins, wkperf.PluginProcess{ID: entry.PluginID, PID: entry.Identity.PID})
-			}
-		}
-		return plugins
-	}
-}
-
-func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkperf.Recorder, plugins wkperfPluginProcesses) func() {
+func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkperf.Recorder, plugins func() []wkperf.PluginProcess) func() {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -164,7 +152,7 @@ func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkp
 		defer ticker.Stop()
 		result := make(chan wkPerfTimedProcesses, 1)
 		var webContent, gpu wkPerfProcessIdentity
-		source := &wkperf.ProcessSource{Read: readWKPerfPID, Plugins: wkperfPluginsOf(plugins)}
+		source := &wkperf.ProcessSource{Read: readWKPerfPID, Plugins: plugins}
 		for {
 			// Queue at most one AppKit read. The app may stop its event loop
 			// before servicing a read, so shutdown cannot wait on the callback.
