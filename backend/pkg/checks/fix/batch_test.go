@@ -30,7 +30,7 @@ func newBulk(t *testing.T) *bulk {
 	b.listed[0].Bulk = true
 	b.object = func(finding string) string { return finding }
 	b.several = func(ctx context.Context, build actions.FixPass) (actions.FixesOutcome, error) {
-		members, skipped, err := build(ctx)
+		members, skipped, err := build(ctx, false)
 		if err != nil {
 			return actions.FixesOutcome{}, err
 		}
@@ -171,6 +171,70 @@ func TestAFindingOfSeveralIsJudgedAgainJustBeforeItsWrite(t *testing.T) {
 
 	require.NoError(t, err)
 	require.ErrorContains(t, refused, "The check does not fire on it now.")
+}
+
+// From the yes on no run of several waits for approval: not while each is made again, and not while it waits for its turn.
+func TestARunOfSeveralReadsAsApprovedFromTheYesOn(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	stands := func() []fix.State {
+		var states []fix.State
+		for _, one := range chosen("finding-1", "finding-2") {
+			state, err := c.UnderWay(window(t), one.Finding)
+			require.NoError(t, err)
+			runs, err := c.Runs(window(t), one.Finding)
+			require.NoError(t, err)
+			require.Len(t, runs, 1)
+			assert.Equal(t, state, runs[0].State)
+			states = append(states, state)
+		}
+		return states
+	}
+	both := func(state fix.State) []fix.State { return []fix.State{state, state} }
+	b.several = func(ctx context.Context, build actions.FixPass) (actions.FixesOutcome, error) {
+		// The first yes does not hold: the person is asked again.
+		for _, approved := range []bool{false, true, false, true} {
+			members, _, err := build(ctx, approved)
+			require.NoError(t, err)
+			require.Len(t, members, 2)
+			if !approved {
+				assert.Equal(t, both(fix.StateAsking), stands())
+				continue
+			}
+			assert.Equal(t, both(fix.StateRunning), stands())
+			b.members = members
+		}
+		b.members[0].Began("record-one")
+		require.NoError(t, b.members[0].Run.Fence(t.Context()))
+		assert.Equal(t, both(fix.StateRunning), stands())
+		return actions.FixesOutcome{Record: "batch-1", Done: true}, nil
+	}
+
+	several, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
+
+	require.NoError(t, err)
+	assert.True(t, several.Done)
+	state, err := c.UnderWay(window(t), chosen("finding-2")[0].Finding)
+	require.NoError(t, err)
+	assert.Empty(t, state, "nothing was run for it")
+}
+
+// The hub tells a finding that needs no write any more by the answer of its fence.
+func TestTheFenceOfASettledFindingSaysSo(t *testing.T) {
+	for _, settled := range []struct {
+		state checks.JudgeState
+		why   string
+	}{{checks.JudgeClear, actions.ClearedFix}, {checks.JudgeGone, actions.GoneFix}} {
+		b := newBulk(t)
+		b.yes = func(members []actions.FixMember) {
+			b.judged.State = settled.state
+			assert.Equal(t, actions.SettledFix(settled.why), members[0].Run.Fence(t.Context()))
+		}
+
+		_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1"), "resume", fix.Aside{})
+
+		require.NoError(t, err)
+	}
 }
 
 func TestOfTwoFindingsOfOneObjectTheFirstIsFixed(t *testing.T) {

@@ -22,6 +22,8 @@ type Chosen struct {
 type Several struct {
 	Record  string
 	Message string
+	// Done says that nothing is left to fix of what was chosen.
+	Done bool
 }
 
 // Why a finding of several is left out, in the host's words. The question names it beside them.
@@ -29,8 +31,6 @@ const (
 	skippedRunning   = "A run of this finding is under way."
 	skippedSingle    = "The action does not run on several objects."
 	skippedNoFix     = "It offers no such fix now."
-	skippedNotFiring = "The check does not fire on it now."
-	skippedGone      = "The object is gone."
 	skippedUnproven  = "Nothing can be said of it now."
 	skippedNotLent   = "The type is not lent for changes."
 	skippedNotOpened = "The action is not open to the other plugin."
@@ -43,7 +43,7 @@ const (
 func skippedWhy(reason Reason) string {
 	switch reason { //nolint:exhaustive // The others say no more than that the fix is not offered.
 	case ReasonNotFiring:
-		return skippedNotFiring
+		return actions.ClearedFix
 	case ReasonUnproven:
 		return skippedUnproven
 	case ReasonNotLent:
@@ -123,10 +123,23 @@ func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID str
 	for _, one := range aside.Snoozed[:min(len(aside.Snoozed), actions.MaxFixes)] {
 		busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: actions.SnoozedFix})
 	}
-	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context) ([]actions.FixMember, []actions.FixSkipped, error) {
+	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context, approved bool) ([]actions.FixMember, []actions.FixSkipped, error) {
+		c.answered(runs, approved)
 		return c.members(ctx, runs, busy)
 	}, aside.said()...)
-	return Several{Record: outcome.Record, Message: outcome.Message}, err
+	return Several{Record: outcome.Record, Message: outcome.Message, Done: outcome.Done}, err
+}
+
+// answered marks whether the question about the runs has its yes. They read as approved from the yes on, while each is
+// made again and waits for its turn, and as asking again where another question follows.
+func (c *Coordinator) answered(runs []*held, approved bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, one := range runs {
+		c.changed = c.changed || one.run.approved != approved
+		one.run.approved = approved
+	}
+	c.wake()
 }
 
 // reserveSeveral holds each finding for a run. A finding that has one under way, or that does not fit among the runs
@@ -191,9 +204,9 @@ func (c *Coordinator) members(ctx context.Context, runs []*held, busy []actions.
 func settled(state checks.JudgeState) string {
 	switch state { //nolint:exhaustive // The others are judged by what the check offers.
 	case checks.JudgeClear:
-		return skippedNotFiring
+		return actions.ClearedFix
 	case checks.JudgeGone:
-		return skippedGone
+		return actions.GoneFix
 	default:
 		return ""
 	}

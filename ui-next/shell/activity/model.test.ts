@@ -196,6 +196,18 @@ describe('a batch', () => {
     expect(reachedOf(all.failed[0])).toBe('2 failed, 1 succeeded, 6 left');
   });
 
+  it('of which no member failed is not called failed where a part was done', () => {
+    const skipped = (index: number) => ({ ...member(index, 'cancelled'), batchSkipped: true });
+    const face = (...members: ActivityRecordLike[]) => faceOf(read([{ ...parent('failed'), batchSize: members.length }, ...members]).failed[0]).word;
+
+    expect(face(member(1, 'succeeded'), skipped(2))).toBe('Partially succeeded');
+    expect(face(member(1, 'succeeded'), member(2, 'unknown'), skipped(3))).toBe('Partially succeeded');
+    expect(face(member(1, 'succeeded')), 'more were left out before it began').toBe('Partially succeeded');
+    expect(face(member(1, 'failed'), skipped(2))).toBe('Failed');
+    const dealt = read([{ ...parent('failed'), batchSize: 2, visibility: { read: true, toastDismissed: true } }, member(1, 'succeeded'), skipped(2)]);
+    expect(faceOf(dealt.ended[0])).toEqual({ role: 'stopped', word: 'Partially succeeded' });
+  });
+
   it('is counted as failed where a member ran, or where not all are known, and not where none ran', () => {
     const failed = { ...parent('failed'), batchSize: 2 };
     const skipped = (index: number) => ({ ...member(index, 'cancelled'), batchSkipped: true });

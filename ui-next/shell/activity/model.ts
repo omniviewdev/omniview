@@ -314,6 +314,9 @@ export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): r
 const isUnfollowed = ({ unfollowed = false, state, batch }: Operation): boolean =>
   unfollowed || (state === 'cancelled' && isParent(batch) && batch.unfollowed !== undefined && batch.states.succeeded + batch.unfollowed === batch.total);
 
+/** Whether a batch that did not reach its end did a part of its work. Its state says failed also where no member failed, as where the rest was not tried or was left out: its count says what became of them. */
+export const isPartial = ({ state, batch }: Operation): boolean => state === 'failed' && isParent(batch) && batch.states.succeeded > 0;
+
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
   if (row.told !== undefined) {
@@ -342,11 +345,15 @@ export function faceOf(row: Operation): StateFace {
   }
 
   if (row.dealt) {
-    return { role: 'stopped', word: STATE_FACES[row.state].word };
+    return { role: 'stopped', word: (isPartial(row) ? PARTIAL_FACE : STATE_FACES[row.state]).word };
+  }
+
+  if (isPartial(row)) {
+    return PARTIAL_FACE;
   }
 
   if (isParent(row.batch) && row.batch.states.failed > 0) {
-    return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : row.state === 'failed' && row.batch.states.succeeded > 0 ? PARTIAL_FACE : STATE_FACES[row.state];
+    return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : STATE_FACES[row.state];
   }
 
   if (isParent(row.batch) && row.batch.stalled !== undefined) {

@@ -221,6 +221,18 @@ describe('a fix of every finding of the check', () => {
     expect(screen.getByText('2 fixed, 1 left out.')).toBeInTheDocument();
   });
 
+  it.each([[true, 'success'], [undefined, 'warning']])('warns only where something was not fixed: done %s', async (done, tone) => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    findings.appliesAll({ record: 'batch-1', message: '3 fixed.', ...(done === undefined ? {} : { done }) });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+
+    const said = await within(screen.getByRole('dialog')).findByText('3 fixed.');
+    expect(said.closest('[data-ov-part="notice"]')).toHaveAttribute('data-ov-tone', tone);
+  });
+
   it('keeps its progress and Stop while the finding reads as running, not firing or cleared', async () => {
     const findings = fakeFindingService(fixed());
     findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });

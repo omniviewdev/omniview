@@ -46,7 +46,7 @@ func (r *batchFixRig) member(id string) FixMember {
 	}
 }
 
-func (r *batchFixRig) pass(context.Context) ([]FixMember, []FixSkipped, error) {
+func (r *batchFixRig) pass(context.Context, bool) ([]FixMember, []FixSkipped, error) {
 	members := make([]FixMember, len(r.ids))
 	for i, id := range r.ids {
 		members[i] = r.member(id)
@@ -128,13 +128,13 @@ func TestAFixWhoseDryRunFailsIsLeftOutAndNamed(t *testing.T) {
 func TestWhatChangedWhileThePersonWasAskedIsAskedAgain(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
 	passes := 0
-	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+	pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
 		if passes++; passes == 2 {
 			r.ids = []string{"one"}
 			changed := r.member("two").Request.Reference
 			r.left = []FixSkipped{{Reference: changed, Reason: "It changed."}}
 		}
-		return r.pass(ctx)
+		return r.pass(ctx, approved)
 	}
 
 	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
@@ -149,8 +149,8 @@ func TestWhatChangedWhileThePersonWasAskedIsAskedAgain(t *testing.T) {
 
 func TestAMemberThatIsRefusedAtItsWriteStopsOnlyItself(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
-	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
-		members, left, err := r.pass(ctx)
+	pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
+		members, left, err := r.pass(ctx, approved)
 		members[0].Run.Final = func(context.Context) error { return resourcev2.NewError("CONFLICT", "Taken back.") }
 		return members, left, err
 	}
@@ -191,8 +191,8 @@ func TestAnActionThatDoesNotRunOnSeveralObjectsFixesNone(t *testing.T) {
 // What destroys is asked about one object at a time, with what depends on it.
 func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
-	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
-		members, left, err := r.pass(ctx)
+	pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
+		members, left, err := r.pass(ctx, approved)
 		for i := range members {
 			descriptor := *members[i].Request.ExpectedDescriptor
 			descriptor.Effect = sdkaction.EffectDestructive
@@ -276,9 +276,9 @@ func TestAFixThatReadsTheSameAndIsNotTheOneThatWasListedIsAskedAboutAgain(t *tes
 					return preview, err
 				}
 			}
-			pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+			pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
 				passes++
-				members, left, err := r.pass(ctx)
+				members, left, err := r.pass(ctx, approved)
 				if passes > 1 && one.member != nil {
 					one.member(&members[0])
 				}
@@ -340,14 +340,14 @@ func TestWhatIsMadeAgainAfterTheYesHasItsOwnTime(t *testing.T) {
 			return true, nil
 		})))
 		passes := 0
-		pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+		pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
 			if passes++; passes == 2 {
 				time.Sleep(2 * time.Second)
 				if err := ctx.Err(); err != nil {
 					return nil, nil, err
 				}
 			}
-			return r.pass(ctx)
+			return r.pass(ctx, approved)
 		}
 
 		_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)

@@ -79,6 +79,8 @@ type PreviewAnswer struct {
 type ApplyAllAnswer struct {
 	Record  string `json:"record,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Done says that nothing is left to fix of what was chosen.
+	Done bool `json:"done,omitempty"`
 }
 
 // ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
@@ -258,7 +260,7 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 	}
 	chosen, snoozed := s.firing(findingRequest{Plugin: in.Plugin, Connection: in.Connection, ID: in.ID})
 	if len(chosen) == 0 && len(snoozed) > 0 {
-		return &ApplyAllAnswer{Record: "", Message: "Nothing can be fixed now. What fires is snoozed."}, nil
+		return &ApplyAllAnswer{Record: "", Message: "Nothing can be fixed now. What fires is snoozed.", Done: false}, nil
 	}
 	if len(chosen) == 0 {
 		return nil, refusal(codeNotFound, "The finding does not fire now.")
@@ -273,13 +275,13 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 	if err != nil {
 		// A press that its person stopped before anything was written is over: there is no failure to tell of.
 		if actions.PressStopped(press) {
-			return &ApplyAllAnswer{Record: several.Record, Message: ""}, nil
+			return &ApplyAllAnswer{Record: several.Record, Message: "", Done: false}, nil
 		}
 		refused := fixError(err)
 		refused.Instance = several.Record
 		return nil, refused
 	}
-	return &ApplyAllAnswer{Record: several.Record, Message: several.Message}, nil
+	return &ApplyAllAnswer{Record: several.Record, Message: several.Message, Done: several.Done}, nil
 }
 
 // PreviewFix answers what one fix of a finding would change.

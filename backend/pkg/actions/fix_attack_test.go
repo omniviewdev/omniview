@@ -112,8 +112,8 @@ func TestWhereNothingCanBeFixedEachReasonIsSaid(t *testing.T) {
 // Two objects of one name in two places: the record says which one was left.
 func TestTheRecordNamesAnObjectWithItsPlaceWhereSeveralPlacesAreFixed(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
-	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
-		members, skipped, err := r.pass(ctx)
+	pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
+		members, skipped, err := r.pass(ctx, approved)
 		reference := members[0].Request.Reference
 		reference.Address.ID = "two"
 		reference.Address.Scope = slices.Clone(reference.Address.Scope)
@@ -130,8 +130,8 @@ func TestTheRecordNamesAnObjectWithItsPlaceWhereSeveralPlacesAreFixed(t *testing
 
 // leftBeside is a pass with n findings left out beside its members, each of a long name.
 func leftBeside(r *batchFixRig, n int, reason string) FixPass {
-	return func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
-		members, skipped, err := r.pass(ctx)
+	return func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
+		members, skipped, err := r.pass(ctx, approved)
 		for i := range n {
 			reference := members[0].Request.Reference
 			reference.Address.ID = strings.Repeat("n", 60) + strconv.Itoa(i)

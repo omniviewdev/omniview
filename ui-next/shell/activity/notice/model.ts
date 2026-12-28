@@ -1,6 +1,7 @@
 import type { RunRow, Severity } from '../../core/notices';
 import type { Operation } from '../../panel/operations/types';
-import { isOpenFailure, nameOf, troubleOf, workedSince } from '../model';
+import { PARTIAL_FACE } from '../../panel/operations/words';
+import { isOpenFailure, isPartial, nameOf, troubleOf, workedSince } from '../model';
 import { rankOf } from '../order';
 import { hasRun, isUnseen, sourceOf } from '../unseen';
 
@@ -89,7 +90,7 @@ export function saidOf(row: Operation): Omit<RunRow, 'actions'> {
 /** What a toast and the list say of a run: its name, how it stands, whose and where it is, and the cause in the words of its producer. */
 export function said(row: Operation, kind: NoticeClass): Omit<RunRow, 'actions'> {
   const { batch } = row;
-  const word = batch?.kind === 'parent' && batch.states.failed > 0 ? `${String(batch.states.failed)} of ${String(batch.total)} failed` : WORDS[kind];
+  const word = batch?.kind === 'parent' && batch.states.failed > 0 ? `${String(batch.states.failed)} of ${String(batch.total)} failed` : isPartial(row) ? PARTIAL_FACE.word : WORDS[kind];
   const stands = [word, row.source.isHost ? '' : row.source.name, row.target ?? ''].filter((part) => part !== '').join(' · ');
   return {
     id: row.attempt?.id ?? row.id,

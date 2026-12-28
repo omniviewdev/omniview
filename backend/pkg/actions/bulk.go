@@ -789,6 +789,9 @@ type batchTally struct {
 	ofFixes bool
 	left    int
 	said    []string
+	// done and gone are findings of such a run that needed no write any more, as another cleared them or took the object
+	// away. They are no failure.
+	done, gone int
 	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
@@ -821,7 +824,7 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 		n        int
 		word     string
 		headline bool
-	}{{t.succeeded, succeeded, true}, {t.failed, "failed", true}, {t.denied, denied, false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, skipped, false}, {t.left, "left out", false}} {
+	}{{t.succeeded, succeeded, true}, {t.failed, "failed", true}, {t.denied, denied, false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, skipped, false}, {t.done, "already done", false}, {t.gone, "gone", false}, {t.left, "left out", false}} {
 		if count.n > 0 && (!count.headline || t.failed == 0 || t.ofFixes) {
 			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
 		}
@@ -852,7 +855,8 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	}
 }
 
-func (t batchTally) finish(parent Recording, title string) {
+// finish records how the batch ended, and answers as what.
+func (t batchTally) finish(parent Recording, title string) sdkaction.EventType {
 	var event sdkaction.EventType
 	byPerson := t.own || stoppedByPerson(parent)
 	switch {
@@ -860,7 +864,7 @@ func (t batchTally) finish(parent Recording, title string) {
 		event = sdkaction.EventUnknown
 	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
 		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
-	case t.failed+t.denied+t.unknown > 0 || t.left > 0 && !byPerson || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
+	case t.failed+t.denied+t.unknown > 0 || t.left > 0 && !byPerson && t.cancelled+t.skipped == 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
@@ -872,6 +876,7 @@ func (t batchTally) finish(parent Recording, title string) {
 		Sequence: batchTerminalSequence, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: &presentation},
 		Terminal: true, ResultUnavailable: false,
 	})
+	return event
 }
 
 // stoppedByPerson says whether a person asked to stop the batch, which only a window can.

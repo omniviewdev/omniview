@@ -29,6 +29,9 @@ const (
 	fixesAskedMore = "They kept changing. Choose it again."
 	// SnoozedFix is why a finding that a person put away is left out.
 	SnoozedFix = "It is snoozed."
+	// ClearedFix and GoneFix are why a finding needs no write any more: neither is one that could not be fixed.
+	ClearedFix = "The check does not fire on it now."
+	GoneFix    = "The object is gone."
 	deniedFix  = "The provider does not allow this action on it."
 	windowGone = "The window that asked was closed, so the rest were not tried."
 )
@@ -50,14 +53,31 @@ type FixSkipped struct {
 }
 
 // FixPass makes the members of a run as the findings are now. It is called once for each question, and once more after
-// each yes, which holds only where both answer the same.
-type FixPass func(context.Context) ([]FixMember, []FixSkipped, error)
+// each yes, which holds only where both answer the same. approved says that it is the call after a yes.
+type FixPass func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error)
+
+// settledFixError is what the fence of a member answers where its finding needs no write any more.
+type settledFixError struct {
+	error
+
+	why string
+}
+
+// SettledFix is the answer of a fence where nothing is left to fix, why being [ClearedFix] or [GoneFix]. A run of one
+// fix is refused by it as by any other; one of several goes on, and does not count it as a failure.
+func SettledFix(why string) error {
+	return settledFixError{error: resourcev2.NewError("CONFLICT", why), why: why}
+}
+
+func (e settledFixError) Unwrap() error { return e.error }
 
 // FixesOutcome is how a run of several fixes ended: the record of the last question, and what the host says where there
 // is none.
 type FixesOutcome struct {
 	Record  string
 	Message string
+	// Done says that a run ended with nothing left to fix of what was chosen.
+	Done bool
 }
 
 // fixTarget is one member with what its dry run answered.
@@ -91,7 +111,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said .
 	defer left()
 	defer context.AfterFunc(window, left)()
 	for round := range maxPlanRounds {
-		pass, err := h.fixesPass(asking, plugin, build)
+		pass, err := h.fixesPass(asking, plugin, build, false)
 		if err != nil {
 			return outcome, err
 		}
@@ -105,11 +125,9 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said .
 				return outcome, err
 			}
 		}
-		record, message, err := h.askAndFix(asking, window, plugin, build, pass, said, round > 0, round != maxPlanRounds-1)
-		outcome.Message = message
-		if record != "" {
-			outcome.Record = record
-		}
+		last := outcome.Record
+		outcome, err = h.askAndFix(asking, window, plugin, build, pass, said, round > 0, round != maxPlanRounds-1)
+		outcome.Record = cmp.Or(outcome.Record, last)
 		if !errors.Is(err, errPlanMoved) || window.Err() != nil {
 			return outcome, err
 		}
@@ -128,8 +146,8 @@ func (h *Hub) askingFixes(ctx context.Context, plugin string, request *resourcev
 }
 
 // fixesPass is the members as they are now, each with its dry run.
-func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fixPass, error) {
-	members, skipped, err := build(ctx)
+func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass, approved bool) (*fixPass, error) {
+	members, skipped, err := build(ctx, approved)
 	if err != nil {
 		return nil, err
 	}
@@ -311,12 +329,13 @@ func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMembe
 // askAndFix asks about one pass and writes it. asking ends what is done before the writes.
 func (h *Hub) askAndFix(
 	asking, window context.Context, plugin string, build FixPass, pass *fixPass, said []string, again, more bool,
-) (string, string, error) {
+) (FixesOutcome, error) {
+	var outcome FixesOutcome
 	confirmation, requests := fixQuestion(pass, again)
 	confirmation.Planned.Dangers = said
 	admitted, err := h.admitBulkChild(asking, plugin, requests[0])
 	if err != nil {
-		return "", "", err
+		return outcome, err
 	}
 	origins := make([]*access.Origin, len(pass.targets))
 	for i := range pass.targets {
@@ -326,23 +345,25 @@ func (h *Hub) askAndFix(
 	// The question ends with the plugin's process.
 	parent, children, approval, err := h.confirmBatch(admitted, pass.pin.key.stamp.Generation, confirmation, requests, nil)
 	if parent == nil {
-		return "", "", err
+		return outcome, err
 	}
-	record := parent.Current().ID
+	outcome.Record = parent.Current().ID
 	if err != nil {
 		// The question was held back when its turn came.
 		if ask := pageAskIn(asking); ask != nil && ask.held.Load() > 0 {
 			err = pagePaused(ask)
 		}
-		return record, "", err
+		return outcome, err
 	}
 	defer approval.end()
+	// The person said yes: what is made again after it is the run's own time, and no question that waits.
+	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
 	// What is made again has its own time: a person who reads many objects may have taken most of the question's.
 	after, done := context.WithTimeout(approval.pending.ctx, confirmationTimeout)
 	defer done()
 	approval.ctx = after
 	// The yes was to what was shown: each is made and previewed again, and the writes are those of the second.
-	now, err := h.fixesPass(approval.ctx, plugin, build)
+	now, err := h.fixesPass(approval.ctx, plugin, build, true)
 	// Another system behind the connection, or another binding of it, may read the same: the yes was not to it.
 	if err == nil && (!sameFixes(pass, now) || !sameSource(pass.pin.key.stamp, now.pin.key.stamp, &requests[0])) {
 		err = errPlanMoved
@@ -357,14 +378,13 @@ func (h *Hub) askAndFix(
 		} else {
 			finishBatchRefusal(approval.ctx, parent, children, err)
 		}
-		return record, "", err
+		return outcome, err
 	}
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
 	defer context.AfterFunc(asking, cancel)()
-	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
-	message := h.writeFixes(writeCtx, window, plugin, now, said, approval, parent, children)
-	return record, message, nil
+	outcome.Message, outcome.Done = h.writeFixes(writeCtx, window, plugin, now, said, approval, parent, children)
+	return outcome, nil
 }
 
 // fixQuestion is the question about a pass, which has at least one target.
@@ -426,24 +446,24 @@ func sameFixes(first, now *fixPass) bool {
 	return true
 }
 
-// writeFixes writes each member of the pass that the yes holds for, in order, and records what became of it.
+// writeFixes writes each member of the pass that the yes holds for, in order, and records what became of it. It answers
+// what the record says of them, and whether nothing is left to fix.
 func (h *Hub) writeFixes(
 	ctx, window context.Context, plugin string, pass *fixPass, said []string, approval *batchApproval, parent Recording,
 	children []Recording,
-) string {
+) (string, bool) {
 	var tally batchTally
+	tally.ofFixes = true
 	name := objectNames(pass)
 	// What a person snoozed has its own line among said: it is no finding that could not be fixed.
 	left := slices.DeleteFunc(slices.Clone(pass.left), func(one access.PlannedLeft) bool { return one.Reason == SnoozedFix })
-	tally.ofFixes, tally.left, tally.said = true, len(left), append(leftWords(left, name), said...)
+	closed := false
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
 	stop := false
 	for i, child := range children {
 		// A window that is gone admits no further write: those are not tried, and are no runs that failed.
 		gone := approval.principal.WindowLifetime().Err() != nil
-		if gone && !slices.Contains(tally.said, windowGone) {
-			tally.said = append(tally.said, windowGone)
-		}
+		closed = closed || gone
 		if i >= len(pass.targets) || stop || gone || ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
@@ -459,6 +479,13 @@ func (h *Hub) writeFixes(
 		if final := target.member.Run.Final; err == nil && final != nil {
 			err = h.runHook(member, target.request.Action, final)
 		}
+		var settled settledFixError
+		if errors.As(err, &settled) {
+			finishSettled(child, settled.why)
+			target.member.Observer(ActionSnapshot{Sequence: 1, Event: cancelledActionEvent(), Terminal: true, ResultUnavailable: false})
+			left = append(left, plannedLeft(target.shown.Kind, target.request.Reference, settled.why))
+			continue
+		}
 		if err != nil {
 			snapshot = finishBulkChildPredispatch(member, child, err)
 		} else {
@@ -472,11 +499,32 @@ func (h *Hub) writeFixes(
 		// Each is tried: an answer that was lost is its member's own. A connection that is gone ends the rest.
 		stop = snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired
 	}
+	for _, one := range left {
+		switch one.Reason {
+		case ClearedFix:
+			tally.done++
+		case GoneFix:
+			tally.gone++
+		default:
+			tally.left++
+		}
+	}
+	tally.said = append(leftWords(left, name), said...)
+	if closed {
+		tally.said = append(tally.said, windowGone)
+	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
 	tally.own = errors.Is(context.Cause(window), errPlanStopped)
-	tally.finish(parent, parent.Current().Presentation.Title)
-	return tally.presentation(parent.Current().Presentation.Title).Message
+	title := parent.Current().Presentation.Title
+	return tally.presentation(title).Message, tally.finish(parent, title) == sdkaction.EventComplete
+}
+
+// finishSettled ends the run of a finding that needed no write any more: nothing was sent for it.
+func finishSettled(child Recording, why string) {
+	presentation := child.Current().Presentation
+	presentation.Message = why + " Nothing was written."
+	skipBatchRecording(child, presentation)
 }
 
 // objectNames names the objects of a pass in its record: with their scope where they stand in more than one, so that
@@ -505,7 +553,19 @@ func objectNames(pass *fixPass) func(id string, scope []string) string {
 // mostSaid is how many reasons, and names of one reason, a message lists.
 const mostSaid = 5
 
-// leftWords says each reason that findings were left out for, with the objects it is of.
+// leftHeading is what became of the findings that nothing was written for, by the reason.
+func leftHeading(reason string) string {
+	switch reason {
+	case ClearedFix:
+		return "Already done, "
+	case GoneFix:
+		return "Gone, "
+	default:
+		return "Left out, "
+	}
+}
+
+// leftWords says each reason that nothing was written for findings, with the objects it is of.
 func leftWords(left []access.PlannedLeft, name func(id string, scope []string) string) []string {
 	var reasons []string
 	names := map[string][]string{}
@@ -523,7 +583,7 @@ func leftWords(left []access.PlannedLeft, name func(id string, scope []string) s
 		if more := len(of) - mostSaid; more > 0 {
 			listed += " and " + strconv.Itoa(more) + " more"
 		}
-		said = append(said, "Left out, "+listed+": "+reason)
+		said = append(said, leftHeading(reason)+listed+": "+reason)
 	}
 	if more := len(reasons) - mostSaid; more > 0 {
 		said = append(said, "Left out for "+strconv.Itoa(more)+" more reasons.")

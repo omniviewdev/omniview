@@ -151,7 +151,7 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 			return err
 		}
 		if why := settled(judged.State); why != "" {
-			return resourcev2.NewError("CONFLICT", why)
+			return actions.SettledFix(why)
 		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
 		if at >= 0 && judged.Version == version && judged.BodyRevision == body {

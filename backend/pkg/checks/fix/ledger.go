@@ -86,8 +86,11 @@ type entry struct {
 	title   string
 	record  string
 	state   State
-	bound   bound
-	verify  time.Duration
+	// approved says that the question of several, of which this is one, has its yes, while the run still waits for its
+	// own turn.
+	approved bool
+	bound    bound
+	verify   time.Duration
 	// started is when the run was asked for, ended when it ended, deadline when it has had its time to clear, and
 	// finished when the entry was decided.
 	started, ended, deadline, finished time.Time
@@ -109,6 +112,14 @@ type entry struct {
 	// undoes, empty for a fix.
 	undo *undo
 	of   string
+}
+
+// told is where the run stands for a person: one that was approved with others does not ask any more.
+func (e *entry) told() State {
+	if e.state == StateAsking && e.approved {
+		return StateRunning
+	}
+	return e.state
 }
 
 // undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object

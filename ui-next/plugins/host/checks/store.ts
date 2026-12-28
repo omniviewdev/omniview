@@ -29,7 +29,7 @@ export type FixesRead = {
 /** What came of a press that changed nothing, or of a link that did not open: `at` is what was pressed. */
 export type Said = {
   readonly at: string;
-  readonly tone: 'error' | 'warning';
+  readonly tone: 'error' | 'warning' | 'success';
   readonly words: string;
   /** Of an apply that certainly ran nothing: it is still said once the finding is resolved, which may be why. */
   readonly notRun?: boolean;
@@ -372,7 +372,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
 
       // Where nothing was asked about, the host says why; after a run, what became of the findings.
       const words = answer?.message ?? '';
-      publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: 'warning', words, notRun: (answer?.record ?? '') === '' } });
+      publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: answer?.done === true ? 'success' : 'warning', words, notRun: (answer?.record ?? '') === '' } });
     }),
     stopAll: () => {
       void Promise.resolve(stopPress?.()).catch(() => {

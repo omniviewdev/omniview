@@ -26,6 +26,11 @@ export class ApplyAllAnswer {
     "record"?: string;
     "message"?: string;
 
+    /**
+     * Done says that nothing is left to fix of what was chosen.
+     */
+    "done"?: boolean;
+
     /** Creates a new ApplyAllAnswer instance. */
     constructor($$source: Partial<ApplyAllAnswer> = {}) {
 

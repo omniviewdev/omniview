@@ -121,4 +121,10 @@ describe('what is said of a run', () => {
     const members = (['failed', 'succeeded', 'failed'] as const).map((state, index) => run(`m${String(index)}`, { state, more: { parentId: 'b', batchChild: true } }));
     expect(words(batch, ...members).slice(0, 2)).toEqual(['Restart 3 items', '2 of 3 failed · Alpha Cloud · north']);
   });
+
+  it('does not call a batch failed of which no member failed and a part was done', () => {
+    const batch = run('b', { title: 'Restart 2 items', state: 'failed', message: '1 succeeded, 1 skipped.', more: { batchSize: 2 } });
+    const members = [run('m0', { state: 'succeeded', more: { parentId: 'b', batchChild: true } }), run('m1', { state: 'cancelled', more: { parentId: 'b', batchChild: true, batchSkipped: true } })];
+    expect(words(batch, ...members)[1]).toBe('Partially succeeded · Alpha Cloud · north: 1 succeeded, 1 skipped.');
+  });
 });
