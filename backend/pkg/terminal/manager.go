@@ -430,6 +430,18 @@ func (m *Manager) Running() []Named {
 // CountRunning is how many terminals run.
 func (m *Manager) CountRunning() int { return len(m.runningSessions()) }
 
+// CountBusy is how many of those hold something besides their shell at its prompt (holding). One that the system cannot say of counts, as
+// a close asks about it.
+func (m *Manager) CountBusy() int {
+	busy := 0
+	for _, s := range m.runningSessions() {
+		if s.holding().State != StateIdle {
+			busy++
+		}
+	}
+	return busy
+}
+
 func (m *Manager) runningSessions() []*session {
 	m.mu.RLock()
 	sessions := make([]*session, 0, len(m.sessions))
