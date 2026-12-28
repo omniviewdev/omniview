@@ -989,19 +989,7 @@ func main() {
 		return derived.ParseFolders(document)
 	})
 
-	// Initialize per-plugin log manager for capturing plugin process stderr.
-	pluginLogManager, pluginLogErr := pluginlog.NewManager(
-		logDir,
-		pluginlog.DefaultRotation(),
-	)
-	if pluginLogErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "failed to initialize plugin log manager", pluginLogErr)
-	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
-		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
-			cfg := telemetrySvc.Config()
-			return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
-		}))
-	}
+	pluginLogManager := openPluginLogs(logDir, telemetrySvc, log)
 
 	pluginRegistryClient := registry.NewClient("").WithLogger(log.Named("registry")).WithHostReleaseChannel(profile.Descriptor.Channel)
 	// Product-owned providers are selected at compile time, never by installed metadata.
@@ -1276,29 +1264,12 @@ func main() {
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
 	authorizeLocalWindow := func(ctx context.Context) bool { return hostruntime.AuthorizeUserThemeCaller(ctx, app) }
+	// Who may install a plugin from this computer and reach private registries.
 	pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
 	pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
 		return ctx.Value(hostruntime.LoopbackToolCallerKey{}) == true
 	}
-	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
-	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
-	if themeErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
-	}
-	themeService.UserThemes = userThemes
-	themeService.AuthorizeUserThemes = authorizeLocalWindow
-	if !serverMode {
-		themeService.ChooseUserThemeExportDirectory = hostruntime.ChooseUserThemeExportDirectory
-	}
-	loadThemeBoot = func(r *http.Request) any {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
-		defer cancel()
-		appearance, appearanceErr := appearanceService.GetAppearance(ctx)
-		if appearanceErr != nil {
-			return nil
-		}
-		return themeService.Cache.Boot(appearance)
-	}
+	registryService := wireThemes(themeService, appearanceService, pluginManager, authorizeLocalWindow, &loadThemeBoot, serverMode, log)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
 	// A nil *Store must stay a nil interface: the relay then runs in memory.
@@ -1511,34 +1482,7 @@ func main() {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
 		return runErr
 	})
-	systemNotices := notices.New(osnotice.NewCenter, notices.Host{
-		Runs: activityService,
-		IsOn: func() bool {
-			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
-			return on
-		},
-		TurnOff: func() error {
-			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{notices.Setting: false})
-			return commitErr
-		},
-		Place: func(plugin, connection string) string {
-			name, _ := connectionProblems.Name(plugin, connection)
-			return name
-		},
-		Question: consent.FrontOf(presenter),
-		WindowOf: func(run string) string {
-			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
-			if windowErr != nil {
-				return window.MainWindowName
-			}
-			return notices.WorkspaceOf(starter.Name(), windowService.List(context.Background()))
-		},
-		Focus: func(name string) error { return windowService.Focus(name) },
-		Tell:  func(event string) { app.Event.Emit(event) },
-	})
-	app.OnShutdown(systemNotices.Close)
-	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.Changed() })
-	appearanceService.Before = systemNotices.Before(appearanceService.Before)
+	systemNotices := wireSystemNotices(app, coreSettings, appearanceService, activityService, connectionProblems, presenter, resourceUIRealm, &windowService)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
@@ -1634,30 +1578,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	windowTitle := appName
-	if profile.Descriptor.Kind == "development" {
-		windowTitle = appName + " — DEV · " + profile.Descriptor.DisplayName
-	}
-
-	// Every window shares the main window's title and appearance; the window
-	// service overrides name, URL, size and position for secondary windows.
-	windowTemplate := application.WebviewWindowOptions{
-		Title: windowTitle,
-		BackgroundColour: application.NewRGBA(
-			backgroundRed,
-			backgroundGreen,
-			backgroundBlue,
-			backgroundAlpha,
-		),
-		Hidden:             true,
-		UseApplicationMenu: true,
-		Mac: application.MacWindow{
-			TitleBar:           window.MacTitleBar(),
-			Backdrop:           application.MacBackdropTranslucent,
-			WebviewPreferences: window.MacWebviewPreferences(),
-		},
-	}
-	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
+	windowTemplate := newWindowTemplate(app, coreSettings, pluginManager, profile, themeService)
 
 	// Create the main window
 	mainWindowOptions := windowTemplate
@@ -1812,61 +1733,12 @@ func main() {
 		},
 	})
 	systemNotices.WindowsReady()
-	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
-	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
-		drafts := make([]actions.Draft, len(tabs))
-		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
-		}
-		return drafts
-	}
-	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) (bool, error) {
-		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
-	})
-	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
-	// A window that loses what a person agreed to lose does not tell them of it again.
-	endings.Agreed = func(drafts []actions.Draft) {
-		ids := make([]string, len(drafts))
-		for i, draft := range drafts {
-			ids[i] = draft.Key
-		}
-		window.DraftsAgreed(windowService, ids)
-	}
-	// An automatic update waits for the drafts of its plugin's pages.
-	window.WatchUnsaved(windowService, endings.UnsavedChanged)
-	endings.Warn = func(message string) {
-		log.Warnw(context.Background(), message)
-	}
-	// A page that loads says nothing of what the one before it showed.
-	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
+	guardUnsavedWork(app, windowService, endings, pageView, pageEvents, log)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)
 
-	// Install menus only after their backend window service is ready.
-	// Decision A18: packaged builds drop View > Reload (Cmd+R); a development instance keeps it.
-	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
-	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
-		if _, err := windowService.OpenSettings(""); err != nil {
-			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
-		}
-	}, menus.AppMenuOptions{
-		Reload: profile.Descriptor.Kind == "development",
-		OwnWindowMenus: func(add func() (*application.Menu, func())) {
-			window.SetWindowMenus(windowService, add)
-		},
-		ReportProblem: func(category string) {
-			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
-			}
-		},
-		CheckForUpdates: func() {
-			if checkErr := update.CheckForUpdatesFromMenu(updateService); checkErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
-			}
-		},
-	}, keymap.ParseSelection(keyboardBindings))
-	rebuildMenu.Store(&rebuild)
+	installAppMenu(app, mainWindow, windowService, updateService, coreSettings, profile, &rebuildMenu, log)
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
@@ -2466,6 +2338,184 @@ func startHostProfiling(settingsProvider pkgsettings.Provider, coreSettings *set
 		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
 	}
 	return hostProfiling
+}
+
+// openPluginLogs opens the files that hold what each plugin process writes to stderr, and ships them where the level says. Nil where they cannot be opened.
+func openPluginLogs(logDir string, telemetrySvc *telemetry.Service, log logging.Logger) *pluginlog.Manager {
+	// Initialize per-plugin log manager for capturing plugin process stderr.
+	pluginLogManager, pluginLogErr := pluginlog.NewManager(
+		logDir,
+		pluginlog.DefaultRotation(),
+	)
+	if pluginLogErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "failed to initialize plugin log manager", pluginLogErr)
+	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
+		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
+			cfg := telemetrySvc.Config()
+			return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
+		}))
+	}
+	return pluginLogManager
+}
+
+// wireThemes makes the registry service, gives the theme service the user's themes, which only a local window may read or change, and sets what the
+// page boots with.
+func wireThemes(
+	themeService *plugin.ThemeService, appearanceService *settingsservice.Binding, pluginManager plugin.Manager,
+	authorizeLocalWindow func(context.Context) bool, loadThemeBoot *func(*http.Request) any, serverMode bool, log logging.Logger,
+) *plugin.RegistryService {
+	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
+	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
+	if themeErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
+	}
+	themeService.UserThemes = userThemes
+	themeService.AuthorizeUserThemes = authorizeLocalWindow
+	if !serverMode {
+		themeService.ChooseUserThemeExportDirectory = hostruntime.ChooseUserThemeExportDirectory
+	}
+	*loadThemeBoot = func(r *http.Request) any {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		appearance, appearanceErr := appearanceService.GetAppearance(ctx)
+		if appearanceErr != nil {
+			return nil
+		}
+		return themeService.Cache.Boot(appearance)
+	}
+	return registryService
+}
+
+// wireSystemNotices tells of finished runs through the system's notifications. The window service is made later: it is read when a notice needs it.
+func wireSystemNotices(
+	app *application.App, coreSettings *settingsservice.Service, appearanceService *settingsservice.Binding, activityService *activity.Service,
+	connectionProblems *problemsources.Connections, presenter consent.Presenter, resourceUIRealm *invocation.WindowRealm, windowService **window.Service,
+) *notices.System {
+	systemNotices := notices.New(osnotice.NewCenter, notices.Host{
+		Runs: activityService,
+		IsOn: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
+			return on
+		},
+		TurnOff: func() error {
+			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{notices.Setting: false})
+			return commitErr
+		},
+		Place: func(plugin, connection string) string {
+			name, _ := connectionProblems.Name(plugin, connection)
+			return name
+		},
+		Question: consent.FrontOf(presenter),
+		WindowOf: func(run string) string {
+			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
+			if windowErr != nil {
+				return window.MainWindowName
+			}
+			return notices.WorkspaceOf(starter.Name(), (*windowService).List(context.Background()))
+		},
+		Focus: func(name string) error { return (*windowService).Focus(name) },
+		Tell:  func(event string) { app.Event.Emit(event) },
+	})
+	app.OnShutdown(systemNotices.Close)
+	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.Changed() })
+	appearanceService.Before = systemNotices.Before(appearanceService.Before)
+	return systemNotices
+}
+
+// newWindowTemplate is what every window of the app shares.
+func newWindowTemplate(
+	app *application.App, coreSettings *settingsservice.Service, pluginManager plugin.Manager, profile instance.Profile, themeService *plugin.ThemeService,
+) application.WebviewWindowOptions {
+	windowTitle := appName
+	if profile.Descriptor.Kind == "development" {
+		windowTitle = appName + " — DEV · " + profile.Descriptor.DisplayName
+	}
+
+	// Every window shares the main window's title and appearance; the window
+	// service overrides name, URL, size and position for secondary windows.
+	windowTemplate := application.WebviewWindowOptions{
+		Title: windowTitle,
+		BackgroundColour: application.NewRGBA(
+			backgroundRed,
+			backgroundGreen,
+			backgroundBlue,
+			backgroundAlpha,
+		),
+		Hidden:             true,
+		UseApplicationMenu: true,
+		Mac: application.MacWindow{
+			TitleBar:           window.MacTitleBar(),
+			Backdrop:           application.MacBackdropTranslucent,
+			WebviewPreferences: window.MacWebviewPreferences(),
+		},
+	}
+	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
+	return windowTemplate
+}
+
+// guardUnsavedWork has a window, and the end of the host, ask before unsaved changes are lost.
+func guardUnsavedWork(
+	app *application.App, windowService *window.Service, endings *actions.Endings, pageView *agentcontext.View, pageEvents *agentcontextdesktop.Events,
+	log logging.Logger,
+) {
+	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
+	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
+		drafts := make([]actions.Draft, len(tabs))
+		for i, tab := range tabs {
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
+		}
+		return drafts
+	}
+	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) (bool, error) {
+		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
+	})
+	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	// A window that loses what a person agreed to lose does not tell them of it again.
+	endings.Agreed = func(drafts []actions.Draft) {
+		ids := make([]string, len(drafts))
+		for i, draft := range drafts {
+			ids[i] = draft.Key
+		}
+		window.DraftsAgreed(windowService, ids)
+	}
+	// An automatic update waits for the drafts of its plugin's pages.
+	window.WatchUnsaved(windowService, endings.UnsavedChanged)
+	endings.Warn = func(message string) {
+		log.Warnw(context.Background(), message)
+	}
+	// A page that loads says nothing of what the one before it showed.
+	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
+}
+
+// installAppMenu builds the native menu from the keyboard bindings and keeps the way to rebuild it.
+func installAppMenu(
+	app *application.App, mainWindow *application.WebviewWindow, windowService *window.Service, updateService *update.UpdateService,
+	coreSettings *settingsservice.Service, profile instance.Profile, rebuildMenu *atomic.Pointer[func(keymap.Selection)], log logging.Logger,
+) {
+	// Install menus only after their backend window service is ready.
+	// Decision A18: packaged builds drop View > Reload (Cmd+R); a development instance keeps it.
+	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
+	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
+		if _, err := windowService.OpenSettings(""); err != nil {
+			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
+		}
+	}, menus.AppMenuOptions{
+		Reload: profile.Descriptor.Kind == "development",
+		OwnWindowMenus: func(add func() (*application.Menu, func())) {
+			window.SetWindowMenus(windowService, add)
+		},
+		ReportProblem: func(category string) {
+			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
+				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
+			}
+		},
+		CheckForUpdates: func() {
+			if checkErr := update.CheckForUpdatesFromMenu(updateService); checkErr != nil {
+				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
+			}
+		},
+	}, keymap.ParseSelection(keyboardBindings))
+	rebuildMenu.Store(&rebuild)
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
