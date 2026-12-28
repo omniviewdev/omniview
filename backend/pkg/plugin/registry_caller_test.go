@@ -76,17 +76,18 @@ func requireNoLocalInstall(t *testing.T, wrapper *ServiceWrapper) {
 	}
 }
 
-// A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give.
+// A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give. A host that never set AuthorizeLocalInstall has no such tool.
 func TestAWindowCannotNameAPathToInstall(t *testing.T) {
-	wrapper := ServiceWrapper{
-		AuthorizePrivateRegistry: func(context.Context) bool { return true },
-		AuthorizeLocalInstall:    func(context.Context) bool { return false },
+	for name, tool := range map[string]func(context.Context) bool{"not a tool": func(context.Context) bool { return false }, "no tool check": nil} {
+		t.Run(name, func(t *testing.T) {
+			wrapper := ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return true }, AuthorizeLocalInstall: tool}
+			ctx := t.Context()
+			_, err := wrapper.InstallPluginFromPath(ctx, "path")
+			require.ErrorIs(t, err, errPathInstall)
+			_, err = wrapper.InstallDevPluginFromPath(ctx, "path")
+			require.ErrorIs(t, err, errPathInstall)
+			_, err = wrapper.LoadPlugin(ctx, "windward", &LoadPluginOptions{DevModePath: "local-path"})
+			require.ErrorIs(t, err, errPathInstall)
+		})
 	}
-	ctx := t.Context()
-	_, err := wrapper.InstallPluginFromPath(ctx, "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.InstallDevPluginFromPath(ctx, "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.LoadPlugin(ctx, "windward", &LoadPluginOptions{DevModePath: "local-path"})
-	require.ErrorIs(t, err, errPathInstall)
 }

@@ -21,7 +21,7 @@ type ServiceWrapper struct {
 	// AuthorizePrivateRegistry says whether the caller is the person's own window on this computer. A host without it has none.
 	AuthorizePrivateRegistry func(context.Context) bool
 	AuthorizeLocalInstall    func(context.Context) bool
-	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
+	// ApproveInstall asks before a package file that the person picked is installed. Without it, InstallFromPathPrompt installs none.
 	ApproveInstall InstallApproval
 	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
 	AuthorizeMainWindow func(context.Context) bool
