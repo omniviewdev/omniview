@@ -125,7 +125,7 @@ describe('scanTrees on a temporary tree', () => {
   put('packages/kit/src/Probe.tsx', 'export const a = "Pods";\n');
   put('packages/kit/src/probe.css', '.pods { color: red; }\n');
   put('packages/kit/src/ok.ts', 'export const a = "cluster";\n');
-  put('packages/kit/eslint/probe.mjs', 'kubectl get pods\n');
+  put('packages/kit/lint/probe.mjs', 'kubectl get pods\n');
   put('packages/kit/probes/mock-measure.mjs', "K8s.connections.defaultScope('prod-eu');\n");
   put('packages/kit/node_modules/x/index.js', 'kubectl\n');
   put('packages/kit/dist/x.js', 'kubectl\n');

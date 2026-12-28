@@ -118,7 +118,7 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 	member, held := s.members[key]
 	if held && member.header != nil {
 		seen.Reference, seen.Coverage = member.header.reference, member.header.coverage
-		seen.Body = func() (resourcev2.Value, error) { return decodeSourceBody(member) }
+		seen.Body = func() (resourcev2.Value, error) { return decodeSourceBody(member, nil) }
 		if member.header.sourceRevision != nil {
 			seen.Revision = *member.header.sourceRevision
 		}

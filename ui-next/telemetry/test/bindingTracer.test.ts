@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable conventions/naming-convention */
 /* oxlint-disable typescript/promise-function-async -- the fake Wails call answers a promise with a `cancel` of its own, which an async function would wrap away; and `ByID` is Wails' name */
 import { test } from 'vitest';
 import assert from 'node:assert/strict';

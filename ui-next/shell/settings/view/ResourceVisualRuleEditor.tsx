@@ -270,7 +270,7 @@ export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, o
       clearTimeout(timer);
     };
     // The draft's text stands for the rule: a new object for the same rule asks nothing again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [engine, draft]);
 
   const save = async (): Promise<void> => {

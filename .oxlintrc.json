@@ -1,7 +1,12 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [],
-  "jsPlugins": ["./scripts/ui-audit/webkit.mjs", "./scripts/ui-audit/layout.mjs"],
+  "jsPlugins": [
+    "./scripts/ui-audit/webkit.mjs",
+    "./scripts/ui-audit/layout.mjs",
+    "./scripts/ui-audit/conventions.mjs",
+    "./packages/kit/lint/plugin.mjs"
+  ],
   "categories": {
     "correctness": "off"
   },
@@ -49,6 +54,8 @@
         "packages/omniviewdev-vite-plugin/src/**/*.ts"
       ],
       "rules": {
+        "conventions/naming-convention": "error",
+        "conventions/member-ordering": "error",
         "default-param-last": "error",
         "no-array-constructor": "error",
         "no-dupe-class-members": "error",
@@ -346,6 +353,8 @@
         "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
       ],
       "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
         "react/static-components": "error",
         "react/use-memo": "error",
         "react/void-use-memo": "error",
@@ -376,6 +385,8 @@
         "react"
       ],
       "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off",
         "react/static-components": "off",
         "react/use-memo": "off",
         "react/void-use-memo": "off",
@@ -389,6 +400,339 @@
         "react/purity": "off",
         "react/set-state-in-render": "off",
         "react/unsupported-syntax": "off"
+      }
+    },
+    {
+      "files": [
+        "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
+        "ui-next/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "kit/no-static-style": "error",
+        "kit/no-runtime-style-write": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/kit/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "packages/kit/src/generated/**"
+      ],
+      "rules": {
+        "kit/no-raw-token-string": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/runtime",
+                  "@omniviewdev/runtime/**",
+                  "@wailsio/**",
+                  "**/ui/**",
+                  "**/ui-next/**"
+                ],
+                "message": "The kit renders what it is given. It knows nothing of plugins, the backend, routes or the host (design D2.3)."
+              },
+              {
+                "group": [
+                  "**/*.examples",
+                  "**/*.examples/**",
+                  "**/*.examples.tsx",
+                  "**/examples",
+                  "**/examples/**",
+                  "**/examples.ts",
+                  "@omniviewdev/kit/examples"
+                ],
+                "message": "Examples are for the parts page, the kit tests and the workshop (docs/ui-next/AGENTS.md, \"The kit\"). Product code of the kit never imports an examples file or the examples entry."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/kit/src/examples.ts",
+        "packages/kit/src/**/*.examples.tsx"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/runtime",
+                  "@omniviewdev/runtime/**",
+                  "@wailsio/**",
+                  "**/ui/**",
+                  "**/ui-next/**"
+                ],
+                "message": "The kit renders what it is given. It knows nothing of plugins, the backend, routes or the host (design D2.3)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/kit/src/**/*.examples.tsx",
+        "ui-next/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "kit/no-restyle": "error"
+      }
+    },
+    {
+      "files": [
+        "packages/kit/src/components/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "kit/closed-props": "error"
+      }
+    },
+    {
+      "files": [
+        "ui-next/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "kit/no-raw-token-string": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "ui-next/parts/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "!@omniviewdev/kit/examples",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css, theme or examples entry on the parts page."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/*"
+      ],
+      "rules": {
+        "plugin-view/no-background-fetch-content-reset": "off",
+        "plugin-view/no-native-select-in-plugin-views": "off"
+      }
+    },
+    {
+      "files": [
+        "ui-next/**/*.{js,jsx,ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/__tests__/**"
+      ],
+      "rules": {
+        "plugin-view/no-background-fetch-content-reset": "error",
+        "plugin-view/no-native-select-in-plugin-views": "error"
       }
     },
     {
@@ -476,6 +820,34 @@
               "colors"
             ],
             "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop."
+              },
               {
                 "group": [
                   "**/plugins/host",

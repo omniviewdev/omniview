@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
-import { RuleTester } from "eslint";
-import parser from "@typescript-eslint/parser";
-import { noBackgroundFetchContentReset } from "./background-fetch.cjs";
+import { RuleTester } from "oxlint/plugins-dev";
+import { noBackgroundFetchContentReset } from "./background-fetch.mjs";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -14,15 +13,10 @@ const regression = (code) => ({ code, errors: [{ messageId: "contentReset" }] })
 const aliases = (base, repeat) =>
   `const chain0 = ${base}; ` + Array.from({ length: 30 }, (_, i) => `const chain${i + 1} = ${repeat(`chain${i}`)};`).join(" ");
 
-new RuleTester({
-  languageOptions: {
-    parser,
-    ecmaVersion: "latest",
-    sourceType: "module",
-    parserOptions: { ecmaFeatures: { jsx: true } },
-  },
-}).run("no-background-fetch-content-reset", noBackgroundFetchContentReset, {
+new RuleTester({ eslintCompat: true, languageOptions: { sourceType: "module", parserOptions: { lang: "tsx" } } }).run("no-background-fetch-content-reset", noBackgroundFetchContentReset, {
   valid: [
+    // `import X = require()` is an import binding whose parent is no import declaration.
+    view("const q = useQuery(opts); return q.isFetching ? null : <Rows />;", 'import useQuery = require("x");'),
     view("const q = useQuery(opts); if (q.isFetching && !q.data) return <Skeleton />; return <Rows data={q.data} />;"),
     view("const { data: rows, isFetching: busy } = useQuery(opts); const firstRead = rows == null && busy; return firstRead ? <LoadingBody /> : <Rows data={rows} />;"),
     view("const q = useQuery(opts); if (!q.data) { if (q.isFetching) return <Skeleton />; return <Empty />; } return <Rows data={q.data} />;"),

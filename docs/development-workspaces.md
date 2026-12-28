@@ -57,7 +57,7 @@ The pnpm12 workspace policy retains 24-hour release-age protection (`minimumRele
 Standalone installs allow the reviewed `esbuild` and `protobufjs` lifecycle
 scripts. Like the Kubernetes frontend, the host explicitly denies
 `unrs-resolver`'s fallback installer: its pinned optional platform package ships
-the native ESLint resolver binding. Do not disable ignored-build failures or
+the native resolver binding. Do not disable ignored-build failures or
 approve every dependency script; managed installs still use `--ignore-scripts`.
 
 Keep each branch's package dependencies compatible with its actual package contracts. Do not invent a package version or weaken peer validation to make an older source pass.

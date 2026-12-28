@@ -45,7 +45,7 @@ vi.mock('@wailsio/runtime', async original => {
       ByName: vi.fn((method: string, ...args: unknown[]) => method === `${native.service}ListPinned`
         ? runtime.CancellablePromise.resolve(native.catalogs.get(JSON.stringify(args)) ?? '[]')
         : runtime.Call.ByName(method, ...args)),
-      // eslint-disable-next-line @typescript-eslint/naming-convention -- Match the Wails binding entry point.
+      // oxlint-disable-next-line conventions/naming-convention -- Match the Wails binding entry point.
       ByID: vi.fn(runtime.Call.ByID),
       Call: vi.fn(runtime.Call.Call),
     },

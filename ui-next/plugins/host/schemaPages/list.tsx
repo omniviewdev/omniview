@@ -8,6 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
+import { pointerOf } from '../pointer';
 import { cellAt, hasStatus, leavingCell, leavingSince, leavingWords, readWhole, statusCell, STUCK_LEAVING_MS } from './cells';
 import { LeavingStatus } from './leaving';
 import { claimsDetail, listedByHost } from './claims';
@@ -166,8 +167,6 @@ function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   const statusHint = drawn && leaving !== undefined ? hints.find((hint) => hint.cell === 'status' && samePath(hint.path, field))?.id : undefined;
   return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, leaving, statusHint, wide };
 }
-
-const pointerOf = (path: FieldPath): string => path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
 /** When the object of a row was asked to go, where the type has a field for that. A record its source read only partly says nothing. */
 const leavingOf = (row: HostRecord, path: FieldPath | undefined): number | undefined => (path === undefined || !readWhole(row) ? undefined : leavingSince((at) => exactAt(row.record, at), { leavingField: path }));

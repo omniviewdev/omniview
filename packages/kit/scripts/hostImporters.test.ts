@@ -14,7 +14,7 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const shipped = JSON.parse(readFileSync(path.join(root, '.oxlintrc.json'), 'utf8')) as { overrides: Override[] };
 const overrides = shipped.overrides.filter((override) => override.rules?.[RULE] !== undefined);
 const guard = overrides.find((override) => JSON.stringify(override.rules?.[RULE]).includes('**/plugins/host'));
-const exempt = (guard?.excludeFiles ?? []).filter((glob) => !glob.startsWith('**/'));
+const exempt = (guard?.excludeFiles ?? []).filter((glob) => glob !== '**/*.test.*' && glob !== '**/*.spec.*');
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'host-importers-'));
 afterAll(() => {
@@ -27,11 +27,11 @@ function write(file: string, content: string): void {
 }
 
 // The files on which the rule fires, each with the messages of the rule (oxlint puts them in `help`).
-function lint(config: Record<string, unknown>, targets: string[]): Map<string, string[]> {
+function lint(config: Record<string, unknown>, targets: string[]): Map<string, Array<string | undefined>> {
   write('.oxlintrc.json', JSON.stringify({ plugins: [], categories: { correctness: 'off' }, ...config }));
   const result = spawnSync(path.join(root, 'node_modules/.bin/oxlint'), ['-c', '.oxlintrc.json', '--format=json', ...targets], { cwd: scratch, encoding: 'utf8' });
-  const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: Array<{ filename: string; help: string; code: string }> };
-  const found = new Map<string, string[]>();
+  const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: Array<{ filename: string; help?: string; code: string }> };
+  const found = new Map<string, Array<string | undefined>>();
   for (const { filename, help, code } of diagnostics) {
     expect(code).toBe(`eslint(${RULE})`);
     const file = path.resolve(scratch, filename);
@@ -70,7 +70,7 @@ describe('the shell and the page are below the plugin host', () => {
     expect(exempt.length, 'after a removal, lower this number; never add a line').toBe(62);
     const present = exempt.map((file) => path.join(root, file)).filter((file) => existsSync(file));
     const found = lint({ rules: { [RULE]: guard?.rules?.[RULE] } }, present);
-    const needless = exempt.filter((file) => !found.get(path.join(root, file))?.some((help) => help.includes('below the plugin host')));
+    const needless = exempt.filter((file) => !found.get(path.join(root, file))?.some((help) => help?.includes('below the plugin host')));
     expect(needless, 'delete these lines from excludeFiles in .oxlintrc.json').toEqual([]);
   });
 });

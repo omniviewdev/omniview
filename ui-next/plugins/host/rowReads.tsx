@@ -281,6 +281,8 @@ type ReadsProps<TRow> = {
 };
 
 export function LinkedReads<TRow>({ rows, drawn, recordOf, refreshes, pluginID, window }: ReadsProps<TRow>) {
+  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
+  'use no memo';
   const version = useSyncExternalStore(rows.membership, rows.version);
   const wants = useSyncExternalStore(rows.membership, rows.wants);
   const { weakLinks } = window.relationships;
@@ -300,7 +302,7 @@ export function LinkedReads<TRow>({ rows, drawn, recordOf, refreshes, pluginID, 
     return stop;
   }, [wants, rows, drawn, recordOf]);
   // The batches are those of the rows drawn now, which `version` counts the changes of.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react/exhaustive-deps
   const batches = useMemo(() => rows.batches(), [rows, version]);
   return batches.map((batch) => <LinkedRead key={batch.id} rows={rows} refreshes={refreshes} pluginID={pluginID} weak={weak} batch={batch} />);
 }

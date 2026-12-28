@@ -30,4 +30,4 @@ The Kubernetes icon (the ship's wheel in a blue heptagon), colour version. Id `k
 ## Open points for the owner
 
 - The guideline text above is quoted from the Kubernetes repository; the Linux Foundation page is general, and the "marks created to enable you to communicate compatibility" sentence is read as covering the Kubernetes icon, as the Kubernetes guideline itself says. If that reading is not sure enough, ask the Linux Foundation (https://www.linuxfoundation.org/legal/trademark-usage).
-- The plugin-vocabulary guard (decision A13) refuses the word in the kit; the owner's exception for built-in credential kinds is held in `packages/kit/eslint/vocabulary.mjs` (`BRAND_MARK_ALLOWANCE`, `BRAND_KIND_ALLOWANCE`), for the files of the mark set and the page's mapping only, with a test that the word is refused everywhere else.
+- The plugin-vocabulary guard (decision A13) refuses the word in the kit; the owner's exception for built-in credential kinds is held in `packages/kit/lint/vocabulary.mjs` (`BRAND_MARK_ALLOWANCE`, `BRAND_KIND_ALLOWANCE`), for the files of the mark set and the page's mapping only, with a test that the word is refused everywhere else.

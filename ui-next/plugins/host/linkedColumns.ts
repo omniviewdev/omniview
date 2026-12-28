@@ -37,7 +37,7 @@ export function useLinkedColumns<TRow>(
       stop?.();
     };
     // Which rows there are changes nothing here: one of them says what the list lists.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [listed, window, pluginID, readIn]);
   return listed && held?.readIn === readIn ? held?.columns : undefined;
 }

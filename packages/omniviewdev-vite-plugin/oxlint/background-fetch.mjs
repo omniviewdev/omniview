@@ -42,7 +42,7 @@ function propertyName(node, computed = false) {
 }
 
 function importsFrom(node) {
-  const hooks = queryModules.get(node.parent.source.value);
+  const hooks = queryModules.get(node.parent.source?.value);
   if (!hooks || node.parent.importKind === "type" || node.importKind === "type") return;
   if (node.type === "ImportNamespaceSpecifier") return { hooks };
   if (node.type !== "ImportSpecifier") return;
@@ -65,7 +65,7 @@ function destructuredSource(node, pattern, source) {
   return memberOf(destructuredSource(property.parent, pattern, source), propertyName(property.key, property.computed));
 }
 
-exports.noBackgroundFetchContentReset = {
+export const noBackgroundFetchContentReset = {
   meta: {
     type: "problem",
     schema: [],

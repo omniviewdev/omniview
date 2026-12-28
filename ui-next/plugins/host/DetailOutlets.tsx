@@ -112,7 +112,7 @@ export function useResourceOffers(...points: readonly string[]): boolean {
       }
     };
   // The points are the same names at every call of a place.
-  }, [authority]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authority]); // oxlint-disable-line react/exhaustive-deps
   return useSyncExternalStore(subscribe, () => points.some(point => authority !== null && authority.point(point).length > 0));
 }
 
@@ -177,7 +177,7 @@ function useSameObject(object: LinkedObject | undefined): LinkedObject | undefin
   return useMemo(
     () => object && { ...object, reference: () => newest.current?.reference() },
     // A version of the same object is not another object.
-    [key], // eslint-disable-line react-hooks/exhaustive-deps
+    [key], // oxlint-disable-line react/exhaustive-deps
   );
 }
 

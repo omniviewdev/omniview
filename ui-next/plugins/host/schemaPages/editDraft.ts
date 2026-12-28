@@ -1,6 +1,7 @@
 import { exactBody, jsonToValue, valueToJSON, type FieldPath, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
 import type { CodeEditorMarker } from '@omniviewdev/kit';
 import { Lexer, LineCounter, parseDocument, stringify } from 'yaml';
+import { pointerOf } from '../pointer';
 import { withheldOf, withholdWriteOnly } from './withheld';
 
 // The draft of an edit, as data: what the person typed read into an exact value, the places they changed, and those places put onto the latest record. Only the changed places travel, so that a draft based on an older revision takes what
@@ -232,9 +233,6 @@ export function editsOf(before: Value, after: Value): readonly Edit[] {
   walk(before, after, []);
   return edits;
 }
-
-/** The JSON Pointer of a path. */
-export const pointerOf = (path: ReadonlyArray<string | number>): string => path.map((name) => `/${String(name).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
 /** A text with each control or formatting character as its escape, so that nothing in it reorders or hides what is read. A line break is a mark, or stays where `lines` says so. */
 export const printable = (text: string, lines = false): string => text.replaceAll(UNPRINTABLE, (character) => {
