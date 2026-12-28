@@ -3300,6 +3300,39 @@ describe('the behaviour of a real emulator', () => {
     close();
   });
 
+  it.each([
+    ['MacIntel', 'INPUT'],
+    ['Linux x86_64', 'TEXTAREA'],
+  ])('on %s takes the keyboard in the element %s, and sends what is typed, inserted, composed and pasted there', async (platform, tag) => {
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    const { engine, terminal, host, textarea, close } = made_();
+    spy.mockRestore();
+    const sent: string[] = [];
+    engine.onData((data) => sent.push(data));
+    expect(textarea.tagName).toBe(tag);
+    expect(host.querySelectorAll('.xterm-helper-textarea')).toHaveLength(1);
+
+    engine.focus();
+    expect(engine.hasFocus()).toBe(true);
+    insertInto(textarea, '😀');
+    typeCharacter(textarea, 'a');
+    typeCharacter(textarea, 'B');
+    pasteInto(textarea, 'one\ntwo');
+    pressEnter(textarea);
+    textarea.value = '';
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'));
+    textarea.value = 'é';
+    textarea.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'é' }));
+    textarea.dispatchEvent(new CompositionEvent('compositionend', { data: 'é' }));
+    await vi.waitFor(() => {
+      expect(sent).toEqual(['😀', 'a', 'B', 'one\rtwo', '\r', 'é']);
+    });
+
+    await written(engine, 'drawn');
+    expect(lines(terminal)[0]).toBe('drawn');
+    close();
+  });
+
   it('is made with the word separators it was given, and takes new ones live: a double click stops at them', () => {
     const own = made_({ wordSeparators: '/:' });
     expect(own.terminal.options.wordSeparator).toBe('/:');

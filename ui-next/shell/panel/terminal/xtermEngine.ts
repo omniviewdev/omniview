@@ -5,9 +5,11 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal, type IMarker, type ITheme, type IViewportRange } from '@xterm/xterm';
 import xtermCss from '@xterm/xterm/css/xterm.css?inline';
+import { platformOf } from '../../core/chords';
 import { PALETTE_ROLES } from './appearance';
 import { FIND_LIMIT, type Engine, type EngineAppearance, type EngineMarker, type EngineOptions, type EngineRenderer, type Finder, type FindOptions, type FindState, type GpuPolicy, type LinkHandler, type LinkHover, type PasteGuard } from './engine';
 import { findDecorations } from './findColours';
+import { lineInputDocument } from './lineInput';
 import { createFileLinkProvider, fileCandidatesInView, type FileLinkProvider } from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
 
@@ -126,6 +128,7 @@ export function createXtermEngine(options: EngineOptions): Engine {
     smoothScrollDuration: 0,
     // The printed lines are in the accessibility tree only in this mode: the emulator's rows (and the GPU's canvas) are hidden from it. Off unless the person chose it, and changed at run time by `setScreenReaderMode`.
     screenReaderMode: options.screenReaderMode,
+    ...(platformOf(navigator) === 'mac' ? { documentOverride: lineInputDocument(document) } : {}),
   });
   const fit = new FitAddon();
   terminal.loadAddon(fit);
