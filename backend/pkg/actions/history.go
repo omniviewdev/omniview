@@ -17,6 +17,9 @@ import (
 
 type originKey struct{}
 
+// batchOriginsKey holds the origin of each member of a batch, in their order, for its record.
+type batchOriginsKey struct{}
+
 // WithOrigin attaches the host's reason for running a fix or rollback. It is not an action
 // argument: neither a plugin nor a window can supply an origin through the wire lanes.
 func WithOrigin(ctx context.Context, origin access.Origin) context.Context {

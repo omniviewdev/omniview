@@ -6,7 +6,7 @@ import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
 import { ANSWER, OPEN_ICON, OPENING_RETRY, ORIGIN_WORDS, stopCommand, stopHeld } from '../../panel/operations/words';
-import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
+import { endedWhen, faceOf, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
 import { markOf, SourceName } from '../SourceName';
 import { clock, endedAs, inTrouble, PART_OF, partsOf, rowsOfPhases, RUN_FACES, runningFor, viewOf } from './model';
@@ -240,7 +240,7 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
           <OriginLink origin={row.origin} name={name} open={commands.finding} />
         </p>
       )}
-      {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined} data-ov-clip={row.active ? '' : undefined}>{row.message}</p>}
+      {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' && faceOf(row).role !== 'attention' ? 'bad' : undefined} data-ov-clip={row.active ? '' : undefined}>{row.message}</p>}
       {reached === undefined || reached === row.message ? null : <p className={styles.reached}>{reached}</p>}
       {raw === '' || row.asks ? null : <Disclosure title="Details"><pre className={styles.raw} data-ov-selectable="">{raw}</pre></Disclosure>}
       {run?.phases === undefined || run.phases.length === 0 ? null : <Phases phases={run.phases} more={run.morePhases ?? 0} runEnded={row.active ? undefined : row.endedAt} />}

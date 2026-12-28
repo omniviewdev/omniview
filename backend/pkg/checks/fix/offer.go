@@ -210,6 +210,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 		offer.Rollback, undoes = RollbackBound, undoer.ID
 		used = append(used, *undoer)
 	}
+	offer.Bulk = descriptor.Bulk && !destroys(descriptor)
 	// The hash is set last: an offer with one is an offer of what is sent.
 	offer.Hash, err = hashOffer(f, judged, declared.ID, params, undoes, undoParams, descriptor)
 	if err != nil {

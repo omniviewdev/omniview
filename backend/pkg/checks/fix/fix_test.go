@@ -45,7 +45,7 @@ type rig struct {
 	cleanup  func(func())
 	judged   checks.Judgement
 	listed   []sdkaction.Descriptor
-	judges   int
+	judges   atomic.Int64 // the verifier judges beside the test
 	listings int
 	previews int
 	preview  sdkaction.Preview
@@ -63,6 +63,12 @@ type rig struct {
 	refusal error
 	// during runs inside RunFix, before it returns.
 	during func()
+	// several answers RunFixes, given the pass that makes its members.
+	several func(context.Context, actions.FixPass) (actions.FixesOutcome, error)
+	// beside is what RunFixes was told of the findings that are not among them.
+	beside actions.FixesBeside
+	// object is the object that a finding is of, where the findings are not all of one.
+	object func(finding string) string
 }
 
 func newRig(t *testing.T) *rig {
@@ -106,9 +112,13 @@ func newRig(t *testing.T) *rig {
 	}
 }
 
-func (r *rig) Judge(context.Context, string, string, string) (checks.Judgement, error) {
-	r.judges++
-	return r.judged, nil
+func (r *rig) Judge(_ context.Context, _, _, finding string) (checks.Judgement, error) {
+	r.judges.Add(1)
+	judged := r.judged
+	if r.object != nil {
+		judged.Reference.Address.ID = r.object(finding)
+	}
+	return judged, nil
 }
 
 func (r *rig) Project(_ context.Context, _, _, _ string, changes []sdkaction.Change) (checks.Projection, error) {
@@ -132,6 +142,11 @@ func (r *rig) RunFix(_ context.Context, _ string, request resourcev2.ActionReque
 		r.during()
 	}
 	return r.record, r.refusal
+}
+
+func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass, beside actions.FixesBeside) (actions.FixesOutcome, error) {
+	r.beside = beside
+	return r.several(ctx, build)
 }
 
 func (r *rig) coordinator() *fix.Coordinator { return r.verifying(checks.SystemClock(), nil) }
@@ -351,7 +366,7 @@ func TestOnlyAWindowAsksForFixes(t *testing.T) {
 			require.Error(t, offers)
 			require.Error(t, preview)
 			require.Error(t, apply)
-			assert.Zero(t, r.judges+r.listings+r.previews+len(r.requests))
+			assert.Zero(t, int(r.judges.Load())+r.listings+r.previews+len(r.requests))
 		})
 	}
 }
@@ -438,10 +453,15 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 
 			err = r.runs[0].Fence(t.Context())
 
-			if change == nil {
+			switch {
+			case change == nil:
 				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, "changed while you were asked")
+			case r.judged.State == checks.JudgeClear:
+				require.ErrorContains(t, err, "The check does not fire on it now.")
+			case r.judged.State == checks.JudgeUnproven:
+				require.ErrorContains(t, err, "Nothing can be said of it now.")
+			default:
+				require.ErrorContains(t, err, "changed since you were asked")
 			}
 			assert.Equal(t, listings, r.listings, "the fence calls no plugin")
 		})
@@ -463,7 +483,7 @@ func TestTheFenceRefusesAnObjectThatChangedSinceTheQuestion(t *testing.T) {
 
 			err = r.runs[0].Fence(t.Context())
 
-			require.ErrorContains(t, err, "changed while you were asked")
+			require.ErrorContains(t, err, "changed since you were asked")
 		})
 	}
 }

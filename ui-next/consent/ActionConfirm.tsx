@@ -186,7 +186,7 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. The changes come first: they are
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
-function Why({ context }: { readonly context: RunContext }) {
+function Why({ context, planned }: { readonly context: RunContext; /** A plan lists each object's changes itself. */ readonly planned: boolean }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
@@ -195,7 +195,7 @@ function Why({ context }: { readonly context: RunContext }) {
   return (
     <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
       {hasReason && <Text as="h2" variant="title">Why</Text>}
-      <div className={styles.changes}>
+      {!planned && <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
@@ -209,7 +209,7 @@ function Why({ context }: { readonly context: RunContext }) {
           {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
-      </div>
+      </div>}
       {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
         <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
         {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
@@ -339,6 +339,12 @@ function joined(scopes: readonly Scope[]): readonly ScopePart[] {
 
   return [...parts].map(([dimension, values]) => ({ dimension, values: [...values] }));
 }
+
+/** The scope of each object of a plan, as the host lists it: `dimension=value`, a part of a scope each. */
+const plannedScopes = (targets: ReadonlyArray<{ readonly scope?: readonly string[] }>): readonly Scope[] => targets.map(({ scope = [] }) => scope.map(entry => {
+  const at = entry.indexOf('=');
+  return { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
+}));
 
 // One plugin of a borrowed question. The name is the plugin's own text; the id is the host's and an element of its own, so that no name passes for one.
 function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
@@ -557,10 +563,13 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const pluginID = targetKind === 'Plugin' && connection === '' && target !== request.target.Provider ? request.target.Provider : '';
   const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
+  // The host's list of several names each object's own place. The target of the question is the first of them alone.
+  const several = request.stage === 'action-plan' && request.planned.ofHost === true && request.planned.targets.length > 1 ? request.planned.targets : undefined;
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
-    : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
-      // An action on a type names no object: that its scope takes any id is not a fact of a target.
-      ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
+    : several !== undefined ? joined(plannedScopes(several))
+      : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
+        // An action on a type names no object: that its scope takes any id is not a fact of a target.
+        ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
   // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
   // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
@@ -651,7 +660,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
         </dl>}
         {/* A value that another plugin's check made is shown whole: it is what the person says yes to. */}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} whole={context?.suggestedBy !== undefined} />}
-        {context !== undefined && <Why context={context} />}
+        {context !== undefined && <Why context={context} planned={request.stage === 'action-plan'} />}
         {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
