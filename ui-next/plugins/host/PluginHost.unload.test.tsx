@@ -9,7 +9,7 @@ import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeE
 import { listenForLifecycle } from '../loader/lifecycle';
 import { PluginHost } from './PluginHost';
 import { MAX_CONCURRENT_LOADS, PluginStore } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // A plugin that stops, through the real chain (PU1, decision A21): what the host says (`plugin/unloaded`, then `plugin/state_change` when the plugin runs again) is delivered to the window's listener,
 // which hands it to the plugin store, which the host reads. No test calls the store to make a plugin leave: the surfaces change because the host said so, as in the window, and a plugin that comes back

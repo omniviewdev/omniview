@@ -17,7 +17,7 @@ import { ACTIONS, FAILED, GRAPH, INDEX, LEFT_OUT, LINKS, MARKS, MORE, NOT_READ, 
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
-// it names (the kit's `ResourceRef`): the mark of its kind, its kind and its name, and a link to the page that shows it, whatever plugin serves it, when the window has such a page. The window finds the page (`../resources.ts`); the section only names the resource. A resource that
+// it names (the kit's `ResourceRef`): the mark of its kind, its kind and its name, and a link to the page that shows it, whatever plugin serves it, when the window has such a page. The window finds the page (`../pages/resources.ts`); the section only names the resource. A resource that
 // is gone is plain text, and one that no page shows says so by a mark and opens nothing. The host keeps what the section draws current, by a watch of the hub that it holds for the window; the section follows nothing itself, and never by the clock. How it reads is
 // `read.ts`; what it says is `model.ts`; the words are `words.ts`. A row that names one object also offers that object's actions (`LinkedActions.tsx`), which reads it once, when its menu is opened.
 

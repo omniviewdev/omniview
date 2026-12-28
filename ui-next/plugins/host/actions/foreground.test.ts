@@ -9,15 +9,15 @@ import type { HostConnection } from '../connections';
 import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
-import type * as SidebarMount from '../sidebarMount';
-import { sidebarScope } from '../sidebarMount';
+import type * as SidebarMount from '../pages/sidebarMount';
+import { sidebarScope } from '../pages/sidebarMount';
 import { createActionHost } from './host';
 
 // The connection the action host leases for the page on screen, and so the connection its actions are listed and run in, through the window's real stores: the tabs, the plugins and the connections. Each row is a state of the window; the answer is the
 // connection whose lease the foreground holds (`visit` of the page on screen answers only for it), or none. The plugin is invented (Acme, and Tools for a workspace of no connection).
 
 // The rule's own computation, counted: the real function, called through a spy.
-vi.mock('../sidebarMount', async (importOriginal) => {
+vi.mock('../pages/sidebarMount', async (importOriginal) => {
   const real = await importOriginal<typeof SidebarMount>();
   return { ...real, sidebarScope: vi.fn(real.sidebarScope) };
 });

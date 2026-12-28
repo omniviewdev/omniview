@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { VIEW_NODE_PREFIX } from '../sidebarMount';
+import { VIEW_NODE_PREFIX } from '../pages/sidebarMount';
 import type { Box } from './slotBadges';
 
 // The places on screen that the slot overlay numbers (EX5b): the elements a page marked as a place and where they are. A site where a plugin may extend the window carries `data-extension-slot="<owner>/<point>"` on an element it already has (more than one point, a space between;

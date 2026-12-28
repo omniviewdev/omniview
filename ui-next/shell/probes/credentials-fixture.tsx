@@ -25,7 +25,7 @@ import { registerHostPage } from '../../plugins/host/hostPages';
 import { describePlugins, type InstalledPlugin } from '../../plugins/host/window/inventory';
 import { PluginHost } from '../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../plugins/loader/pluginStore';
-import { useHashLink } from '../../plugins/host/route';
+import { useHashLink } from '../../plugins/host/pages/route';
 import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';
 import { createCredentialsPage } from '../credentials-page/CredentialsPage';

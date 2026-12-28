@@ -8,7 +8,7 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // A window that was reloaded finds its terminals again (T2-go), through the real host: the saved panel has two terminal tabs, the window asks the host for the terminals it left when it attaches, and the tab of each terminal the
 // host lists is given its terminal back, where it stands and under the name it had. The emulator is a fake and the host's own shell is a fake feed (what the real ones do is the probe's and the seam's); the host, the shell,

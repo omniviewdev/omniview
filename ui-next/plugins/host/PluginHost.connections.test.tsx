@@ -7,7 +7,7 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // A plugin is never opened on a connection nobody chose (HM2, rule R4; CodeRabbit on #676): a link that names no connection, and a press on a plugin in the empty window, wait for the window to know the plugin's connections,
 // and what they come to is what the rule says (the only connection, the one last used, else Home). A first read that failed leaves the window as it is, and a read that works later completes the link. The host is the real

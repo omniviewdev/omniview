@@ -9,7 +9,7 @@ import type { RecordedStore } from '../../shell/settings/model/recordedConnectio
 import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { createLinkHandler } from '../../plugins/host/links';
+import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE } from '../route';
 import { answerRows, catalogOf, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, PLUGIN, settle, wireNode } from '../testing';

@@ -10,7 +10,7 @@ import * as context from './context';
 import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The readers of the page on screen, through the real window: the palette, the notices, the warm-up, the window's own frame, the filter button and the window's page context all ask the tab model's store for the page on screen, so that one switch of
 // tab works it out once for the window, however many of them are attached. The plugin is invented (Acme).

@@ -2,7 +2,7 @@ import { Button, Notice, requestEntry, Stack } from '@omniviewdev/kit';
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type ComponentType, type LazyExoticComponent, type RefObject } from 'react';
 import { PlacementBoundary } from '../page/PlacementBoundary';
 import type { HostPageDefinition, HostPageProps } from '../plugins/host/hostPages';
-import { PlaceholderPage } from '../plugins/host/PlaceholderPage';
+import { PlaceholderPage } from '../plugins/host/pages/PlaceholderPage';
 import { useReportSettled } from '../shell/tabs/settle';
 import { COULD_NOT_LOAD, COULD_NOT_LOAD_HINT, FAILED_TO_DISPLAY, PAGE, RELOAD_WINDOW, RETRY, STYLES_NOT_LOADED_HINT } from './pageWords';
 import { GRAPH_PAGE, titleOf } from './route';

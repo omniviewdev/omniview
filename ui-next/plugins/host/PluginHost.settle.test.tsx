@@ -11,7 +11,7 @@ import { HOME_PAGE_ID, HOST_PLUGIN, registerHostPage } from './hostPages';
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // A tab that moves to another page keeps the page it had until the new one has drawn something (`PAGE_HOLD_MS`, `useReportSettled`). The host says for each kind of page when that is: rows, the empty set or a failure of a list; the object, or what
 // became of it, for a detail and an overview page; the first commit for a page the plugin draws whole, for a page of the host's own, for a state of a plugin that is not there and for the fallback of a page that threw. A page that is only waiting does

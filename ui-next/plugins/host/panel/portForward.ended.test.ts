@@ -1,6 +1,6 @@
 import type { PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { describe, expect, it, vi } from 'vitest';
-import { createPageLife, type PageLife } from '../pageLife';
+import { createPageLife, type PageLife } from '../pages/pageLife';
 import { portsOf, type PortForwardStart } from './portForward';
 import { createForwardLedger } from './portLedger';
 import { ledgerWorld } from './portTesting';

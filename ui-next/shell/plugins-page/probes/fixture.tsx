@@ -32,7 +32,7 @@ import { describePlugins } from '../../../plugins/host/window/inventory';
 import { listenForLifecycle } from '../../../plugins/loader/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../../plugins/loader/pluginStore';
-import { useHashLink } from '../../../plugins/host/route';
+import { useHashLink } from '../../../plugins/host/pages/route';
 import { INVENTORY_KEY } from '../../../plugins/host/window/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';

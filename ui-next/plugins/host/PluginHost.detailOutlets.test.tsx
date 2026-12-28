@@ -23,7 +23,7 @@ import { DetailFocus } from './detail/DetailFocus';
 import { detailMenuTarget, subscribeDetailTarget } from './detail/detailMenuTarget';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 
 

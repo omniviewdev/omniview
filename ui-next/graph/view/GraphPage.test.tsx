@@ -13,7 +13,7 @@ import { liveStatus } from '../../shell/settings/runtime';
 import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { createLinkHandler } from '../../plugins/host/links';
+import { createLinkHandler } from '../../plugins/host/pages/links';
 import { Published } from '../../plugins/host/published';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';

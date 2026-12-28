@@ -3,7 +3,7 @@ import type { PanelCardV1, PanelSessionV1, PanelToolV1, RouteV1 } from '@omnivie
 import { connectionOf, textParamsOf } from '../contributions';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { inRailOrder } from '../../../shell/pluginRail';
-import { addressOf } from '../route';
+import { addressOf } from '../pages/route';
 
 // The host's side of what a plugin brings to the bottom panel (contract/v1.ts, `panel`; the model is ui-next/shell/core/panel). Pure: the plugins' tools for the panel's registry, which
 // plugin's body and card answer for a session, how a session starts from a tool, and how the plugin's route (a page, a connection, text parameters) and the model's (a plugin, a page,

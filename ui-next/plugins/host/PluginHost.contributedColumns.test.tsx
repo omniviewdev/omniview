@@ -22,7 +22,7 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { servedNeeds, setServed } from './extensions/servedNeeds';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The columns other plugins add to a plugin's list, through the host: off until ticked; the host reads the labels of every row and asks again only for a row that changed; a value that may not be told is a lock, never an empty cell; and a column
 // does not come or go under the person's eyes.

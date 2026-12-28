@@ -30,7 +30,7 @@ import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import type { HostRoute } from './route';
+import type { HostRoute } from './pages/route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
   ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),

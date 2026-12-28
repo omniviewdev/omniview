@@ -3,7 +3,7 @@ import { exactBody, jsonToValue, valueToJSON, type HostRecord, type ResourceType
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sameObject } from '../actions/availability';
 import { applyResource, type ApplyOutcome, type ApplyRequest } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { withBase } from '../pageApply';
+import { withBase } from '../pages/pageApply';
 import { pointerOf } from '../pointer';
 import { DRAFT_TEXT_LIMIT, holdsComment, markersOf, editRefusal, editsOf, drawnAt, HIDDEN_SIDE, storedElsewise, holds, parseYaml, printable, rebase, shownPath, taken, withMine, yamlTextOf, type Conflict, type Edit, type Kept } from './editDraft';
 import styles from './edit.module.css';
