@@ -1349,3 +1349,10 @@ describe('a lead on a selected row', () => {
     }
   });
 });
+
+describe('the Timeline stylesheet, label widths', () => {
+  it('has the label column of 220 px', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, ".root[data-ov-label-width='220']")['--_label']).toBe('220px');
+  });
+});

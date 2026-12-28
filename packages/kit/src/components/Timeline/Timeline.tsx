@@ -117,7 +117,7 @@ export type TimelineProps = {
   /** Makes every row one button. Called with the activated row's id, and with the id of the span or mark when one was activated. */
   readonly onSelect?: ((id: string, item?: string) => void) | undefined;
   /** The width of the label column, in px. Default 130. */
-  readonly labelWidth?: 96 | 130 | 160 | 200 | undefined;
+  readonly labelWidth?: 96 | 130 | 160 | 200 | 220 | undefined;
   /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
   readonly metaWidth?: 160 | 256 | undefined;
 } & DataAttributes;

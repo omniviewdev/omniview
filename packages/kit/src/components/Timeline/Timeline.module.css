@@ -94,6 +94,10 @@
     --_label: 200px;
   }
 
+  .root[data-ov-label-width='220'] {
+    --_label: 220px;
+  }
+
   /* The lane is the plot's box with 8 px of air at each end, so that a mark or a label at an end of the axis stays whole. Everything that is placed by its place on the axis is placed in a lane. */
   .lane {
     position: absolute;
