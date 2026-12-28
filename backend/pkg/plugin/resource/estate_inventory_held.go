@@ -28,7 +28,7 @@ func (c *controller) heldInventoryPage(ctx context.Context, pluginID string, gen
 		after = *request.Cursor
 	}
 	for _, s := range c.sources.coverCandidates(want) {
-		rows, ok := c.sources.heldRows(ctx, s, want, after)
+		rows, ok := c.sources.heldRows(ctx, s, want, after, int(request.PageSize))
 		if !ok {
 			continue
 		}
@@ -42,8 +42,9 @@ func (c *controller) heldInventoryPage(ctx context.Context, pluginID string, gen
 	return none, false, nil
 }
 
-// heldRows is what the session holds of the rows that the reader asks for, past a key, if it can serve the reader and the host may show the reader all that it reads.
-func (sc *sourceCoordinator) heldRows(ctx context.Context, s *sourceSession, want sourceCover, after string) ([]*sourceMemberHeader, bool) {
+// heldRows is the first rows by key that the session holds of those that the reader asks for, past a key, if it can serve the reader and the host may show the reader all that it reads:
+// a page of them, and one more if there are more.
+func (sc *sourceCoordinator) heldRows(ctx context.Context, s *sourceSession, want sourceCover, after string, size int) ([]*sourceMemberHeader, bool) {
 	s.mu.Lock()
 	asked := s.stampLocked()
 	s.mu.Unlock()
@@ -58,20 +59,23 @@ func (sc *sourceCoordinator) heldRows(ctx context.Context, s *sourceSession, wan
 	if !usable {
 		return nil, false
 	}
+	// A scan reads a list page by page: only the rows of the page are put in order, not all that is left of the list.
 	var rows []*sourceMemberHeader
 	for key, member := range s.members {
-		if key > after && addressWithinScope(member.header.reference.Address, want.target.Scope) {
-			rows = append(rows, member.header)
+		if key <= after || len(rows) > size && key > rows[size].key || !addressWithinScope(member.header.reference.Address, want.target.Scope) {
+			continue
 		}
+		at, _ := slices.BinarySearchFunc(rows, key, func(row *sourceMemberHeader, key string) int { return strings.Compare(row.key, key) })
+		rows = slices.Insert(rows, at, member.header)
+		rows = rows[:min(len(rows), size+1)]
 	}
 	return rows, true
 }
 
-// heldPage is the first rows by key, and the key to go on from if there are more.
+// heldPage is a page of rows that are in order, and the key to go on from if there is one more.
 func heldPage(rows []*sourceMemberHeader, size int) resourcev2.SourcePage {
 	var page resourcev2.SourcePage
 	page.Coverage.Kind = readCoverageComplete
-	slices.SortFunc(rows, func(a, b *sourceMemberHeader) int { return strings.Compare(a.key, b.key) })
 	if len(rows) > size {
 		rows = rows[:size]
 		page.NextCursor = &rows[size-1].key

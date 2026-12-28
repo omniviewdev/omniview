@@ -3,7 +3,9 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -557,8 +559,8 @@ func TestAPluginStopDoesNotWaitForTheBadgeWake(t *testing.T) {
 	})
 }
 
-// A refusal of a read is a moment's: the follower goes on, and only a refused open ends it.
-func TestAReadRefusedForAMomentDoesNotEndTheFollower(t *testing.T) {
+// A refusal of a read for want of room is a moment's: what was read stands, the session is kept, and it is read again after a while.
+func TestAReadRefusedForAMomentLosesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)
 		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
@@ -567,15 +569,75 @@ func TestAReadRefusedForAMomentDoesNotEndTheFollower(t *testing.T) {
 		views := &rig.ctrl.sources.backgroundReads.views
 		held := views.Swap(maxSourceReadViews)
 		ingestChanged(open, ingestObservation(open, "two", "uid-2", nil, nil))
-		synctest.Wait()
+		rig.judge()
+		require.Equal(t, 1, rig.findings().Len())
+		require.Empty(t, rig.coverage())
 		views.Store(held)
 
-		time.Sleep(time.Hour)
-		again := rig.open(t, "pods")
-		ingestSnapshot(again, resourcev2.EnumerationExhausted, ingestObservation(again, "one", "uid-1", nil, nil), ingestObservation(again, "two", "uid-2", nil, nil))
+		time.Sleep(time.Minute)
 		rig.judge()
 
 		require.Equal(t, 2, rig.findings().Len())
+		require.Empty(t, rig.provider.opens, "the session is the one that was read")
+		require.Empty(t, rig.coverage())
+	})
+}
+
+// A host that stays busy says so: after a few refused reads the type is over the limit and what was found of it is not
+// confirmed, until a read is admitted again. The session is kept through it.
+func TestAHostThatStaysBusySaysThatTheTypeIsNotCurrent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		views := &rig.ctrl.sources.backgroundReads.views
+		held := views.Swap(maxSourceReadViews)
+		ingestChanged(open, ingestObservation(open, "two", "uid-2", nil, nil))
+		rig.judge()
+		require.Empty(t, rig.coverage(), "one refusal says nothing")
+
+		time.Sleep(time.Minute)
+		rig.judge()
+
+		require.Equal(t, []CheckTypeCoverage{{Type: "pods", Reason: CheckCoverageOverLimit}}, rig.coverage())
+		require.Equal(t, 1, rig.findings().Len())
+		require.True(t, rig.findings().At(0).IsStale())
+
+		views.Store(held)
+		time.Sleep(time.Minute)
+		rig.judge()
+
+		require.Empty(t, rig.coverage())
+		require.Equal(t, 2, rig.findings().Len())
+		for finding := range rig.findings().All() {
+			require.False(t, finding.IsStale())
+		}
+		require.Empty(t, rig.provider.opens, "the session is the one that was read")
+	})
+}
+
+// Changes that arrive while the host is busy are not refusals of their own: the wait for room stays as short as it was,
+// and the type is not told as out of date by a burst of them.
+func TestChangesWhileTheHostIsBusyDoNotDelayTheNextRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "pods")
+		rig.start(t, "p1", checkRigConnection)
+		open := rig.list(t, "pods", resourcev2.EnumerationExhausted)
+		views := &rig.ctrl.sources.backgroundReads.views
+		held := views.Swap(maxSourceReadViews)
+		for i := range 10 {
+			ingestChanged(open, ingestObservation(open, fmt.Sprintf("new-%d", i), fmt.Sprintf("uid-new-%d", i), nil, nil))
+			rig.judge()
+		}
+		require.Empty(t, rig.coverage())
+		views.Store(held)
+
+		time.Sleep(graphIngestBackoffFloor)
+		rig.judge()
+
+		require.Equal(t, 11, rig.findings().Len())
 		require.Empty(t, rig.coverage())
 	})
 }
@@ -1084,4 +1146,59 @@ func TestUninstallingAndShuttingDownThroughTheControllerEndTheChecks(t *testing.
 		require.False(t, rig.host.Connected("p1", checkRigConnection))
 		require.ErrorIs(t, rig.host.engine.Observe(checks.Connection{ID: "x", Provider: "p1"}), checks.ErrClosed)
 	})
+}
+
+// A type that only a check of another plugin names is never followed, and takes none of the places of those that are.
+func TestATypeThatIsNotFollowedTakesNoPlaceOfTheLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var names []string
+		for i := range maxCheckTypes {
+			names = append(names, fmt.Sprintf("a%02d", i))
+		}
+		rig, _ := newLendingRig(t, names...)
+		get := rig.provider.CatalogFunc
+		rig.provider.setCatalog(func(ctx context.Context, r resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := get(ctx, r)
+			for _, name := range append(slices.Clone(names), "own.io/things") {
+				typ := catalog.Types[1]
+				typ.Type, typ.DisplayName = name, name
+				catalog.Types = append(catalog.Types, typ)
+			}
+			return catalog, err
+		})
+		var lent []check.Check
+		for _, name := range names {
+			lent = append(lent, acmeCheck("c"+name, name, webLabel, nil))
+		}
+		loadAcme(t, rig, lent...)
+		loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "own.io/*")
+
+		rig.start(t, "p1", checkRigConnection)
+		rig.judge()
+
+		require.Len(t, rig.provider.opens, 1, "the one type of the plugin's own check is followed")
+	})
+}
+
+// Each type that is followed is a standing session: a pack that selects more types than the host follows is told which are left out.
+func TestAPatternThatSelectsTooManyTypesIsLimited(t *testing.T) {
+	const others = 3
+	var catalog resourcev2.Catalog
+	for i := range maxCheckTypes + others {
+		catalog.Types = append(catalog.Types, ingestTestType(fmt.Sprintf("t%03d", i)))
+	}
+	last := catalog.Types[len(catalog.Types)-1].Type
+
+	want := checkTable(catalog, []string{"*", last}, nil)
+	limitCheckTypes(want, []string{"*", last})
+
+	require.Empty(t, want[last].reason, "a type that a check names comes first")
+	var over []string
+	for typ, w := range want {
+		if w.reason != "" {
+			require.Equal(t, CheckCoverageOverLimit, w.reason)
+			over = append(over, typ)
+		}
+	}
+	require.ElementsMatch(t, []string{"t047", "t048", "t049"}, over)
 }

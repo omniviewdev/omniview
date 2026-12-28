@@ -297,6 +297,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 
 - A type that is polled is not checked.
 - A listing that is not whole is not checked.
+- The checks follow at most 48 types of a connection, as the history does: those that a check names first, then those that a pattern selects, by name. The others say `over-limit`.
 - A type over a host limit (`over-limit`) is read again at the next reconnect, catalog revision, pack change or settings change.
 - Resolved history ends with the connection.
 - A pack with more than 256 checks for a plugin is refused whole.
