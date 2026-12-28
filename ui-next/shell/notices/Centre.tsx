@@ -1,5 +1,24 @@
-import { Button, EmptyState, Icon, RovingGroup, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  RovingGroup,
+  menuTrigger,
+  useMenu,
+  type MenuItem,
+} from '@omniviewdev/kit';
+import {
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { useSeen, type Seeable } from '../activity/useSeen';
 import { foldsOf, type NoticesStore } from '../core/notices';
 import type { Centre } from './centreControl';
@@ -34,12 +53,18 @@ export type CentreProps = {
 };
 
 /** A focus owed after the next draw: to the neighbour of a row that was removed, once it has left, or to the first row that "Show older" revealed, once it is there. */
-type Later = { readonly kind: 'gone'; readonly id: string; readonly index: number } | { readonly kind: 'shown'; readonly id: string };
+type Later =
+  | { readonly kind: 'gone'; readonly id: string; readonly index: number }
+  | { readonly kind: 'shown'; readonly id: string };
 
 /** The records as what is read once it was in sight (`useSeen`). A question is not read by a look. */
 const seeable = (store: NoticesStore): Seeable => ({
   getSnapshot: () => {
-    const ids = store.selectors.recent().flatMap(({ id, read, run, asks }) => (read || (run !== undefined && asks === true) ? [] : [id]));
+    const ids = store.selectors
+      .recent()
+      .flatMap(({ id, read, run, asks }) =>
+        read || (run !== undefined && asks === true) ? [] : [id],
+      );
     return { rows: ids.map((id) => ({ id })), unread: { ids } };
   },
   markRead: store.read,
@@ -69,7 +94,11 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
 
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set<string>());
   const view = listOf(recent, { source, more, opened, folds, open });
-  const unread = recent.reduce((sum, record) => sum + Number(record.unread && (record.run === undefined || record.asks !== true)), 0);
+  const unread = recent.reduce(
+    (sum, record) =>
+      sum + Number(record.unread && (record.run === undefined || record.asks !== true)),
+    0,
+  );
   // The first rows open the list, and hundreds more come with the next draw: they do not hold up the first.
   const isWhole = useDeferredValue(true, false);
   const items = isWhole ? view.items : view.items.slice(0, SHOWN);
@@ -85,11 +114,22 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
 
   const clearFilters = (): void => {
     centre.filter('');
-    root.current?.querySelector<HTMLButtonElement>('[data-notices-part="filter"]')?.focus({ preventScroll: true });
+    root.current
+      ?.querySelector<HTMLButtonElement>('[data-notices-part="filter"]')
+      ?.focus({ preventScroll: true });
   };
 
   const menuId = useMenu(() => {
-    const items: MenuItem[] = [{ kind: 'radio', id: 'source', label: 'Source', value: source, options: sourcesOf(recent, source), onChange: centre.filter }];
+    const items: MenuItem[] = [
+      {
+        kind: 'radio',
+        id: 'source',
+        label: 'Source',
+        value: source,
+        options: sourcesOf(recent, source),
+        onChange: centre.filter,
+      },
+    ];
     if (source !== '') {
       items.push(
         { kind: 'separator', id: 'source-actions' },
@@ -146,7 +186,13 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
     }
 
     later.current = null;
-    if (!rows.focus(owed.kind === 'shown' ? owed.id : undefined, owed.kind === 'gone' ? owed.index : 0) && owed.kind === 'gone') {
+    if (
+      !rows.focus(
+        owed.kind === 'shown' ? owed.id : undefined,
+        owed.kind === 'gone' ? owed.index : 0,
+      ) &&
+      owed.kind === 'gone'
+    ) {
       root.current?.focus({ preventScroll: true });
     }
   });
@@ -166,7 +212,10 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
     return () => {
       store.hold('center', false);
       const active = element.ownerDocument.activeElement;
-      if (opener !== null && (active === null || active === element.ownerDocument.body || element.contains(active))) {
+      if (
+        opener !== null &&
+        (active === null || active === element.ownerDocument.body || element.contains(active))
+      ) {
         opener.focus({ preventScroll: true });
       }
     };
@@ -197,7 +246,14 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     // Escape closes the centre while the focus is in it (A3: a non-modal surface), and nothing else sees it: the shell's own Escape would take the focus to the page.
-    if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      !event.nativeEvent.isComposing &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       event.preventDefault();
       event.stopPropagation();
       centre.close();
@@ -205,7 +261,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
   };
 
   const togglePile = (pile: string): void => {
-    setOpen((current) => new Set(current.has(pile) ? [...current].filter((one) => one !== pile) : [...current, pile]));
+    setOpen(
+      (current) =>
+        new Set(
+          current.has(pile) ? [...current].filter((one) => one !== pile) : [...current, pile],
+        ),
+    );
   };
 
   const toggle = (target: string): void => {
@@ -230,7 +291,9 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
 
   const showMore = (): void => {
     const drawn = new Set(view.shown);
-    const first = view.matched.find((record) => !drawn.has(record) && folds.get(record.id)?.line === undefined);
+    const first = view.matched.find(
+      (record) => !drawn.has(record) && folds.get(record.id)?.line === undefined,
+    );
     if (first !== undefined) {
       later.current = { kind: 'shown', id: first.id };
     }
@@ -260,7 +323,11 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
       className={styles.centre}
       data-notices-part="centre"
       data-size="wide"
-      style={{ '--_x': `${String(place.x)}px`, '--_bottom': `${String(place.bottom)}px`, '--_max': `${String(place.max)}px` }}
+      style={{
+        '--_x': `${String(place.x)}px`,
+        '--_bottom': `${String(place.bottom)}px`,
+        '--_max': `${String(place.max)}px`,
+      }}
       onKeyDown={onKeyDown}
     >
       <div className={styles.header} data-notices-part="centreHeader">
@@ -270,7 +337,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
       </div>
       <div className={styles.body} data-notices-part="centreBody">
         <div className={styles.bar} data-notices-part="centreBar">
-          <RovingGroup label="Notification actions" gap={8} align="center" data-notices-part="centreTools">
+          <RovingGroup
+            label="Notification actions"
+            gap={8}
+            align="center"
+            data-notices-part="centreTools"
+          >
             <Button
               variant="ghost"
               size="compact"
@@ -289,7 +361,9 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
                 variant="ghost"
                 size="compact"
                 icon="trash"
-                disabledReason={recent.length === 0 ? 'There is nothing finished to clear' : undefined}
+                disabledReason={
+                  recent.length === 0 ? 'There is nothing finished to clear' : undefined
+                }
                 data-notices-part="centreTool"
                 onClick={() => {
                   const cleared = store.clear();
@@ -315,7 +389,15 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
                 {undoLabel(undo.count)}
               </Button>
             )}
-            <Button variant="ghost" size="compact" icon="list-filter" data-notices-part="filter" data-ov-menu-label="Filter notifications" data-ov-menu-pointer-focus="first" {...menuTrigger(menuId)}>
+            <Button
+              variant="ghost"
+              size="compact"
+              icon="list-filter"
+              data-notices-part="filter"
+              data-ov-menu-label="Filter notifications"
+              data-ov-menu-pointer-focus="first"
+              {...menuTrigger(menuId)}
+            >
               Filter
             </Button>
           </RovingGroup>
@@ -325,7 +407,12 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
               <span className={styles.noteText} data-notices-part="centreNoteText">
                 {name}
               </span>
-              <Button variant="ghost" size="compact" data-notices-part="centreNoteButton" onClick={clearFilters}>
+              <Button
+                variant="ghost"
+                size="compact"
+                data-notices-part="centreNoteButton"
+                onClick={clearFilters}
+              >
                 Clear filters
               </Button>
             </div>
@@ -336,23 +423,56 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
               <span className={styles.noteText} data-notices-part="centreNoteText">
                 {note.text}
               </span>
-              <Button variant="ghost" size="compact" data-notices-part="centreNoteButton" onClick={unmuteNote}>
+              <Button
+                variant="ghost"
+                size="compact"
+                data-notices-part="centreNoteButton"
+                onClick={unmuteNote}
+              >
                 {note.button}
               </Button>
             </div>
           )}
         </div>
-        <div ref={setScroll} className={styles.scroll} data-notices-part="centreScroll" data-run-list="">
+        <div
+          ref={setScroll}
+          className={styles.scroll}
+          data-notices-part="centreScroll"
+          data-run-list=""
+        >
           {empty === undefined ? (
-            <ul ref={list} className={styles.list} aria-label="Notifications" data-notices-part="centreList" onFocus={rows.onFocus} onKeyDown={rows.onKeyDown}>
+            <ul
+              ref={list}
+              className={styles.list}
+              aria-label="Notifications"
+              data-notices-part="centreList"
+              onFocus={rows.onFocus}
+              onKeyDown={rows.onKeyDown}
+            >
               {items.map((item) =>
                 item.kind === 'pile' ? (
                   <li key={`pile:${item.id}`} className={styles.item}>
-                    <PileRow id={item.id} records={item.records} isOpen={item.isOpen} onToggle={togglePile} />
+                    <PileRow
+                      id={item.id}
+                      records={item.records}
+                      isOpen={item.isOpen}
+                      onToggle={togglePile}
+                    />
                   </li>
                 ) : item.kind === 'row' ? (
-                  <li key={`row:${item.record.id}`} className={styles.item} data-member={folds.get(item.record.id)?.line === undefined ? undefined : ''}>
-                    <CentreRow record={item.record} expanded={expanded.has(item.record.id)} onToggle={toggle} onRemove={remove} onRun={run} onReport={centre.reportError} />
+                  <li
+                    key={`row:${item.record.id}`}
+                    className={styles.item}
+                    data-member={folds.get(item.record.id)?.line === undefined ? undefined : ''}
+                  >
+                    <CentreRow
+                      record={item.record}
+                      expanded={expanded.has(item.record.id)}
+                      onToggle={toggle}
+                      onRemove={remove}
+                      onRun={run}
+                      onReport={centre.reportError}
+                    />
                   </li>
                 ) : (
                   <li key={item.key} className={styles.label}>
@@ -380,7 +500,11 @@ export function CentrePopover({ id, place, centre, invoker }: CentreProps) {
               icon={empty.icon}
               title={empty.title}
               hint={empty.hint}
-              action={empty.action === 'clear-filters' ? { label: 'Clear filters', icon: 'close', onSelect: clearFilters } : undefined}
+              action={
+                empty.action === 'clear-filters'
+                  ? { label: 'Clear filters', icon: 'close', onSelect: clearFilters }
+                  : undefined
+              }
             />
           )}
         </div>

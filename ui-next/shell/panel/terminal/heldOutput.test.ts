@@ -5,7 +5,8 @@ import { createHeldOutput } from './heldOutput';
 // waits here (flow.test.ts). It is the "buffer keeps it" of a hidden panel.
 
 const chunk = (text: string): Uint8Array => new TextEncoder().encode(text);
-const texts = (taken: { readonly chunks: readonly Uint8Array[] }): string[] => taken.chunks.map((one) => new TextDecoder().decode(one));
+const texts = (taken: { readonly chunks: readonly Uint8Array[] }): string[] =>
+  taken.chunks.map((one) => new TextDecoder().decode(one));
 
 describe('the output a session holds', () => {
   it('hands back what it was given in order, once, and holds nothing after', () => {
@@ -27,7 +28,7 @@ describe('the output a session holds', () => {
     expect(held.bytes()).toBe(6);
   });
 
-  it('drops NOTHING, however much it is given: a hundred thousand chunks of a pty read\'s size all come back, in order (the producer\'s pacing is the bound, the hold throws no byte away)', () => {
+  it("drops NOTHING, however much it is given: a hundred thousand chunks of a pty read's size all come back, in order (the producer's pacing is the bound, the hold throws no byte away)", () => {
     const held = createHeldOutput();
     const text = chunk('y'.repeat(20_480));
     for (let index = 0; index < 100_000; index += 1) {
@@ -83,7 +84,7 @@ describe('the output a session holds', () => {
     expect(new Set(seen).size).toBe(5_001);
   });
 
-  it('hands back the very arrays it was given: the bytes are the caller\'s to keep, and nothing is copied', () => {
+  it("hands back the very arrays it was given: the bytes are the caller's to keep, and nothing is copied", () => {
     const held = createHeldOutput();
     const one = chunk('one');
     held.push(one);
@@ -102,8 +103,18 @@ describe('the output a session holds', () => {
 // THE MARKS IN THE OUTPUT (issue #694 step 5). A reader creates a marker at the place a mark stands, which is a place in the emulator's parse: so what is taken is cut where a mark stands, and the mark goes with the bytes that
 // end at it. A mark that arrives when its bytes were taken already goes with the next take, which then holds no bytes.
 
-const prompt = (end: number, extra: Record<string, unknown> = {}) => ({ kind: 'prompt-start' as const, at: end - 4, end, trust: 'unverified' as const, ...extra });
-const placed = (taken: { readonly marks?: ReadonlyArray<{ readonly mark: { readonly end: number }; readonly at: number }> | undefined }): Array<readonly [number, number]> => (taken.marks ?? []).map((one) => [one.mark.end, one.at]);
+const prompt = (end: number, extra: Record<string, unknown> = {}) => ({
+  kind: 'prompt-start' as const,
+  at: end - 4,
+  end,
+  trust: 'unverified' as const,
+  ...extra,
+});
+const placed = (taken: {
+  readonly marks?:
+    | ReadonlyArray<{ readonly mark: { readonly end: number }; readonly at: number }>
+    | undefined;
+}): Array<readonly [number, number]> => (taken.marks ?? []).map((one) => [one.mark.end, one.at]);
 
 describe('the marks in the output a session holds', () => {
   it('hands a mark over with the bytes that end at it, and cuts what it hands over there: the bytes after the mark wait for the next take', () => {
@@ -143,7 +154,10 @@ describe('the marks in the output a session holds', () => {
     expect(placed(taken)).toEqual([[2, 2]]);
     const next = held.take();
     expect(texts(next)).toEqual(['cd']);
-    expect(placed(next)).toEqual([[4, 2], [4, 2]]);
+    expect(placed(next)).toEqual([
+      [4, 2],
+      [4, 2],
+    ]);
   });
 
   it('hands a mark that arrives when every byte was taken over with the next take, which holds no bytes, and cuts nothing after it', () => {
@@ -166,7 +180,10 @@ describe('the marks in the output a session holds', () => {
     held.mark(prompt(8), 4);
     held.mark(prompt(12), 0);
     const first = held.take(5);
-    expect(texts(first), 'the bound is whole chunks: one chunk reaches it').toEqual(['aaaa', 'bbbb']);
+    expect(texts(first), 'the bound is whole chunks: one chunk reaches it').toEqual([
+      'aaaa',
+      'bbbb',
+    ]);
     expect(placed(first)).toEqual([[8, 8]]);
     const second = held.take();
     expect(texts(second)).toEqual(['cccc']);

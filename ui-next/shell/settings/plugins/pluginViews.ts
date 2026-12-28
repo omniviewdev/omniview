@@ -1,4 +1,7 @@
-import { admitSettingsViews, type SettingsViewRegistrations } from '../../../plugins/contract/settingsViews';
+import {
+  admitSettingsViews,
+  type SettingsViewRegistrations,
+} from '../../../plugins/contract/settingsViews';
 import { BundleTimeoutError } from '../../../plugins/loader/failure';
 import { importBundle } from '../../../plugins/loader/importBundle';
 
@@ -17,7 +20,13 @@ export type SlotKind = 'editor' | 'page';
 export type SlotReason = 'import' | 'timeout' | 'missing' | 'render' | 'disabled';
 
 /** What the host tells its telemetry of a view that failed (`settings.slot.failed`): never a message of the plugin's own. */
-export type SlotFailure = { readonly pluginId: string; readonly slotId: string; readonly kind: SlotKind; readonly reason: SlotReason; readonly error?: unknown };
+export type SlotFailure = {
+  readonly pluginId: string;
+  readonly slotId: string;
+  readonly kind: SlotKind;
+  readonly reason: SlotReason;
+  readonly error?: unknown;
+};
 
 const SENTENCES: Readonly<Record<SlotReason, string>> = {
   import: 'its interface could not be loaded',
@@ -52,7 +61,9 @@ export type SlotHandle = {
 
 export type PluginViewsOptions = {
   /** Fetches and links a plugin's bundle and answers its exports. The loader's (`importBundle`) unless a test gives its own. */
-  readonly load?: ((pluginId: string, timeoutMs: number, signal: AbortSignal) => Promise<unknown>) | undefined;
+  readonly load?:
+    | ((pluginId: string, timeoutMs: number, signal: AbortSignal) => Promise<unknown>)
+    | undefined;
   readonly timeoutMs?: number | undefined;
   readonly report?: ((failure: SlotFailure) => void) | undefined;
 };
@@ -67,16 +78,24 @@ export type PluginViews = {
   readonly dispose: () => void;
 };
 
-const isTimeout = (error: unknown): boolean => error instanceof BundleTimeoutError || (error instanceof Error && error.name === 'BundleTimeoutError');
+const isTimeout = (error: unknown): boolean =>
+  error instanceof BundleTimeoutError ||
+  (error instanceof Error && error.name === 'BundleTimeoutError');
 
 export function createPluginViews(options: PluginViewsOptions = {}): PluginViews {
-  const load = options.load ?? (async (pluginId: string, timeoutMs: number, signal: AbortSignal) => importBundle(pluginId, timeoutMs, signal));
+  const load =
+    options.load ??
+    (async (pluginId: string, timeoutMs: number, signal: AbortSignal) =>
+      importBundle(pluginId, timeoutMs, signal));
   const timeoutMs = options.timeoutMs ?? SETTINGS_IMPORT_TIMEOUT_MS;
   let report = options.report;
   const stop = new AbortController();
   const epochs = new Map<string, number>();
   const epochOf = (pluginId: string): number => epochs.get(pluginId) ?? 0;
-  const bundles = new Map<string, { readonly epoch: number; readonly promise: Promise<SettingsViewRegistrations> }>();
+  const bundles = new Map<
+    string,
+    { readonly epoch: number; readonly promise: Promise<SettingsViewRegistrations> }
+  >();
   const handles = new Map<string, SlotHandle & { readonly reset: () => void }>();
 
   const bundleOf = async (pluginId: string): Promise<SettingsViewRegistrations> => {
@@ -90,9 +109,11 @@ export function createPluginViews(options: PluginViewsOptions = {}): PluginViews
     const timer = setTimeout(() => {
       reject(new BundleTimeoutError(timeoutMs));
     }, timeoutMs);
-    const promise = Promise.race([load(pluginId, timeoutMs, stop.signal), late]).then(admitSettingsViews).finally(() => {
-      clearTimeout(timer);
-    });
+    const promise = Promise.race([load(pluginId, timeoutMs, stop.signal), late])
+      .then(admitSettingsViews)
+      .finally(() => {
+        clearTimeout(timer);
+      });
     const entry = { epoch: epochOf(pluginId), promise };
     bundles.set(pluginId, entry);
     // A bundle that failed is not remembered: the next ask imports again.
@@ -104,7 +125,11 @@ export function createPluginViews(options: PluginViewsOptions = {}): PluginViews
     return promise;
   };
 
-  const make = (kind: SlotKind, pluginId: string, id: string): SlotHandle & { readonly reset: () => void } => {
+  const make = (
+    kind: SlotKind,
+    pluginId: string,
+    id: string,
+  ): SlotHandle & { readonly reset: () => void } => {
     let state: SlotState = { phase: 'idle' };
     let crashes = 0;
     const listeners = new Set<() => void>();
@@ -138,25 +163,31 @@ export function createPluginViews(options: PluginViewsOptions = {}): PluginViews
 
         const mine = epochOf(pluginId);
         set({ phase: 'loading' });
-        bundleOf(pluginId).then((registrations) => {
-          if (mine !== epochOf(pluginId) || state.phase !== 'loading') {
-            return;
-          }
+        bundleOf(pluginId).then(
+          (registrations) => {
+            if (mine !== epochOf(pluginId) || state.phase !== 'loading') {
+              return;
+            }
 
-          const found = kind === 'editor' ? registrations.editors.get(id)?.editor : registrations.pages.get(id)?.page;
-          if (found === undefined) {
-            fail('missing');
-            return;
-          }
+            const found =
+              kind === 'editor'
+                ? registrations.editors.get(id)?.editor
+                : registrations.pages.get(id)?.page;
+            if (found === undefined) {
+              fail('missing');
+              return;
+            }
 
-          set({ phase: 'ready', epoch: mine, component: found });
-        }, (error: unknown) => {
-          if (mine !== epochOf(pluginId) || state.phase !== 'loading') {
-            return;
-          }
+            set({ phase: 'ready', epoch: mine, component: found });
+          },
+          (error: unknown) => {
+            if (mine !== epochOf(pluginId) || state.phase !== 'loading') {
+              return;
+            }
 
-          fail(isTimeout(error) ? 'timeout' : 'import', error);
-        });
+            fail(isTimeout(error) ? 'timeout' : 'import', error);
+          },
+        );
       },
       retry: () => {
         if (state.phase === 'failed') {

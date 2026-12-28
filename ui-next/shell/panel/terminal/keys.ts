@@ -54,7 +54,22 @@ export type TerminalKey =
   | 'selectPreviousCommand'
   | 'selectNextCommand';
 
-const MODIFIERS: Readonly<Record<string, true>> = { Shift: true, Control: true, Alt: true, Meta: true, AltGraph: true, CapsLock: true, Fn: true, FnLock: true, OS: true, Hyper: true, Super: true, Dead: true, Process: true, Unidentified: true };
+const MODIFIERS: Readonly<Record<string, true>> = {
+  Shift: true,
+  Control: true,
+  Alt: true,
+  Meta: true,
+  AltGraph: true,
+  CapsLock: true,
+  Fn: true,
+  FnLock: true,
+  OS: true,
+  Hyper: true,
+  Super: true,
+  Dead: true,
+  Process: true,
+  Unidentified: true,
+};
 
 /** The chord that jumps between commands: the arrow up or down, with Shift to select the output too. The caller has checked the modifier that makes it the terminal's (Command on a Mac, Control elsewhere) and that no other is held. */
 function commandJump(event: KeyEventLike): TerminalKey | undefined {
@@ -84,7 +99,14 @@ export function keyOf(event: KeyEventLike, platform: Platform, selected: boolean
   }
 
   // The keys that open the context menu (Shift F10, the Menu key) are the menu host's to read: the terminal neither takes them nor stops them. The host ignores them with Control, Option or Command, and so does this.
-  if (!event.ctrlKey && !event.altKey && !event.metaKey && (event.key === 'ContextMenu' || event.code === 'ContextMenu' || (event.shiftKey && (event.key === 'F10' || event.code === 'F10')))) {
+  if (
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    (event.key === 'ContextMenu' ||
+      event.code === 'ContextMenu' ||
+      (event.shiftKey && (event.key === 'F10' || event.code === 'F10')))
+  ) {
     return 'app';
   }
 
@@ -183,7 +205,14 @@ export function keyOf(event: KeyEventLike, platform: Platform, selected: boolean
  * move by one character whatever the modifier. Nothing elsewhere: on Windows and Linux Control Left and Right already are the shell's word movement (`ESC [ 1 ; 5 D`). The key's own meaning is cancelled when this answers.
  */
 export function sequenceOf(event: KeyEventLike, platform: Platform): string | undefined {
-  if (platform !== 'mac' || event.isComposing === true || event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey === event.metaKey) {
+  if (
+    platform !== 'mac' ||
+    event.isComposing === true ||
+    event.keyCode === 229 ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey === event.metaKey
+  ) {
     return undefined;
   }
 

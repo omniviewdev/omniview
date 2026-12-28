@@ -1,6 +1,23 @@
-import { IconButton, MiddleEllipsis, MissingValue, RovingGroup, Status, menuTrigger, tip, type StatusRole } from '@omniviewdev/kit';
+import {
+  IconButton,
+  MiddleEllipsis,
+  MissingValue,
+  RovingGroup,
+  Status,
+  menuTrigger,
+  tip,
+  type StatusRole,
+} from '@omniviewdev/kit';
 import { memo } from 'react';
-import { ACTION_WORDS, availabilityOf, copyWordOf, isOver, stopWordOf, type PortRow, type PortState } from './model';
+import {
+  ACTION_WORDS,
+  availabilityOf,
+  copyWordOf,
+  isOver,
+  stopWordOf,
+  type PortRow,
+  type PortState,
+} from './model';
 import type { PortsActions } from './portsMenu';
 import styles from './PortsBody.module.css';
 import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
@@ -9,13 +26,22 @@ import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
 // the same object while the forward says the same, and whether its port or address was just copied. The commands are always drawn (not on hover), as the mock's are, and are one Tab stop in the kit's roving group.
 
 /** The kit's role for each word of state: the glyph that the role fixes goes beside the word, and the word keeps its own spelling. A forward that is paused is stopped for a reason and nothing is wrong. */
-const ROLES: Readonly<Record<PortState, StatusRole>> = { running: 'running', reconnecting: 'progress', paused: 'stopped', stopped: 'stopped', failed: 'error', stopping: 'progress' };
+const ROLES: Readonly<Record<PortState, StatusRole>> = {
+  running: 'running',
+  reconnecting: 'progress',
+  paused: 'stopped',
+  stopped: 'stopped',
+  failed: 'error',
+  stopping: 'progress',
+};
 
 /** The forward as a person names it: its resource, and its mapping to tell two forwards of one resource apart. */
-export const subjectOf = (row: PortRow): string => (row.resource === '' ? row.mapping : `${row.resource}, ${row.mapping}`);
+export const subjectOf = (row: PortRow): string =>
+  row.resource === '' ? row.mapping : `${row.resource}, ${row.mapping}`;
 
 /** A command's tip: its name, and under it why it cannot be used when that is so (the reason is also its description). */
-const tipOf = (label: string, reason: string | undefined): string => (reason === undefined ? label : `${label}\n${reason}`);
+const tipOf = (label: string, reason: string | undefined): string =>
+  reason === undefined ? label : `${label}\n${reason}`;
 
 type RowProps = {
   readonly row: PortRow;
@@ -30,10 +56,20 @@ export const Row = memo(function Row({ row, copied, actions, menu }: RowProps) {
   const reach = availabilityOf(row);
   const subject = subjectOf(row);
   return (
-    <tr data-ports-part="row" data-ports-id={row.id} data-ports-state={row.state} data-ov-menu-label={`Actions for ${subject}`} {...menuTrigger(menu, row.id, 'context')}>
+    <tr
+      data-ports-part="row"
+      data-ports-id={row.id}
+      data-ports-state={row.state}
+      data-ov-menu-label={`Actions for ${subject}`}
+      {...menuTrigger(menu, row.id, 'context')}
+    >
       <td className={styles.cell} data-column="resource" data-ports-part="resource">
         <div className={styles.fit} data-ports-part="fit">
-          {row.resource === '' ? <MissingValue name="Not reported" /> : <MiddleEllipsis>{row.resource}</MiddleEllipsis>}
+          {row.resource === '' ? (
+            <MissingValue name="Not reported" />
+          ) : (
+            <MiddleEllipsis>{row.resource}</MiddleEllipsis>
+          )}
           {row.reason === undefined ? null : (
             <span className={styles.reason} data-ports-part="reason" data-ov-clip="">
               {row.reason}

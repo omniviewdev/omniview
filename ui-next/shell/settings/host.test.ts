@@ -14,7 +14,13 @@ const flush = async (): Promise<void> => {
   }
 };
 
-type Rig = { readonly module: SurfaceModule; readonly sessions: Array<{ readonly client: SettingsClient | undefined; readonly dispose: Mock<() => void> }> };
+type Rig = {
+  readonly module: SurfaceModule;
+  readonly sessions: Array<{
+    readonly client: SettingsClient | undefined;
+    readonly dispose: Mock<() => void>;
+  }>;
+};
 
 function moduleOf(): Rig {
   const sessions: Rig['sessions'] = [];
@@ -59,7 +65,7 @@ describe('where there are native windows', () => {
     expect(openWindow).toHaveBeenCalledTimes(2);
   });
 
-  it('asks the host\'s window for the page a target names, whole, and for none when it is asked for none', async () => {
+  it("asks the host's window for the page a target names, whole, and for none when it is asked for none", async () => {
     const { module } = moduleOf();
     const openWindow = vi.fn(async (_target?: string) => undefined);
     const control = createSettingsControl({ load: async () => module, openWindow });
@@ -99,7 +105,11 @@ describe('where there are native windows', () => {
     const load = vi.fn(async () => module);
     const failure = new Error('no window');
     const onError = vi.fn();
-    const control = createSettingsControl({ load, openWindow: async () => Promise.reject(failure), onError });
+    const control = createSettingsControl({
+      load,
+      openWindow: async () => Promise.reject(failure),
+      onError,
+    });
     control.open('/settings?section=plugins&plugin=acme');
     await flush();
     expect(onError).toHaveBeenCalledWith(failure);
@@ -113,7 +123,7 @@ describe('where there are native windows', () => {
 });
 
 describe('open', () => {
-  it('loads the sheet\'s code once, and the sheet is open when it has arrived, with a session made for it', async () => {
+  it("loads the sheet's code once, and the sheet is open when it has arrived, with a session made for it", async () => {
     const { module, sessions } = moduleOf();
     const loading = deferred<SurfaceModule>();
     const load = vi.fn(async () => loading.promise);
@@ -163,7 +173,10 @@ describe('open', () => {
   it('stays closed and says why when the code cannot be loaded, and can be asked again', async () => {
     const { module } = moduleOf();
     const onError = vi.fn();
-    const load = vi.fn<() => Promise<SurfaceModule>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(module);
+    const load = vi
+      .fn<() => Promise<SurfaceModule>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(module);
     const control = createSettingsControl({ load, onError });
     control.open();
     await flush();
@@ -205,7 +218,7 @@ describe('close', () => {
 });
 
 describe('the page it was last on', () => {
-  it('is remembered for the window\'s life, so that Settings opens where it was left', async () => {
+  it("is remembered for the window's life, so that Settings opens where it was left", async () => {
     const { module } = moduleOf();
     const control = createSettingsControl({ load: async () => module });
     expect(control.page.get()).toBeUndefined();

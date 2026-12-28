@@ -3,7 +3,12 @@ import type { FormStore } from '../../core/fields';
 // Presentation of the host's material settings. The host snapshot owns the labels, options, values and defaults.
 export const WINDOW_MATERIAL = 'appearance.windowMaterial';
 export const GLASS_STYLE = 'appearance.glassStyle';
-export const SURFACE_OPACITIES = ['appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity'] as const;
+export const SURFACE_OPACITIES = [
+  'appearance.chromeOpacity',
+  'appearance.contentOpacity',
+  'appearance.menuOpacity',
+  'appearance.sheetOpacity',
+] as const;
 export const MATERIAL_FIELDS = [WINDOW_MATERIAL, GLASS_STYLE, ...SURFACE_OPACITIES] as const;
 
 /** The parts of a window a background setting can paint. `window` is all of them at once. */

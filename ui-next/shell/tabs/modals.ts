@@ -36,7 +36,11 @@ function close(dialog: HTMLDialogElement) {
 /** Whether a dialog is in a part of the window that is not on screen. React's `Activity` hides with an inline `display`, and a page that is held or waits is `inert`. */
 function isAway(dialog: Element): boolean {
   for (let at: Element | null = dialog; at !== null; at = at.parentElement) {
-    if (at.hasAttribute('inert') || at.hasAttribute('hidden') || (at instanceof HTMLElement && at.style.display === 'none')) {
+    if (
+      at.hasAttribute('inert') ||
+      at.hasAttribute('hidden') ||
+      (at instanceof HTMLElement && at.style.display === 'none')
+    ) {
       return true;
     }
   }
@@ -53,7 +57,10 @@ function suspend(surface: Element, dialogs: readonly HTMLDialogElement[]) {
   const { activeElement, defaultView } = surface.ownerDocument;
   const focus = activeElement instanceof HTMLElement ? activeElement : null;
   // An outer dialog comes before the one it holds. Of two side by side, the one with the focus is on top.
-  const open = [...dialogs.filter((dialog) => !dialog.contains(focus)), ...dialogs.filter((dialog) => dialog.contains(focus))];
+  const open = [
+    ...dialogs.filter((dialog) => !dialog.contains(focus)),
+    ...dialogs.filter((dialog) => dialog.contains(focus)),
+  ];
   // The event comes in a later task. Adding the same listener again adds none.
   defaultView?.addEventListener('close', onClose, { capture: true });
   for (const dialog of [...open].reverse()) {
@@ -62,10 +69,17 @@ function suspend(surface: Element, dialogs: readonly HTMLDialogElement[]) {
 
   // One that opened itself again meanwhile waits already, with the focus the person left.
   const waiting = left.get(surface) ?? [];
-  left.set(surface, [...waiting, ...open.filter((dialog) => !waiting.some((other) => other.dialog === dialog)).map((dialog) => ({ dialog, focus: dialog.contains(focus) ? focus : null }))]);
+  left.set(surface, [
+    ...waiting,
+    ...open
+      .filter((dialog) => !waiting.some((other) => other.dialog === dialog))
+      .map((dialog) => ({ dialog, focus: dialog.contains(focus) ? focus : null })),
+  ]);
 }
 
-const modalsOf = (surface: Element) => [...surface.querySelectorAll<HTMLDialogElement>('dialog:modal')];
+const modalsOf = (surface: Element) => [
+  ...surface.querySelectorAll<HTMLDialogElement>('dialog:modal'),
+];
 
 /** A surface somebody keeps off the screen has no modal dialog; another has none in a part that is hidden. */
 function settle(surface: RefObject<Element | null>) {
@@ -86,7 +100,10 @@ function settle(surface: RefObject<Element | null>) {
 function resume(surface: Element) {
   const waiting = (left.get(surface) ?? []).filter(({ dialog }) => dialog.isConnected);
   const back = waiting.filter(({ dialog }) => !isAway(dialog));
-  left.set(surface, waiting.filter((suspended) => !back.includes(suspended)));
+  left.set(
+    surface,
+    waiting.filter((suspended) => !back.includes(suspended)),
+  );
   // A dialog's own effect may have opened it already, an inner one before the one that holds it.
   for (const { dialog } of back.filter(({ dialog }) => dialog.open).reverse()) {
     close(dialog);
@@ -100,7 +117,10 @@ function resume(surface: Element) {
 }
 
 /** What watches a surface for a dialog that opens while its page is not on screen: it waits as the others do. */
-const watched = new WeakMap<RefObject<Element | null>, { readonly element: Element; readonly observer: MutationObserver }>();
+const watched = new WeakMap<
+  RefObject<Element | null>,
+  { readonly element: Element; readonly observer: MutationObserver }
+>();
 
 /** How many parts use each surface: its watch goes with the last of them. */
 const users = new WeakMap<RefObject<Element | null>, number>();
@@ -110,7 +130,10 @@ function watch(surface: RefObject<Element | null>) {
   if (current !== null && watched.get(surface)?.element !== current) {
     watched.get(surface)?.observer.disconnect();
     const observer = new MutationObserver(() => {
-      suspend(current, modalsOf(current).filter((dialog) => holdersOf(surface).size > 0 || isAway(dialog)));
+      suspend(
+        current,
+        modalsOf(current).filter((dialog) => holdersOf(surface).size > 0 || isAway(dialog)),
+      );
     });
     observer.observe(current, { subtree: true, attributes: true, attributeFilter: ['open'] });
     watched.set(surface, { element: current, observer });

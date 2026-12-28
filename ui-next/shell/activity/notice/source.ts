@@ -9,7 +9,10 @@ import { classOf, isMember, listedAs, NOTICE_TIMES, said, saidOf, type NoticeCla
 import { sourceOf } from '../unseen';
 
 export type RunTellerDeps = {
-  readonly operations: Pick<Operations, 'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'answer'>;
+  readonly operations: Pick<
+    Operations,
+    'getSnapshot' | 'subscribe' | 'markRead' | 'clear' | 'restore' | 'answer'
+  >;
   readonly notices: Pick<NoticesStore, 'drawRuns' | 'toastRun' | 'subscribe' | 'getSnapshot'>;
   /** Absent: the window tells of no run. */
   readonly take: ActivityFeed['takeNotices'];
@@ -33,17 +36,29 @@ const MATTERS = ['end', 'question', 'stall'] as const;
 type Matter = (typeof MATTERS)[number];
 
 /** A run whose toast is not settled. */
-type Pending = { readonly of: Matter; /** By the clock that nobody can set. */ due: number; tries: number; /** The host is being asked. */ out: boolean };
+type Pending = {
+  readonly of: Matter;
+  /** By the clock that nobody can set. */ due: number;
+  tries: number;
+  /** The host is being asked. */ out: boolean;
+};
 
 const idOf = (row: Operation): string => row.attempt?.id ?? row.id;
 const NOBODY: ReadonlySet<string> = new Set();
-const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  a.size === b.size && [...a].every((id) => b.has(id));
 
 /**
  * The runs as the toasts and the bell's list draw them (`NoticesStore.drawRuns`). The activity service has them, with their read mark, and nothing of them is kept here: what failed, or asks, is a row for as long as it does, in every window and after a restart.
  * A toast is for what happens while the window follows it, so what had ended before, also before a reload, has none. Which window raises it is the host's to say (`take`), once for each end, each question and the first time that it stalls.
  */
-export function createRunTeller({ operations, notices, take, refused, inSight }: RunTellerDeps): RunTeller {
+export function createRunTeller({
+  operations,
+  notices,
+  take,
+  refused,
+  inSight,
+}: RunTellerDeps): RunTeller {
   const drawers = new Set<() => void>();
   const listeners = new Set<() => void>();
   /** Whether each run was going on when it was last seen. */
@@ -76,10 +91,12 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   let rowById: ReadonlyMap<string, Operation> = new Map();
   const drawn = new WeakMap<Operation, RunRow>();
   /** A message of the host's own: it is told as a run is, by one window. */
-  const ownMessage = (id: string): Operation | undefined => operations.getSnapshot().messages.find((message) => message.id === id && message.source.isHost);
+  const ownMessage = (id: string): Operation | undefined =>
+    operations.getSnapshot().messages.find((message) => message.id === id && message.source.isHost);
 
   const isVisible = (): boolean => document.visibilityState !== 'hidden';
-  const isMuted = (row: Operation): boolean => notices.getSnapshot().muted.some(({ source }) => source === sourceOf(row).toLowerCase());
+  const isMuted = (row: Operation): boolean =>
+    notices.getSnapshot().muted.some(({ source }) => source === sourceOf(row).toLowerCase());
 
   function rowsById(): ReadonlyMap<string, Operation> {
     const now = operations.getSnapshot().rows;
@@ -96,8 +113,20 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     const made = drawn.get(row) ?? {
       ...said(row, kind),
       actions: [
-        ...(kind === 'asks' ? [{ id: 'answer', label: ANSWER, primary: true, run: async () => operations.answer(row.id) }] : []),
-        { id: 'open', route: { plugin: 'host', contribution: OPERATIONS_PAGE, params: { id: row.id } } },
+        ...(kind === 'asks'
+          ? [
+              {
+                id: 'answer',
+                label: ANSWER,
+                primary: true,
+                run: async () => operations.answer(row.id),
+              },
+            ]
+          : []),
+        {
+          id: 'open',
+          route: { plugin: 'host', contribution: OPERATIONS_PAGE, params: { id: row.id } },
+        },
       ],
     };
     drawn.set(row, made);
@@ -105,7 +134,15 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   }
 
   function messageRow(row: Operation): RunRow {
-    const made = drawn.get(row) ?? { ...saidOf(row), actions: [{ id: 'open', route: { plugin: 'host', contribution: OPERATIONS_PAGE, params: { id: row.id } } }] };
+    const made = drawn.get(row) ?? {
+      ...saidOf(row),
+      actions: [
+        {
+          id: 'open',
+          route: { plugin: 'host', contribution: OPERATIONS_PAGE, params: { id: row.id } },
+        },
+      ],
+    };
     drawn.set(row, made);
     return made;
   }
@@ -130,10 +167,13 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   };
 
   const source: RunSource = {
-    rows: () => [...operations.getSnapshot().messages.filter(isOpenFailure).map(messageRow), ...[...rowsById()].flatMap(([id, row]) => {
-      const kind = listedAs(row) ?? (passing.has(id) ? classOf(row) : undefined);
-      return kind === undefined ? [] : [drawnOf(row, kind)];
-    })],
+    rows: () => [
+      ...operations.getSnapshot().messages.filter(isOpenFailure).map(messageRow),
+      ...[...rowsById()].flatMap(([id, row]) => {
+        const kind = listedAs(row) ?? (passing.has(id) ? classOf(row) : undefined);
+        return kind === undefined ? [] : [drawnOf(row, kind)];
+      }),
+    ],
     subscribe: (listener) => {
       drawers.add(listener);
       return () => {
@@ -216,23 +256,41 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     timer = undefined;
     const due = Math.min(...[...pending.values()].map((one) => one.due));
     if (isAttached && due !== Infinity) {
-      timer = setTimeout(() => {
-        void ask();
-      }, Math.max(0, due - performance.now()));
+      timer = setTimeout(
+        () => {
+          void ask();
+        },
+        Math.max(0, due - performance.now()),
+      );
     }
   };
 
-  async function turnsOf(ids: readonly string[], question: boolean, inView: boolean): Promise<NoticeTurns> {
+  async function turnsOf(
+    ids: readonly string[],
+    question: boolean,
+    inView: boolean,
+  ): Promise<NoticeTurns> {
     if (take === undefined) {
       return { mine: [], later: [] };
     }
 
-    const parts = Array.from({ length: Math.ceil(ids.length / NOTICE_TIMES.most) }, (_, index) => ids.slice(index * NOTICE_TIMES.most, (index + 1) * NOTICE_TIMES.most));
-    const answers = await Promise.all(parts.map(async (part) => take(part, question, inView, inView && document.hasFocus()).catch((error: unknown): NoticeTurns => {
-      console.warn('The host did not say which window tells of a run', error);
-      return { mine: [], later: part };
-    })));
-    return { mine: answers.flatMap((answer) => answer.mine), later: answers.flatMap((answer) => answer.later) };
+    const parts = Array.from({ length: Math.ceil(ids.length / NOTICE_TIMES.most) }, (_, index) =>
+      ids.slice(index * NOTICE_TIMES.most, (index + 1) * NOTICE_TIMES.most),
+    );
+    const answers = await Promise.all(
+      parts.map(async (part) =>
+        take(part, question, inView, inView && document.hasFocus()).catch(
+          (error: unknown): NoticeTurns => {
+            console.warn('The host did not say which window tells of a run', error);
+            return { mine: [], later: part };
+          },
+        ),
+      ),
+    );
+    return {
+      mine: answers.flatMap((answer) => answer.mine),
+      later: answers.flatMap((answer) => answer.later),
+    };
   }
 
   /** Whether nobody has to be told of it here: it was seen, dealt with, or is the own work of a plugin that is muted. */
@@ -242,7 +300,11 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     }
 
     const kind = classOf(row);
-    return kind === undefined || ((kind === 'failed' || kind === 'unknown') && row.unread === undefined) || isMuted(row);
+    return (
+      kind === undefined ||
+      ((kind === 'failed' || kind === 'unknown') && row.unread === undefined) ||
+      isMuted(row)
+    );
   };
 
   /** Forgets what is no news any more. */
@@ -260,64 +322,78 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     sweep();
     const isDue = [...pending.values()].some((one) => one.of === 'end' && one.due <= now);
     const inView = isVisible();
-    await Promise.all(MATTERS.map(async (matter) => {
-      // What ended since the first of them is told with it.
-      const ids = [...pending].filter(([, one]) => one.of === matter && (one.due <= now || (matter === 'end' && isDue && !one.out && one.tries === 0))).map(([id]) => id);
-      if (ids.length === 0) {
-        return;
-      }
-
-      for (const id of ids) {
-        const one = pending.get(id);
-        if (one !== undefined) {
-          one.due = Infinity;
-          one.out = true;
-        }
-      }
-
-      const turns = await turnsOf(ids, matter === 'question', inView);
-      const later = new Set(turns.later);
-      const own = new Set(turns.mine);
-      const byId = rowsById();
-      const toasts: Operation[] = [];
-      for (const id of ids) {
-        const one = pending.get(id);
-        if (one?.of !== matter) {
-          continue;
+    await Promise.all(
+      MATTERS.map(async (matter) => {
+        // What ended since the first of them is told with it.
+        const ids = [...pending]
+          .filter(
+            ([, one]) =>
+              one.of === matter &&
+              (one.due <= now || (matter === 'end' && isDue && !one.out && one.tries === 0)),
+          )
+          .map(([id]) => id);
+        if (ids.length === 0) {
+          return;
         }
 
-        const row = byId.get(id) ?? ownMessage(id);
-        const wait = NOTICE_TIMES.again[one.tries];
-        if (later.has(id) && row !== undefined && (inView ? wait !== undefined : classOf(row) !== 'ended')) {
-          one.out = false;
-          one.tries += 1;
-          // Out of sight it waits for the window to come back, which `onVisible` tells.
-          one.due = !inView && !isVisible() ? Infinity : performance.now() + (wait ?? 0);
-          continue;
+        for (const id of ids) {
+          const one = pending.get(id);
+          if (one !== undefined) {
+            one.due = Infinity;
+            one.out = true;
+          }
         }
 
-        pending.delete(id);
-        if (own.has(id) && row !== undefined) {
-          if (matter === 'end') {
-            mine.add(id);
+        const turns = await turnsOf(ids, matter === 'question', inView);
+        const later = new Set(turns.later);
+        const own = new Set(turns.mine);
+        const byId = rowsById();
+        const toasts: Operation[] = [];
+        for (const id of ids) {
+          const one = pending.get(id);
+          if (one?.of !== matter) {
+            continue;
           }
 
-          if (!inSight(row)) {
-            toasts.push(row);
-            const kind = classOf(row);
-            if (kind === 'ended' || kind === 'look') {
-              passing.add(id);
+          const row = byId.get(id) ?? ownMessage(id);
+          const wait = NOTICE_TIMES.again[one.tries];
+          if (
+            later.has(id) &&
+            row !== undefined &&
+            (inView ? wait !== undefined : classOf(row) !== 'ended')
+          ) {
+            one.out = false;
+            one.tries += 1;
+            // Out of sight it waits for the window to come back, which `onVisible` tells.
+            one.due = !inView && !isVisible() ? Infinity : performance.now() + (wait ?? 0);
+            continue;
+          }
+
+          pending.delete(id);
+          if (own.has(id) && row !== undefined) {
+            if (matter === 'end') {
+              mine.add(id);
+            }
+
+            if (!inSight(row)) {
+              toasts.push(row);
+              const kind = classOf(row);
+              if (kind === 'ended' || kind === 'look') {
+                passing.add(id);
+              }
             }
           }
         }
-      }
 
-      draw();
-      // The newest stands last.
-      for (const row of toasts.sort((x, y) => (x.endedAt ?? x.startedAt) - (y.endedAt ?? y.startedAt))) {
-        notices.toastRun(idOf(row));
-      }
-    }));
+        draw();
+        // The newest stands last.
+        for (const row of toasts.sort(
+          (x, y) => (x.endedAt ?? x.startedAt) - (y.endedAt ?? y.startedAt),
+        )) {
+          notices.toastRun(idOf(row));
+        }
+      }),
+    );
     changed();
   }
 
@@ -343,7 +419,12 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
         if (!asked.has(id)) {
           asked.add(id);
           // Of one that this window did not see begin to ask, only the start of its run is known.
-          const left = active.has(id) ? NOTICE_TIMES.asks : Math.min(NOTICE_TIMES.asks, Math.max(0, row.startedAt + NOTICE_TIMES.asks - Date.now()));
+          const left = active.has(id)
+            ? NOTICE_TIMES.asks
+            : Math.min(
+                NOTICE_TIMES.asks,
+                Math.max(0, row.startedAt + NOTICE_TIMES.asks - Date.now()),
+              );
           pending.set(id, { of: 'question', due: now + left, tries: 0, out: false });
         }
 
@@ -367,7 +448,11 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
       }
 
       // A failure that was over before it was seen going on is news too, when its run began while the window followed: it can be refused at once.
-      const ended = active.get(id) === true || (!active.has(id) && row.startedAt >= since && (classOf(row) === 'failed' || classOf(row) === 'unknown'));
+      const ended =
+        active.get(id) === true ||
+        (!active.has(id) &&
+          row.startedAt >= since &&
+          (classOf(row) === 'failed' || classOf(row) === 'unknown'));
       if (ended && !row.active && !isSilent(row)) {
         pending.set(id, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
       }
@@ -394,9 +479,19 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   function awaitOwnMessages(now: number): void {
     for (const message of operations.getSnapshot().messages) {
       const at = message.endedAt ?? message.startedAt;
-      if (message.source.isHost && message.unread !== undefined && at >= since && at > (toldMessages.get(message.id) ?? 0)) {
+      if (
+        message.source.isHost &&
+        message.unread !== undefined &&
+        at >= since &&
+        at > (toldMessages.get(message.id) ?? 0)
+      ) {
         toldMessages.set(message.id, at);
-        pending.set(message.id, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
+        pending.set(message.id, {
+          of: 'end',
+          due: now + NOTICE_TIMES.gather,
+          tries: 0,
+          out: false,
+        });
       }
     }
   }
@@ -485,10 +580,20 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
       return take === undefined ? false : untilKnown(hasEnded, isTold);
     },
     tells: async (plugin, since) => {
-      const candidates = (): string[] => operations.getSnapshot().rows
-        .filter((row) => row.source.id === plugin && row.actorLabel === 'You' && row.batch?.kind !== 'child' && row.startedAt >= since).map(idOf);
+      const candidates = (): string[] =>
+        operations
+          .getSnapshot()
+          .rows.filter(
+            (row) =>
+              row.source.id === plugin &&
+              row.actorLabel === 'You' &&
+              row.batch?.kind !== 'child' &&
+              row.startedAt >= since,
+          )
+          .map(idOf);
       const isTold = (): boolean => candidates().some((id) => mine.has(id));
-      const isKnown = (): boolean => isTold() || !candidates().some((id) => active.get(id) === true || pending.has(id));
+      const isKnown = (): boolean =>
+        isTold() || !candidates().some((id) => active.get(id) === true || pending.has(id));
       if (take === undefined || isKnown()) {
         return isTold();
       }

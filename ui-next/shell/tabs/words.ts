@@ -9,7 +9,14 @@ type Flag = { readonly word: string; readonly role: StatusRole };
 /** The flags a tab is in, in the order the mock says them, each with the word it is said by and the role of the glyph that stands beside the word in the tooltip. */
 function flagsOf(item: StripItem): readonly Flag[] {
   return [
-    ...(item.attention === false ? [] : [{ word: 'needs attention', role: item.attention === 'error' ? ('error' as const) : ('attention' as const) }]),
+    ...(item.attention === false
+      ? []
+      : [
+          {
+            word: 'needs attention',
+            role: item.attention === 'error' ? ('error' as const) : ('attention' as const),
+          },
+        ]),
     ...(item.unsaved ? [{ word: 'unsaved changes', role: 'attention' as const }] : []),
     ...(item.pinned ? [{ word: 'pinned', role: 'info' as const }] : []),
     ...(item.preview ? [{ word: 'preview', role: 'info' as const }] : []),
@@ -23,7 +30,10 @@ export function tabName(item: StripItem): string {
 
 /** The flags of a tab as the rich tooltip draws them (the kit's `TabTooltip`): one line each, capitalised, with the glyph of its role (ch16 S17). */
 export function tabStates(item: StripItem): readonly TabTooltipStatus[] {
-  return flagsOf(item).map(({ word, role }) => ({ role, label: `${word.charAt(0).toUpperCase()}${word.slice(1)}` }));
+  return flagsOf(item).map(({ word, role }) => ({
+    role,
+    label: `${word.charAt(0).toUpperCase()}${word.slice(1)}`,
+  }));
 }
 
 /** The id of a tab's DOM element: the strip, the panel's label and the focus all name a tab by it. `prefix` is the shell's own (`useId`). */

@@ -12,10 +12,18 @@ import { cancelledWith, nothingRecorded, type AccessSource, type Nothing } from 
 // the page is open, and one that could not be read is asked for again then.
 
 /** What the host says of the live resources a connection reaches now: its catalog. Rejects when the host cannot answer, which is no count. Cancelled when `signal` aborts. */
-export type ResourcesSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphCatalogResult>;
+export type ResourcesSource = (
+  plugin: string,
+  connection: string,
+  signal: AbortSignal,
+) => Promise<GraphCatalogResult>;
 
 /** The host's own reading, cancelled with the signal. */
-export const hostResources: ResourcesSource = async (plugin, connection, signal) => cancelledWith(GraphQueryClient.Catalog({ target: { pluginID: plugin, route: { connection } } }), signal);
+export const hostResources: ResourcesSource = async (plugin, connection, signal) =>
+  cancelledWith(
+    GraphQueryClient.Catalog({ target: { pluginID: plugin, route: { connection } } }),
+    signal,
+  );
 
 /** How many calls of the host the page has in flight at once: a window of many connections asks for each of them, and the host answers a few at a time. */
 export const READ_AT_ONCE = 6;
@@ -36,7 +44,11 @@ export const keyOf = (plugin: string, connection: string): string => `${plugin}\
 /**
  * Runs `run` over `items`, at most `limit` at a time, and answers each result in the order of the items. A call that failed has no result: it is `undefined`, and the others are as they were.
  */
-export async function inPool<Item, Answer>(items: readonly Item[], limit: number, run: (item: Item) => Promise<Answer>): Promise<ReadonlyArray<Answer | undefined>> {
+export async function inPool<Item, Answer>(
+  items: readonly Item[],
+  limit: number,
+  run: (item: Item) => Promise<Answer>,
+): Promise<ReadonlyArray<Answer | undefined>> {
   const answers: Array<Answer | undefined> = items.map(() => undefined);
   let next = 0;
   const work = async (): Promise<void> => {
@@ -54,11 +66,18 @@ export async function inPool<Item, Answer>(items: readonly Item[], limit: number
 }
 
 /** When a connection's history begins, as the host says it: only to a connection that is connected and reaches something of it. */
-const sinceOf = (info: GraphHistoryInfo): string | undefined => (info.available && info.recording?.connected === true && info.historyStart !== '' ? info.historyStart : undefined);
+const sinceOf = (info: GraphHistoryInfo): string | undefined =>
+  info.available && info.recording?.connected === true && info.historyStart !== ''
+    ? info.historyStart
+    : undefined;
 
 /** How much the history holds of what a connection reads, and how much it may hold, as the host says it, and when it said so. The host tells it only to a connection that reaches something of the history and only to the person's own window, and says zero otherwise: zero is no figure. */
 const sizeOf = (info: GraphHistoryInfo, at: number): ConnectionSize | undefined => {
-  if (!info.available || info.recording?.connected !== true || (info.size.usedBytes === 0 && info.size.capBytes === 0)) {
+  if (
+    !info.available ||
+    info.recording?.connected !== true ||
+    (info.size.usedBytes === 0 && info.size.capBytes === 0)
+  ) {
     return undefined;
   }
 
@@ -66,17 +85,28 @@ const sizeOf = (info: GraphHistoryInfo, at: number): ConnectionSize | undefined 
 };
 
 /** Whether the host can say what a connection reaches: it is connected and the host has named its environment. */
-const reachable = (info: GraphHistoryInfo): boolean => info.available && info.recording?.connected === true && info.recording.environment;
+const reachable = (info: GraphHistoryInfo): boolean =>
+  info.available && info.recording?.connected === true && info.recording.environment;
 
 /** The live resources a catalog counts, and whether the count is a lower bound: the host cut the list of kinds, or some population of what the connection reaches was not observed. */
-export function countedOf(catalog: GraphCatalogResult): Pick<ConnectionFigures, 'resources' | 'atLeast'> {
-  return { resources: catalog.types.reduce((total, { count }) => total + count, 0), atLeast: catalog.truncation.truncated || catalog.coverage.partial };
+export function countedOf(
+  catalog: GraphCatalogResult,
+): Pick<ConnectionFigures, 'resources' | 'atLeast'> {
+  return {
+    resources: catalog.types.reduce((total, { count }) => total + count, 0),
+    atLeast: catalog.truncation.truncated || catalog.coverage.partial,
+  };
 }
 
 /** Whether two readings say the same, so that a reading that changes nothing draws nothing. */
 function same(a: Readings, b: Readings): boolean {
   const figures = (x: ConnectionFigures | undefined, y: ConnectionFigures | undefined): boolean =>
-    x?.resources === y?.resources && x?.atLeast === y?.atLeast && x?.since === y?.since && x?.size?.used === y?.size?.used && x?.size?.cap === y?.size?.cap && x?.size?.over === y?.size?.over;
+    x?.resources === y?.resources &&
+    x?.atLeast === y?.atLeast &&
+    x?.since === y?.since &&
+    x?.size?.used === y?.size?.used &&
+    x?.size?.cap === y?.size?.cap &&
+    x?.size?.over === y?.size?.over;
   return (
     a.nothing.size === b.nothing.size &&
     [...b.nothing].every(([key, why]) => a.nothing.get(key) === why) &&
@@ -105,7 +135,16 @@ export type ReadingsInput = {
  * The page's readings of the host. Asked once the list is drawn, again when the list, the recorded set or a status changes and when the host says that what it records changed (a connection that was refused after it began to record says so then). A batch
  * still waiting is not asked again, and what is waiting is cancelled when the effect goes. What the host said while a batch was waiting may be what that batch did not see: it is read again when the batch ends.
  */
-export function useReadings({ active, plugins, listing, record, access, resources, heard, now }: ReadingsInput): Readings {
+export function useReadings({
+  active,
+  plugins,
+  listing,
+  record,
+  access,
+  resources,
+  heard,
+  now,
+}: ReadingsInput): Readings {
   const [readings, setReadings] = useState<Readings>(NO_READINGS);
   const { mode, chosen, excluded } = record;
   // The batch that is drawn, asked again when the host says that what it records changed.
@@ -115,7 +154,13 @@ export function useReadings({ active, plugins, listing, record, access, resource
       return undefined;
     }
 
-    const asked = plugins.flatMap(({ plugin, connections: held }) => held.filter(({ id }) => recordsConnection({ mode, chosen, excluded }, { plugin, connection: id })).map(({ id }) => ({ plugin, connection: id })));
+    const asked = plugins.flatMap(({ plugin, connections: held }) =>
+      held
+        .filter(({ id }) =>
+          recordsConnection({ mode, chosen, excluded }, { plugin, connection: id }),
+        )
+        .map(({ id }) => ({ plugin, connection: id })),
+    );
     const controller = new AbortController();
     const { signal } = controller;
     // What a catalog counted stays for as long as the page is open: the connections whose catalog could not be read are asked for again, and no other is.
@@ -139,7 +184,9 @@ export function useReadings({ active, plugins, listing, record, access, resource
       };
 
       void (async () => {
-        const infos = await inPool(asked, READ_AT_ONCE, async ({ plugin, connection }) => access(plugin, connection, signal));
+        const infos = await inPool(asked, READ_AT_ONCE, async ({ plugin, connection }) =>
+          access(plugin, connection, signal),
+        );
         if (signal.aborted) {
           return;
         }
@@ -170,7 +217,12 @@ export function useReadings({ active, plugins, listing, record, access, resource
         const publish = (): void => {
           const figures = new Map<string, ConnectionFigures>();
           for (const [key, start] of since) {
-            figures.set(key, { ...UNKNOWN, ...counted.get(key), since: start, size: sizes.get(key) });
+            figures.set(key, {
+              ...UNKNOWN,
+              ...counted.get(key),
+              since: start,
+              size: sizes.get(key),
+            });
           }
 
           const next: Readings = { nothing, figures };
@@ -178,7 +230,9 @@ export function useReadings({ active, plugins, listing, record, access, resource
         };
 
         publish();
-        const catalogs = await inPool(connected, READ_AT_ONCE, async ({ plugin, connection }) => resources(plugin, connection, signal));
+        const catalogs = await inPool(connected, READ_AT_ONCE, async ({ plugin, connection }) =>
+          resources(plugin, connection, signal),
+        );
         if (signal.aborted) {
           return;
         }

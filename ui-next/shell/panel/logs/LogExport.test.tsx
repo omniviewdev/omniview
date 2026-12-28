@@ -14,20 +14,43 @@ import { LOGS_TOOL } from './tool';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 const column = { height: 0 };
 
 beforeAll(() => {
   installPopover();
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isList(this) ? LIST.height : this.getAttribute('data-shell-part') === 'logsTools' ? column.height : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isList(this)
+        ? LIST.height
+        : this.getAttribute('data-shell-part') === 'logsTools'
+          ? column.height
+          : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+    },
+  });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -45,7 +68,10 @@ const posted: number[] = [];
 let clockTimer: typeof setTimeout = setTimeout;
 
 class TimerChannel {
-  readonly port1: { onmessage: ((event: unknown) => void) | null; close: () => void } = { onmessage: null, close: () => undefined };
+  readonly port1: { onmessage: ((event: unknown) => void) | null; close: () => void } = {
+    onmessage: null,
+    close: () => undefined,
+  };
   readonly port2 = {
     postMessage: () => {
       posted.push(Date.now());
@@ -60,20 +86,40 @@ class TimerChannel {
 beforeEach(() => {
   // The clock starts at NOW: a fake animation frame comes at 16 - ((now - start) % 16) ms, where `start` is the real time of the install, and `setSystemTime(NOW)` left it there, so once the real clock passed NOW the remainder was negative and
   // the first frame came 17 to 31 ms later and not within the 16 ms a test lets pass.
-  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
-  column.height = 0;
-  vi.stubGlobal('ResizeObserver', class {
-    observe = vi.fn();
-    unobserve = vi.fn();
-    disconnect = vi.fn();
+  vi.useFakeTimers({
+    now: NOW,
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
   });
+  column.height = 0;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   posted.length = 0;
   clockTimer = globalThis.setTimeout;
   vi.stubGlobal('MessageChannel', TimerChannel);
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => {
-    copied.push(text); 
-  } } });
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied.push(text);
+      },
+    },
+  });
   copied.length = 0;
 });
 
@@ -87,7 +133,13 @@ afterEach(() => {
 
 const copied: string[] = [];
 
-type Saved = { readonly name: string; readonly type: string; readonly parts: string[]; ended: boolean; aborted: boolean };
+type Saved = {
+  readonly name: string;
+  readonly type: string;
+  readonly parts: string[];
+  ended: boolean;
+  aborted: boolean;
+};
 
 /** A save route that keeps each file it is asked for, a part at a time; `fail` makes the end of a file throw. */
 function route(fail?: string): { readonly save: SaveRoute; readonly files: Saved[] } {
@@ -126,14 +178,28 @@ type Opened = {
 };
 
 /** The body of a session over a feed, with the registry and the panel it was made in. */
-function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>, status: FakeFeedOptions = {}): Opened {
+function open(
+  save: SaveRoute,
+  sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>,
+  status: FakeFeedOptions = {},
+): Opened {
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
   const streams = createLogStreams(store);
   streams.attach();
-  const feed = fakeFeed({ state: 'streaming', ...(sources === undefined ? {} : { sources }), ...status });
-  const opened = streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed });
+  const feed = fakeFeed({
+    state: 'streaming',
+    ...(sources === undefined ? {} : { sources }),
+    ...status,
+  });
+  const opened = streams.open({
+    plugin: 'acme',
+    id: 'item/orders-api/app',
+    title: 'orders-api/app',
+    scope: 'north',
+    open: () => feed,
+  });
   const session = store.getSnapshot().sessions[opened?.id ?? ''];
   if (session === undefined) {
     throw new Error('the session did not open');
@@ -157,7 +223,11 @@ function open(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; re
   };
 }
 
-function mount(save: SaveRoute, sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>, status: FakeFeedOptions = {}): FakeFeed {
+function mount(
+  save: SaveRoute,
+  sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>,
+  status: FakeFeedOptions = {},
+): FakeFeed {
   return open(save, sources, status).feed;
 }
 
@@ -176,7 +246,8 @@ const lines = (feed: FakeFeed, count: number, source = 'source/main') => {
 
 const toolbar = () => screen.getByRole('toolbar', { name: 'Logs tools' });
 const button = (name: string) => within(toolbar()).getByRole('button', { name });
-const note = () => within(screen.getByRole('group', { name: 'Session status' })).getByRole('status').textContent;
+const note = () =>
+  within(screen.getByRole('group', { name: 'Session status' })).getByRole('status').textContent;
 const settle = async () => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -185,7 +256,11 @@ const settle = async () => {
 
 const choose = async (format: 'Text' | 'JSON lines') => {
   fireEvent.click(button('Export'));
-  fireEvent.click(within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', { name: format }));
+  fireEvent.click(
+    within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', {
+      name: format,
+    }),
+  );
   await settle();
 };
 
@@ -194,11 +269,22 @@ describe('the Export button', () => {
     const { save } = route();
     const feed = mount(save);
     lines(feed, 3);
-    expect(within(toolbar()).getAllByRole('button').map((one) => one.getAttribute('aria-label')).slice(-2)).toEqual(['Copy', 'Export']);
+    expect(
+      within(toolbar())
+        .getAllByRole('button')
+        .map((one) => one.getAttribute('aria-label'))
+        .slice(-2),
+    ).toEqual(['Copy', 'Export']);
     expect(button('Export').getAttribute('aria-haspopup')).toBe('menu');
-    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('download');
+    expect(button('Export').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(
+      'download',
+    );
     fireEvent.click(button('Export'));
-    expect(within(screen.getByRole('menu', { name: 'Export logs' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Text', 'JSON lines']);
+    expect(
+      within(screen.getByRole('menu', { name: 'Export logs' }))
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Text', 'JSON lines']);
   });
 
   it('cannot apply with nothing to write, and says why: no line yet, or a level filter that hides every one', () => {
@@ -240,14 +326,23 @@ describe('an export as text', () => {
     fireEvent.click(button('Show timestamps in UTC'));
     frames(1);
     await choose('Text');
-    expect((files[0]?.parts.join('') ?? '').split('\n').filter(Boolean).every((line) => line.startsWith('10:30:00.123Z '))).toBe(true);
+    expect(
+      (files[0]?.parts.join('') ?? '')
+        .split('\n')
+        .filter(Boolean)
+        .every((line) => line.startsWith('10:30:00.123Z ')),
+    ).toBe(true);
   });
 
   it('writes only the lines the level filter lets through, as Copy does', async () => {
     const { save, files } = route();
     const feed = mount(save);
     act(() => {
-      feed.lines([{ text: 'fine', level: 'info' }, { text: 'broke', level: 'error' }, { text: 'odd', level: 'warn' }]);
+      feed.lines([
+        { text: 'fine', level: 'info' },
+        { text: 'broke', level: 'error' },
+        { text: 'odd', level: 'warn' },
+      ]);
       vi.advanceTimersByTime(16);
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Error+' }));
@@ -273,7 +368,7 @@ describe('an export as text', () => {
 });
 
 describe('an export as JSON', () => {
-  it('writes an object a line with the time, level, source, its name and values and the text, the engine\'s own rows with the origin system', async () => {
+  it("writes an object a line with the time, level, source, its name and values and the text, the engine's own rows with the origin system", async () => {
     const { save, files } = route();
     const feed = mount(save, [{ id: 'a', label: 'Orders A' }, { id: 'b' }]);
     // `a` writes a line that is drawn; `b` writes the engine's own line, which the ordering stage still holds when the file is asked for (150 ms): the file has it.
@@ -282,18 +377,33 @@ describe('an export as JSON', () => {
       vi.advanceTimersByTime(200);
     });
     act(() => {
-      feed.lines([{ source: 'b', timestamp: STAMP, text: 'resumed', level: 'info', origin: 'system' }]);
+      feed.lines([
+        { source: 'b', timestamp: STAMP, text: 'resumed', level: 'info', origin: 'system' },
+      ]);
       vi.advanceTimersByTime(16);
     });
-    expect(screen.getAllByRole('row').filter((row) => row.getAttribute('data-n') !== null)).toHaveLength(1);
+    expect(
+      screen.getAllByRole('row').filter((row) => row.getAttribute('data-n') !== null),
+    ).toHaveLength(1);
     await choose('JSON lines');
     const file = files[0];
     expect(file?.name).toBe(`${FILE}.jsonl`);
     expect(file?.type).toBe('application/x-ndjson');
-    const rows = (file?.parts.join('') ?? '').split('\n').filter(Boolean).map((line): unknown => JSON.parse(line));
+    const rows = (file?.parts.join('') ?? '')
+      .split('\n')
+      .filter(Boolean)
+      .map((line): unknown => JSON.parse(line));
     expect(rows).toEqual([
       { time: STAMP, level: 'info', source: 'a', label: 'Orders A', labels: {}, text: 'started' },
-      { time: STAMP, level: 'info', source: 'b', label: 'b', labels: {}, text: 'resumed', origin: 'system' },
+      {
+        time: STAMP,
+        level: 'info',
+        source: 'b',
+        label: 'b',
+        labels: {},
+        text: 'resumed',
+        origin: 'system',
+      },
     ]);
   });
 });
@@ -306,7 +416,9 @@ describe('while an export runs and when it fails', () => {
     await choose('Text');
     expect(button('Export').getAttribute('aria-busy')).toBe('true');
     expect(button('Export').getAttribute('aria-disabled')).toBe('true');
-    expect(button('Export').getAttribute('data-ov-tip')).toBe('Export\nAn export is already running');
+    expect(button('Export').getAttribute('data-ov-tip')).toBe(
+      'Export\nAn export is already running',
+    );
     fireEvent.click(button('Export'));
     expect(screen.queryByRole('menu', { name: 'Export logs' })).toBeNull();
     await act(async () => {
@@ -345,12 +457,24 @@ describe('behind the More button', () => {
     const { save, files } = route();
     const feed = mount(save);
     fireEvent.click(button('More actions'));
-    expect(within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name: 'Export (There are no lines yet)' }).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      within(screen.getByRole('menu', { name: 'Logs actions' }))
+        .getByRole('menuitem', { name: 'Export (There are no lines yet)' })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     lines(feed, 3);
     fireEvent.click(button('More actions'));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', { name: 'Export' }));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', { name: 'JSON lines' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Logs actions' })).getByRole('menuitem', {
+        name: 'Export',
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Export' })).getByRole('menuitem', {
+        name: 'JSON lines',
+      }),
+    );
     await settle();
     expect(files[0]?.name).toBe(`${FILE}.jsonl`);
     cleanup();
@@ -369,7 +493,11 @@ type Chosen = {
 };
 
 /** A save route of the kind the native window has: it asks the person first, and its sink's end says what the file was saved as. `sizes` is what the route was told of how long the file would be. */
-function dialog(options: Chosen = {}): { readonly save: SaveRoute; readonly files: Saved[]; readonly sizes: number[] } {
+function dialog(options: Chosen = {}): {
+  readonly save: SaveRoute;
+  readonly files: Saved[];
+  readonly sizes: number[];
+} {
   const files: Saved[] = [];
   const sizes: number[] = [];
   return {
@@ -436,11 +564,16 @@ describe('the route that asks the person first', () => {
   });
 
   it('says why the route could not begin, in the strip, and writes nothing: a refusal comes before any part', async () => {
-    const { save, files } = dialog({ refuse: 'it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write' });
+    const { save, files } = dialog({
+      refuse:
+        'it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write',
+    });
     const feed = mount(save);
     lines(feed, 3);
     await choose('Text');
-    expect(note()).toBe('Could not export the log: it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write.');
+    expect(note()).toBe(
+      'Could not export the log: it has about 40,000,000 characters, and this window can save at most 33,554,432 in one write.',
+    );
     expect(files).toEqual([]);
     expect(button('Export').getAttribute('aria-disabled')).toBeNull();
   });
@@ -556,9 +689,21 @@ describe('an export when the session goes away', () => {
 });
 
 describe('the strip while the session has another word to say', () => {
-  const STOPPED = { catalogStopped: true, total: 1, selected: 1, streaming: 1, waiting: 0, pending: 0, failed: 0, failureClass: '', limit: 20, ceiling: 100, revision: 1 };
+  const STOPPED = {
+    catalogStopped: true,
+    total: 1,
+    selected: 1,
+    streaming: 1,
+    waiting: 0,
+    pending: 0,
+    failed: 0,
+    failureClass: '',
+    limit: 20,
+    ceiling: 100,
+    revision: 1,
+  };
 
-  it('says the export before it says the session\'s own word, and says that word again when the export\'s has gone: the list of sources that is no longer updated is the note until the person exports, and after it', async () => {
+  it("says the export before it says the session's own word, and says that word again when the export's has gone: the list of sources that is no longer updated is the note until the person exports, and after it", async () => {
     const { save } = route();
     const feed = mount(save, undefined, { summary: STOPPED });
     lines(feed, 3);

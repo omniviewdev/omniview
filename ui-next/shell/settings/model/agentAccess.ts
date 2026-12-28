@@ -3,7 +3,12 @@
 
 /** What agents may do on a connection, or with one tool. */
 export type AgentReach = 'never' | 'read' | 'change';
-export type AgentTool = { readonly name: string; readonly title: string; readonly reach: AgentReach; /** The person is asked each time. */ readonly asks: boolean };
+export type AgentTool = {
+  readonly name: string;
+  readonly title: string;
+  readonly reach: AgentReach;
+  /** The person is asked each time. */ readonly asks: boolean;
+};
 
 export type AgentAccessRow = {
   readonly pluginID: string;
@@ -80,12 +85,24 @@ export function refusedByRule(row: AgentAccessRow): boolean {
 
   // A None of a rule, not the global one, that leaves no tool. One that a rule of an id matching no connection may keep is not
   // counted: it stands against every connection of the plugin, and is that rule's to answer, under the removed connections.
-  return row.effectivePreset === 'none' && !row.anyTool && (row.noneFrom !== '' || (row.preset === '' && row.inheritedNone && row.inheritedUnmatched.length === 0));
+  return (
+    row.effectivePreset === 'none' &&
+    !row.anyTool &&
+    (row.noneFrom !== '' ||
+      (row.preset === '' && row.inheritedNone && row.inheritedUnmatched.length === 0))
+  );
 }
 
 /** Whether another connection of the plugin reads as the same name. */
 export function hasTwin(row: AgentAccessRow, rows: readonly AgentAccessRow[]): boolean {
-  return rows.some((other) => other !== row && !other.gone && other.pluginID === row.pluginID && other.ownerID === row.ownerID && other.connectionName.trim() === row.connectionName.trim());
+  return rows.some(
+    (other) =>
+      other !== row &&
+      !other.gone &&
+      other.pluginID === row.pluginID &&
+      other.ownerID === row.ownerID &&
+      other.connectionName.trim() === row.connectionName.trim(),
+  );
 }
 
 /** A connection's name within its plugin. The row without one is of the plugin's tools that run on no connection. */
@@ -94,20 +111,32 @@ export function titleOf(row: AgentAccessRow): string {
     return 'No connection';
   }
 
-  return row.ownerID === '' ? row.connectionName : `${row.connectionName} (lent by ${row.ownerName})`;
+  return row.ownerID === ''
+    ? row.connectionName
+    : `${row.connectionName} (lent by ${row.ownerName})`;
 }
 
 /** Whether the person chose something on the connection itself. */
-export const hasOwnChoice = (row: AgentAccessRow): boolean => (row.access !== '' && row.blockedFrom === '') || (row.preset !== '' && row.noneFrom === '');
+export const hasOwnChoice = (row: AgentAccessRow): boolean =>
+  (row.access !== '' && row.blockedFrom === '') || (row.preset !== '' && row.noneFrom === '');
 
 /** Agents are kept out, and not by the person's own word on the connection: a later default, or a rule that goes, would let them in. */
-export const canKeepOut = (row: AgentAccessRow): boolean => !row.pluginOff && row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
+export const canKeepOut = (row: AgentAccessRow): boolean =>
+  !row.pluginOff && row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
 
 /** The saved rules of other ids that hold the connection back, and what each makes of it. */
-export function rulesOf(row: AgentAccessRow): ReadonlyArray<{ readonly id: string; readonly word: 'Never' | 'Limited' }> {
-  const never = new Set([row.blockedFrom, row.noneFrom, ...row.inheritedBlockedBy].filter((id) => id !== ''));
-  return [...new Set([...never, ...row.inheritedFrom])].map((id) => ({ id, word: never.has(id) ? 'Never' : 'Limited' }));
+export function rulesOf(
+  row: AgentAccessRow,
+): ReadonlyArray<{ readonly id: string; readonly word: 'Never' | 'Limited' }> {
+  const never = new Set(
+    [row.blockedFrom, row.noneFrom, ...row.inheritedBlockedBy].filter((id) => id !== ''),
+  );
+  return [...new Set([...never, ...row.inheritedFrom])].map((id) => ({
+    id,
+    word: never.has(id) ? 'Never' : 'Limited',
+  }));
 }
 
 /** How many tools may change something where the rest reads. */
-export const changingText = (count: number): string | undefined => (count === 0 ? undefined : count === 1 ? '1 tool changes' : `${String(count)} tools change`);
+export const changingText = (count: number): string | undefined =>
+  count === 0 ? undefined : count === 1 ? '1 tool changes' : `${String(count)} tools change`;

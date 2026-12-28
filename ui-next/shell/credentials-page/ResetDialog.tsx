@@ -19,7 +19,13 @@ type ResetDialogProps = {
   readonly onCancel: () => void;
 };
 
-export function ResetDialog({ revocations, usable, pending, onConfirm, onCancel }: ResetDialogProps) {
+export function ResetDialog({
+  revocations,
+  usable,
+  pending,
+  onConfirm,
+  onCancel,
+}: ResetDialogProps) {
   const said = resetRevocationsSaid(stakesOf(revocations.entries, revocations.now()), usable);
   return (
     <ConfirmDialog

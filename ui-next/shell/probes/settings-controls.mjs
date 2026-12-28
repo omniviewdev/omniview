@@ -10,7 +10,10 @@ const SCROLL = (top) => {
   document.addEventListener(
     'click',
     (event) => {
-      if (event.target instanceof Element && event.target.closest('[data-settings-part="nav"] [data-ov-id]') !== null) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-settings-part="nav"] [data-ov-id]') !== null
+      ) {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const content = document.querySelector('[data-settings-part="content"]');
@@ -29,14 +32,15 @@ export const PERTURBATIONS = {
     section: 'window',
     parts: ['old'],
     says: /^window\.old\.decided /,
-    fault: 'the sidebar is 200 px wide instead of the mock\'s 244',
+    fault: "the sidebar is 200 px wide instead of the mock's 244",
     plant: { css: '[data-settings-part="nav"] { inline-size: 200px !important; }' },
   },
   'win-caption': {
     section: 'window',
     parts: ['old'],
     says: /^window\.old\.decided /,
-    fault: 'the caption is 56 px high, as the original window\'s brand row was, which nobody decided',
+    fault:
+      "the caption is 56 px high, as the original window's brand row was, which nobody decided",
     plant: { css: '[data-settings-part="caption"] { min-block-size: 56px !important; }' },
   },
   'win-shell': {
@@ -44,7 +48,10 @@ export const PERTURBATIONS = {
     parts: ['bare'],
     says: /^window\.bare /,
     fault: 'a dialog is open in the window: the window draws more than Settings',
-    plant: { js: () => document.body.insertAdjacentHTML('beforeend', '<dialog open data-ghost="dialog"></dialog>') },
+    plant: {
+      js: () =>
+        document.body.insertAdjacentHTML('beforeend', '<dialog open data-ghost="dialog"></dialog>'),
+    },
   },
   'win-drag': {
     section: 'window',
@@ -57,15 +64,24 @@ export const PERTURBATIONS = {
     section: 'window',
     parts: ['keys'],
     says: /^window\.keys /,
-    fault: 'Escape never reaches the window\'s handler',
-    plant: { js: () => window.addEventListener('keydown', (event) => event.key === 'Escape' && event.stopImmediatePropagation(), true) },
+    fault: "Escape never reaches the window's handler",
+    plant: {
+      js: () =>
+        window.addEventListener(
+          'keydown',
+          (event) => event.key === 'Escape' && event.stopImmediatePropagation(),
+          true,
+        ),
+    },
   },
   'win-hidden-paints': {
     section: 'window',
     parts: ['request'],
     says: /^window\.request /,
     fault: 'a hidden window is still laid out and painted',
-    plant: { css: '[data-settings-part="window"][data-visible="false"] { content-visibility: visible !important; }' },
+    plant: {
+      css: '[data-settings-part="window"][data-visible="false"] { content-visibility: visible !important; }',
+    },
   },
   'win-sync-dropped': {
     section: 'window',
@@ -80,7 +96,7 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['nav'],
     says: /^page\.nav /,
-    fault: 'a page\'s row in the navigation is 34 px high, as the original window\'s were',
+    fault: "a page's row in the navigation is 34 px high, as the original window's were",
     plant: { css: '[data-settings-part="nav"] [data-ov-id] { block-size: 34px !important; }' },
   },
   'nav-selected-paint': {
@@ -88,42 +104,63 @@ export const PERTURBATIONS = {
     parts: ['navstates'],
     says: /^page\.navstates /,
     fault: 'the page on screen is painted in a colour that is no role of the theme',
-    plant: { css: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(200, 0, 0) !important; }' },
+    plant: {
+      css: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(200, 0, 0) !important; }',
+    },
   },
   'group-size': {
     section: 'page',
     parts: ['group'],
     says: /^page\.group\.size /,
-    fault: 'the Plugins caption starts at the row inset, not in the column of the pages\' labels',
-    plant: { css: '[data-settings-part="plugins-heading"] { padding-inline-start: var(--ov-row-inset) !important; }' },
+    fault: "the Plugins caption starts at the row inset, not in the column of the pages' labels",
+    plant: {
+      css: '[data-settings-part="plugins-heading"] { padding-inline-start: var(--ov-row-inset) !important; }',
+    },
   },
   'group-tabbable': {
     section: 'page',
     parts: ['group'],
     says: /^page\.group\.label /,
     fault: 'a Core branch node stands over the pages again',
-    plant: { js: () => { const row = document.createElement('div'); row.setAttribute('role', 'treeitem'); row.dataset.settingsBranch = 'core'; row.textContent = 'Core'; row.style.cssText = 'position: absolute'; document.querySelector('[data-settings-part="tree"]').prepend(row); } },
+    plant: {
+      js: () => {
+        const row = document.createElement('div');
+        row.setAttribute('role', 'treeitem');
+        row.dataset.settingsBranch = 'core';
+        row.textContent = 'Core';
+        row.style.cssText = 'position: absolute';
+        document.querySelector('[data-settings-part="tree"]').prepend(row);
+      },
+    },
   },
   'heading-lane': {
     section: 'page',
     parts: ['heading'],
     says: /^page\.heading\.lane /,
-    fault: 'the heading has a 24 px title lane and no gap under it, as it does today, not the mock\'s 28 px lane and 4 px gap',
-    plant: { css: '[data-settings-part="page"] > header > :first-child { min-block-size: 24px !important; } [data-settings-part="page"] > header { gap: 0 !important; }' },
+    fault:
+      "the heading has a 24 px title lane and no gap under it, as it does today, not the mock's 28 px lane and 4 px gap",
+    plant: {
+      css: '[data-settings-part="page"] > header > :first-child { min-block-size: 24px !important; } [data-settings-part="page"] > header { gap: 0 !important; }',
+    },
   },
   'heading-type': {
     section: 'page',
     parts: ['heading'],
     says: /^page\.heading\.type /,
     fault: 'the page title is 22 px',
-    plant: { css: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3) { font-size: 22px !important; }' },
+    plant: {
+      css: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3) { font-size: 22px !important; }',
+    },
   },
   'heading-oneline': {
     section: 'page',
     parts: ['heading'],
     says: /^page\.heading\.oneline /,
-    fault: 'the description wraps where it is long, as it does today, and is not cut to one line with an ellipsis',
-    plant: { css: '[data-settings-part="page"] > header > p { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }' },
+    fault:
+      'the description wraps where it is long, as it does today, and is not cut to one line with an ellipsis',
+    plant: {
+      css: '[data-settings-part="page"] > header > p { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }',
+    },
   },
   'list-start': {
     section: 'page',
@@ -136,7 +173,8 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.height /,
-    fault: 'a row has no lane: its height is no longer the content\'s with the 16 px the lane reserves',
+    fault:
+      "a row has no lane: its height is no longer the content's with the 16 px the lane reserves",
     plant: { css: '[data-settings-row] [data-ov-part="lane"] { display: none !important; }' },
   },
   'rows-order': {
@@ -144,34 +182,49 @@ export const PERTURBATIONS = {
     parts: ['list'],
     says: /^page\.rows\.order /,
     fault: 'the first two rows of a group are swapped',
-    plant: { stage: 'rows', js: () => { const list = [...document.querySelectorAll('[data-settings-part="rows"]')].find((rows) => rows.children.length >= 3); list?.children[1].after(list.children[0]); } },
+    plant: {
+      stage: 'rows',
+      js: () => {
+        const list = [...document.querySelectorAll('[data-settings-part="rows"]')].find(
+          (rows) => rows.children.length >= 3,
+        );
+        list?.children[1].after(list.children[0]);
+      },
+    },
   },
   'rows-pitch': {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.pitch /,
     fault: 'there are 8 px between two rows',
-    plant: { css: '[data-settings-row] + [data-settings-row] { margin-block-start: 8px !important; }' },
+    plant: {
+      css: '[data-settings-row] + [data-settings-row] { margin-block-start: 8px !important; }',
+    },
   },
   'rows-separator': {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.separator /,
     fault: 'the dividers between two rows are drawn in no colour of the theme',
-    plant: { css: '[data-settings-row] [data-ov-part="divider"] { background-color: transparent !important; }' },
+    plant: {
+      css: '[data-settings-row] [data-ov-part="divider"] { background-color: transparent !important; }',
+    },
   },
   'rows-column': {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.column /,
     fault: 'the slot of a row for its Reset is 20 px wide, not 24',
-    plant: { css: '[data-settings-row] [data-ov-part="reset-slot"] { flex-basis: 20px !important; width: 20px !important; }' },
+    plant: {
+      css: '[data-settings-row] [data-ov-part="reset-slot"] { flex-basis: 20px !important; width: 20px !important; }',
+    },
   },
   'scroll-pane': {
     section: 'page',
     parts: ['scroll'],
     says: /^page\.scroll\.pane /,
-    fault: 'a scroll that reaches the end of the page\'s pane goes on to what is behind it (overscroll-behavior auto)',
+    fault:
+      "a scroll that reaches the end of the page's pane goes on to what is behind it (overscroll-behavior auto)",
     plant: { css: '[data-settings-part="content"] { overscroll-behavior-y: auto !important; }' },
   },
   'scroll-wheel': {
@@ -208,28 +261,37 @@ export const PERTURBATIONS = {
     parts: ['scroll'],
     says: /^page\.scroll\.fits /,
     fault: 'General, which fits its pane, has a full viewport of extra space below its only row',
-    plant: { css: '[data-settings-part="page"][data-settings-page-id="general"] { padding-block-end: 100vh !important; }' },
+    plant: {
+      css: '[data-settings-part="page"][data-settings-page-id="general"] { padding-block-end: 100vh !important; }',
+    },
   },
   'states-loading': {
     section: 'page',
     parts: ['states'],
     says: /^page\.states\.loading /,
     fault: 'the loading line is not a status',
-    plant: { js: () => document.querySelector('[data-settings-state="loading"]')?.removeAttribute('role') },
+    plant: {
+      js: () => document.querySelector('[data-settings-state="loading"]')?.removeAttribute('role'),
+    },
   },
   'states-failed': {
     section: 'page',
     parts: ['states'],
     says: /^page\.states\.failed /,
     fault: 'the keyboard is not on Retry when the alert appears',
-    plant: { js: () => document.activeElement instanceof HTMLElement && document.activeElement.blur() },
+    plant: {
+      js: () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+    },
   },
   'states-empty': {
     section: 'page',
     parts: ['states'],
     says: /^page\.states\.empty /,
     fault: 'the line that says the host has no settings is an alert',
-    plant: { js: () => document.querySelector('[data-settings-state="empty"]')?.setAttribute('role', 'alert') },
+    plant: {
+      js: () =>
+        document.querySelector('[data-settings-state="empty"]')?.setAttribute('role', 'alert'),
+    },
   },
   'states-anatomy': {
     section: 'page',
@@ -242,15 +304,20 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['states'],
     says: /^page\.states\.type /,
-    fault: 'the alert\'s sentence is 13 px, as it is today, not the mock\'s 12 px, and its text is not centred',
-    plant: { css: '[data-settings-state="failed"] > :nth-child(2) { font-size: var(--ov-fs-13) !important; } [data-settings-state="failed"] { text-align: start !important; }' },
+    fault:
+      "the alert's sentence is 13 px, as it is today, not the mock's 12 px, and its text is not centred",
+    plant: {
+      css: '[data-settings-state="failed"] > :nth-child(2) { font-size: var(--ov-fs-13) !important; } [data-settings-state="failed"] { text-align: start !important; }',
+    },
   },
   'paint-token': {
     section: 'page',
     parts: ['paint'],
     says: /^page\.paint /,
     fault: 'in Obsidian the page on screen is painted in a colour that is no role of the theme',
-    plant: { css: 'html[data-ov-theme="obsidian"] [data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(1, 2, 3) !important; }' },
+    plant: {
+      css: 'html[data-ov-theme="obsidian"] [data-settings-part="nav"] [data-ov-id][aria-selected="true"] { background-color: rgb(1, 2, 3) !important; }',
+    },
   },
 
   // ---------------------------------------------------------------- sheet
@@ -259,7 +326,10 @@ export const PERTURBATIONS = {
     parts: ['closed'],
     says: /^sheet\.closed /,
     fault: 'the gear has no name',
-    plant: { js: () => document.querySelector('[data-shell-part="settings"]').removeAttribute('aria-label') },
+    plant: {
+      js: () =>
+        document.querySelector('[data-shell-part="settings"]').removeAttribute('aria-label'),
+    },
   },
   'sheet-open-chord': {
     section: 'sheet',
@@ -293,35 +363,67 @@ export const PERTURBATIONS = {
     parts: ['clamp'],
     says: /^sheet\.clamp /,
     fault: 'the frame keeps its full 1280 x 800 size in a window that is smaller',
-    plant: { css: '[data-ov-part="frame"] { inline-size: 1280px !important; block-size: 800px !important; }' },
+    plant: {
+      css: '[data-ov-part="frame"] { inline-size: 1280px !important; block-size: 800px !important; }',
+    },
   },
   'sheet-veil': {
     section: 'sheet',
     parts: ['paint'],
     says: /^sheet\.paint /,
-    fault: 'a veil is drawn over the page behind the sheet (the frame is positioned above it, as a part that drew one would have to)',
-    plant: { css: '[data-settings-part="sheet"]::before { content: ""; position: absolute; inset: 0; background-color: var(--ov-bg-dialog); opacity: 0.5; } [data-ov-part="frame"] { position: relative; }' },
+    fault:
+      'a veil is drawn over the page behind the sheet (the frame is positioned above it, as a part that drew one would have to)',
+    plant: {
+      css: '[data-settings-part="sheet"]::before { content: ""; position: absolute; inset: 0; background-color: var(--ov-bg-dialog); opacity: 0.5; } [data-ov-part="frame"] { position: relative; }',
+    },
   },
   'sheet-no-wrap': {
     section: 'sheet',
     parts: ['trap'],
     says: /^sheet\.trap /,
     fault: 'Tab never reaches the part: the engine alone moves the focus',
-    plant: { js: () => window.addEventListener('keydown', (event) => event.key === 'Tab' && event.stopImmediatePropagation(), true) },
+    plant: {
+      js: () =>
+        window.addEventListener(
+          'keydown',
+          (event) => event.key === 'Tab' && event.stopImmediatePropagation(),
+          true,
+        ),
+    },
   },
   'sheet-scrim-closes': {
     section: 'sheet',
     parts: ['scrim'],
     says: /^sheet\.scrim /,
     fault: 'a press on the scrim sends the dialog the close request that Escape sends',
-    plant: { js: () => document.addEventListener('pointerdown', (event) => event.target instanceof HTMLDialogElement && event.target.dispatchEvent(new Event('cancel', { cancelable: true })), true) },
+    plant: {
+      js: () =>
+        document.addEventListener(
+          'pointerdown',
+          (event) =>
+            event.target instanceof HTMLDialogElement &&
+            event.target.dispatchEvent(new Event('cancel', { cancelable: true })),
+          true,
+        ),
+    },
   },
   'sheet-escape-draft': {
     section: 'sheet',
     parts: ['close'],
     says: /^sheet\.draft /,
-    fault: 'the field never sees Escape, so the browser sends the close request even though the field has a draft',
-    plant: { js: () => window.addEventListener('keydown', (event) => event.key === 'Escape' && event.target instanceof HTMLInputElement && event.stopImmediatePropagation(), true) },
+    fault:
+      'the field never sees Escape, so the browser sends the close request even though the field has a draft',
+    plant: {
+      js: () =>
+        window.addEventListener(
+          'keydown',
+          (event) =>
+            event.key === 'Escape' &&
+            event.target instanceof HTMLInputElement &&
+            event.stopImmediatePropagation(),
+          true,
+        ),
+    },
   },
   'sheet-no-restore-escape': {
     section: 'sheet',
@@ -332,7 +434,8 @@ export const PERTURBATIONS = {
       js: () => {
         const focus = HTMLElement.prototype.focus;
         HTMLElement.prototype.focus = function patched(...args) {
-          if (window.__step === 'escape' && this.matches('[data-shell-part="settings"]')) return undefined;
+          if (window.__step === 'escape' && this.matches('[data-shell-part="settings"]'))
+            return undefined;
           return focus.apply(this, args);
         };
       },
@@ -347,7 +450,8 @@ export const PERTURBATIONS = {
       js: () => {
         const focus = HTMLElement.prototype.focus;
         HTMLElement.prototype.focus = function patched(...args) {
-          if (window.__step === 'close' && this.matches('[data-shell-part="settings"]')) return undefined;
+          if (window.__step === 'close' && this.matches('[data-shell-part="settings"]'))
+            return undefined;
           return focus.apply(this, args);
         };
       },
@@ -380,7 +484,9 @@ export const PERTURBATIONS = {
         tree.addEventListener(
           'keydown',
           (event) => {
-            const items = [...tree.querySelectorAll('[role="treeitem"]')].filter((item) => item.getClientRects().length > 0);
+            const items = [...tree.querySelectorAll('[role="treeitem"]')].filter(
+              (item) => item.getClientRects().length > 0,
+            );
             if (event.key === 'ArrowDown' && document.activeElement === items.at(-1)) {
               event.preventDefault();
               event.stopPropagation();
@@ -397,14 +503,20 @@ export const PERTURBATIONS = {
     parts: ['nav'],
     says: /^keys\.nav /,
     fault: 'a second page is a Tab stop of its own',
-    plant: { js: () => { document.querySelector('[data-settings-part="nav"] [data-ov-id="editor"]').tabIndex = 0; } },
+    plant: {
+      js: () => {
+        document.querySelector('[data-settings-part="nav"] [data-ov-id="editor"]').tabIndex = 0;
+      },
+    },
   },
   'keys-unreachable': {
     section: 'keys',
     parts: ['reach'],
     says: /^keys\.reach /,
-    fault: 'a row\'s control is out of the Tab order',
-    plant: { js: () => document.querySelector('[data-settings-row] select').setAttribute('tabindex', '-1') },
+    fault: "a row's control is out of the Tab order",
+    plant: {
+      js: () => document.querySelector('[data-settings-row] select').setAttribute('tabindex', '-1'),
+    },
   },
   'keys-switch-space': {
     section: 'keys',
@@ -414,7 +526,11 @@ export const PERTURBATIONS = {
     plant: {
       js: () => {
         const take = (event) => {
-          if (event.key === ' ' && event.target instanceof Element && event.target.matches('[role="switch"]')) {
+          if (
+            event.key === ' ' &&
+            event.target instanceof Element &&
+            event.target.matches('[role="switch"]')
+          ) {
             event.preventDefault();
             event.stopImmediatePropagation();
           }
@@ -447,8 +563,12 @@ export const PERTURBATIONS = {
     section: 'keys',
     parts: ['draft'],
     says: /^keys\.draft /,
-    fault: 'the focus leaving a field is not told to the form, so a press on another page does not apply a valid draft',
-    plant: { js: () => document.addEventListener('focusout', (event) => event.stopImmediatePropagation(), true) },
+    fault:
+      'the focus leaving a field is not told to the form, so a press on another page does not apply a valid draft',
+    plant: {
+      js: () =>
+        document.addEventListener('focusout', (event) => event.stopImmediatePropagation(), true),
+    },
   },
 
   // ---------------------------------------------------------------- a11y
@@ -459,7 +579,9 @@ export const PERTURBATIONS = {
     fault: 'Close has no accessible name',
     plant: {
       js: () => {
-        document.querySelector('dialog [data-ov-part="close"], [data-settings-part="caption"] button').removeAttribute('aria-label');
+        document
+          .querySelector('dialog [data-ov-part="close"], [data-settings-part="caption"] button')
+          .removeAttribute('aria-label');
       },
     },
   },
@@ -467,8 +589,11 @@ export const PERTURBATIONS = {
     section: 'a11y',
     parts: ['pages'],
     says: /^a11y\.axe /,
-    fault: 'the page\'s description is drawn almost in the colour of its background (an exact match is hidden text, which axe asks a person to review, not a violation)',
-    plant: { css: '[data-settings-part="page"] > header > p { color: color-mix(in srgb, var(--ov-bg-dialog) 85%, var(--ov-fg)) !important; }' },
+    fault:
+      "the page's description is drawn almost in the colour of its background (an exact match is hidden text, which axe asks a person to review, not a violation)",
+    plant: {
+      css: '[data-settings-part="page"] > header > p { color: color-mix(in srgb, var(--ov-bg-dialog) 85%, var(--ov-fg)) !important; }',
+    },
   },
 
   // ---------------------------------------------------------------- perf
@@ -476,7 +601,8 @@ export const PERTURBATIONS = {
     section: 'perf',
     parts: ['open'],
     says: /^perf\.open\.commits /,
-    fault: 'the page is drawn again after the host\'s answer, by a second change that arrives at once',
+    fault:
+      "the page is drawn again after the host's answer, by a second change that arrives at once",
     plant: {
       js: () => {
         const release = window.__release;
@@ -498,7 +624,15 @@ export const PERTURBATIONS = {
         let density = 0;
         window.__windows.emit = (request) => {
           emit(request);
-          if (request.visible) window.setTimeout(() => window.__host.change('appearance.density', density++ % 2 === 0 ? 'compact' : 'comfortable'), 30);
+          if (request.visible)
+            window.setTimeout(
+              () =>
+                window.__host.change(
+                  'appearance.density',
+                  density++ % 2 === 0 ? 'compact' : 'comfortable',
+                ),
+              30,
+            );
         };
       },
     },
@@ -576,10 +710,15 @@ export const PERTURBATIONS = {
     section: 'perf',
     parts: ['idle'],
     says: /^perf\.idle\.commits /,
-    fault: 'the page draws again every 400 ms, on a clock that is not the page\'s (a worker), with nothing changed and no timer of its own (a change told by the host would make the session ask the host, and a question has a deadline timer)',
+    fault:
+      "the page draws again every 400 ms, on a clock that is not the page's (a worker), with nothing changed and no timer of its own (a change told by the host would make the session ask the host, and a question has a deadline timer)",
     plant: {
       js: () => {
-        const worker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(1), 400);'], { type: 'text/javascript' })));
+        const worker = new Worker(
+          URL.createObjectURL(
+            new Blob(['setInterval(() => postMessage(1), 400);'], { type: 'text/javascript' }),
+          ),
+        );
         worker.onmessage = () => window.__redraw();
       },
     },
@@ -594,7 +733,11 @@ export const PERTURBATIONS = {
         const close = window.__control.close;
         window.__control.close = () => {
           close();
-          if (document.querySelector('[data-ghost]') === null) document.body.insertAdjacentHTML('beforeend', '<div data-settings-part="ghost" data-ghost></div>');
+          if (document.querySelector('[data-ghost]') === null)
+            document.body.insertAdjacentHTML(
+              'beforeend',
+              '<div data-settings-part="ghost" data-ghost></div>',
+            );
         };
       },
     },

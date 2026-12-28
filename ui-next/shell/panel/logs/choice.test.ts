@@ -10,7 +10,11 @@ const LEFT_B: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [
 
 /** A feed whose answers the test gives, one call at a time. */
 function holding() {
-  const calls: Array<{ readonly selection: LogSourceSelection; readonly limit: number | undefined; readonly answer: PromiseWithResolvers<LogSelectionResult> }> = [];
+  const calls: Array<{
+    readonly selection: LogSourceSelection;
+    readonly limit: number | undefined;
+    readonly answer: PromiseWithResolvers<LogSelectionResult>;
+  }> = [];
   return {
     calls,
     select: async (selection: LogSourceSelection, limit?: number): Promise<LogSelectionResult> => {
@@ -29,10 +33,17 @@ const settle = async (): Promise<void> => {
 };
 
 describe('a choice of sources', () => {
-  it('starts as the session\'s selection, with nothing asked, nothing shown on trust, nothing hidden and nothing said', () => {
+  it("starts as the session's selection, with nothing asked, nothing shown on trust, nothing hidden and nothing said", () => {
     const feed = holding();
     const choice = createLogChoice(DEFAULT_SELECTION, feed.select);
-    expect(choice.getSnapshot()).toEqual({ selection: DEFAULT_SELECTION, overlay: new Map(), pending: 0, revision: undefined, note: undefined, hidden: new Set() });
+    expect(choice.getSnapshot()).toEqual({
+      selection: DEFAULT_SELECTION,
+      overlay: new Map(),
+      pending: 0,
+      revision: undefined,
+      note: undefined,
+      hidden: new Set(),
+    });
   });
 
   it('is on the screen at once and asks the feed: the selection and what the person turned on and off are the state before the feed answers', async () => {
@@ -41,13 +52,23 @@ describe('a choice of sources', () => {
     const heard = vi.fn();
     choice.subscribe(heard);
     choice.request([{ selection: LEFT_B }], new Map([['b', false]]));
-    expect(choice.getSnapshot()).toMatchObject({ selection: LEFT_B, overlay: new Map([['b', false]]), pending: 1, note: undefined });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: LEFT_B,
+      overlay: new Map([['b', false]]),
+      pending: 1,
+      note: undefined,
+    });
     expect(heard).toHaveBeenCalledTimes(1);
     expect(feed.calls).toHaveLength(1);
     expect(feed.calls[0]).toMatchObject({ selection: LEFT_B, limit: undefined });
     feed.calls[0]?.answer.resolve({ revision: 4, limit: 20 });
     await settle();
-    expect(choice.getSnapshot()).toMatchObject({ selection: LEFT_B, pending: 0, revision: 4, note: undefined });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: LEFT_B,
+      pending: 0,
+      revision: 4,
+      note: undefined,
+    });
   });
 
   it('passes the limit a step names', async () => {
@@ -106,7 +127,12 @@ describe('a choice of sources', () => {
     choice.request([{ selection: DEFAULT_SELECTION }]);
     feed.calls[1]?.answer.reject(new Error('The plugin cannot do that'));
     await settle();
-    expect(choice.getSnapshot()).toMatchObject({ selection: LEFT_B, overlay: new Map(), pending: 0, note: 'The sources were not changed: The plugin cannot do that.' });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: LEFT_B,
+      overlay: new Map(),
+      pending: 0,
+      note: 'The sources were not changed: The plugin cannot do that.',
+    });
     expect(feed.calls).toHaveLength(2);
   });
 
@@ -163,7 +189,13 @@ describe('a choice of sources', () => {
     expect(feed.calls[2]?.selection).toBe(DEFAULT_SELECTION);
     feed.calls[2]?.answer.resolve({ revision: 4, limit: 20 });
     await settle();
-    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, overlay: new Map(), pending: 0, revision: 4, note: 'The sources were put back as they were: refused.' });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: DEFAULT_SELECTION,
+      overlay: new Map(),
+      pending: 0,
+      revision: 4,
+      note: 'The sources were put back as they were: refused.',
+    });
   });
 
   it('puts back the limit the feed had as well: the limit of the last answer before the request', async () => {
@@ -192,7 +224,12 @@ describe('a choice of sources', () => {
     await settle();
     feed.calls[2]?.answer.reject(new Error('refused again'));
     await settle();
-    expect(choice.getSnapshot()).toMatchObject({ selection: ONLY_A, overlay: new Map(), pending: 0, note: 'The sources were changed in part and could not be put back: refused.' });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: ONLY_A,
+      overlay: new Map(),
+      pending: 0,
+      note: 'The sources were changed in part and could not be put back: refused.',
+    });
   });
 
   it('sends nothing that was asked after a unit that was refused, and the unit before it is put back first', async () => {
@@ -210,7 +247,7 @@ describe('a choice of sources', () => {
     expect(choice.getSnapshot()).toMatchObject({ pending: 0, selection: DEFAULT_SELECTION });
   });
 
-  it('asks nothing once the session can no longer choose its sources, and says nothing of a call that comes back refused after that: its end is not the person\'s news', async () => {
+  it("asks nothing once the session can no longer choose its sources, and says nothing of a call that comes back refused after that: its end is not the person's news", async () => {
     const feed = holding();
     let open = true;
     const choice = createLogChoice(DEFAULT_SELECTION, feed.select, () => open);
@@ -220,7 +257,12 @@ describe('a choice of sources', () => {
     feed.calls[0]?.answer.reject(new Error('The log session has ended.'));
     await settle();
     expect(feed.calls).toHaveLength(1);
-    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, overlay: new Map(), pending: 0, note: undefined });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: DEFAULT_SELECTION,
+      overlay: new Map(),
+      pending: 0,
+      note: undefined,
+    });
     choice.request([{ selection: ONLY_A }]);
     expect(feed.calls).toHaveLength(1);
     expect(choice.getSnapshot()).toMatchObject({ pending: 0, note: undefined });
@@ -236,13 +278,22 @@ describe('a choice of sources', () => {
     feed.calls[0]?.answer.resolve({ revision: 2, limit: 20 });
     await settle();
     expect(feed.calls).toHaveLength(1);
-    expect(choice.getSnapshot()).toMatchObject({ selection: ONLY_A, pending: 0, overlay: new Map(), note: undefined });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: ONLY_A,
+      pending: 0,
+      overlay: new Map(),
+      note: undefined,
+    });
   });
 
   it('asks nothing of a feed that has no calls to choose with, and changes nothing but what the view hides', () => {
     const choice = createLogChoice(DEFAULT_SELECTION, undefined);
     choice.request([{ selection: ONLY_A }], new Map([['a', true]]));
-    expect(choice.getSnapshot()).toMatchObject({ selection: DEFAULT_SELECTION, pending: 0, overlay: new Map() });
+    expect(choice.getSnapshot()).toMatchObject({
+      selection: DEFAULT_SELECTION,
+      pending: 0,
+      overlay: new Map(),
+    });
   });
 
   it('hides sources in the view alone, and shows them again: a new set each time, so a view that is given it draws again', () => {

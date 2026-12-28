@@ -27,7 +27,12 @@ export function PortsTable({ rows, copied, actions }: PortsTableProps) {
   const named = rows.some((row) => row.connection !== '');
 
   return (
-    <table className={styles.table} aria-label="Forwarded ports" data-ports-part="table" data-ports-names={named ? '' : undefined}>
+    <table
+      className={styles.table}
+      aria-label="Forwarded ports"
+      data-ports-part="table"
+      data-ports-names={named ? '' : undefined}
+    >
       <thead>
         <tr>
           <th scope="col" className={styles.head} data-column="resource">

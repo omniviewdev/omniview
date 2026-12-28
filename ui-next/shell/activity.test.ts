@@ -25,7 +25,7 @@ describe('background activity', () => {
     second.finish('done');
     const { running, recent } = work.getSnapshot();
     expect(running).toEqual([]);
-    expect(recent.map(row => row.outcome)).toEqual(['done', 'cancelled']);
+    expect(recent.map((row) => row.outcome)).toEqual(['done', 'cancelled']);
     expect(recent[0]?.completed).toBeUndefined();
     expect(recent[0]?.total).toBeUndefined();
   });
@@ -38,7 +38,16 @@ describe('background activity', () => {
     vi.setSystemTime(Date.now() - 3600000);
     task.update('Scanning', 2, 7);
     task.finish('failed', 'Timed out');
-    expect(work.getSnapshot().recent).toMatchObject([{ stage: 'Scanning', completed: 2, total: 7, outcome: 'failed', detail: 'Timed out', elapsed: 2500 }]);
+    expect(work.getSnapshot().recent).toMatchObject([
+      {
+        stage: 'Scanning',
+        completed: 2,
+        total: 7,
+        outcome: 'failed',
+        detail: 'Timed out',
+        elapsed: 2500,
+      },
+    ]);
   });
 
   it('bounds diagnostics before publication and never keeps credential-shaped text or terminal controls', () => {
@@ -70,7 +79,11 @@ describe('background activity', () => {
     expect(count).toBe(0);
     expect(running).toEqual([]);
     expect(recent.length).toBeLessThan(100);
-    expect(recent[0]).toMatchObject({ title: 'Job 99', outcome: 'failed', detail: 'Connection lost' });
-    expect(recent.some(row => row.title === 'Job 0')).toBe(false);
+    expect(recent[0]).toMatchObject({
+      title: 'Job 99',
+      outcome: 'failed',
+      detail: 'Connection lost',
+    });
+    expect(recent.some((row) => row.title === 'Job 0')).toBe(false);
   });
 });

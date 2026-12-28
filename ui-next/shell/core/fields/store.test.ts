@@ -7,9 +7,25 @@ import type { FieldState } from './types';
 
 const BASIC = schemaOf(
   { id: 'name', kind: 'text', label: 'Name', default: 'x' },
-  { id: 'port', kind: 'number', label: 'Port', default: 8080, unit: 'port', constraints: { min: 1, max: 65_535, integer: true } },
+  {
+    id: 'port',
+    kind: 'number',
+    label: 'Port',
+    default: 8080,
+    unit: 'port',
+    constraints: { min: 1, max: 65_535, integer: true },
+  },
   { id: 'on', kind: 'boolean', label: 'Enabled' },
-  { id: 'mode', kind: 'select', label: 'Mode', default: 'a', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
+  {
+    id: 'mode',
+    kind: 'select',
+    label: 'Mode',
+    default: 'a',
+    options: [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ],
+  },
   { id: 'tags', kind: 'list', label: 'Tags', default: ['one'] },
 );
 
@@ -33,22 +49,40 @@ describe('the first snapshot', () => {
     expect(valuesOf(state)).toEqual({ name: 'x', port: 8080, on: false, mode: 'a', tags: ['one'] });
     expect(state.dirty).toBe(false);
     expect(state.dirtyIds).toEqual([]);
-    expect(state.fields.every((entry) => !entry.dirty && !entry.touched && !entry.edited)).toBe(true);
+    expect(state.fields.every((entry) => !entry.dirty && !entry.touched && !entry.edited)).toBe(
+      true,
+    );
     expect(state.submit).toEqual({ status: 'idle', attempted: false, attempts: 0 });
     expect(state.issues).toEqual([]);
     expect(state.lock).toBeUndefined();
   });
 
   it('takes the applied values the host has, over the defaults, ignores a value that is not for a field or is of the wrong type, and keeps one that is not offered (the host is the truth)', () => {
-    const { store } = makeForm(BASIC, { initial: { name: 'api', port: 9000, nothing: 'x', on: 'yes', mode: 'c', tags: [1, 2] } });
-    expect(valuesOf(store.getSnapshot())).toEqual({ name: 'api', port: 9000, on: false, mode: 'c', tags: ['one'] });
+    const { store } = makeForm(BASIC, {
+      initial: { name: 'api', port: 9000, nothing: 'x', on: 'yes', mode: 'c', tags: [1, 2] },
+    });
+    expect(valuesOf(store.getSnapshot())).toEqual({
+      name: 'api',
+      port: 9000,
+      on: false,
+      mode: 'c',
+      tags: ['one'],
+    });
     expect(store.getSnapshot().dirty).toBe(false);
   });
 
   it('is frozen and JSON-shaped: it can be kept, compared and copied as it is', () => {
     const { store } = makeForm(BASIC);
     const state = store.getSnapshot();
-    for (const value of [state, state.fields, state.sections, state.fields[0], state.fields[0]?.spec, state.dirtyIds, state.submit]) {
+    for (const value of [
+      state,
+      state.fields,
+      state.sections,
+      state.fields[0],
+      state.fields[0]?.spec,
+      state.dirtyIds,
+      state.submit,
+    ]) {
       expect(Object.isFrozen(value)).toBe(true);
     }
 
@@ -61,7 +95,19 @@ describe('the first snapshot', () => {
   });
 
   it('describes each field for a view: label, help, kind, what its constraints say a control needs', () => {
-    const { store } = makeForm(schemaOf({ id: 'p', kind: 'number', label: 'Port', help: 'Where it listens.', unit: 's', hint: '1 to 300', constraints: { min: 1, max: 300, step: 5, integer: true, required: true }, display: 'slider', mono: true }));
+    const { store } = makeForm(
+      schemaOf({
+        id: 'p',
+        kind: 'number',
+        label: 'Port',
+        help: 'Where it listens.',
+        unit: 's',
+        hint: '1 to 300',
+        constraints: { min: 1, max: 300, step: 5, integer: true, required: true },
+        display: 'slider',
+        mono: true,
+      }),
+    );
     expect(field(store.getSnapshot(), 'p')).toMatchObject({
       kind: 'number',
       label: 'Port',
@@ -71,15 +117,47 @@ describe('the first snapshot', () => {
       visible: true,
       enabled: true,
       readonly: false,
-      spec: { unit: 's', min: 1, max: 300, step: 5, integer: true, display: 'slider', mono: true, remote: false },
+      spec: {
+        unit: 's',
+        min: 1,
+        max: 300,
+        step: 5,
+        integer: true,
+        display: 'slider',
+        mono: true,
+        remote: false,
+      },
     });
   });
 
   it('has the sections, with their fields and their counts', () => {
-    const { store } = makeForm({ sections: [{ id: 'a', label: 'A', help: 'First.', fields: [{ id: 'x', kind: 'text' }] }, { id: 'b', collapsed: true, fields: [{ id: 'y', kind: 'text' }] }] });
+    const { store } = makeForm({
+      sections: [
+        { id: 'a', label: 'A', help: 'First.', fields: [{ id: 'x', kind: 'text' }] },
+        { id: 'b', collapsed: true, fields: [{ id: 'y', kind: 'text' }] },
+      ],
+    });
     expect(store.getSnapshot().sections).toEqual([
-      { id: 'a', label: 'A', help: 'First.', collapsed: false, visible: true, fields: ['x'], invalid: 0, dirty: 0 },
-      { id: 'b', label: '', help: '', collapsed: true, visible: true, fields: ['y'], invalid: 0, dirty: 0 },
+      {
+        id: 'a',
+        label: 'A',
+        help: 'First.',
+        collapsed: false,
+        visible: true,
+        fields: ['x'],
+        invalid: 0,
+        dirty: 0,
+      },
+      {
+        id: 'b',
+        label: '',
+        help: '',
+        collapsed: true,
+        visible: true,
+        fields: ['y'],
+        invalid: 0,
+        dirty: 0,
+      },
     ]);
   });
 });
@@ -91,7 +169,13 @@ describe('setValue', () => {
     expect(store.setValue('name', 'api')).toEqual({ status: 'set' });
     const after = store.getSnapshot();
     expect(after).not.toBe(before);
-    expect(field(after, 'name')).toMatchObject({ value: 'api', dirty: true, edited: true, touched: false, modified: true });
+    expect(field(after, 'name')).toMatchObject({
+      value: 'api',
+      dirty: true,
+      edited: true,
+      touched: false,
+      modified: true,
+    });
     expect(after.dirty).toBe(true);
     expect(after.dirtyIds).toEqual(['name']);
     expect(seen).toEqual([after]);
@@ -130,20 +214,36 @@ describe('setValue', () => {
   });
 
   it('refuses what it cannot take, and changes nothing: an unknown field, a kind this build does not know, the wrong type', () => {
-    const { store, seen } = makeForm(schemaOf({ id: 'a', kind: 'text' }, { id: 'future', kind: 'duration' }, { id: 'n', kind: 'number' }, { id: 'l', kind: 'list' }));
+    const { store, seen } = makeForm(
+      schemaOf(
+        { id: 'a', kind: 'text' },
+        { id: 'future', kind: 'duration' },
+        { id: 'n', kind: 'number' },
+        { id: 'l', kind: 'list' },
+      ),
+    );
     const before = store.getSnapshot();
     expect(store.setValue('missing', 'x')).toEqual({ status: 'refused', reason: 'unknown-field' });
     expect(store.setValue('future', '5s')).toEqual({ status: 'refused', reason: 'unsupported' });
     expect(store.setValue('a', 5)).toEqual({ status: 'refused', reason: 'type' });
     expect(store.setValue('n', { x: 1 })).toEqual({ status: 'refused', reason: 'type' });
     expect(store.setValue('l', [1])).toEqual({ status: 'refused', reason: 'type' });
-    expect(store.setValue('__proto__', 'x')).toEqual({ status: 'refused', reason: 'unknown-field' });
+    expect(store.setValue('__proto__', 'x')).toEqual({
+      status: 'refused',
+      reason: 'unknown-field',
+    });
     expect(store.getSnapshot()).toBe(before);
     expect(seen).toEqual([]);
   });
 
   it('refuses a field that is hidden, locked or read-only', () => {
-    const { store } = makeForm(schemaOf({ id: 'a', kind: 'text', visibleWhen: false }, { id: 'b', kind: 'text', readonly: true }, { id: 'c', kind: 'text', enabledWhen: false }));
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'a', kind: 'text', visibleWhen: false },
+        { id: 'b', kind: 'text', readonly: true },
+        { id: 'c', kind: 'text', enabledWhen: false },
+      ),
+    );
     expect(store.setValue('a', 'x')).toEqual({ status: 'refused', reason: 'hidden' });
     expect(store.setValue('b', 'x')).toEqual({ status: 'refused', reason: 'locked' });
     expect(store.setValue('c', 'x')).toEqual({ status: 'refused', reason: 'locked' });
@@ -159,7 +259,9 @@ describe('setValue', () => {
   });
 
   it('shows the marker for a value that was applied and differs from the default, though nothing is dirty', () => {
-    const { store } = makeForm(schemaOf({ id: 'a', kind: 'text', default: 'd' }), { initial: { a: 'applied' } });
+    const { store } = makeForm(schemaOf({ id: 'a', kind: 'text', default: 'd' }), {
+      initial: { a: 'applied' },
+    });
     expect(field(store.getSnapshot(), 'a')).toMatchObject({ modified: true, dirty: false });
   });
 });
@@ -168,7 +270,11 @@ describe('touched, edited and revert', () => {
   it('a field is touched when the user leaves it, whether or not it changed; edited when it changed', async () => {
     const { store } = makeForm(BASIC);
     await store.blur('name');
-    expect(field(store.getSnapshot(), 'name')).toMatchObject({ touched: true, edited: false, dirty: false });
+    expect(field(store.getSnapshot(), 'name')).toMatchObject({
+      touched: true,
+      edited: false,
+      dirty: false,
+    });
     store.setValue('mode', 'b');
     expect(field(store.getSnapshot(), 'mode')).toMatchObject({ touched: false, edited: true });
   });
@@ -178,7 +284,12 @@ describe('touched, edited and revert', () => {
     store.setValue('name', 'y');
     await store.blur('name');
     expect(store.revert('name')).toBe(true);
-    expect(field(store.getSnapshot(), 'name')).toMatchObject({ value: 'x', dirty: false, touched: false, edited: false });
+    expect(field(store.getSnapshot(), 'name')).toMatchObject({
+      value: 'x',
+      dirty: false,
+      touched: false,
+      edited: false,
+    });
     expect(store.revert('name')).toBe(false);
   });
 
@@ -187,7 +298,13 @@ describe('touched, edited and revert', () => {
     store.setValue('name', 'y');
     store.setValue('port', 1);
     expect(store.revert()).toBe(true);
-    expect(valuesOf(store.getSnapshot())).toEqual({ name: 'x', port: 8080, on: false, mode: 'a', tags: ['one'] });
+    expect(valuesOf(store.getSnapshot())).toEqual({
+      name: 'x',
+      port: 8080,
+      on: false,
+      mode: 'a',
+      tags: ['one'],
+    });
     expect(store.getSnapshot().dirty).toBe(false);
     expect(store.revert()).toBe(false);
   });
@@ -201,8 +318,26 @@ describe('touched, edited and revert', () => {
 describe('conditions', () => {
   const schema = {
     sections: [
-      { id: 'basic', fields: [{ id: 'mode', kind: 'select', default: 'a', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { id: 'extra', kind: 'text', visibleWhen: { field: 'mode', equals: 'b' } }] },
-      { id: 'dev', visibleWhen: { ctx: 'developer', equals: true }, fields: [{ id: 'port', kind: 'number' }] },
+      {
+        id: 'basic',
+        fields: [
+          {
+            id: 'mode',
+            kind: 'select',
+            default: 'a',
+            options: [
+              { value: 'a', label: 'A' },
+              { value: 'b', label: 'B' },
+            ],
+          },
+          { id: 'extra', kind: 'text', visibleWhen: { field: 'mode', equals: 'b' } },
+        ],
+      },
+      {
+        id: 'dev',
+        visibleWhen: { ctx: 'developer', equals: true },
+        fields: [{ id: 'port', kind: 'number' }],
+      },
     ],
   };
 
@@ -217,7 +352,10 @@ describe('conditions', () => {
 
   it('read the flags the host sets, for a field and for a whole section', () => {
     const { store, seen } = makeForm(schema);
-    expect(store.getSnapshot().sections.map((section) => [section.id, section.visible])).toEqual([['basic', true], ['dev', false]]);
+    expect(store.getSnapshot().sections.map((section) => [section.id, section.visible])).toEqual([
+      ['basic', true],
+      ['dev', false],
+    ]);
     expect(field(store.getSnapshot(), 'port').visible).toBe(false);
     expect(store.setContext({ developer: true })).toBe(true);
     expect(store.getSnapshot().sections.map((section) => section.visible)).toEqual([true, true]);
@@ -236,15 +374,29 @@ describe('conditions', () => {
   });
 
   it('lock a field that is not available, and say why in the words of the schema (DR1)', () => {
-    const { store } = makeForm(schemaOf(
-      { id: 'folding', kind: 'boolean', default: true },
-      { id: 'highlight', kind: 'boolean', enabledWhen: { field: 'folding', equals: true, reason: 'Turn on Folding to change this.' } },
-    ));
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'folding', kind: 'boolean', default: true },
+        {
+          id: 'highlight',
+          kind: 'boolean',
+          enabledWhen: {
+            field: 'folding',
+            equals: true,
+            reason: 'Turn on Folding to change this.',
+          },
+        },
+      ),
+    );
     expect(field(store.getSnapshot(), 'highlight')).toMatchObject({ enabled: true });
     expect(field(store.getSnapshot(), 'highlight').lock).toBeUndefined();
     store.setValue('folding', false);
     const locked = field(store.getSnapshot(), 'highlight');
-    expect(locked).toMatchObject({ enabled: false, readonly: false, lock: { reason: 'Turn on Folding to change this.', source: 'condition', readonly: false } });
+    expect(locked).toMatchObject({
+      enabled: false,
+      readonly: false,
+      lock: { reason: 'Turn on Folding to change this.', source: 'condition', readonly: false },
+    });
     expect(locked.message).toEqual({ kind: 'info', text: 'Turn on Folding to change this.' });
     expect(store.setValue('highlight', true)).toEqual({ status: 'refused', reason: 'locked' });
     store.setValue('folding', true);
@@ -253,26 +405,47 @@ describe('conditions', () => {
   });
 
   it('say the first requirement that is not met, in the order they were written (S126)', () => {
-    const { store } = makeForm(schemaOf(
-      { id: 'telemetry', kind: 'boolean', default: false },
-      { id: 'ship', kind: 'boolean', default: false },
-      { id: 'level', kind: 'text', enabledWhen: { all: [{ field: 'telemetry', equals: true, reason: 'Turn on Send telemetry to change this.' }, { field: 'ship', equals: true, reason: 'Turn on Ship logs to change this.' }] } },
-    ));
-    expect(field(store.getSnapshot(), 'level').lock?.reason).toBe('Turn on Send telemetry to change this.');
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'telemetry', kind: 'boolean', default: false },
+        { id: 'ship', kind: 'boolean', default: false },
+        {
+          id: 'level',
+          kind: 'text',
+          enabledWhen: {
+            all: [
+              {
+                field: 'telemetry',
+                equals: true,
+                reason: 'Turn on Send telemetry to change this.',
+              },
+              { field: 'ship', equals: true, reason: 'Turn on Ship logs to change this.' },
+            ],
+          },
+        },
+      ),
+    );
+    expect(field(store.getSnapshot(), 'level').lock?.reason).toBe(
+      'Turn on Send telemetry to change this.',
+    );
     store.setValue('telemetry', true);
-    expect(field(store.getSnapshot(), 'level').lock?.reason).toBe('Turn on Ship logs to change this.');
+    expect(field(store.getSnapshot(), 'level').lock?.reason).toBe(
+      'Turn on Ship logs to change this.',
+    );
     store.setValue('ship', true);
     expect(field(store.getSnapshot(), 'level').lock).toBeUndefined();
   });
 
   it('are re-run only for what changed: a change reads the conditions that read it, and no others', () => {
-    const { store } = makeForm(schemaOf(
-      { id: 'a', kind: 'text' },
-      { id: 'b', kind: 'text' },
-      { id: 'x', kind: 'text', visibleWhen: { field: 'a', empty: false } },
-      { id: 'y', kind: 'text', enabledWhen: { field: 'a', empty: false } },
-      { id: 'z', kind: 'text', visibleWhen: { field: 'b', empty: false } },
-    ));
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'a', kind: 'text' },
+        { id: 'b', kind: 'text' },
+        { id: 'x', kind: 'text', visibleWhen: { field: 'a', empty: false } },
+        { id: 'y', kind: 'text', enabledWhen: { field: 'a', empty: false } },
+        { id: 'z', kind: 'text', visibleWhen: { field: 'b', empty: false } },
+      ),
+    );
     const before = store.stats();
     store.setValue('a', 'v');
     expect(store.stats().conditions - before.conditions).toBe(2);
@@ -284,9 +457,22 @@ describe('conditions', () => {
 describe('locks the host sets', () => {
   it('a value set by an environment variable is read-only, not disabled (F-4), and says so; it can be freed', () => {
     const { store } = makeForm(BASIC);
-    expect(store.setFieldLock('name', { reason: 'Set by environment variable', source: 'environment', readonly: true })).toBe(true);
-    expect(field(store.getSnapshot(), 'name')).toMatchObject({ readonly: true, enabled: true, lock: { source: 'environment', readonly: true } });
-    expect(field(store.getSnapshot(), 'name').message).toEqual({ kind: 'info', text: 'Set by environment variable' });
+    expect(
+      store.setFieldLock('name', {
+        reason: 'Set by environment variable',
+        source: 'environment',
+        readonly: true,
+      }),
+    ).toBe(true);
+    expect(field(store.getSnapshot(), 'name')).toMatchObject({
+      readonly: true,
+      enabled: true,
+      lock: { source: 'environment', readonly: true },
+    });
+    expect(field(store.getSnapshot(), 'name').message).toEqual({
+      kind: 'info',
+      text: 'Set by environment variable',
+    });
     expect(store.setValue('name', 'y')).toEqual({ status: 'refused', reason: 'locked' });
     expect(store.setFieldLock('name', undefined)).toBe(true);
     expect(store.setValue('name', 'y')).toEqual({ status: 'set' });
@@ -295,10 +481,22 @@ describe('locks the host sets', () => {
 
   it('a plugin that is not running, or a store that cannot be written, disables the whole form, and says why', () => {
     const { store } = makeForm(BASIC);
-    expect(store.setFormLock({ reason: 'Start the plugin to change this.', source: 'plugin', readonly: false })).toBe(true);
+    expect(
+      store.setFormLock({
+        reason: 'Start the plugin to change this.',
+        source: 'plugin',
+        readonly: false,
+      }),
+    ).toBe(true);
     const state = store.getSnapshot();
-    expect(state.lock).toEqual({ reason: 'Start the plugin to change this.', source: 'plugin', readonly: false });
-    expect(state.fields.every((entry) => !entry.enabled && entry.lock?.source === 'plugin')).toBe(true);
+    expect(state.lock).toEqual({
+      reason: 'Start the plugin to change this.',
+      source: 'plugin',
+      readonly: false,
+    });
+    expect(state.fields.every((entry) => !entry.enabled && entry.lock?.source === 'plugin')).toBe(
+      true,
+    );
     expect(state.canSubmit).toBe(false);
     expect(state.submitBlocked).toBe('Start the plugin to change this.');
     expect(store.setValue('name', 'y')).toEqual({ status: 'refused', reason: 'locked' });
@@ -306,8 +504,14 @@ describe('locks the host sets', () => {
     expect(store.getSnapshot().fields.every((entry) => entry.enabled)).toBe(true);
   });
 
-  it('the form\'s lock outranks the field\'s, which outranks a condition (the lab: the store, the plugin, an environment variable, a managed value, a dependency)', () => {
-    const { store } = makeForm(schemaOf({ id: 'a', kind: 'text', enabledWhen: { field: 'a', equals: 'never', reason: 'Dependency.' } }));
+  it("the form's lock outranks the field's, which outranks a condition (the lab: the store, the plugin, an environment variable, a managed value, a dependency)", () => {
+    const { store } = makeForm(
+      schemaOf({
+        id: 'a',
+        kind: 'text',
+        enabledWhen: { field: 'a', equals: 'never', reason: 'Dependency.' },
+      }),
+    );
     expect(field(store.getSnapshot(), 'a').lock?.reason).toBe('Dependency.');
     store.setFieldLock('a', { reason: 'Managed.', source: 'managed', readonly: true });
     expect(field(store.getSnapshot(), 'a').lock?.reason).toBe('Managed.');
@@ -324,7 +528,9 @@ describe('locks the host sets', () => {
   });
 
   it('a kind this build does not know is shown read-only and says it is not supported in this version', () => {
-    const { store } = makeForm(schemaOf({ id: 'future', kind: 'duration', label: 'Timeout', help: 'How long.' }));
+    const { store } = makeForm(
+      schemaOf({ id: 'future', kind: 'duration', label: 'Timeout', help: 'How long.' }),
+    );
     expect(field(store.getSnapshot(), 'future')).toMatchObject({
       kind: 'unsupported',
       label: 'Timeout',
@@ -340,7 +546,13 @@ describe('locks the host sets', () => {
 
 describe('what the submit button knows', () => {
   it('a form of up to three inputs and nothing else is simple: confirmation waits for the required values, and says what is missing', () => {
-    const { store } = makeForm(schemaOf({ id: 'name', kind: 'text', label: 'Name', constraints: { required: true } }, { id: 'url', kind: 'url', label: 'URL' }), { send: 'all' });
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'name', kind: 'text', label: 'Name', constraints: { required: true } },
+        { id: 'url', kind: 'url', label: 'URL' },
+      ),
+      { send: 'all' },
+    );
     const state = store.getSnapshot();
     expect(state.class).toBe('simple');
     expect(state.canSubmit).toBe(false);
@@ -351,20 +563,48 @@ describe('what the submit button knows', () => {
   });
 
   it('a form with more than three inputs, or any other kind of control, is complex: confirmation stays enabled so a submit can explain what is missing', () => {
-    const four = makeForm(schemaOf(...['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'text', constraints: { required: true } }))), { send: 'all' });
-    expect(four.store.getSnapshot()).toMatchObject({ class: 'complex', canSubmit: true, submitBlocked: '' });
-    const withSwitch = makeForm(schemaOf({ id: 'a', kind: 'text', constraints: { required: true } }, { id: 'on', kind: 'boolean' }), { send: 'all' });
+    const four = makeForm(
+      schemaOf(
+        ...['a', 'b', 'c', 'd'].map((id) => ({
+          id,
+          kind: 'text',
+          constraints: { required: true },
+        })),
+      ),
+      { send: 'all' },
+    );
+    expect(four.store.getSnapshot()).toMatchObject({
+      class: 'complex',
+      canSubmit: true,
+      submitBlocked: '',
+    });
+    const withSwitch = makeForm(
+      schemaOf(
+        { id: 'a', kind: 'text', constraints: { required: true } },
+        { id: 'on', kind: 'boolean' },
+      ),
+      { send: 'all' },
+    );
     expect(withSwitch.store.getSnapshot()).toMatchObject({ class: 'complex', canSubmit: true });
   });
 
   it('counts the fields that are shown: a hidden field is not an input of the form', () => {
-    const { store } = makeForm(schemaOf(...['a', 'b', 'c'].map((id) => ({ id, kind: 'text' })), { id: 'd', kind: 'text', visibleWhen: false }));
+    const { store } = makeForm(
+      schemaOf(...['a', 'b', 'c'].map((id) => ({ id, kind: 'text' })), {
+        id: 'd',
+        kind: 'text',
+        visibleWhen: false,
+      }),
+    );
     expect(store.getSnapshot().class).toBe('simple');
   });
 
   it('Apply is disabled when nothing changed, and says so, unless the form sends everything', () => {
     const changed = makeForm(BASIC);
-    expect(changed.store.getSnapshot()).toMatchObject({ canSubmit: false, submitBlocked: 'No changes to apply.' });
+    expect(changed.store.getSnapshot()).toMatchObject({
+      canSubmit: false,
+      submitBlocked: 'No changes to apply.',
+    });
     changed.store.setValue('name', 'y');
     expect(changed.store.getSnapshot()).toMatchObject({ canSubmit: true, submitBlocked: '' });
     expect(makeForm(BASIC, { send: 'all' }).store.getSnapshot().canSubmit).toBe(true);
@@ -372,7 +612,11 @@ describe('what the submit button knows', () => {
 
   it('there is no submit in a form that applies on change', () => {
     const { store } = makeForm(BASIC, { mode: 'apply-on-change' });
-    expect(store.getSnapshot()).toMatchObject({ mode: 'apply-on-change', canSubmit: false, submitBlocked: '' });
+    expect(store.getSnapshot()).toMatchObject({
+      mode: 'apply-on-change',
+      canSubmit: false,
+      submitBlocked: '',
+    });
   });
 });
 
@@ -393,7 +637,7 @@ describe('subscribe', () => {
     const { store, errors } = makeForm(BASIC);
     const calls: string[] = [];
     store.subscribe(() => {
-      throw new Error('listener failed'); 
+      throw new Error('listener failed');
     });
     store.subscribe(() => calls.push('second'));
     store.setValue('name', 'y');
@@ -404,17 +648,27 @@ describe('subscribe', () => {
   it('subscribeTo tells a listener only when what it selects changed, with the new value and the old', () => {
     const { store } = makeForm(BASIC);
     const seen: Array<readonly [unknown, unknown]> = [];
-    store.subscribeTo((state) => field(state, 'name').value, (value, previous) => seen.push([value, previous]));
+    store.subscribeTo(
+      (state) => field(state, 'name').value,
+      (value, previous) => seen.push([value, previous]),
+    );
     store.setValue('port', 1);
     store.setValue('name', 'y');
     store.setValue('name', 'z');
-    expect(seen).toEqual([['y', 'x'], ['z', 'y']]);
+    expect(seen).toEqual([
+      ['y', 'x'],
+      ['z', 'y'],
+    ]);
   });
 
   it('subscribeTo takes the comparison it is given', () => {
     const { store } = makeForm(BASIC);
     const seen: number[] = [];
-    store.subscribeTo((state) => state.dirtyIds, (ids) => seen.push(ids.length), (a, b) => a.length === b.length);
+    store.subscribeTo(
+      (state) => state.dirtyIds,
+      (ids) => seen.push(ids.length),
+      (a, b) => a.length === b.length,
+    );
     store.setValue('name', 'y');
     store.setValue('name', 'z');
     store.setValue('port', 2);

@@ -38,17 +38,26 @@ export function needsWarning(setting: MultiLineWarning, text: string, bracketed:
 }
 
 /** What the dialog shows of a paste: the first lines, cut, how many lines there are more, and how many in all. */
-export type PastePreview = { readonly lines: readonly string[]; readonly more: number; readonly total: number };
+export type PastePreview = {
+  readonly lines: readonly string[];
+  readonly more: number;
+  readonly total: number;
+};
 
 /** The characters a control makes visible: a pasted line must never be drawn as something other than what it is (an ESC, a tab, a bell). Each becomes its picture in the Control Pictures block. */
 const CONTROLS = /[\u0000-\u001f\u007f]/g;
-const picture = (character: string): string => (character === '\u007f' ? '␡' : String.fromCodePoint(0x2400 + character.charCodeAt(0)));
+const picture = (character: string): string =>
+  character === '\u007f' ? '␡' : String.fromCodePoint(0x2400 + character.charCodeAt(0));
 
 /** One line, cut at `PREVIEW_COLUMNS` characters (code points: an emoji is not split) with an ellipsis, its controls drawn as pictures. */
 function cut(line: string): string {
   const shown = line.replace(CONTROLS, picture);
-  const characters = Array.from(shown.length > PREVIEW_COLUMNS * 2 + 2 ? shown.slice(0, PREVIEW_COLUMNS * 2 + 2) : shown);
-  return characters.length > PREVIEW_COLUMNS ? `${characters.slice(0, PREVIEW_COLUMNS).join('')}…` : characters.join('');
+  const characters = Array.from(
+    shown.length > PREVIEW_COLUMNS * 2 + 2 ? shown.slice(0, PREVIEW_COLUMNS * 2 + 2) : shown,
+  );
+  return characters.length > PREVIEW_COLUMNS
+    ? `${characters.slice(0, PREVIEW_COLUMNS).join('')}…`
+    : characters.join('');
 }
 
 /**

@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { createPanelStore, HOST, type PanelStore, type Session, type SessionInput, type ToolId, type ToolInput } from '../core/panel';
+import {
+  createPanelStore,
+  HOST,
+  type PanelStore,
+  type Session,
+  type SessionInput,
+  type ToolId,
+  type ToolInput,
+} from '../core/panel';
 import type { PanelBindings, PanelNewSessionMenu } from './host';
 
 // Test and probe support: a panel whose tools and sessions are invented, so a test or a probe can draw the bottom panel without a plugin host. Nothing in the product imports this file; the
@@ -10,7 +18,13 @@ import type { PanelBindings, PanelNewSessionMenu } from './host';
 export const LINE_MS = 100;
 
 /** The body of an invented stream: it counts lines while its session runs and keeps counting while its body is hidden, as a streaming session keeps its buffer (HLT-32). `data-lines` is what a check reads. */
-export function StreamBody({ session, visible }: { readonly session: Session; readonly visible: boolean }) {
+export function StreamBody({
+  session,
+  visible,
+}: {
+  readonly session: Session;
+  readonly visible: boolean;
+}) {
   const [lines, setLines] = useState(0);
   const running = session.state === 'running';
   useEffect(() => {
@@ -27,7 +41,13 @@ export function StreamBody({ session, visible }: { readonly session: Session; re
   }, [running]);
 
   return (
-    <div data-fixture="stream" data-session={session.title} data-state={session.state} data-visible={visible ? 'true' : 'false'} data-lines={lines}>
+    <div
+      data-fixture="stream"
+      data-session={session.title}
+      data-state={session.state}
+      data-visible={visible ? 'true' : 'false'}
+      data-lines={lines}
+    >
       {`${session.title} · ${session.state} · ${String(lines)} lines`}
     </div>
   );
@@ -46,7 +66,18 @@ export type StaticPanelOptions = {
   /** Where the panel starts: open on its tool, or hidden. Default: hidden. */
   readonly open?: boolean | undefined;
   /** What the `+` of a tool opens, by tool id: a tool that is not listed has no `+`. */
-  readonly start?: Readonly<Record<ToolId, { readonly label: string; readonly open: () => Omit<StaticSession, 'tool'>; readonly menu?: PanelNewSessionMenu }>> | undefined;
+  readonly start?:
+    | Readonly<
+        Record<
+          ToolId,
+          {
+            readonly label: string;
+            readonly open: () => Omit<StaticSession, 'tool'>;
+            readonly menu?: PanelNewSessionMenu;
+          }
+        >
+      >
+    | undefined;
   readonly renderBody?: PanelBindings['renderBody'] | undefined;
   readonly cardOf?: PanelBindings['cardOf'] | undefined;
   readonly linkOf?: PanelBindings['linkOf'] | undefined;
@@ -73,7 +104,9 @@ export function staticPanel(options: StaticPanelOptions = {}): PanelBindings {
 
   return {
     store,
-    renderBody: options.renderBody ?? ((session, visible) => <StreamBody session={session} visible={visible} />),
+    renderBody:
+      options.renderBody ??
+      ((session, visible) => <StreamBody session={session} visible={visible} />),
     cardOf: options.cardOf ?? (() => undefined),
     emptyOf: options.emptyOf,
     renderTool: options.renderTool,
@@ -84,13 +117,15 @@ export function staticPanel(options: StaticPanelOptions = {}): PanelBindings {
       return add === undefined
         ? undefined
         : {
-          label: add.label,
-          start: () => {
-            store.openSession({ ...add.open(), tool, plugin: HOST });
-          },
-          ...(add.menu === undefined ? {} : { menu: add.menu }),
-        };
+            label: add.label,
+            start: () => {
+              store.openSession({ ...add.open(), tool, plugin: HOST });
+            },
+            ...(add.menu === undefined ? {} : { menu: add.menu }),
+          };
     },
-    linkOf: options.linkOf ?? ((route) => ({ href: `#/${route.plugin}/${route.contribution}`, open: () => undefined })),
+    linkOf:
+      options.linkOf ??
+      ((route) => ({ href: `#/${route.plugin}/${route.contribution}`, open: () => undefined })),
   };
 }

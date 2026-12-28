@@ -12,10 +12,16 @@ import type { KeepAlive, Tab, TabId } from './types';
 export const DEFAULT_KEEP_ALIVE: KeepAlive = Object.freeze({ cap: 5, keepUnsaved: true });
 
 /** A policy from what a caller wrote: at least one page (the one on screen is always mounted), whole numbers, `null` for no cap. */
-export function normaliseKeepAlive(given: Partial<KeepAlive> | undefined, base: KeepAlive = DEFAULT_KEEP_ALIVE): KeepAlive {
+export function normaliseKeepAlive(
+  given: Partial<KeepAlive> | undefined,
+  base: KeepAlive = DEFAULT_KEEP_ALIVE,
+): KeepAlive {
   const cap = given !== undefined && 'cap' in given ? given.cap : base.cap;
   return Object.freeze({
-    cap: cap === null || cap === undefined || !Number.isFinite(cap) ? null : Math.max(1, Math.floor(cap)),
+    cap:
+      cap === null || cap === undefined || !Number.isFinite(cap)
+        ? null
+        : Math.max(1, Math.floor(cap)),
     keepUnsaved: given?.keepUnsaved ?? base.keepUnsaved,
   });
 }
@@ -24,7 +30,11 @@ export function normaliseKeepAlive(given: Partial<KeepAlive> | undefined, base: 
  * `mounted` after the policy: the tabs that still exist, most recently shown first, the least recently shown beyond the cap evicted. A tab with unsaved changes is kept, and
  * does not count toward the cap. The same list when nothing was evicted.
  */
-export function enforce(mounted: readonly TabId[], tabs: Readonly<Record<TabId, Tab>>, policy: KeepAlive): readonly TabId[] {
+export function enforce(
+  mounted: readonly TabId[],
+  tabs: Readonly<Record<TabId, Tab>>,
+  policy: KeepAlive,
+): readonly TabId[] {
   const kept: TabId[] = [];
   let counted = 0;
   for (const id of mounted) {

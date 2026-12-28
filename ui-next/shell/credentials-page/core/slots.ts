@@ -48,12 +48,14 @@ const NO_TYPES: readonly string[] = [];
 /** No slot: what a plugin that has not been read declares. */
 export const NO_SLOTS: readonly SlotDeclaration[] = [];
 
-const keyOf = (plugin: string, connection: string, slot: string): string => JSON.stringify([plugin, connection, slot]);
+const keyOf = (plugin: string, connection: string, slot: string): string =>
+  JSON.stringify([plugin, connection, slot]);
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The answer of the filter "State": where a slot stands, in one of the three words the filter has. */
-export const standingOf = (row: SlotRow): 'needs-binding' | 'problem' | 'ready' => (row.needsBinding ? 'needs-binding' : row.problem ? 'problem' : 'ready');
+export const standingOf = (row: SlotRow): 'needs-binding' | 'problem' | 'ready' =>
+  row.needsBinding ? 'needs-binding' : row.problem ? 'problem' : 'ready';
 
 /**
  * Every slot of every connection, in the order the list opens in (by the connection's name as plain text, then plugin, then slot: the first is the one the detail shows until the person chooses another). A plugin that does not run, or that the page could not ask for its declarations, has the rows of what is bound and none for what is not: its slots are not known. A binding of
@@ -132,5 +134,13 @@ export function slotRowsOf(
     }
   }
 
-  return [...made.values()].sort((a, b) => raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) || raw(a.pluginName, b.pluginName) || raw(a.slot, b.slot) || raw(a.key, b.key));
+  return [...made.values()].sort(
+    (a, b) =>
+      raw(a.name.toLowerCase(), b.name.toLowerCase()) ||
+      raw(a.name, b.name) ||
+      raw(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) ||
+      raw(a.pluginName, b.pluginName) ||
+      raw(a.slot, b.slot) ||
+      raw(a.key, b.key),
+  );
 }

@@ -13,19 +13,35 @@ import { TERMINAL_TOOL, TERMINAL_TOOL_ID } from './tool';
 
 vi.mock('../focus', () => ({ focusTab: vi.fn(), focusPage: vi.fn(), focusPanel: vi.fn() }));
 
-type Rig = { readonly store: PanelStore; readonly guard: CloseGuard; readonly guarded: PanelStore; readonly ids: readonly string[] };
+type Rig = {
+  readonly store: PanelStore;
+  readonly guard: CloseGuard;
+  readonly guarded: PanelStore;
+  readonly ids: readonly string[];
+};
 
 function mount(): Rig {
-  const store = createPanelStore({ now: () => 1_000, newId: (() => {
-    let n = 0; return () => `s${String(++n)}`; 
-  })() });
+  const store = createPanelStore({
+    now: () => 1_000,
+    newId: (() => {
+      let n = 0;
+      return () => `s${String(++n)}`;
+    })(),
+  });
   store.registerTool(TERMINAL_TOOL);
   const ids = ['one', 'two'].map((title) => {
-    const opened = store.openSession({ tool: TERMINAL_TOOL_ID, plugin: HOST, title, scope: '', state: 'running' });
+    const opened = store.openSession({
+      tool: TERMINAL_TOOL_ID,
+      plugin: HOST,
+      title,
+      scope: '',
+      state: 'running',
+    });
     return opened.status === 'refused' ? '' : opened.id;
   });
   const guard = createCloseGuard({
-    questionOf: (id) => (id === ids[0] || id === ids[1] ? closeQuestionOf({ state: 'running' }) : undefined),
+    questionOf: (id) =>
+      id === ids[0] || id === ids[1] ? closeQuestionOf({ state: 'running' }) : undefined,
     nameOf: (id) => store.getSnapshot().sessions[id]?.title ?? '',
   });
   render(<ClosePrompt guard={guard} />);
@@ -72,7 +88,9 @@ describe('the dialog of the close question', () => {
     });
     const dialog = screen.getByRole('alertdialog', { name: 'Terminate session?' });
     expect(dialog).toHaveAttribute('open');
-    expect(dialog).toHaveAccessibleDescription('This ends the terminal session. Programs it left running in the background may keep running.');
+    expect(dialog).toHaveAccessibleDescription(
+      'This ends the terminal session. Programs it left running in the background may keep running.',
+    );
     expect(screen.getByText('one')).toBeInTheDocument();
     // Nothing was closed yet.
     expect(Object.keys(guardedSessions(guarded))).toHaveLength(2);
@@ -161,20 +179,23 @@ describe('the dialog of the close question', () => {
       vi.mocked(focusTab).mockReset();
     });
 
-    it.each(Object.entries(nos))('goes to the session\'s tab, and not to the close button the mouse pressed, on %s', async (_name, no) => {
-      const rig = mount();
-      const { tab, close } = drawStrip(rig.ids[0] ?? '');
-      close?.focus();
-      expect(close).toHaveFocus();
-      asks(rig);
-      await act(no);
-      await flush();
-      expect(focusTab).toHaveBeenCalledWith('sessionTabs', rig.ids[0]);
-      expect(tab).toHaveFocus();
-      expect(document.activeElement?.closest('[aria-hidden="true"]')).toBeNull();
-    });
+    it.each(Object.entries(nos))(
+      "goes to the session's tab, and not to the close button the mouse pressed, on %s",
+      async (_name, no) => {
+        const rig = mount();
+        const { tab, close } = drawStrip(rig.ids[0] ?? '');
+        close?.focus();
+        expect(close).toHaveFocus();
+        asks(rig);
+        await act(no);
+        await flush();
+        expect(focusTab).toHaveBeenCalledWith('sessionTabs', rig.ids[0]);
+        expect(tab).toHaveFocus();
+        expect(document.activeElement?.closest('[aria-hidden="true"]')).toBeNull();
+      },
+    );
 
-    it('goes to the session\'s tab when what had the focus sits inside a subtree that is hidden from the accessibility tree', async () => {
+    it("goes to the session's tab when what had the focus sits inside a subtree that is hidden from the accessibility tree", async () => {
       const rig = mount();
       const { tab } = drawStrip(rig.ids[0] ?? '');
       const hidden = document.createElement('div');
@@ -191,7 +212,7 @@ describe('the dialog of the close question', () => {
       hidden.remove();
     });
 
-    it('goes to the session\'s tab when what had the focus is gone from the document', async () => {
+    it("goes to the session's tab when what had the focus is gone from the document", async () => {
       const rig = mount();
       const { tab } = drawStrip(rig.ids[0] ?? '');
       const gone = document.createElement('button');
@@ -205,7 +226,7 @@ describe('the dialog of the close question', () => {
       expect(tab).toHaveFocus();
     });
 
-    it('goes to the tool\'s own tab when the session\'s tab is gone too', async () => {
+    it("goes to the tool's own tab when the session's tab is gone too", async () => {
       const rig = mount();
       const close = document.createElement('button');
       close.setAttribute('aria-hidden', 'true');
@@ -229,23 +250,26 @@ describe('the dialog of the close question', () => {
       expect(focusTab).toHaveBeenCalledWith('sessionTabs', rig.ids[0]);
     });
 
-    it.each(Object.entries(nos))('gives the focus back to a real control, the emulator\'s input and the tab a keyboard close was pressed on, on %s', async (_name, no) => {
-      const rig = mount();
-      const { tab } = drawStrip(rig.ids[0] ?? '');
-      const input = document.createElement('textarea');
-      document.body.append(input);
-      for (const real of [input, tab]) {
-        real?.focus();
-        asks(rig);
-        await act(no);
-        await flush();
-        expect(real).toHaveFocus();
-        expect(document.activeElement?.closest('[aria-hidden="true"]')).toBeNull();
-      }
+    it.each(Object.entries(nos))(
+      "gives the focus back to a real control, the emulator's input and the tab a keyboard close was pressed on, on %s",
+      async (_name, no) => {
+        const rig = mount();
+        const { tab } = drawStrip(rig.ids[0] ?? '');
+        const input = document.createElement('textarea');
+        document.body.append(input);
+        for (const real of [input, tab]) {
+          real?.focus();
+          asks(rig);
+          await act(no);
+          await flush();
+          expect(real).toHaveFocus();
+          expect(document.activeElement?.closest('[aria-hidden="true"]')).toBeNull();
+        }
 
-      expect(focusTab).not.toHaveBeenCalled();
-      input.remove();
-    });
+        expect(focusTab).not.toHaveBeenCalled();
+        input.remove();
+      },
+    );
 
     it('does not take a focus that was sent elsewhere while the question closed', async () => {
       const rig = mount();
@@ -282,7 +306,9 @@ describe('the dialog of the close question', () => {
     expect(screen.getByText('two')).toBeInTheDocument();
     expect(screen.getByRole('alertdialog')).toHaveAttribute('open');
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    await act(async () => userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })));
+    await act(async () =>
+      userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })),
+    );
     await flush();
     expect(Object.keys(guardedSessions(guarded))).toEqual([ids[0]]);
     expect(guard.getSnapshot()).toBeNull();
@@ -294,25 +320,31 @@ describe('the dialog of the close question', () => {
     act(() => {
       guarded.closeSession(ids[0] ?? '');
     });
-    await act(async () => userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })));
+    await act(async () =>
+      userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })),
+    );
     await flush();
     expect(Object.keys(guardedSessions(guarded))).toEqual([ids[1]]);
     expect(focusTab).toHaveBeenCalledWith('sessionTabs', ids[1]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('sends the focus to the tool\'s own tab when the last session closed: the tab that had it is gone', async () => {
+  it("sends the focus to the tool's own tab when the last session closed: the tab that had it is gone", async () => {
     const { guarded, ids } = mount();
     // The first goes at once (nothing asked for a session that is not there), then the last asks.
     act(() => {
       guarded.closeSession(ids[0] ?? '');
     });
-    await act(async () => userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })));
+    await act(async () =>
+      userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })),
+    );
     await flush();
     act(() => {
       guarded.closeSession(ids[1] ?? '');
     });
-    await act(async () => userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })));
+    await act(async () =>
+      userEvent.setup().click(screen.getByRole('button', { name: 'Terminate session' })),
+    );
     await flush();
     expect(focusTab).toHaveBeenLastCalledWith('panelTools', TERMINAL_TOOL_ID);
   });

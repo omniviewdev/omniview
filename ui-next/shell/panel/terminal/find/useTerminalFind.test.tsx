@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FindState } from '../engine';
 import { FIND_LABEL } from './FindBar';
 import { createFindSession, type FindSession } from './findSession';
-import { fakeFinder, fakeFindScreen, settled, type FakeFinder, type FakeFindScreen, type FakeFindScreenOptions } from './testing';
+import {
+  fakeFinder,
+  fakeFindScreen,
+  settled,
+  type FakeFinder,
+  type FakeFindScreen,
+  type FakeFindScreenOptions,
+} from './testing';
 import { useTerminalFind, type TerminalFind, type UseTerminalFindOptions } from './useTerminalFind';
 
 // The keyboard library waits on a timer of its own between two inputs unless it is told not to: here it waits on none, so the order of what happens is the order of the awaits.
@@ -29,7 +36,14 @@ type Rig = {
 
 type Props = Partial<UseTerminalFindOptions> & { readonly fake?: FakeFindScreen | undefined };
 
-function mount(config: FakeFindScreenOptions & { readonly session?: FindSession | undefined; readonly visible?: boolean | undefined; readonly ready?: boolean | undefined; readonly strict?: boolean | undefined } = {}): Rig {
+function mount(
+  config: FakeFindScreenOptions & {
+    readonly session?: FindSession | undefined;
+    readonly visible?: boolean | undefined;
+    readonly ready?: boolean | undefined;
+    readonly strict?: boolean | undefined;
+  } = {},
+): Rig {
   const finder = fakeFinder();
   const screen = fakeFindScreen({ finder, ...config });
   let latest: TerminalFind | undefined;
@@ -86,7 +100,11 @@ function mount(config: FakeFindScreenOptions & { readonly session?: FindSession 
 const bar = () => page.queryByRole('search', { name: FIND_LABEL });
 const field = () => page.getByRole('searchbox', { name: FIND_LABEL });
 const lane = () => document.querySelector('[data-ov-lane]');
-const state = (index: number, count: number, capped = false): FindState => ({ index, count, capped });
+const state = (index: number, count: number, capped = false): FindState => ({
+  index,
+  count,
+  capped,
+});
 
 /** Opens the bar as the screen's key does: from outside React's event system. */
 const open = async (rig: Rig) => {
@@ -119,7 +137,7 @@ describe('a bar that is closed', () => {
     expect(finder.listeners()).toBe(0);
   });
 
-  it('takes no step: the key that steps a find is the terminal\'s', () => {
+  it("takes no step: the key that steps a find is the terminal's", () => {
     const { find } = mount();
     expect(find().step('next')).toBe(false);
     expect(find().step('previous')).toBe(false);
@@ -161,7 +179,7 @@ describe('opening the bar', () => {
     expect(rig.finder.listeners()).toBe(1);
   });
 
-  it('is opened by the toolbar\'s button and closed by it again: it toggles, and the second press closes', async () => {
+  it("is opened by the toolbar's button and closed by it again: it toggles, and the second press closes", async () => {
     const user = userEvent.setup();
     const { screen, finder } = mount();
     await user.click(page.getByRole('button', { name: 'Find' }));
@@ -187,7 +205,7 @@ describe('opening the bar', () => {
     expect(input.selectionEnd).toBe(5);
   });
 
-  it('keeps the keyboard where the person put it when the bar is only redrawn: the engine\'s answers move nothing', async () => {
+  it("keeps the keyboard where the person put it when the bar is only redrawn: the engine's answers move nothing", async () => {
     const rig = mount();
     await open(rig);
     page.getByRole('button', { name: 'Close find' }).focus();
@@ -238,10 +256,18 @@ describe('looking for something', () => {
     expect(caseButton).toHaveAttribute('aria-pressed', 'false');
     await user.click(caseButton);
     expect(caseButton).toHaveAttribute('aria-pressed', 'true');
-    expect(rig.finder.calls.at(-1)).toEqual({ direction: 'next', query: 'ab', options: { caseSensitive: true, regex: false, wholeWord: false } });
+    expect(rig.finder.calls.at(-1)).toEqual({
+      direction: 'next',
+      query: 'ab',
+      options: { caseSensitive: true, regex: false, wholeWord: false },
+    });
     await user.click(page.getByRole('button', { name: 'Match whole word' }));
     await user.click(page.getByRole('button', { name: 'Use regular expression' }));
-    expect(rig.finder.calls.at(-1)).toEqual({ direction: 'next', query: 'ab', options: { caseSensitive: true, regex: true, wholeWord: true } });
+    expect(rig.finder.calls.at(-1)).toEqual({
+      direction: 'next',
+      query: 'ab',
+      options: { caseSensitive: true, regex: true, wholeWord: true },
+    });
   });
 
   it('steps forward on Enter and back on Shift Enter, and on the buttons', async () => {
@@ -252,7 +278,12 @@ describe('looking for something', () => {
     await user.keyboard('{Enter}{Shift>}{Enter}{/Shift}');
     await user.click(page.getByRole('button', { name: 'Next match' }));
     await user.click(page.getByRole('button', { name: 'Previous match' }));
-    expect(rig.finder.calls.slice(2).map((call) => call.direction)).toEqual(['next', 'previous', 'next', 'previous']);
+    expect(rig.finder.calls.slice(2).map((call) => call.direction)).toEqual([
+      'next',
+      'previous',
+      'next',
+      'previous',
+    ]);
     for (const call of rig.finder.calls.slice(2)) {
       expect(call.query).toBe('ab');
     }
@@ -268,10 +299,15 @@ describe('looking for something', () => {
     fireEvent.keyDown(field(), { key: 'F3', code: 'F3', shiftKey: true });
     fireEvent.keyDown(field(), { key: 'g', code: 'KeyG', metaKey: true });
     fireEvent.keyDown(field(), { key: 'g', code: 'KeyG', metaKey: true, shiftKey: true });
-    expect(rig.finder.calls.slice(2).map((call) => call.direction)).toEqual(['next', 'previous', 'next', 'previous']);
+    expect(rig.finder.calls.slice(2).map((call) => call.direction)).toEqual([
+      'next',
+      'previous',
+      'next',
+      'previous',
+    ]);
   });
 
-  it('is stepped by the screen\'s keys (F3, Shift F3, Command G) when the bar is open, and says so; and says it is not the bar\'s when it is closed', async () => {
+  it("is stepped by the screen's keys (F3, Shift F3, Command G) when the bar is open, and says so; and says it is not the bar's when it is closed", async () => {
     const rig = mount();
     expect(rig.find().step('next')).toBe(false);
     await open(rig);
@@ -282,10 +318,13 @@ describe('looking for something', () => {
       answers = [rig.find().step('next'), rig.find().step('previous')];
     });
     expect(answers).toEqual([true, true]);
-    expect(rig.finder.calls.slice(heard).map((call) => call.direction)).toEqual(['next', 'previous']);
+    expect(rig.finder.calls.slice(heard).map((call) => call.direction)).toEqual([
+      'next',
+      'previous',
+    ]);
   });
 
-  it('shows the engine\'s count in the lane inside the field: N of M, No results, and a capped count as 20,000+', async () => {
+  it("shows the engine's count in the lane inside the field: N of M, No results, and a capped count as 20,000+", async () => {
     const rig = mount();
     await open(rig);
     await userEvent.setup().type(field(), 'a');
@@ -360,7 +399,7 @@ describe('looking for something', () => {
 });
 
 describe('closing the bar', () => {
-  it('closes on the first Escape with text in the field, clears the highlights and gives the keyboard back to the terminal, and the page\'s Escape never sees it', async () => {
+  it("closes on the first Escape with text in the field, clears the highlights and gives the keyboard back to the terminal, and the page's Escape never sees it", async () => {
     const user = userEvent.setup();
     const rig = mount();
     await open(rig);
@@ -395,7 +434,9 @@ describe('closing the bar', () => {
     const rig = mount();
     await open(rig);
     await user.click(document.body);
-    await user.click(page.getByRole('button', { name: 'Find', hidden: true }).parentElement ?? document.body);
+    await user.click(
+      page.getByRole('button', { name: 'Find', hidden: true }).parentElement ?? document.body,
+    );
     expect(bar()).toBeInTheDocument();
     expect(rig.finder.clears()).toBe(0);
   });
@@ -410,11 +451,18 @@ describe('closing the bar', () => {
     const searched = rig.finder.calls.length;
     await open(rig);
     expect(field()).toHaveValue('hello');
-    expect(page.getByRole('button', { name: 'Match case' })).toHaveAttribute('aria-pressed', 'true');
+    expect(page.getByRole('button', { name: 'Match case' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(document.activeElement).toBe(field());
     expect((field() as HTMLInputElement).selectionEnd).toBe(5);
     expect(rig.finder.calls).toHaveLength(searched + 1);
-    expect(rig.finder.calls.at(-1)).toEqual({ direction: 'next', query: 'hello', options: { caseSensitive: true, regex: false, wholeWord: false } });
+    expect(rig.finder.calls.at(-1)).toEqual({
+      direction: 'next',
+      query: 'hello',
+      options: { caseSensitive: true, regex: false, wholeWord: false },
+    });
     expect(rig.screen.asks()).toBe(1);
     expect(lane()?.textContent).toBe('');
   });
@@ -460,7 +508,10 @@ describe('a body that is not on screen', () => {
 
 describe('a finder that cannot be had', () => {
   /** A bar opened on a screen whose search fails to load: the first answer is a rejection. The console's warning is the session's own, kept out of the run. */
-  async function failed(): Promise<{ readonly rig: Rig; readonly warn: ReturnType<typeof vi.spyOn> }> {
+  async function failed(): Promise<{
+    readonly rig: Rig;
+    readonly warn: ReturnType<typeof vi.spyOn>;
+  }> {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const rig = mount({ held: true });
     await act(async () => {
@@ -603,16 +654,28 @@ describe('the find chord pressed in the bar', () => {
     const target = document.activeElement ?? document.body;
     expect(fireEvent.keyDown(target, { key: 'f', code: 'KeyF', ctrlKey: true })).toBe(false);
     expect(document.activeElement).toBe(field());
-    expect([(field() as HTMLInputElement).selectionStart, (field() as HTMLInputElement).selectionEnd]).toEqual([0, 5]);
+    expect([
+      (field() as HTMLInputElement).selectionStart,
+      (field() as HTMLInputElement).selectionEnd,
+    ]).toEqual([0, 5]);
     (field() as HTMLInputElement).setSelectionRange(5, 5);
-    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: 'f', code: 'KeyF', ctrlKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: 'f',
+        code: 'KeyF',
+        ctrlKey: true,
+      }),
+    ).toBe(false);
     expect(document.activeElement).toBe(field());
-    expect([(field() as HTMLInputElement).selectionStart, (field() as HTMLInputElement).selectionEnd]).toEqual([0, 5]);
+    expect([
+      (field() as HTMLInputElement).selectionStart,
+      (field() as HTMLInputElement).selectionEnd,
+    ]).toEqual([0, 5]);
   });
 });
 
 describe('a session made before the screen', () => {
-  it('is the one the hook uses: what opens it from outside (the screen\'s own key) draws the bar, and what steps it is the bar\'s', async () => {
+  it("is the one the hook uses: what opens it from outside (the screen's own key) draws the bar, and what steps it is the bar's", async () => {
     const session = createFindSession();
     const rig = mount({ session });
     await act(async () => {
@@ -661,12 +724,14 @@ describe('the keys of a Mac', () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
     const rig = mount();
     await open(rig);
-    expect(page.getByRole('button', { name: 'Next match' }).getAttribute('data-ov-tip')).toBe('Next match\n\u21B5');
+    expect(page.getByRole('button', { name: 'Next match' }).getAttribute('data-ov-tip')).toBe(
+      'Next match\n\u21B5',
+    );
   });
 });
 
 describe('closing the bar from the terminal (Escape pressed while the terminal has the keyboard)', () => {
-  it('does nothing and says so while the bar is closed: the Escape is the shell\'s', () => {
+  it("does nothing and says so while the bar is closed: the Escape is the shell's", () => {
     const rig = mount();
     let closed = true;
     act(() => {

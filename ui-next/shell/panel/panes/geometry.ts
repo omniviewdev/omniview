@@ -7,7 +7,8 @@ export const SASH_PX = 5;
 const SASH = '[data-shell-part="paneSash"]';
 
 /** The deck's length along its axis, content box. */
-const lengthOf = (deck: HTMLElement, axis: PaneAxis): number => (axis === 'row' ? deck.clientWidth : deck.clientHeight);
+const lengthOf = (deck: HTMLElement, axis: PaneAxis): number =>
+  axis === 'row' ? deck.clientWidth : deck.clientHeight;
 
 /** The thickness a sash has now: the one drawn, else the stylesheet's. */
 function thickness(deck: HTMLElement, axis: PaneAxis): number {
@@ -29,7 +30,11 @@ export function measure(deck: HTMLElement, axis: PaneAxis, panes: number): Geome
   }
 
   const rect = deck.getBoundingClientRect();
-  return { start: axis === 'row' ? rect.left + deck.clientLeft : rect.top + deck.clientTop, extent, sash };
+  return {
+    start: axis === 'row' ? rect.left + deck.clientLeft : rect.top + deck.clientTop,
+    extent,
+    sash,
+  };
 }
 
 /** The length the panes of a group of `panes` would share along the deck's axis. */

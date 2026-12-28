@@ -11,7 +11,12 @@ import styles from './ClearChoice.module.css';
  * A connection as the dialog names it: the name its plugin gave it, and its id, which is what the host knows it by. `key` tells it from every other connection of every plugin. `gone` is true for a connection that was removed and whose
  * history the host keeps: its name is the one it had, which a connection that is there now may have as well, so the dialog marks it and says its id.
  */
-export type ChoiceConnection = { readonly key: string; readonly name: string; readonly id: string; readonly gone: boolean };
+export type ChoiceConnection = {
+  readonly key: string;
+  readonly name: string;
+  readonly id: string;
+  readonly gone: boolean;
+};
 
 export type ClearChoiceProps = {
   /** What the person chose: to clear the history, or to stop a clearing that cannot go on. */
@@ -36,10 +41,23 @@ export type ClearChoiceProps = {
 /** A connection by its name, and by its id as well when another connection of the dialog has the same name, or when it was removed and its name is one it had. */
 function labelOf(one: ChoiceConnection, all: readonly ChoiceConnection[]): string {
   const told = one.gone && one.name !== one.id;
-  return told || all.some((other) => other.key !== one.key && other.name === one.name) ? `${one.name} (${one.id})` : one.name;
+  return told || all.some((other) => other.key !== one.key && other.name === one.name)
+    ? `${one.name} (${one.id})`
+    : one.name;
 }
 
-export function ClearChoice({ kind, connection, plugin, histories, begun, shared, saving, error, onConfirm, onCancel }: ClearChoiceProps) {
+export function ClearChoice({
+  kind,
+  connection,
+  plugin,
+  histories,
+  begun,
+  shared,
+  saving,
+  error,
+  onConfirm,
+  onCancel,
+}: ClearChoiceProps) {
   const all = [connection, ...shared];
   const stopping = kind === 'stop';
   const untouched = stopping && !begun;
@@ -48,8 +66,20 @@ export function ClearChoice({ kind, connection, plugin, histories, begun, shared
       title={stopping ? CLEAR.stopDialog.title : CLEAR.dialog.title}
       icon={stopping ? 'archive' : 'eraser'}
       tone={stopping ? 'neutral' : 'danger'}
-      subject={{ name: labelOf(connection, all), kind: connection.gone ? CHOICE.removedConnection : CHOICE.connection, meta: plugin }}
-      message={stopping ? (untouched ? CLEAR.stopDialog.untouched : CLEAR.stopDialog.message) : histories > 1 ? CLEAR.dialog.many(histories) : CLEAR.dialog.message}
+      subject={{
+        name: labelOf(connection, all),
+        kind: connection.gone ? CHOICE.removedConnection : CHOICE.connection,
+        meta: plugin,
+      }}
+      message={
+        stopping
+          ? untouched
+            ? CLEAR.stopDialog.untouched
+            : CLEAR.stopDialog.message
+          : histories > 1
+            ? CLEAR.dialog.many(histories)
+            : CLEAR.dialog.message
+      }
       details={
         <div className={styles.details}>
           {untouched ? null : (
@@ -58,12 +88,21 @@ export function ClearChoice({ kind, connection, plugin, histories, begun, shared
             </Text>
           )}
           {shared.length === 0 ? null : (
-            <div className={styles.chips} role="group" aria-label={stopping ? CLEAR.alsoStops : CLEAR.also}>
+            <div
+              className={styles.chips}
+              role="group"
+              aria-label={stopping ? CLEAR.alsoStops : CLEAR.also}
+            >
               <Text variant="caption" tone="muted">
                 {stopping ? CLEAR.alsoStops : CLEAR.also}
               </Text>
               {shared.map((one) => (
-                <Chip key={one.key} icon={one.gone ? 'circle-dashed' : 'server'} tone="muted" tip={one.gone ? CHOICE.removedConnection : undefined}>
+                <Chip
+                  key={one.key}
+                  icon={one.gone ? 'circle-dashed' : 'server'}
+                  tone="muted"
+                  tip={one.gone ? CHOICE.removedConnection : undefined}
+                >
                   {labelOf(one, all)}
                 </Chip>
               ))}

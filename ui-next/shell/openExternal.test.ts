@@ -4,7 +4,10 @@ import { openExternal } from './openExternal';
 // The window's way to open an address outside the app: the host's own call. The runtime's `Browser` is a stand-in that records what it is asked, so what is under test is that the address goes to the host as it is, once, and that the host's
 // answer, and its refusal, are the caller's.
 
-const world = vi.hoisted(() => ({ open: vi.fn<(url: string) => Promise<void>>(), direct: vi.fn<(url: string) => Promise<void>>() }));
+const world = vi.hoisted(() => ({
+  open: vi.fn<(url: string) => Promise<void>>(),
+  direct: vi.fn<(url: string) => Promise<void>>(),
+}));
 
 vi.mock('@omniviewdev/runtime/api', () => ({ openExternalURL: world.open }));
 // The runtime's own browser call, which the page no longer makes: the host's opener checks the address, this call does not. A call of it is a failure.
@@ -39,7 +42,7 @@ describe('opening an address outside the app', () => {
     expect(answered).toBe(true);
   });
 
-  it('is the host\'s refusal when the host refuses (it checks the address again, and a refusal is the call\'s rejection), for the caller to say', async () => {
+  it("is the host's refusal when the host refuses (it checks the address again, and a refusal is the call's rejection), for the caller to say", async () => {
     world.open.mockRejectedValue(new Error('refused'));
     await expect(openExternal('http://127.0.0.1:8081')).rejects.toThrow('refused');
   });

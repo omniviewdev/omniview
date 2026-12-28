@@ -13,8 +13,14 @@ export const sessionName = (item: SessionItem): string => heardAs(item.name, ite
  * in exactly four hex digits. The underscore is itself escaped (`_005f`), so every underscore in the result starts an escape of a fixed width and the mapping can be read back; a code of
  * variable width made `:b` and `Ϋ` the same `_3ab`. Letters, digits, hyphens and a generated id (a UUID) are left as they are.
  */
-const safe = (id: string): string => id.replace(/[^A-Za-z0-9-]/g, (character) => `_${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const safe = (id: string): string =>
+  id.replace(
+    /[^A-Za-z0-9-]/g,
+    (character) => `_${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 
 export const toolTabId = (prefix: string, tool: string): string => `${prefix}-tool-${safe(tool)}`;
-export const sessionTabId = (prefix: string, session: string): string => `${prefix}-session-${safe(session)}`;
-export const bodyId = (prefix: string, session: string): string => `${prefix}-body-${safe(session)}`;
+export const sessionTabId = (prefix: string, session: string): string =>
+  `${prefix}-session-${safe(session)}`;
+export const bodyId = (prefix: string, session: string): string =>
+  `${prefix}-body-${safe(session)}`;

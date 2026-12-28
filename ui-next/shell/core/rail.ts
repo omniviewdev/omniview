@@ -30,7 +30,10 @@ export function fitRail(entries: readonly ShellRailEntry[], slots: number): Rail
   const shown = entries.filter((entry) => entry.hidden !== true);
   const taken = entries.length - shown.length;
   if (shown.length + (taken > 0 ? 1 : 0) <= slots) {
-    return { drawn: shown, more: taken === 0 ? NONE : entries.filter((entry) => entry.hidden === true) };
+    return {
+      drawn: shown,
+      more: taken === 0 ? NONE : entries.filter((entry) => entry.hidden === true),
+    };
   }
 
   const drawn = shown.slice(0, Math.max(0, slots - 1));

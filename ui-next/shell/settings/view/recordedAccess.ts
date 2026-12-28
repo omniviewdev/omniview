@@ -8,10 +8,17 @@ import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
  * What the host says of one connection's recording. Rejects when the host cannot answer, which marks nothing: not knowing is not a claim. The call is cancelled when `signal` aborts, so a window that hides or a list that changes
  * asks the host for nothing it no longer needs.
  */
-export type AccessSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphHistoryInfo>;
+export type AccessSource = (
+  plugin: string,
+  connection: string,
+  signal: AbortSignal,
+) => Promise<GraphHistoryInfo>;
 
 /** A call of the host that is cancelled when the signal aborts: a window that hides or a list that changes asks the host for nothing it no longer needs. */
-export async function cancelledWith<Answer>(asked: Promise<Answer> & { readonly cancel: () => unknown }, signal: AbortSignal): Promise<Answer> {
+export async function cancelledWith<Answer>(
+  asked: Promise<Answer> & { readonly cancel: () => unknown },
+  signal: AbortSignal,
+): Promise<Answer> {
   const cancel = (): void => {
     void asked.cancel();
   };
@@ -28,7 +35,8 @@ export async function cancelledWith<Answer>(asked: Promise<Answer> & { readonly 
 }
 
 /** The host's own reading, cancelled with the signal. A request that names no plugin and no connection asks about the history as a whole. */
-export const hostAccess: AccessSource = async (plugin, connection, signal) => cancelledWith(GraphQueryClient.Info({ pluginID: plugin, route: { connection } }), signal);
+export const hostAccess: AccessSource = async (plugin, connection, signal) =>
+  cancelledWith(GraphQueryClient.Info({ pluginID: plugin, route: { connection } }), signal);
 
 /** Why a recorded connection records nothing: its own access lets the host read no kind of it (`noAccess`), or the host will not record the kinds it can read (`cannotRecord`). */
 export type Nothing = 'noAccess' | 'cannotRecord';
@@ -40,9 +48,17 @@ export type Nothing = 'noAccess' | 'cannotRecord';
  */
 export function nothingRecorded(info: GraphHistoryInfo): Nothing | undefined {
   const recording = info.available ? info.recording : undefined;
-  if (recording?.connected !== true || recording.types.length === 0 || recording.types.some(({ state }) => state === 'recording' || state === 'starting' || state === 'interrupted')) {
+  if (
+    recording?.connected !== true ||
+    recording.types.length === 0 ||
+    recording.types.some(
+      ({ state }) => state === 'recording' || state === 'starting' || state === 'interrupted',
+    )
+  ) {
     return undefined;
   }
 
-  return recording.types.every(({ state }) => state === 'stopped' || state === 'incomplete') ? 'noAccess' : 'cannotRecord';
+  return recording.types.every(({ state }) => state === 'stopped' || state === 'incomplete')
+    ? 'noAccess'
+    : 'cannotRecord';
 }

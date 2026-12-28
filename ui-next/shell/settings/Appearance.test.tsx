@@ -8,7 +8,10 @@ import { mount, settle, teardown } from './testing';
 import SettingsWindow from './window';
 
 const capabilities = vi.hoisted(() => ({ glass: false, translucent: true, forcedOpaque: false }));
-vi.mock('../../appearance', () => ({ useAppearanceCapabilities: () => capabilities, useThemePreview: () => undefined }));
+vi.mock('../../appearance', () => ({
+  useAppearanceCapabilities: () => capabilities,
+  useThemePreview: () => undefined,
+}));
 
 afterEach(() => {
   Object.assign(capabilities, { glass: false, translucent: true, forcedOpaque: false });
@@ -17,7 +20,8 @@ afterEach(() => {
 
 const range = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name });
 const drag = { pointerId: 4, isPrimary: true, pointerType: 'mouse', button: 0 };
-const move = (input: HTMLInputElement, value: number) => fireEvent.input(input, { target: { value: String(value) } });
+const move = (input: HTMLInputElement, value: number) =>
+  fireEvent.input(input, { target: { value: String(value) } });
 
 /** A window's preview sink that records what a row sends it, for the settings it declares live. */
 function sink(live: readonly string[]) {
@@ -37,7 +41,9 @@ function sink(live: readonly string[]) {
     },
     release: (gesture, outcome) => calls.push(['release', gestures.get(gesture)!, outcome]),
   };
-  const wrapper = ({ children }: PropsWithChildren) => <LivePreviewContext.Provider value={value}>{children}</LivePreviewContext.Provider>;
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <LivePreviewContext.Provider value={value}>{children}</LivePreviewContext.Provider>
+  );
   return { calls, wrapper };
 }
 
@@ -53,7 +59,9 @@ describe('Live preview while dragging', () => {
       move(input, value);
     }
 
-    expect(live.calls).toEqual([77, 100, 8, 0].map((value) => ['preview', 'appearance.chromeOpacity', value]));
+    expect(live.calls).toEqual(
+      [77, 100, 8, 0].map((value) => ['preview', 'appearance.chromeOpacity', value]),
+    );
     expect(m.host.calls.commit).toEqual([]);
     fireEvent.pointerUp(input, drag);
     await settle(m.clock);
@@ -69,7 +77,11 @@ describe('Live preview while dragging', () => {
     move(input, 22);
     fireEvent.keyDown(input, { key: 'Escape' });
     fireEvent.pointerUp(input, drag);
-    expect(live.calls).toEqual([['preview', 'appearance.menuOpacity', 22], ['preview', 'appearance.menuOpacity', 90], ['end', 'appearance.menuOpacity']]);
+    expect(live.calls).toEqual([
+      ['preview', 'appearance.menuOpacity', 22],
+      ['preview', 'appearance.menuOpacity', 90],
+      ['end', 'appearance.menuOpacity'],
+    ]);
     expect(m.host.calls.commit).toEqual([]);
   });
 
@@ -99,7 +111,13 @@ describe('Live preview while dragging', () => {
 });
 
 describe('Where each background setting shows', () => {
-  const surfaces = [['Window frame opacity', /top bar/], ['Sidebar and page opacity', /sidebar/], ['Menu and picker opacity', /menus/], ['Dialog and sheet opacity', /dialogs/], ['Window material', /desktop show through/]] as const;
+  const surfaces = [
+    ['Window frame opacity', /top bar/],
+    ['Sidebar and page opacity', /sidebar/],
+    ['Menu and picker opacity', /menus/],
+    ['Dialog and sheet opacity', /dialogs/],
+    ['Window material', /desktop show through/],
+  ] as const;
 
   it('says where each shows on its row, with no reserved lane and no "Saved."', async () => {
     const m = await mount({ values: { 'appearance.windowMaterial': 'translucent' } });
@@ -118,7 +136,8 @@ describe('Where each background setting shows', () => {
       const button = screen.getByRole('button', { name: `Where ${label} shows` });
       await m.user.click(button);
       // By selector: the test setup's stand-in for the top layer leaves jsdom believing the popover is shut, which gives it no accessible name.
-      const panel = () => document.querySelector(`[role="dialog"][aria-label="Where ${label} shows"]`);
+      const panel = () =>
+        document.querySelector(`[role="dialog"][aria-label="Where ${label} shows"]`);
       expect(panel()?.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toMatch(words);
       await m.user.keyboard('{Escape}');
       expect(panel()).toBeNull();
@@ -136,17 +155,28 @@ describe('Theme', () => {
     const builtIn = within(group).getByRole('group', { name: 'Built in' });
     expect(within(group).queryByRole('group', { name: 'Yours' })).not.toBeInTheDocument();
     const radios = within(builtIn).getAllByRole<HTMLInputElement>('radio');
-    expect(radios.map(radio => radio.value)).toEqual([
-      'void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light',
+    expect(radios.map((radio) => radio.value)).toEqual([
+      'void',
+      'dark',
+      'light',
+      'obsidian',
+      'carbon',
+      'solarized-dark',
+      'solarized-light',
+      'high-contrast-dark',
+      'high-contrast-light',
     ]);
     for (const radio of radios) {
-      expect(radio.closest('label')?.querySelector('[data-ov-theme]')).toHaveAttribute('data-ov-theme', radio.value);
+      expect(radio.closest('label')?.querySelector('[data-ov-theme]')).toHaveAttribute(
+        'data-ov-theme',
+        radio.value,
+      );
     }
 
     const saved = within(group).getByRole('radio', { name: 'Solarized Light' });
     expect(saved).toHaveAccessibleDescription('Light');
     expect(within(group).getAllByRole('radio', { checked: true })).toEqual([saved]);
-    expect(radios.filter(radio => radio.tabIndex === 0)).toEqual([saved]);
+    expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([saved]);
     expect(m.host.calls.commit).toEqual([]);
   });
 
@@ -167,7 +197,11 @@ describe('Theme', () => {
     expect(first).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Reset Color theme to default' })).toBeNull();
     expect(m.host.calls.validate).toEqual([]);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.theme': 'carbon' }, { 'appearance.theme': 'high-contrast-light' }, { 'appearance.theme': 'void' }]);
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.theme': 'carbon' },
+      { 'appearance.theme': 'high-contrast-light' },
+      { 'appearance.theme': 'void' },
+    ]);
   });
 
   it('keeps an unavailable saved theme visible until the host changes it or the user replaces it', async () => {
@@ -187,25 +221,48 @@ describe('Theme', () => {
   });
 
   it('commits an admitted variant ID through keyboard selection and excludes refused picker entries', async () => {
-    vi.stubGlobal('CSSStyleSheet', class {
-      css = '';
-      replaceSync(css: string) {
-        this.css = css;
-      }
-    });
+    vi.stubGlobal(
+      'CSSStyleSheet',
+      class {
+        css = '';
+        replaceSync(css: string) {
+          this.css = css;
+        }
+      },
+    );
     const target = document.implementation.createHTMLDocument('Theme');
     Object.defineProperty(target, 'adoptedStyleSheets', { value: [], writable: true });
     const catalog = new ThemeCatalog(target);
     try {
       const id = 'plugin:test-pack/ice/night';
-      catalog.replace('test-pack', [{
-        schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice & Snow', variants: [
-          { id: 'night', name: 'Night', extends: 'builtin:void', scheme: 'dark', colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } },
-          { id: 'dusk', name: 'Dusk', extends: 'variant:night', scheme: 'dark' },
-          { id: 'refused', name: 'Refused', extends: 'builtin:void', scheme: 'dark', colors: { fg: '#191A1C' } },
-        ],
-      }]);
-      const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog}>{children}</ThemeProvider>;
+      catalog.replace('test-pack', [
+        {
+          schema: 'omniview.theme/v1',
+          contract: 3,
+          id: 'ice',
+          name: 'Ice & Snow',
+          variants: [
+            {
+              id: 'night',
+              name: 'Night',
+              extends: 'builtin:void',
+              scheme: 'dark',
+              colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' },
+            },
+            { id: 'dusk', name: 'Dusk', extends: 'variant:night', scheme: 'dark' },
+            {
+              id: 'refused',
+              name: 'Refused',
+              extends: 'builtin:void',
+              scheme: 'dark',
+              colors: { fg: '#191A1C' },
+            },
+          ],
+        },
+      ]);
+      const wrapper = ({ children }: PropsWithChildren) => (
+        <ThemeProvider catalog={catalog}>{children}</ThemeProvider>
+      );
       const m = await mount({ wrapper });
       const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
       const installed = within(group.getByRole('group', { name: 'Installed' }));
@@ -229,7 +286,9 @@ describe('Theme', () => {
       act(() => {
         catalog.replace('test-pack', []);
       });
-      expect(screen.getByRole('radiogroup', { name: 'Color theme' })).toHaveAccessibleDescription(`Unavailable: ${id}`);
+      expect(screen.getByRole('radiogroup', { name: 'Color theme' })).toHaveAccessibleDescription(
+        `Unavailable: ${id}`,
+      );
       expect(screen.getByRole('radio', { name: `Unavailable: ${id}` })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'Void' })).toHaveFocus();
       expect(restarted.host.calls.commit).toEqual([]);
@@ -241,30 +300,56 @@ describe('Theme', () => {
   });
 
   it('keeps a selected personal theme in Yours and announces its temporary base', async () => {
-    vi.stubGlobal('CSSStyleSheet', class {
-      css = '';
+    vi.stubGlobal(
+      'CSSStyleSheet',
+      class {
+        css = '';
 
-      replaceSync(value: string) {
-        this.css = value;
-      }
-    });
+        replaceSync(value: string) {
+          this.css = value;
+        }
+      },
+    );
     const target = document.implementation.createHTMLDocument('Theme');
     Object.defineProperty(target, 'adoptedStyleSheets', { value: [], writable: true });
     const catalog = new ThemeCatalog(target);
     const parent = 'plugin:user/ice/night';
     const id = 'user:ice/night';
     const user = { kind: 'user' } as const;
-    const variant = { id: 'night', name: 'Night', extends: 'builtin:void', scheme: 'dark', colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } } as const;
-    const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', variants: [variant] } as const;
-    const personal = { ...family, variants: [{ ...variant, name: 'My Night', extends: `theme:${parent}` as const }] };
-    const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog}>{children}</ThemeProvider>;
+    const variant = {
+      id: 'night',
+      name: 'Night',
+      extends: 'builtin:void',
+      scheme: 'dark',
+      colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' },
+    } as const;
+    const family = {
+      schema: 'omniview.theme/v1',
+      contract: 3,
+      id: 'ice',
+      name: 'Ice',
+      variants: [variant],
+    } as const;
+    const personal = {
+      ...family,
+      variants: [{ ...variant, name: 'My Night', extends: `theme:${parent}` as const }],
+    };
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <ThemeProvider catalog={catalog}>{children}</ThemeProvider>
+    );
     try {
       catalog.replace('user', [family]);
       catalog.replace(user, [personal]);
       const m = await mount({ wrapper });
       const group = within(screen.getByRole('radiogroup', { name: 'Color theme' }));
-      expect(within(group.getByRole('group', { name: 'Installed' })).getByRole('radio', { name: 'Night' })).toBeVisible();
-      const choice = within(group.getByRole('group', { name: 'Yours' })).getByRole('radio', { name: 'My Night' });
+      expect(
+        within(group.getByRole('group', { name: 'Installed' })).getByRole('radio', {
+          name: 'Night',
+        }),
+      ).toBeVisible();
+      const choice = within(group.getByRole('group', { name: 'Yours' })).getByRole('radio', {
+        name: 'My Night',
+      });
       await m.user.click(choice);
       await settle(m.clock);
       expect(choice).toBeChecked();
@@ -275,7 +360,9 @@ describe('Theme', () => {
         catalog.replace(user, [personal]);
       });
       expect(choice).toBeChecked();
-      expect(choice).toHaveAccessibleDescription('Dark Base theme unavailable. Using Void until it returns.');
+      expect(choice).toHaveAccessibleDescription(
+        'Dark Base theme unavailable. Using Void until it returns.',
+      );
       expect(group.getByText('Base theme unavailable. Using Void until it returns.')).toBeVisible();
 
       act(() => {
@@ -293,7 +380,9 @@ describe('Theme', () => {
 
   it('keeps separate fixed and scheme choices when switching theme mode', async () => {
     const missing = 'plugin:ice/polar/night';
-    const m = await mount({ values: { 'appearance.theme': 'carbon', 'appearance.themeDark': missing } });
+    const m = await mount({
+      values: { 'appearance.theme': 'carbon', 'appearance.themeDark': missing },
+    });
     const appearance = within(screen.getByRole('region', { name: 'Theme' }));
     const mode = within(appearance.getByRole('radiogroup', { name: 'Theme mode' }));
     const pick = (name: string) => within(appearance.getByRole('radiogroup', { name }));
@@ -366,7 +455,11 @@ describe('Theme', () => {
     }
 
     act(() => {
-      ready.form.setFieldLock('appearance.theme', { source: 'managed', readonly: false, reason: 'Managed by policy.' });
+      ready.form.setFieldLock('appearance.theme', {
+        source: 'managed',
+        readonly: false,
+        reason: 'Managed by policy.',
+      });
     });
     expect(group).toHaveAttribute('aria-disabled', 'true');
     expect(group).toHaveAccessibleDescription(/Managed by policy/);
@@ -391,15 +484,25 @@ describe('Layout & Text', () => {
     await settle(m.clock);
     expect(motion).toHaveValue('system');
     expect(motion).toHaveFocus();
-    expect(m.host.calls.commit).toEqual([{ 'appearance.density': 'compact' }, { 'appearance.motion': 'reduced' }, { 'appearance.motion': 'system' }]);
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.density': 'compact' },
+      { 'appearance.motion': 'reduced' },
+      { 'appearance.motion': 'system' },
+    ]);
   });
 
   it('offers the five sizes the host declares as one choice, sends the chosen host string, and resets independently', async () => {
     const m = await mount({ values: { 'appearance.textSize': '90' } });
     const size = within(screen.getByRole('radiogroup', { name: 'Text size' }));
-    expect(size.getAllByRole('radio').map((radio) => radio.getAttribute('aria-label') ?? radio.closest('label')?.textContent)).toEqual(['80%', '90%', '100%', '110%', '125%']);
+    expect(
+      size
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('aria-label') ?? radio.closest('label')?.textContent),
+    ).toEqual(['80%', '90%', '100%', '110%', '125%']);
     expect(size.getByRole('radio', { name: '90%' })).toBeChecked();
-    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAccessibleDescription(/interface, terminal and code editor text/);
+    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAccessibleDescription(
+      /interface, terminal and code editor text/,
+    );
     await m.user.click(size.getByRole('radio', { name: '125%' }));
     await settle(m.clock);
     expect(m.host.values.get('appearance.textSize')).toBe('125');
@@ -407,7 +510,10 @@ describe('Layout & Text', () => {
     await settle(m.clock);
     expect(size.getByRole('radio', { name: '100%' })).toBeChecked();
     expect(size.getByRole('radio', { name: '100%' })).toHaveFocus();
-    expect(m.host.calls.commit).toEqual([{ 'appearance.textSize': '125' }, { 'appearance.textSize': '100' }]);
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.textSize': '125' },
+      { 'appearance.textSize': '100' },
+    ]);
   });
 
   it('does not change the saved size when the host refuses the choice', async () => {
@@ -420,7 +526,10 @@ describe('Layout & Text', () => {
     await m.user.click(size.getByRole('radio', { name: '125%' }));
     await settle(m.clock);
     expect(size.getByRole('radio', { name: '100%' })).toBeChecked();
-    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('radiogroup', { name: 'Text size' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
     act(() => {
       m.host.change('appearance.textSize', '110');
     });
@@ -432,11 +541,17 @@ describe('Layout & Text', () => {
 
 describe('Window material', () => {
   it('keeps unavailable saved choices visible without relabelling the requested material', async () => {
-    const m = await mount({ values: { 'appearance.windowMaterial': 'glass', 'appearance.glassStyle': 'clear' } });
+    const m = await mount({
+      values: { 'appearance.windowMaterial': 'glass', 'appearance.glassStyle': 'clear' },
+    });
     const material = screen.getByRole('combobox', { name: 'Window material' });
     expect(material).toHaveValue('glass');
     expect(screen.getByRole('option', { name: 'Liquid Glass' })).toBeDisabled();
-    expect(within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', { name: 'Clear' })).toBeChecked();
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', {
+        name: 'Clear',
+      }),
+    ).toBeChecked();
     expect(range('Sidebar and page opacity')).not.toHaveAttribute('aria-disabled');
     expect(m.host.calls.commit).toEqual([]);
   });
@@ -446,22 +561,36 @@ describe('Window material', () => {
     const m = await mount();
     const material = screen.getByRole('combobox', { name: 'Window material' });
     const surfaces = within(screen.getByRole('region', { name: 'Opacity' }));
-    const percentages = () => surfaces.getAllByRole<HTMLInputElement>('slider').map((input) => input.valueAsNumber);
+    const percentages = () =>
+      surfaces.getAllByRole<HTMLInputElement>('slider').map((input) => input.valueAsNumber);
     expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
     expect(percentages()).toEqual([62, 94, 90, 96]);
     await m.user.selectOptions(material, 'glass');
     await settle(m.clock);
-    await m.user.click(within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', { name: 'Clear' }));
+    await m.user.click(
+      within(screen.getByRole('radiogroup', { name: 'Glass style' })).getByRole('radio', {
+        name: 'Clear',
+      }),
+    );
     await m.user.selectOptions(material, 'opaque');
     await settle(m.clock);
     expect(screen.queryByRole('radiogroup', { name: 'Glass style' })).not.toBeInTheDocument();
     expect(percentages()).toEqual([62, 94, 90, 96]);
-    expect(m.host.calls.commit).toEqual([{ 'appearance.windowMaterial': 'glass' }, { 'appearance.glassStyle': 'clear' }, { 'appearance.windowMaterial': 'opaque' }]);
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.windowMaterial': 'glass' },
+      { 'appearance.glassStyle': 'clear' },
+      { 'appearance.windowMaterial': 'opaque' },
+    ]);
   });
 
   it('locks the opacity sliders while the window material is opaque, and frees them for translucent and glass', async () => {
     const m = await mount();
-    for (const name of ['Window frame opacity', 'Sidebar and page opacity', 'Menu and picker opacity', 'Dialog and sheet opacity']) {
+    for (const name of [
+      'Window frame opacity',
+      'Sidebar and page opacity',
+      'Menu and picker opacity',
+      'Dialog and sheet opacity',
+    ]) {
       expect(range(name)).toHaveAttribute('aria-disabled', 'true');
     }
 
@@ -478,7 +607,9 @@ describe('Window material', () => {
 
   it('honors a system opacity override without a preference write', async () => {
     capabilities.forcedOpaque = true;
-    const m = await mount({ values: { 'appearance.windowMaterial': 'translucent', 'appearance.contentOpacity': 79 } });
+    const m = await mount({
+      values: { 'appearance.windowMaterial': 'translucent', 'appearance.contentOpacity': 79 },
+    });
     const input = range('Sidebar and page opacity');
     expect(input).toHaveAttribute('aria-disabled', 'true');
     expect(input.valueAsNumber).toBe(79);
@@ -530,9 +661,15 @@ describe('Window material', () => {
 
   it('cancels an unfinished native-window gesture on host hide, even without a document visibility event', async () => {
     const host = fakeHost({ 'appearance.windowMaterial': 'translucent' });
-    const windows = fakeWindows({ requestId: 1, target: '/settings?category=appearance', visible: true });
+    const windows = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=appearance',
+      visible: true,
+    });
     render(<SettingsWindow client={host.client} windows={windows.client} />);
-    const input = await screen.findByRole<HTMLInputElement>('slider', { name: 'Dialog and sheet opacity' });
+    const input = await screen.findByRole<HTMLInputElement>('slider', {
+      name: 'Dialog and sheet opacity',
+    });
     fireEvent.pointerDown(input, drag);
     move(input, 42);
     expect(input.valueAsNumber).toBe(42);
@@ -566,14 +703,26 @@ describe('Window material', () => {
   });
 
   it('resets the six material preferences in one write, including inactive sliders, without resetting layout', async () => {
-    const m = await mount({ values: { 'appearance.contentOpacity': 48, 'appearance.glassStyle': 'clear', 'appearance.density': 'compact' } });
+    const m = await mount({
+      values: {
+        'appearance.contentOpacity': 48,
+        'appearance.glassStyle': 'clear',
+        'appearance.density': 'compact',
+      },
+    });
     const reset = screen.getByRole('button', { name: 'Reset material settings' });
     await m.user.click(reset);
     await settle(m.clock);
-    expect(m.host.calls.commit).toEqual([{
-      'appearance.windowMaterial': 'opaque', 'appearance.glassStyle': 'regular', 'appearance.chromeOpacity': 62,
-      'appearance.contentOpacity': 94, 'appearance.menuOpacity': 90, 'appearance.sheetOpacity': 96,
-    }]);
+    expect(m.host.calls.commit).toEqual([
+      {
+        'appearance.windowMaterial': 'opaque',
+        'appearance.glassStyle': 'regular',
+        'appearance.chromeOpacity': 62,
+        'appearance.contentOpacity': 94,
+        'appearance.menuOpacity': 90,
+        'appearance.sheetOpacity': 96,
+      },
+    ]);
     expect(range('Sidebar and page opacity').valueAsNumber).toBe(94);
     expect(screen.getByRole('radio', { name: 'Compact' })).toBeChecked();
     expect(reset).toHaveAttribute('aria-disabled', 'true');

@@ -7,7 +7,11 @@ import type { ChromeBar } from './types';
  * The menu of an item (`key`: its id) or, with no key, of the bar itself: Hide, for an item, and Customize layout. Hide is unavailable, with its reason, while the person's choices cannot be kept. It does not turn the item off anywhere else: that is
  * the Extensions page's switch.
  */
-export function barMenu(bar: ChromeBar, key: string | undefined, customize: () => void): readonly MenuItem[] {
+export function barMenu(
+  bar: ChromeBar,
+  key: string | undefined,
+  customize: () => void,
+): readonly MenuItem[] {
   const items: MenuItem[] = [];
   if (key !== undefined && bar.entry(key) !== undefined) {
     items.push({
@@ -22,7 +26,13 @@ export function barMenu(bar: ChromeBar, key: string | undefined, customize: () =
     });
   }
 
-  items.push({ kind: 'action', id: 'customize', label: 'Customize layout', icon: 'sliders-horizontal', onSelect: customize });
+  items.push({
+    kind: 'action',
+    id: 'customize',
+    label: 'Customize layout',
+    icon: 'sliders-horizontal',
+    onSelect: customize,
+  });
   return items;
 }
 
@@ -30,7 +40,11 @@ export function barMenu(bar: ChromeBar, key: string | undefined, customize: () =
  * The menu of More: the items that left the bar, in the order the bar draws them, each with its glyph and its text. Choosing one does what pressing it in the bar does: an item that acts acts, one that draws information opens it beside More, and one that only
  * shows a value does nothing. `open` is told which item to open.
  */
-export function moreMenu(bar: ChromeBar, ids: readonly string[], open: (id: string) => void): readonly MenuItem[] {
+export function moreMenu(
+  bar: ChromeBar,
+  ids: readonly string[],
+  open: (id: string) => void,
+): readonly MenuItem[] {
   const rows: MenuItem[] = [];
   for (const id of ids) {
     const entry = bar.entry(id);

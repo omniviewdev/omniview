@@ -21,12 +21,18 @@ export const hostUpdateClient: UpdateClient = {
   activeWork: async () => UpdateBinding.ActiveWork(),
   restart: async (despiteActiveWork) => UpdateBinding.Restart(despiteActiveWork),
   listChannels: async () => UpdateBinding.ListChannels(),
-  switchChannel: async (target, copyCurrentData) => UpdateBinding.SwitchChannel(target, copyCurrentData),
+  switchChannel: async (target, copyCurrentData) =>
+    UpdateBinding.SwitchChannel(target, copyCurrentData),
   showUpdates: async (check) => UpdateBinding.ShowUpdates(check),
   pluginUpdates: async () => PluginManager.ListPluginUpdates(),
-  install: async (pluginID, release) => PluginManager.InstallRegistryRelease(pluginID, release as Parameters<typeof PluginManager.InstallRegistryRelease>[1]),
-  on: (event, listener) => Events.On(event, ({ data }) => {
-    listener(data);
-  }),
+  install: async (pluginID, release) =>
+    PluginManager.InstallRegistryRelease(
+      pluginID,
+      release as Parameters<typeof PluginManager.InstallRegistryRelease>[1],
+    ),
+  on: (event, listener) =>
+    Events.On(event, ({ data }) => {
+      listener(data);
+    }),
   openURL: openExternal,
 };

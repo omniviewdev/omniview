@@ -1,4 +1,14 @@
-import { Button, Field, FormActions, KeyValue, Notice, SectionCard, Select, Sheet, TextInput } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  FormActions,
+  KeyValue,
+  Notice,
+  SectionCard,
+  Select,
+  Sheet,
+  TextInput,
+} from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
 import { boundTo } from './core/bindings';
 import { bindingsOf } from './core/read';
@@ -19,7 +29,11 @@ const LABEL_BYTES = 256;
 /** A way a person chose, for the slot they chose it for. */
 type Accepted = { readonly row: SlotRow; readonly offered: Offered };
 
-type SuggestedProps = { readonly row: SlotRow; readonly snapshot: CredentialsSnapshot; readonly store: CredentialsStore };
+type SuggestedProps = {
+  readonly row: SlotRow;
+  readonly snapshot: CredentialsSnapshot;
+  readonly store: CredentialsStore;
+};
 
 /**
  * The suggestions of the slot on screen and the sheet of the one a person chose. The sheet stays while the slot it was chosen for is on screen, also once something is bound to it: that it was bound meanwhile is what the sheet then says.
@@ -106,14 +120,16 @@ function SuggestedBlock({ row, snapshot, store, onAccept }: BlockProps) {
   }
 
   const { ways, leftOut, unanswered } = slotWaysOf(asked.answer, row.slot);
-  const offered = ways.flatMap((way) =>
-    offeredOf(way, {
-      plugin,
-      rows,
-      issuers,
-      pluginName: (id) => offering.find((entry) => entry.id === id)?.name,
-      connectionName: (of, key) => connectionsOf(of).find((choice) => choice.key === key)?.name,
-    }) ?? []);
+  const offered = ways.flatMap(
+    (way) =>
+      offeredOf(way, {
+        plugin,
+        rows,
+        issuers,
+        pluginName: (id) => offering.find((entry) => entry.id === id)?.name,
+        connectionName: (of, key) => connectionsOf(of).find((choice) => choice.key === key)?.name,
+      }) ?? [],
+  );
   const unshown = leftOut + ways.length - offered.length;
   if (offered.length === 0 && unshown === 0) {
     return <Place line={unanswered ? SUGGESTED.unanswered : SUGGESTED.none} />;
@@ -186,7 +202,11 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
     const making: Making = async (client) => {
       if (id === undefined) {
         // Nothing is made for a slot that is bound by now; the store says what it holds.
-        if (bindingsOf(await client.bindings(row.plugin, row.connection, new AbortController().signal)).some((entry) => !entry.damaged && entry.slot === row.slot)) {
+        if (
+          bindingsOf(
+            await client.bindings(row.plugin, row.connection, new AbortController().signal),
+          ).some((entry) => !entry.damaged && entry.slot === row.slot)
+        ) {
           return '';
         }
 
@@ -194,7 +214,9 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
           issuerPlugin: way.issuerPlugin,
           issuer: way.issuer,
           parameters: { candidate: way.candidate, maxLeaseSeconds: secondsOf(lease) ?? 0 },
-          issuerParameters: Object.fromEntries(way.settings.map((setting) => [setting.name, setting.sent])),
+          issuerParameters: Object.fromEntries(
+            way.settings.map((setting) => [setting.name, setting.sent]),
+          ),
           inputs: {},
           label: label.trim(),
         });
@@ -203,17 +225,19 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
       return id;
     };
 
-    void store.bind(row.plugin, row.connection, row.slot, making, 'next-start', '').then((result) => {
-      setPending(false);
-      setMade(id);
-      if (result.kind === 'done') {
-        onClose();
-      } else if (result.kind === 'refused') {
-        setFailure(result.text);
-      } else {
-        setTold({ now: result.now });
-      }
-    });
+    void store
+      .bind(row.plugin, row.connection, row.slot, making, 'next-start', '')
+      .then((result) => {
+        setPending(false);
+        setMade(id);
+        if (result.kind === 'done') {
+          onClose();
+        } else if (result.kind === 'refused') {
+          setFailure(result.text);
+        } else {
+          setTold({ now: result.now });
+        }
+      });
   };
 
   // Cancel waits for the host as Close and Escape do.
@@ -233,7 +257,18 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="suggested-sheet"
-      footer={<FormActions lead={<span>{SUGGESTED.next}</span>} cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: made === undefined ? SUGGESTED.create : SUGGESTED.bind, onSelect: submit, busy: pending, disabledReason: moved ? BIND.moved.off : undefined }} />}
+      footer={
+        <FormActions
+          lead={<span>{SUGGESTED.next}</span>}
+          cancel={{ label: 'Cancel', onSelect: cancel }}
+          primary={{
+            label: made === undefined ? SUGGESTED.create : SUGGESTED.bind,
+            onSelect: submit,
+            busy: pending,
+            disabledReason: moved ? BIND.moved.off : undefined,
+          }}
+        />
+      }
     >
       {moved ? (
         <Notice tone="warning" data-cu-part="moved">
@@ -241,25 +276,53 @@ function SuggestedSheet({ accepted, snapshot, store, onClose }: SheetProps) {
         </Notice>
       ) : null}
       <SectionCard title={SUGGESTED.title} level={3} pad>
-        <KeyValue rows={[{ label: SUGGESTED.facts.target, value: `${row.name}, ${row.slotTitle}` }, ...offered.facts]} />
+        <KeyValue
+          rows={[
+            { label: SUGGESTED.facts.target, value: `${row.name}, ${row.slotTitle}` },
+            ...offered.facts,
+          ]}
+        />
         {offered.why === '' ? null : <p>{offered.why}</p>}
       </SectionCard>
       {binds ? null : (
         <SectionCard title={ISSUED.sections.credential} level={3} pad>
-          <Field label={ISSUED.fields.name} required lane message={tried && labelled !== undefined ? { kind: 'error', text: labelled } : undefined}>
+          <Field
+            label={ISSUED.fields.name}
+            required
+            lane
+            message={
+              tried && labelled !== undefined ? { kind: 'error', text: labelled } : undefined
+            }
+          >
             <TextInput value={label} onValueChange={setLabel} disabledReason={settled} />
           </Field>
           <Field label={ISSUED.fields.lease}>
-            <Select value={leaseChoice} onValueChange={setLeaseChoice} options={[...ISSUED.leases, ISSUED.custom]} disabledReason={settled} />
+            <Select
+              value={leaseChoice}
+              onValueChange={setLeaseChoice}
+              options={[...ISSUED.leases, ISSUED.custom]}
+              disabledReason={settled}
+            />
           </Field>
           {leaseChoice === 'custom' ? (
-            <Field label={ISSUED.fields.seconds} required lane message={leased !== undefined && (tried || seconds !== '') ? { kind: 'error', text: leased } : undefined}>
+            <Field
+              label={ISSUED.fields.seconds}
+              required
+              lane
+              message={
+                leased !== undefined && (tried || seconds !== '')
+                  ? { kind: 'error', text: leased }
+                  : undefined
+              }
+            >
               <TextInput value={seconds} onValueChange={setSeconds} disabledReason={settled} />
             </Field>
           ) : null}
         </SectionCard>
       )}
-      {binds || made === undefined || pending ? null : <Notice tone="warning">{SUGGESTED.made}</Notice>}
+      {binds || made === undefined || pending ? null : (
+        <Notice tone="warning">{SUGGESTED.made}</Notice>
+      )}
       {failure === undefined ? null : <Notice tone="error">{failure}</Notice>}
     </Sheet>
   );

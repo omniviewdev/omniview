@@ -1,4 +1,15 @@
-import type { Availability, Contributions, Description, Destination, Json, Route, RouteInput, Tab, TabId, TabsState } from './types';
+import type {
+  Availability,
+  Contributions,
+  Description,
+  Destination,
+  Json,
+  Route,
+  RouteInput,
+  Tab,
+  TabId,
+  TabsState,
+} from './types';
 import { createTabsStore, type TabsStore, type TabsStoreOptions } from './store';
 
 // Test support only: nothing in the model imports this file.
@@ -18,7 +29,8 @@ export type FixturePlugin = {
   readonly home?: () => RouteInput | undefined;
 };
 
-const sentence = (text: string): string => (text === '' ? '' : text[0]?.toUpperCase() + text.slice(1));
+const sentence = (text: string): string =>
+  text === '' ? '' : text[0]?.toUpperCase() + text.slice(1);
 const text = (value: Json | undefined): string => (typeof value === 'string' ? value : '');
 
 const host: FixturePlugin = {
@@ -26,8 +38,18 @@ const host: FixturePlugin = {
   name: 'Omniview',
   // A host page says no plugin name and no path (ch16 X7): its tab reads as its title alone.
   describe: (route) => {
-    const titles: Record<string, string> = { home: 'Home', settings: 'Settings', plugins: 'Plugins', devtools: 'Developer Tools' };
-    return { title: titles[route.contribution] ?? sentence(route.contribution), icon: 'house', path: [], singleton: route.contribution !== 'home' };
+    const titles: Record<string, string> = {
+      home: 'Home',
+      settings: 'Settings',
+      plugins: 'Plugins',
+      devtools: 'Developer Tools',
+    };
+    return {
+      title: titles[route.contribution] ?? sentence(route.contribution),
+      icon: 'house',
+      path: [],
+      singleton: route.contribution !== 'home',
+    };
   },
   home: () => ({ plugin: 'host', contribution: 'home' }),
 };
@@ -52,7 +74,11 @@ const cloud: FixturePlugin = {
     };
   },
   complete: (route, from) => {
-    if (route.params.region !== undefined || from?.plugin !== 'cloud' || from.params.region === undefined) {
+    if (
+      route.params.region !== undefined ||
+      from?.plugin !== 'cloud' ||
+      from.params.region === undefined
+    ) {
       return route;
     }
 
@@ -76,7 +102,15 @@ const stack: FixturePlugin = {
       pluginName: 'Stack',
       context: {
         plugin: { id: 'stack', name: 'Stack', icon: { glyph: 'layers', tone: 'blue' } },
-        ...(connection ? { connection: { id: connection, name: `${connection} (north)`, visual: `conn:stack/${connection}` } } : {}),
+        ...(connection
+          ? {
+              connection: {
+                id: connection,
+                name: `${connection} (north)`,
+                visual: `conn:stack/${connection}`,
+              },
+            }
+          : {}),
         ...(isObject ? { resource: { kind: 'Service', name } } : {}),
       },
       scope: connection ? { id: connection, label: connection } : undefined,
@@ -86,7 +120,11 @@ const stack: FixturePlugin = {
     };
   },
   complete: (route, from) => {
-    if (route.params.connection !== undefined || from?.plugin !== 'stack' || from.params.connection === undefined) {
+    if (
+      route.params.connection !== undefined ||
+      from?.plugin !== 'stack' ||
+      from.params.connection === undefined
+    ) {
       return route;
     }
 
@@ -100,7 +138,13 @@ const access: FixturePlugin = {
   name: 'Access plugin',
   describe: (route) => {
     const item = text(route.params.item);
-    return { title: item === 'u-9' ? 'alice.chen' : 'Users', icon: 'user', pluginName: 'Access plugin', path: ['IAM', 'Users', ...(item ? [item] : [])], key: `${route.contribution}|${item}` };
+    return {
+      title: item === 'u-9' ? 'alice.chen' : 'Users',
+      icon: 'user',
+      pluginName: 'Access plugin',
+      path: ['IAM', 'Users', ...(item ? [item] : [])],
+      key: `${route.contribution}|${item}`,
+    };
   },
 };
 
@@ -125,16 +169,35 @@ const broken: FixturePlugin = {
 const service = (id: string, label: string): FixturePlugin => ({
   id,
   name: 'Cloud',
-  describe: () => ({ title: 'Instances', icon: 'server', pluginName: 'Cloud', path: [label, 'Instances'] }),
+  describe: () => ({
+    title: 'Instances',
+    icon: 'server',
+    pluginName: 'Cloud',
+    path: [label, 'Instances'],
+  }),
   home: () => ({ plugin: id, contribution: 'instances' }),
 });
 
-export const FIXTURE_PLUGINS: readonly FixturePlugin[] = [host, cloud, stack, access, broken, service('compute', 'COMPUTE'), service('database', 'DATABASE')];
+export const FIXTURE_PLUGINS: readonly FixturePlugin[] = [
+  host,
+  cloud,
+  stack,
+  access,
+  broken,
+  service('compute', 'COMPUTE'),
+  service('database', 'DATABASE'),
+];
 
 export type World = {
   readonly contributions: Contributions;
   /** Every question the model asked, so a test can prove an operation asks a fixed number of them. */
-  readonly calls: { describe: number; availability: number; complete: number; restore: number; home: number };
+  readonly calls: {
+    describe: number;
+    availability: number;
+    complete: number;
+    restore: number;
+    home: number;
+  };
   /** What a plugin reports; `undefined` clears it. */
   readonly report: (plugin: string, availability: Availability | undefined) => void;
   readonly install: (plugin: FixturePlugin) => () => void;
@@ -148,7 +211,9 @@ export type World = {
 };
 
 export function makeWorld(): World {
-  const plugins = new Map<string, FixturePlugin>(FIXTURE_PLUGINS.map((plugin) => [plugin.id, plugin]));
+  const plugins = new Map<string, FixturePlugin>(
+    FIXTURE_PLUGINS.map((plugin) => [plugin.id, plugin]),
+  );
   const reports = new Map<string, Availability>();
   const titles = new Map<string, (route: Route, original: string) => string>();
   const listeners = new Set<() => void>();
@@ -179,7 +244,9 @@ export function makeWorld(): World {
     complete: (route, context) => {
       calls.complete += 1;
       const plugin = plugins.get(route.plugin);
-      return plugin?.complete ? plugin.complete(route, context.from?.kind === undefined ? context.from : undefined) : route;
+      return plugin?.complete
+        ? plugin.complete(route, context.from?.kind === undefined ? context.from : undefined)
+        : route;
     },
     restore: (route) => {
       calls.restore += 1;
@@ -235,13 +302,28 @@ export function makeWorld(): World {
 }
 
 /** Destinations, written the short way. */
-export const dest = (plugin: string, contribution: string, params?: Readonly<Record<string, Json | undefined>>, reveal?: Json): Destination => ({
+export const dest = (
+  plugin: string,
+  contribution: string,
+  params?: Readonly<Record<string, Json | undefined>>,
+  reveal?: Json,
+): Destination => ({
   route: params ? { plugin, contribution, params } : { plugin, contribution },
   ...(reveal === undefined ? {} : { reveal }),
 });
-export const hostPage = (contribution: string, params?: Readonly<Record<string, Json | undefined>>, reveal?: Json): Destination => dest('host', contribution, params, reveal);
-export const cloudPage = (contribution: string, params?: Readonly<Record<string, Json | undefined>>): Destination => dest('cloud', contribution, params);
-export const stackPage = (contribution: string, params?: Readonly<Record<string, Json | undefined>>): Destination => dest('stack', contribution, params);
+export const hostPage = (
+  contribution: string,
+  params?: Readonly<Record<string, Json | undefined>>,
+  reveal?: Json,
+): Destination => dest('host', contribution, params, reveal);
+export const cloudPage = (
+  contribution: string,
+  params?: Readonly<Record<string, Json | undefined>>,
+): Destination => dest('cloud', contribution, params);
+export const stackPage = (
+  contribution: string,
+  params?: Readonly<Record<string, Json | undefined>>,
+): Destination => dest('stack', contribution, params);
 
 /** The id a result names; fails the test when the request did not end in `done`. */
 export function doneId(result: { readonly status: string; readonly id?: TabId }): TabId {
@@ -267,7 +349,9 @@ type PageTab = Omit<Tab, 'location' | 'history'> & {
   readonly history: Omit<Tab['history'], 'entries'> & { readonly entries: readonly Route[] };
 };
 
-const hasOnlyPages = (tab: Tab): tab is PageTab => tab.location.route.kind === undefined && tab.history.entries.every((route) => route.kind === undefined);
+const hasOnlyPages = (tab: Tab): tab is PageTab =>
+  tab.location.route.kind === undefined &&
+  tab.history.entries.every((route) => route.kind === undefined);
 
 /** The stock page fixtures should never produce a mounted view, including in their histories. */
 export function pageTabOf(h: { readonly state: () => TabsState }, id: TabId): PageTab {
@@ -300,7 +384,14 @@ export type Harness = {
 };
 
 /** A store over the fixture world with ids `t1`, `t2`, ...; the Home tab is open unless `home: false`. */
-export function boot(options: { readonly home?: boolean; readonly keepAlive?: TabsStoreOptions['keepAlive']; readonly initial?: TabsState; readonly world?: World } = {}): Harness {
+export function boot(
+  options: {
+    readonly home?: boolean;
+    readonly keepAlive?: TabsStoreOptions['keepAlive'];
+    readonly initial?: TabsState;
+    readonly world?: World;
+  } = {},
+): Harness {
   const world = options.world ?? makeWorld();
   world.setHome(options.home ?? true);
   const preferences: Harness['preferences'] = { openResults: 'smart', reusePreview: true };

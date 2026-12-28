@@ -1,10 +1,28 @@
-import { Button, GroupHeader, Notice, NumberInput, Select, SettingsRow, Stack, Status, Toggle } from '@omniviewdev/kit';
+import {
+  Button,
+  GroupHeader,
+  Notice,
+  NumberInput,
+  Select,
+  SettingsRow,
+  Stack,
+  Status,
+  Toggle,
+} from '@omniviewdev/kit';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
 import { useHeldDraft } from '../../useHeldDraft';
 import { failureText } from '../model/failureText';
-import { claudeCommand, MAX_PORT, MIN_PORT, type AgentClientSetup, type AgentServerClient, type AgentServerState, type ContextSharing } from '../model/agentServer';
+import {
+  claudeCommand,
+  MAX_PORT,
+  MIN_PORT,
+  type AgentClientSetup,
+  type AgentServerClient,
+  type AgentServerState,
+  type ContextSharing,
+} from '../model/agentServer';
 import { changingText } from '../model/agentAccess';
 import { ReachControl } from './AgentAccess';
 import styles from './AgentAccess.module.css';
@@ -49,23 +67,44 @@ const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label:
   { kind: 'token', label: 'Copy token' },
 ];
 
-export default function AgentServer({ level, client = hostAgentServer, children }: AgentServerProps) {
+export default function AgentServer({
+  level,
+  client = hostAgentServer,
+  children,
+}: AgentServerProps) {
   // A hidden window draws nothing and listens to nothing.
   const shown = useContext(SettingsWindowShown);
   // What is typed for the port and not applied yet: it stays while the window is hidden.
   const [port, setPort] = useState<string>();
   useHeldDraft(port === undefined || port === '' ? undefined : 'Agent server port');
-  return shown ? <Server level={level} client={client} port={port} setPort={setPort}>{children}</Server> : null;
+  return shown ? (
+    <Server level={level} client={client} port={port} setPort={setPort}>
+      {children}
+    </Server>
+  ) : null;
 }
 
 /** What keeps a server that is on from listening; that it listens is said by the switch alone. */
 function stateOf(state: AgentServerState): Message | undefined {
-  return !state.enabled || state.running ? undefined : state.error === '' ? { kind: 'info', text: 'Starting' } : { kind: 'error', text: `Couldn’t start: ${state.error}` };
+  return !state.enabled || state.running
+    ? undefined
+    : state.error === ''
+      ? { kind: 'info', text: 'Starting' }
+      : { kind: 'error', text: `Couldn’t start: ${state.error}` };
 }
 
-type PortDraft = { readonly port: string | undefined; readonly setPort: (port: string | undefined) => void };
+type PortDraft = {
+  readonly port: string | undefined;
+  readonly setPort: (port: string | undefined) => void;
+};
 
-function Server({ level, client, port, setPort, children }: AgentServerProps & PortDraft & { readonly client: AgentServerClient }) {
+function Server({
+  level,
+  client,
+  port,
+  setPort,
+  children,
+}: AgentServerProps & PortDraft & { readonly client: AgentServerClient }) {
   const [state, setState] = useState<AgentServerState>();
   const [stale, setStale] = useState(false);
   const reread = useRef<() => void>(() => undefined);
@@ -94,31 +133,34 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
       }
 
       reading = true;
-      void client.read().then(
-        (next) => {
-          if (live) {
-            // What was copied names the port that was: it is no longer said to have been copied.
-            if (readPort.current !== undefined && readPort.current !== next.port) {
-              setSaid((now) => new Map([...now].filter(([lane]) => lane !== 'copy')));
-            }
+      void client
+        .read()
+        .then(
+          (next) => {
+            if (live) {
+              // What was copied names the port that was: it is no longer said to have been copied.
+              if (readPort.current !== undefined && readPort.current !== next.port) {
+                setSaid((now) => new Map([...now].filter(([lane]) => lane !== 'copy')));
+              }
 
-            readPort.current = next.port;
-            setState(next);
-            setStale(false);
+              readPort.current = next.port;
+              setState(next);
+              setStale(false);
+            }
+          },
+          () => {
+            if (live) {
+              setStale(true);
+            }
+          },
+        )
+        .finally(() => {
+          reading = false;
+          if (live && changed) {
+            changed = false;
+            read();
           }
-        },
-        () => {
-          if (live) {
-            setStale(true);
-          }
-        },
-      ).finally(() => {
-        reading = false;
-        if (live && changed) {
-          changed = false;
-          read();
-        }
-      });
+        });
     };
 
     const stop = client.onChanged(read);
@@ -145,7 +187,13 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
   };
 
   /** Sends one change and reads again: nothing is shown as changed until the host says so. */
-  const change = async (control: Control, send: () => Promise<void>, failed: string, done?: string, refused?: string): Promise<void> => {
+  const change = async (
+    control: Control,
+    send: () => Promise<void>,
+    failed: string,
+    done?: string,
+    refused?: string,
+  ): Promise<void> => {
     setWaiting((now) => new Set(now).add(control));
     say(control, undefined);
     try {
@@ -161,13 +209,26 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
     }
   };
 
-  const retry = <Button size="row" onClick={() => {
-    reread.current();
-  }}>Retry</Button>;
+  const retry = (
+    <Button
+      size="row"
+      onClick={() => {
+        reread.current();
+      }}
+    >
+      Retry
+    </Button>
+  );
   if (state === undefined) {
     return (
       <Stack gap={12}>
-        {stale ? <Notice tone="error" live="alert" actions={retry}>Agent server unreadable</Notice> : <p role="status">Loading</p>}
+        {stale ? (
+          <Notice tone="error" live="alert" actions={retry}>
+            Agent server unreadable
+          </Notice>
+        ) : (
+          <p role="status">Loading</p>
+        )}
         {/* The connections keep their place among these, so that they stay what they were once the server has been read. */}
         {null}
         {children}
@@ -176,7 +237,8 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
   }
 
   const heading = level === 'h3' ? 3 : 4;
-  const held = (control: Control): string | undefined => (waiting.has(control) ? WAITING : undefined);
+  const held = (control: Control): string | undefined =>
+    waiting.has(control) ? WAITING : undefined;
   const clearPort = (): void => {
     setPort(undefined);
     say('port', undefined);
@@ -193,7 +255,12 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
     setPort(undefined);
     // The port it has is sent only to try it again, where the server could not take it.
     if (next !== state.port || state.error !== '') {
-      void change('port', async () => client.setPort(next), 'Couldn’t change the port', next === state.port ? undefined : PORT_CHANGED);
+      void change(
+        'port',
+        async () => client.setPort(next),
+        'Couldn’t change the port',
+        next === state.port ? undefined : PORT_CHANGED,
+      );
     }
   };
 
@@ -203,9 +270,17 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
 
   return (
     <Stack gap={12}>
-      {stale ? <Notice tone="warning" live="status" actions={retry}>May be out of date</Notice> : null}
+      {stale ? (
+        <Notice tone="warning" live="status" actions={retry}>
+          May be out of date
+        </Notice>
+      ) : null}
       <GroupHeader title="Agent Server" level={heading}>
-        <SettingsRow label="Agent server" disabledReason={held('enabled')} message={said.get('enabled') ?? stateOf(state)}>
+        <SettingsRow
+          label="Agent server"
+          disabledReason={held('enabled')}
+          message={said.get('enabled') ?? stateOf(state)}
+        >
           <Toggle
             checked={state.enabled}
             onCheckedChange={(on) => {
@@ -213,13 +288,23 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
             }}
           />
         </SettingsRow>
-        <SettingsRow label="Shared with agents" disabledReason={held('context')} message={said.get('context')}>
+        <SettingsRow
+          label="Shared with agents"
+          disabledReason={held('context')}
+          message={said.get('context')}
+        >
           <Select
             options={state.contextUnanswered ? WAITING_LEVELS : LEVELS}
             value={state.contextUnanswered ? UNANSWERED : state.contextSharing}
             width="normal"
             onValueChange={(next) => {
-              void change('context', async () => client.setContextSharing(next as ContextSharing), 'Couldn’t change it', undefined, 'Not changed.');
+              void change(
+                'context',
+                async () => client.setContextSharing(next as ContextSharing),
+                'Couldn’t change it',
+                undefined,
+                'Not changed.',
+              );
             }}
           />
         </SettingsRow>
@@ -227,9 +312,19 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
       <GroupHeader title="Connections" level={heading}>
         <SettingsRow label="Default" disabledReason={held('default')} message={said.get('default')}>
           <span className={styles.reach}>
-            <ReachControl label="Default" value={state.defaultReach} busy={waiting.has('default')} only={state.defaultReach === 'change' ? undefined : ['never', 'read']} onChange={(reach) => {
-              void change('default', async () => client.setDefaultReach(reach), 'Couldn’t change the default');
-            }} />
+            <ReachControl
+              label="Default"
+              value={state.defaultReach}
+              busy={waiting.has('default')}
+              only={state.defaultReach === 'change' ? undefined : ['never', 'read']}
+              onChange={(reach) => {
+                void change(
+                  'default',
+                  async () => client.setDefaultReach(reach),
+                  'Couldn’t change the default',
+                );
+              }}
+            />
             {changing === undefined ? null : <Status role="attention">{changing}</Status>}
           </span>
         </SettingsRow>
@@ -250,25 +345,58 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
             onCommit={commitPort}
             onBlur={() => {
               // Where the window itself loses the focus the field stays the focused element: nothing is asked then.
-              if (port !== undefined && document.activeElement?.getAttribute('role') !== 'spinbutton') {
+              if (
+                port !== undefined &&
+                document.activeElement?.getAttribute('role') !== 'spinbutton'
+              ) {
                 commitPort(port);
               }
             }}
             onRevert={clearPort}
           />
         </SettingsRow>
-        <pre className={styles.setup} data-ov-selectable>{claudeCommand(state.endpoint)}</pre>
+        <pre className={styles.setup} data-ov-selectable>
+          {claudeCommand(state.endpoint)}
+        </pre>
         <span className={styles.actions}>
           {COMMANDS.map(({ kind, label }) => (
-            <Button key={kind} size="row" icon="copy" disabledReason={held('copy')} onClick={() => {
-              void change('copy', async () => client.copy(kind), 'Couldn’t copy', 'Copied', 'Not copied');
-            }}>{label}</Button>
+            <Button
+              key={kind}
+              size="row"
+              icon="copy"
+              disabledReason={held('copy')}
+              onClick={() => {
+                void change(
+                  'copy',
+                  async () => client.copy(kind),
+                  'Couldn’t copy',
+                  'Copied',
+                  'Not copied',
+                );
+              }}
+            >
+              {label}
+            </Button>
           ))}
-          <Button size="row" icon="rotate-ccw" disabledReason={held('token')} onClick={() => {
-            void change('token', async () => client.rotateToken(), 'Couldn’t rotate the token', 'Set up clients again');
-          }}>Rotate token</Button>
+          <Button
+            size="row"
+            icon="rotate-ccw"
+            disabledReason={held('token')}
+            onClick={() => {
+              void change(
+                'token',
+                async () => client.rotateToken(),
+                'Couldn’t rotate the token',
+                'Set up clients again',
+              );
+            }}
+          >
+            Rotate token
+          </Button>
         </span>
-        <span role="status" className={styles.note}>{clientSaid?.text ?? ''}</span>
+        <span role="status" className={styles.note}>
+          {clientSaid?.text ?? ''}
+        </span>
       </GroupHeader>
       {state.graphReads ? (
         <SettingsRow label="Graph reads" disabledReason={held('graph')}>
@@ -282,12 +410,26 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
       ) : null}
       {state.widerConnections > 0 || state.looserToolChoices > 0 || state.resetChangesPreset ? (
         <span className={styles.actions}>
-          <Button size="row" icon="rotate-ccw" disabledReason={held('tools')} onClick={() => {
-            void change('tools', async () => client.resetTools(), 'Couldn’t reset the tools', 'Reset');
-          }}>Reset tools to Read</Button>
+          <Button
+            size="row"
+            icon="rotate-ccw"
+            disabledReason={held('tools')}
+            onClick={() => {
+              void change(
+                'tools',
+                async () => client.resetTools(),
+                'Couldn’t reset the tools',
+                'Reset',
+              );
+            }}
+          >
+            Reset tools to Read
+          </Button>
         </span>
       ) : null}
-      <span ref={toolsStatus} tabIndex={-1} role="status" className={styles.note}>{toolsSaid?.text ?? ''}</span>
+      <span ref={toolsStatus} tabIndex={-1} role="status" className={styles.note}>
+        {toolsSaid?.text ?? ''}
+      </span>
     </Stack>
   );
 }

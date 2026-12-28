@@ -22,12 +22,26 @@ export type ClearLineProps = {
   readonly compaction: ReactNode;
 };
 
-export function ClearLine({ view, connection, blocked, working, onRetry, onStop, compaction }: ClearLineProps) {
+export function ClearLine({
+  view,
+  connection,
+  blocked,
+  working,
+  onRetry,
+  onStop,
+  compaction,
+}: ClearLineProps) {
   const { mark } = view;
   return (
     <div className={styles.line} data-ov-part="clear-line" data-ov-state={view.state}>
       <span className={styles.state}>
-        <Badge icon={mark.icon} tone={mark.tone} spin={mark.spin} label={mark.label} detail={mark.detail} />
+        <Badge
+          icon={mark.icon}
+          tone={mark.tone}
+          spin={mark.spin}
+          label={mark.label}
+          detail={mark.detail}
+        />
         {/* The word says what the mark's name says, so a screen reader is given it once. */}
         <span className={styles.word} data-ov-part="state-word" aria-hidden="true">
           {mark.word}
@@ -41,7 +55,11 @@ export function ClearLine({ view, connection, blocked, working, onRetry, onStop,
         )}
         {view.bar === undefined ? null : (
           <span className={styles.bar}>
-            <ProgressBar label={CLEAR.progress} value="indeterminate" paused={view.bar === 'paused'} />
+            <ProgressBar
+              label={CLEAR.progress}
+              value="indeterminate"
+              paused={view.bar === 'paused'}
+            />
           </span>
         )}
         {view.time === undefined ? null : (
@@ -52,12 +70,23 @@ export function ClearLine({ view, connection, blocked, working, onRetry, onStop,
       </span>
       <span className={styles.actions}>
         {view.failure === undefined ? null : (
-          <Button size="row" busy={working} description={CLEAR.describe(CLEAR.retry, connection)} disabledReason={blocked} onClick={onRetry}>
+          <Button
+            size="row"
+            busy={working}
+            description={CLEAR.describe(CLEAR.retry, connection)}
+            disabledReason={blocked}
+            onClick={onRetry}
+          >
             {CLEAR.retry}
           </Button>
         )}
         {view.stoppable ? (
-          <Button size="row" description={CLEAR.describeStop(connection)} disabledReason={blocked} onClick={onStop}>
+          <Button
+            size="row"
+            description={CLEAR.describeStop(connection)}
+            disabledReason={blocked}
+            onClick={onStop}
+          >
             {CLEAR.stop}
           </Button>
         ) : null}

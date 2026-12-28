@@ -9,53 +9,192 @@
 /** The parts of the page. `mock` is relative to the whole document; the mock's Settings page is `.settings-page` in the island, its sidebar `.settings-nav`. */
 export const PARTS = [
   { name: 'nav', mock: '.settings-nav', shell: '[data-settings-part="nav"]' },
-  { name: 'navFirst', mock: '.settings-nav .tree__row[data-key="appearance"]', shell: '[data-settings-part="nav"] [data-ov-id="appearance"]' },
-  { name: 'navSecond', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="nav"] [data-ov-id="general"]' },
-  { name: 'navThird', mock: '.settings-nav .tree__row[data-key="editor"]', shell: '[data-settings-part="nav"] [data-ov-id="editor"]' },
-  { name: 'navSelected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]' },
-  { name: 'rowTitle', mock: '.settings-page .setting-row .setting-row__title', shell: '[data-settings-row] [data-ov-part="label"]' },
-  { name: 'rowText', mock: '.settings-page .setting-row .setting-row__text', shell: '[data-settings-row] [data-ov-part="text"]' },
+  {
+    name: 'navFirst',
+    mock: '.settings-nav .tree__row[data-key="appearance"]',
+    shell: '[data-settings-part="nav"] [data-ov-id="appearance"]',
+  },
+  {
+    name: 'navSecond',
+    mock: '.settings-nav .tree__row[data-key="general"]',
+    shell: '[data-settings-part="nav"] [data-ov-id="general"]',
+  },
+  {
+    name: 'navThird',
+    mock: '.settings-nav .tree__row[data-key="editor"]',
+    shell: '[data-settings-part="nav"] [data-ov-id="editor"]',
+  },
+  {
+    name: 'navSelected',
+    mock: '.settings-nav .tree__row[aria-selected="true"]',
+    shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]',
+  },
+  {
+    name: 'rowTitle',
+    mock: '.settings-page .setting-row .setting-row__title',
+    shell: '[data-settings-row] [data-ov-part="label"]',
+  },
+  {
+    name: 'rowText',
+    mock: '.settings-page .setting-row .setting-row__text',
+    shell: '[data-settings-row] [data-ov-part="text"]',
+  },
   { name: 'page', mock: '.settings-page', shell: '[data-settings-part="page"]' },
-  { name: 'heading', mock: '.settings-page .heading', shell: '[data-settings-part="page"] > header' },
-  { name: 'titleLine', mock: '.settings-page .heading h1', shell: '[data-settings-part="page"] > header > :first-child' },
-  { name: 'headerDivider', mock: '.settings-page .heading', shell: '[data-settings-part="header-divider"]' },
+  {
+    name: 'heading',
+    mock: '.settings-page .heading',
+    shell: '[data-settings-part="page"] > header',
+  },
+  {
+    name: 'titleLine',
+    mock: '.settings-page .heading h1',
+    shell: '[data-settings-part="page"] > header > :first-child',
+  },
+  {
+    name: 'headerDivider',
+    mock: '.settings-page .heading',
+    shell: '[data-settings-part="header-divider"]',
+  },
   { name: 'content', mock: '.settings-page', shell: '[data-settings-part="content"]' },
-  { name: 'title', mock: '.settings-page .heading h1', shell: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3)' },
-  { name: 'subtitle', mock: '.settings-page .heading .subtitle', shell: '[data-settings-part="page"] > header > p' },
+  {
+    name: 'title',
+    mock: '.settings-page .heading h1',
+    shell: '[data-settings-part="page"] > header > :first-child > :is(h1, h2, h3)',
+  },
+  {
+    name: 'subtitle',
+    mock: '.settings-page .heading .subtitle',
+    shell: '[data-settings-part="page"] > header > p',
+  },
   // Every host page is grouped: a titled separator (the kit's GroupHeader) over its rows, which start one indentation step in from the title.
-  { name: 'sectionHead', mock: '.settings-page .form-section__head', shell: '[data-settings-group] > [data-ov-part="bar"]' },
+  {
+    name: 'sectionHead',
+    mock: '.settings-page .form-section__head',
+    shell: '[data-settings-group] > [data-ov-part="bar"]',
+  },
   { name: 'list', mock: '.settings-page .setting-list', shell: '[data-settings-part="rows"]' },
   { name: 'row', all: true, mock: '.settings-page .setting-row', shell: '[data-settings-row]' },
   // The mock's states sit under its unchanged header. In the shell, loading and failure replace the body; an empty inventory keeps the sidebar and reports the state in the content pane.
   { name: 'state', mock: '.settings-state', shell: '[data-settings-state]' },
   { name: 'stateStack', mock: '.settings-state > .empty2', shell: '[data-settings-state]' },
-  { name: 'stateTitle', mock: '.settings-state .empty2 > b', shell: '[data-settings-state] > :nth-child(1)' },
-  { name: 'stateText', mock: '.settings-state .empty2 > .tiny', shell: '[data-settings-state] > :nth-child(2)' },
-  { name: 'stateButton', mock: '.settings-state .empty2 > button', shell: '[data-settings-part="retry"]' },
+  {
+    name: 'stateTitle',
+    mock: '.settings-state .empty2 > b',
+    shell: '[data-settings-state] > :nth-child(1)',
+  },
+  {
+    name: 'stateText',
+    mock: '.settings-state .empty2 > .tiny',
+    shell: '[data-settings-state] > :nth-child(2)',
+  },
+  {
+    name: 'stateButton',
+    mock: '.settings-state .empty2 > button',
+    shell: '[data-settings-part="retry"]',
+  },
   { name: 'skeleton', mock: '.settings-state .skeleton', shell: '[data-settings-state="loading"]' },
-  { name: 'skeletonBar', all: true, mock: '.settings-state .skeleton__bar', shell: '[data-settings-part="never"]' },
+  {
+    name: 'skeletonBar',
+    all: true,
+    mock: '.settings-state .skeleton__bar',
+    shell: '[data-settings-part="never"]',
+  },
 ];
 
 /** The paint of the parts, exactly: which computed properties are read of which part (the first element, or the `index`-th of an `all` part). A colour is read as the engine computes it (`rgb(...)`), so the two sides compare as strings. */
 export const STYLES = [
-  { name: 'navFirst', props: ['color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'lineHeight', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'] },
-  { name: 'navSelected', props: ['color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'lineHeight'] },
-  { name: 'title', props: ['color', 'fontSize', 'fontWeight', 'lineHeight', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom'] },
-  { name: 'subtitle', props: ['color', 'fontSize', 'fontWeight', 'lineHeight', 'marginTop', 'marginBottom', 'whiteSpace', 'overflowX', 'textOverflow'] },
+  {
+    name: 'navFirst',
+    props: [
+      'color',
+      'backgroundColor',
+      'borderTopLeftRadius',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'paddingLeft',
+      'paddingRight',
+      'paddingTop',
+      'paddingBottom',
+    ],
+  },
+  {
+    name: 'navSelected',
+    props: [
+      'color',
+      'backgroundColor',
+      'borderTopLeftRadius',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+    ],
+  },
+  {
+    name: 'title',
+    props: [
+      'color',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'paddingTop',
+      'paddingBottom',
+      'marginTop',
+      'marginBottom',
+    ],
+  },
+  {
+    name: 'subtitle',
+    props: [
+      'color',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'marginTop',
+      'marginBottom',
+      'whiteSpace',
+      'overflowX',
+      'textOverflow',
+    ],
+  },
   { name: 'heading', props: ['marginBottom'] },
   { name: 'row', index: 0, props: ['boxShadow', 'borderTopWidth'] },
   { name: 'row', index: 1, props: ['boxShadow', 'borderTopWidth'] },
   { name: 'stateTitle', props: ['color', 'fontSize', 'fontWeight', 'lineHeight'] },
   { name: 'stateText', props: ['color', 'fontSize', 'fontWeight', 'lineHeight'] },
-  { name: 'stateButton', props: ['color', 'backgroundColor', 'borderTopColor', 'borderTopWidth', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'lineHeight', 'paddingLeft', 'columnGap'] },
-  { name: 'stateStack', props: ['rowGap', 'color', 'textAlign', 'alignItems', 'justifyContent', 'flexDirection'] },
+  {
+    name: 'stateButton',
+    props: [
+      'color',
+      'backgroundColor',
+      'borderTopColor',
+      'borderTopWidth',
+      'borderTopLeftRadius',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'paddingLeft',
+      'columnGap',
+    ],
+  },
+  {
+    name: 'stateStack',
+    props: ['rowGap', 'color', 'textAlign', 'alignItems', 'justifyContent', 'flexDirection'],
+  },
 ];
 
 /** The rows of the navigation whose paint is read in each state: one that is another page, and the one that is on screen. The Core group's rows. */
 export const NAV_STATES = [
   // Measure the selected row first: focusing the other page can make it current.
-  { name: 'selected', mock: '.settings-nav .tree__row[aria-selected="true"]', shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]' },
-  { name: 'other', mock: '.settings-nav .tree__row[data-key="general"]', shell: '[data-settings-part="nav"] [data-ov-id="general"]' },
+  {
+    name: 'selected',
+    mock: '.settings-nav .tree__row[aria-selected="true"]',
+    shell: '[data-settings-part="nav"] [data-ov-id][aria-selected="true"]',
+  },
+  {
+    name: 'other',
+    mock: '.settings-nav .tree__row[data-key="general"]',
+    shell: '[data-settings-part="nav"] [data-ov-id="general"]',
+  },
 ];
 
 /** Reads every part of `parts` from the page on one `side` ('mock' or 'shell'): `{ [name]: [[x, y, w, h], ...] }` in viewport px, to 0.01, `[]` for a part that is not there. */
@@ -70,7 +209,9 @@ export function readParts(page, parts, side) {
       const out = {};
       for (const spec of specs) {
         const selector = which === 'mock' ? spec.mock : spec.shell;
-        out[spec.name] = spec.all ? [...document.querySelectorAll(selector)].map(rect) : [document.querySelector(selector)].filter(Boolean).map(rect);
+        out[spec.name] = spec.all
+          ? [...document.querySelectorAll(selector)].map(rect)
+          : [document.querySelector(selector)].filter(Boolean).map(rect);
       }
       return out;
     },
@@ -90,7 +231,8 @@ export function readStyles(page, parts, side) {
         const element = [...document.querySelectorAll(selector)][style.index ?? 0];
         if (element === undefined) continue;
         const computed = getComputedStyle(element);
-        out[style.index === undefined ? style.name : `${style.name}#${style.index}`] = Object.fromEntries(style.props.map((prop) => [prop, computed[prop]]));
+        out[style.index === undefined ? style.name : `${style.name}#${style.index}`] =
+          Object.fromEntries(style.props.map((prop) => [prop, computed[prop]]));
       }
       return out;
     },
@@ -114,7 +256,9 @@ export async function readNavStates(page, side) {
       continue;
     }
     for (const state of ['rest', 'hover', 'focus']) {
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+      );
       await page.mouse.move(1, 1);
       if (state === 'hover') {
         const box = await handle.boundingBox();
@@ -130,11 +274,18 @@ export async function readNavStates(page, side) {
       out[target.name][state] = await handle.evaluate((element) => {
         const cs = getComputedStyle(element);
         return {
-          matches: { hover: element.matches(':hover'), focus: document.activeElement === element, focusVisible: element.matches(':focus-visible') },
+          matches: {
+            hover: element.matches(':hover'),
+            focus: document.activeElement === element,
+            focusVisible: element.matches(':focus-visible'),
+          },
           color: cs.color,
           fill: cs.backgroundColor,
           radius: cs.borderTopLeftRadius,
-          outline: cs.outlineStyle === 'none' ? 'none' : `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} offset ${cs.outlineOffset}`,
+          outline:
+            cs.outlineStyle === 'none'
+              ? 'none'
+              : `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} offset ${cs.outlineOffset}`,
         };
       });
     }

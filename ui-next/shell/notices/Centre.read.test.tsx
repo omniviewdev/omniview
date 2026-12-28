@@ -9,27 +9,43 @@ afterEach(teardown);
 
 const bell = (): HTMLElement => screen.getByRole('button', { name: /^Notifications/ });
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Notifications' });
-const rows = (): HTMLElement[] => [...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]')];
+const rows = (): HTMLElement[] => [
+  ...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]'),
+];
 const unread = (m: MountedWindow): number => m.f.store.getSnapshot().counts.unread;
-const toasts = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-notices-part="toast"]')];
+const toasts = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[data-notices-part="toast"]'),
+];
 
 /** Lays the list out: 90 px of it are in view, `from` px down, and each row is 40 px. */
 function layOut(from = 0): (to: number) => void {
   let top = from;
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+    this: HTMLElement,
+  ) {
     const at = [...document.querySelectorAll('[data-notices-part="row"]')].indexOf(this);
-    return this.dataset.noticesPart === 'centreScroll' ? new DOMRect(0, 0, 400, 90) : at < 0 ? new DOMRect() : new DOMRect(0, at * 40 - top, 400, 40);
+    return this.dataset.noticesPart === 'centreScroll'
+      ? new DOMRect(0, 0, 400, 90)
+      : at < 0
+        ? new DOMRect()
+        : new DOMRect(0, at * 40 - top, 400, 40);
   });
   vi.spyOn(HTMLElement.prototype, 'scrollTop', 'get').mockImplementation(() => top);
   return (to) => {
     top = to;
     act(() => {
-      document.querySelector('[data-notices-part="centreScroll"]')?.dispatchEvent(new Event('scroll'));
+      document
+        .querySelector('[data-notices-part="centreScroll"]')
+        ?.dispatchEvent(new Event('scroll'));
     });
   };
 }
 
-const left = (m: MountedWindow): string[] => m.f.store.getSnapshot().recent.filter((record) => record.unread).map((record) => record.title);
+const left = (m: MountedWindow): string[] =>
+  m.f.store
+    .getSnapshot()
+    .recent.filter((record) => record.unread)
+    .map((record) => record.title);
 
 describe('what the centre reads', () => {
   const opened = async (count: number): Promise<MountedWindow> => {
@@ -52,7 +68,13 @@ describe('what the centre reads', () => {
     await m.pass(200);
     await m.flush();
     expect(left(m)).toEqual(['Notice 2', 'Notice 1', 'Notice 0']);
-    expect(rows().map((row) => row.hasAttribute('data-unread'))).toEqual([false, false, true, true, true]);
+    expect(rows().map((row) => row.hasAttribute('data-unread'))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
     scroll(80);
     await m.pass(1100);
     expect(left(m)).toEqual(['Notice 0']);
@@ -68,10 +90,33 @@ describe('what the centre reads', () => {
     const m = mountWindow({ timers: true });
     const read = vi.fn();
     const told = (id: string, at: number, pile?: string) => ({
-      id, pile, source: 'acme', from: { id: 'acme', name: 'Acme' }, title: id, detail: '', severity: 'error' as const, at: Date.now() - 10_000 + at, read: false, asks: false, rank: 4 as const, toastOnly: false, actions: [],
+      id,
+      pile,
+      source: 'acme',
+      from: { id: 'acme', name: 'Acme' },
+      title: id,
+      detail: '',
+      severity: 'error' as const,
+      at: Date.now() - 10_000 + at,
+      read: false,
+      asks: false,
+      rank: 4 as const,
+      toastOnly: false,
+      actions: [],
     });
     act(() => {
-      m.f.store.drawRuns({ rows: () => [told('single', 9), ...Array.from({ length: 5 }, (_, index) => told(`m${String(index)}`, index, 'acme|error|process'))], subscribe: () => () => undefined, read, clear: vi.fn(), restore: vi.fn() });
+      m.f.store.drawRuns({
+        rows: () => [
+          told('single', 9),
+          ...Array.from({ length: 5 }, (_, index) =>
+            told(`m${String(index)}`, index, 'acme|error|process'),
+          ),
+        ],
+        subscribe: () => () => undefined,
+        read,
+        clear: vi.fn(),
+        restore: vi.fn(),
+      });
     });
     await m.flush();
     await m.user.click(bell());
@@ -143,7 +188,12 @@ describe('what the centre reads', () => {
     const run = vi.fn();
     const m = mountWindow();
     act(() => {
-      m.f.store.notify({ title: 'Timed out', severity: 'error', source: 'cloud', actions: [{ id: 'again', label: 'Retry', kind: 'retry', run }] });
+      m.f.store.notify({
+        title: 'Timed out',
+        severity: 'error',
+        source: 'cloud',
+        actions: [{ id: 'again', label: 'Retry', kind: 'retry', run }],
+      });
     });
     await m.flush();
     await m.user.click(bell());
@@ -173,7 +223,12 @@ describe('the toast stack while the centre is open', () => {
   it('waits while it is open, and is back when it closes before the records were read', async () => {
     const m = mountWindow();
     act(() => {
-      m.f.store.notify({ title: 'Timed out', severity: 'error', source: 'cloud', initiator: 'user' });
+      m.f.store.notify({
+        title: 'Timed out',
+        severity: 'error',
+        source: 'cloud',
+        initiator: 'user',
+      });
     });
     await m.flush();
     expect(toasts()).toHaveLength(1);
@@ -190,7 +245,12 @@ describe('the toast stack while the centre is open', () => {
   it('does not bring back a toast whose record the centre read', async () => {
     const m = mountWindow({ timers: true });
     act(() => {
-      m.f.store.notify({ title: 'Timed out', severity: 'error', source: 'cloud', initiator: 'user' });
+      m.f.store.notify({
+        title: 'Timed out',
+        severity: 'error',
+        source: 'cloud',
+        initiator: 'user',
+      });
     });
     await m.flush();
     await m.user.click(bell());
@@ -202,11 +262,15 @@ describe('the toast stack while the centre is open', () => {
     expect(toasts()).toHaveLength(0);
   });
 
-  it('is opened by the summary toast\'s Show, which the window has now that it has a centre', async () => {
+  it("is opened by the summary toast's Show, which the window has now that it has a centre", async () => {
     const m = mountWindow();
     act(() => {
       for (let index = 1; index <= 5; index += 1) {
-        m.f.store.notify({ title: `Notice ${String(index)}`, severity: 'error', source: `p${String(index)}` });
+        m.f.store.notify({
+          title: `Notice ${String(index)}`,
+          severity: 'error',
+          source: `p${String(index)}`,
+        });
       }
     });
 
@@ -222,7 +286,11 @@ describe('the toast stack while the centre is open', () => {
     const m = mountWindow({ noCentre: true });
     act(() => {
       for (let index = 1; index <= 5; index += 1) {
-        m.f.store.notify({ title: `Notice ${String(index)}`, severity: 'error', source: `p${String(index)}` });
+        m.f.store.notify({
+          title: `Notice ${String(index)}`,
+          severity: 'error',
+          source: `p${String(index)}`,
+        });
       }
     });
 
@@ -240,13 +308,22 @@ describe('one presenter: the list and the toasts', () => {
     });
     await m.flush();
     await m.user.click(bell());
-    const told = (): number => m.announcer.assertive.getSnapshot().serial + m.announcer.polite.getSnapshot().serial;
+    const told = (): number =>
+      m.announcer.assertive.getSnapshot().serial + m.announcer.polite.getSnapshot().serial;
     const before = told();
     act(() => {
-      m.f.store.notify({ title: 'Timed out', detail: 'The cluster did not answer.', severity: 'error', source: 'stack', initiator: 'user' });
+      m.f.store.notify({
+        title: 'Timed out',
+        detail: 'The cluster did not answer.',
+        severity: 'error',
+        source: 'stack',
+        initiator: 'user',
+      });
     });
     await m.flush();
-    expect(rows().map((row) => row.querySelector('[data-notices-part="rowTitle"]')?.textContent)).toEqual(['Error: Timed out', 'Info: First']);
+    expect(
+      rows().map((row) => row.querySelector('[data-notices-part="rowTitle"]')?.textContent),
+    ).toEqual(['Error: Timed out', 'Info: First']);
     expect(toasts()).toHaveLength(0);
     expect(m.announcer.assertive.getSnapshot().text).toContain('Timed out');
     expect(told()).toBe(before + 1);

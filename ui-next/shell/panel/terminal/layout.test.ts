@@ -7,30 +7,48 @@ import { isUsLayout, optionIsMeta, readLayout, type LayoutMap } from './layout';
 // The page only has the keyboard's map of key codes to the characters they type, so a layout is US when the keys that differ between layouts type what the US layout types there.
 
 const US: Readonly<Record<string, string>> = {
-  KeyQ: 'q', KeyW: 'w', KeyA: 'a', KeyZ: 'z', KeyM: 'm', Semicolon: ';', Quote: '\'', Backquote: '`', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Digit2: '2',
+  KeyQ: 'q',
+  KeyW: 'w',
+  KeyA: 'a',
+  KeyZ: 'z',
+  KeyM: 'm',
+  Semicolon: ';',
+  Quote: "'",
+  Backquote: '`',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Minus: '-',
+  Equal: '=',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Digit2: '2',
 };
 
-const mapOf = (keys: Readonly<Record<string, string>>): LayoutMap => ({ get: (code) => keys[code] });
+const mapOf = (keys: Readonly<Record<string, string>>): LayoutMap => ({
+  get: (code) => keys[code],
+});
 
 describe('whether a keyboard is a US layout', () => {
   it('is true for the US layout, and for US International, whose base keys are the same', () => {
     expect(isUsLayout(mapOf(US))).toBe(true);
   });
 
-  it('is true for US International, whose `\'` and `` ` `` are dead keys that Chromium reports as the combining characters they make', () => {
+  it("is true for US International, whose `'` and `` ` `` are dead keys that Chromium reports as the combining characters they make", () => {
     expect(isUsLayout(mapOf({ ...US, Quote: '\u0301', Backquote: '\u0300' }))).toBe(true);
     expect(isUsLayout(mapOf({ ...US, Quote: '\u00b4' }))).toBe(true);
   });
 
-  it('is false for a dead key that is not the US International\'s (a layout whose Quote makes the diaeresis)', () => {
+  it("is false for a dead key that is not the US International's (a layout whose Quote makes the diaeresis)", () => {
     expect(isUsLayout(mapOf({ ...US, Quote: '\u0308' }))).toBe(false);
   });
 
   it.each([
     ['AZERTY', { KeyQ: 'a', KeyA: 'q', KeyW: 'z', KeyZ: 'w', KeyM: ',' }],
     ['QWERTZ', { KeyZ: 'y' }],
-    ['the UK layout', { Backslash: '#', Quote: '\'', Digit2: '2', Backquote: '`' }],
-    ['Dvorak', { KeyQ: '\'', KeyW: ',', Semicolon: 's' }],
+    ['the UK layout', { Backslash: '#', Quote: "'", Digit2: '2', Backquote: '`' }],
+    ['Dvorak', { KeyQ: "'", KeyW: ',', Semicolon: 's' }],
     ['the Nordic layouts', { BracketLeft: 'å', Quote: 'ä', Semicolon: 'ö' }],
   ])('is false for %s', (_, change) => {
     expect(isUsLayout(mapOf({ ...US, ...change }))).toBe(false);
@@ -46,22 +64,38 @@ describe('what the page reads of the keyboard', () => {
   it('is the map the browser gives', async () => {
     const navigator = { keyboard: { getLayoutMap: async () => Promise.resolve(mapOf(US)) } };
     expect(await readLayout(navigator)).toBe(true);
-    expect(await readLayout({ keyboard: { getLayoutMap: async () => Promise.resolve(mapOf({ ...US, KeyQ: 'a' })) } })).toBe(false);
+    expect(
+      await readLayout({
+        keyboard: { getLayoutMap: async () => Promise.resolve(mapOf({ ...US, KeyQ: 'a' })) },
+      }),
+    ).toBe(false);
   });
 
   it('is nothing known where the API is missing, refuses, or answers what is not a map', async () => {
     expect(await readLayout({})).toBeUndefined();
     expect(await readLayout({ keyboard: {} })).toBeUndefined();
-    expect(await readLayout({ keyboard: { getLayoutMap: async () => Promise.reject(new Error('NotAllowedError')) } })).toBeUndefined();
-    expect(await readLayout({ keyboard: { getLayoutMap: () => {
-      throw new Error('SecurityError'); 
-    } } })).toBeUndefined();
-    expect(await readLayout({ keyboard: { getLayoutMap: async () => Promise.resolve(null) } })).toBeUndefined();
+    expect(
+      await readLayout({
+        keyboard: { getLayoutMap: async () => Promise.reject(new Error('NotAllowedError')) },
+      }),
+    ).toBeUndefined();
+    expect(
+      await readLayout({
+        keyboard: {
+          getLayoutMap: () => {
+            throw new Error('SecurityError');
+          },
+        },
+      }),
+    ).toBeUndefined();
+    expect(
+      await readLayout({ keyboard: { getLayoutMap: async () => Promise.resolve(null) } }),
+    ).toBeUndefined();
   });
 });
 
 describe('Option as Meta', () => {
-  it('is the person\'s word for on and off, whatever the layout', () => {
+  it("is the person's word for on and off, whatever the layout", () => {
     expect(optionIsMeta('on', false)).toBe(true);
     expect(optionIsMeta('on', undefined)).toBe(true);
     expect(optionIsMeta('off', true)).toBe(false);

@@ -7,4 +7,5 @@ import { builtinRows, builtinTitles, ROOT_SCHEME } from './schemes';
 export const DEFAULT_ROWS: readonly DefaultRow[] = builtinRows(ROOT_SCHEME);
 
 /** What each command of the defaults is called, for a page that must name a command that nothing else in the window lists (Go checks that every command of a row has one). */
-export const DEFAULT_TITLES: Readonly<Record<string, string | undefined>> = builtinTitles(ROOT_SCHEME);
+export const DEFAULT_TITLES: Readonly<Record<string, string | undefined>> =
+  builtinTitles(ROOT_SCHEME);

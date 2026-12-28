@@ -2,7 +2,8 @@
 // text that is shown never carries a secret the user typed (`scrubber`).
 
 /** A terminal escape: CSI, OSC and the two-character ones. Removed whole, so no "[31m" is left behind. */
-const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
+const ESCAPES =
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g;
 
 /** Control, format (bidi, zero width, tag), private-use and lone surrogate characters. */
 const DROPPED = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu;
@@ -16,7 +17,12 @@ export function clip(text: string, max: number): string {
   }
 
   const characters = Array.from(text);
-  return characters.length <= max ? text : `${characters.slice(0, Math.max(0, max - 1)).join('').trimEnd()}…`;
+  return characters.length <= max
+    ? text
+    : `${characters
+        .slice(0, Math.max(0, max - 1))
+        .join('')
+        .trimEnd()}…`;
 }
 
 /** A plugin's or a host's text made fit to show: escapes and control characters removed, white space collapsed, trimmed, bounded. Anything that is not a text is an empty one. */
@@ -31,12 +37,23 @@ export function cleanText(value: unknown, max: number): string {
 }
 
 /** A text with escapes and control characters removed and white space collapsed, not bounded. */
-const plain = (value: string): string => value.replace(ESCAPES, '').replace(/\s+/g, ' ').replace(DROPPED, '').replace(/ {2,}/g, ' ').trim();
+const plain = (value: string): string =>
+  value
+    .replace(ESCAPES, '')
+    .replace(/\s+/g, ' ')
+    .replace(DROPPED, '')
+    .replace(/ {2,}/g, ' ')
+    .trim();
 
 const escapeForPattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function replaceSecret(text: string, secret: string): string {
-  return secret.length >= 3 ? text.split(secret).join(REPLACEMENT) : text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeForPattern(secret)}(?![\\p{L}\\p{N}])`, 'gu'), REPLACEMENT);
+  return secret.length >= 3
+    ? text.split(secret).join(REPLACEMENT)
+    : text.replace(
+        new RegExp(`(?<![\\p{L}\\p{N}])${escapeForPattern(secret)}(?![\\p{L}\\p{N}])`, 'gu'),
+        REPLACEMENT,
+      );
 }
 
 /**

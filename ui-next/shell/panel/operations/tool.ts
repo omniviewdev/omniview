@@ -14,7 +14,12 @@ export const OPERATIONS_ICON: IconName = 'activity';
 export const OPERATIONS_WORDS = { name: 'Activity', one: 'activity', many: 'activities' } as const;
 
 /** What the panel registers for it: the mock's words, glyph and place (Terminal 10, Logs 20, Problems 30, Activity 40). */
-export const OPERATIONS_TOOL: ToolInput = { id: OPERATIONS_TOOL_ID, label: OPERATIONS_WORDS.name, icon: OPERATIONS_ICON, order: 40 };
+export const OPERATIONS_TOOL: ToolInput = {
+  id: OPERATIONS_TOOL_ID,
+  label: OPERATIONS_WORDS.name,
+  icon: OPERATIONS_ICON,
+  order: 40,
+};
 
 /** What the tool says when it has no operation. */
 export const OPERATIONS_EMPTY = { title: 'No activity' } as const;
@@ -23,4 +28,4 @@ export const OPERATIONS_EMPTY = { title: 'No activity' } as const;
  * What the tool says in place of that when the window could not read the activity service (`ActivityFeed.getError`): a failed read holds no task either, and "No activity" would say what the window does not know. The notice's detail is
  * the feed's own sentence, which is the host's to word.
  */
-export const OPERATIONS_UNAVAILABLE = { title: 'Couldn\'t read activity' } as const;
+export const OPERATIONS_UNAVAILABLE = { title: "Couldn't read activity" } as const;
