@@ -16,7 +16,12 @@ import { fakePorts, session, settle, type FakePorts } from './testing';
 
 const registration: ShellRegistration = { plugin: { name: 'Acme' } };
 
-type Rig = { readonly fake: FakePorts; readonly ports: Ports; readonly store: PanelStore; readonly user: UserEvent };
+type Rig = {
+  readonly fake: FakePorts;
+  readonly ports: Ports;
+  readonly store: PanelStore;
+  readonly user: UserEvent;
+};
 
 function mount(options: { readonly open?: boolean } = {}): Rig {
   const fake = fakePorts();
@@ -41,7 +46,8 @@ function mount(options: { readonly open?: boolean } = {}): Rig {
 }
 
 const tab = (name: string): HTMLElement => screen.getByRole('tab', { name });
-const body = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-shell-part="portsBody"]');
+const body = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-shell-part="portsBody"]');
 
 /** The Stop button of a forward's row. */
 const stopOf = (id: string): HTMLElement => {
@@ -64,7 +70,11 @@ afterEach(() => {
 describe('the Ports tool in the strip', () => {
   it('is a tab named Ports, after Terminal and Logs, and chooses nothing the person did not choose', () => {
     const { store } = mount({ open: true });
-    expect(within(screen.getByRole('tablist', { name: 'Panel tools' })).getAllByRole('tab').map((entry) => entry.textContent)).toEqual(['Terminal', 'Logs', 'Ports']);
+    expect(
+      within(screen.getByRole('tablist', { name: 'Panel tools' }))
+        .getAllByRole('tab')
+        .map((entry) => entry.textContent),
+    ).toEqual(['Terminal', 'Logs', 'Ports']);
     expect(store.selectors.activeTool(store.getSnapshot())).toBe('terminal');
   });
 
@@ -172,7 +182,11 @@ describe('showing it', () => {
     const store = createPanelStore({ initial: restored.state });
     const fake = fakePorts();
     const ports = createPorts(store, fake.deps);
-    const panel = staticPanel({ store, tools: [PORTS_TOOL], renderTool: (tool) => (tool === PORTS_TOOL_ID ? ports.bodyOf() : undefined) });
+    const panel = staticPanel({
+      store,
+      tools: [PORTS_TOOL],
+      renderTool: (tool) => (tool === PORTS_TOOL_ID ? ports.bodyOf() : undefined),
+    });
     render(
       <MenuHost>
         <StaticShell registration={registration} panel={panel} />
@@ -202,7 +216,9 @@ describe('the body in the panel', () => {
       fake.emit(CLOSED_EVENT, session('a'));
     });
     expect(screen.getAllByRole('row')).toHaveLength(3);
-    expect(document.querySelector('[data-ports-part="live"]')?.textContent).toBe('Stopped port 8081 → :8080/TCP');
+    expect(document.querySelector('[data-ports-part="live"]')?.textContent).toBe(
+      'Stopped port 8081 → :8080/TCP',
+    );
   });
 
   it('puts the keyboard on the Ports tab when the last forward goes, the one stop that is left in the tool: it is not lost on the page', async () => {

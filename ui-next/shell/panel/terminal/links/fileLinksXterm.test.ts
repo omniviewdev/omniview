@@ -15,15 +15,26 @@ async function make(cols: number): Promise<Terminal> {
   return terminal;
 }
 
-const write = async (terminal: Terminal, data: string): Promise<void> => new Promise((resolve) => {
-  terminal.write(data, resolve); 
-});
+const write = async (terminal: Terminal, data: string): Promise<void> =>
+  new Promise((resolve) => {
+    terminal.write(data, resolve);
+  });
 
-type Cell = { readonly row: number; readonly x: number; readonly chars: string; readonly width: number };
+type Cell = {
+  readonly row: number;
+  readonly x: number;
+  readonly chars: string;
+  readonly width: number;
+};
 
 /** The provider's own mapping (`cells.ts`), over this terminal's buffer, with no length cap. */
 function logicalLine(terminal: Terminal, y: number): { text: string; cells: readonly Cell[] } {
-  const { text, cells } = readLine(terminal.buffer.active, terminal.cols, y, Number.MAX_SAFE_INTEGER);
+  const { text, cells } = readLine(
+    terminal.buffer.active,
+    terminal.cols,
+    y,
+    Number.MAX_SAFE_INTEGER,
+  );
   return { text, cells };
 }
 
@@ -60,11 +71,21 @@ describe('the offsets of a candidate select its cells in a real xterm buffer', (
     expect(links.length, text).toBeGreaterThan(0);
     for (const c of links) {
       const { first, last } = span(cells, c.start, c.end);
-      expect(first.chars.includes(text[c.start]), `the first cell of ${text.slice(c.start, c.end)}`).toBe(true);
-      expect(last.chars.includes(text[c.end - 1]), `the last cell of ${text.slice(c.start, c.end)}`).toBe(true);
+      expect(
+        first.chars.includes(text[c.start]),
+        `the first cell of ${text.slice(c.start, c.end)}`,
+      ).toBe(true);
+      expect(
+        last.chars.includes(text[c.end - 1]),
+        `the last cell of ${text.slice(c.start, c.end)}`,
+      ).toBe(true);
       // the cell is where the emulator put it: the text drawn from that cell on is the link
-      const row = terminal.buffer.active.getLine(first.row)?.translateToString(false, first.x) ?? '';
-      expect(row.startsWith(text.slice(c.start, Math.min(c.end, c.start + 3))), 'translateToString from the first cell').toBe(true);
+      const row =
+        terminal.buffer.active.getLine(first.row)?.translateToString(false, first.x) ?? '';
+      expect(
+        row.startsWith(text.slice(c.start, Math.min(c.end, c.start + 3))),
+        'translateToString from the first cell',
+      ).toBe(true);
     }
 
     terminal.dispose();
@@ -126,7 +147,10 @@ describe('the offsets of a candidate select its cells in a real xterm buffer', (
       first -= 1;
     }
 
-    expect(buffer.length - first, 'the line wraps over more rows than a walk of 2,001 narrow characters reads').toBeGreaterThan(60);
+    expect(
+      buffer.length - first,
+      'the line wraps over more rows than a walk of 2,001 narrow characters reads',
+    ).toBeGreaterThan(60);
     for (const at of [first, first + 2, first + 20, buffer.length - 1]) {
       const line = readLine(buffer, 80, at, 2000);
       expect([at, line.tooLong, line.text]).toEqual([at, true, '']);

@@ -11,10 +11,17 @@ type Pages = ContributionV1['pages'];
 /** A list is claimed by a list page of the type, and by a page of one object of it that names the list it belongs to (a list of several types). */
 export const claimsList = (pages: Pages, type: string): boolean =>
   Object.values(pages).some((page) =>
-    (page.kind === 'list' || page.kind === 'filter-list' ? page.resourceType === type : page.kind === 'detail' && page.resourceType === type && page.definition.list !== undefined));
+    page.kind === 'list' || page.kind === 'filter-list'
+      ? page.resourceType === type
+      : page.kind === 'detail' && page.resourceType === type && page.definition.list !== undefined,
+  );
 
 /** The list that a person goes back to from an object of the type: the plugin's own where it claims one, else the host's. Nothing for a type that is listed nowhere. */
-export function listOf(pages: Pages, provider: string, type: ResourceType): { readonly page: string; readonly params: Readonly<Record<string, string>> } | undefined {
+export function listOf(
+  pages: Pages,
+  provider: string,
+  type: ResourceType,
+): { readonly page: string; readonly params: Readonly<Record<string, string>> } | undefined {
   const key = typeVisualKey(provider, type.type);
   for (const [id, page] of Object.entries(pages)) {
     if ((page.kind === 'list' || page.kind === 'filter-list') && page.resourceType === key) {
@@ -22,11 +29,14 @@ export function listOf(pages: Pages, provider: string, type: ResourceType): { re
     }
   }
 
-  return listedByHost(pages, provider, type) ? { page: SCHEMA_LIST_PAGE, params: { type: type.type } } : undefined;
+  return listedByHost(pages, provider, type)
+    ? { page: SCHEMA_LIST_PAGE, params: { type: type.type } }
+    : undefined;
 }
 
 /** The page of one object is claimed by a detail page of the type. */
-export const claimsDetail = (pages: Pages, type: string): boolean => Object.values(pages).some((page) => page.kind === 'detail' && page.resourceType === type);
+export const claimsDetail = (pages: Pages, type: string): boolean =>
+  Object.values(pages).some((page) => page.kind === 'detail' && page.resourceType === type);
 
 /** Whether the host lists a type that the plugin's catalog answers: the plugin claims no list of it and did not say that it is listed only where the plugin lists it. */
 export const listedByHost = (pages: Pages, provider: string, type: ResourceType): boolean =>

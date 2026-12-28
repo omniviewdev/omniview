@@ -31,12 +31,16 @@ describe('Control Q', () => {
 
     expect(quit).toHaveBeenCalledTimes(3);
 
-    const terminal = fireEvent.keyDown(focused('div', 'xterm'), { key: 'q', code: 'KeyQ', ctrlKey: true });
+    const terminal = fireEvent.keyDown(focused('div', 'xterm'), {
+      key: 'q',
+      code: 'KeyQ',
+      ctrlKey: true,
+    });
     expect(terminal, 'the key is left to the terminal').toBe(true);
     expect(quit).toHaveBeenCalledTimes(3);
   });
 
-  it('is Linux\'s alone: no quit on Windows or a Mac', () => {
+  it("is Linux's alone: no quit on Windows or a Mac", () => {
     const quit = vi.fn();
     for (const platform of ['Win32', 'MacIntel']) {
       vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);

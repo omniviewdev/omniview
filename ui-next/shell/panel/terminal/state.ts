@@ -1,5 +1,10 @@
 import type { StateChange } from '../../core/panel';
-import type { TerminalBusy, TerminalFeedCause, TerminalFeedSnapshot, TerminalShellAttempt } from './feed';
+import type {
+  TerminalBusy,
+  TerminalFeedCause,
+  TerminalFeedSnapshot,
+  TerminalShellAttempt,
+} from './feed';
 
 // How a feed's own words become the panel's (ch16 section H, S116's state table; the mock's `sessionWords`, `stripHtml` and `exitSession`). The panel's session has four states and a feed has the same four.
 // What the producer knows about how the process ended, and about what runs in it, is optional and read in ONE place each below: a producer that says nothing is the same code path as one that says everything, with
@@ -36,7 +41,9 @@ export function causeSentence(cause: TerminalFeedCause | undefined): string {
   switch (cause?.stage) {
     case 'start': {
       const typed = startWords(cause.code);
-      return typed === undefined ? `Couldn't start the terminal. ${message}` : `${typed}. ${message}`;
+      return typed === undefined
+        ? `Couldn't start the terminal. ${message}`
+        : `${typed}. ${message}`;
     }
 
     case 'input':
@@ -92,26 +99,40 @@ function endedBy(snapshot: TerminalFeedSnapshot): string {
  * What this page lost, when it lost a terminal that still runs (another stream took it): who has it now, or that the tab that took it has closed and nobody holds it (T2d: this page may take it back), and why
  * input is off. Nothing for a snapshot that has not ended, for one that lost nothing, and for one whose process is over: a page that lost a terminal still hears how it ended, and that is the later fact, which `endedBy` says.
  */
-function lossOf(snapshot: TerminalFeedSnapshot): { readonly words: string; readonly note: string } | undefined {
+function lossOf(
+  snapshot: TerminalFeedSnapshot,
+): { readonly words: string; readonly note: string } | undefined {
   if (snapshot.state !== 'ended' || snapshot.detached === undefined || endedBy(snapshot) !== '') {
     return undefined;
   }
 
   if (snapshot.detached.free === true) {
     // The lane reads as the one sentence, the words and then the note: the tab that took the terminal has closed, and the shell keeps running until its lease ends.
-    return { words: 'The tab that took this terminal has closed.', note: 'The shell keeps running until its lease ends.' };
+    return {
+      words: 'The tab that took this terminal has closed.',
+      note: 'The shell keeps running until its lease ends.',
+    };
   }
 
   if (snapshot.detached.askFailed === true) {
-    return { words: 'Taken over by another tab', note: 'Input is off. The host could not be asked who holds the shell, so nothing was attached; Take it back tries again.' };
+    return {
+      words: 'Taken over by another tab',
+      note: 'Input is off. The host could not be asked who holds the shell, so nothing was attached; Take it back tries again.',
+    };
   }
 
   if (snapshot.detached.unwatched === true && snapshot.detached.free === false) {
     // The page cannot be told when the holder leaves, so it says what the press does: it asks again, and attaches only when nobody holds the terminal.
-    return { words: 'Taken over by another tab', note: 'Input is off. Another tab holds the shell now; Take it back asks again, and attaches only when nobody holds it.' };
+    return {
+      words: 'Taken over by another tab',
+      note: 'Input is off. Another tab holds the shell now; Take it back asks again, and attaches only when nobody holds it.',
+    };
   }
 
-  return { words: 'Taken over by another tab', note: 'Input is off. The shell keeps running in the tab that took it.' };
+  return {
+    words: 'Taken over by another tab',
+    note: 'Input is off. The shell keeps running in the tab that took it.',
+  };
 }
 
 /**
@@ -140,32 +161,52 @@ export function stateWords(snapshot: TerminalFeedSnapshot | undefined): string {
 }
 
 /** What a terminal that did not start as asked says, until the first thing is typed: where it started and why, or which shell started in place of the one asked for. */
-function startNoteWords(note: NonNullable<TerminalFeedSnapshot['startNote']>): { readonly words: string; readonly note: string } {
+function startNoteWords(note: NonNullable<TerminalFeedSnapshot['startNote']>): {
+  readonly words: string;
+  readonly note: string;
+} {
   switch (note) {
     case 'home-for-unknown-directory':
-      return { words: 'Started in your home directory', note: 'The directory of the terminal it was opened from is not known.' };
+      return {
+        words: 'Started in your home directory',
+        note: 'The directory of the terminal it was opened from is not known.',
+      };
     case 'home-for-removed-directory':
-      return { words: 'Started in your home directory', note: 'The directory it started in is gone.' };
+      return {
+        words: 'Started in your home directory',
+        note: 'The directory it started in is gone.',
+      };
     case 'shell-replaced':
       return { words: 'Started another shell', note: 'The shell it ran before is not available.' };
   }
 }
 
 /** What the lane under the screen says: the state, and the one sentence that goes with it. A running terminal says nothing (the mock's strip is empty for a ready session) unless it lost input, or did not start as asked (the home directory, another shell: `startNote`). */
-export function laneOf(snapshot: TerminalFeedSnapshot | undefined): { readonly words: string; readonly note: string } {
+export function laneOf(snapshot: TerminalFeedSnapshot | undefined): {
+  readonly words: string;
+  readonly note: string;
+} {
   switch (snapshot?.state) {
     case 'running':
       if (snapshot.inputLost === true) {
-        return { words: 'Input may be lost', note: 'What was typed while the connection was away may not have reached the shell.' };
+        return {
+          words: 'Input may be lost',
+          note: 'What was typed while the connection was away may not have reached the shell.',
+        };
       }
 
-      return snapshot.startNote === undefined ? { words: '', note: '' } : startNoteWords(snapshot.startNote);
+      return snapshot.startNote === undefined
+        ? { words: '', note: '' }
+        : startNoteWords(snapshot.startNote);
     case 'starting':
       return { words: stateWords(snapshot), note: '' };
     case 'failed':
       return { words: stateWords(snapshot), note: causeSentence(snapshot.cause) };
     case 'ended':
-      return { words: stateWords(snapshot), note: lossOf(snapshot)?.note ?? 'Input is off. Its output stays readable here.' };
+      return {
+        words: stateWords(snapshot),
+        note: lossOf(snapshot)?.note ?? 'Input is off. Its output stays readable here.',
+      };
     case undefined:
       return { words: stateWords(undefined), note: 'The earlier output is gone.' };
   }
@@ -177,7 +218,9 @@ function sizeWords(bytes: number): string {
     return `${String(bytes)} bytes`;
   }
 
-  return bytes < 1_000_000 ? `${String(Math.round(bytes / 1_000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+  return bytes < 1_000_000
+    ? `${String(Math.round(bytes / 1_000))} KB`
+    : `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
 /**
@@ -205,8 +248,11 @@ export function drainLine(snapshot: TerminalFeedSnapshot): string {
   }
 
   const dropped = snapshot.exit.droppedBytes;
-  const base = 'A program kept the terminal open after the shell exited, so the host stopped reading it';
-  return dropped === undefined ? `[${base}]` : `[${base} and dropped ${sizeWords(dropped)} of its output]`;
+  const base =
+    'A program kept the terminal open after the shell exited, so the host stopped reading it';
+  return dropped === undefined
+    ? `[${base}]`
+    : `[${base} and dropped ${sizeWords(dropped)} of its output]`;
 }
 
 /** Where the host found a shell it tried, in words, by the token it gives; a token this page does not know is `a shell`. */
@@ -217,7 +263,7 @@ function sourceWords(source: string): string {
     case 'environment':
       return '$SHELL';
     case 'account':
-      return 'the account\'s shell';
+      return "the account's shell";
     case 'fallback':
       return 'the fallback';
     default:
@@ -272,14 +318,21 @@ export function failureLines(snapshot: TerminalFeedSnapshot): readonly string[] 
 }
 
 /** What a close asks a person (S115 and decision L12: a close with a process running asks first; any other close is immediate). */
-export type CloseQuestion = { readonly title: string; readonly body: string; readonly confirm: string };
+export type CloseQuestion = {
+  readonly title: string;
+  readonly body: string;
+  readonly confirm: string;
+};
 
 /**
  * The question a close of this session asks, or nothing, given what the producer says runs in it (`busy`, asked when the person closes: the host's `ChannelTerminalBusy`). It asks for a session that RUNS unless the producer says
  * that nothing runs in it but the shell at its prompt (`idle`): the shell itself is a running process, so a producer that cannot say (no answer, or `unknown`) gets the truthful general question. A producer that
  * names the program, or says that jobs are stopped or run in the background, and how many, gets it worded as it said. A session that has not started, has ended or has failed has nothing to end.
  */
-export function closeQuestionOf(snapshot: TerminalFeedSnapshot | undefined, busy?: TerminalBusy  ): CloseQuestion | undefined {
+export function closeQuestionOf(
+  snapshot: TerminalFeedSnapshot | undefined,
+  busy?: TerminalBusy,
+): CloseQuestion | undefined {
   if (snapshot?.state !== 'running' || busy?.state === 'idle') {
     return undefined;
   }
@@ -287,24 +340,49 @@ export function closeQuestionOf(snapshot: TerminalFeedSnapshot | undefined, busy
   const title = 'Terminate session?';
   const confirm = 'Terminate session';
   if (busy?.state !== 'busy') {
-    return { title, body: 'This ends the terminal session. Programs it left running in the background may keep running.', confirm };
+    return {
+      title,
+      body: 'This ends the terminal session. Programs it left running in the background may keep running.',
+      confirm,
+    };
   }
 
   if (busy.cause === 'command') {
-    return { title, body: 'A command is running in this terminal. This ends the terminal session and stops it.', confirm };
+    return {
+      title,
+      body: 'A command is running in this terminal. This ends the terminal session and stops it.',
+      confirm,
+    };
   }
 
   const name = busy.name === undefined || busy.name.trim() === '' ? undefined : busy.name.trim();
   if (busy.cause === 'foreground') {
-    return { title, body: `${name ?? 'A program'} is running in this terminal. This ends the terminal session and stops it.`, confirm };
+    return {
+      title,
+      body: `${name ?? 'A program'} is running in this terminal. This ends the terminal session and stops it.`,
+      confirm,
+    };
   }
 
   // The shell holds the foreground and has jobs below it: the producer counted them, and told how many are stopped.
   if (busy.jobs === 1) {
     const state = busy.stopped === 1 ? 'is stopped' : 'is running in the background';
-    return { title, body: `${name ?? 'A job'} ${state} in this terminal. This ends the terminal session and stops it.`, confirm };
+    return {
+      title,
+      body: `${name ?? 'A job'} ${state} in this terminal. This ends the terminal session and stops it.`,
+      confirm,
+    };
   }
 
-  const state = busy.stopped === 0 ? 'are running' : busy.stopped === busy.jobs ? 'are stopped' : 'are running or stopped';
-  return { title, body: `${busy.jobs} jobs ${state} in this terminal. This ends the terminal session and stops them.`, confirm };
+  const state =
+    busy.stopped === 0
+      ? 'are running'
+      : busy.stopped === busy.jobs
+        ? 'are stopped'
+        : 'are running or stopped';
+  return {
+    title,
+    body: `${busy.jobs} jobs ${state} in this terminal. This ends the terminal session and stops them.`,
+    confirm,
+  };
 }

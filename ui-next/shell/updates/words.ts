@@ -11,10 +11,13 @@ export function channelName(channel: string): string {
 }
 
 /** The verb of the restart that takes what was downloaded: a newer build, or another channel in this app's place. */
-export const restartLabel = ({ switchTarget }: UpdateStatus): string => (switchTarget === '' ? 'Restart to update' : 'Restart to switch');
+export const restartLabel = ({ switchTarget }: UpdateStatus): string =>
+  switchTarget === '' ? 'Restart to update' : 'Restart to switch';
 
 export function percentOf(progress: DownloadProgress | undefined): number | 'indeterminate' {
-  return progress === undefined || progress.total <= 0 ? 'indeterminate' : Math.min(100, Math.floor((progress.written * 100) / progress.total));
+  return progress === undefined || progress.total <= 0
+    ? 'indeterminate'
+    : Math.min(100, Math.floor((progress.written * 100) / progress.total));
 }
 
 export function bytesOf(progress: DownloadProgress | undefined): string | undefined {
@@ -22,13 +25,21 @@ export function bytesOf(progress: DownloadProgress | undefined): string | undefi
     return undefined;
   }
 
-  return progress.total > 0 ? `${packageSize(progress.written)} of ${packageSize(progress.total)}` : packageSize(progress.written);
+  return progress.total > 0
+    ? `${packageSize(progress.written)} of ${packageSize(progress.total)}`
+    : packageSize(progress.written);
 }
 
 /** A time of the wire as this computer's clock reads it, or "" for none. The one formatter of the dialog's and Settings' dates, so that a day and its time cannot be of two zones. */
 function localDate(value: string, withTime: boolean, timeZone: string | undefined): string {
   const at = Date.parse(value);
-  return Number.isFinite(at) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: withTime ? 'short' : undefined, timeZone }).format(at) : '';
+  return Number.isFinite(at)
+    ? new Intl.DateTimeFormat('en-US', {
+        dateStyle: 'medium',
+        timeStyle: withTime ? 'short' : undefined,
+        timeZone,
+      }).format(at)
+    : '';
 }
 
 /** `timeZone` is the computer's when it is not given. */
@@ -50,7 +61,9 @@ export function checkedLine(status: UpdateStatus, timeZone?: string): string {
 export function stateSentence(status: UpdateStatus): string {
   const what = `${status.switchTarget === '' ? 'Omniview' : channelName(status.switchTarget)} ${status.availableVersion}`;
   if (status.state === 'unconfigured') {
-    return status.unsupportedReason === '' ? 'This build does not update itself.' : status.unsupportedReason;
+    return status.unsupportedReason === ''
+      ? 'This build does not update itself.'
+      : status.unsupportedReason;
   }
 
   if (status.error !== '' && status.state !== 'ready') {
@@ -58,7 +71,9 @@ export function stateSentence(status: UpdateStatus): string {
   }
 
   if (status.canceled && status.state !== 'ready' && !BUSY_STATES.has(status.state)) {
-    return status.availableVersion === '' ? 'The update was canceled.' : `The download was canceled. Omniview ${status.availableVersion} is available.`;
+    return status.availableVersion === ''
+      ? 'The update was canceled.'
+      : `The download was canceled. Omniview ${status.availableVersion} is available.`;
   }
 
   switch (status.state) {
@@ -80,6 +95,8 @@ export function stateSentence(status: UpdateStatus): string {
         return `No release is published on the ${channelName(status.channel)} channel yet.`;
       }
 
-      return status.lastCheckedAt === '' ? 'Updates have not been checked yet.' : 'Omniview is up to date.';
+      return status.lastCheckedAt === ''
+        ? 'Updates have not been checked yet.'
+        : 'Omniview is up to date.';
   }
 }

@@ -1,8 +1,30 @@
 import { limitsOf, MIN_HEIGHT } from './height';
 import { SIDEBAR_MIN, sidebarLimits } from './sidebar';
-import { DEFAULT_SIDEBAR, effectiveTool, own, patch, refuse, sessionVisible, settle, toolVisible, unchanged, visibleSessions, type Step } from './state';
+import {
+  DEFAULT_SIDEBAR,
+  effectiveTool,
+  own,
+  patch,
+  refuse,
+  sessionVisible,
+  settle,
+  toolVisible,
+  unchanged,
+  visibleSessions,
+  type Step,
+} from './state';
 import { paneKey } from './sidebarPanes';
-import { LIMITS, type PanelResult, type PanelState, type Resize, type SessionId, type SidebarLayout, type SidebarPaneDefault, type SidebarPaneLayout, type ToolId } from './types';
+import {
+  LIMITS,
+  type PanelResult,
+  type PanelState,
+  type Resize,
+  type SessionId,
+  type SidebarLayout,
+  type SidebarPaneDefault,
+  type SidebarPaneLayout,
+  type ToolId,
+} from './types';
 
 // What the user does to the panel itself: show and hide it, size it, choose a tool, choose a session. Each is a function from a state to a state; one that changes nothing returns the
 // same state.
@@ -25,7 +47,12 @@ export type ShowOptions = {
 export function show(state: PanelState, options: ShowOptions = {}): Step<PanelResult> {
   const named = options.tool === undefined ? undefined : own(state.tools, options.tool);
   // Opening makes the tool on screen the user's: a tool that a plugin registers afterwards, and that sorts before it, must not take the panel from under them.
-  const tool = named !== undefined && toolVisible(state, named) ? named.id : state.open ? state.tool : (state.tool ?? effectiveTool(state));
+  const tool =
+    named !== undefined && toolVisible(state, named)
+      ? named.id
+      : state.open
+        ? state.tool
+        : (state.tool ?? effectiveTool(state));
   if (state.open && tool === state.tool) {
     return unchanged(state);
   }
@@ -34,7 +61,9 @@ export function show(state: PanelState, options: ShowOptions = {}): Step<PanelRe
 }
 
 export function hide(state: PanelState): Step<PanelResult> {
-  return state.open ? { state: settle(patch(state, { open: false, maximized: false })), result: DONE } : unchanged(state);
+  return state.open
+    ? { state: settle(patch(state, { open: false, maximized: false })), result: DONE }
+    : unchanged(state);
 }
 
 /** Sets the remembered height, `null` for the default. */
@@ -43,8 +72,11 @@ export function setHeight(state: PanelState, height: number | null): Step<PanelR
     return refuse(state, 'invalid', 'A height is a number of pixels.');
   }
 
-  const next = height === null ? null : Math.min(MAX_REMEMBERED, Math.max(MIN_HEIGHT, Math.round(height)));
-  return next === state.height ? unchanged(state) : { state: patch(state, { height: next }), result: DONE };
+  const next =
+    height === null ? null : Math.min(MAX_REMEMBERED, Math.max(MIN_HEIGHT, Math.round(height)));
+  return next === state.height
+    ? unchanged(state)
+    : { state: patch(state, { height: next }), result: DONE };
 }
 
 /** What the splitter's release or key says: a size, or hide (a release below two thirds of the minimum). Hiding keeps the height the panel had (S101: one remembered size). */
@@ -64,16 +96,25 @@ export function fitHeight(state: PanelState, viewport: number): Step<PanelResult
 
   const { min, max } = limitsOf(viewport);
   const fitted = Math.min(max, Math.max(min, state.height));
-  return fitted === state.height ? unchanged(state) : { state: patch(state, { height: fitted }), result: DONE };
+  return fitted === state.height
+    ? unchanged(state)
+    : { state: patch(state, { height: fitted }), result: DONE };
 }
 
 function withSidebar(state: PanelState, change: Partial<SidebarLayout>): Step<PanelResult> {
   const { width, collapsed, panes } = { ...state.sidebar, ...change };
-  if (width === state.sidebar.width && collapsed === state.sidebar.collapsed && panes === state.sidebar.panes) {
+  if (
+    width === state.sidebar.width &&
+    collapsed === state.sidebar.collapsed &&
+    panes === state.sidebar.panes
+  ) {
     return unchanged(state);
   }
 
-  const next = width === null && !collapsed && panes === undefined ? DEFAULT_SIDEBAR : Object.freeze({ width, collapsed, ...(panes === undefined ? {} : { panes }) });
+  const next =
+    width === null && !collapsed && panes === undefined
+      ? DEFAULT_SIDEBAR
+      : Object.freeze({ width, collapsed, ...(panes === undefined ? {} : { panes }) });
   return { state: patch(state, { sidebar: next }), result: DONE };
 }
 
@@ -90,7 +131,10 @@ export function resizeSidebar(state: PanelState, change: Resize): Step<PanelResu
     return refuse(state, 'invalid', 'A width is a number of pixels.');
   }
 
-  return withSidebar(state, { width: Math.min(MAX_REMEMBERED, Math.max(SIDEBAR_MIN, Math.round(change.size))), collapsed: false });
+  return withSidebar(state, {
+    width: Math.min(MAX_REMEMBERED, Math.max(SIDEBAR_MIN, Math.round(change.size))),
+    collapsed: false,
+  });
 }
 
 /** Collapses an expanded sidebar, or expands a collapsed one at the width it had (the toggle, its chord and its command). */
@@ -104,25 +148,46 @@ export function resetSidebar(state: PanelState): Step<PanelResult> {
 }
 
 /** What a stack of panes says after a release, a key, a press or a reset: each pane's share and whether it is closed. One that is not sized and is closed or open as it starts is not kept, and the window keeps the ones that were changed last. */
-export function setPanes(state: PanelState, owner: string, defaults: readonly SidebarPaneDefault[], next: Readonly<Record<string, SidebarPaneLayout>>): Step<PanelResult> {
+export function setPanes(
+  state: PanelState,
+  owner: string,
+  defaults: readonly SidebarPaneDefault[],
+  next: Readonly<Record<string, SidebarPaneLayout>>,
+): Step<PanelResult> {
   const kept = new Map(Object.entries(state.sidebar.panes ?? {}));
   let changed = false;
   for (const { id, collapsed } of defaults) {
     const pane = own(next, id);
     const key = paneKey(owner, id);
     const before = kept.get(key) ?? { collapsed: collapsed === true };
-    if (pane === undefined || (pane.weight === before.weight && pane.collapsed === before.collapsed)) {
+    if (
+      pane === undefined ||
+      (pane.weight === before.weight && pane.collapsed === before.collapsed)
+    ) {
       continue;
     }
 
     changed = true;
     kept.delete(key);
     if (pane.weight !== undefined || pane.collapsed !== (collapsed === true)) {
-      kept.set(key, Object.freeze({ ...(pane.weight === undefined ? {} : { weight: pane.weight }), collapsed: pane.collapsed }));
+      kept.set(
+        key,
+        Object.freeze({
+          ...(pane.weight === undefined ? {} : { weight: pane.weight }),
+          collapsed: pane.collapsed,
+        }),
+      );
     }
   }
 
-  return changed ? withSidebar(state, { panes: kept.size === 0 ? undefined : Object.freeze(Object.fromEntries([...kept].slice(-LIMITS.sidebarPanes))) }) : unchanged(state);
+  return changed
+    ? withSidebar(state, {
+        panes:
+          kept.size === 0
+            ? undefined
+            : Object.freeze(Object.fromEntries([...kept].slice(-LIMITS.sidebarPanes))),
+      })
+    : unchanged(state);
 }
 
 /** The window changed width, or the sidebar was read in one: a remembered width that does not fit it is brought within its limits and kept so, as `fitHeight` does for the panel. */
@@ -161,7 +226,15 @@ export function activateSession(state: PanelState, id: SessionId): Step<PanelRes
     return unchanged(state);
   }
 
-  return { state: settle(patch(state, { tool: session.tool, active: Object.freeze({ ...state.active, [session.tool]: id }) })), result: DONE };
+  return {
+    state: settle(
+      patch(state, {
+        tool: session.tool,
+        active: Object.freeze({ ...state.active, [session.tool]: id }),
+      }),
+    ),
+    result: DONE,
+  };
 }
 
 /**
@@ -183,7 +256,16 @@ export function revealSession(state: PanelState, id: SessionId): Step<PanelResul
     return unchanged(state);
   }
 
-  return { state: settle(patch(state, { open: true, tool: session.tool, active: Object.freeze({ ...state.active, [session.tool]: id }) })), result: DONE };
+  return {
+    state: settle(
+      patch(state, {
+        open: true,
+        tool: session.tool,
+        active: Object.freeze({ ...state.active, [session.tool]: id }),
+      }),
+    ),
+    result: DONE,
+  };
 }
 
 /**
@@ -204,6 +286,6 @@ export function reorderSession(state: PanelState, id: SessionId, to: number): St
 
   strip.splice(target, 0, ...strip.splice(strip.indexOf(id), 1));
   const places = new Set(strip);
-  const order = state.order.map((one) => (places.has(one) ? strip.shift() ?? one : one));
+  const order = state.order.map((one) => (places.has(one) ? (strip.shift() ?? one) : one));
   return { state: settle(patch(state, { order: Object.freeze(order) })), result: DONE };
 }

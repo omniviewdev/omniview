@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRailBadge, MAX_WAIT_MS } from './railBadge';
 import { COALESCE_MS } from './store';
-import { connection, createTwin, fakeConnections, filled, manualClock, record, revoking, unusable, withLease, type World } from './testing';
+import {
+  connection,
+  createTwin,
+  fakeConnections,
+  filled,
+  manualClock,
+  record,
+  revoking,
+  unusable,
+  withLease,
+  type World,
+} from './testing';
 
 // The count of the rail's entry is the window's: it reads three things when a burst of the host's events ends, nothing while nobody listens, and never what the page reads for a plugin.
 
@@ -13,11 +24,18 @@ afterEach(() => {
   }
 });
 
-function setup(world: World = filled(NOW), listed = [connection('atlas', 'mirror', 'Mirror', 'failed')]) {
+function setup(
+  world: World = filled(NOW),
+  listed = [connection('atlas', 'mirror', 'Mirror', 'failed')],
+) {
   const twin = createTwin(world);
   const clock = manualClock();
   const connections = fakeConnections(listed);
-  const badge = createRailBadge({ client: twin.client, connections: connections.source, schedule: clock.schedule });
+  const badge = createRailBadge({
+    client: twin.client,
+    connections: connections.source,
+    schedule: clock.schedule,
+  });
   const told = vi.fn();
   const show = () => {
     const stop = badge.subscribe(told);
@@ -34,10 +52,11 @@ const settle = async (): Promise<void> => {
   }
 };
 
-const calls = (twin: ReturnType<typeof setup>['twin']): string[] => twin.calls.map((call) => call.name);
+const calls = (twin: ReturnType<typeof setup>['twin']): string[] =>
+  twin.calls.map((call) => call.name);
 
-describe('the count of the rail\'s entry', () => {
-  it('reads nothing until the window listens, then the status, the host\'s credentials in one call and the journal of the revoked leases, and never a plugin\'s credentials or its declarations', async () => {
+describe("the count of the rail's entry", () => {
+  it("reads nothing until the window listens, then the status, the host's credentials in one call and the journal of the revoked leases, and never a plugin's credentials or its declarations", async () => {
     const { twin, badge, show } = setup();
     expect(twin.calls).toEqual([]);
     show();
@@ -50,14 +69,23 @@ describe('the count of the rail\'s entry', () => {
   it('counts a record that several plugins show once', async () => {
     const world = filled(NOW);
     const torn = record('cr-record-damaged', 'damaged');
-    const { badge, show } = setup({ ...world, credentials: { ...world.credentials, borealis: [...(world.credentials.borealis ?? []), torn] } });
+    const { badge, show } = setup({
+      ...world,
+      credentials: {
+        ...world.credentials,
+        borealis: [...(world.credentials.borealis ?? []), torn],
+      },
+    });
     show();
     await settle();
     expect(badge.getSnapshot()?.count).toBe(9);
   });
 
   it('adds the leases the host gave up revoking and the connections refused for a server that was not approved', async () => {
-    const { badge, show } = setup(revoking(NOW), [connection('atlas', 'mirror', 'Mirror', 'failed', 'CREDENTIAL_TARGET_MISMATCH'), connection('atlas', 'other', 'Other', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH')]);
+    const { badge, show } = setup(revoking(NOW), [
+      connection('atlas', 'mirror', 'Mirror', 'failed', 'CREDENTIAL_TARGET_MISMATCH'),
+      connection('atlas', 'other', 'Other', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH'),
+    ]);
     show();
     await settle();
     expect(badge.getSnapshot()?.count).toBe(9 + 2 + 1);
@@ -67,7 +95,14 @@ describe('the count of the rail\'s entry', () => {
     const { twin, clock, badge, show, told } = setup();
     show();
     await settle();
-    twin.set(withLease(withLease(twin.world(), 'atlas', 'cr-idle', { state: 'active', failure: 'none' }), 'atlas', 'cr-issuing', { state: 'active', failure: 'none' }));
+    twin.set(
+      withLease(
+        withLease(twin.world(), 'atlas', 'cr-idle', { state: 'active', failure: 'none' }),
+        'atlas',
+        'cr-issuing',
+        { state: 'active', failure: 'none' },
+      ),
+    );
     twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-idle' });
     twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-issuing' });
     expect(clock.delays().sort((a, b) => a - b)).toEqual([COALESCE_MS, MAX_WAIT_MS]);
@@ -112,8 +147,19 @@ describe('the count of the rail\'s entry', () => {
     show();
     await settle();
     const before = badge.getSnapshot()?.count ?? 0;
-    twin.set({ bindings: { ...world.bindings, atlas: (world.bindings.atlas ?? []).filter((binding) => binding.exists || binding.damaged) } });
-    twin.emit({ kind: 'binding', plugin: 'atlas', connection: 'legacy', slot: 'api', change: 'cleared' });
+    twin.set({
+      bindings: {
+        ...world.bindings,
+        atlas: (world.bindings.atlas ?? []).filter((binding) => binding.exists || binding.damaged),
+      },
+    });
+    twin.emit({
+      kind: 'binding',
+      plugin: 'atlas',
+      connection: 'legacy',
+      slot: 'api',
+      change: 'cleared',
+    });
     expect(clock.delays()).toContain(COALESCE_MS);
     clock.fire(COALESCE_MS);
     await settle();

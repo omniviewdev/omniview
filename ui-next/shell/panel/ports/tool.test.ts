@@ -7,7 +7,7 @@ import { OPEN_ICON, PORTS_ICON, PORTS_TOOL, PORTS_TOOL_ID, STOP_ICON } from './t
 // The Ports tool of the host as the panel registers it, and the one thing the window does to show it: a tool with no sessions, so showing it opens the panel on it and starts nothing.
 
 describe('the Ports tool', () => {
-  it('is the host\'s tool called Ports, in the mock\'s place between Logs and Problems, with an id that a plugin\'s tool id cannot be', () => {
+  it("is the host's tool called Ports, in the mock's place between Logs and Problems, with an id that a plugin's tool id cannot be", () => {
     expect(PORTS_TOOL).toEqual({ id: 'ports', label: 'Ports', icon: PORTS_ICON, order: 25 });
     expect(PORTS_TOOL_ID).toBe('ports');
     expect(PORTS_TOOL_ID).not.toContain(':');

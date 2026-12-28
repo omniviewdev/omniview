@@ -12,22 +12,37 @@ import type { BindingFacts, CredentialFacts, StoreStatus } from './types';
  * Whether a credential is something that needs a person. `held` is every credential the host holds (its ids): an issued credential that was never leased (`idle`, or `issuer-unavailable`, with no failure the host has said) whose input credential the host no longer holds is
  * one the page words as needing attention (`recorded` in `model.ts`: the host parks it as `input-gone` only when it is first asked for a lease), so it counts, as the page's row does.
  */
-export function credentialNeedsPerson(credential: CredentialFacts, held?: ReadonlySet<string>): boolean {
+export function credentialNeedsPerson(
+  credential: CredentialFacts,
+  held?: ReadonlySet<string>,
+): boolean {
   if (credential.status === 'unreadable' || credential.status === 'damaged') {
     return true;
   }
 
   const lease = credential.kind === 'issued' ? credential.issued?.lease : undefined;
   if (lease !== undefined) {
-    return lease.state === 'needs-attention' || failureNeedsPerson(lease.failure) || neverLeasedWithoutInput(credential, held);
+    return (
+      lease.state === 'needs-attention' ||
+      failureNeedsPerson(lease.failure) ||
+      neverLeasedWithoutInput(credential, held)
+    );
   }
 
   return credential.status === 'needs-attention';
 }
 
-function neverLeasedWithoutInput(credential: CredentialFacts, held: ReadonlySet<string> | undefined): boolean {
+function neverLeasedWithoutInput(
+  credential: CredentialFacts,
+  held: ReadonlySet<string> | undefined,
+): boolean {
   const issued = credential.issued;
-  if (held === undefined || issued === undefined || (issued.lease.state !== 'idle' && issued.lease.state !== 'issuer-unavailable') || issued.lease.failure !== 'none') {
+  if (
+    held === undefined ||
+    issued === undefined ||
+    (issued.lease.state !== 'idle' && issued.lease.state !== 'issuer-unavailable') ||
+    issued.lease.failure !== 'none'
+  ) {
     return false;
   }
 
@@ -46,7 +61,13 @@ export type Attention = {
 };
 
 /** How many things need a person. A record is counted once, by its id, however many lists hold it. */
-export function needingPerson({ credentials, revocations, status, bindings, approvals }: Attention): number {
+export function needingPerson({
+  credentials,
+  revocations,
+  status,
+  bindings,
+  approvals,
+}: Attention): number {
   const seen = new Set<string>();
   const held = new Set(credentials.map(({ id }) => id));
   let count = 0;
@@ -58,10 +79,28 @@ export function needingPerson({ credentials, revocations, status, bindings, appr
   }
 
   // The page lists one row for each credential a plugin's bindings name and the host no longer has, and one for each damaged record of bindings.
-  const dangling = new Set(bindings.filter((binding) => !binding.damaged && !binding.exists && binding.credential !== '' && !held.has(binding.credential)).map((binding) => `${binding.plugin}\u0000${binding.credential}`));
+  const dangling = new Set(
+    bindings
+      .filter(
+        (binding) =>
+          !binding.damaged &&
+          !binding.exists &&
+          binding.credential !== '' &&
+          !held.has(binding.credential),
+      )
+      .map((binding) => `${binding.plugin}\u0000${binding.credential}`),
+  );
   const damaged = bindings.filter((binding) => binding.damaged).length;
-  return count + dangling.size + damaged + revocations.filter(revocationFailedForGood).length + approvals + (offersReset(status) ? 1 : 0);
+  return (
+    count +
+    dangling.size +
+    damaged +
+    revocations.filter(revocationFailedForGood).length +
+    approvals +
+    (offersReset(status) ? 1 : 0)
+  );
 }
 
 /** What the rail's entry says of the count, in words: read after the entry's own name and shown in its tip. */
-export const needingWords = (count: number): string => `${String(count)} ${count === 1 ? 'needs' : 'need'} your action`;
+export const needingWords = (count: number): string =>
+  `${String(count)} ${count === 1 ? 'needs' : 'need'} your action`;

@@ -1,4 +1,10 @@
-import { admitSubject, dataOf, lengthOf, subjectKey, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import {
+  admitSubject,
+  dataOf,
+  lengthOf,
+  subjectKey,
+  type SubjectV1,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { PAGE_CONTEXT_LIMITS } from './limits';
 import type { SelectionV1 } from './types';
 
@@ -86,7 +92,13 @@ export function admitSelection(value: unknown): SelectionV1 | undefined {
   const [count, listed] = members;
   const entries = ownList(listed, PAGE_CONTEXT_LIMITS.subjects);
   // A list longer than the count says more rows are selected than are, whatever is cut from it: that is refused before the list is cut.
-  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || entries === undefined || entries.length > count) {
+  if (
+    typeof count !== 'number' ||
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    entries === undefined ||
+    entries.length > count
+  ) {
     return undefined;
   }
 
@@ -106,9 +118,18 @@ export function sameSelection(a: SelectionV1 | undefined, b: SelectionV1 | undef
     return true;
   }
 
-  return a !== undefined && b !== undefined && a.count === b.count && a.subjects.length === b.subjects.length && a.subjects.every((subject, at) => sameLabelled(subject, b.subjects[at]));
+  return (
+    a !== undefined &&
+    b !== undefined &&
+    a.count === b.count &&
+    a.subjects.length === b.subjects.length &&
+    a.subjects.every((subject, at) => sameLabelled(subject, b.subjects[at]))
+  );
 }
 
 export function freezeSelection(selection: SelectionV1): SelectionV1 {
-  return Object.freeze({ count: selection.count, subjects: Object.freeze([...selection.subjects]) });
+  return Object.freeze({
+    count: selection.count,
+    subjects: Object.freeze([...selection.subjects]),
+  });
 }

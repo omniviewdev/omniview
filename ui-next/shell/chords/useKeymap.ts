@@ -18,7 +18,9 @@ export function useCommandChord(command: string, options?: ChordOptions): Comman
   const keymap = useKeymap();
   const platform: Platform = options?.platform ?? platformOf(navigator);
   const chord = keymap.chordOf(command, { ...options, platform });
-  return chord === undefined ? undefined : { text: chordGlyphs(chord, platform), keys: chordKeys(chord, platform) };
+  return chord === undefined
+    ? undefined
+    : { text: chordGlyphs(chord, platform), keys: chordKeys(chord, platform) };
 }
 
 /**

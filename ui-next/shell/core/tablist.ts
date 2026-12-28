@@ -2,14 +2,24 @@
 // strips). Framework-free: the DOM adapter (../tablist.ts) reads the event and moves the focus.
 
 /** Where a key sends the focus (an index into the strip), where it asks the tab to go, or asks to close the tab it is on. */
-export type TablistKey = { readonly to: number } | { readonly move: number } | { readonly close: true };
+export type TablistKey =
+  | { readonly to: number }
+  | { readonly move: number }
+  | { readonly close: true };
 
 /**
  * The answer for one key: arrows move the focus and never select (the tab is the button's own click, so Enter and Space select it), and wrap; Home and End go to the ends; Delete and
  * Backspace close the tab when `closable`. `at` is the index of the tab the key was pressed on. With `moving` (Alt and Shift held, ch16 S45) the same four keys ask the tab to move to that
  * place instead: the arrows do not wrap, and Delete and Backspace are nothing. A key that is not the strip's, and any key in an empty strip, has no answer.
  */
-export function tablistKey(key: string, at: number, count: number, rtl: boolean, closable: boolean, moving = false): TablistKey | undefined {
+export function tablistKey(
+  key: string,
+  at: number,
+  count: number,
+  rtl: boolean,
+  closable: boolean,
+  moving = false,
+): TablistKey | undefined {
   if (count === 0) {
     return undefined;
   }

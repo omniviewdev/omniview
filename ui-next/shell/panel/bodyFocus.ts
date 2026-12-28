@@ -23,7 +23,19 @@ const PANEL_BODY = '[data-shell-part="panelBody"]';
 const PANE_BODY = `${PANEL_BODY}[data-session-id]`;
 
 /** What the keys belong to while they are being typed or a surface is open in front: a panel that opens takes none of them. */
-const IN_USE = ['input', 'textarea', 'select', '[contenteditable]', '[role="dialog"]', '[role="alertdialog"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[popover]', '[role="searchbox"]'].join(', ');
+const IN_USE = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="combobox"]',
+  '[popover]',
+  '[role="searchbox"]',
+].join(', ');
 
 /** A body that takes the keyboard through an API of its own instead of by focusing one of its elements: the emulator in `TerminalBody`, which has to be told, not clicked. */
 const OWNS = '[data-shell-keyboard="own"]';
@@ -33,7 +45,12 @@ const OWNS = '[data-shell-keyboard="own"]';
  * the terminal emulator's input, the kit's log list, then the first control the body has. A body that takes the keys
  * through its own API (the emulator) is asked to by `takeBodyFocus` and calls it there.
  */
-const KEYBOARD: readonly string[] = ['[data-shell-focus]', '.xterm-helper-textarea', '[data-ov-part="log-list"]', 'button, [tabindex="0"], textarea, input'];
+const KEYBOARD: readonly string[] = [
+  '[data-shell-focus]',
+  '.xterm-helper-textarea',
+  '[data-ov-part="log-list"]',
+  'button, [tabindex="0"], textarea, input',
+];
 
 /**
  * Only the newest request can own the keyboard, one session per panel model.
@@ -103,7 +120,10 @@ export function keyboardOfBody(body: HTMLElement): HTMLElement | null {
 }
 
 /** The slot a session's body is drawn in, or null while it is not drawn. */
-const bodySlot = (session: SessionId): HTMLElement | null => [...document.querySelectorAll<HTMLElement>(PANE_BODY)].find((one) => one.getAttribute('data-session-id') === session) ?? null;
+const bodySlot = (session: SessionId): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>(PANE_BODY)].find(
+    (one) => one.getAttribute('data-session-id') === session,
+  ) ?? null;
 
 /** Puts the keyboard on the element of a drawn body that takes them. False when it has none, or the browser will not give them (a hidden slot takes no focus). */
 function keysInto(body: HTMLElement): boolean {
@@ -189,8 +209,13 @@ export function askShownBodyFocus(store: PanelStore, stop?: () => boolean): void
   const shown = store.selectors.shown(store.getSnapshot());
   const tryOnce = (): boolean => {
     const current = store.selectors.shown(store.getSnapshot());
-    if (shown === null || current?.tool !== shown.tool || current.session !== shown.session ||
-      generation !== bodyFocusGeneration(store) || document.activeElement !== owner) {
+    if (
+      shown === null ||
+      current?.tool !== shown.tool ||
+      current.session !== shown.session ||
+      generation !== bodyFocusGeneration(store) ||
+      document.activeElement !== owner
+    ) {
       return true;
     }
 

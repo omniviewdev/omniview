@@ -2,15 +2,14 @@
 
 Settings draws host and installed-plugin settings from the settings service (`backend/pkg/settings`). The service owns snapshots, validation and commits. Settings never infers a stored secret from its redacted value.
 
-
 ## Two containers, one content
 
 Where the app has native windows, Settings is a **window of its own** (kind `settings`, non-modal, one instance, hidden rather than destroyed). In a browser it is the **same content as a modal sheet**. Both next-shell frames prefer 1280 × 800 px; the native window fits the screen's work area and the sheet leaves clearance around it in the viewport.
 
-| Container | Where | What draws it | Opens by |
-| --- | --- | --- | --- |
-| the window | native app | `window.tsx` (lazy chunk) -> `view/WindowSurface.tsx` | the host: the menu's Settings (Cmd+, is the menu's accelerator), the gear and the palette command ask `WindowClient.OpenSettings('')`; a second ask focuses the open window |
-| the sheet | browser | `surface.tsx` (lazy chunk) -> `view/Surface.tsx` (the kit's `Sheet`) | the gear, the palette command "Settings", Cmd/Ctrl+Comma (`chords.ts`, `useSettingsChords.ts`) |
+| Container  | Where      | What draws it                                                        | Opens by                                                                                                                                                                    |
+| ---------- | ---------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the window | native app | `window.tsx` (lazy chunk) -> `view/WindowSurface.tsx`                | the host: the menu's Settings (Cmd+, is the menu's accelerator), the gear and the palette command ask `WindowClient.OpenSettings('')`; a second ask focuses the open window |
+| the sheet  | browser    | `surface.tsx` (lazy chunk) -> `view/Surface.tsx` (the kit's `Sheet`) | the gear, the palette command "Settings", Cmd/Ctrl+Comma (`chords.ts`, `useSettingsChords.ts`)                                                                              |
 
 Both draw `view/Body.tsx`, so both list the same pages: the host's categories (`model/adapter.ts`; the Keyboard page is the host's category `keymap`, a page with no form field, drawn by `plugins/host/actions/KeyboardSettings.tsx`) and the installed plugins'. The window has its own keymap, installed from the person's bindings (`chords/windowBindings.ts`), and the Keyboard page there lists the host's default commands; only the workspace's sheet adds the plugins' suggested shortcuts, so a request for the Keyboard page opens the sheet. Body: a 244 px navigation pane and a separate page pane with a 5 px gutter. The page pads by `--ov-page-pad` (24 px); dividers and group lines run to the pane's edge. The panes stack on narrow screens. Search stays above the scrolling navigation tree (see Navigation and pages). The page pane also holds loading, Retry and empty states. The browser sheet uses the kit's dialog header. The native window has a draggable 41 px caption with a Close button. Escape and Cmd+W / Ctrl+W hide it.
 

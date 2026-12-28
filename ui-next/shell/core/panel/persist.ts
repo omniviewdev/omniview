@@ -7,7 +7,26 @@ import { limitsOf, MIN_HEIGHT } from './height';
 import { SIDEBAR_MIN } from './sidebar';
 import { DEFAULT_SIDEBAR, emptyPanel, identifier, own, patch, settle } from './state';
 import { RATIO_EPSILON, equalRatios } from './ratios';
-import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type SidebarLayout, type SidebarPaneLayout, type TabContext, type ToolId, type VisualSubject } from './types';
+import {
+  LAYOUT_VERSION,
+  LIMITS,
+  PANEL_VERSION,
+  type PaneAxis,
+  type PaneGroup,
+  type PanelState,
+  type PersistedLayout,
+  type PersistedPanel,
+  type PersistedPanes,
+  type PersistedSession,
+  type Route,
+  type Session,
+  type SessionId,
+  type SidebarLayout,
+  type SidebarPaneLayout,
+  type TabContext,
+  type ToolId,
+  type VisualSubject,
+} from './types';
 
 // The saved panel (ch16 S103, S116, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than discarded: a
 // damaged session is dropped alone and the rest is kept. It saves what the user chose (open, height, the tool, the session of each tool) and each session's identity; never what a session
@@ -57,7 +76,12 @@ export function serialise(state: PanelState): PersistedPanel {
 
   const { sidebar } = state;
   return {
-    version: PANEL_VERSION, open: state.open, height: state.height, tool: state.tool, active: Object.fromEntries(chosen), sessions,
+    version: PANEL_VERSION,
+    open: state.open,
+    height: state.height,
+    tool: state.tool,
+    active: Object.fromEntries(chosen),
+    sessions,
     ...(layout === undefined ? {} : { layout }),
     ...(sidebar === DEFAULT_SIDEBAR ? {} : { sidebar }),
   };
@@ -82,7 +106,13 @@ function readSidebar(saved: unknown, problems: string[]): SidebarLayout {
 
   const kept = sized ? Math.max(SIDEBAR_MIN, Math.round(width)) : null;
   const panes = readPanes(saved.panes, problems);
-  return kept === null && collapsed !== true && panes === undefined ? DEFAULT_SIDEBAR : Object.freeze({ width: kept, collapsed: collapsed === true, ...(panes === undefined ? {} : { panes }) });
+  return kept === null && collapsed !== true && panes === undefined
+    ? DEFAULT_SIDEBAR
+    : Object.freeze({
+        width: kept,
+        collapsed: collapsed === true,
+        ...(panes === undefined ? {} : { panes }),
+      });
 }
 
 /** The saved panes of sidebars: each stands alone, so one that is damaged is at its default and the others are as they were left. */
@@ -98,8 +128,19 @@ function readPanes(saved: unknown, problems: string[]): SidebarLayout['panes'] {
 
   const kept: Array<readonly [string, SidebarPaneLayout]> = [];
   for (const [key, pane] of Object.entries(saved).slice(-LIMITS.sidebarPanes)) {
-    if (isPlainObject(pane) && (pane.weight === undefined || (typeof pane.weight === 'number' && pane.weight > 0 && pane.weight <= LIMITS.paneWeight)) && typeof pane.collapsed === 'boolean') {
-      kept.push([key, Object.freeze({ ...(pane.weight === undefined ? {} : { weight: pane.weight }), collapsed: pane.collapsed })]);
+    if (
+      isPlainObject(pane) &&
+      (pane.weight === undefined ||
+        (typeof pane.weight === 'number' && pane.weight > 0 && pane.weight <= LIMITS.paneWeight)) &&
+      typeof pane.collapsed === 'boolean'
+    ) {
+      kept.push([
+        key,
+        Object.freeze({
+          ...(pane.weight === undefined ? {} : { weight: pane.weight }),
+          collapsed: pane.collapsed,
+        }),
+      ]);
     } else {
       problems.push(`the sidebar pane ${key} is not a weight and whether it is collapsed`);
     }
@@ -115,7 +156,9 @@ function readPanes(saved: unknown, problems: string[]): SidebarLayout['panes'] {
 function layoutOf(state: PanelState, saved: ReadonlySet<SessionId>): PersistedLayout | undefined {
   const tools: Array<readonly [ToolId, PersistedPanes]> = [];
   for (const [tool, group] of Object.entries(state.panes)) {
-    const kept = group.panes.flatMap((pane, index) => (saved.has(pane.session) ? [{ pane, ratio: group.ratios[index] }] : []));
+    const kept = group.panes.flatMap((pane, index) =>
+      saved.has(pane.session) ? [{ pane, ratio: group.ratios[index] }] : [],
+    );
     if (kept.length < 2) {
       continue;
     }
@@ -123,10 +166,20 @@ function layoutOf(state: PanelState, saved: ReadonlySet<SessionId>): PersistedLa
     const total = kept.reduce((sum, one) => sum + one.ratio, 0);
     const whole = kept.length === group.panes.length;
     const active = kept.findIndex((one) => one.pane.id === group.active);
-    tools.push([tool, { axis: group.axis, sessions: kept.map((one) => one.pane.session), ratios: kept.map((one) => (whole ? one.ratio : one.ratio / total)), active: active === -1 ? kept.length - 1 : active }]);
+    tools.push([
+      tool,
+      {
+        axis: group.axis,
+        sessions: kept.map((one) => one.pane.session),
+        ratios: kept.map((one) => (whole ? one.ratio : one.ratio / total)),
+        active: active === -1 ? kept.length - 1 : active,
+      },
+    ]);
   }
 
-  return tools.length === 0 ? undefined : { version: LAYOUT_VERSION, tools: Object.fromEntries(tools) };
+  return tools.length === 0
+    ? undefined
+    : { version: LAYOUT_VERSION, tools: Object.fromEntries(tools) };
 }
 
 export type RestoreOptions = {
@@ -140,15 +193,28 @@ export type RestoreOptions = {
 };
 
 export type RestoreResult =
-  | { readonly ok: true; readonly state: PanelState; /** Something was dropped or fixed. */ readonly repaired: boolean; readonly problems: readonly string[] }
-  | { readonly ok: false; readonly reason: 'missing' | 'unreadable' | 'foreign-version'; readonly detail: string };
+  | {
+      readonly ok: true;
+      readonly state: PanelState;
+      /** Something was dropped or fixed. */ readonly repaired: boolean;
+      readonly problems: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'missing' | 'unreadable' | 'foreign-version';
+      readonly detail: string;
+    };
 
 /** The words a person reads, cut to the limit. Identifiers are not words (`identifier`). */
-const text = (value: unknown): string => (typeof value === 'string' ? value.trim().slice(0, LIMITS.text) : '');
+const text = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().slice(0, LIMITS.text) : '';
 
 /** A saved size as the model keeps it: at least the minimum and, in a window that is known, at most what that window allows. */
 function remembered(size: number, viewport: number | undefined): number {
-  const { min, max } = viewport !== undefined && viewport > 0 ? limitsOf(viewport) : { min: MIN_HEIGHT, max: Number.POSITIVE_INFINITY };
+  const { min, max } =
+    viewport !== undefined && viewport > 0
+      ? limitsOf(viewport)
+      : { min: MIN_HEIGHT, max: Number.POSITIVE_INFINITY };
   return Math.min(max, Math.max(min, Math.round(size)));
 }
 
@@ -175,12 +241,16 @@ export function restorePanel(raw: unknown, options: RestoreOptions): RestoreResu
     problems.push('the list of sessions is not a list');
   }
 
-  (Array.isArray(entries) ? entries : []).slice(-LIMITS.persistedSessions).forEach((entry: unknown, index) => {
-    const session = readSession(entry, options.now, sessions, (why) => problems.push(`session ${String(index)} ${why}`));
-    if (session !== undefined) {
-      sessions.set(session.id, session);
-    }
-  });
+  (Array.isArray(entries) ? entries : [])
+    .slice(-LIMITS.persistedSessions)
+    .forEach((entry: unknown, index) => {
+      const session = readSession(entry, options.now, sessions, (why) =>
+        problems.push(`session ${String(index)} ${why}`),
+      );
+      if (session !== undefined) {
+        sessions.set(session.id, session);
+      }
+    });
 
   const order = [...sessions.keys()];
   const active = new Map<ToolId, SessionId>();
@@ -194,10 +264,16 @@ export function restorePanel(raw: unknown, options: RestoreOptions): RestoreResu
 
   const groups = readLayout(saved.layout, sessions, active, problems);
   for (const [tool, group] of groups) {
-    active.set(tool, group.panes.find((pane) => pane.id === group.active)?.session ?? group.panes[0].session);
+    active.set(
+      tool,
+      group.panes.find((pane) => pane.id === group.active)?.session ?? group.panes[0].session,
+    );
   }
 
-  const height = typeof saved.height === 'number' && Number.isFinite(saved.height) && saved.height > 0 ? remembered(saved.height, options.viewport) : null;
+  const height =
+    typeof saved.height === 'number' && Number.isFinite(saved.height) && saved.height > 0
+      ? remembered(saved.height, options.viewport)
+      : null;
   if (saved.height !== null && saved.height !== undefined && height === null) {
     problems.push('the height is not a size');
   }
@@ -218,7 +294,12 @@ export function restorePanel(raw: unknown, options: RestoreOptions): RestoreResu
   return { ok: true, state, repaired: problems.length > 0, problems };
 }
 
-function readSession(entry: unknown, now: number, taken: ReadonlyMap<SessionId, Session>, note: (why: string) => void): Session | undefined {
+function readSession(
+  entry: unknown,
+  now: number,
+  taken: ReadonlyMap<SessionId, Session>,
+  note: (why: string) => void,
+): Session | undefined {
   if (!isPlainObject(entry)) {
     note('is not an object');
     return undefined;
@@ -283,7 +364,12 @@ function readSession(entry: unknown, now: number, taken: ReadonlyMap<SessionId, 
  * else. Each tool's group is repaired rather than discarded: a pane whose session is not saved, is not a session of the tool or is in a pane already is dropped, shares that are not shares are made equal, and a group
  * left with fewer than two panes is not a group. The pane that was active is the tool's saved session when that is one of the panes, else the one the layout names, else the last.
  */
-function readLayout(raw: unknown, sessions: ReadonlyMap<SessionId, Session>, active: ReadonlyMap<ToolId, SessionId>, problems: string[]): Map<ToolId, PaneGroup> {
+function readLayout(
+  raw: unknown,
+  sessions: ReadonlyMap<SessionId, Session>,
+  active: ReadonlyMap<ToolId, SessionId>,
+  problems: string[],
+): Map<ToolId, PaneGroup> {
   const groups = new Map<ToolId, PaneGroup>();
   if (raw === undefined) {
     return groups;
@@ -303,7 +389,9 @@ function readLayout(raw: unknown, sessions: ReadonlyMap<SessionId, Session>, act
 
   const used = new Set<SessionId>();
   for (const [tool, entry] of Object.entries(layout.tools)) {
-    const group = readGroup(tool, entry, sessions, active.get(tool), used, (why) => problems.push(`the layout of ${tool} ${why}`));
+    const group = readGroup(tool, entry, sessions, active.get(tool), used, (why) =>
+      problems.push(`the layout of ${tool} ${why}`),
+    );
     if (group !== undefined) {
       groups.set(tool, group);
     }
@@ -312,7 +400,14 @@ function readLayout(raw: unknown, sessions: ReadonlyMap<SessionId, Session>, act
   return groups;
 }
 
-function readGroup(tool: ToolId, entry: unknown, sessions: ReadonlyMap<SessionId, Session>, chosen: SessionId | undefined, used: Set<SessionId>, note: (why: string) => void): PaneGroup | undefined {
+function readGroup(
+  tool: ToolId,
+  entry: unknown,
+  sessions: ReadonlyMap<SessionId, Session>,
+  chosen: SessionId | undefined,
+  used: Set<SessionId>,
+  note: (why: string) => void,
+): PaneGroup | undefined {
   if (!isPlainObject(entry)) {
     note('is not an object');
     return undefined;
@@ -324,17 +419,29 @@ function readGroup(tool: ToolId, entry: unknown, sessions: ReadonlyMap<SessionId
     note('has an axis it does not know: it is read as row');
   }
 
-  const shares: readonly unknown[] | undefined = Array.isArray(entry.ratios) ? entry.ratios : undefined;
-  const sound = shares?.length === listed.length && shares.every((one) => typeof one === 'number' && Number.isFinite(one) && one > 0) && Math.abs(shares.reduce<number>((sum, one) => sum + (one as number), 0) - 1) <= 1e-6;
+  const shares: readonly unknown[] | undefined = Array.isArray(entry.ratios)
+    ? entry.ratios
+    : undefined;
+  const sound =
+    shares?.length === listed.length &&
+    shares.every((one) => typeof one === 'number' && Number.isFinite(one) && one > 0) &&
+    Math.abs(shares.reduce<number>((sum, one) => sum + (one as number), 0) - 1) <= 1e-6;
   const kept: Array<{ readonly session: SessionId; readonly ratio: number }> = [];
   listed.forEach((id, index) => {
-    if (typeof id === 'string' && sessions.get(id)?.tool === tool && !used.has(id) && !kept.some((one) => one.session === id)) {
+    if (
+      typeof id === 'string' &&
+      sessions.get(id)?.tool === tool &&
+      !used.has(id) &&
+      !kept.some((one) => one.session === id)
+    ) {
       kept.push({ session: id, ratio: sound ? (shares?.[index] as number) : 0 });
     }
   });
 
   if (kept.length !== listed.length) {
-    note('had panes whose session is not saved, is not the tool\'s or is in another pane: they are dropped');
+    note(
+      "had panes whose session is not saved, is not the tool's or is in another pane: they are dropped",
+    );
   }
 
   if (kept.length < 2) {
@@ -344,23 +451,43 @@ function readGroup(tool: ToolId, entry: unknown, sessions: ReadonlyMap<SessionId
 
   let ratios: number[];
   if (!sound) {
-    note('has shares that are not one share above zero for each pane, summing to 1: the panes share equally');
+    note(
+      'has shares that are not one share above zero for each pane, summing to 1: the panes share equally',
+    );
     ratios = [...equalRatios(kept.length)];
   } else {
     const total = kept.reduce((sum, one) => sum + one.ratio, 0);
-    ratios = kept.map((one) => (kept.length !== listed.length || Math.abs(total - 1) > RATIO_EPSILON / 1000 ? one.ratio / total : one.ratio));
+    ratios = kept.map((one) =>
+      kept.length !== listed.length || Math.abs(total - 1) > RATIO_EPSILON / 1000
+        ? one.ratio / total
+        : one.ratio,
+    );
   }
 
-  const named = typeof entry.active === 'number' && Number.isInteger(entry.active) ? listed[entry.active] : undefined;
+  const named =
+    typeof entry.active === 'number' && Number.isInteger(entry.active)
+      ? listed[entry.active]
+      : undefined;
   if (named === undefined) {
     note('names an active pane that is not one of its panes: the last is active');
   }
 
-  const activeSession = kept.find((one) => one.session === chosen)?.session ?? kept.find((one) => one.session === named)?.session ?? kept[kept.length - 1].session;
+  const activeSession =
+    kept.find((one) => one.session === chosen)?.session ??
+    kept.find((one) => one.session === named)?.session ??
+    kept[kept.length - 1].session;
   for (const one of kept) {
     used.add(one.session);
   }
 
-  const panes = kept.map((one, index) => Object.freeze({ id: `p${String(index + 1)}`, session: one.session }));
-  return Object.freeze({ axis, panes: Object.freeze(panes), ratios: Object.freeze(ratios), active: panes.find((pane) => pane.session === activeSession)?.id ?? panes[panes.length - 1].id, seq: panes.length });
+  const panes = kept.map((one, index) =>
+    Object.freeze({ id: `p${String(index + 1)}`, session: one.session }),
+  );
+  return Object.freeze({
+    axis,
+    panes: Object.freeze(panes),
+    ratios: Object.freeze(ratios),
+    active: panes.find((pane) => pane.session === activeSession)?.id ?? panes[panes.length - 1].id,
+    seq: panes.length,
+  });
 }

@@ -19,7 +19,10 @@ export const SIDEBAR_COLLAPSE_BELOW = (SIDEBAR_MIN * 2) / 3;
 
 /** What the sidebar may be drawn at in a window this wide. */
 export function sidebarLimits(viewport: number): SizeLimits {
-  return { min: SIDEBAR_MIN, max: Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(viewport * SIDEBAR_SHARE))) };
+  return {
+    min: SIDEBAR_MIN,
+    max: Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(viewport * SIDEBAR_SHARE))),
+  };
 }
 
 /** The width the expanded sidebar is drawn at: what the user chose, else the default, within the limits of this window. */
@@ -34,6 +37,11 @@ export function sidebarCollapses(raw: number): boolean {
 }
 
 /** What a key on the sidebar's separator asks (`sizeKey`): the separator is the sidebar's inline end, so the right arrow grows it. */
-export function widthKey(current: number, viewport: number, key: string, shift: boolean): SizeKey | undefined {
+export function widthKey(
+  current: number,
+  viewport: number,
+  key: string,
+  shift: boolean,
+): SizeKey | undefined {
   return sizeKey(current, sidebarLimits(viewport), key, shift, 'ArrowRight', 'ArrowLeft');
 }

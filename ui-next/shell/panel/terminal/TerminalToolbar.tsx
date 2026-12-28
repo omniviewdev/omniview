@@ -9,13 +9,14 @@ import { chordGlyphs } from '@omniviewdev/kit';
 
 export const TERMINAL_TOOLS_LABEL = 'Terminal tools';
 export const NO_SELECTION = 'Select text in the terminal first';
-export const NO_TAB = 'The session\'s tab is not on screen';
+export const NO_TAB = "The session's tab is not on screen";
 /** Why Split terminal cannot apply: no other pane fits (each needs 80 px), the body is not in a deck of panes, or the terminal cannot say where it is (the split starts where the host says the terminal is, never in a guess). */
 export const NO_ROOM = 'No room for another pane';
 export const NO_PANES = 'Panes are not available here';
 export const NO_DIRECTORY = 'This terminal cannot say where it is, so a split cannot start there';
 /** The words of the tab menu's Rename session… for a session its plugin left behind. */
-export const HELD_RENAME = 'The plugin was unloaded: this session stays as it is until it is closed.';
+export const HELD_RENAME =
+  'The plugin was unloaded: this session stays as it is until it is closed.';
 
 type TerminalToolbarProps = {
   /** Some of the output is selected: Copy has something to copy. */
@@ -39,11 +40,38 @@ type TerminalToolbarProps = {
   readonly splitReason?: string | undefined;
 };
 
-export function TerminalToolbar({ selected, copied, finding, platform, onFind, onClear, onCopy, onRename, renameReason, onSplit, splitReason }: TerminalToolbarProps) {
+export function TerminalToolbar({
+  selected,
+  copied,
+  finding,
+  platform,
+  onFind,
+  onClear,
+  onCopy,
+  onRename,
+  renameReason,
+  onSplit,
+  splitReason,
+}: TerminalToolbarProps) {
   return (
     <RovingGroup label={TERMINAL_TOOLS_LABEL} kind="column" role="toolbar" gap={4} align="center">
-      <IconButton icon="search" label="Find" variant="ghost" pressed={finding} data-terminal-tool="find" {...tip(`Find\n${chordGlyphs('Mod+F', platform)}`)} onClick={onFind} />
-      <IconButton icon="eraser" label="Clear" variant="ghost" data-terminal-tool="clear" {...tip('Clear')} onClick={onClear} />
+      <IconButton
+        icon="search"
+        label="Find"
+        variant="ghost"
+        pressed={finding}
+        data-terminal-tool="find"
+        {...tip(`Find\n${chordGlyphs('Mod+F', platform)}`)}
+        onClick={onFind}
+      />
+      <IconButton
+        icon="eraser"
+        label="Clear"
+        variant="ghost"
+        data-terminal-tool="clear"
+        {...tip('Clear')}
+        onClick={onClear}
+      />
       <IconButton
         icon={copied ? 'check' : 'copy'}
         label="Copy selection"
@@ -59,7 +87,9 @@ export function TerminalToolbar({ selected, copied, finding, platform, onFind, o
         variant="ghost"
         disabledReason={onRename === undefined ? (renameReason ?? NO_TAB) : undefined}
         data-terminal-tool="rename"
-        {...tip(onRename === undefined ? `Rename session\n${renameReason ?? NO_TAB}` : 'Rename session')}
+        {...tip(
+          onRename === undefined ? `Rename session\n${renameReason ?? NO_TAB}` : 'Rename session',
+        )}
         onClick={onRename}
       />
       {onSplit === undefined && splitReason === undefined ? null : (
@@ -69,7 +99,9 @@ export function TerminalToolbar({ selected, copied, finding, platform, onFind, o
           variant="ghost"
           disabledReason={onSplit === undefined ? splitReason : undefined}
           data-terminal-tool="split"
-          {...tip(onSplit === undefined ? `Split terminal\n${splitReason ?? NO_PANES}` : 'Split terminal')}
+          {...tip(
+            onSplit === undefined ? `Split terminal\n${splitReason ?? NO_PANES}` : 'Split terminal',
+          )}
           onClick={onSplit}
         />
       )}

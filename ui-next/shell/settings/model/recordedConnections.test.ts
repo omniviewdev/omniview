@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ENABLED_SETTING, EXCLUDED_SETTING, NOTICED_SETTING, RECORDED_SETTING, RECORD_SETTING, createRecordedStore, isListed, recordedOf, recordedText, recordsConnection, withListed, type RecordedClient, type RecordedConnection } from './recordedConnections';
+import {
+  ENABLED_SETTING,
+  EXCLUDED_SETTING,
+  NOTICED_SETTING,
+  RECORDED_SETTING,
+  RECORD_SETTING,
+  createRecordedStore,
+  isListed,
+  recordedOf,
+  recordedText,
+  recordsConnection,
+  withListed,
+  type RecordedClient,
+  type RecordedConnection,
+} from './recordedConnections';
 import { category, setting } from './testing';
 import type { HostCommit, HostSnapshot, SettingsChange } from './types';
 
@@ -29,12 +43,22 @@ function hostWith(initial: Held) {
   const snapshot = (): HostSnapshot => ({
     categories: {
       graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
-        ...(held.enabled === undefined ? [] : [setting('enabled', 'toggle', 'Enabled', '', held.enabled)]),
-        ...(held.record === undefined ? [] : [setting('record', 'text', 'Record', '', held.record)]),
+        ...(held.enabled === undefined
+          ? []
+          : [setting('enabled', 'toggle', 'Enabled', '', held.enabled)]),
+        ...(held.record === undefined
+          ? []
+          : [setting('record', 'text', 'Record', '', held.record)]),
         setting('connections', 'text', 'Recorded connections', '', held.connections),
-        ...(held.excluded === undefined ? [] : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
-        ...(held.noticed === undefined ? [] : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
-        ...(held.weakLinks === undefined ? [] : [setting('weakLinks', 'toggle', 'Show probable links', '', held.weakLinks)]),
+        ...(held.excluded === undefined
+          ? []
+          : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
+        ...(held.noticed === undefined
+          ? []
+          : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
+        ...(held.weakLinks === undefined
+          ? []
+          : [setting('weakLinks', 'toggle', 'Show probable links', '', held.weakLinks)]),
       ]),
     },
   });
@@ -90,7 +114,13 @@ describe('a list of connections', () => {
   it('reads what the host stores and refuses a text the host would not have accepted', () => {
     expect(recordedOf('[]')).toEqual([]);
     expect(recordedOf(BOTH)).toEqual([entry('acme', 'east'), entry('acme', 'west')]);
-    for (const text of ['{}', 'null', '[1]', '[{"plugin":"acme"}]', '[{"plugin":1,"connection":"east"}]']) {
+    for (const text of [
+      '{}',
+      'null',
+      '[1]',
+      '[{"plugin":"acme"}]',
+      '[{"plugin":1,"connection":"east"}]',
+    ]) {
       expect(() => recordedOf(text), text).toThrow('The recorded connections are unavailable.');
     }
 
@@ -108,8 +138,14 @@ describe('a list of connections', () => {
     expect(isListed(list, entry('other', 'east'))).toBe(false);
     expect(withListed(list, entry('acme', 'east'), true)).toBe(list);
     expect(withListed(list, entry('acme', 'west'), false)).toBe(list);
-    expect(withListed(list, entry('acme', 'west'), true)).toEqual([entry('acme', 'east'), entry('acme', 'west')]);
-    expect(withListed(list, entry('other', 'east'), true)).toEqual([entry('acme', 'east'), entry('other', 'east')]);
+    expect(withListed(list, entry('acme', 'west'), true)).toEqual([
+      entry('acme', 'east'),
+      entry('acme', 'west'),
+    ]);
+    expect(withListed(list, entry('other', 'east'), true)).toEqual([
+      entry('acme', 'east'),
+      entry('other', 'east'),
+    ]);
     expect(withListed(list, entry('acme', 'east'), false)).toEqual([]);
   });
 });
@@ -155,28 +191,52 @@ describe('what the mode records', () => {
   });
 
   it('reads the list of its own mode and nothing of the other', () => {
-    expect(recordsConnection({ mode: 'all', chosen: [west], excluded: [] }, east), 'a chosen connection says nothing in all').toBe(true);
-    expect(recordsConnection({ mode: 'chosen', chosen: [east], excluded: [east] }, east), 'a left-out one says nothing in chosen').toBe(true);
+    expect(
+      recordsConnection({ mode: 'all', chosen: [west], excluded: [] }, east),
+      'a chosen connection says nothing in all',
+    ).toBe(true);
+    expect(
+      recordsConnection({ mode: 'chosen', chosen: [east], excluded: [east] }, east),
+      'a left-out one says nothing in chosen',
+    ).toBe(true);
   });
 });
 
 describe('the store of the lists', () => {
   it('reads the mode and both lists, the switch of the whole history and the notice', async () => {
-    const host = hostWith({ connections: EAST, excluded: WEST, record: 'all', enabled: true, noticed: false });
+    const host = hostWith({
+      connections: EAST,
+      excluded: WEST,
+      record: 'all',
+      enabled: true,
+      noticed: false,
+    });
     const store = createRecordedStore(host.client);
     expect(store.getSnapshot().phase).toBe('loading');
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'all', chosen: [entry('acme', 'east')], excluded: [entry('acme', 'west')], on: true, noticed: false, weakLinks: false });
+    expect(store.getSnapshot()).toEqual({
+      phase: 'ready',
+      mode: 'all',
+      chosen: [entry('acme', 'east')],
+      excluded: [entry('acme', 'west')],
+      on: true,
+      noticed: false,
+      weakLinks: false,
+    });
   });
 
   it('says whether a person turned on the probable links, which a host that declares no such setting never has', async () => {
-    const off = createRecordedStore(hostWith({ connections: EAST, record: 'all', weakLinks: false }).client);
+    const off = createRecordedStore(
+      hostWith({ connections: EAST, record: 'all', weakLinks: false }).client,
+    );
     await off.refresh();
     expect(off.getSnapshot().weakLinks).toBe(false);
 
-    const on = createRecordedStore(hostWith({ connections: EAST, record: 'all', weakLinks: true }).client);
+    const on = createRecordedStore(
+      hostWith({ connections: EAST, record: 'all', weakLinks: true }).client,
+    );
     await on.refresh();
     expect(on.getSnapshot().weakLinks).toBe(true);
 
@@ -210,11 +270,23 @@ describe('the store of the lists', () => {
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', mode: 'chosen', chosen: [entry('acme', 'east')], excluded: [], on: true, noticed: true, weakLinks: false });
+    expect(store.getSnapshot()).toEqual({
+      phase: 'ready',
+      mode: 'chosen',
+      chosen: [entry('acme', 'east')],
+      excluded: [],
+      on: true,
+      noticed: true,
+      weakLinks: false,
+    });
   });
 
   it('is failed for a mode it does not know, and for a list it cannot read', async () => {
-    for (const held of [{ connections: EAST, record: 'some' }, { connections: '{}', record: 'all' }, { connections: EAST, record: 'all', excluded: 'null' }]) {
+    for (const held of [
+      { connections: EAST, record: 'some' },
+      { connections: '{}', record: 'all' },
+      { connections: EAST, record: 'all', excluded: 'null' },
+    ]) {
       const store = createRecordedStore(hostWith(held).client);
 
       await store.refresh();
@@ -228,12 +300,25 @@ describe('the store of the lists', () => {
     const store = createRecordedStore(host.client);
     await store.refresh();
 
-    host.elsewhere({ connections: '[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"north"}]' });
+    host.elsewhere({
+      connections: '[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"north"}]',
+    });
     await store.record(entry('acme', 'west'), true);
 
-    expect(host.commits).toEqual([{ [RECORDED_SETTING]: '[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"north"},{"plugin":"acme","connection":"west"}]' }]);
-    expect(store.getSnapshot().chosen).toEqual([entry('acme', 'east'), entry('acme', 'north'), entry('acme', 'west')]);
-    expect(store.getSnapshot().excluded, 'the other list is not touched').toEqual([entry('acme', 'west')]);
+    expect(host.commits).toEqual([
+      {
+        [RECORDED_SETTING]:
+          '[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"north"},{"plugin":"acme","connection":"west"}]',
+      },
+    ]);
+    expect(store.getSnapshot().chosen).toEqual([
+      entry('acme', 'east'),
+      entry('acme', 'north'),
+      entry('acme', 'west'),
+    ]);
+    expect(store.getSnapshot().excluded, 'the other list is not touched').toEqual([
+      entry('acme', 'west'),
+    ]);
   });
 
   it('writes the list of left-out connections when the mode is `all`: a switch pressed off leaves the connection out, and on puts it back', async () => {
@@ -248,7 +333,9 @@ describe('the store of the lists', () => {
 
     expect(host.commits).toEqual([{ [EXCLUDED_SETTING]: WEST }, { [EXCLUDED_SETTING]: '[]' }]);
     expect(recordsConnection(store.getSnapshot(), entry('acme', 'west'))).toBe(true);
-    expect(store.getSnapshot().chosen, 'the list of chosen connections is not touched').toEqual([entry('acme', 'east')]);
+    expect(store.getSnapshot().chosen, 'the list of chosen connections is not touched').toEqual([
+      entry('acme', 'east'),
+    ]);
   });
 
   it('writes in the list of the mode the host holds when the write begins, which another window may have changed', async () => {
@@ -277,21 +364,37 @@ describe('the store of the lists', () => {
 
   it('refuses to write over a list it cannot read, and says the host could not apply a write that failed', async () => {
     const broken = hostWith({ connections: '{"not":"a list"}', record: 'chosen' });
-    await expect(createRecordedStore(broken.client).record(entry('acme', 'east'), true)).rejects.toThrow('The recorded connections are unavailable.');
+    await expect(
+      createRecordedStore(broken.client).record(entry('acme', 'east'), true),
+    ).rejects.toThrow('The recorded connections are unavailable.');
     expect(broken.commits).toEqual([]);
 
     const refusing = hostWith({ connections: '[]', record: 'chosen' });
-    const client: RecordedClient = { ...refusing.client, commit: vi.fn(async (): Promise<HostCommit> => ({ snapshot: { categories: {} }, applied: false, uncertain: false, message: '' })) };
-    await expect(createRecordedStore(client).record(entry('acme', 'east'), true)).rejects.toThrow('The recorded connections could not be saved.');
+    const client: RecordedClient = {
+      ...refusing.client,
+      commit: vi.fn(async (): Promise<HostCommit> => ({
+        snapshot: { categories: {} },
+        applied: false,
+        uncertain: false,
+        message: '',
+      })),
+    };
+    await expect(createRecordedStore(client).record(entry('acme', 'east'), true)).rejects.toThrow(
+      'The recorded connections could not be saved.',
+    );
   });
 
   it('does not write a list the host would refuse for its length, and says which list it was', async () => {
     const entries = Array.from({ length: 1024 }, (_, index) => entry('acme', `c${String(index)}`));
     const full = JSON.stringify(entries);
     const chosen = hostWith({ connections: full, excluded: '[]', record: 'chosen' });
-    await expect(createRecordedStore(chosen.client).record(entry('acme', 'more'), true)).rejects.toThrow('At most 1024 connections can be recorded.');
+    await expect(
+      createRecordedStore(chosen.client).record(entry('acme', 'more'), true),
+    ).rejects.toThrow('At most 1024 connections can be recorded.');
     const all = hostWith({ connections: '[]', excluded: full, record: 'all' });
-    await expect(createRecordedStore(all.client).record(entry('acme', 'more'), false)).rejects.toThrow('At most 1024 connections can be left out.');
+    await expect(
+      createRecordedStore(all.client).record(entry('acme', 'more'), false),
+    ).rejects.toThrow('At most 1024 connections can be left out.');
     expect(chosen.commits).toEqual([]);
     expect(all.commits).toEqual([]);
   });
@@ -300,19 +403,35 @@ describe('the store of the lists', () => {
     const host = hostWith({ connections: '[]', excluded: '[]', record: 'chosen' });
     const store = createRecordedStore(host.client);
 
-    await Promise.all([store.record(entry('acme', 'east'), true), store.record(entry('acme', 'west'), true), store.record(entry('acme', 'east'), false)]);
+    await Promise.all([
+      store.record(entry('acme', 'east'), true),
+      store.record(entry('acme', 'west'), true),
+      store.record(entry('acme', 'east'), false),
+    ]);
 
-    expect(host.commits).toEqual([{ [RECORDED_SETTING]: EAST }, { [RECORDED_SETTING]: BOTH }, { [RECORDED_SETTING]: WEST }]);
+    expect(host.commits).toEqual([
+      { [RECORDED_SETTING]: EAST },
+      { [RECORDED_SETTING]: BOTH },
+      { [RECORDED_SETTING]: WEST },
+    ]);
   });
 
   it('is failed, with nothing recorded, when the host cannot be read', async () => {
     const host = hostWith({ connections: '[]' });
-    const client: RecordedClient = { ...host.client, snapshot: async () => Promise.reject(new Error('down')) };
+    const client: RecordedClient = {
+      ...host.client,
+      snapshot: async () => Promise.reject(new Error('down')),
+    };
     const store = createRecordedStore(client);
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toMatchObject({ phase: 'failed', chosen: [], excluded: [], on: true });
+    expect(store.getSnapshot()).toMatchObject({
+      phase: 'failed',
+      chosen: [],
+      excluded: [],
+      on: true,
+    });
   });
 });
 
@@ -384,13 +503,22 @@ describe('the switch of the whole history', () => {
       await store.setMode('all');
       await store.record(entry('acme', 'west'), false);
 
-      expect(host.commits.flatMap((commit) => Object.keys(commit)).filter((id) => id === ENABLED_SETTING), String(enabled)).toEqual([]);
+      expect(
+        host.commits
+          .flatMap((commit) => Object.keys(commit))
+          .filter((id) => id === ENABLED_SETTING),
+        String(enabled),
+      ).toEqual([]);
       expect(host.commits.length, String(enabled)).toBe(4);
     }
   });
 
   it('says whether the history is on: on until it is turned off, and on for a host that declares none', async () => {
-    for (const [enabled, expected] of [[true, true], [false, false], [undefined, true]] as const) {
+    for (const [enabled, expected] of [
+      [true, true],
+      [false, false],
+      [undefined, true],
+    ] as const) {
       const store = createRecordedStore(hostWith({ connections: '[]', enabled }).client);
 
       await store.refresh();

@@ -52,11 +52,13 @@ export const devPluginsClient: DevPluginsClient = {
     signal.throwIfAborted();
     return abortable(DevtoolsService.Logs(id, after, limit), signal);
   },
-  onChanged: (listener) => Events.On(CHANGED_EVENT, ({ data }) => {
-    listener(data);
-  }),
-  onLog: (listener) => Events.On(LOG_EVENT, ({ data }) => {
-    listener(data);
-  }),
+  onChanged: (listener) =>
+    Events.On(CHANGED_EVENT, ({ data }) => {
+      listener(data);
+    }),
+  onLog: (listener) =>
+    Events.On(LOG_EVENT, ({ data }) => {
+      listener(data);
+    }),
   onReconnect: (listener) => onEventsReconnect(listener),
 };

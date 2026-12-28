@@ -3,7 +3,9 @@ import type { ImageCodec, Picture } from './images/codec';
 import { MAX_IMAGES } from './images/inspect';
 
 function messageOf(error: unknown): string {
-  return error instanceof Error && error.message !== '' ? error.message : 'This image could not be used.';
+  return error instanceof Error && error.message !== ''
+    ? error.message
+    : 'This image could not be used.';
 }
 
 /** The screenshots of a report: up to three finished pictures, added one at a time from the picker or an explicit paste. Nothing is read until the person acts. */
@@ -88,7 +90,17 @@ export function useAttachments(codec: ImageCodec) {
     [codec, replace],
   );
 
-  return { pictures, busy, error, add, replace, replaceWithFile, remove, shrink, dismissError: () => {
-    setError(undefined); 
-  } };
+  return {
+    pictures,
+    busy,
+    error,
+    add,
+    replace,
+    replaceWithFile,
+    remove,
+    shrink,
+    dismissError: () => {
+      setError(undefined);
+    },
+  };
 }

@@ -27,7 +27,11 @@ export type RailBadgeDeps = {
   readonly schedule?: Schedule | undefined;
 };
 
-export function createRailBadge({ client, connections, schedule = timeout }: RailBadgeDeps): RailBadgeSource {
+export function createRailBadge({
+  client,
+  connections,
+  schedule = timeout,
+}: RailBadgeDeps): RailBadgeSource {
   const listeners = new Set<() => void>();
   let status: StoreStatus | undefined;
   let credentials: readonly CredentialFacts[] = [];
@@ -49,7 +53,15 @@ export function createRailBadge({ client, connections, schedule = timeout }: Rai
   };
 
   const recount = (): void => {
-    const next = needingPerson({ credentials, revocations, status, bindings, approvals: connections.getSnapshot().connections.filter(({ code }) => code === TARGET_MISMATCH).length });
+    const next = needingPerson({
+      credentials,
+      revocations,
+      status,
+      bindings,
+      approvals: connections
+        .getSnapshot()
+        .connections.filter(({ code }) => code === TARGET_MISMATCH).length,
+    });
     if (next !== counted) {
       counted = next;
       said = next === 0 ? undefined : { count: next, label: needingWords(next) };
@@ -66,7 +78,9 @@ export function createRailBadge({ client, connections, schedule = timeout }: Rai
         const wire = await client.allBindings(signal);
         bindings = (Array.isArray(wire) ? wire : []).flatMap((entry) => {
           const plugin = typeof entry.plugin === 'string' ? entry.plugin : '';
-          return plugin === '' ? [] : bindingsOf([entry]).map((binding) => ({ ...binding, plugin }));
+          return plugin === ''
+            ? []
+            : bindingsOf([entry]).map((binding) => ({ ...binding, plugin }));
         });
       } else {
         credentials = [];
@@ -96,7 +110,7 @@ export function createRailBadge({ client, connections, schedule = timeout }: Rai
         const run = new AbortController();
         controller = run;
         await read(run.signal);
-      } while (again && !(controller?.signal.aborted));
+      } while (again && !controller?.signal.aborted);
     } finally {
       reading = false;
     }

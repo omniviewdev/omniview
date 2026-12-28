@@ -11,7 +11,8 @@ export type TabLabels = (typeof TAB_LABELS)[number];
 export const DEFAULT_TAB_LABELS: TabLabels = 'full';
 
 /** The setting's word as the shell takes it: one of the three, and `full` for anything else (a host older than the setting, a value a file edited by hand let in). */
-export const tabLabelsOf = (value: unknown): TabLabels => TAB_LABELS.find((words) => words === value) ?? DEFAULT_TAB_LABELS;
+export const tabLabelsOf = (value: unknown): TabLabels =>
+  TAB_LABELS.find((words) => words === value) ?? DEFAULT_TAB_LABELS;
 
 /** Gives the word to the strips below it: `<TabLabelsContext value={word}>`. */
 export const TabLabelsContext = createContext<TabLabels>(DEFAULT_TAB_LABELS);

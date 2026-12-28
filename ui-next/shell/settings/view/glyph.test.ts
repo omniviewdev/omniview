@@ -18,7 +18,7 @@ describe('kitGlyphOf', () => {
     expect(kitGlyphOf('')).toBeUndefined();
   });
 
-  it('reads only the SDK\'s names: a kit name, a lower-case word and a name with other characters are not glyphs of the host', () => {
+  it("reads only the SDK's names: a kit name, a lower-case word and a name with other characters are not glyphs of the host", () => {
     expect(kitGlyphOf('settings-2')).toBeUndefined();
     expect(kitGlyphOf('Settings2')).toBeUndefined();
     expect(kitGlyphOf('Lusettings2')).toBeUndefined();

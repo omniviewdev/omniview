@@ -9,7 +9,10 @@ import { glyphOf } from './Row';
 // the input. Kit part it should become: a chip that is pressed and removable, with a glyph (the kit's `Chip` is one mode at a time and has no glyph).
 
 /** What a chip is called to a screen reader: its label, and for a place under the plugin what kind of place it is (`scope north`). */
-export const chipName = (chip: Chip): string => (chip.kind === 'plugin' ? chip.label : `${chip.noun === '' ? chip.kind : chip.noun.toLowerCase()} ${chip.label}`);
+export const chipName = (chip: Chip): string =>
+  chip.kind === 'plugin'
+    ? chip.label
+    : `${chip.noun === '' ? chip.kind : chip.noun.toLowerCase()} ${chip.label}`;
 
 type ChipsProps = {
   readonly chips: readonly Chip[];
@@ -27,7 +30,8 @@ export function Chips({ chips, selected, onSelect, onRemove, onKeyDown }: ChipsP
       {chips.map((chip, index) => {
         const name = chipName(chip);
         // Removing a chip removes the ones under it (S69), and its name says so unless it is the last.
-        const remove = index < chips.length - 1 ? `Remove ${name} and dependent scopes` : `Remove ${name}`;
+        const remove =
+          index < chips.length - 1 ? `Remove ${name} and dependent scopes` : `Remove ${name}`;
         return (
           <span key={`${chip.kind}:${chip.id}`} className={styles.chip} data-palette-part="chip">
             {isBrandMarkId(chip.brand) ? (

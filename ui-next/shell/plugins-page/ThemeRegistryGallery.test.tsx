@@ -4,7 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeRegistryGallery } from './ThemeRegistryGallery';
 import { catalogEntry, publishedRelease } from './core/testing';
 
-const variant = { id: 'night', name: 'Night', scheme: 'dark', contrast: 'normal', swatches: null, warnings: 0, preview_sha256: 'b'.repeat(64) } as const;
+const variant = {
+  id: 'night',
+  name: 'Night',
+  scheme: 'dark',
+  contrast: 'normal',
+  swatches: null,
+  warnings: 0,
+  preview_sha256: 'b'.repeat(64),
+} as const;
 
 afterEach(() => {
   cleanup();
@@ -12,17 +20,33 @@ afterEach(() => {
 });
 
 it('does not infer a passing contrast result from a registry warning count', async () => {
-  vi.stubGlobal('IntersectionObserver', class {
-    observe = vi.fn();
-    disconnect = vi.fn();
-  });
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeRegistryGallery plugin={catalogEntry('palette')} release={publishedRelease('1.0.0')}
-        read={async () => ({ families: [{ id: 'ice', name: 'Ice', contract: 3, variants: [
-          variant, { ...variant, id: 'day', name: 'Day', scheme: 'light', warnings: 1 },
-        ] }] })}
-        image={async () => ''} />
+      <ThemeRegistryGallery
+        plugin={catalogEntry('palette')}
+        release={publishedRelease('1.0.0')}
+        read={async () => ({
+          families: [
+            {
+              id: 'ice',
+              name: 'Ice',
+              contract: 3,
+              variants: [
+                variant,
+                { ...variant, id: 'day', name: 'Day', scheme: 'light', warnings: 1 },
+              ],
+            },
+          ],
+        })}
+        image={async () => ''}
+      />
     </QueryClientProvider>,
   );
 

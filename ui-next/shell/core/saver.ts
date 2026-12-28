@@ -5,7 +5,10 @@
 // stays full would be asked in a loop.
 
 export type SaverOptions<State, Document> = {
-  readonly store: { readonly getSnapshot: () => State; readonly subscribe: (listener: () => void) => () => void };
+  readonly store: {
+    readonly getSnapshot: () => State;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   /** What a state saves of itself. */
   readonly serialise: (state: State) => Document;
   /** Receives the document to save. */

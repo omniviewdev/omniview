@@ -6,10 +6,22 @@
  * `kept`: the window keeps the text for a new load of the plugin too (`keptDrafts.ts`), so that only an end that takes the plugin away loses it, not one after which it runs again. `stays`: the window keeps it for as long as its plugin's load, so a new load
  * of the page's plugin, another, takes nothing of it.
  */
-export type UnsavedDraft = { readonly id: string; readonly title: string; readonly plugin: string; readonly owner?: string | undefined; readonly kept?: boolean | undefined; readonly stays?: boolean | undefined };
+export type UnsavedDraft = {
+  readonly id: string;
+  readonly title: string;
+  readonly plugin: string;
+  readonly owner?: string | undefined;
+  readonly kept?: boolean | undefined;
+  readonly stays?: boolean | undefined;
+};
 
 /** One of the held drafts. `tab`: the tab whose page it is typed in, where it is typed in one. */
-type Held = { readonly title: string; readonly plugin: string; readonly tab: string | undefined; readonly kept: KeptText | undefined };
+type Held = {
+  readonly title: string;
+  readonly plugin: string;
+  readonly tab: string | undefined;
+  readonly kept: KeptText | undefined;
+};
 
 /** Of a text that the window keeps (`keptDrafts.ts`): the plugin of the page it was typed on, and whether a new load of its plugin gets it (`UnsavedDraft.kept`). */
 export type KeptText = { readonly owner: string; readonly outlasts: boolean };
@@ -35,7 +47,13 @@ const changed = (): void => {
 export const keyOf = (id: string): string => `held:${id}`;
 
 /** Holds a draft, or says it anew, under `id`. `plugin` and `tab` as `Held` and `UnsavedDraft` say them. `kept`: for a text that the window keeps. Returns the function that lets it go. */
-export function holdDraft(id: string, title: string, plugin = '', tab?: string, kept?: KeptText): () => void {
+export function holdDraft(
+  id: string,
+  title: string,
+  plugin = '',
+  tab?: string,
+  kept?: KeptText,
+): () => void {
   const key = keyOf(id);
   const was = held.get(key);
   if (was?.title !== title || was.plugin !== plugin || was.tab !== tab) {
@@ -91,16 +109,38 @@ export const outlivesPlugin = (tabId: string): boolean => lasting.has(tabId);
  * The held drafts, without those that a tab of `tabs` speaks for: its page says itself that it is unsaved, and one question is asked about it. A tab speaks only for drafts that end with the plugin it names. `ownerOf`: the plugin of a tab's page. A kept text
  * is spoken for by no tab, and its page is the one it was typed on, whatever the tab shows now.
  */
-export const heldDrafts = (tabs: readonly UnsavedDraft[] = [], ownerOf: (tab: string) => string | undefined = () => undefined): readonly UnsavedDraft[] => [...held].flatMap(([id, { title, plugin, tab, kept }]) => {
-  if (kept === undefined && plugin !== '' && tabs.some((one) => one.id === tab && one.plugin === plugin)) {
-    return [];
-  }
+export const heldDrafts = (
+  tabs: readonly UnsavedDraft[] = [],
+  ownerOf: (tab: string) => string | undefined = () => undefined,
+): readonly UnsavedDraft[] =>
+  [...held].flatMap(([id, { title, plugin, tab, kept }]) => {
+    if (
+      kept === undefined &&
+      plugin !== '' &&
+      tabs.some((one) => one.id === tab && one.plugin === plugin)
+    ) {
+      return [];
+    }
 
-  const owner = kept?.owner ?? (plugin === '' || tab === undefined ? undefined : ownerOf(tab));
-  return [{ id, title, plugin, ...(owner === undefined || owner === plugin ? {} : { owner }), ...(kept === undefined ? {} : { stays: true }), ...(kept?.outlasts === true ? { kept: true } : {}) }];
-});
+    const owner = kept?.owner ?? (plugin === '' || tab === undefined ? undefined : ownerOf(tab));
+    return [
+      {
+        id,
+        title,
+        plugin,
+        ...(owner === undefined || owner === plugin ? {} : { owner }),
+        ...(kept === undefined ? {} : { stays: true }),
+        ...(kept?.outlasts === true ? { kept: true } : {}),
+      },
+    ];
+  });
 
-const tabsHolding = (keeping: boolean): ReadonlySet<string> => new Set([...held.values()].flatMap(({ plugin, tab, kept }) => (plugin === '' || tab === undefined || (kept !== undefined) !== keeping ? [] : [tab])));
+const tabsHolding = (keeping: boolean): ReadonlySet<string> =>
+  new Set(
+    [...held.values()].flatMap(({ plugin, tab, kept }) =>
+      plugin === '' || tab === undefined || (kept !== undefined) !== keeping ? [] : [tab],
+    ),
+  );
 
 /** The tabs whose pages hold a form of a plugin with typed text that goes with the form. */
 export const tabsWithForms = (): ReadonlySet<string> => tabsHolding(false);
@@ -114,7 +154,10 @@ const agreed = new Set<string>();
 
 /** A person agreed to lose these, named as the host was told of them (a tab by its id). A tab speaks for the forms in its page. */
 export function agreeDrafts(ids: readonly string[]): void {
-  const all = [...ids, ...[...held].flatMap(([key, { tab }]) => (tab !== undefined && ids.includes(tab) ? [key] : []))];
+  const all = [
+    ...ids,
+    ...[...held].flatMap(([key, { tab }]) => (tab !== undefined && ids.includes(tab) ? [key] : [])),
+  ];
   for (const id of all) {
     agreed.add(id);
   }
@@ -133,7 +176,9 @@ const lostListeners = new Set<(plugin: string, name: string | undefined) => void
 const losing = new Set<string>();
 
 /** Calls `listener` when typed text of a plugin in development was dropped without a question (`draftLost`). Returns the function that stops it. */
-export function watchLostDrafts(listener: (plugin: string, name: string | undefined) => void): () => void {
+export function watchLostDrafts(
+  listener: (plugin: string, name: string | undefined) => void,
+): () => void {
   lostListeners.add(listener);
   return () => {
     lostListeners.delete(listener);
@@ -161,22 +206,27 @@ export function reportDrafts(
   send: (drafts: readonly UnsavedDraft[]) => Promise<unknown>,
   tabs: () => readonly UnsavedDraft[] = () => [],
   /** `ownerOf` of `heldDrafts`, and what else `send` says, so that a change of it alone is told too. */
-  window: { readonly ownerOf?: (tab: string) => string | undefined; readonly beside?: () => string } = {},
+  window: {
+    readonly ownerOf?: (tab: string) => string | undefined;
+    readonly beside?: () => string;
+  } = {},
 ) {
   let said: string | undefined;
   let word = Promise.resolve();
   const report = (): void => {
-    word = word.then(async () => {
-      const unsaved = tabs();
-      const drafts = [...unsaved, ...heldDrafts(unsaved, window.ownerOf)];
-      const text = JSON.stringify(drafts) + (window.beside?.() ?? '');
-      if (text !== said) {
-        await send(drafts);
-        said = text;
-      }
-    }).catch((error: unknown) => {
-      console.warn('[window] the unsaved changes could not be told', error);
-    });
+    word = word
+      .then(async () => {
+        const unsaved = tabs();
+        const drafts = [...unsaved, ...heldDrafts(unsaved, window.ownerOf)];
+        const text = JSON.stringify(drafts) + (window.beside?.() ?? '');
+        if (text !== said) {
+          await send(drafts);
+          said = text;
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn('[window] the unsaved changes could not be told', error);
+      });
   };
 
   listeners.add(report);

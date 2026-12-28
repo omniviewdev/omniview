@@ -17,8 +17,26 @@ describe('the snapshot', () => {
       active: [],
       recent: [],
       counts: { all: 0, active: 0, attention: 0, unread: 0 },
-      bell: { dot: '', unread: 0, errors: 0, warnings: 0, attention: 0, active: 0, label: 'Notifications' },
-      activity: { count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Activity', tooltip: 'Nothing is running', bar: undefined, cancel: undefined },
+      bell: {
+        dot: '',
+        unread: 0,
+        errors: 0,
+        warnings: 0,
+        attention: 0,
+        active: 0,
+        label: 'Notifications',
+      },
+      activity: {
+        count: 0,
+        running: 0,
+        queued: 0,
+        paused: 0,
+        worst: '',
+        text: 'Activity',
+        tooltip: 'Nothing is running',
+        bar: undefined,
+        cancel: undefined,
+      },
       toasts: { items: [], paused: false, suspended: false },
       muted: [],
       undo: undefined,
@@ -29,8 +47,15 @@ describe('the snapshot', () => {
 
   it('is JSON, whatever happened: no function and no cycle', () => {
     const { store } = makeNotices();
-    store.notify({ title: 'Working', initiator: 'user', actions: [{ id: 'x', label: 'X', run: () => undefined }] });
-    store.notify({ title: 'A', actions: [{ id: 'go', route: { plugin: 'cloud', contribution: 'instances' } }] });
+    store.notify({
+      title: 'Working',
+      initiator: 'user',
+      actions: [{ id: 'x', label: 'X', run: () => undefined }],
+    });
+    store.notify({
+      title: 'A',
+      actions: [{ id: 'go', route: { plugin: 'cloud', contribution: 'instances' } }],
+    });
     store.mute('cloud');
     const text = JSON.stringify(store.getSnapshot());
     expect(typeof text).toBe('string');
@@ -77,7 +102,21 @@ describe('the snapshot', () => {
     store.notify({ title: 'A' });
     const { selectors } = store;
     const state = store.getSnapshot();
-    expect([selectors.toasts(), selectors.bell(), selectors.activity(), selectors.counts(), selectors.active(), selectors.recent()]).toEqual([state.toasts, state.bell, state.activity, state.counts, state.active, state.recent]);
+    expect([
+      selectors.toasts(),
+      selectors.bell(),
+      selectors.activity(),
+      selectors.counts(),
+      selectors.active(),
+      selectors.recent(),
+    ]).toEqual([
+      state.toasts,
+      state.bell,
+      state.activity,
+      state.counts,
+      state.active,
+      state.recent,
+    ]);
     expect(selectors.record('n1')).toBe(state.recent[0]);
     expect(selectors.record('gone')).toBeUndefined();
     store.mute('cloud');
@@ -215,12 +254,15 @@ describe('who is told, and when (one snapshot per frame)', () => {
     expect(errors.some((entry) => entry.where.includes('listener'))).toBe(true);
   });
 
-  it('tells a selector\'s listener only when what it selected changed, with the value before', async () => {
+  it("tells a selector's listener only when what it selected changed, with the value before", async () => {
     const { store, clock } = makeNotices();
     const seen: Array<[string, string]> = [];
-    store.subscribeTo((state) => state.bell.dot, (value, previous) => {
-      seen.push([previous, value]);
-    });
+    store.subscribeTo(
+      (state) => state.bell.dot,
+      (value, previous) => {
+        seen.push([previous, value]);
+      },
+    );
     store.notify({ title: 'A' });
     await clock.advance(frame);
     store.notify({ title: 'B' });
@@ -228,15 +270,23 @@ describe('who is told, and when (one snapshot per frame)', () => {
     store.notify({ title: 'C', severity: 'error' });
     await clock.advance(frame);
     store.readAll();
-    expect(seen).toEqual([['', 'info'], ['info', 'error'], ['error', '']]);
+    expect(seen).toEqual([
+      ['', 'info'],
+      ['info', 'error'],
+      ['error', ''],
+    ]);
   });
 
   it('can be given its own equality', async () => {
     const { store, clock } = makeNotices();
     let told = 0;
-    store.subscribeTo((state) => state.recent.map((record) => record.id), () => {
-      told += 1;
-    }, (a, b) => a.join() === b.join());
+    store.subscribeTo(
+      (state) => state.recent.map((record) => record.id),
+      () => {
+        told += 1;
+      },
+      (a, b) => a.join() === b.join(),
+    );
     store.notify({ title: 'A' });
     await clock.advance(frame);
     store.readAll();

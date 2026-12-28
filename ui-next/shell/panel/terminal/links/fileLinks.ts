@@ -16,7 +16,12 @@ export type FileLinkLimits = {
   readonly maxLinkLength: number;
 };
 
-export const FILE_LINK_LIMITS: FileLinkLimits = Object.freeze({ maxLineLength: 2000, maxLinks: 10, maxPathLength: 1024, maxLinkLength: 500 });
+export const FILE_LINK_LIMITS: FileLinkLimits = Object.freeze({
+  maxLineLength: 2000,
+  maxLinks: 10,
+  maxPathLength: 1024,
+  maxLinkLength: 500,
+});
 
 /**
  * One candidate. `start` and `end` are UTF-16 offsets into the text that was given (`end` is excluded) and cover the path and its suffix, not an opening quote or bracket. **The matcher knows no cells**: it does not know
@@ -118,7 +123,8 @@ function decodeFilePath(path: string): string | null {
   return CONTROL.test(decoded) ? null : decoded;
 }
 
-const isQuote = (c: number): boolean => c === 34 || c === 39 || c === 96 || c === 0x201c || c === 0x201d || c === 0x2018 || c === 0x2019;
+const isQuote = (c: number): boolean =>
+  c === 34 || c === 39 || c === 96 || c === 0x201c || c === 0x201d || c === 0x2018 || c === 0x2019;
 
 /**
  * Whether a UTF-16 unit ends a word: white space, a control character (ESC and a newline among them), the characters a path cannot hold (`<`, `>`, `|`), the box-drawing and block characters that tools draw trees
@@ -212,7 +218,11 @@ class Matcher {
     this.n = text.length;
     this.limits = limits;
     this.step = step;
-    this.diff = text.startsWith('diff --git ') ? 2 : text.startsWith('--- ') || text.startsWith('+++ ') ? 1 : 0;
+    this.diff = text.startsWith('diff --git ')
+      ? 2
+      : text.startsWith('--- ') || text.startsWith('+++ ')
+        ? 1
+        : 0;
   }
 
   run(): Raw[] {
@@ -236,7 +246,12 @@ class Matcher {
       }
 
       if (qi < quoted.length && quoted[qi].open === i) {
-        this.take(quoted[qi].from, quoted[qi].to, this.t.slice(quoted[qi].from, quoted[qi].to), quoted[qi].suffix);
+        this.take(
+          quoted[qi].from,
+          quoted[qi].to,
+          this.t.slice(quoted[qi].from, quoted[qi].to),
+          quoted[qi].suffix,
+        );
         i = quoted[qi].suffix.end;
         qi += 1;
         continue;
@@ -267,7 +282,18 @@ class Matcher {
     while (i < n && found.length < limits.maxLinks) {
       this.step();
       const c = t.charCodeAt(i);
-      const kind = c === 34 ? 0 : c === 39 ? 1 : c === 96 ? 2 : c === 0x201c || c === 0x201d ? 3 : c === 0x2018 || c === 0x2019 ? 4 : -1;
+      const kind =
+        c === 34
+          ? 0
+          : c === 39
+            ? 1
+            : c === 96
+              ? 2
+              : c === 0x201c || c === 0x201d
+                ? 3
+                : c === 0x2018 || c === 0x2019
+                  ? 4
+                  : -1;
       if (kind >= 0) {
         const from = open[kind];
         if (from < 0) {
@@ -334,7 +360,11 @@ class Matcher {
         // `scheme://`: a url, which no path is taken from, except a `file:///` of this machine.
         const scheme = this.schemeStart(i - 1, ps);
         if (scheme >= 0) {
-          if (i - scheme === 4 && t.slice(scheme, i).toLowerCase() === 'file' && t.charCodeAt(i + 3) === 47) {
+          if (
+            i - scheme === 4 &&
+            t.slice(scheme, i).toLowerCase() === 'file' &&
+            t.charCodeAt(i + 3) === 47
+          ) {
             this.fileUrl = true;
             ps = i + 3;
             ps2 = ps;
@@ -483,7 +513,14 @@ class Matcher {
     const arity = slashes === 1 && /^\d+$/.test(t.slice(lastSlash + 1, b));
     // `9.00it/s` and `5MB/s` are rates, not a directory and a file.
     const rate = slashes === 1 && RATE.test(t.slice(a, lastSlash));
-    if (slashes === 0 || arity || rate || !plain || b <= a || this.pending.length + this.out.length >= limits.maxLinks) {
+    if (
+      slashes === 0 ||
+      arity ||
+      rate ||
+      !plain ||
+      b <= a ||
+      this.pending.length + this.out.length >= limits.maxLinks
+    ) {
       return;
     }
 
@@ -530,7 +567,11 @@ class Matcher {
     }
 
     let diffPrefix: string | undefined;
-    if (this.diff === 2 ? GIT_DIFF_PREFIX.test(p) : this.diff === 1 && start === 4 && GIT_DIFF_PREFIX.test(p)) {
+    if (
+      this.diff === 2
+        ? GIT_DIFF_PREFIX.test(p)
+        : this.diff === 1 && start === 4 && GIT_DIFF_PREFIX.test(p)
+    ) {
       diffPrefix = p.slice(0, 2);
       p = p.slice(2);
       s += 2;
@@ -562,7 +603,12 @@ class Matcher {
   /** Takes a path with its suffix when it is a candidate: a letter in it, a dot or a slash unless the suffix is sure, none of the shapes of `notAFile`, within the caps. True when it was taken (the bare paths that it covers are dropped first). */
   private take(start: number, pathEnd: number, path: string, suffix: Suffix): boolean {
     const { limits } = this;
-    if (start >= pathEnd || this.out.length >= limits.maxLinks || path.length > limits.maxPathLength || suffix.end - start > limits.maxLinkLength) {
+    if (
+      start >= pathEnd ||
+      this.out.length >= limits.maxLinks ||
+      path.length > limits.maxPathLength ||
+      suffix.end - start > limits.maxLinkLength
+    ) {
       return false;
     }
 
@@ -615,14 +661,18 @@ class Matcher {
     let found: Suffix | null = null;
     switch (c) {
       case 58: // :
-        found = this.numbers(j + 1, true) ?? this.words(j + 1 + (isSpace(t.charCodeAt(j + 1)) ? 1 : 0)) ?? this.brackets(j);
+        found =
+          this.numbers(j + 1, true) ??
+          this.words(j + 1 + (isSpace(t.charCodeAt(j + 1)) ? 1 : 0)) ??
+          this.brackets(j);
         break;
       case 35: // #
         found = t.charCodeAt(j + 1) === 76 ? this.anchor(j + 2) : this.numbers(j + 1, false);
         break;
       case 44: // ,
         if (quoted) {
-          found = this.numbers(j + 1, true) ?? (isSpace(t.charCodeAt(j + 1)) ? this.words(j + 2) : null);
+          found =
+            this.numbers(j + 1, true) ?? (isSpace(t.charCodeAt(j + 1)) ? this.words(j + 2) : null);
         } else if (isSpace(t.charCodeAt(j + 1))) {
           found = this.numbers(j + 2, false) ?? this.words(j + 2);
         }
@@ -686,7 +736,15 @@ class Matcher {
       }
     }
 
-    return this.make(end, line.value, col, lineEnd, colEnd, strong, col !== undefined && sep === 46);
+    return this.make(
+      end,
+      line.value,
+      col,
+      lineEnd,
+      colEnd,
+      strong,
+      col !== undefined && sep === 46,
+    );
   }
 
   /** ` on ` before `line N`, or `line N` itself. */
@@ -739,7 +797,15 @@ class Matcher {
 
     if (isSpace(t.charCodeAt(m))) {
       m += 1;
-      const word = t.startsWith('column', m) ? 6 : t.startsWith('col', m) ? 3 : t.startsWith('characters', m) ? 10 : t.startsWith('character', m) ? 9 : 0;
+      const word = t.startsWith('column', m)
+        ? 6
+        : t.startsWith('col', m)
+          ? 3
+          : t.startsWith('characters', m)
+            ? 10
+            : t.startsWith('character', m)
+              ? 9
+              : 0;
       if (word > 0 && isSpace(t.charCodeAt(m + word))) {
         const c = this.digits(m + word + 1);
         if (c !== null) {
@@ -831,7 +897,15 @@ class Matcher {
     return this.make(end, line.value, col, lineEnd, undefined, false);
   }
 
-  private make(end: number, line: number, col: number | undefined, lineEnd: number | undefined, colEnd: number | undefined, strong: boolean, dotCol = false): Suffix {
+  private make(
+    end: number,
+    line: number,
+    col: number | undefined,
+    lineEnd: number | undefined,
+    colEnd: number | undefined,
+    strong: boolean,
+    dotCol = false,
+  ): Suffix {
     return {
       end,
       line,
@@ -862,7 +936,10 @@ class Matcher {
   }
 }
 
-export function findFileLinks(text: string, options: FindFileLinksOptions = {}): FileLinkCandidate[] {
+export function findFileLinks(
+  text: string,
+  options: FindFileLinksOptions = {},
+): FileLinkCandidate[] {
   const limits: FileLinkLimits = { ...FILE_LINK_LIMITS, ...options.limits };
   return new Matcher(text, limits, options.onStep ?? noop).run();
 }

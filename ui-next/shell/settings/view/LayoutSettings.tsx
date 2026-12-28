@@ -1,7 +1,18 @@
-import { Button, ConfirmDialog, SegmentedControl, SettingsRow, Stack, Text } from '@omniviewdev/kit';
+import {
+  Button,
+  ConfirmDialog,
+  SegmentedControl,
+  SettingsRow,
+  Stack,
+  Text,
+} from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createColumnLayouts, type PageLayoutStore } from '../../../page/columnLayout';
-import { layoutOn, PAGES_WITH_LAYOUTS, type PageWithLayouts } from '../../../page/columnLayout/pageLayouts';
+import {
+  layoutOn,
+  PAGES_WITH_LAYOUTS,
+  type PageWithLayouts,
+} from '../../../page/columnLayout/pageLayouts';
 import { browserLifecycle } from '../../session';
 import { createHostDocument, runtimeHostDocumentClient, type HostDocument } from '../hostDocument';
 import { LAYOUT_DOCUMENT, resetLayout } from '../layoutReset';
@@ -9,8 +20,16 @@ import { LAYOUT_DOCUMENT, resetLayout } from '../layoutReset';
 // The Layout page of Settings: what a person arranged in the window (the columns of every list, the tabs and sections of the detail pages, the order of the bars' items, the layout of each page that has a choice) is one document. The page has
 // one row for each page with layouts, and the one command that takes all of it back, behind a confirmation. It carries no sentence: the arrangements are made where the things are, and this is only the way back.
 
-function PageRow({ page, store }: { readonly page: PageWithLayouts; readonly store: PageLayoutStore }) {
-  const { layout, writable } = useSyncExternalStore(store.subscribe, () => store.snapshot(page.page));
+function PageRow({
+  page,
+  store,
+}: {
+  readonly page: PageWithLayouts;
+  readonly store: PageLayoutStore;
+}) {
+  const { layout, writable } = useSyncExternalStore(store.subscribe, () =>
+    store.snapshot(page.page),
+  );
   return (
     <SettingsRow
       label={page.title}
@@ -34,9 +53,19 @@ function PageRow({ page, store }: { readonly page: PageWithLayouts; readonly sto
 }
 
 /** The page's rows, its command and the command's confirmation. `document` is the host's layout document; Settings reaches the host's own when it is not given one. */
-export function LayoutSettings({ document, level = 'h3' }: { readonly document?: HostDocument | undefined; readonly level?: 'h3' | 'h4' | undefined }) {
-  const [held] = useState(() => document ?? createHostDocument(runtimeHostDocumentClient(), LAYOUT_DOCUMENT));
-  const [layouts] = useState(() => createColumnLayouts({ backend: held, lifecycle: browserLifecycle() }));
+export function LayoutSettings({
+  document,
+  level = 'h3',
+}: {
+  readonly document?: HostDocument | undefined;
+  readonly level?: 'h3' | 'h4' | undefined;
+}) {
+  const [held] = useState(
+    () => document ?? createHostDocument(runtimeHostDocumentClient(), LAYOUT_DOCUMENT),
+  );
+  const [layouts] = useState(() =>
+    createColumnLayouts({ backend: held, lifecycle: browserLifecycle() }),
+  );
   useEffect(() => {
     layouts.activate();
     return layouts.dispose;
@@ -60,23 +89,38 @@ export function LayoutSettings({ document, level = 'h3' }: { readonly document?:
 
   return (
     <Stack gap={12}>
-      <Text as={level} variant="title">Page Layouts</Text>
+      <Text as={level} variant="title">
+        Page Layouts
+      </Text>
       {PAGES_WITH_LAYOUTS.map((page) => (
         <PageRow key={page.page} page={page} store={layouts.pages} />
       ))}
       <div>
-        <Button onClick={() => {
-          setProblem(undefined);
-          setAsking(true);
-        }}>Reset all</Button>
+        <Button
+          onClick={() => {
+            setProblem(undefined);
+            setAsking(true);
+          }}
+        >
+          Reset all
+        </Button>
       </div>
       {asking ? (
-        <ConfirmDialog title="Reset all layouts?" message="Columns, tabs, sections and page layouts go back to their defaults." confirmLabel="Reset" tone="danger" busy={pending} phase={pending ? 'pending' : undefined}
-          error={problem} onCancel={() => {
+        <ConfirmDialog
+          title="Reset all layouts?"
+          message="Columns, tabs, sections and page layouts go back to their defaults."
+          confirmLabel="Reset"
+          tone="danger"
+          busy={pending}
+          phase={pending ? 'pending' : undefined}
+          error={problem}
+          onCancel={() => {
             setAsking(false);
-          }} onConfirm={() => {
+          }}
+          onConfirm={() => {
             void reset();
-          }} />
+          }}
+        />
       ) : null}
     </Stack>
   );

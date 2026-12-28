@@ -12,7 +12,26 @@ export const NOTES = `is:note ${NOT_PUT_AWAY}`;
 
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, under: 0, openUnder: 0, notRead: [], severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, notes: 0, off: [],
+  rows: [],
+  unsure: [],
+  total: 0,
+  unsureTotal: 0,
+  putAway: 0,
+  leftOut: 0,
+  under: 0,
+  openUnder: 0,
+  notRead: [],
+  severities: [],
+  categories: [],
+  query: '',
+  answered: '',
+  refusal: undefined,
+  failed: false,
+  loaded: false,
+  checking: undefined,
+  open: 0,
+  notes: 0,
+  off: [],
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
@@ -26,8 +45,12 @@ export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
 
   return a.every((fix, index) => {
     const other = b[index];
-    return fix.label === other.label && fix.disabledReason === other.disabledReason &&
-      fix.destructive === other.destructive && fix.run === other.run;
+    return (
+      fix.label === other.label &&
+      fix.disabledReason === other.disabledReason &&
+      fix.destructive === other.destructive &&
+      fix.run === other.run
+    );
   });
 }
 
@@ -38,7 +61,10 @@ export function badgeOf(open: number, worst: string, lost = false): ToolBadge | 
   }
 
   const count = `${String(open)} ${open === 1 ? PROBLEM_NOUNS.one : PROBLEM_NOUNS.other}`;
-  const tone = worst === 'fatal' || worst === 'error' ? 'error' : worst === 'warning' ? 'warning' : undefined;
+  const tone =
+    worst === 'fatal' || worst === 'error' ? 'error' : worst === 'warning' ? 'warning' : undefined;
   const said = tone === undefined ? count : `${count}, worst: ${tone}`;
-  return lost ? { kind: 'count', count: open, tone, quiet: true, label: `${said}, not everything read` } : { kind: 'count', count: open, tone, label: said };
+  return lost
+    ? { kind: 'count', count: open, tone, quiet: true, label: `${said}, not everything read` }
+    : { kind: 'count', count: open, tone, label: said };
 }

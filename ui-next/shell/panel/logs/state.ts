@@ -8,8 +8,9 @@ import type { StateChange } from '../../core/panel';
 /** The one sentence of a failure the card gives as its reason, in the words the view's own notice uses (packages/kit/src/log/words.ts `failureWords`): what stopped, then the source's cause. */
 export function causeSentence(cause: LogFeedCause | undefined): string {
   const said = cause?.message.trim() ?? '';
-  const message = said === '' ? 'The source gave no reason.' : /[.!?]$/.test(said) ? said : `${said}.`;
-  return `${cause?.stage === 'create' ? 'Couldn\'t start the log stream' : 'The log stream stopped'}. ${message}`;
+  const message =
+    said === '' ? 'The source gave no reason.' : /[.!?]$/.test(said) ? said : `${said}.`;
+  return `${cause?.stage === 'create' ? "Couldn't start the log stream" : 'The log stream stopped'}. ${message}`;
 }
 
 /** What the session is when its feed is in this status: the state, and why when it failed. A pause changes nothing here. */

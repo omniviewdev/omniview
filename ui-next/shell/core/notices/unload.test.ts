@@ -6,63 +6,110 @@ import { TIMING } from './types';
 
 const route = { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } };
 
-describe('a plugin leaves: its notices\' actions are marked unavailable (never a dead button)', () => {
-  it('shows the action of its code disabled with the reason, and keeps what is data: a route and a command are the host\'s to answer', () => {
+describe("a plugin leaves: its notices' actions are marked unavailable (never a dead button)", () => {
+  it("shows the action of its code disabled with the reason, and keeps what is data: a route and a command are the host's to answer", () => {
     const { store } = makeNotices();
     let ran = 0;
-    store.forSource('cloud').notify({ title: 'Disk is filling', severity: 'warning', actions: [
-      { id: 'fix', label: 'Fix it', run: () => {
-        ran += 1;
-      } },
-      { id: 'go', label: 'Open instance', route },
-      { id: 'cmd', label: 'Sign in', command: { id: 'host.signIn' } },
-    ] });
+    store.forSource('cloud').notify({
+      title: 'Disk is filling',
+      severity: 'warning',
+      actions: [
+        {
+          id: 'fix',
+          label: 'Fix it',
+          run: () => {
+            ran += 1;
+          },
+        },
+        { id: 'go', label: 'Open instance', route },
+        { id: 'cmd', label: 'Sign in', command: { id: 'host.signIn' } },
+      ],
+    });
     store.removePlugin('cloud');
     const actions = store.getSnapshot().recent[0]?.actions ?? [];
-    expect(Object.fromEntries(actions.map((action) => [action.id, action.disabled]))).toEqual({ fix: 'Cloud isn\'t running.', go: '', cmd: '' });
-    expect(store.run('n1', 'fix')).toEqual({ status: 'refused', reason: 'disabled', message: 'Cloud isn\'t running.' });
+    expect(Object.fromEntries(actions.map((action) => [action.id, action.disabled]))).toEqual({
+      fix: "Cloud isn't running.",
+      go: '',
+      cmd: '',
+    });
+    expect(store.run('n1', 'fix')).toEqual({
+      status: 'refused',
+      reason: 'disabled',
+      message: "Cloud isn't running.",
+    });
     expect(ran).toBe(0);
   });
 
   it('says why in words under the text, for a surface that has room (X9)', () => {
     const { store } = makeNotices();
-    store.forSource('cloud').notify({ title: 'Connection failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry', run: () => undefined }] });
+    store
+      .forSource('cloud')
+      .notify({
+        title: 'Connection failed',
+        severity: 'error',
+        initiator: 'user',
+        actions: [{ kind: 'retry', run: () => undefined }],
+      });
     store.removePlugin('cloud');
-    expect(store.getSnapshot().recent[0]).toMatchObject({ reason: 'Retry is unavailable. Cloud isn\'t running.' });
+    expect(store.getSnapshot().recent[0]).toMatchObject({
+      reason: "Retry is unavailable. Cloud isn't running.",
+    });
   });
 
   it('leaves no action that is both enabled and without a way to act: every action either acts or says why not', () => {
     const { store } = makeNotices();
     const cloud = store.forSource('cloud');
     cloud.notify({ title: 'A', actions: [{ id: 'a', label: 'A', run: () => undefined }] });
-    cloud.notify({ title: 'B', severity: 'error', actions: [{ kind: 'retry', run: () => undefined }, { id: 'b', label: 'B', run: () => undefined }] });
+    cloud.notify({
+      title: 'B',
+      severity: 'error',
+      actions: [
+        { kind: 'retry', run: () => undefined },
+        { id: 'b', label: 'B', run: () => undefined },
+      ],
+    });
     store.removePlugin('cloud');
     for (const record of [...store.getSnapshot().recent, ...store.getSnapshot().active]) {
       for (const action of record.actions) {
         const acts = action.route !== undefined || action.command !== undefined;
-        expect({ id: action.id, ok: acts || action.disabled !== '' }).toEqual({ id: action.id, ok: true });
+        expect({ id: action.id, ok: acts || action.disabled !== '' }).toEqual({
+          id: action.id,
+          ok: true,
+        });
       }
     }
   });
 
   it('asks the host again for what it answers (a route to a plugin that is now off), when the plugin leaves', () => {
     const { store, off } = makeNotices();
-    store.forSource('stack').notify({ title: 'See the instance', actions: [{ id: 'go', label: 'Open instance', route }] });
+    store
+      .forSource('stack')
+      .notify({
+        title: 'See the instance',
+        actions: [{ id: 'go', label: 'Open instance', route }],
+      });
     off.add('cloud');
     store.removePlugin('cloud');
-    expect(store.getSnapshot().recent[0]?.actions[0]).toMatchObject({ id: 'go', disabled: 'cloud is turned off' });
+    expect(store.getSnapshot().recent[0]?.actions[0]).toMatchObject({
+      id: 'go',
+      disabled: 'cloud is turned off',
+    });
   });
 
   it('takes the decision away from a toast that waited on it: a warning closes by itself now, and stays unread; an error stays (S77: a failure must not vanish)', async () => {
     const { store, clock } = makeNotices();
     const fix = { id: 'fix', label: 'Fix it', run: () => undefined };
-    store.forSource('cloud').notify({ title: 'Disk is filling', severity: 'warning', actions: [fix] });
+    store
+      .forSource('cloud')
+      .notify({ title: 'Disk is filling', severity: 'warning', actions: [fix] });
     store.forSource('cloud').notify({ title: 'Disk is full', severity: 'error', actions: [fix] });
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true, true]);
     store.removePlugin('cloud');
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([false, true]);
     await clock.advance(TIMING.toast + 1);
-    expect(store.getSnapshot().toasts.items.map((item) => item.record?.name)).toEqual(['Disk is full']);
+    expect(store.getSnapshot().toasts.items.map((item) => item.record?.name)).toEqual([
+      'Disk is full',
+    ]);
     expect(store.getSnapshot().recent.map((record) => record.unread)).toEqual([true, true]);
   });
 
@@ -80,14 +127,21 @@ describe('a plugin that left cannot post (epoch fencing)', () => {
     const { store } = makeNotices();
     const stale = store.forSource('cloud');
     store.removePlugin('cloud');
-    expect(stale.notify({ title: 'Zombie' })).toMatchObject({ id: '', refused: expect.stringContaining('cloud') as string });
-    expect(stale.fromError({ type: 'omniview:internal', title: 'Error', status: 500, detail: 'x' })).toMatchObject({ id: '' });
+    expect(stale.notify({ title: 'Zombie' })).toMatchObject({
+      id: '',
+      refused: expect.stringContaining('cloud') as string,
+    });
+    expect(
+      stale.fromError({ type: 'omniview:internal', title: 'Error', status: 500, detail: 'x' }),
+    ).toMatchObject({ id: '' });
     expect(store.getSnapshot().recent).toEqual([]);
   });
 
   it('starts clean when the plugin comes back: a new producer works, its old actions say they did not survive', () => {
     const { store } = makeNotices();
-    store.forSource('cloud').notify({ title: 'Old', actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }] });
+    store
+      .forSource('cloud')
+      .notify({ title: 'Old', actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }] });
     store.removePlugin('cloud');
     const fresh = store.forSource('cloud');
     expect(fresh.notify({ title: 'New' })).toMatchObject({ refused: '' });

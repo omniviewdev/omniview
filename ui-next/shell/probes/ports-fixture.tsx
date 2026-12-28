@@ -42,22 +42,40 @@ const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
 
 type Handler = (event: { readonly data?: unknown }) => void;
-type Read = { readonly resolve: (sessions: readonly unknown[]) => void; readonly reject: (error: unknown) => void };
-type Close = { readonly id: string; readonly resolve: () => void; readonly reject: (error: unknown) => void };
+type Read = {
+  readonly resolve: (sessions: readonly unknown[]) => void;
+  readonly reject: (error: unknown) => void;
+};
+type Close = {
+  readonly id: string;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+};
 
 /** The error the host answers for a call it refuses: the typed envelope the runtime reads (`parseAppError`), whose `detail` is the sentence the row says. */
-const refusal = (type: string, title: string, detail: string, status: number): Error => new Error(JSON.stringify({ type, title, status, detail, code: 'FAILED' }));
+const refusal = (type: string, title: string, detail: string, status: number): Error =>
+  new Error(JSON.stringify({ type, title, status, detail, code: 'FAILED' }));
 const SESSION_NOT_FOUND = 'omniview:session/not-found';
 
 /** The id of a session as the runtime hands it over, or an empty word for a value that is not one. */
-const idOf = (session: unknown): string => (typeof session === 'object' && session !== null && 'id' in session && typeof session.id === 'string' ? session.id : '');
+const idOf = (session: unknown): string =>
+  typeof session === 'object' &&
+  session !== null &&
+  'id' in session &&
+  typeof session.id === 'string'
+    ? session.id
+    : '';
 
 let sessions: unknown[] = [];
 const handlers = new Map<string, Set<Handler>>();
 let on = 0;
 let off = 0;
 const held: Read[] = [];
-const reads = { mode: params.get('read') ?? 'ok', fails: Number(params.get('fails') ?? 1), listed: 0 };
+const reads = {
+  mode: params.get('read') ?? 'ok',
+  fails: Number(params.get('fails') ?? 1),
+  listed: 0,
+};
 const heldCloses: Close[] = [];
 const closes = { mode: params.get('close') ?? 'ok', ids: [] as string[] };
 const opened: string[] = [];
@@ -70,7 +88,8 @@ const commits: Array<{ phase: string; actualDuration: number }> = [];
 
 /** The ids of the connections, as the page knows them, for the names a row says. `?control=names-ids` says the id for every name. */
 const names: NonNullable<PortsDeps['names']> = {
-  of: (plugin, connection) => (control === 'names-ids' ? connection : known.get(JSON.stringify([plugin, connection]))),
+  of: (plugin, connection) =>
+    control === 'names-ids' ? connection : known.get(JSON.stringify([plugin, connection])),
   connected: () => true,
   subscribe: (listener) => {
     heard.add(listener);
@@ -144,7 +163,12 @@ const client: PortsDeps['client'] = {
     }
 
     if (closes.mode === 'refuse') {
-      throw refusal('omniview:plugin/call-failed', 'The plugin refused', 'The plugin is busy with another forward.', 500);
+      throw refusal(
+        'omniview:plugin/call-failed',
+        'The plugin refused',
+        'The plugin is busy with another forward.',
+        500,
+      );
     }
 
     if (closes.mode === 'gone') {
@@ -179,7 +203,10 @@ const emit = (name: string, data?: unknown): void => {
   }
 };
 
-const count = (name?: string): number => (name === undefined ? [...handlers.values()].reduce((total, set) => total + set.size, 0) : (handlers.get(name)?.size ?? 0));
+const count = (name?: string): number =>
+  name === undefined
+    ? [...handlers.values()].reduce((total, set) => total + set.size, 0)
+    : (handlers.get(name)?.size ?? 0);
 
 /** The way to open an address outside the window: the probe reads what it was asked for. `?control=open-twice` records each call twice, `open-wrong` names this computer another way. */
 const openExternal: PortsDeps['openExternal'] = async (url) => {
@@ -193,7 +220,11 @@ const openExternal: PortsDeps['openExternal'] = async (url) => {
 };
 
 /** Tells `count` events, each in a task of its own (a message channel: the task after this one, with no clock and no clamp), as the runtime's socket does for messages that arrive together; then the number of tasks that ran. */
-async function flood(name: string, make: (index: number) => unknown, total: number): Promise<number> {
+async function flood(
+  name: string,
+  make: (index: number) => unknown,
+  total: number,
+): Promise<number> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     let done = 0;
@@ -261,7 +292,14 @@ Object.assign(window, {
         }
 
         if (how === 'refuse') {
-          close.reject(refusal('omniview:plugin/call-failed', 'The plugin refused', 'The plugin is busy with another forward.', 500));
+          close.reject(
+            refusal(
+              'omniview:plugin/call-failed',
+              'The plugin refused',
+              'The plugin is busy with another forward.',
+              500,
+            ),
+          );
           return;
         }
 
@@ -271,7 +309,13 @@ Object.assign(window, {
     },
     emit,
     /** Tells `total` events of one name, each a session of the id `<prefix><n>` made by `make`, in a task of its own each: the answer is the number of tasks that ran. */
-    flood: async (name: string, prefix: string, total: number, make: Record<string, unknown>): Promise<number> => flood(name, (index) => ({ ...make, id: `${prefix}${String(index)}` }), total),
+    flood: async (
+      name: string,
+      prefix: string,
+      total: number,
+      make: Record<string, unknown>,
+    ): Promise<number> =>
+      flood(name, (index) => ({ ...make, id: `${prefix}${String(index)}` }), total),
     handlers: count,
     on: (): number => on,
     off: (): number => off,
@@ -375,7 +419,15 @@ if (root !== null) {
             link={{ plugin: undefined, page: undefined, connection: undefined, params: {} }}
             onRetry={() => undefined}
             onRetryInventory={() => undefined}
-            ports={{ client, events, openExternal, names, reconnect, wake, ...(control === 'flood-sync' ? { frame: atOnce } : {}) }}
+            ports={{
+              client,
+              events,
+              openExternal,
+              names,
+              reconnect,
+              wake,
+              ...(control === 'flood-sync' ? { frame: atOnce } : {}),
+            }}
           />
         </Profiler>
       </MenuHost>

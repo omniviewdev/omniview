@@ -17,7 +17,12 @@ const subscribeResize = (listener: () => void): (() => void) => {
 };
 
 /** The window's height: what the panel's limits and its `aria-valuenow` are read against. It changes when the window is resized, and for nothing else. */
-const useViewportHeight = (): number => useSyncExternalStore(subscribeResize, () => window.innerHeight, () => 0);
+const useViewportHeight = (): number =>
+  useSyncExternalStore(
+    subscribeResize,
+    () => window.innerHeight,
+    () => 0,
+  );
 
 type PanelProps = { readonly platform: Platform };
 
@@ -41,7 +46,7 @@ export function Panel({ platform }: PanelProps) {
   // Also retire requests when a model change hides or replaces the active session.
   useEffect(() => {
     const cancel = () => {
-      clearBodyFocus(store); 
+      clearBodyFocus(store);
     };
 
     const unsubscribe = store.subscribe(() => {

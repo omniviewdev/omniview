@@ -35,7 +35,11 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ExecClient: {
     CreateTerminal: async (...args: unknown[]) => {
       world.calls.push(['CreateTerminal', ...args]);
-      return Promise.resolve({ id: 't1', cap: 'CANARYcapability0123456789-_abcdefghijklmnop', shell: { name: 'zsh' } });
+      return Promise.resolve({
+        id: 't1',
+        cap: 'CANARYcapability0123456789-_abcdefghijklmnop',
+        shell: { name: 'zsh' },
+      });
     },
     CloseChannelTerminal: async (...args: unknown[]) => {
       world.calls.push(['CloseChannelTerminal', ...args]);
@@ -85,7 +89,10 @@ class FakeWebSocket {
 }
 
 /** The module is made anew, as a reload makes it: the channels of the first page are gone, the tab's storage is not. */
-async function page(): Promise<{ readonly channels: TerminalChannels; readonly load: () => TerminalChannels }> {
+async function page(): Promise<{
+  readonly channels: TerminalChannels;
+  readonly load: () => TerminalChannels;
+}> {
   vi.resetModules();
   const module = await import('./terminalChannel');
   return { channels: module.appTerminalChannels(), load: module.loadAppTerminalChannels };
@@ -135,7 +142,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the capability and the host\'s window service', () => {
+describe("the capability and the host's window service", () => {
   it('is never passed to SaveState, whatever the page does with its terminals: create, list, connect, close, dismiss, and a reload that loads them again', async () => {
     const first = await page();
     first.load();
@@ -158,7 +165,7 @@ describe('the capability and the host\'s window service', () => {
     expect(JSON.stringify(world.reads)).not.toContain(CAP);
   });
 
-  it('is kept in the tab\'s sessionStorage, as id to capability, and a reload reaches the terminal by it', async () => {
+  it("is kept in the tab's sessionStorage, as id to capability, and a reload reaches the terminal by it", async () => {
     const first = await page();
     first.load();
     await first.channels.create('t1', { cols: 80, rows: 24 });
@@ -170,16 +177,20 @@ describe('the capability and the host\'s window service', () => {
     channels.connect('t1', 7, recorder().events);
     const socket = world.sockets.at(-1);
     expect(socket).toBeDefined();
-    const attach = JSON.parse(new TextDecoder().decode((socket?.sent[0] ?? new Uint8Array()).subarray(1))) as unknown;
+    const attach = JSON.parse(
+      new TextDecoder().decode((socket?.sent[0] ?? new Uint8Array()).subarray(1)),
+    ) as unknown;
     expect(attach).toEqual({ v: 2, marks: 1, title: 1, cap: CAP, from_offset: 7 });
   });
 
-  it('is forgotten from the tab\'s storage when the terminal is closed', async () => {
+  it("is forgotten from the tab's storage when the terminal is closed", async () => {
     const first = await page();
     first.load();
     await first.channels.create('t1', { cols: 80, rows: 24 });
     await first.channels.close('t1');
-    expect(JSON.parse(window.sessionStorage.getItem('omniview.terminal-capabilities') ?? 'null')).toEqual({});
+    expect(
+      JSON.parse(window.sessionStorage.getItem('omniview.terminal-capabilities') ?? 'null'),
+    ).toEqual({});
   });
 
   it('is not read from the slot an earlier build kept in the window service: that slot is ignored, and the service is not asked', async () => {

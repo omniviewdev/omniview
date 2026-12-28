@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { boot, tool } from './core/panel/testing';
 import { panelSplitterModel } from './panel/useSplitter';
-import { createSplitter, type KeyLike, type PointerLike, type SplitterAxis } from '@omniviewdev/kit/splitter';
+import {
+  createSplitter,
+  type KeyLike,
+  type PointerLike,
+  type SplitterAxis,
+} from '@omniviewdev/kit/splitter';
 import { sidebarSplitterModel } from './useSidebarSplitter';
 
 // The splitter's cost is its point (docs/ui-next/optimisations.md HLT-34, HLT-35): a drag writes ONE style, the region element's own size along its axis, ONCE per frame, reads nothing per frame,
@@ -75,7 +80,12 @@ function setup() {
   const h = boot({ hostTools: [tool('logs', 'Logs', 20)] });
   h.store.show({ tool: 'logs' });
   const { shell, element, writes } = region('y');
-  const splitter = createSplitter({ axis: 'y', grow: -1, target: () => element, model: panelSplitterModel(h.store, () => VIEWPORT) });
+  const splitter = createSplitter({
+    axis: 'y',
+    grow: -1,
+    target: () => element,
+    model: panelSplitterModel(h.store, () => VIEWPORT),
+  });
   const commits = { count: 0 };
   h.store.subscribe(() => {
     commits.count += 1;
@@ -87,7 +97,12 @@ function setup() {
 function sidebarSetup() {
   const h = boot();
   const { shell, element, writes } = region('x');
-  const splitter = createSplitter({ axis: 'x', grow: 1, target: () => element, model: sidebarSplitterModel(h.store, () => WIDTH) });
+  const splitter = createSplitter({
+    axis: 'x',
+    grow: 1,
+    target: () => element,
+    model: sidebarSplitterModel(h.store, () => WIDTH),
+  });
   const commits = { count: 0 };
   h.store.subscribe(() => {
     commits.count += 1;
@@ -110,7 +125,10 @@ const press = (clientX: number, clientY: number, extra: Partial<PointerLike> = {
     clientX,
     clientY,
     preventDefault: () => (cancelled = true),
-    currentTarget: { focus: (options) => focused.push(options), toggleAttribute: (name, force) => separator.toggleAttribute(name, force) },
+    currentTarget: {
+      focus: (options) => focused.push(options),
+      toggleAttribute: (name, force) => separator.toggleAttribute(name, force),
+    },
     ...extra,
     cancelled: () => cancelled,
     focused: () => focused,
@@ -124,9 +142,21 @@ const toY = (clientY: number, pointerId = 1) => ({ pointerId, clientX: 0, client
 /** A move of the pointer on the sidebar's separator, at an inline position. */
 const toX = (clientX: number, pointerId = 1) => ({ pointerId, clientX, clientY: 0 });
 
-const key = (name: string, extra: Partial<KeyLike> = {}): KeyLike & { readonly prevented: () => boolean } => {
+const key = (
+  name: string,
+  extra: Partial<KeyLike> = {},
+): KeyLike & { readonly prevented: () => boolean } => {
   let prevented = false;
-  return { key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault: () => (prevented = true), prevented: () => prevented, ...extra };
+  return {
+    key: name,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    preventDefault: () => (prevented = true),
+    prevented: () => prevented,
+    ...extra,
+  };
 };
 
 describe('a drag in a window that changes height (CodeRabbit, splitter.ts:116)', () => {
@@ -134,7 +164,12 @@ describe('a drag in a window that changes height (CodeRabbit, splitter.ts:116)',
     const { h, element } = setup();
     h.store.resize({ size: 400 });
     let viewport = VIEWPORT;
-    const splitter = createSplitter({ axis: 'y', grow: -1, target: () => element, model: panelSplitterModel(h.store, () => viewport) });
+    const splitter = createSplitter({
+      axis: 'y',
+      grow: -1,
+      target: () => element,
+      model: panelSplitterModel(h.store, () => viewport),
+    });
     splitter.pointerDown(down(500));
     viewport = 800;
     splitter.pointerMove(toY(350));
@@ -237,7 +272,7 @@ describe('a drag', () => {
     expect(h.snapshot().height).toBeNull();
   });
 
-  it('ignores a secondary button, a non-primary pointer, another pointer\'s moves, and a second start', () => {
+  it("ignores a secondary button, a non-primary pointer, another pointer's moves, and a second start", () => {
     const { splitter, writes } = setup();
     splitter.pointerDown(down(500, { button: 2 }));
     splitter.pointerDown(down(500, { isPrimary: false }));
@@ -334,8 +369,8 @@ describe('giving the size back', () => {
   });
 });
 
-describe('the sidebar\'s separator (axis x)', () => {
-  it('writes the sidebar\'s own inline size once a frame, moving right grows it, marks the window x, and commits once on release', () => {
+describe("the sidebar's separator (axis x)", () => {
+  it("writes the sidebar's own inline size once a frame, moving right grows it, marks the window x, and commits once on release", () => {
     const { h, shell, splitter, writes, commits } = sidebarSetup();
     splitter.pointerDown(press(300, 10));
     expect(shell.dataset.resizing).toBe('x');
@@ -451,7 +486,13 @@ describe('telling the form a drag draws (onPreview)', () => {
 
     const { element, writes } = region('x');
     const told: Array<boolean | null> = [];
-    const splitter = createSplitter({ axis: 'x', grow: 1, target: () => element, model: sidebarSplitterModel(h.store, () => WIDTH), onPreview: (form) => told.push(form) });
+    const splitter = createSplitter({
+      axis: 'x',
+      grow: 1,
+      target: () => element,
+      model: sidebarSplitterModel(h.store, () => WIDTH),
+      onPreview: (form) => told.push(form),
+    });
     /** A move to this raw width (the press is on the separator at the sidebar's end), and its frame. */
     const start = collapsed ? 40 : SIDEBAR;
     splitter.pointerDown(press(start, 0));
@@ -510,7 +551,18 @@ describe('telling the form a drag draws (onPreview)', () => {
 
     const { element } = region('x');
     const onPreview = vi.fn();
-    const fixed = createSplitter({ axis: 'x', grow: 1, target: () => element, model: { measure: () => ({ size: 200, min: 100, max: 300 }), commit: () => false, key: () => false, reset: vi.fn() }, onPreview });
+    const fixed = createSplitter({
+      axis: 'x',
+      grow: 1,
+      target: () => element,
+      model: {
+        measure: () => ({ size: 200, min: 100, max: 300 }),
+        commit: () => false,
+        key: () => false,
+        reset: vi.fn(),
+      },
+      onPreview,
+    });
     fixed.pointerDown(press(200, 0));
     fixed.pointerMove(toX(0));
     frame();
@@ -558,14 +610,24 @@ describe('where a release after a crossing lands', () => {
     h.store.toggleSidebar();
     const { element, writes } = region('x');
     const told: Array<readonly [boolean | null, number]> = [];
-    const splitter = createSplitter({ axis: 'x', grow: 1, target: () => element, model: sidebarSplitterModel(h.store, () => WIDTH), onPreview: (form) => told.push([form, writes.length]) });
+    const splitter = createSplitter({
+      axis: 'x',
+      grow: 1,
+      target: () => element,
+      model: sidebarSplitterModel(h.store, () => WIDTH),
+      onPreview: (form) => told.push([form, writes.length]),
+    });
     splitter.pointerDown(press(40, 0));
     for (const raw of [200, 100, 200]) {
       splitter.pointerMove(toX(raw));
       frame();
     }
 
-    expect(told).toEqual([[false, 0], [true, 1], [false, 2]]);
+    expect(told).toEqual([
+      [false, 0],
+      [true, 1],
+      [false, 2],
+    ]);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(told.at(-1)?.[0]).toBeNull();
     expect(h.snapshot().sidebar.collapsed).toBe(true);

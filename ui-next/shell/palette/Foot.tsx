@@ -10,9 +10,18 @@ type FootProps = { readonly state: PaletteState };
 
 export function Foot({ state }: FootProps) {
   const active = state.rows[state.activeIndex];
-  const reason = state.notice !== '' ? state.notice : state.view === 'results' && active?.availability.state === 'unavailable' ? active.availability.reason || 'Unavailable' : '';
+  const reason =
+    state.notice !== ''
+      ? state.notice
+      : state.view === 'results' && active?.availability.state === 'unavailable'
+        ? active.availability.reason || 'Unavailable'
+        : '';
   return (
-    <div className={styles.foot} aria-hidden={!state.frameCurrent || undefined} data-palette-part="foot">
+    <div
+      className={styles.foot}
+      aria-hidden={!state.frameCurrent || undefined}
+      data-palette-part="foot"
+    >
       {reason === '' ? (
         <span className={styles.hints}>
           {state.hints.map((hint) => (

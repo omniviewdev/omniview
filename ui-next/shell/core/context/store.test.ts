@@ -9,7 +9,10 @@ import { createTabContextStore, type TabParts } from './store';
 const subject = (id: string, label?: string, incarnation?: string): SubjectV1 => ({
   kind: 'resource',
   route: { connection: 'c1' },
-  reference: { address: { provider: 'widgets', authority: 'acme', type: 'gadgets', scope: [], id }, ...(incarnation === undefined ? {} : { incarnation }) },
+  reference: {
+    address: { provider: 'widgets', authority: 'acme', type: 'gadgets', scope: [], id },
+    ...(incarnation === undefined ? {} : { incarnation }),
+  },
   ...(label === undefined ? {} : { label }),
 });
 
@@ -48,13 +51,21 @@ function counted<T>(target: T[]) {
       return Reflect.getOwnPropertyDescriptor(held, key);
     },
   });
-  return { proxy, reads, indexes: () => reads.filter((key) => typeof key === 'string' && /^\d+$/.test(key)).length, lengths: () => reads.filter((key) => key === 'length').length };
+  return {
+    proxy,
+    reads,
+    indexes: () => reads.filter((key) => typeof key === 'string' && /^\d+$/.test(key)).length,
+    lengths: () => reads.filter((key) => key === 'length').length,
+  };
 }
 
 describe('the per-tab store', () => {
-  it('holds a tab\'s focus and selection, and answers the same object until they change', () => {
+  it("holds a tab's focus and selection, and answers the same object until they change", () => {
     const { a, store, put } = world();
-    put(a, { focus: subject('g-1', 'Gadget one'), selection: { count: 2, subjects: [subject('g-1'), subject('g-2')] } });
+    put(a, {
+      focus: subject('g-1', 'Gadget one'),
+      selection: { count: 2, subjects: [subject('g-1'), subject('g-2')] },
+    });
 
     const held = store.get(a);
     expect(held?.focus).toEqual(subject('g-1', 'Gadget one'));
@@ -64,7 +75,7 @@ describe('the per-tab store', () => {
     expect(store.get('nobody')).toBeUndefined();
   });
 
-  it('keeps each tab\'s parts apart', () => {
+  it("keeps each tab's parts apart", () => {
     const { a, b, store, put } = world();
     put(a, { focus: subject('g-1') });
     put(b, { focus: subject('g-2') });
@@ -78,16 +89,25 @@ describe('the per-tab store', () => {
 
   it('notifies nobody for an equal set, even when the value is a new object', () => {
     const { a, store, listener, put } = world();
-    put(a, { focus: subject('g-1', 'Gadget one'), selection: { count: 1, subjects: [subject('g-1', 'Gadget one')] } });
+    put(a, {
+      focus: subject('g-1', 'Gadget one'),
+      selection: { count: 1, subjects: [subject('g-1', 'Gadget one')] },
+    });
     expect(listener).toHaveBeenCalledTimes(1);
     const held = store.get(a);
 
-    put(a, { focus: subject('g-1', 'Gadget one'), selection: { count: 1, subjects: [subject('g-1', 'Gadget one')] } });
+    put(a, {
+      focus: subject('g-1', 'Gadget one'),
+      selection: { count: 1, subjects: [subject('g-1', 'Gadget one')] },
+    });
     expect(listener).toHaveBeenCalledTimes(1);
     expect(store.get(a)).toBe(held);
 
     // A label is display text and is held, so a new one is a change.
-    put(a, { focus: subject('g-1', 'Renamed'), selection: held?.selection ?? { count: 0, subjects: [] } });
+    put(a, {
+      focus: subject('g-1', 'Renamed'),
+      selection: held?.selection ?? { count: 0, subjects: [] },
+    });
     expect(listener).toHaveBeenCalledTimes(2);
 
     // Setting nothing for a tab that holds nothing is not a change.
@@ -101,8 +121,14 @@ describe('the per-tab store', () => {
     put(a, { focus: subject('g-1', undefined, 'uid-1') });
     put(a, { focus: subject('g-1', undefined, 'uid-2') });
     put(a, { focus: subject('g-2', undefined, 'uid-2') });
-    put(a, { focus: subject('g-2', undefined, 'uid-2'), selection: { count: 5, subjects: [subject('g-2')] } });
-    put(a, { focus: subject('g-2', undefined, 'uid-2'), selection: { count: 6, subjects: [subject('g-2')] } });
+    put(a, {
+      focus: subject('g-2', undefined, 'uid-2'),
+      selection: { count: 5, subjects: [subject('g-2')] },
+    });
+    put(a, {
+      focus: subject('g-2', undefined, 'uid-2'),
+      selection: { count: 6, subjects: [subject('g-2')] },
+    });
     put(a, { focus: subject('g-2', undefined, 'uid-2') });
     expect(listener).toHaveBeenCalledTimes(6);
   });
@@ -342,16 +368,32 @@ describe('the parts belong to the page instance', () => {
 
 describe('what a page writes is bounded and read as data, once', () => {
   const route = { connection: 'c1' };
-  const address = (id: string) => ({ provider: 'widgets', authority: 'acme', type: 'gadgets', scope: [], id });
+  const address = (id: string) => ({
+    provider: 'widgets',
+    authority: 'acme',
+    type: 'gadgets',
+    scope: [],
+    id,
+  });
 
   it('holds a copy: a page that changes the object it gave changes nothing held', () => {
     const { a, store, put } = world();
-    const given = { kind: 'resource', route: { connection: 'c1' }, reference: { address: address('g-1') }, label: 'Gadget one' };
+    const given = {
+      kind: 'resource',
+      route: { connection: 'c1' },
+      reference: { address: address('g-1') },
+      label: 'Gadget one',
+    };
     put(a, { focus: given as SubjectV1 });
     given.label = 'Changed';
     given.route.connection = 'c2';
 
-    expect(store.get(a)?.focus).toEqual({ kind: 'resource', route, reference: { address: address('g-1') }, label: 'Gadget one' });
+    expect(store.get(a)?.focus).toEqual({
+      kind: 'resource',
+      route,
+      reference: { address: address('g-1') },
+      label: 'Gadget one',
+    });
     expect(Object.isFrozen(store.get(a))).toBe(true);
   });
 
@@ -399,7 +441,10 @@ describe('what a page writes is bounded and read as data, once', () => {
 
     let calls = 0;
     const hooked = { kind: 'connection', route };
-    Object.defineProperty(hooked, 'label', { get: () => (calls += 1, 'Hooked'), enumerable: true });
+    Object.defineProperty(hooked, 'label', {
+      get: () => ((calls += 1), 'Hooked'),
+      enumerable: true,
+    });
     const refused: unknown[] = [
       'g-1',
       { kind: 'connection', route, reference: { address: address('g-1') } },
@@ -427,7 +472,12 @@ describe('what a page writes is bounded and read as data, once', () => {
     const revoked = Proxy.revocable([], {});
     revoked.revoke();
     const lengthThrows = new Proxy([subject('g-1')], { getOwnPropertyDescriptor: trap });
-    const negative = new Proxy([subject('g-1')], { getOwnPropertyDescriptor: (held, key) => (key === 'length' ? { value: -1, writable: true, enumerable: false, configurable: false } : Reflect.getOwnPropertyDescriptor(held, key)) });
+    const negative = new Proxy([subject('g-1')], {
+      getOwnPropertyDescriptor: (held, key) =>
+        key === 'length'
+          ? { value: -1, writable: true, enumerable: false, configurable: false }
+          : Reflect.getOwnPropertyDescriptor(held, key),
+    });
     const hostile: unknown[] = [
       new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap, ownKeys: trap }),
       { selection: new Proxy({}, { getOwnPropertyDescriptor: trap, get: trap, has: trap }) },
@@ -447,7 +497,16 @@ describe('what a page writes is bounded and read as data, once', () => {
   it('refuses a selection whose count is not a whole number, is below its subjects, or whose parts are not a record', () => {
     const { a, store, put } = world();
     const one = subject('g-1');
-    for (const selection of [{ count: -1, subjects: [] }, { count: 1.5, subjects: [one] }, { count: Number.NaN, subjects: [] }, { count: 0, subjects: [one] }, { count: 1, subjects: 'g-1' }, { count: 'one', subjects: [one] }, 'selected', { subjects: [one] }]) {
+    for (const selection of [
+      { count: -1, subjects: [] },
+      { count: 1.5, subjects: [one] },
+      { count: Number.NaN, subjects: [] },
+      { count: 0, subjects: [one] },
+      { count: 1, subjects: 'g-1' },
+      { count: 'one', subjects: [one] },
+      'selected',
+      { subjects: [one] },
+    ]) {
       put(a, { selection: selection as unknown as TabParts['selection'] });
       expect(store.get(a), JSON.stringify(selection)).toBeUndefined();
     }
@@ -455,7 +514,11 @@ describe('what a page writes is bounded and read as data, once', () => {
 
   it('ignores parts it does not know, and a parts object that is not one', () => {
     const { a, store, put } = world();
-    const extra: Record<string, unknown> = { focus: subject('g-1'), hover: subject('g-2'), time: 5 };
+    const extra: Record<string, unknown> = {
+      focus: subject('g-1'),
+      hover: subject('g-2'),
+      time: 5,
+    };
     put(a, extra);
     expect(Object.keys(store.get(a) ?? {})).toEqual(['focus']);
 

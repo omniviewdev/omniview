@@ -7,14 +7,33 @@ import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { listedOf } from './host';
 import { createLeftOpen } from './model';
 
-const native = vi.hoisted(() => ({ startResourceAction: vi.fn(), watchHostActionReadiness: vi.fn(), withHostActionConnectionReady: vi.fn() }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+const native = vi.hoisted(() => ({
+  startResourceAction: vi.fn(),
+  watchHostActionReadiness: vi.fn(),
+  withHostActionConnectionReady: vi.fn(),
+}));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  ...native,
+}));
 
-const OPEN = '{"revision":2,"dropped":0,"saved":true,"damaged":false,"entries":[{"id":"run1","state":"open","since":"2026-01-01T00:00:01Z","at":"2026-01-01T00:00:01Z","who":{"kind":"person"},"plugin":"acme","connection":{"id":"prod","name":"prod-eu"},"action":{"id":"suspend","label":"Suspend"},"reverse":{"id":"resume","label":"Resume"},"object":{"type":"task","scope":[],"name":"nightly"},"runId":"run1","target":{"reference":{"address":{"provider":"p","authority":"a","type":"task","scope":[],"id":"nightly"},"incarnation":"first"},"route":{"connection":"prod"}}}]}';
+const OPEN =
+  '{"revision":2,"dropped":0,"saved":true,"damaged":false,"entries":[{"id":"run1","state":"open","since":"2026-01-01T00:00:01Z","at":"2026-01-01T00:00:01Z","who":{"kind":"person"},"plugin":"acme","connection":{"id":"prod","name":"prod-eu"},"action":{"id":"suspend","label":"Suspend"},"reverse":{"id":"resume","label":"Resume"},"object":{"type":"task","scope":[],"name":"nightly"},"runId":"run1","target":{"reference":{"address":{"provider":"p","authority":"a","type":"task","scope":[],"id":"nightly"},"incarnation":"first"},"route":{"connection":"prod"}}}]}';
 
 const resume = (provider = false): ActionDescriptor => ({
-  id: 'resume', label: 'Resume', description: '', icon: '', scope: 'instance', streaming: false, effect: 'write',
-  availability: { representation: 'native', reason: 'Not suspended.', when: [{ field: ['suspend'], op: 'equals', value: { kind: 'bool', value: true } }], ...(provider ? { provider: { operations: ['update'] } } : {}) },
+  id: 'resume',
+  label: 'Resume',
+  description: '',
+  icon: '',
+  scope: 'instance',
+  streaming: false,
+  effect: 'write',
+  availability: {
+    representation: 'native',
+    reason: 'Not suspended.',
+    when: [{ field: ['suspend'], op: 'equals', value: { kind: 'bool', value: true } }],
+    ...(provider ? { provider: { operations: ['update'] } } : {}),
+  },
 });
 
 const nothing = (): void => undefined;
@@ -23,10 +42,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   native.startResourceAction.mockResolvedValue({ id: 'tracked' });
   native.watchHostActionReadiness.mockReturnValue(nothing);
-  native.withHostActionConnectionReady.mockImplementation(async (_plugin: string, _route: unknown, run: () => unknown, before?: () => Promise<void>) => {
-    await before?.();
-    return run();
-  });
+  native.withHostActionConnectionReady.mockImplementation(
+    async (_plugin: string, _route: unknown, run: () => unknown, before?: () => Promise<void>) => {
+      await before?.();
+      return run();
+    },
+  );
 });
 
 function window_(descriptor = resume(), askAccess?: Parameters<typeof createActionStore>[3]) {
@@ -35,7 +56,9 @@ function window_(descriptor = resume(), askAccess?: Parameters<typeof createActi
   const store = createActionStore(async () => [descriptor], undefined, undefined, askAccess);
   const listeners = new Set<() => void>();
   const actions = {
-    store, runner: createActionRunner(store), connectionReady: () => true,
+    store,
+    runner: createActionRunner(store),
+    connectionReady: () => true,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -44,13 +67,23 @@ function window_(descriptor = resume(), askAccess?: Parameters<typeof createActi
     },
   };
   const fail = vi.fn();
-  const leftOpen = createLeftOpen({ api: { list: async () => listedOf(Listing.createFrom(text)), dismiss: async () => undefined, subscribe: (listener) => {
-    changed = listener;
-    return nothing;
-  } }, actions, fail });
+  const leftOpen = createLeftOpen({
+    api: {
+      list: async () => listedOf(Listing.createFrom(text)),
+      dismiss: async () => undefined,
+      subscribe: (listener) => {
+        changed = listener;
+        return nothing;
+      },
+    },
+    actions,
+    fail,
+  });
   const stop = leftOpen.subscribe(nothing);
   return {
-    leftOpen, actions, stop,
+    leftOpen,
+    actions,
+    stop,
     /** The host says that the list changed, and what it is now. */
     change: (next: string) => {
       text = next;
@@ -60,9 +93,10 @@ function window_(descriptor = resume(), askAccess?: Parameters<typeof createActi
   };
 }
 
-const offered = async (made: ReturnType<typeof window_>) => vi.waitFor(() => {
-  expect(made.row()?.run).toBeTypeOf('function');
-});
+const offered = async (made: ReturnType<typeof window_>) =>
+  vi.waitFor(() => {
+    expect(made.row()?.run).toBeTypeOf('function');
+  });
 
 describe('the opposite, over the real action store and runner', () => {
   it('is offered for a row the host says is open, and is sent', async () => {
@@ -84,7 +118,10 @@ describe('the opposite, over the real action store and runner', () => {
     await vi.waitFor(() => {
       expect(native.startResourceAction).toHaveBeenCalledOnce();
     });
-    const signal = () => native.startResourceAction.mock.calls[0].find((one: unknown): one is AbortSignal => one instanceof AbortSignal);
+    const signal = () =>
+      native.startResourceAction.mock.calls[0].find(
+        (one: unknown): one is AbortSignal => one instanceof AbortSignal,
+      );
     made.change(OPEN);
     made.change(OPEN.replace(/"entries":\[.*\]\}$/, '"entries":[]}'));
     await vi.waitFor(() => {
@@ -99,7 +136,9 @@ describe('the opposite, over the real action store and runner', () => {
   });
 
   it('asks the rights of the provider only for a row that is looked at', async () => {
-    const askAccess = vi.fn(async () => [{ action: 'resume', state: 'denied' as const, reason: 'No patch.' }]);
+    const askAccess = vi.fn(async () => [
+      { action: 'resume', state: 'denied' as const, reason: 'No patch.' },
+    ]);
     const made = window_(resume(true), askAccess);
     await offered(made);
     expect(askAccess).not.toHaveBeenCalled();
@@ -134,12 +173,29 @@ describe('the opposite, over the real action store and runner', () => {
       first = false;
       await new Promise((resolve) => setTimeout(resolve, 5));
       out--;
-      return [{ action: 'resume', state: refused ? 'unknown' as const : 'allowed' as const }];
+      return [{ action: 'resume', state: refused ? ('unknown' as const) : ('allowed' as const) }];
     });
     const made = window_(resume(true), askAccess);
-    const listing = JSON.parse(OPEN) as { entries: Array<Record<string, unknown> & { object: unknown; target: { reference: { address: Record<string, unknown> } } }> };
+    const listing = JSON.parse(OPEN) as {
+      entries: Array<
+        Record<string, unknown> & {
+          object: unknown;
+          target: { reference: { address: Record<string, unknown> } };
+        }
+      >;
+    };
     const [one] = listing.entries;
-    listing.entries = Array.from({ length: 28 }, (_, at) => ({ ...one, id: `run${String(at)}`, target: { ...one.target, reference: { ...one.target.reference, address: { ...one.target.reference.address, id: `n${String(at)}` } } } }));
+    listing.entries = Array.from({ length: 28 }, (_, at) => ({
+      ...one,
+      id: `run${String(at)}`,
+      target: {
+        ...one.target,
+        reference: {
+          ...one.target.reference,
+          address: { ...one.target.reference.address, id: `n${String(at)}` },
+        },
+      },
+    }));
     const rows = () => made.leftOpen.getSnapshot();
     // Looked at before any catalog came, as a table that draws its first rows.
     made.change(JSON.stringify(listing));
@@ -150,9 +206,14 @@ describe('the opposite, over the real action store and runner', () => {
       made.leftOpen.look(row.entry.id);
     }
 
-    await vi.waitFor(() => {
-      expect(rows().every((row) => row.run !== undefined && row.offReason === undefined)).toBe(true);
-    }, { timeout: 4000 });
+    await vi.waitFor(
+      () => {
+        expect(rows().every((row) => row.run !== undefined && row.offReason === undefined)).toBe(
+          true,
+        );
+      },
+      { timeout: 4000 },
+    );
     expect(most).toBeLessThanOrEqual(4);
     expect(askAccess).toHaveBeenCalledTimes(29);
   });

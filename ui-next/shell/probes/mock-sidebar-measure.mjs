@@ -20,16 +20,30 @@ import { NAMES_COUNTS, NAMES_LABELS } from './names.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const started = Date.now();
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-sidebar-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: '49473' }, stdio: 'ignore' });
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: '49473' },
+    stdio: 'ignore',
+  });
   url = 'http://127.0.0.1:49473/';
   await sleep(1500);
 }
@@ -57,7 +71,9 @@ const READ = `((cases) => {
 const data = {};
 let failed = false;
 for (const [engineName, engine] of Object.entries(ENGINES)) {
-  const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+  const browser = await engine.launch(
+    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+  );
   data[engineName] = {};
   for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
     const page = await (await browser.newContext({ viewport })).newPage();
@@ -66,23 +82,47 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
     await page.evaluate(MOCK_OPEN);
     await sleep(3500);
     await normalizeFont(page, { rootVar: '--int-font-ui' });
-    const cases = NAMES_LABELS.flatMap((label, l) => NAMES_COUNTS.map((count, c) => ({ id: `${String(l)}-${String(c)}`, label, count: count.text })));
+    const cases = NAMES_LABELS.flatMap((label, l) =>
+      NAMES_COUNTS.map((count, c) => ({
+        id: `${String(l)}-${String(c)}`,
+        label,
+        count: count.text,
+      })),
+    );
     data[engineName][viewportName] = await page.evaluate(`${READ}(${JSON.stringify(cases)})`);
-    const missing = Object.entries(data[engineName][viewportName].rows).filter(([, row]) => row.row === null || row.label === null || row.count === null).map(([id]) => id);
+    const missing = Object.entries(data[engineName][viewportName].rows)
+      .filter(([, row]) => row.row === null || row.label === null || row.count === null)
+      .map(([id]) => id);
     if (missing.length > 0) {
       console.log('MISSING', engineName, viewportName, missing.join(', '));
       failed = true;
     }
-    console.log(engineName, viewportName, Object.keys(data[engineName][viewportName].rows).length, 'rows', JSON.stringify(data[engineName][viewportName].sidebar));
+    console.log(
+      engineName,
+      viewportName,
+      Object.keys(data[engineName][viewportName].rows).length,
+      'rows',
+      JSON.stringify(data[engineName][viewportName].sidebar),
+    );
     await page.context().close();
   }
   await browser.close();
 }
 
 const file = path.join(here, 'mock-sidebar.json');
-writeFileSync(file, `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, labels: NAMES_LABELS, counts: NAMES_COUNTS, note: 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. The mock default context, the font normalized (Helvetica, Arial). A count is the text the mock was given.', data })}\n`);
+writeFileSync(
+  file,
+  `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, labels: NAMES_LABELS, counts: NAMES_COUNTS, note: 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. The mock default context, the font normalized (Helvetica, Arial). A count is the text the mock was given.', data })}\n`,
+);
 server?.kill();
-console.log('wrote', file, statSync(file).size, 'bytes', Math.round((Date.now() - started) / 1000), 's');
+console.log(
+  'wrote',
+  file,
+  statSync(file).size,
+  'bytes',
+  Math.round((Date.now() - started) / 1000),
+  's',
+);
 if (failed) {
   console.log('FAILED: a row of the mock was not read');
   process.exit(1);

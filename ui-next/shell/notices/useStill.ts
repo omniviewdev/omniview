@@ -1,11 +1,19 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 
 /** How long a toast has stood in its place before a press on it counts. */
 const STILL = 500;
 const TOAST = '[data-notices-part="toast"]';
 const NONE: ReadonlySet<string> = new Set();
 
-const toastOf = (node: EventTarget | null): Element | null => (node instanceof Element ? node.closest(TOAST) : null);
+const toastOf = (node: EventTarget | null): Element | null =>
+  node instanceof Element ? node.closest(TOAST) : null;
 
 export type Still = {
   /** What came while the pointer was in the stack: it stands above the others until the pointer leaves, so that none moves under it. */
@@ -33,7 +41,10 @@ export function useStill(layer: RefObject<HTMLElement | null>, keys: readonly st
       const top = Math.round(toast.getBoundingClientRect().top);
       const before = places.current.get(toast);
       if (before?.top !== top) {
-        places.current.set(toast, { top, since: before === undefined && isFirst ? -Infinity : now });
+        places.current.set(toast, {
+          top,
+          since: before === undefined && isFirst ? -Infinity : now,
+        });
       }
     }
 
@@ -64,13 +75,20 @@ export function useStill(layer: RefObject<HTMLElement | null>, keys: readonly st
       measure();
       const toast = toastOf(event.target);
       const place = toast === null ? undefined : places.current.get(toast);
-      pressed.current = toast === null || place === undefined ? null : { toast, isStill: performance.now() - place.since >= STILL };
+      pressed.current =
+        toast === null || place === undefined
+          ? null
+          : { toast, isStill: performance.now() - place.since >= STILL };
     },
     onClick: (event) => {
       const press = pressed.current;
       pressed.current = null;
       // A press of the keys has no count, and is on what has the focus.
-      if (event.detail > 0 && press !== null && (!press.isStill || press.toast !== toastOf(event.target))) {
+      if (
+        event.detail > 0 &&
+        press !== null &&
+        (!press.isStill || press.toast !== toastOf(event.target))
+      ) {
         event.preventDefault();
         event.stopPropagation();
       }

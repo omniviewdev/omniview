@@ -9,9 +9,15 @@ export const SOFT_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export type ImageMediaType = 'image/png' | 'image/jpeg';
 
-export type Inspected = { readonly mediaType: ImageMediaType; readonly width: number; readonly height: number };
+export type Inspected = {
+  readonly mediaType: ImageMediaType;
+  readonly width: number;
+  readonly height: number;
+};
 
-export type Inspection = { readonly ok: true; readonly image: Inspected } | { readonly ok: false; readonly reason: string };
+export type Inspection =
+  | { readonly ok: true; readonly image: Inspected }
+  | { readonly ok: false; readonly reason: string };
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -28,9 +34,18 @@ function u16(bytes: Uint8Array, at: number): number {
 // Only for fresh canvas output, never the original file. WebKit adds EXIF and
 // colour profiles even to an empty canvas. Keep complete chunks (including
 // their CRCs) and compact the owned buffer without recompressing any pixels.
-const pixelChunks: Readonly<Record<string, true>> = { IHDR: true, PLTE: true, tRNS: true, IDAT: true, IEND: true };
+const pixelChunks: Readonly<Record<string, true>> = {
+  IHDR: true,
+  PLTE: true,
+  tRNS: true,
+  IDAT: true,
+  IEND: true,
+};
 
-export function canvasPixels<T extends ArrayBufferLike>(bytes: Uint8Array<T>, type: ImageMediaType): Uint8Array<T> {
+export function canvasPixels<T extends ArrayBufferLike>(
+  bytes: Uint8Array<T>,
+  type: ImageMediaType,
+): Uint8Array<T> {
   const png = type === 'image/png';
   let read = png ? 8 : 2;
   let write = read;
@@ -51,7 +66,9 @@ export function canvasPixels<T extends ArrayBufferLike>(bytes: Uint8Array<T>, ty
       return bytes.subarray(0, write + bytes.length - read);
     }
 
-    if (png ? Object.hasOwn(pixelChunks, chunk) : marker !== 0xfe && (marker < 0xe0 || marker > 0xef)) {
+    if (
+      png ? Object.hasOwn(pixelChunks, chunk) : marker !== 0xfe && (marker < 0xe0 || marker > 0xef)
+    ) {
       if (write !== read) {
         bytes.copyWithin(write, read, read + size);
       }
@@ -70,7 +87,11 @@ export function canvasPixels<T extends ArrayBufferLike>(bytes: Uint8Array<T>, ty
 }
 
 function inspectPng(bytes: Uint8Array): Inspection {
-  if (bytes.length < 33 || u32(bytes, 8) !== 13 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') {
+  if (
+    bytes.length < 33 ||
+    u32(bytes, 8) !== 13 ||
+    String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR'
+  ) {
     return refuse('This PNG is damaged.');
   }
 
@@ -120,7 +141,10 @@ function inspectJpeg(bytes: Uint8Array): Inspection {
         return refuse('This JPEG is damaged.');
       }
 
-      return { ok: true, image: { mediaType: 'image/jpeg', height: u16(bytes, at + 5), width: u16(bytes, at + 7) } };
+      return {
+        ok: true,
+        image: { mediaType: 'image/jpeg', height: u16(bytes, at + 5), width: u16(bytes, at + 7) },
+      };
     }
 
     if (marker === 0xda) {
@@ -165,12 +189,19 @@ export function inspect(bytes: Uint8Array): Inspection {
 }
 
 /** The size that keeps the long edge at or under `edge`, rounded, never under 1. Unchanged when it fits. */
-export function fitEdge(width: number, height: number, edge = MAX_EDGE): { readonly width: number; readonly height: number } {
+export function fitEdge(
+  width: number,
+  height: number,
+  edge = MAX_EDGE,
+): { readonly width: number; readonly height: number } {
   const long = Math.max(width, height);
   if (long <= edge) {
     return { width, height };
   }
 
   const scale = edge / long;
-  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }

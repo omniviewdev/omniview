@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeForm, schemaOf, SENTINEL } from '../../core/fields/testing';
 import { metadataOf } from './pluginSlots';
-import { createScopedSettings, ScopedSettingsAccessError, ScopedSettingsStaleError } from './scopedSettings';
+import {
+  createScopedSettings,
+  ScopedSettingsAccessError,
+  ScopedSettingsStaleError,
+} from './scopedSettings';
 
 const SCHEMA = schemaOf(
   { id: 'name', kind: 'text', label: 'Name', default: 'api' },
@@ -12,13 +16,24 @@ const SCHEMA = schemaOf(
 
 function scoped(ids: readonly string[] = ['name', 'size', 'token'], live = { current: true }) {
   const fixture = makeForm(SCHEMA, { mode: 'apply-on-change', presence: { token: true } });
-  const validate = vi.fn(async (_id: string, value: unknown, _values?: Readonly<Record<string, unknown>>) => ({ valid: value !== 'bad', message: value === 'bad' ? 'No.' : undefined }));
-  const settings = createScopedSettings({ pluginId: 'acme', ids, form: fixture.store, session: { validate }, current: () => live.current });
+  const validate = vi.fn(
+    async (_id: string, value: unknown, _values?: Readonly<Record<string, unknown>>) => ({
+      valid: value !== 'bad',
+      message: value === 'bad' ? 'No.' : undefined,
+    }),
+  );
+  const settings = createScopedSettings({
+    pluginId: 'acme',
+    ids,
+    form: fixture.store,
+    session: { validate },
+    current: () => live.current,
+  });
   return { fixture, settings, validate, live };
 }
 
 describe('the settings object a plugin page is given', () => {
-  it('refuses an id the page does not declare, though the form holds it: the same plugin\'s other pages are out of reach too', async () => {
+  it("refuses an id the page does not declare, though the form holds it: the same plugin's other pages are out of reach too", async () => {
     const { settings } = scoped();
     expect(() => settings.get('elsewhere')).toThrow(ScopedSettingsAccessError);
     await expect(settings.set('elsewhere', 'y')).rejects.toBeInstanceOf(ScopedSettingsAccessError);
@@ -37,7 +52,7 @@ describe('the settings object a plugin page is given', () => {
     expect(Object.keys(settings.get('token'))).not.toContain('value');
   });
 
-  it('sends a write through the form\'s own checks: a value the schema does not allow is not committed', async () => {
+  it("sends a write through the form's own checks: a value the schema does not allow is not committed", async () => {
     const { settings, fixture } = scoped();
     const before = fixture.store.field('size')?.value;
     const answer = await settings.set('size', 99);
@@ -46,9 +61,12 @@ describe('the settings object a plugin page is given', () => {
     expect(before).toBe(3);
   });
 
-  it('passes a validation to the host\'s check and gives back its words', async () => {
+  it("passes a validation to the host's check and gives back its words", async () => {
     const { settings, validate } = scoped();
-    await expect(settings.validate('name', 'bad')).resolves.toEqual({ valid: false, message: 'No.' });
+    await expect(settings.validate('name', 'bad')).resolves.toEqual({
+      valid: false,
+      message: 'No.',
+    });
     expect(validate).toHaveBeenCalledWith('name', 'bad', expect.any(Object));
   });
 
@@ -73,7 +91,7 @@ describe('the settings object a plugin page is given', () => {
     const { settings } = scoped();
     expect(Object.isFrozen(settings)).toBe(true);
     expect(() => {
-      (settings as { get: unknown }).get = () => undefined; 
+      (settings as { get: unknown }).get = () => undefined;
     }).toThrow();
   });
 });
@@ -94,11 +112,13 @@ describe('what a plugin page is told of changes and may ask the host', () => {
 
   it('refuses to check a value of a secret, so a check cannot probe what is stored', async () => {
     const { settings, validate } = scoped();
-    await expect(settings.validate('token', 'guess')).rejects.toBeInstanceOf(ScopedSettingsAccessError);
+    await expect(settings.validate('token', 'guess')).rejects.toBeInstanceOf(
+      ScopedSettingsAccessError,
+    );
     expect(validate).not.toHaveBeenCalled();
   });
 
-  it('gives the host\'s check the visible settings of the form, and none of a secret', async () => {
+  it("gives the host's check the visible settings of the form, and none of a secret", async () => {
     const { settings, validate, fixture } = scoped();
     fixture.store.setValue('token', SENTINEL);
     await settings.validate('name', 'x');

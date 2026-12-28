@@ -11,7 +11,8 @@ export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
 type Stated = { readonly listens: Exclude<Listens, 'unstated'>; readonly connect: string };
 
 /** A host as it is written before a port: an IPv6 host is in brackets. */
-const bracketed = (host: string): string => (host.includes(':') && !host.startsWith('[') ? `[${host}]` : host);
+const bracketed = (host: string): string =>
+  host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 
 // WHAT A HOST IS is the SDK's rule for a forwarder's `local_host`: `localhost` in any case, or an IP address (an IPv6 one may carry a zone of letters, digits, dot, underscore and hyphen), as written: nothing is trimmed, and
 // nothing else is a host (not a name, a port, brackets, a leading zero, an address that is short or long). The reading is strict and a miss is safe: a host read as none leaves Open in browser unavailable, where a host taken for
@@ -29,7 +30,9 @@ const quadOf = (text: string): number[] | undefined => {
 /** The groups of one side of an IPv6 address's `::`: hex of one to four digits each, none when the side is empty. */
 const hexGroups = (side: string): number[] | undefined => {
   const groups = side === '' ? [] : side.split(':');
-  return groups.every((group) => HEX_GROUP.test(group)) ? groups.map((group) => Number.parseInt(group, 16)) : undefined;
+  return groups.every((group) => HEX_GROUP.test(group))
+    ? groups.map((group) => Number.parseInt(group, 16))
+    : undefined;
 };
 
 /** The eight 16-bit groups of an IPv6 address (its zone cut off): at most one `::`, which stands for at least one group of zeros, and a dotted quad in the last two groups. */
@@ -40,7 +43,10 @@ const groupsOf = (text: string): number[] | undefined => {
     return undefined;
   }
 
-  const plain = quad === undefined ? text : `${text.slice(0, text.length - tail.length)}${(quad[0] * 256 + quad[1]).toString(16)}:${(quad[2] * 256 + quad[3]).toString(16)}`;
+  const plain =
+    quad === undefined
+      ? text
+      : `${text.slice(0, text.length - tail.length)}${(quad[0] * 256 + quad[1]).toString(16)}:${(quad[2] * 256 + quad[3]).toString(16)}`;
   const gap = plain.indexOf('::');
   if (gap >= 0 && plain.includes('::', gap + 1)) {
     return undefined;
@@ -53,21 +59,40 @@ const groupsOf = (text: string): number[] | undefined => {
   }
 
   const zeros = 8 - head.length - rest.length;
-  return gap < 0 ? (zeros === 0 ? head : undefined) : zeros >= 1 ? [...head, ...Array.from({ length: zeros }, () => 0), ...rest] : undefined;
+  return gap < 0
+    ? zeros === 0
+      ? head
+      : undefined
+    : zeros >= 1
+      ? [...head, ...Array.from({ length: zeros }, () => 0), ...rest]
+      : undefined;
 };
 
 /** What an IPv4 address says of where a forward listens: 127.0.0.0/8 is this computer (and a browser here is sent to it as written), 0.0.0.0 every interface, anything else another address. */
 const ofQuad = (quad: readonly number[]): Stated =>
-  quad[0] === 127 ? { listens: 'loopback', connect: quad.join('.') } : quad.every((octet) => octet === 0) ? { listens: 'everywhere', connect: '' } : { listens: 'elsewhere', connect: '' };
+  quad[0] === 127
+    ? { listens: 'loopback', connect: quad.join('.') }
+    : quad.every((octet) => octet === 0)
+      ? { listens: 'everywhere', connect: '' }
+      : { listens: 'elsewhere', connect: '' };
 
 /** The same of an IPv6 address: `::1` is this computer, `::` every interface, an IPv4 address mapped into IPv6 (`::ffff:a.b.c.d`) is the address it maps, anything else another address. */
 const ofGroups = (groups: readonly number[]): Stated => {
   const zeros = (to: number): boolean => groups.slice(0, to).every((group) => group === 0);
   if (zeros(5) && groups[5] === 0xffff) {
-    return ofQuad([Math.floor(groups[6] / 256), groups[6] % 256, Math.floor(groups[7] / 256), groups[7] % 256]);
+    return ofQuad([
+      Math.floor(groups[6] / 256),
+      groups[6] % 256,
+      Math.floor(groups[7] / 256),
+      groups[7] % 256,
+    ]);
   }
 
-  return zeros(8) ? { listens: 'everywhere', connect: '' } : zeros(7) && groups[7] === 1 ? { listens: 'loopback', connect: '[::1]' } : { listens: 'elsewhere', connect: '' };
+  return zeros(8)
+    ? { listens: 'everywhere', connect: '' }
+    : zeros(7) && groups[7] === 1
+      ? { listens: 'loopback', connect: '[::1]' }
+      : { listens: 'elsewhere', connect: '' };
 };
 
 /** A host that the SDK could have stated, read; nothing for a text that is not one. A zone is not part of the answer: `::1%lo` is this computer, `fe80::1%en0` is not. */
@@ -83,7 +108,9 @@ const parseHost = (text: string): Stated | undefined => {
 
   const zone = text.indexOf('%');
   const groups = groupsOf(zone < 0 ? text : text.slice(0, zone));
-  return groups === undefined || (zone >= 0 && !ZONE.test(text.slice(zone + 1))) ? undefined : ofGroups(groups);
+  return groups === undefined || (zone >= 0 && !ZONE.test(text.slice(zone + 1)))
+    ? undefined
+    : ofGroups(groups);
 };
 
 export type PortProtocol = 'TCP' | 'UDP';
@@ -169,7 +196,14 @@ export type PortRow = {
   readonly mapping: string;
 };
 
-export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', reconnecting: 'Reconnecting', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
+export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({
+  running: 'Running',
+  reconnecting: 'Reconnecting',
+  paused: 'Paused',
+  stopped: 'Ended',
+  failed: 'Ended',
+  stopping: 'Stopping',
+});
 
 /** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
 const NOT_CONNECTED = 'Its connection is not connected.';
@@ -179,29 +213,49 @@ export const NO_LOCAL_PORT = 'The local port is not assigned yet.';
 export const STOP_WAITING = 'Waiting for the stop to finish.';
 export const REMOVE_WAITING = 'Waiting for the removal to finish.';
 /** Why Open in browser is unavailable for a forward whose host the producer does not state (or states as something the SDK does not): a browser is sent to an address, and the tool does not make one up. */
-export const OPEN_HOST_UNSTATED = 'Where this forward listens is not stated, so it cannot be opened from here.';
+export const OPEN_HOST_UNSTATED =
+  'Where this forward listens is not stated, so it cannot be opened from here.';
 /** Why it is unavailable for a forward that listens beyond this computer: a browser opened here is not sent to another machine. */
-export const OPEN_BEYOND = 'This forward listens beyond this computer, so it is not opened from here.';
+export const OPEN_BEYOND =
+  'This forward listens beyond this computer, so it is not opened from here.';
 
 /** What a row's actions are called: the buttons, their tips and the menu's items say the same words. Copy is Copy address for a forward on this computer (host and port, as the producer states them) and Copy port for every other: a host such as every interface is not an address to reach it at. */
-export const ACTION_WORDS = Object.freeze({ stop: 'Stop', remove: 'Remove', again: 'Start again', open: 'Open in browser', copyPort: 'Copy port', copyAddress: 'Copy address' });
+export const ACTION_WORDS = Object.freeze({
+  stop: 'Stop',
+  remove: 'Remove',
+  again: 'Start again',
+  open: 'Open in browser',
+  copyPort: 'Copy port',
+  copyAddress: 'Copy address',
+});
 
 /** Whether the row is of a forward that ended and is not being started again: there is nothing to stop, so the host's close only takes it off the list. */
-export const isOver = (row: PortRow): boolean => (row.state === 'stopped' || row.state === 'failed') && row.starting !== true;
+export const isOver = (row: PortRow): boolean =>
+  (row.state === 'stopped' || row.state === 'failed') && row.starting !== true;
 
 /** What Stop is called for a row. */
-export const stopWordOf = (row: PortRow): string => (isOver(row) ? ACTION_WORDS.remove : ACTION_WORDS.stop);
+export const stopWordOf = (row: PortRow): string =>
+  isOver(row) ? ACTION_WORDS.remove : ACTION_WORDS.stop;
 
 /** What Copy is called for a row. */
-export const copyWordOf = (row: PortRow): string => (row.listens === 'loopback' ? ACTION_WORDS.copyAddress : ACTION_WORDS.copyPort);
+export const copyWordOf = (row: PortRow): string =>
+  row.listens === 'loopback' ? ACTION_WORDS.copyAddress : ACTION_WORDS.copyPort;
 
-const member = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
+const member = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-const portOf = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535 ? value : 0);
+const portOf = (value: unknown): number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535 ? value : 0;
 /** The host the producer states, as it wrote it, when it is one that the SDK states; else none. */
-const hostOf = (value: unknown): string => (typeof value === 'string' && parseHost(value) !== undefined ? value : '');
+const hostOf = (value: unknown): string =>
+  typeof value === 'string' && parseHost(value) !== undefined ? value : '';
 
-const STATES: Readonly<Record<string, ForwardState>> = { ACTIVE: 'running', PAUSED: 'paused', STOPPED: 'stopped', FAILED: 'failed' };
+const STATES: Readonly<Record<string, ForwardState>> = {
+  ACTIVE: 'running',
+  PAUSED: 'paused',
+  STOPPED: 'stopped',
+  FAILED: 'failed',
+};
 
 /** The producer's state as the window knows it. A word it does not know is a forward that is not said to run: stopped, as the SDK reads an unknown state itself (`SessionState.ToProto`). */
 const stateOf = (word: unknown): ForwardState => {
@@ -243,16 +297,31 @@ export function readForward(raw: unknown): Forward | undefined {
 
 /** What a running forward says of itself when other computers may reach it: the producer states where it listens, and that is every network interface or an address. Nothing for one on this computer, or one with no host stated. */
 const reachabilityOf = (listens: Listens, host: string): string | undefined =>
-  listens === 'everywhere' ? 'Reachable from other computers: it listens on every network interface.' : listens === 'elsewhere' ? `Reachable from other computers: it listens on ${host}.` : undefined;
+  listens === 'everywhere'
+    ? 'Reachable from other computers: it listens on every network interface.'
+    : listens === 'elsewhere'
+      ? `Reachable from other computers: it listens on ${host}.`
+      : undefined;
 
 /** The row a forward is, with the facts the window adds. The producer's `failed` stays the state when the plugin stopped, and a stop that waits for a plugin that is gone is not waited for. */
 export function rowOf(forward: Forward, facts: Facts): PortRow {
   const failed = forward.state === 'failed';
-  const state: PortState = facts.pluginStopped ? (failed ? 'failed' : 'stopped') : facts.stopping ? 'stopping' : forward.state;
+  const state: PortState = facts.pluginStopped
+    ? failed
+      ? 'failed'
+      : 'stopped'
+    : facts.stopping
+      ? 'stopping'
+      : forward.state;
   const stated = parseHost(forward.host);
   const listens = stated?.listens ?? 'unstated';
   const host = stated === undefined ? '' : bracketed(forward.host);
-  const endpoint = forward.local === 0 ? '' : host === '' ? String(forward.local) : `${host}:${String(forward.local)}`;
+  const endpoint =
+    forward.local === 0
+      ? ''
+      : host === ''
+        ? String(forward.local)
+        : `${host}:${String(forward.local)}`;
   const why = state === 'reconnecting' || state === 'failed' ? forward.why : undefined;
   const known = why === undefined ? undefined : reasonWords(why);
   const remote = forward.remote > 0 ? String(forward.remote) : '—';
@@ -271,8 +340,17 @@ export function rowOf(forward: Forward, facts: Facts): PortRow {
     pluginStopped: facts.pluginStopped,
     starting: facts.starting === true ? true : undefined,
     removing: facts.removing === true ? true : undefined,
-    reason: facts.pluginStopped ? (known ?? PLUGIN_STOPPED) : facts.stopping || facts.starting === true ? undefined
-      : (facts.failure ?? known ?? (state === 'running' ? reachabilityOf(listens, forward.host) : state === 'stopped' && facts.connected === false ? NOT_CONNECTED : undefined)),
+    reason: facts.pluginStopped
+      ? (known ?? PLUGIN_STOPPED)
+      : facts.stopping || facts.starting === true
+        ? undefined
+        : (facts.failure ??
+          known ??
+          (state === 'running'
+            ? reachabilityOf(listens, forward.host)
+            : state === 'stopped' && facts.connected === false
+              ? NOT_CONNECTED
+              : undefined)),
     host: stated === undefined ? '' : forward.host,
     listens,
     endpoint,
@@ -319,19 +397,40 @@ export function availabilityOf(row: PortRow): Availability {
   const reach = row.state !== 'running' ? NOT_RUNNING : row.local === 0 ? NO_LOCAL_PORT : undefined;
   return {
     stop: row.state === 'stopping' ? STOP_WAITING : row.removing ? REMOVE_WAITING : undefined,
-    open: row.protocol === 'UDP' ? null : row.listens === 'unstated' ? OPEN_HOST_UNSTATED : row.listens === 'loopback' ? reach : OPEN_BEYOND,
+    open:
+      row.protocol === 'UDP'
+        ? null
+        : row.listens === 'unstated'
+          ? OPEN_HOST_UNSTATED
+          : row.listens === 'loopback'
+            ? reach
+            : OPEN_BEYOND,
     copy: reach,
-    again: row.state === 'stopped' || row.state === 'failed' ? { blocked: row.pluginStopped ? PLUGIN_STOPPED : row.starting ? STARTING : row.removing ? REMOVE_WAITING : undefined } : undefined,
+    again:
+      row.state === 'stopped' || row.state === 'failed'
+        ? {
+            blocked: row.pluginStopped
+              ? PLUGIN_STOPPED
+              : row.starting
+                ? STARTING
+                : row.removing
+                  ? REMOVE_WAITING
+                  : undefined,
+          }
+        : undefined,
   };
 }
 
 /** Whether Remove ended takes the row. */
-export const isRemovable = (row: PortRow): boolean => isOver(row) && availabilityOf(row).stop === undefined;
+export const isRemovable = (row: PortRow): boolean =>
+  isOver(row) && availabilityOf(row).stop === undefined;
 
 /** Where Open in browser goes: over http, at the host that a browser on this computer reaches the forward by (the IPv4 address as stated, a mapped one unmapped, `[::1]`, or `localhost`), and the port. Only for a forward that listens on this computer: nothing for any other, so that no address of another computer, or of every interface, is ever built. */
 export const browserUrlOf = (row: PortRow): string | undefined => {
   const stated = parseHost(row.host);
-  return stated?.listens === 'loopback' ? `http://${stated.connect}:${String(row.local)}` : undefined;
+  return stated?.listens === 'loopback'
+    ? `http://${stated.connect}:${String(row.local)}`
+    : undefined;
 };
 
 /**

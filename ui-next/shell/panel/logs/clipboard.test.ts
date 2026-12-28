@@ -9,7 +9,10 @@ type Command = (name: string) => boolean;
 const original = Object.getOwnPropertyDescriptor(Document.prototype, 'execCommand');
 
 function clipboard(writeText: ((text: string) => Promise<unknown>) | undefined): void {
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: writeText === undefined ? undefined : { writeText } });
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: writeText === undefined ? undefined : { writeText },
+  });
 }
 
 function command(run: Command): Mock<Command> {
