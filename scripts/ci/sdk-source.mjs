@@ -41,7 +41,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const mode = process.argv[2];
   if (mode !== 'github-output' && mode !== 'print') throw new Error('Expected github-output or print');
   if (mode === 'github-output' && !process.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is required');
-  const root = fileURLToPath(new URL('../../', import.meta.url));
+  // The host to read: this one, or another snapshot of it that keeps no copy of this script at this path.
+  const root = process.argv[3] ?? fileURLToPath(new URL('../../', import.meta.url));
   const hash = resolveSDKSource(root);
   if (mode === 'github-output') appendFileSync(process.env.GITHUB_OUTPUT, `sdk=${hash}\n`);
   else process.stdout.write(`${hash}\n`);
