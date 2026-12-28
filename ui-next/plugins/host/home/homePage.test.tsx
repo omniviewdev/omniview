@@ -269,12 +269,21 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
       const { host } = mount(surface, { connections: STARTING, reading: ['globex'] });
       expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
       expect(rowsOf(connections())).toHaveLength(3);
+      // One plugin that does not answer keeps nobody waiting for the page: it is not busy, and its keyboard entry is not held.
+      expect(connections()).not.toHaveAttribute('aria-busy');
+      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
 
       act(() => {
         host.store.set({ reading: undefined });
       });
 
       expect(screen.queryByText('Reading connections…')).toBeNull();
+    });
+
+    it('is said to be read also where there is no row yet, without holding the page', () => {
+      mount(surface, { connections: [], reading: ['globex'] });
+      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      expect(document.querySelector('[data-ov-entry-pending]')).toBeNull();
     });
   });
 

@@ -81,6 +81,8 @@ export type HomeProps = {
    * `ready` otherwise.
    */
   readonly connections: 'loading' | 'ready' | 'failed';
+  /** A plugin's first list is still being read: the section says so beside what it has, and the page does not wait for it. */
+  readonly reading?: boolean | undefined;
   /** The window has no tab: the page says so under its title. Absent in a tab of its own. */
   readonly empty: boolean;
   /**
@@ -278,6 +280,7 @@ function Rows({ label, rows, menu, onOpen, onSignIn, onCancel }: RowsProps) {
 type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onSignIn' | 'onCancel' | 'leftOpen' | 'resolved'> & {
   readonly searchable: boolean;
   readonly state: HomeProps['connections'];
+  readonly reading: boolean;
   readonly onOpen: HomeProps['onOpenConnection'];
   /** The page is in one column. */
   readonly oneColumn: boolean;
@@ -287,7 +290,7 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onS
  * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSignIn, onCancel, leftOpen, resolved, oneColumn }: SideProps) {
+function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetry, onSignIn, onCancel, leftOpen, resolved, oneColumn }: SideProps) {
   const [query, setQuery] = useState('');
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
@@ -295,7 +298,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
   const shownRecent = narrowed ? rank(recent, words) : recent;
   const shownGroups = narrowed ? narrow(groups, words) : groups;
   // A connections section stands over its rows, or over what it says of reading them: never over nothing.
-  const showConnections = state !== 'ready' || shownGroups.length > 0;
+  const showConnections = state !== 'ready' || reading || shownGroups.length > 0;
   if (!searchable && recent.length === 0 && !showConnections && !leftOpen && !resolved) {
     return null;
   }
@@ -346,7 +349,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
       {showConnections ? (
         <section className={styles.connections} aria-label="Connections" aria-busy={state === 'loading' ? 'true' : undefined}>
           <SectionCard title="Connections">
-            {state === 'loading' ? (
+            {state === 'loading' || reading ? (
               <Stack pad={12}>
                 <Text as="p" variant="caption" tone="muted">
                   <Pending>Reading connections…</Pending>
@@ -401,7 +404,7 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
  * The Home page: the title, a muted line when the window has no tab, and a grid of panels: the plugins you can open, Recent and the connections. One column; from 760 px of the
  * page's own width, two, with the connections beside the plugins and Recent. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
-export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, onSignIn, onCancel, leftOpen, resolved }: HomeProps) {
+export function Home({ entries, recent, groups, connections, reading = false, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, onSignIn, onCancel, leftOpen, resolved }: HomeProps) {
   const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
   // Whether the page is in one column, as its stylesheet judges it: the sections that come late then stand under the connections, so that no connection moves from under the pointer.
   const gridRef = useRef<HTMLDivElement>(null);
@@ -446,7 +449,7 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
               <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
             </div>
           )}
-          <Side oneColumn={oneColumn} recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} onCancel={onCancel} leftOpen={leftOpen} resolved={resolved} />
+          <Side oneColumn={oneColumn} recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} reading={reading} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} onCancel={onCancel} leftOpen={leftOpen} resolved={resolved} />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
         <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">

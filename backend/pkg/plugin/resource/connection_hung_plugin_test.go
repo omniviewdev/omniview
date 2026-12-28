@@ -339,6 +339,16 @@ func TestAGiveUpPutsBackWhatTheTransactionRetired(t *testing.T) {
 			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "hung", hung, generation)
 			return resourcev2.ErrorCode(err)
 		},
+		"at a save that its caller gives up while the overlay hangs": func(ctrl *controller, hung *mockProvider) string {
+			hung.ApplyConnectionOverlayFunc = func(ctx context.Context, _ resourcev2.ConnectionOverlay) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			ctx, cancel := context.WithTimeout(testInvocationContext(), 100*time.Millisecond)
+			defer cancel()
+			_, err := ctrl.SaveConnectionProfile(ctx, "hung", profileTestConnection("route", "saved"), nil)
+			return resourcev2.ErrorCode(err)
+		},
 		"at the list after a save": func(ctrl *controller, hung *mockProvider) string {
 			hung.ListConnectionsFunc = then([]types.Connection{profileTestConnection("route", "endpoint")})
 			_, err := ctrl.SaveConnectionProfile(testInvocationContext(), "hung", profileTestConnection("route", "saved"), nil)

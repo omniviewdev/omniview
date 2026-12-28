@@ -799,8 +799,9 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	effective, err := applyDesiredConnections(ctx, source, root, claims, previous, next)
 	if err != nil {
-		// The plugin has the configuration it had, so the host lists what it listed.
-		if resourcev2.ErrorCode(err) == applyConflictCode {
+		// The plugin has the configuration it had, so the host lists what it listed. A caller that gave up while the plugin
+		// did not answer heard nothing: what the change retired is put back too.
+		if resourcev2.ErrorCode(err) == applyConflictCode || ctx.Err() != nil {
 			c.settleFailedList(pluginID, generation, true, held, current)
 			defer c.emitConnectionSync(pluginID)
 		}

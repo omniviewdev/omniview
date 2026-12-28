@@ -248,6 +248,8 @@ type pluginState struct {
 	listed atomic.Bool
 	// reading says that the first listing of this generation has not come to an end yet (ReadingConnections).
 	reading atomic.Bool
+	// published is closed when a list is published for the first time in this generation, whoever asked the plugin for it.
+	published chan struct{}
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
 	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
 	laid                     *resource.ConnectionOverlay
@@ -653,7 +655,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 
 	state := &pluginState{
 		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: generationID,
-		suppressAutoConnect: !autoConnect,
+		suppressAutoConnect: !autoConnect, published: make(chan struct{}),
 	}
 	c.pluginsMu.RLock()
 	existing := c.plugins[pluginID]
@@ -769,54 +771,54 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		// started again with the plugin.
 		owed := back
 		back = nil
-		list := func(ctx context.Context) error {
-			conns, loadErr := c.LoadConnections(invocation.HostContext(ctx), pluginID)
-			if loadErr != nil {
-				logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
+		ask := func(ctx context.Context) error {
+			if _, loadErr := c.LoadConnections(invocation.HostContext(ctx), pluginID); loadErr != nil {
+				if ctx.Err() == nil {
+					logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
+				}
 				return loadErr
 			}
-			if ctx.Err() != nil {
-				return ctx.Err()
+			return ctx.Err()
+		}
+		// asked is what becomes of the first list: what waits for it runs once it is published, whoever asked for it, and a
+		// plugin whose list will not come is not at it any more, which the windows read.
+		asked := func(err error) {
+			if watchCtx.Err() != nil || (err != nil && !state.listed.Load()) {
+				state.reading.Store(false)
+				c.emitConnectionSync(pluginID)
+				for _, one := range owed {
+					one.expected.end()
+				}
+				return
 			}
-			state.reading.Store(false)
+			// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
+			// what decides to start one again is its signature.
+			held := c.getConnections(pluginID)
 			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
 			c.graphIngest.Load().connectionsListed(pluginID)
-			if len(conns) == 0 {
+			if len(held) == 0 {
 				// The windows are told nothing of an empty list, and what the host words of connections reads it.
 				c.connectionsChanged()
 			}
 			c.emitConnectionSync(pluginID)
-			if len(conns) != 0 && autoConnect {
-				// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
-				// what decides to start one again is its signature.
-				c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
+			if len(held) != 0 {
+				// A start that nobody wants to connect anything with is judged there, as one that was promoted meanwhile is.
+				c.scheduleAutoConnect(pluginID, held, types.ConnectionAutoConnectTriggerPluginStart)
 			}
-			c.holdStopped(pluginID, stopped)
+			c.holdStopped(pluginID, state, stopped)
 			c.bringBack(pluginID, state, owed, pause)
-			return nil
-		}
-		// failed is what a list that will not come leaves: the plugin is not at it any more, and the windows read that.
-		failed := func(err error) {
-			if err == nil {
-				return
-			}
-			state.reading.Store(false)
-			c.emitConnectionSync(pluginID)
-			for _, one := range owed {
-				one.expected.end()
-			}
 		}
 		first := make(chan struct{})
 		go func() {
-			firstErr := list(watchCtx)
+			firstErr := ask(watchCtx)
 			if !errors.Is(firstErr, errListingTimeout) {
-				failed(firstErr)
+				asked(firstErr)
 				close(first)
 				return
 			}
 			close(first)
 			// Nothing else asks for the first list again, and the plugin may only be slow.
-			failed(c.profiles.askAgain(watchCtx, list))
+			asked(c.profiles.askAgain(watchCtx, state.published, ask))
 		}()
 		// A list that is there at once is there when the start returns. One that takes longer is read while the plugin runs.
 		select {
@@ -2050,7 +2052,14 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 		case <-again:
 		}
 		again = nil
-		if errors.Is(c.syncWatchedConnections(asking, pluginID, provider, generation), errListingTimeout) {
+		asked, done := asking, context.CancelFunc(func() {})
+		if pace.last != 0 {
+			asked, done = patiently(asking) // Asked again, with longer to answer than any other has.
+		}
+		err := c.syncWatchedConnections(asked, pluginID, provider, generation)
+		gaveWay := errors.Is(context.Cause(asked), errGaveWay)
+		done()
+		if errors.Is(err, errListingTimeout) || (gaveWay && err != nil) {
 			var pause time.Duration
 			pause, asking = pace.again(ctx)
 			again = time.After(pause)

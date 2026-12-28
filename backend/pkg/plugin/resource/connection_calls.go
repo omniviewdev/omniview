@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -317,47 +318,84 @@ type profileLock struct {
 	pluginID string
 	// held holds its one value while the lock is taken: a channel, so that who waits for it can give up.
 	held chan struct{}
-	// users are who holds the lock or waits for it, under locks.mu.
-	users int
+	// users are who holds the lock or waits for it, under locks.mu; wanted are those of them that a patient ask gives way
+	// to, and yield ends the ask that holds it, where one does.
+	users, wanted int
+	yield         context.CancelCauseFunc
+}
+
+// yieldKey marks a context as of a patient ask.
+type yieldKey struct{}
+
+// errGaveWay is why a patient ask ended: somebody else wanted the profile lock that it held.
+var errGaveWay = errors.New("the ask gave way to another that wants the lock")
+
+// patiently is ctx for an ask that is given longer than any other has: it holds the plugin's profile lock only while nobody
+// else wants it, so that a person's call does not wait for a plugin that does not answer. It ends then, with errGaveWay.
+func patiently(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	return context.WithValue(ctx, yieldKey{}, cancel), func() { cancel(context.Canceled) }
 }
 
 // take takes the profile lock of the plugin. A lock that is free is taken whatever became of ctx; the wait for one that is not
 // ends with ctx.
 func (locks *profileLocks) take(ctx context.Context, pluginID string) (*profileLock, error) {
+	yield, _ := ctx.Value(yieldKey{}).(context.CancelCauseFunc)
 	locks.mu.Lock()
 	lock := locks.of[pluginID]
 	if lock == nil {
 		if locks.of == nil {
 			locks.of = make(map[string]*profileLock)
 		}
-		lock = &profileLock{locks: locks, pluginID: pluginID, held: make(chan struct{}, 1), users: 0}
+		lock = &profileLock{locks: locks, pluginID: pluginID, held: make(chan struct{}, 1), users: 0, wanted: 0, yield: nil}
 		locks.of[pluginID] = lock
 	}
 	lock.users++
+	if yield == nil {
+		lock.wanted++
+		if lock.yield != nil {
+			lock.yield(errGaveWay)
+		}
+	}
 	locks.mu.Unlock()
 	select {
 	case lock.held <- struct{}{}:
-		return lock, nil
 	default:
+		select {
+		case lock.held <- struct{}{}:
+		case <-ctx.Done():
+			lock.leave(yield == nil)
+			return nil, ctx.Err()
+		}
 	}
-	select {
-	case lock.held <- struct{}{}:
-		return lock, nil
-	case <-ctx.Done():
-		lock.leave()
-		return nil, ctx.Err()
+	if yield != nil {
+		locks.mu.Lock()
+		defer locks.mu.Unlock()
+		lock.yield = yield
+		if lock.wanted > 0 {
+			yield(errGaveWay)
+		}
 	}
+	return lock, nil
 }
 
 func (lock *profileLock) release() {
+	lock.locks.mu.Lock()
+	patient := lock.yield != nil
+	lock.yield = nil
+	lock.locks.mu.Unlock()
 	<-lock.held
-	lock.leave()
+	lock.leave(!patient)
 }
 
-func (lock *profileLock) leave() {
+// leave is one user less; wanted says one that a patient ask gives way to.
+func (lock *profileLock) leave(wanted bool) {
 	lock.locks.mu.Lock()
 	defer lock.locks.mu.Unlock()
 	lock.users--
+	if wanted {
+		lock.wanted--
+	}
 	if lock.users == 0 {
 		delete(lock.locks.of, lock.pluginID)
 	}

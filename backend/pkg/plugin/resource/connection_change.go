@@ -298,16 +298,24 @@ func (pace *listingPace) again(ctx context.Context) (time.Duration, context.Cont
 }
 
 // askAgain runs ask, which did not get a list in time, until it no longer fails for that or ctx ends, and answers how it ended.
-func (locks *profileLocks) askAgain(ctx context.Context, ask func(context.Context) error) error {
+// It asks no more once heard is closed, which says that a list was had by another way. An ask gives way to whoever wants the
+// plugin's profile lock (patiently), and is made again.
+func (locks *profileLocks) askAgain(ctx context.Context, heard <-chan struct{}, ask func(context.Context) error) error {
 	pace := listingPace{first: locks.wait(ctx), last: 0}
 	for {
 		pause, patient := pace.again(ctx)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-heard:
+			return nil
 		case <-time.After(pause):
 		}
-		if err := ask(patient); !errors.Is(err, errListingTimeout) {
+		asking, done := patiently(patient)
+		err := ask(asking)
+		gaveWay := errors.Is(context.Cause(asking), errGaveWay)
+		done()
+		if err == nil || (!gaveWay && !errors.Is(err, errListingTimeout)) {
 			return err
 		}
 	}
@@ -556,7 +564,12 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	c.endMovedConnections(pluginID)
 	// As the plugin names them, and as a person named them.
 	c.keepKnownNames(ctx, pluginID, slices.Concat(listed, c.displayed(pluginID, listed)))
-	generation.listed.Store(true)
+	if generation.listed.CompareAndSwap(false, true) {
+		generation.reading.Store(false)
+		if generation.published != nil {
+			close(generation.published)
+		}
+	}
 	c.connsMu.Lock()
 	delete(c.lostConnections, pluginID)
 	// The list says what the plugin owns now: what it listed when it last stopped says nothing more.

@@ -181,7 +181,8 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       entries={offered}
       recent={model.recent}
       groups={model.groups}
-      connections={!state.loaded ? 'loading' : state.failed ? 'failed' : state.reading === undefined ? 'ready' : 'loading'}
+      connections={state.loaded ? (state.failed ? 'failed' : 'ready') : 'loading'}
+      reading={state.reading !== undefined}
       empty={empty}
       menu={menu}
       announcement={said}
