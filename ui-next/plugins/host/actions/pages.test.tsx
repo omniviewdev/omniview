@@ -7,7 +7,7 @@ import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
 import type { DetailPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
-import { createPageContext } from '../context';
+import { createPageContext } from '../context/context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost } from './host';
 import { useDetailActionPage, useListActionPage } from './pages';

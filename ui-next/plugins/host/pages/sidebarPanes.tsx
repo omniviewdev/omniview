@@ -4,7 +4,7 @@ import type { SidebarLayoutStore } from '../../../page/columnLayout';
 import { MAIN_PANE, PANE_WEIGHT, paneKey, type ShellPaneAction, type ShellSidebar, type ShellSidebarPane } from '../../../shell';
 import type { ContributionV1, PaneContextV1, SidebarNodeV1, SidebarPaneActionV1, SidebarPaneHeaderV1, SidebarPaneV1, SidebarV1, TreeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { openable, paneHeader, readPanes, readTree, unconnected, type TreeLimits } from '../../../../packages/omniviewdev-runtime/src/ui/contract/admit';
-import { Published } from '../published';
+import { Published } from '../context/published';
 import { tellAuthor, useSidebarContext, type SidebarHookProps } from './sidebarContext';
 import { PLUGIN_TREE_PREFIX } from './sidebarMount';
 import { arrangeViews } from './sidebarViews';

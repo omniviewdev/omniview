@@ -14,8 +14,8 @@ import { memoryBindings } from '../../../shell/chords/testing';
 import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
-import { ConnectionNames } from '../connectionName';
-import { createContributions, HOME_PAGE, routeKey, type PluginSource } from '../contributions';
+import { ConnectionNames } from '../connections/connectionName';
+import { createContributions, HOME_PAGE, routeKey, type PluginSource } from '../context/contributions';
 import { connection, connectionStore } from '../homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';
 import type { UpdatesSnapshot } from '../../../shell/updates/store';
@@ -23,7 +23,7 @@ import { NO_PLUGIN_UPDATES, parseStatus } from '../../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from '../extensions/slotSwitch';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { Published } from '../published';
+import { Published } from '../context/published';
 
 const startPaletteAction = vi.hoisted(() => vi.fn());
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({

@@ -2,7 +2,7 @@ import { SectionCard } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy, Suspense, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from 'react';
 import type { ConnectionsStore } from '../../plugins/host/connections';
-import type { PluginSource } from '../../plugins/host/contributions';
+import type { PluginSource } from '../../plugins/host/context/contributions';
 import { claimsDetail } from './claims';
 import type { ViewFiles } from './viewFiles';
 import { onViewPathNotes, viewPathNotes } from './viewPathNotes';

@@ -1,7 +1,7 @@
 import { ConfirmDialog, Notice, Stack, Text, tip } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { drawnText } from '../../../consent/words';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import { ActionPlace, useHeldKinds, useHeldType } from './ActionPlace';
 import type { ActionDialog } from './run';
 import { useUsers, type Users } from './useUsers';

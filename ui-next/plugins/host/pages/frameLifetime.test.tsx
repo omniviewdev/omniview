@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { useLayoutEffect, useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route, type TabId, type TabsStore } from '../../../shell';
-import { routeKey, type PageFrame } from '../contributions';
+import { routeKey, type PageFrame } from '../context/contributions';
 import { PageFrames } from './frameLifetime';
 import { useRouteGeneration } from './useRouteGeneration';
 

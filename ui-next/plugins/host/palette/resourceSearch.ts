@@ -10,7 +10,7 @@ import { fitsUtf8, isPlainObject } from '../../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../../shell/core/palette/types';
 import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
-import { askedPage, askedParams, objectOf, type PluginSource } from '../contributions';
+import { askedPage, askedParams, objectOf, type PluginSource } from '../context/contributions';
 import { HOST_PLUGIN } from '../hostPages';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../../../shell/plugins-page/claims';

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { NoticesStore } from '../../shell/core/notices';
+import type { NoticesStore } from '../../../shell/core/notices';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ScopeControl, ScopeControls } from './connectionName';
-import { faceText, MAX_CHOICES, MAX_VALUES, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from './scopes';
+import type { ScopeControl, ScopeControls } from '../connections/connectionName';
+import { faceText, MAX_CHOICES, MAX_VALUES, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from '.';
 
-// How the window's React tree reads what a person chose in a connection (SC1). The choice is the window's and the connection's: one store holds it (`scopes/selection.ts`), and every reader subscribes to what it is about, the plugin, the connection and the
+// How the window's React tree reads what a person chose in a connection (SC1). The choice is the window's and the connection's: one store holds it (`selection.ts`), and every reader subscribes to what it is about, the plugin, the connection and the
 // dimensions that plugin declared. A store answers the same array until one of its entries changes, so a reader is drawn again for a change of its own choice and for no other: a page of another connection, another plugin's page and the sidebar of another
 // connection are left alone.
 

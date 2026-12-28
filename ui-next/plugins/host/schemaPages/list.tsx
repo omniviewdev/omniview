@@ -8,7 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { pointerOf } from '../pointer';
+import { pointerOf } from '../actions/pointer';
 import { cellAt, hasStatus, leavingCell, leavingSince, leavingWords, readWhole, statusCell, STUCK_LEAVING_MS } from './cells';
 import { LeavingStatus } from './leaving';
 import { claimsDetail, listedByHost } from '../../../shell/plugins-page/claims';

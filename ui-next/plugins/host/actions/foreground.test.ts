@@ -6,7 +6,7 @@ import { boot } from '../../../shell/core/panel/testing';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
 import type { HostConnection } from '../connections';
-import { createPageContext } from '../context';
+import { createPageContext } from '../context/context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type * as SidebarMount from '../pages/sidebarMount';

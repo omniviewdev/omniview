@@ -6,8 +6,8 @@ import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
-import type { PageContextSource } from '../context';
-import type { PluginSource } from '../contributions';
+import type { PageContextSource } from '../context/context';
+import type { PluginSource } from '../context/contributions';
 import type { ExtensionActionProvider, ExtensionAuthority } from '../extensions/extensionAuthority';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
@@ -114,7 +114,7 @@ type HostDeps = {
   readonly plugins: PluginSource;
   /** Listened to for a change of the page on screen. What the page is, is read from `facts`. */
   readonly tabs: Pick<TabsStore, 'subscribe'>;
-  /** The window's one answer for the page on screen (`../context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
+  /** The window's one answer for the page on screen (`../context/context.ts`): its tab, visit and place, and the connection its route proves against the loaded list (`connection.verified`). */
   readonly facts: PageContextSource['facts'];
   readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly contributors?: Pick<ExtensionAuthority, 'actionProviders' | 'subscribeCatalogue'> | undefined;

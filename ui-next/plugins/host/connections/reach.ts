@@ -3,7 +3,7 @@ import type { PanelStore, TabsStore } from '../../../shell';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
-import { connectionOf } from '../contributions';
+import { connectionOf } from '../context/contributions';
 import { HOST_PLUGIN } from '../hostPages';
 import { UNSAVED_SLOT, type WindowService } from '../window/windows';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { pageFrontOf, type PageFrontWindow } from './pageFront';
-import type { PageFacts } from '../context';
+import type { PageFacts } from '../context/context';
 
 const question = { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true };
 const reference = { address: { provider: 'acme', authority: 'a', type: 'gadgets', scope: [], id: 'web' }, incarnation: '1' };

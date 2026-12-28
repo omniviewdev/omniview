@@ -1,5 +1,5 @@
 import type { PageContextV1 } from '../../../shell/core/context';
-import type { PageContextSource } from '../context';
+import type { PageContextSource } from './context';
 
 // What leaves the window of the record of the page on screen (`context.ts`). The host is asked how much of it to send and says when that changes; while it wants nothing, the record is not read and nothing is sent. No timer, no poll: a change
 // of the record or a word of the host is what starts a call, one call is made at a time, and what is sent is what the record says when the call is made.

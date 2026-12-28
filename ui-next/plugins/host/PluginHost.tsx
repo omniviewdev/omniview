@@ -137,15 +137,15 @@ import { HostCommandsContext, type BindableCommand } from './actions/hostCommand
 import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
-import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
+import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
-import { connectionSettingsOf } from './connectionSettings';
-import { connectionsHostsOf } from './connectionsHost';
-import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context';
+import { connectionSettingsOf } from './connections/connectionSettings';
+import { connectionsHostsOf } from './connections/connectionsHost';
+import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context/context';
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pages/pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pages/pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, iconOfOverview, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, identityOf, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, iconOfOverview, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, identityOf, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './context/contributions';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
@@ -224,7 +224,7 @@ import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Pre
 import { QuickView } from './detail/QuickView';
 import { sameLoad, type PluginEntry } from '../loader/pluginStore';
 import { PageFrames } from './pages/frameLifetime';
-import { Published } from './published';
+import { Published } from './context/published';
 import { useRouteGeneration } from './pages/useRouteGeneration';
 import { ObjectEditorHold } from './schemaPages/editor';
 import { SchemaObjectGate } from './schemaPages/detailGate';
@@ -235,7 +235,7 @@ import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../s
 import type { RailControls } from './window/railLayout';
 import { addressOf, NO_PARAMS, type HostRoute } from './pages/route';
 import { withWindows, type WindowService } from './window/windows';
-import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
+import { useScope, useScopeControls, useScopeFollow } from './scopes/scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
 import { tellAuthor, useSidebarContext, type SidebarHookProps } from './pages/sidebarContext';
 import { createPaneStores, useSidebarPanes, type DrawnPane, type PaneStores } from './pages/sidebarPanes';

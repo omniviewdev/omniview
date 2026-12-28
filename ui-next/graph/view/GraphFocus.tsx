@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { sameSubject, type SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
-import { usePageContext } from '../../plugins/host/context';
+import { usePageContext } from '../../plugins/host/context/context';
 import { selectedResourceOf, subjectOf, type FocusState } from '../core/focus';
 import type { GraphRequest } from '../route';
 

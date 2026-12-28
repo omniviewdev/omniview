@@ -4,7 +4,7 @@ import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewd
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
-import { ConnectionNames } from '../connectionName';
+import { ConnectionNames } from '../connections/connectionName';
 import { heldDrafts } from '../../../shell/core/drafts';
 import { ActionParameters, FACTS_AGAIN_MS } from './ActionParameters';
 import { declaredFacts } from './formState';

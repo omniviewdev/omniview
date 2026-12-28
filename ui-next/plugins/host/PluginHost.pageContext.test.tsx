@@ -8,7 +8,7 @@ import type { PageContextV1 } from '../../shell/core/context';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { usePageContext, type UsePageContext } from './context';
+import { usePageContext, type UsePageContext } from './context/context';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

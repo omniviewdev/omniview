@@ -2,7 +2,7 @@ import { Field, FormActions, KeyValue, MiddleEllipsis, Notice, SchemaForm, Stack
 import { parseAppError, type SchemaProperty, type Value } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import { pointerOf } from '../pointer';
+import { pointerOf } from './pointer';
 import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
@@ -12,7 +12,7 @@ import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './re
 import { chosenOnly, fillOf, liveLeft, liveOf, parseFormFacts, parseFormState, touchedBy, type Fact, type FormState } from './formState';
 import { createHeld } from './held';
 import { ActionSheet, useActionTitle } from './ActionPlace';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import { actionVerb } from './title';
 import { defaultOf, schemaAdditional, schemaFields } from './schemaModel';
 import { useHeldDraft } from '../../../shell/useHeldDraft';

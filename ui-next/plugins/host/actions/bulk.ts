@@ -4,7 +4,7 @@ import type { ListSelectionAction, ListSelectionBatch } from '../../../page/sele
 import { useNotices } from '../../../shell';
 import type { ActivityFeed } from '../../../shell/panel/activity';
 import type { ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PluginSource } from '../contributions';
+import type { PluginSource } from '../context/contributions';
 import { placeNow, type PlaceHost } from '../detail/detailScope';
 import { nativeWitness } from '../detail/resourceDelete';
 import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK } from './availability';

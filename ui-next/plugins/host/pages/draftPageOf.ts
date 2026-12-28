@@ -1,6 +1,6 @@
 import { placeIn } from '../../../shell/core/keptDrafts';
 import type { PageTab } from '../../../shell';
-import { connectionOf, pageOf } from '../contributions';
+import { connectionOf, pageOf } from '../context/contributions';
 import { detailResourceParams } from '../detail/detailScope';
 import type { PluginEntry } from '../../loader/pluginStore';
 

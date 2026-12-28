@@ -1,6 +1,6 @@
 import { normaliseRoute, type PanelCard, type PanelNewSession, type PanelSession, type PanelSessionInput, type PluginTools, type Route, type RouteInput } from '../../../shell';
 import type { PanelCardV1, PanelSessionV1, PanelToolV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { connectionOf, textParamsOf } from '../contributions';
+import { connectionOf, textParamsOf } from '../context/contributions';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { inRailOrder } from '../../../shell/pluginRail';
 import { addressOf } from '../pages/route';

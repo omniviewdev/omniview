@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
-import { createContributions, type PluginSource } from './contributions';
+import { createContributions, type PluginSource } from './context/contributions';
 import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type RailBadge, type RailBadgeSource } from './hostPages';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
 import type { PluginEntry } from '../loader/pluginStore';
-import { Published } from './published';
+import { Published } from './context/published';
 
 // The registry of the host's own pages and the three places that read it: the tab model's `describe` and `availability` (contributions.ts), and the palette's commands (palette.ts). The registry is module state with no way to
 // remove a page, and a test file has its own module graph, so the first describe runs before any page is registered and every later one registers pages of its own ids. The pages are invented (alpha, beta, gamma).

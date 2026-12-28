@@ -8,7 +8,7 @@ import type { WindowActionHost } from '../actions/host';
 import { useDetailActionPage } from '../actions/pages';
 import { HOST_DELETE_ENTRY } from '../actions/types';
 import type { PluginEntry } from '../../loader/pluginStore';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import { useMenuNotice } from './pageMenus';
 import { useGuardedHeader } from './pageFailures';
 import type { RelationshipsSource } from '../relationships/port';

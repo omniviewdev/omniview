@@ -1,21 +1,21 @@
-import { facetsOf, nameOf, titleOf } from '../../page';
+import { facetsOf, nameOf, titleOf } from '../../../page';
 import type { IconName } from '@omniviewdev/kit';
 import { MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
-import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
-import type { TabRoute } from '../../shell/core/tabs';
+import { readTarget } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../../shell';
+import type { TabRoute } from '../../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { clipText } from '../../page/sectionClip';
-import { line } from '../../shell/core/notices/text';
-import { CELL_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { failureWords } from '../loader/failure';
-import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
-import { HOME_ROUTE, hostPageOf } from './hostPages';
-import type { PluginEntry } from '../loader/pluginStore';
+import { clipText } from '../../../page/sectionClip';
+import { line } from '../../../shell/core/notices/text';
+import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import { skeletonOf } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { failureWords } from '../../loader/failure';
+import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from '../connections/connectionName';
+import { HOME_ROUTE, hostPageOf } from '../hostPages';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type { Published } from './published';
-import { isSchemaPage } from './schemaPages/routes';
-import { tabContextOf, type PageAbout } from './pages/tabContext';
+import { isSchemaPage } from '../schemaPages/routes';
+import { tabContextOf, type PageAbout } from '../pages/tabContext';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
@@ -208,7 +208,7 @@ function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 
 
 /**
  * The route of a plugin's own first page, for every place that opens a plugin and names no connection (the rail, Home's row, `+`, the palette's row for the plugin): its `landing` when it declares one, else its `home`, when it has loaded; else the stand-in that `complete` resolves.
- * A connection chosen opens the plugin's `home` (`connections/actions.ts`), never this.
+ * A connection chosen opens the plugin's `home` (`../connections/actions.ts`), never this.
  */
 const homeOf = (entry: PluginEntry): RouteInput => ({ plugin: entry.id, contribution: entry.phase === 'ready' ? (entry.contribution.landing ?? entry.contribution.home) : HOME_PAGE });
 
