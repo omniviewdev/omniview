@@ -1,5 +1,6 @@
 import {
   Button,
+  LinkProvider,
   PageHeader,
   Stack,
   type MenuItem,
@@ -512,3 +513,18 @@ export const StaleLive = () => {
     </Stack>
   );
 };
+
+/** Counts that lead to what they count, after the facts that only say: each is a link in the identity line, which stays one line. */
+export const LinkedFacts = () => (
+  <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: noop }}>
+    <PageHeader
+      title="Releases"
+      facts={[
+        { text: 'production', icon: 'server' },
+        { text: 'Live' },
+        { text: '3 failed', to: { page: 'releases', params: { status: 'Failed' } } },
+        { text: '1 running', to: { page: 'releases', params: { attention: 'Running' } } },
+      ]}
+    />
+  </LinkProvider>
+);

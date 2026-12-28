@@ -85,6 +85,11 @@
     min-width: 0;
   }
 
+  /* With nothing in it, it takes no gap of the pair either. */
+  .last:empty {
+    display: none;
+  }
+
   /* What an Overview draws beside its own sections (lateSections.tsx): while the page waits it takes no room and draws nothing, and is laid out at its width. */
   [data-late] {
     display: contents;

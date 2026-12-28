@@ -12,6 +12,7 @@ import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
+import { Link, type LinkTarget } from '../Link';
 import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
@@ -96,6 +97,8 @@ export type PageHeaderFact = {
   /** An identifier or another run in the code face. */
   readonly mono?: boolean | undefined;
   readonly icon?: IconName | undefined;
+  /** Makes the text a link (the kit's `Link`), for a count that leads to what it counts. It is as high as the text. Such a fact is not one of the four: every one is drawn, and they come after the others. */
+  readonly to?: LinkTarget | undefined;
   /** A Copy button named "Copy <label>", whole when the text is cut. The caller copies: the kit reaches no clipboard. */
   readonly copy?: { readonly label: string; readonly onCopy: () => void } | undefined;
 };
@@ -135,7 +138,7 @@ export type PageHeaderProps = {
   readonly qualifier?: string | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
-  /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
+  /** The facts after the state: at most four that only say (an id, a kind, a group, an age), more are not drawn; then every one with `to`. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
@@ -585,7 +588,10 @@ export function PageHeader({
         });
 
   const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
-  const shownFacts = (facts ?? []).slice(0, MAX_FACTS);
+  const shownFacts = [
+    ...(facts ?? []).filter((fact) => fact.to === undefined).slice(0, MAX_FACTS),
+    ...(facts ?? []).filter((fact) => fact.to !== undefined),
+  ];
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
   const hasMeta = identity || plainNote !== undefined;
@@ -705,7 +711,7 @@ export function PageHeader({
                   >
                     {fact.icon === undefined ? null : <Icon name={fact.icon} />}
                     <span className={styles.factText} data-ov-clip="">
-                      {fact.text}
+                      {fact.to === undefined ? fact.text : <Link to={fact.to}>{fact.text}</Link>}
                     </span>
                     {fact.copy === undefined ? null : (
                       <IconButton

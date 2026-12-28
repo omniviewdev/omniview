@@ -26,8 +26,10 @@
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   matrix      across narrow and wide panes: the row and group names absorb spare space, data columns stay at their intrinsic widths, and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
-//   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 8 px under it, and the filling one's toolbar has 8 px above it and 8 under it
-//               NEGATIVE_CONTROL=fill-gap puts the filling body back against its strip and runs only this section; exit 0 when the probe sees it. ASSERTION_OFF=<regex> drops the failures that match.
+//   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 14 px under the tabs' faces (the strip's 6 and the frame's 8), the filling one's toolbar has 8 px under it,
+//               and both bodies, scrolled to their end, keep 12 px under their content
+//               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
+//               exit 0 when the probe sees it. ASSERTION_OFF=<regex> drops the failures that match.
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -44,7 +46,12 @@ const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } }
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-if (CONTROL !== '' && CONTROL !== 'fill-gap') throw new Error(`NEGATIVE_CONTROL=${CONTROL} is not fill-gap`);
+const FRAME_FAULTS = {
+  'fill-gap': '[data-ov-part="view-frame-body"][data-ov-fill] { padding-block-start: 4px !important; }',
+  'strip-padding': '[data-ov-part="tabs"] { padding-block-end: 14px !important; }',
+  'bottom-inset': '[data-ov-part="view-frame-body"] { padding-block-end: 0 !important; }',
+};
+if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL)) throw new Error(`NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`);
 // ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters or ONLY=frame runs just that section.
 const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -512,20 +519,28 @@ async function frame(browser, url, where) {
   const page = await context.newPage();
   await page.goto(`${url}&part=ViewFrame`, { waitUntil: 'load' });
   await page.waitForSelector('[data-example="ViewFrame/FillUnderTabs"] tbody tr');
-  if (CONTROL === 'fill-gap') await page.addStyleTag({ content: '[data-ov-part="view-frame-body"][data-ov-fill] { padding-block-start: 4px !important; }' });
+  if (CONTROL !== '') await page.addStyleTag({ content: FRAME_FAULTS[CONTROL] });
   await awaitFonts(page);
   const gaps = await page.evaluate(() => {
-    const box = (example, selector) => document.querySelector(`[data-example="ViewFrame/${example}"] ${selector}`).getBoundingClientRect();
-    const under = (example, selector) => box(example, selector).top - box(example, '[data-ov-part="view-frame-tabs"]').bottom;
+    const at = (example, selector) => document.querySelector(`[data-example="ViewFrame/${example}"] ${selector}`);
+    const box = (example, selector) => at(example, selector).getBoundingClientRect();
+    const under = (example, selector) => box(example, selector).top - box(example, '[data-ov-part="tab"]').bottom;
+    const end = (example, selector) => {
+      const body = at(example, '[data-ov-part="view-frame-body"]');
+      body.scrollTop = body.scrollHeight;
+      return body.getBoundingClientRect().bottom - box(example, selector).bottom;
+    };
     const toolbar = '[data-ov-block="toolbar"]';
     return {
-      'scrolling body under the strip': under('WithTabs', '[role="tabpanel"]'),
-      'filling body under the strip': under('FillUnderTabs', toolbar),
-      'under the toolbar': box('FillUnderTabs', '[data-ov-part="body"]').top - box('FillUnderTabs', toolbar).bottom,
+      'scrolling body under the tab faces': [under('WithTabs', '[role="tabpanel"]'), 14],
+      'filling body under the tab faces': [under('FillUnderTabs', toolbar), 14],
+      'under the toolbar': [box('FillUnderTabs', '[data-ov-part="body"]').top - box('FillUnderTabs', toolbar).bottom, 8],
+      'under a scrolling body': [end('WithTabs', '[role="tabpanel"]'), 12],
+      'under a filling body': [end('FillUnderTabs', '[data-ov-part="footer"]'), 12],
     };
   });
-  for (const [what, gap] of Object.entries(gaps)) if (Math.abs(gap - 8) > 0.5) fail(where, `frame: ${what} is ${gap} px, not 8`);
-  report.notes.push(`${where} frame: ${Object.entries(gaps).map(([what, gap]) => `${what} ${gap}`).join(', ')}`);
+  for (const [what, [gap, wanted]] of Object.entries(gaps)) if (Math.abs(gap - wanted) > 0.5) fail(where, `frame: ${what} is ${gap} px, not ${wanted}`);
+  report.notes.push(`${where} frame: ${Object.entries(gaps).map(([what, [gap]]) => `${what} ${gap}`).join(', ')}`);
   if (SHOTS) {
     for (const example of ['WithTabs', 'FillUnderTabs']) await page.locator(`[data-example="ViewFrame/${example}"]`).screenshot({ path: path.join(SHOTS, `${where}-${example}.png`) });
   }

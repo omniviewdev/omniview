@@ -204,7 +204,8 @@
   }
 
   /* The lane clips: a fact's Copy draws its ring inside itself. */
-  .facts button:focus-visible {
+  .facts button:focus-visible,
+  .facts a:focus-visible {
     outline-offset: -2px;
   }
 

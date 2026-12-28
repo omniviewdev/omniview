@@ -4109,6 +4109,7 @@ export type PageHeaderFact = {
     readonly text: string;
     readonly mono?: boolean | undefined;
     readonly icon?: IconName | undefined;
+    readonly to?: LinkTarget | undefined;
     readonly copy?: {
         readonly label: string;
         readonly onCopy: () => void;
@@ -6803,7 +6804,7 @@ export type ZoneToggleProps = {
 // Warnings were encountered during analysis:
 //
 // dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
-// dist/types/src/components/PageHeader/PageHeader.d.ts:168:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PageHeader/PageHeader.d.ts:171:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts

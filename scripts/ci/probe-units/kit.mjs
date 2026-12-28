@@ -1,5 +1,5 @@
 // The kit's parts on the real `ui-next` page: tokens, counts, keyboard, accessibility with axe-core and the geometry of each part. It reads the ui-next
-// build the shard makes. One negative control, of the view frame's gap under its strip.
+// build the shard makes. Its negative controls are of the view frame's gaps.
 export const units = [
   {
     id: 'kit-webkit-1440',
@@ -38,10 +38,10 @@ export const units = [
   },
   {
     id: 'kit-controls',
-    name: 'Probe that the kit probe sees a filling body against its strip',
+    name: "Probe that the kit probe sees the view frame's gaps go wrong",
     script: 'packages/kit/probes/kit-probe.mjs',
     env: { ENGINES: 'chromium', DIST: '$PROBE_DIST' },
-    controls: ['fill-gap'],
+    controls: ['fill-gap', 'strip-padding', 'bottom-inset'],
     plants: 'page',
     seconds: 10,
   },

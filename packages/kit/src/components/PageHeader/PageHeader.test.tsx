@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import type { IconName } from '../Icon';
+import { LinkProvider } from '../Link';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
@@ -1832,6 +1833,7 @@ describe('the examples of PageHeader', () => {
         'Detail',
         'DetailLong',
         'DisabledReason',
+        'LinkedFacts',
         'List',
         'ListWithCreate',
         'Note',
@@ -2306,5 +2308,23 @@ describe('a reason that is the tip of its command', () => {
       }),
     );
     expect(document.querySelector('[data-ov-reason]')?.textContent).toBe('Not now.');
+  });
+});
+
+describe('PageHeader linked facts', () => {
+  it('draws a fact with a target as a link, and every such fact past the four that only say', () => {
+    render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [
+            ...['a', 'b', 'c', 'd', 'e'].map((text) => ({ text })),
+            { text: '3 failed', to: { page: 'failed' } },
+          ],
+        })}
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link', { name: '3 failed' }).getAttribute('href')).toBe('#failed');
+    expect(screen.getByText('d')).toBeTruthy();
+    expect(screen.queryByText('e')).toBeNull();
   });
 });
