@@ -100,7 +100,17 @@ export function truncateMiddle(text: string, max: number): string {
 const PILL_DROP = 6;
 
 /** Where a node's label is drawn, relative to the node: the baselines of its two lines and which end of the text is at `x`. A node with a second line puts the name above it (beside the node) or the second line next to the node (above it). */
-export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: boolean, hidden = 0): { readonly x: number; readonly y: number; readonly subY: number; readonly anchor: 'start' | 'middle' | 'end' } {
+export function labelAnchor(
+  centre: boolean,
+  side: GraphLabelSide,
+  hasSublabel: boolean,
+  hidden = 0,
+): {
+  readonly x: number;
+  readonly y: number;
+  readonly subY: number;
+  readonly anchor: 'start' | 'middle' | 'end';
+} {
   const radius = bodyRadius(centre);
   if (side === 'right') {
     return { x: LABEL_GAP, y: hasSublabel ? -3 : 4, subY: 11, anchor: 'start' };
@@ -128,11 +138,29 @@ export function labelWidth(centre: boolean, label: string, sublabel: string | un
 }
 
 /** The room a label takes, in the graph's units: its text block, from above the first baseline to below the last. */
-export function labelRect(x: number, y: number, centre: boolean, side: GraphLabelSide, label: string, sublabel: string | undefined, hidden = 0): GraphRect {
+export function labelRect(
+  x: number,
+  y: number,
+  centre: boolean,
+  side: GraphLabelSide,
+  label: string,
+  sublabel: string | undefined,
+  hidden = 0,
+): GraphRect {
   const anchor = labelAnchor(centre, side, sublabel !== undefined, hidden);
   const width = labelWidth(centre, label, sublabel);
-  const x0 = anchor.anchor === 'start' ? x + anchor.x : anchor.anchor === 'end' ? x + anchor.x - width : x + anchor.x - width / 2;
-  return { x0, y0: y + anchor.y - 11, x1: x0 + width, y1: y + (sublabel === undefined ? anchor.y : anchor.subY) + 4 };
+  const x0 =
+    anchor.anchor === 'start'
+      ? x + anchor.x
+      : anchor.anchor === 'end'
+        ? x + anchor.x - width
+        : x + anchor.x - width / 2;
+  return {
+    x0,
+    y0: y + anchor.y - 11,
+    x1: x0 + width,
+    y1: y + (sublabel === undefined ? anchor.y : anchor.subY) + 4,
+  };
 }
 
 /** The room a node's body takes: its ring and its pill. */
@@ -168,11 +196,23 @@ export const CARD_INSET = 18;
 
 /** Leave room for the glyph and status mark. A standalone pill has 28 units of padding and glyph. */
 export function flowLabel(label: string, form: GraphNodeForm): string {
-  return truncateMiddle(label, form === 'dot' ? LABEL_MAX_CHARS : form === 'pill' ? Math.floor((PILL_MAX_WIDTH - 28) / CHAR_WIDTH) : 18);
+  return truncateMiddle(
+    label,
+    form === 'dot'
+      ? LABEL_MAX_CHARS
+      : form === 'pill'
+        ? Math.floor((PILL_MAX_WIDTH - 28) / CHAR_WIDTH)
+        : 18,
+  );
 }
 
-export function nodeSublabel(sublabel: string | undefined, form?: GraphNodeForm): string | undefined {
-  return sublabel === undefined || sublabel === '' ? undefined : truncateMiddle(sublabel, form === undefined || form === 'dot' ? SUBLABEL_MAX_CHARS : 21);
+export function nodeSublabel(
+  sublabel: string | undefined,
+  form?: GraphNodeForm,
+): string | undefined {
+  return sublabel === undefined || sublabel === ''
+    ? undefined
+    : truncateMiddle(sublabel, form === undefined || form === 'dot' ? SUBLABEL_MAX_CHARS : 21);
 }
 
 /** How far in from the left edge the count of a card with leaves starts. The failures pip is centred on the corner and at most "99+" wide (46 units, 24 of them inside the card): this clears it by two. */
@@ -217,10 +257,17 @@ export function flowBox(node: CanvasNode): GraphRect {
   switch (node.form) {
     case 'pill':
       // The glyph and padding use 28 units. The name takes the remaining room.
-      return centredBox(Math.min(PILL_MAX_WIDTH, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)), PILL_HEIGHT);
+      return centredBox(
+        Math.min(PILL_MAX_WIDTH, 28 + Math.ceil(lengthOf(node.label) * CHAR_WIDTH)),
+        PILL_HEIGHT,
+      );
     case 'dot': {
       // Leave room for a side label on either side of the anchor, including the bold centre and its ring.
-      const width = textWidth(true, Math.min(lengthOf(node.label), LABEL_MAX_CHARS), node.sublabel === undefined ? 0 : Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS));
+      const width = textWidth(
+        true,
+        Math.min(lengthOf(node.label), LABEL_MAX_CHARS),
+        node.sublabel === undefined ? 0 : Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS),
+      );
       const count = node.hiddenConnections ?? 0;
       const body = bodyBox(0, 0, true, Number.isFinite(count) ? Math.floor(count) : 0);
       return centredBox(2 * Math.max(body.x1, LABEL_GAP + width), 2 * body.y1);
@@ -235,7 +282,16 @@ export function flowBox(node: CanvasNode): GraphRect {
 }
 
 /** The room a node takes: its body and, when labels are drawn, its label. A large graph names the nodes that matter (the centre, the selection, the focus) and not the rest, so its layout leaves no room for names. */
-export function nodeBox(x: number, y: number, centre: boolean, side: GraphLabelSide, label: string, sublabel: string | undefined, hidden: number, labels: boolean): GraphRect {
+export function nodeBox(
+  x: number,
+  y: number,
+  centre: boolean,
+  side: GraphLabelSide,
+  label: string,
+  sublabel: string | undefined,
+  hidden: number,
+  labels: boolean,
+): GraphRect {
   const body = bodyBox(x, y, centre, hidden);
   return labels ? unite(body, labelRect(x, y, centre, side, label, sublabel)) : body;
 }
@@ -245,7 +301,14 @@ export function overlaps(a: GraphRect, b: GraphRect, pad = 0): boolean {
 }
 
 export function unite(a: GraphRect | undefined, b: GraphRect): GraphRect {
-  return a === undefined ? b : { x0: a.x0 < b.x0 ? a.x0 : b.x0, y0: a.y0 < b.y0 ? a.y0 : b.y0, x1: a.x1 > b.x1 ? a.x1 : b.x1, y1: a.y1 > b.y1 ? a.y1 : b.y1 };
+  return a === undefined
+    ? b
+    : {
+        x0: a.x0 < b.x0 ? a.x0 : b.x0,
+        y0: a.y0 < b.y0 ? a.y0 : b.y0,
+        x1: a.x1 > b.x1 ? a.x1 : b.x1,
+        y1: a.y1 > b.y1 ? a.y1 : b.y1,
+      };
 }
 
 /** Geometry shared by the renderer, hit testing and label placement. */
@@ -256,7 +319,12 @@ export type Route = {
 };
 
 /** A straight ring connection, clipped to the two halos. Collapse to the middle when even the head would not fit. */
-export function routeBetween(from: GraphPoint, fromCentre: boolean, to: GraphPoint, toCentre: boolean): Route {
+export function routeBetween(
+  from: GraphPoint,
+  fromCentre: boolean,
+  to: GraphPoint,
+  toCentre: boolean,
+): Route {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
@@ -284,7 +352,14 @@ export function onEllipse(rx: number, ry: number, angle: number): GraphPoint {
 }
 
 /** The squared distance from a point to a segment, and the segment's parameter of the nearest point. */
-export function distanceToSegmentSquared(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+export function distanceToSegmentSquared(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const length = dx * dx + dy * dy;

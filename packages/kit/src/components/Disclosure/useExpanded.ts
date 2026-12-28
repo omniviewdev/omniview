@@ -5,8 +5,16 @@ import { useId, useState } from 'react';
  * Uncontrolled: the part keeps the state, starts at `defaultOpen` (closed when absent) and reports each change.
  */
 export type ExpandState =
-  | { readonly open: boolean; readonly onOpenChange: (open: boolean) => void; readonly defaultOpen?: undefined }
-  | { readonly open?: undefined; readonly defaultOpen?: boolean | undefined; readonly onOpenChange?: ((open: boolean) => void) | undefined };
+  | {
+      readonly open: boolean;
+      readonly onOpenChange: (open: boolean) => void;
+      readonly defaultOpen?: undefined;
+    }
+  | {
+      readonly open?: undefined;
+      readonly defaultOpen?: boolean | undefined;
+      readonly onOpenChange?: ((open: boolean) => void) | undefined;
+    };
 
 type Source = {
   readonly open?: boolean | undefined;

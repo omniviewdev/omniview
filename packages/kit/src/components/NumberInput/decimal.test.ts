@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { add, compare, formatDecimal, fromNumber, isOnGrid, MAX_DIGITS, parseDecimal, times, type Decimal } from './decimal';
+import {
+  add,
+  compare,
+  formatDecimal,
+  fromNumber,
+  isOnGrid,
+  MAX_DIGITS,
+  parseDecimal,
+  times,
+  type Decimal,
+} from './decimal';
 
 const must = (text: string): Decimal => {
   const parsed = parseDecimal(text);
@@ -34,7 +44,8 @@ const qOf = (text: string): Q => {
   }
 
   const [, sign = '', whole = '', fraction = '', exponent = '0'] = m;
-  const digits = BigInt(`${whole}${fraction}` === '' ? '0' : `${whole}${fraction}`) * (sign === '-' ? -1n : 1n);
+  const digits =
+    BigInt(`${whole}${fraction}` === '' ? '0' : `${whole}${fraction}`) * (sign === '-' ? -1n : 1n);
   const power = Number(exponent) - fraction.length;
   return power >= 0 ? q(digits * 10n ** BigInt(power), 1n) : q(digits, 10n ** BigInt(-power));
 };
@@ -56,12 +67,45 @@ const generator = (seed: number) => () => {
 };
 
 describe('decimal', () => {
-  describe('the text of a number (the field model\'s rule)', () => {
-    it.each(['0', '12', '+12', '-12', '.5', '5.', '-.5', '1.50', '1e3', '1E3', '1e+3', '1.5e-7', ' 12 ', '000.100'])('reads %j', (text) => {
+  describe("the text of a number (the field model's rule)", () => {
+    it.each([
+      '0',
+      '12',
+      '+12',
+      '-12',
+      '.5',
+      '5.',
+      '-.5',
+      '1.50',
+      '1e3',
+      '1E3',
+      '1e+3',
+      '1.5e-7',
+      ' 12 ',
+      '000.100',
+    ])('reads %j', (text) => {
       expect(parseDecimal(text)).not.toBeNull();
     });
 
-    it.each(['', ' ', '.', '+', '-', 'e5', '1e', '1e+', '1e1.5', '0x10', '1,5', '1 2', 'Infinity', 'NaN', '12abc', '--1', '1.2.3'])('does not read %j', (text) => {
+    it.each([
+      '',
+      ' ',
+      '.',
+      '+',
+      '-',
+      'e5',
+      '1e',
+      '1e+',
+      '1e1.5',
+      '0x10',
+      '1,5',
+      '1 2',
+      'Infinity',
+      'NaN',
+      '12abc',
+      '--1',
+      '1.2.3',
+    ])('does not read %j', (text) => {
       expect(parseDecimal(text)).toBeNull();
     });
 
@@ -104,7 +148,9 @@ describe('decimal', () => {
       expect(formatDecimal(add(must('1.1'), must('0.1')))).toBe('1.2');
       expect(formatDecimal(add(must('1.00000000000001'), must('1e-15')))).toBe('1.000000000000011');
       expect(formatDecimal(add(must('1e-101'), must('1e-101')))).toBe(`0.${'0'.repeat(100)}2`);
-      expect(formatDecimal(add(must('1.00000000000001e-101'), must('1e-116')))).toBe(`0.${'0'.repeat(100)}1000000000000011`);
+      expect(formatDecimal(add(must('1.00000000000001e-101'), must('1e-116')))).toBe(
+        `0.${'0'.repeat(100)}1000000000000011`,
+      );
       expect(formatDecimal(add(must('-0.5'), times(must('0.5'), 1)))).toBe('0');
       expect(compare(must('1e21'), must('1000000000000000000000'))).toBe(0);
       expect(compare(must('-1'), must('0.0001'))).toBe(-1);
@@ -112,12 +158,22 @@ describe('decimal', () => {
 
     it('agrees with an oracle of exact fractions over random decimals, signs and exponents', () => {
       const next = generator(2026);
-      const digits = (length: number) => Array.from({ length }, () => Math.floor(next() * 10)).join('');
+      const digits = (length: number) =>
+        Array.from({ length }, () => Math.floor(next() * 10)).join('');
       const text = (signed: boolean) => {
         const sign = signed && next() < 0.4 ? '-' : '';
         const whole = digits(Math.floor(next() * 7));
         const fraction = digits(Math.floor(next() * 9));
-        const body = whole === '' && fraction === '' ? '0' : whole === '' ? `.${fraction}` : fraction === '' ? (next() < 0.5 ? whole : `${whole}.`) : `${whole}.${fraction}`;
+        const body =
+          whole === '' && fraction === ''
+            ? '0'
+            : whole === ''
+              ? `.${fraction}`
+              : fraction === ''
+                ? next() < 0.5
+                  ? whole
+                  : `${whole}.`
+                : `${whole}.${fraction}`;
         return `${sign}${body}${next() < 0.3 ? `e${Math.floor(next() * 41) - 20}` : ''}`;
       };
 
@@ -131,14 +187,21 @@ describe('decimal', () => {
 
         // Half of the values are made to sit on the grid, so that both answers are exercised.
         const k = Math.floor(next() * 21) - 10;
-        const value = next() < 0.5 ? text(true) : formatDecimal(add(must(origin), times(must(step), k)));
+        const value =
+          next() < 0.5 ? text(true) : formatDecimal(add(must(origin), times(must(step), k)));
         const expected = qOnGrid(qOf(value), qOf(origin), qOf(step));
-        expect(isOnGrid(must(value), must(origin), must(step)), `${value} from ${origin} by ${step}`).toBe(expected);
+        expect(
+          isOnGrid(must(value), must(origin), must(step)),
+          `${value} from ${origin} by ${step}`,
+        ).toBe(expected);
         onGrid += expected ? 1 : 0;
         for (const count of [-3, -1, 1, 2, 7]) {
           const written = formatDecimal(add(must(value), times(must(step), count)));
           expect(written, 'plain, with no trailing zeros').toMatch(/^-?\d+(?:\.\d*[1-9])?$/);
-          expect(qEqual(qOf(written), qSum(qOf(value), qTimes(qOf(step), count))), `${value} + ${count} x ${step} = ${written}`).toBe(true);
+          expect(
+            qEqual(qOf(written), qSum(qOf(value), qTimes(qOf(step), count))),
+            `${value} + ${count} x ${step} = ${written}`,
+          ).toBe(true);
         }
       }
 

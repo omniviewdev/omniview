@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { formatTime } from './formatTime';
 
-const at = (year: number, month: number, day: number, hour = 0, minute = 0, second = 0, millis = 0) =>
-  Date.UTC(year, month - 1, day, hour, minute, second, millis);
+const at = (
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millis = 0,
+) => Date.UTC(year, month - 1, day, hour, minute, second, millis);
 
 // 2026-11-16 14:03:07 UTC: winter in the northern zones, summer in Auckland.
 const INSTANT = at(2026, 11, 16, 14, 3, 7);
@@ -33,27 +40,47 @@ describe('formatTime: the wall clock of a zone at an instant', () => {
   });
 
   it('reads midnight as 00, never 24', () => {
-    expect(formatTime(at(2026, 6, 1, 4, 0, 0), 'datetime', 'America/New_York')).toBe('2026-06-01 00:00:00');
+    expect(formatTime(at(2026, 6, 1, 4, 0, 0), 'datetime', 'America/New_York')).toBe(
+      '2026-06-01 00:00:00',
+    );
   });
 
   describe('across a daylight-saving change', () => {
     it('skips the spring hour in New York: 01:59:59 then 03:00:00', () => {
-      expect(formatTime(at(2026, 3, 8, 6, 59, 59), 'datetime', 'America/New_York')).toBe('2026-03-08 01:59:59');
-      expect(formatTime(at(2026, 3, 8, 7, 0, 0), 'datetime', 'America/New_York')).toBe('2026-03-08 03:00:00');
+      expect(formatTime(at(2026, 3, 8, 6, 59, 59), 'datetime', 'America/New_York')).toBe(
+        '2026-03-08 01:59:59',
+      );
+      expect(formatTime(at(2026, 3, 8, 7, 0, 0), 'datetime', 'America/New_York')).toBe(
+        '2026-03-08 03:00:00',
+      );
     });
 
     it('says the autumn hour twice in New York: 01:59:59 and then 01:00:00 again', () => {
-      expect(formatTime(at(2026, 11, 1, 5, 59, 59), 'datetime', 'America/New_York')).toBe('2026-11-01 01:59:59');
-      expect(formatTime(at(2026, 11, 1, 6, 0, 0), 'datetime', 'America/New_York')).toBe('2026-11-01 01:00:00');
-      expect(formatTime(at(2026, 11, 1, 7, 0, 0), 'datetime', 'America/New_York')).toBe('2026-11-01 02:00:00');
+      expect(formatTime(at(2026, 11, 1, 5, 59, 59), 'datetime', 'America/New_York')).toBe(
+        '2026-11-01 01:59:59',
+      );
+      expect(formatTime(at(2026, 11, 1, 6, 0, 0), 'datetime', 'America/New_York')).toBe(
+        '2026-11-01 01:00:00',
+      );
+      expect(formatTime(at(2026, 11, 1, 7, 0, 0), 'datetime', 'America/New_York')).toBe(
+        '2026-11-01 02:00:00',
+      );
     });
 
     it('moves a European zone on its own date, not on the date New York moves', () => {
       // Europe changes on the last Sunday of March (the 29th in 2026), the United States on the second (the 8th).
-      expect(formatTime(at(2026, 3, 29, 0, 59, 59), 'datetime', 'Europe/London')).toBe('2026-03-29 00:59:59');
-      expect(formatTime(at(2026, 3, 29, 1, 0, 0), 'datetime', 'Europe/London')).toBe('2026-03-29 02:00:00');
-      expect(formatTime(at(2026, 3, 10, 12, 0, 0), 'datetime', 'Europe/London')).toBe('2026-03-10 12:00:00');
-      expect(formatTime(at(2026, 3, 10, 12, 0, 0), 'datetime', 'America/New_York')).toBe('2026-03-10 08:00:00');
+      expect(formatTime(at(2026, 3, 29, 0, 59, 59), 'datetime', 'Europe/London')).toBe(
+        '2026-03-29 00:59:59',
+      );
+      expect(formatTime(at(2026, 3, 29, 1, 0, 0), 'datetime', 'Europe/London')).toBe(
+        '2026-03-29 02:00:00',
+      );
+      expect(formatTime(at(2026, 3, 10, 12, 0, 0), 'datetime', 'Europe/London')).toBe(
+        '2026-03-10 12:00:00',
+      );
+      expect(formatTime(at(2026, 3, 10, 12, 0, 0), 'datetime', 'America/New_York')).toBe(
+        '2026-03-10 08:00:00',
+      );
     });
 
     it('moves the day with the zone across midnight', () => {
@@ -66,7 +93,12 @@ describe('formatTime: the wall clock of a zone at an instant', () => {
     it('reads the wall clock of the viewer', () => {
       // The viewer's zone is read from the `Date` getters; the same zone, named through `Intl`, must say the same.
       const viewer = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      for (const instant of [INSTANT, at(2026, 3, 8, 7, 0, 0), at(2026, 11, 1, 6, 0, 0), at(2026, 6, 30, 23, 59, 59)]) {
+      for (const instant of [
+        INSTANT,
+        at(2026, 3, 8, 7, 0, 0),
+        at(2026, 11, 1, 6, 0, 0),
+        at(2026, 6, 30, 23, 59, 59),
+      ]) {
         expect(formatTime(instant, 'datetime')).toBe(formatTime(instant, 'datetime', viewer));
       }
     });

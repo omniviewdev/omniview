@@ -11,10 +11,26 @@ import type { CanvasEdge, CanvasNode, GraphGroup } from './types';
 
 const EPS = 1e-6;
 
-const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'item', label: id, step: 1, state: 'present', ...more });
-const line = (from: string, to: string, role: CanvasEdge['role'] = 'flow', id = `${from}>${to}`): CanvasEdge => ({ id, from, to, role, state: 'present' });
+const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({
+  id,
+  kind: 'item',
+  label: id,
+  step: 1,
+  state: 'present',
+  ...more,
+});
+const line = (
+  from: string,
+  to: string,
+  role: CanvasEdge['role'] = 'flow',
+  id = `${from}>${to}`,
+): CanvasEdge => ({ id, from, to, role, state: 'present' });
 
-function layOut(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], options: FlowOptions): GraphLayout {
+function layOut(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  options: FlowOptions,
+): GraphLayout {
   return layoutGraph(buildModel(nodes, edges, undefined, false), 'flow', 0, undefined, options);
 }
 
@@ -33,7 +49,12 @@ function cutsBox(a: GraphPoint, b: GraphPoint, box: GraphRect): boolean {
   const x1 = box.x1 - EPS;
   const y0 = box.y0 + EPS;
   const y1 = box.y1 - EPS;
-  if (Math.max(a.x, b.x) <= x0 || Math.min(a.x, b.x) >= x1 || Math.max(a.y, b.y) <= y0 || Math.min(a.y, b.y) >= y1) {
+  if (
+    Math.max(a.x, b.x) <= x0 ||
+    Math.min(a.x, b.x) >= x1 ||
+    Math.max(a.y, b.y) <= y0 ||
+    Math.min(a.y, b.y) >= y1
+  ) {
     return false;
   }
 
@@ -56,7 +77,10 @@ function expectClearSpine(layout: GraphLayout, edges: readonly CanvasEdge[]): vo
     }
 
     const points = pathPolyline(route.path);
-    if (points.length < 2 || points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) {
+    if (
+      points.length < 2 ||
+      points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))
+    ) {
       throw new Error(`${id} has no drawable path`);
     }
 
@@ -65,7 +89,9 @@ function expectClearSpine(layout: GraphLayout, edges: readonly CanvasEdge[]): vo
       const b = points.at(i)!;
       for (const obstacle of layout.nodes) {
         if (obstacle.id !== from && obstacle.id !== to && cutsBox(a, b, obstacle.box)) {
-          throw new Error(`${id} cuts ${obstacle.id} between (${a.x}, ${a.y}) and (${b.x}, ${b.y})`);
+          throw new Error(
+            `${id} cuts ${obstacle.id} between (${a.x}, ${a.y}) and (${b.x}, ${b.y})`,
+          );
         }
       }
     }
@@ -76,13 +102,21 @@ function expectPort(point: GraphPoint, box: GraphRect): void {
   expect(point.x).toBeGreaterThanOrEqual(box.x0 - EPS);
   expect(point.x).toBeLessThanOrEqual(box.x1 + EPS);
   expect(point.y).toBeGreaterThanOrEqual(box.y0 - EPS);
-  expect(Math.min(Math.abs(point.x - box.x0), Math.abs(point.x - box.x1), Math.abs(point.y - box.y0), Math.abs(point.y - box.y1))).toBeLessThan(EPS);
+  expect(
+    Math.min(
+      Math.abs(point.x - box.x0),
+      Math.abs(point.x - box.x1),
+      Math.abs(point.y - box.y0),
+      Math.abs(point.y - box.y1),
+    ),
+  ).toBeLessThan(EPS);
 }
 
 describe.each(['right', 'down'] as const)('flow routing, direction %s', (direction) => {
-  const { main, cross, start, end, low, high } = direction === 'right'
-    ? { main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const
-    : { main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const;
+  const { main, cross, start, end, low, high } =
+    direction === 'right'
+      ? ({ main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const)
+      : ({ main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const);
   const wideAcross = direction === 'right' ? 0.1 : 24;
   const narrowAcross = direction === 'right' ? 4 : 0.25;
 
@@ -95,10 +129,21 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
   }
 
   it('shares the trunk and the owning port for both a fan-out and a fan-in', () => {
-    const nodes = ['root', 'leaf-a', 'leaf-b', 'branch-a', 'branch-b', 'sink'].map((id) => node(id));
-    const edges = [line('root', 'leaf-a', 'hierarchy'), line('root', 'leaf-b', 'hierarchy'), line('branch-a', 'sink'), line('branch-b', 'sink')];
+    const nodes = ['root', 'leaf-a', 'leaf-b', 'branch-a', 'branch-b', 'sink'].map((id) =>
+      node(id),
+    );
+    const edges = [
+      line('root', 'leaf-a', 'hierarchy'),
+      line('root', 'leaf-b', 'hierarchy'),
+      line('branch-a', 'sink'),
+      line('branch-b', 'sink'),
+    ];
     const model = buildModel(nodes, edges, undefined, false);
-    const layout = layoutGraph(model, 'flow', 0, undefined, { direction, groups: [], aspect: wideAcross });
+    const layout = layoutGraph(model, 'flow', 0, undefined, {
+      direction,
+      groups: [],
+      aspect: wideAcross,
+    });
     const fanOut = pathOf(layout, 'root>leaf-a');
     const otherLeaf = pathOf(layout, 'root>leaf-b');
     const fanIn = pathOf(layout, 'branch-a>sink');
@@ -116,29 +161,44 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
 
     const scene = buildScene(model, layout, {}, new Map(), String);
     expect(scene.edges.find(({ id }) => id === 'root>leaf-a')!.arrow).toBeUndefined();
-    expect(scene.edges.find(({ id }) => id === 'branch-a>sink')!.arrow?.at(0)).toEqual(fanIn.points.at(-1));
+    expect(scene.edges.find(({ id }) => id === 'branch-a>sink')!.arrow?.at(0)).toEqual(
+      fanIn.points.at(-1),
+    );
   });
 
   it('orders distinct ports on both faces by the opposite node, not by edge ID', () => {
     const entries = ['entry-a', 'entry-b', 'entry-c'];
     const exits = ['exit-a', 'exit-b', 'exit-c'];
-    const nodes = [...entries.map((id) => node(id, { tier: 0 })), node('hub', { tier: 1 }), ...exits.map((id) => node(id, { tier: 2 }))];
+    const nodes = [
+      ...entries.map((id) => node(id, { tier: 0 })),
+      node('hub', { tier: 1 }),
+      ...exits.map((id) => node(id, { tier: 2 })),
+    ];
     const edges = [
       ...entries.map((id, i) => line(id, 'hub', 'reference', `in-${entries.length - i}`)),
       ...exits.map((id, i) => line('hub', id, 'reference', `out-${exits.length - i}`)),
     ];
-    const lanes = [{ tier: 0, label: 'Entry' }, { tier: 1, label: 'Middle' }, { tier: 2, label: 'Exit' }];
+    const lanes = [
+      { tier: 0, label: 'Entry' },
+      { tier: 1, label: 'Middle' },
+      { tier: 2, label: 'Exit' },
+    ];
     const layout = layOut(nodes, edges, { direction, groups: [], lanes, aspect: wideAcross });
     const hub = layout.byId.get('hub')!;
-    for (const [prefix, partners, at, face] of [['in', entries, -1, start], ['out', exits, 0, end]] as const) {
-      const ordered = partners.map((id, i) => {
-        const path = pathOf(layout, `${prefix}-${partners.length - i}`);
-        expect(path.kind).toBe('curve');
-        const port = path.points.at(at)!;
-        expectPort(port, hub.box);
-        expect(port[main]).toBeCloseTo(hub.box[face]);
-        return { otherCross: layout.byId.get(id)![cross], portCross: port[cross] };
-      }).sort((a, b) => a.otherCross - b.otherCross);
+    for (const [prefix, partners, at, face] of [
+      ['in', entries, -1, start],
+      ['out', exits, 0, end],
+    ] as const) {
+      const ordered = partners
+        .map((id, i) => {
+          const path = pathOf(layout, `${prefix}-${partners.length - i}`);
+          expect(path.kind).toBe('curve');
+          const port = path.points.at(at)!;
+          expectPort(port, hub.box);
+          expect(port[main]).toBeCloseTo(hub.box[face]);
+          return { otherCross: layout.byId.get(id)![cross], portCross: port[cross] };
+        })
+        .sort((a, b) => a.otherCross - b.otherCross);
 
       for (let i = 1; i < ordered.length; i += 1) {
         expect(ordered.at(i)!.portCross).toBeGreaterThan(ordered.at(i - 1)!.portCross);
@@ -156,7 +216,11 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     const path = pathOf(layout, 'a>z');
     expect(path.kind).toBe('curve');
     const points = pathPolyline(path);
-    expect(points.some((point) => point[main] < obstacle.box[start] - EPS || point[main] > obstacle.box[end] + EPS)).toBe(true);
+    expect(
+      points.some(
+        (point) => point[main] < obstacle.box[start] - EPS || point[main] > obstacle.box[end] + EPS,
+      ),
+    ).toBe(true);
     expect(points.some((b, i) => i > 0 && cutsBox(points.at(i - 1)!, b, obstacle.box))).toBe(false);
   });
 
@@ -167,7 +231,10 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     expect(layout.flow!.reversed).toEqual(new Set(['d>a']));
     const middle = layout.flow!.bands.slice(1, -1);
     expect(middle.map(({ rank }) => rank)).toEqual([1, 2]);
-    for (const [from, to] of [['a', 'd'], ['d', 'a']] as const) {
+    for (const [from, to] of [
+      ['a', 'd'],
+      ['d', 'a'],
+    ] as const) {
       const id = `${from}>${to}`;
       const { route } = layout.edges.find((edge) => edge.id === id)!;
       expect(route.path.kind).toBe('elbow');
@@ -181,7 +248,11 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
           }
 
           const a = points.at(i - 1)!;
-          return Math.abs(a[cross] - b[cross]) < EPS && Math.min(a[main], b[main]) <= band.start + EPS && Math.max(a[main], b[main]) >= band.end - EPS;
+          return (
+            Math.abs(a[cross] - b[cross]) < EPS &&
+            Math.min(a[main], b[main]) <= band.start + EPS &&
+            Math.max(a[main], b[main]) >= band.end - EPS
+          );
         });
         expect(crossesBand, `${id} traverses rank ${band.rank}`).toBe(true);
       }
@@ -211,20 +282,35 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
 
   it('gives each of several self-loops on one card its own enclosing path', () => {
     const item = node('item');
-    const alone = pathOf(layOut([item], [line(item.id, item.id, 'flow', 'a')], { direction, groups: [] }), 'a');
-    const layout = layOut([item], [line(item.id, item.id, 'flow', 'a'), { ...line(item.id, item.id, 'flow', 'b'), state: 'removed' }], { direction, groups: [] });
+    const alone = pathOf(
+      layOut([item], [line(item.id, item.id, 'flow', 'a')], { direction, groups: [] }),
+      'a',
+    );
+    const layout = layOut(
+      [item],
+      [
+        line(item.id, item.id, 'flow', 'a'),
+        { ...line(item.id, item.id, 'flow', 'b'), state: 'removed' },
+      ],
+      { direction, groups: [] },
+    );
     const first = pathOf(layout, 'a');
     const second = pathOf(layout, 'b');
     expect(first).toEqual(alone);
     expect(second.points).not.toEqual(first.points);
-    const reach = (path: GraphScenePath) => Math.max(...pathPolyline(path).map((point) => point[main]));
+    const reach = (path: GraphScenePath) =>
+      Math.max(...pathPolyline(path).map((point) => point[main]));
     expect(reach(second)).toBeGreaterThan(reach(first));
   });
 
   it('keeps every endpoint of five nested self-loops on the card face', () => {
     const item = node('item');
     const ids = ['a', 'b', 'c', 'd', 'e'];
-    const layout = layOut([item], ids.map((id) => line(item.id, item.id, 'flow', id)), { direction, groups: [] });
+    const layout = layOut(
+      [item],
+      ids.map((id) => line(item.id, item.id, 'flow', id)),
+      { direction, groups: [] },
+    );
     const { box } = layout.byId.get(item.id)!;
     const paths = ids.map((id) => pathOf(layout, id));
     for (const path of paths) {
@@ -249,7 +335,13 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
 
   it('routes a reference around a whole row of cards when each single-side detour hits a sibling', () => {
     const nodes = ['a', 'b1', 'b2', 'b3', 't'].map((id) => node(id));
-    const edges = [line('a', 'b1', 'flow', 'a1'), line('a', 'b2', 'flow', 'a2'), line('a', 'b3', 'flow', 'a3'), line('b2', 't', 'flow', 'z'), line('a', 't', 'reference', 'm')];
+    const edges = [
+      line('a', 'b1', 'flow', 'a1'),
+      line('a', 'b2', 'flow', 'a2'),
+      line('a', 'b3', 'flow', 'a3'),
+      line('b2', 't', 'flow', 'z'),
+      line('a', 't', 'reference', 'm'),
+    ];
     const layout = layOut(nodes, edges, { direction, groups: [], aspect: 4 });
     const row = ['b1', 'b2', 'b3'].map((id) => layout.byId.get(id)!);
     expect(new Set(row.map((card) => card[main])).size).toBe(1);
@@ -260,7 +352,10 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
   });
 
   it('meets a dot at its circle, not at the label room around it', () => {
-    const nodes = [node('start'), node('dot', { form: 'dot', label: 'a-long-dot-label-of-26-chars' })];
+    const nodes = [
+      node('start'),
+      node('dot', { form: 'dot', label: 'a-long-dot-label-of-26-chars' }),
+    ];
     const layout = layOut(nodes, [line('start', 'dot')], { direction, groups: [] });
     const placed = layout.byId.get('dot')!;
     const path = pathOf(layout, 'start>dot');
@@ -295,10 +390,22 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
   });
 
   it('routes across packed frames whose physical order differs from their rank order', () => {
-    const groups = [{ id: 'first', label: 'First', arrange: 'packed' }, { id: 'second', label: 'Second', arrange: 'packed' }] as const;
-    const nodes = [node('a', { groupId: 'first' }), node('b', { groupId: 'first' }), node('u', { groupId: 'second' }), node('v', { groupId: 'second' })];
+    const groups = [
+      { id: 'first', label: 'First', arrange: 'packed' },
+      { id: 'second', label: 'Second', arrange: 'packed' },
+    ] as const;
+    const nodes = [
+      node('a', { groupId: 'first' }),
+      node('b', { groupId: 'first' }),
+      node('u', { groupId: 'second' }),
+      node('v', { groupId: 'second' }),
+    ];
     const edges = [line('a', 'b'), line('u', 'v'), line('v', 'a')];
-    const layout = layOut(nodes, edges, { direction, groups, aspect: direction === 'right' ? 20 : 0.05 });
+    const layout = layOut(nodes, edges, {
+      direction,
+      groups,
+      aspect: direction === 'right' ? 20 : 0.05,
+    });
     expect(layout.flow!.rank.get('v')!).toBeLessThan(layout.flow!.rank.get('a')!);
     expect(layout.byId.get('v')![main]).toBeGreaterThan(layout.byId.get('a')![main]);
     expectClearSpine(layout, edges);
@@ -307,7 +414,11 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
   it('reaches children on later wrapped rows without running through earlier rows', () => {
     const leaves = Array.from({ length: 18 }, (_, i) => node(`leaf-${i}`));
     const edges = leaves.map(({ id }) => line('root', id));
-    const layout = layOut([node('root'), ...leaves], edges, { direction, groups: [], aspect: narrowAcross });
+    const layout = layOut([node('root'), ...leaves], edges, {
+      direction,
+      groups: [],
+      aspect: narrowAcross,
+    });
     expect(new Set(leaves.map(({ id }) => layout.flow!.rank.get(id)))).toEqual(new Set([1]));
     expect(new Set(leaves.map(({ id }) => layout.byId.get(id)![main])).size).toBeGreaterThan(1);
     expectClearSpine(layout, edges);
@@ -316,23 +427,44 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
   it('carries the number of original bundled connections on the one drawn path', () => {
     const shaped = shapeGraph({
       nodes: ['a', 'b', 'c'].map((id) => node(id)),
-      edges: [line('a', 'b', 'flow', 'first'), line('a', 'b', 'flow', 'second'), line('a', 'b', 'flow', 'third'), line('a', 'c')],
+      edges: [
+        line('a', 'b', 'flow', 'first'),
+        line('a', 'b', 'flow', 'second'),
+        line('a', 'b', 'flow', 'third'),
+        line('a', 'c'),
+      ],
     });
     const { nodes, edges, groups, bundles } = shaped;
     const model = buildModel(nodes, edges, undefined, false);
     const layout = layoutGraph(model, 'flow', 0, undefined, { direction, groups, bundles });
     const scene = buildScene(model, layout, {}, new Map(), String);
-    expect(scene.edges.map(({ to, path }) => [to, path.count ?? 1]).sort()).toEqual([['b', 3], ['c', 1]]);
+    expect(scene.edges.map(({ to, path }) => [to, path.count ?? 1]).sort()).toEqual([
+      ['b', 3],
+      ['c', 1],
+    ]);
   });
 
   it('widens a congested gap and gives its overlapping rails at least 8 px of separation', () => {
-    const groups: readonly GraphGroup[] = [{ id: 'first', label: 'First', arrange: 'aligned' }, { id: 'second', label: 'Second', arrange: 'aligned' }];
-    const sources = Array.from({ length: 14 }, (_, i) => node(`source-${i}`, { groupId: 'first', tier: 0 }));
-    const targets = Array.from({ length: 14 }, (_, i) => node(`target-${i}`, { groupId: 'second', tier: 1 }));
-    const anchors = [node('first-anchor', { groupId: 'first', tier: 1 }), node('second-anchor', { groupId: 'second', tier: 0 })];
+    const groups: readonly GraphGroup[] = [
+      { id: 'first', label: 'First', arrange: 'aligned' },
+      { id: 'second', label: 'Second', arrange: 'aligned' },
+    ];
+    const sources = Array.from({ length: 14 }, (_, i) =>
+      node(`source-${i}`, { groupId: 'first', tier: 0 }),
+    );
+    const targets = Array.from({ length: 14 }, (_, i) =>
+      node(`target-${i}`, { groupId: 'second', tier: 1 }),
+    );
+    const anchors = [
+      node('first-anchor', { groupId: 'first', tier: 1 }),
+      node('second-anchor', { groupId: 'second', tier: 0 }),
+    ];
     const nodes = [...sources, ...targets, ...anchors];
     const edges = sources.map(({ id }, i) => line(id, targets.at(i)!.id));
-    const lanes = [{ tier: 0, label: 'First' }, { tier: 1, label: 'Second' }];
+    const lanes = [
+      { tier: 0, label: 'First' },
+      { tier: 1, label: 'Second' },
+    ];
     const options = { direction, groups, lanes, aspect: wideAcross };
     const light = layOut(nodes, edges.slice(0, 1), options);
     const crowded = layOut(nodes, edges, options);
@@ -345,24 +477,32 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
     const second = crowded.groups!.at(1)!.box;
     expect(first[high]).toBeLessThanOrEqual(second[low]);
     const across = (first[high] + second[low]) / 2;
-    const tracks = edges.map(({ id, from, to }) => {
-      const { points } = pathOf(crowded, id);
-      expectPort(points.at(0)!, crowded.byId.get(from)!.box);
-      expectPort(points.at(-1)!, crowded.byId.get(to)!.box);
-      const rail = points.find((b, i) => {
-        if (i === 0) {
-          return false;
+    const tracks = edges
+      .map(({ id, from, to }) => {
+        const { points } = pathOf(crowded, id);
+        expectPort(points.at(0)!, crowded.byId.get(from)!.box);
+        expectPort(points.at(-1)!, crowded.byId.get(to)!.box);
+        const rail = points.find((b, i) => {
+          if (i === 0) {
+            return false;
+          }
+
+          const a = points.at(i - 1)!;
+          return (
+            a[main] === b[main] &&
+            b[main] > gapStart &&
+            b[main] < gapEnd &&
+            Math.min(a[cross], b[cross]) < across &&
+            Math.max(a[cross], b[cross]) > across
+          );
+        });
+        if (rail === undefined) {
+          throw new Error(`${id} has no rail in the widened gap`);
         }
 
-        const a = points.at(i - 1)!;
-        return a[main] === b[main] && b[main] > gapStart && b[main] < gapEnd && Math.min(a[cross], b[cross]) < across && Math.max(a[cross], b[cross]) > across;
-      });
-      if (rail === undefined) {
-        throw new Error(`${id} has no rail in the widened gap`);
-      }
-
-      return rail[main];
-    }).sort((a, b) => a - b);
+        return rail[main];
+      })
+      .sort((a, b) => a - b);
 
     for (let i = 1; i < tracks.length; i += 1) {
       expect(tracks.at(i)! - tracks.at(i - 1)!).toBeGreaterThanOrEqual(8 - EPS);
@@ -373,20 +513,52 @@ describe.each(['right', 'down'] as const)('flow routing, direction %s', (directi
 
   it('reopens a failed curve track, then the original curve at a fractional clearance boundary', () => {
     const edges = [line('a', 'z', 'reference')];
-    const options = { direction, groups: [], lanes: [{ tier: 0, label: 'Start' }, { tier: 1, label: 'Middle' }, { tier: 2, label: 'End' }] };
-    const layout = layOut([node('a', { tier: 0 }), node('first', { tier: 1 }), node('second', { tier: 1 }), node('z', { tier: 2 })], edges, options);
+    const options = {
+      direction,
+      groups: [],
+      lanes: [
+        { tier: 0, label: 'Start' },
+        { tier: 1, label: 'Middle' },
+        { tier: 2, label: 'End' },
+      ],
+    };
+    const layout = layOut(
+      [
+        node('a', { tier: 0 }),
+        node('first', { tier: 1 }),
+        node('second', { tier: 1 }),
+        node('z', { tier: 2 }),
+      ],
+      edges,
+      options,
+    );
     const placed = (id: string, along: number, across: number) => {
       const x = direction === 'right' ? along : across;
       const y = direction === 'right' ? across : along;
-      return { ...layout.byId.get(id)!, x, y, box: { x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 } };
+      return {
+        ...layout.byId.get(id)!,
+        x,
+        y,
+        box: { x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 },
+      };
     };
 
     // (31.8 + 1) - 1 rounds below 31.8. The open boundary belongs to the
     // obstacle, so a line at 31.8 + 1 must still take the direct route.
     const centre = 31.8 + 1;
     const drawing = (face: number, second: number) => {
-      const cards = [placed('a', 24, centre), placed('first', 100, face - 16), placed('second', 200, second), placed('z', 376, centre)];
-      return { edges, options, flow: layout.flow!, byId: new Map(cards.map((card) => [card.id, card])) };
+      const cards = [
+        placed('a', 24, centre),
+        placed('first', 100, face - 16),
+        placed('second', 200, second),
+        placed('z', 376, centre),
+      ];
+      return {
+        edges,
+        options,
+        flow: layout.flow!,
+        byId: new Map(cards.map((card) => [card.id, card])),
+      };
     };
 
     const tangent = drawing(31.8, 62);

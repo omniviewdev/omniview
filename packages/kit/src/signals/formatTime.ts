@@ -10,7 +10,8 @@ function dayOf({ year, month, day }: Civil): string {
   return `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}`;
 }
 
-const clockOf = ({ hour, minute, second }: Civil): string => `${two(hour)}:${two(minute)}:${two(second)}`;
+const clockOf = ({ hour, minute, second }: Civil): string =>
+  `${two(hour)}:${two(minute)}:${two(second)}`;
 
 /**
  * The wall clock of the viewer, from the `Date` getters: the engine follows its own zone, including a change of it while the window is
@@ -45,7 +46,8 @@ export function formatTime(at: number, style: TimeStyle = 'datetime', zone?: str
     return '';
   }
 
-  const civil = zone === undefined || zone === '' ? viewerCivil(at) : civilOf(at, resolveZone('local', zone));
+  const civil =
+    zone === undefined || zone === '' ? viewerCivil(at) : civilOf(at, resolveZone('local', zone));
   switch (style) {
     case 'time':
       return clockOf(civil);

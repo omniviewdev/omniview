@@ -102,7 +102,11 @@ function absorber(columns: readonly FitInput[]): FlexColumn | undefined {
   return sized ?? locked;
 }
 
-export function planFit(columns: readonly FitInput[], available: number, options: FitOptions = {}): FitPlan {
+export function planFit(
+  columns: readonly FitInput[],
+  available: number,
+  options: FitOptions = {},
+): FitPlan {
   const stretch = options.stretch ?? true;
   if (columns.length === 0) {
     return { widths: [], total: 0, scroll: false, floor: 'read', pinned: [], offsets: [], end: -1 };
@@ -117,7 +121,8 @@ export function planFit(columns: readonly FitInput[], available: number, options
       flex.push({ index, input });
     }
   });
-  const sumOf = (pick: (input: FitInput) => number) => flex.reduce((total, column) => total + pick(column.input), 0);
+  const sumOf = (pick: (input: FitInput) => number) =>
+    flex.reduce((total, column) => total + pick(column.input), 0);
   const minOf = (input: FitInput) => Math.min(input.natural, input.min);
   const readOf = (input: FitInput) => Math.min(input.natural, input.read);
   const naturalTotal = fixedTotal + sumOf((input) => input.natural);
@@ -127,7 +132,13 @@ export function planFit(columns: readonly FitInput[], available: number, options
     const widths = columns.map((input) => input.natural);
     // Until the container imposes a limit, keep the leading pins. A table
     // with room then fits its widths without rebuilding its rows.
-    return { widths, total: naturalTotal, scroll: false, floor: 'read', ...pinPlan(columns, widths, Infinity, false) };
+    return {
+      widths,
+      total: naturalTotal,
+      scroll: false,
+      floor: 'read',
+      ...pinPlan(columns, widths, Infinity, false),
+    };
   }
 
   const scroll = fixedTotal + sumOf(minOf) > available;
@@ -153,7 +164,10 @@ export function planFit(columns: readonly FitInput[], available: number, options
   } else {
     let need = naturalTotal - available;
     // The text columns give up the deficit first, then the identity column.
-    for (const group of [flex.filter((column) => column.input.kind === 'flex'), flex.filter((column) => column.input.kind === 'id')]) {
+    for (const group of [
+      flex.filter((column) => column.input.kind === 'flex'),
+      flex.filter((column) => column.input.kind === 'id'),
+    ]) {
       const room = group.reduce((total, { input }) => total + input.natural - floorOf(input), 0);
       const taken = Math.min(need, room);
       if (taken > 0) {
@@ -166,7 +180,11 @@ export function planFit(columns: readonly FitInput[], available: number, options
     }
   }
 
-  const widths = wholePixels(real, sharing, scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)));
+  const widths = wholePixels(
+    real,
+    sharing,
+    scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)),
+  );
   if (scroll) {
     // A table that scrolls always gives its identity the full floor, so the identity shows its text in every row.
     for (const { index, input } of flex) {
@@ -178,11 +196,23 @@ export function planFit(columns: readonly FitInput[], available: number, options
 
   const total = widths.reduce((sum, width) => sum + width, 0);
   const pins = pinPlan(columns, widths, available, scroll);
-  return { widths, total, scroll, floor, pinned: pins.pinned, offsets: pins.offsets, end: pins.end };
+  return {
+    widths,
+    total,
+    scroll,
+    floor,
+    pinned: pins.pinned,
+    offsets: pins.offsets,
+    end: pins.end,
+  };
 }
 
 /** Whole pixels. With a `target` the widths add up to it: the columns with the largest fractions take the spare pixels. */
-function wholePixels(real: readonly number[], sharing: readonly FlexColumn[], target: number | undefined): number[] {
+function wholePixels(
+  real: readonly number[],
+  sharing: readonly FlexColumn[],
+  target: number | undefined,
+): number[] {
   const widths = real.map((width) => Math.floor(width));
   if (target === undefined) {
     return real.map((width) => Math.round(width));
@@ -210,14 +240,23 @@ function wholePixels(real: readonly number[], sharing: readonly FlexColumn[], ta
  * scrolls: the column of commands, while it leaves `PIN_RESERVE` px for the rest. When it and the start pins together would leave less, the commands stay
  * and the start pins go: a row whose buttons cannot be reached cannot be used.
  */
-function pinPlan(columns: readonly FitInput[], widths: readonly number[], available: number, scroll: boolean): { pinned: boolean[]; offsets: number[]; end: number } {
+function pinPlan(
+  columns: readonly FitInput[],
+  widths: readonly number[],
+  available: number,
+  scroll: boolean,
+): { pinned: boolean[]; offsets: number[]; end: number } {
   const pinned = columns.map(() => false);
   const offsets = columns.map(() => 0);
   const widthOf = (index: number) => widths[index] ?? 0;
   const identity = columns.findIndex((column) => column.kind === 'id');
-  const leading = identity < 0 || identity > PIN_REACH ? [] : Array.from({ length: identity + 1 }, (_, index) => index);
+  const leading =
+    identity < 0 || identity > PIN_REACH
+      ? []
+      : Array.from({ length: identity + 1 }, (_, index) => index);
   const utility = leading.filter((index) => index === identity || columns[index]?.utility === true);
-  const sumOf = (indexes: readonly number[]) => indexes.reduce((total, index) => total + widthOf(index), 0);
+  const sumOf = (indexes: readonly number[]) =>
+    indexes.reduce((total, index) => total + widthOf(index), 0);
   let group: readonly number[] = [];
   if (sumOf(leading) <= available * PIN_SHARE) {
     group = leading;
@@ -226,7 +265,10 @@ function pinPlan(columns: readonly FitInput[], widths: readonly number[], availa
   }
 
   const last = columns.length - 1;
-  const end = scroll && columns[last]?.trailing === true && widthOf(last) <= available - PIN_RESERVE ? last : -1;
+  const end =
+    scroll && columns[last]?.trailing === true && widthOf(last) <= available - PIN_RESERVE
+      ? last
+      : -1;
   if (end >= 0 && sumOf(group) + widthOf(end) > available - PIN_RESERVE) {
     group = [];
   }

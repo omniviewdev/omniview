@@ -29,8 +29,23 @@ function BrandMarkBox({ brand, icon, tone, size = 20, plate = false, ...rest }: 
   const { onLight, onDark, onPlate } = brandMarkArtwork(brand);
   if (plate) {
     return (
-      <span {...dataAttributes(rest)} className={styles.root} aria-hidden="true" data-ov-brand={brand} data-ov-size={size} data-ov-plate="">
-        <img className={styles.plate} src={onPlate} alt="" width={size} height={size} decoding="async" draggable={false} />
+      <span
+        {...dataAttributes(rest)}
+        className={styles.root}
+        aria-hidden="true"
+        data-ov-brand={brand}
+        data-ov-size={size}
+        data-ov-plate=""
+      >
+        <img
+          className={styles.plate}
+          src={onPlate}
+          alt=""
+          width={size}
+          height={size}
+          decoding="async"
+          draggable={false}
+        />
       </span>
     );
   }
@@ -38,9 +53,31 @@ function BrandMarkBox({ brand, icon, tone, size = 20, plate = false, ...rest }: 
   const side = size === 24 ? 20 : 16;
   // The two versions are both in the document and the theme shows one (BrandMark.module.css): the part reads no theme, so it draws with or without a provider.
   return (
-    <span {...dataAttributes(rest)} className={styles.root} aria-hidden="true" data-ov-brand={brand} data-ov-size={size}>
-      <img className={styles.onDark} src={onDark} alt="" width={side} height={side} decoding="async" draggable={false} />
-      <img className={styles.onLight} src={onLight} alt="" width={side} height={side} decoding="async" draggable={false} />
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      aria-hidden="true"
+      data-ov-brand={brand}
+      data-ov-size={size}
+    >
+      <img
+        className={styles.onDark}
+        src={onDark}
+        alt=""
+        width={side}
+        height={side}
+        decoding="async"
+        draggable={false}
+      />
+      <img
+        className={styles.onLight}
+        src={onLight}
+        alt=""
+        width={side}
+        height={side}
+        decoding="async"
+        draggable={false}
+      />
     </span>
   );
 }

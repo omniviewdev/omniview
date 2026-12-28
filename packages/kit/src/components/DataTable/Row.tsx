@@ -58,11 +58,29 @@ type RowProps<TRow> = {
 const INDENTS = 8;
 
 /** The indent, with its guides, and the chevron's place, before what the identity cell draws. */
-function Nested({ level, expandable, children }: { readonly level: number; readonly expandable: boolean; readonly children: ReactNode }) {
+function Nested({
+  level,
+  expandable,
+  children,
+}: {
+  readonly level: number;
+  readonly expandable: boolean;
+  readonly children: ReactNode;
+}) {
   return (
     <div className={styles.nest}>
-      {level > 1 ? <span className={styles.indent} style={{ '--_depth': Math.min(level - 1, INDENTS) }} aria-hidden="true" /> : null}
-      <span className={styles.disclosure} data-ov-toggle={expandable ? '' : undefined} aria-hidden="true">
+      {level > 1 ? (
+        <span
+          className={styles.indent}
+          style={{ '--_depth': Math.min(level - 1, INDENTS) }}
+          aria-hidden="true"
+        />
+      ) : null}
+      <span
+        className={styles.disclosure}
+        data-ov-toggle={expandable ? '' : undefined}
+        aria-hidden="true"
+      >
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
       </span>
       <div className={styles.content}>{children}</div>
@@ -74,38 +92,75 @@ function Nested({ level, expandable, children }: { readonly level: number; reado
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, menuLabel, sharesMenu, buttons, buttonRowName, rowKey, start, level, setSize, position: place, expanded, identity }: RowProps<TRow>) {
+function RowImpl<TRow>({
+  row,
+  index,
+  selected,
+  selectLabel,
+  selectReason,
+  selectReasonId,
+  columns,
+  pins,
+  menu,
+  menuLabel,
+  sharesMenu,
+  buttons,
+  buttonRowName,
+  rowKey,
+  start,
+  level,
+  setSize,
+  position: place,
+  expanded,
+  identity,
+}: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
-  const more = menu === undefined || menuLabel === undefined ? null : (
-    <button type="button" tabIndex={0} className={styles.menu} aria-label={menuLabel} data-ov-tip="Actions" {...menuTrigger(menu, rowKey)}>
-      <Icon name="ellipsis" />
-    </button>
-  );
-  const button = more === null || buttons === undefined ? more : (
-    <div className={styles.commands}>
-      {buttons.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          tabIndex={0}
-          className={styles.menu}
-          aria-label={`${item.label} for ${buttonRowName ?? ''}`}
-          aria-disabled={item.disabled === undefined ? undefined : 'true'}
-          aria-description={item.disabled}
-          data-ov-tip={item.disabled ?? item.label}
-          data-ov-row-button={item.id}
-          data-ov-destructive={item.destructive === true ? '' : undefined}
-        >
-          <Icon name={item.icon ?? 'circle-dot'} />
-        </button>
-      ))}
-      {more}
-    </div>
-  );
+  const more =
+    menu === undefined || menuLabel === undefined ? null : (
+      <button
+        type="button"
+        tabIndex={0}
+        className={styles.menu}
+        aria-label={menuLabel}
+        data-ov-tip="Actions"
+        {...menuTrigger(menu, rowKey)}
+      >
+        <Icon name="ellipsis" />
+      </button>
+    );
+  const button =
+    more === null || buttons === undefined ? (
+      more
+    ) : (
+      <div className={styles.commands}>
+        {buttons.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            tabIndex={0}
+            className={styles.menu}
+            aria-label={`${item.label} for ${buttonRowName ?? ''}`}
+            aria-disabled={item.disabled === undefined ? undefined : 'true'}
+            aria-description={item.disabled}
+            data-ov-tip={item.disabled ?? item.label}
+            data-ov-row-button={item.id}
+            data-ov-destructive={item.destructive === true ? '' : undefined}
+          >
+            <Icon name={item.icon ?? 'circle-dot'} />
+          </button>
+        ))}
+        {more}
+      </div>
+    );
   const cells = (
     <>
       {selected === undefined ? null : (
-        <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
+        <td
+          className={styles.cell}
+          data-ov-kind="select"
+          data-ov-pin={pins.pinned[0] ? 0 : undefined}
+          data-ov-edge={pins.edge === 0 ? '' : undefined}
+        >
           <input
             type="checkbox"
             tabIndex={0}
@@ -122,8 +177,19 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
-        const own = column.head ? <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider> : column.cell(row);
-        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{own}</Nested> : own;
+        const own = column.head ? (
+          <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider>
+        ) : (
+          column.cell(row)
+        );
+        const drawn =
+          position === identity && level !== undefined ? (
+            <Nested level={level} expandable={expanded !== undefined}>
+              {own}
+            </Nested>
+          ) : (
+            own
+          );
         return (
           <td
             key={column.id}
@@ -139,12 +205,23 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
             data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >
-            {sharesMenu && position === columns.length - 1 ? <div className={styles.commands}>{drawn}{button}</div> : drawn}
+            {sharesMenu && position === columns.length - 1 ? (
+              <div className={styles.commands}>
+                {drawn}
+                {button}
+              </div>
+            ) : (
+              drawn
+            )}
           </td>
         );
       })}
       {button === null || sharesMenu ? null : (
-        <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}>
+        <td
+          className={styles.cell}
+          data-ov-kind="menu"
+          data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}
+        >
           {button}
         </td>
       )}
@@ -191,7 +268,15 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
 }
 
 /** The one line that stands under an open row while its children load: as tall as a row, with a bar in the identity column. It is no row to focus or press. */
-export function LoadingRow<TRow>({ index, level, identity, columns, pins, selects, menu }: {
+export function LoadingRow<TRow>({
+  index,
+  level,
+  identity,
+  columns,
+  pins,
+  selects,
+  menu,
+}: {
   readonly index: number;
   readonly level: number;
   readonly identity: number;
@@ -202,12 +287,31 @@ export function LoadingRow<TRow>({ index, level, identity, columns, pins, select
 }) {
   const shift = selects ? 1 : 0;
   return (
-    <tr className={styles.row} aria-rowindex={index + 2} aria-level={level} aria-busy="true" data-ov-loading="">
-      {selects ? <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined} /> : null}
+    <tr
+      className={styles.row}
+      aria-rowindex={index + 2}
+      aria-level={level}
+      aria-busy="true"
+      data-ov-loading=""
+    >
+      {selects ? (
+        <td
+          className={styles.cell}
+          data-ov-kind="select"
+          data-ov-pin={pins.pinned[0] ? 0 : undefined}
+          data-ov-edge={pins.edge === 0 ? '' : undefined}
+        />
+      ) : null}
       {columns.map((column, position) => {
         const slot = position + shift;
         return (
-          <td key={column.id} className={styles.cell} data-ov-flexible={column.fit === 'fixed' ? undefined : ''} data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined} data-ov-edge={pins.edge === slot ? '' : undefined}>
+          <td
+            key={column.id}
+            className={styles.cell}
+            data-ov-flexible={column.fit === 'fixed' ? undefined : ''}
+            data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
+            data-ov-edge={pins.edge === slot ? '' : undefined}
+          >
             {position === identity ? (
               <Nested level={level} expandable={false}>
                 <span className={styles.hidden}>Loading</span>
@@ -217,7 +321,13 @@ export function LoadingRow<TRow>({ index, level, identity, columns, pins, select
           </td>
         );
       })}
-      {menu ? <td className={styles.cell} data-ov-kind="menu" data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined} /> : null}
+      {menu ? (
+        <td
+          className={styles.cell}
+          data-ov-kind="menu"
+          data-ov-pin={pins.end === columns.length + shift ? 'end' : undefined}
+        />
+      ) : null}
     </tr>
   );
 }

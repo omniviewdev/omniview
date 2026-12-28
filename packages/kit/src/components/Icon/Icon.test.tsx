@@ -18,17 +18,29 @@ describe('Icon', () => {
     const css = await readFile(path.join(import.meta.dirname, 'Icon.module.css'), 'utf8');
     rerender(<Icon name="loader-circle" motion="spin" />);
     expect(svg.getAttribute('data-ov-icon-motion')).toBe('spin');
-    const spin = '.root[data-ov-icon-motion=\'spin\']';
-    expect(declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${spin}`).animation).toContain('infinite');
-    const reduced = ':where(:root:not([data-ov-motion=\'normal\']))';
-    expect(declarationsOf(css, `${reduced} ${spin}`, 'prefers-reduced-motion: reduce').animation).toBe('none');
-    expect(declarationsOf(css, `${reduced} .pulse`, 'prefers-reduced-motion: reduce')['animation-duration']).toBe('0s');
+    const spin = ".root[data-ov-icon-motion='spin']";
+    expect(
+      declarationsOf(css, `:where(:root:not([data-ov-motion='reduced'])) ${spin}`).animation,
+    ).toContain('infinite');
+    const reduced = ":where(:root:not([data-ov-motion='normal']))";
+    expect(
+      declarationsOf(css, `${reduced} ${spin}`, 'prefers-reduced-motion: reduce').animation,
+    ).toBe('none');
+    expect(
+      declarationsOf(css, `${reduced} .pulse`, 'prefers-reduced-motion: reduce')[
+        'animation-duration'
+      ],
+    ).toBe('0s');
 
     rerender(<Icon name="loader-circle" motion="pulse" />);
     const artwork = svg.firstElementChild!;
     const active = artwork.getAttribute('class');
-    const prefixed = !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
-    fireEvent(artwork, new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }));
+    const prefixed =
+      !('AnimationEvent' in window) && 'WebkitAnimation' in document.documentElement.style;
+    fireEvent(
+      artwork,
+      new Event(prefixed ? 'webkitAnimationEnd' : 'animationend', { bubbles: true }),
+    );
     rerender(<Icon name="loader-circle" motion="pulse" />);
     expect(artwork.getAttribute('class')).not.toBe(active);
     expect(svg.querySelector('path')?.getAttribute('d')).toBe(GLYPHS['loader-circle'].layers[0]?.d);
@@ -64,7 +76,9 @@ describe('Icon', () => {
       const paths = container.querySelectorAll('path');
       for (const [index, layer] of GLYPHS[name].layers.entries()) {
         const stroked = layer.stroke !== undefined;
-        expect(paths[index]?.getAttribute('stroke-width'), name).toBe(stroked ? String(STROKE) : null);
+        expect(paths[index]?.getAttribute('stroke-width'), name).toBe(
+          stroked ? String(STROKE) : null,
+        );
         expect(paths[index]?.getAttribute('stroke-linecap'), name).toBe(stroked ? 'round' : null);
         expect(paths[index]?.getAttribute('stroke-linejoin'), name).toBe(stroked ? 'round' : null);
       }
@@ -94,7 +108,10 @@ describe('Icon', () => {
     expect(ink?.getAttribute('fill')).toBe('none');
     expect(ink?.hasAttribute('data-ov-stroke')).toBe(false);
 
-    for (const [name, role] of [['chevron-down', 'chevron'], ['play', 'run']] as const) {
+    for (const [name, role] of [
+      ['chevron-down', 'chevron'],
+      ['play', 'run'],
+    ] as const) {
       const path = render(<Icon name={name} />).container.querySelector('path');
       expect(path?.getAttribute('data-ov-stroke'), name).toBe(role);
       expect(path?.hasAttribute('stroke'), name).toBe(false);
@@ -119,7 +136,14 @@ describe('Icon', () => {
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = Icon as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { name: 'check', 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, onClick: () => undefined, id: 'x' };
+    const loose: Record<string, unknown> = {
+      name: 'check',
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      onClick: () => undefined,
+      id: 'x',
+    };
     const { getByTestId } = render(<Loose {...loose} />);
     const svg = getByTestId('probe');
     expect(svg.getAttribute('class')).not.toContain('restyled');
@@ -129,7 +153,13 @@ describe('Icon', () => {
 
   it('has closed props: a glyph of the registry, a size of the scale, no className, no style', () => {
     // Types only: a glyph that is not in the registry has nothing to draw, so these are never rendered.
-    const accepted: IconProps[] = [{ name: 'refresh' }, { name: 'refresh', size: 12 }, { name: 'refresh', size: 20 }, { name: 'refresh', size: 24 }, { name: 'refresh', 'data-testid': 'probe' }];
+    const accepted: IconProps[] = [
+      { name: 'refresh' },
+      { name: 'refresh', size: 12 },
+      { name: 'refresh', size: 20 },
+      { name: 'refresh', size: 24 },
+      { name: 'refresh', 'data-testid': 'probe' },
+    ];
     // @ts-expect-error a name outside the registry
     const unknownName: IconProps = { name: 'sparkles' };
     // @ts-expect-error a size outside the scale
@@ -166,7 +196,10 @@ describe('Icon', () => {
     const used = new Set<string>();
     for (const name of names) {
       for (const layer of GLYPHS[name].layers) {
-        for (const [property, paint] of [['fill', layer.fill], ['stroke', layer.stroke]] as const) {
+        for (const [property, paint] of [
+          ['fill', layer.fill],
+          ['stroke', layer.stroke],
+        ] as const) {
           if (paint !== undefined && paint !== 'ink' && !paint.startsWith('#')) {
             used.add(`${property}:${paint}`);
           }
@@ -191,7 +224,9 @@ describe('Icon examples', () => {
     }
 
     const { container } = render(<examples.AllGlyphs />);
-    const drawn = [...container.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+    const drawn = [...container.querySelectorAll('svg')].map((svg) =>
+      svg.getAttribute('data-ov-glyph'),
+    );
     expect(new Set(drawn)).toEqual(new Set(names));
   });
 

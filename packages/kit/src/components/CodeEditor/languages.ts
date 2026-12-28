@@ -1,5 +1,11 @@
 import { languages, type editor, type IPosition } from 'monaco-editor/esm/vs/editor/editor.api.js';
-import type { EditorCompletionItem, EditorCompletionKind, EditorLanguageDefinition, EditorToken, EditorTokenizer } from './editorState';
+import type {
+  EditorCompletionItem,
+  EditorCompletionKind,
+  EditorLanguageDefinition,
+  EditorToken,
+  EditorTokenizer,
+} from './editorState';
 import { addSyntax } from './platform';
 import { drawGlyphOf } from './suggestGlyphs';
 import { surfaceOf, type Surface } from './surfaces';
@@ -9,7 +15,12 @@ import { isSyntaxRole, type SyntaxRule } from './syntax';
 // completions it has asks the editor that holds the model, at each request, what that editor's caller offers.
 
 /** The names the kit's own languages go by, and the engine's for plain text: a definition may not take one. */
-const TAKEN: Readonly<Record<string, true>> = { yaml: true, json: true, text: true, plaintext: true };
+const TAKEN: Readonly<Record<string, true>> = {
+  yaml: true,
+  json: true,
+  text: true,
+  plaintext: true,
+};
 
 const NAME = /^[a-z][a-z0-9-]*$/u;
 
@@ -24,7 +35,10 @@ const remembered = new WeakMap<languages.IState, unknown>();
 function rememberOf(value: unknown, tokenizer: EditorTokenizer): languages.IState {
   const state: languages.IState = {
     clone: () => state,
-    equals: (other) => remembered.has(other) && (Object.is(remembered.get(other), value) || (tokenizer.same?.(value, remembered.get(other)) ?? false)),
+    equals: (other) =>
+      remembered.has(other) &&
+      (Object.is(remembered.get(other), value) ||
+        (tokenizer.same?.(value, remembered.get(other)) ?? false)),
   };
   remembered.set(state, value);
   return state;
@@ -34,7 +48,11 @@ function rememberOf(value: unknown, tokenizer: EditorTokenizer): languages.IStat
  * The tokens of a line as the engine takes them: the first starts at the first unit and each where the one before ended (a gap is plain text), and a token the definition gives no colour is plain text. A token that a tokenizer lists out of order or past the
  * end of the line is cut to what is left, so that a fault of a caller cannot break the engine's reading of the text.
  */
-export function tokensOf(line: string, listed: readonly EditorToken[], scopes: ReadonlyMap<string, string>): languages.IToken[] {
+export function tokensOf(
+  line: string,
+  listed: readonly EditorToken[],
+  scopes: ReadonlyMap<string, string>,
+): languages.IToken[] {
   const tokens: languages.IToken[] = [];
   let at = 0;
   for (const { start, end, token } of listed) {
@@ -59,12 +77,21 @@ export function tokensOf(line: string, listed: readonly EditorToken[], scopes: R
   return tokens;
 }
 
-function tokensProviderOf(tokenizer: EditorTokenizer, scopes: ReadonlyMap<string, string>): languages.TokensProvider {
+function tokensProviderOf(
+  tokenizer: EditorTokenizer,
+  scopes: ReadonlyMap<string, string>,
+): languages.TokensProvider {
   return {
     getInitialState: () => rememberOf(tokenizer.start, tokenizer),
     tokenize(line, state) {
-      const read = tokenizer.tokenize(line, remembered.has(state) ? remembered.get(state) : tokenizer.start);
-      return { tokens: tokensOf(line, read.tokens, scopes), endState: rememberOf(read.end, tokenizer) };
+      const read = tokenizer.tokenize(
+        line,
+        remembered.has(state) ? remembered.get(state) : tokenizer.start,
+      );
+      return {
+        tokens: tokensOf(line, read.tokens, scopes),
+        endState: rememberOf(read.end, tokenizer),
+      };
     },
   };
 }
@@ -86,7 +113,13 @@ const KINDS: Readonly<Record<EditorCompletionKind, () => languages.CompletionIte
  * The row of the list for an item. The engine requires a range on the caret's line that holds the caret, so the range is cut to that; it inserts up to the caret and replaces to the end of the item's range. The list keeps the order the caller gave, among
  * rows the typing scores alike.
  */
-export function suggestionOf(model: editor.ITextModel, caret: IPosition, item: EditorCompletionItem, index: number, glyph: Surface['glyph']): languages.CompletionItem {
+export function suggestionOf(
+  model: editor.ITextModel,
+  caret: IPosition,
+  item: EditorCompletionItem,
+  index: number,
+  glyph: Surface['glyph'],
+): languages.CompletionItem {
   const here = model.getOffsetAt(caret);
   const onLine = (offset: number): IPosition => {
     const position = model.getPositionAt(offset);
@@ -95,15 +128,29 @@ export function suggestionOf(model: editor.ITextModel, caret: IPosition, item: E
 
   const from = onLine(Math.min(item.start, here));
   const to = onLine(Math.max(item.end, here));
-  const rangeTo = (end: IPosition) => ({ startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: end.lineNumber, endColumn: end.column });
+  const rangeTo = (end: IPosition) => ({
+    startLineNumber: from.lineNumber,
+    startColumn: from.column,
+    endLineNumber: end.lineNumber,
+    endColumn: end.column,
+  });
   const suggestion: languages.CompletionItem = {
-    label: item.detail === undefined && item.description === undefined
-      ? item.label
-      : { label: item.label, ...(item.detail === undefined ? {} : { detail: ` ${item.detail}` }), ...(item.description === undefined ? {} : { description: item.description }) },
+    label:
+      item.detail === undefined && item.description === undefined
+        ? item.label
+        : {
+            label: item.label,
+            ...(item.detail === undefined ? {} : { detail: ` ${item.detail}` }),
+            ...(item.description === undefined ? {} : { description: item.description }),
+          },
     kind: KINDS[item.kind](),
     insertText: item.insert,
-    ...(item.snippet === true ? { insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet } : {}),
-    ...(item.retrigger === true ? { command: { id: 'editor.action.triggerSuggest', title: '' } } : {}),
+    ...(item.snippet === true
+      ? { insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet }
+      : {}),
+    ...(item.retrigger === true
+      ? { command: { id: 'editor.action.triggerSuggest', title: '' } }
+      : {}),
     ...(item.filter === undefined ? {} : { filterText: item.filter }),
     sortText: String(index).padStart(6, '0'),
     range: { insert: rangeTo(caret), replace: rangeTo(to) },
@@ -125,20 +172,34 @@ function providerOf(triggers: readonly string[] | undefined): languages.Completi
         return { suggestions: [] };
       }
 
-      const trigger = context.triggerKind === languages.CompletionTriggerKind.TriggerCharacter ? context.triggerCharacter : undefined;
-      const items = await complete({ text: model.getValue(), offset: model.getOffsetAt(position), ...(trigger === undefined ? {} : { trigger }) });
+      const trigger =
+        context.triggerKind === languages.CompletionTriggerKind.TriggerCharacter
+          ? context.triggerCharacter
+          : undefined;
+      const items = await complete({
+        text: model.getValue(),
+        offset: model.getOffsetAt(position),
+        ...(trigger === undefined ? {} : { trigger }),
+      });
       if (token.isCancellationRequested || model.isDisposed()) {
         return { suggestions: [] };
       }
 
-      return { suggestions: items.map((item, index) => suggestionOf(model, position, item, index, surface.glyph)) };
+      return {
+        suggestions: items.map((item, index) =>
+          suggestionOf(model, position, item, index, surface.glyph),
+        ),
+      };
     },
   };
 }
 
 const hover: languages.HoverProvider = {
   provideHover(model, position) {
-    const found = surfaceOf(model)?.hover?.({ text: model.getValue(), offset: model.getOffsetAt(position) });
+    const found = surfaceOf(model)?.hover?.({
+      text: model.getValue(),
+      offset: model.getOffsetAt(position),
+    });
     if (found === undefined) {
       return undefined;
     }
@@ -149,7 +210,12 @@ const hover: languages.HoverProvider = {
     // of caller data that looks like a link or image stays literal text.
     const value = found.lines.map((line) => `    ${line.replace(/[\r\n]/gu, ' ')}`).join('\n');
     return {
-      range: { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column },
+      range: {
+        startLineNumber: start.lineNumber,
+        startColumn: start.column,
+        endLineNumber: end.lineNumber,
+        endColumn: end.column,
+      },
       contents: [{ value }],
     };
   },
@@ -159,7 +225,10 @@ function signatureOf(triggers: readonly string[]): languages.SignatureHelpProvid
   return {
     signatureHelpTriggerCharacters: triggers,
     provideSignatureHelp(model, position) {
-      const found = surfaceOf(model)?.signature?.({ text: model.getValue(), offset: model.getOffsetAt(position) });
+      const found = surfaceOf(model)?.signature?.({
+        text: model.getValue(),
+        offset: model.getOffsetAt(position),
+      });
       if (found === undefined) {
         return undefined;
       }
@@ -169,7 +238,13 @@ function signatureOf(triggers: readonly string[]): languages.SignatureHelpProvid
         value: {
           activeSignature: 0,
           activeParameter,
-          signatures: [{ label, parameters: parameters.map((name) => ({ label: name })), ...(detail === undefined ? {} : { documentation: detail }) }],
+          signatures: [
+            {
+              label,
+              parameters: parameters.map((name) => ({ label: name })),
+              ...(detail === undefined ? {} : { documentation: detail }),
+            },
+          ],
         },
         dispose() {
           // Required by the engine. These are values; no session was opened.
@@ -180,11 +255,37 @@ function signatureOf(triggers: readonly string[]): languages.SignatureHelpProvid
 }
 
 /** The editor's own facts of a language: what a definition does not say, the engine's defaults say. */
-function configurationOf({ comments, brackets, autoClosing, word }: EditorLanguageDefinition): languages.LanguageConfiguration {
+function configurationOf({
+  comments,
+  brackets,
+  autoClosing,
+  word,
+}: EditorLanguageDefinition): languages.LanguageConfiguration {
   return {
-    ...(comments === undefined ? {} : { comments: { ...(comments.line === undefined ? {} : { lineComment: comments.line }), ...(comments.block === undefined ? {} : { blockComment: [comments.block[0], comments.block[1]] satisfies [string, string] }) } }),
-    ...(brackets === undefined ? {} : { brackets: brackets.map(([open, close]): [string, string] => [open, close]) }),
-    ...(autoClosing === undefined ? {} : { autoClosingPairs: autoClosing.map(({ open, close, notIn }) => ({ open, close, ...(notIn === undefined ? {} : { notIn: [...notIn] }) })) }),
+    ...(comments === undefined
+      ? {}
+      : {
+          comments: {
+            ...(comments.line === undefined ? {} : { lineComment: comments.line }),
+            ...(comments.block === undefined
+              ? {}
+              : {
+                  blockComment: [comments.block[0], comments.block[1]] satisfies [string, string],
+                }),
+          },
+        }),
+    ...(brackets === undefined
+      ? {}
+      : { brackets: brackets.map(([open, close]): [string, string] => [open, close]) }),
+    ...(autoClosing === undefined
+      ? {}
+      : {
+          autoClosingPairs: autoClosing.map(({ open, close, notIn }) => ({
+            open,
+            close,
+            ...(notIn === undefined ? {} : { notIn: [...notIn] }),
+          })),
+        }),
     ...(word === undefined ? {} : { wordPattern: word }),
   };
 }
@@ -200,7 +301,9 @@ export function languageOf(definition: EditorLanguageDefinition): string {
   }
 
   if (!NAME.test(id) || Object.hasOwn(TAKEN, id)) {
-    throw new Error(`"${id}" is not a name a language can take: use lower-case letters, digits and dashes, and not yaml, json or text.`);
+    throw new Error(
+      `"${id}" is not a name a language can take: use lower-case letters, digits and dashes, and not yaml, json or text.`,
+    );
   }
 
   // The scope the engine reads a token by holds no word of the language's name: the engine takes a scope that holds the word `string` or `comment` for a string or a comment, wherever the word stands in it.

@@ -2,7 +2,15 @@ import { Button, Divider, GroupHeader } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './GroupHeader.examples.module.css';
 
-const Row = ({ label, last = false, inset = 0 }: { readonly label: string; readonly last?: boolean; readonly inset?: 0 | 1 | 2 }) => (
+const Row = ({
+  label,
+  last = false,
+  inset = 0,
+}: {
+  readonly label: string;
+  readonly last?: boolean;
+  readonly inset?: 0 | 1 | 2;
+}) => (
   <>
     <div className={styles.row}>{label}</div>
     {last ? null : <Divider bleed="end" inset={inset} />}
@@ -41,7 +49,14 @@ export const CollapsibleFolded = () => (
 /** A control after the title, before the line. */
 export const WithAside = () => (
   <div className={styles.pane}>
-    <GroupHeader title="Layout and Text" aside={<Button variant="ghost" size="compact" onClick={() => undefined}>Restore defaults</Button>}>
+    <GroupHeader
+      title="Layout and Text"
+      aside={
+        <Button variant="ghost" size="compact" onClick={() => undefined}>
+          Restore defaults
+        </Button>
+      }
+    >
       <Row label="Density" />
       <Row label="Text size" last />
     </GroupHeader>

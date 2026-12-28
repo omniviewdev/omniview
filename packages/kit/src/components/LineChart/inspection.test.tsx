@@ -3,25 +3,47 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LineChart, type LineChartProps } from './LineChart';
 
-const series = [{ id: 'a', label: 'Queue', tone: 'blue', points: [{ timeMs: 100, value: 1 }, { timeMs: 130, value: null }, { timeMs: 200, value: 2 }] }] as const;
+const series = [
+  {
+    id: 'a',
+    label: 'Queue',
+    tone: 'blue',
+    points: [
+      { timeMs: 100, value: 1 },
+      { timeMs: 130, value: null },
+      { timeMs: 200, value: 2 },
+    ],
+  },
+] as const;
 const range = { startMs: 100, endMs: 200 };
-const chart = (props: Partial<LineChartProps>) => <LineChart label="Work" zone="utc" series={series} range={range} {...props} />;
+const chart = (props: Partial<LineChartProps>) => (
+  <LineChart label="Work" zone="utc" series={series} range={range} {...props} />
+);
 const point = { id: 'a', startMs: 130, label: 'Rollout', tone: 'info' } as const;
 const items = [
   { ...point, id: 'before', startMs: 75, endMs: 100, label: 'Previous' },
   { ...point, id: 'left', startMs: 80, endMs: 120, label: 'Upgrade' },
-  point, { ...point, id: 'b', label: 'Incident' },
+  point,
+  { ...point, id: 'b', label: 'Incident' },
   { ...point, id: 'right', startMs: 180, endMs: 250, label: 'Repair' },
   { ...point, id: 'end', startMs: 200, label: 'Final' },
 ];
 
 it('clips crossing intervals to the actual plot and keeps coincident events independently selectable', () => {
   const onSelect = vi.fn();
-  const draw = (selectedId: string | null) => chart({ annotations: { items, selectedId, onSelect } });
+  const draw = (selectedId: string | null) =>
+    chart({ annotations: { items, selectedId, onSelect } });
   const view = render(draw(null));
   expect(screen.queryByText(/Previous/)).toBeNull();
-  const bands = () => [...document.querySelectorAll('[data-ov-part="annotations"] rect')].map(rect => [rect.getAttribute('x'), rect.getAttribute('width')]);
-  expect(bands()).toEqual([['0', '200'], ['800', '200']]);
+  const bands = () =>
+    [...document.querySelectorAll('[data-ov-part="annotations"] rect')].map((rect) => [
+      rect.getAttribute('x'),
+      rect.getAttribute('width'),
+    ]);
+  expect(bands()).toEqual([
+    ['0', '200'],
+    ['800', '200'],
+  ]);
   fireEvent.click(screen.getByRole('button', { name: '2 more' }));
   const button = screen.getByRole('button', { name: '00:00 Incident' });
   fireEvent.click(button);
@@ -29,8 +51,12 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
   view.rerender(draw('b'));
   expect(screen.getByRole('button', { pressed: true })).toBe(button);
   expect(screen.getByRole('button', { name: '00:00 Rollout' })).toBeTruthy();
-  expect(document.querySelector('[data-ov-part="annotations"] line')?.getAttribute('x1')).toBe('300');
-  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  expect(document.querySelector('[data-ov-part="annotations"] line')?.getAttribute('x1')).toBe(
+    '300',
+  );
+  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(
+    true,
+  );
   fireEvent.click(button);
   expect(onSelect).toHaveBeenLastCalledWith(null);
   view.rerender(draw('withdrawn'));
@@ -39,17 +65,32 @@ it('clips crossing intervals to the actual plot and keeps coincident events inde
 });
 
 it('draws the latest 12, a long one still under way with them, and the chosen one whatever its time', () => {
-  const at = (i: number) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` });
+  const at = (i: number) => ({
+    ...point,
+    id: String(i),
+    startMs: 110 + i,
+    label: `Event ${String(i)}`,
+  });
   const twelve = Array.from({ length: 12 }, (_, i) => at(i + 1));
   const long = { ...point, id: 'long', startMs: 90, endMs: 300, label: 'Maintenance' };
-  const draw = (marks: NonNullable<LineChartProps['annotations']>['items'], props: Partial<LineChartProps> = {}, selectedId: string | null = null) => chart({ ...props, annotations: { items: marks, selectedId, onSelect: vi.fn() } });
-  const drawn = () => [...document.querySelectorAll('[data-ov-part="annotations"] > [data-ov-tone]')].map(mark => mark.tagName + String(mark.getAttribute('x1') ?? ''));
+  const draw = (
+    marks: NonNullable<LineChartProps['annotations']>['items'],
+    props: Partial<LineChartProps> = {},
+    selectedId: string | null = null,
+  ) => chart({ ...props, annotations: { items: marks, selectedId, onSelect: vi.fn() } });
+  const drawn = () =>
+    [...document.querySelectorAll('[data-ov-part="annotations"] > [data-ov-tone]')].map(
+      (mark) => mark.tagName + String(mark.getAttribute('x1') ?? ''),
+    );
   const view = render(draw(twelve));
   expect(drawn()).toHaveLength(12);
   expect(screen.queryByText('Earlier events not shown')).toBeNull();
 
   view.rerender(draw([long, at(0), ...twelve]));
-  expect(drawn()).toEqual(['rect', ...twelve.slice(1).map(({ startMs }) => `line${String((startMs - 100) * 10)}`)]);
+  expect(drawn()).toEqual([
+    'rect',
+    ...twelve.slice(1).map(({ startMs }) => `line${String((startMs - 100) * 10)}`),
+  ]);
   expect(screen.getByText('Earlier events not shown')).toBeTruthy();
   view.rerender(draw([long, at(0), ...twelve], {}, '0'));
   expect(drawn()).toEqual(['line100']);
@@ -61,10 +102,13 @@ it('draws the latest 12, a long one still under way with them, and the chosen on
 it('draws none while the one chosen is outside its window, and lets it go from there', () => {
   const outside = { ...point, id: 'outside', startMs: 900 };
   const onSelect = vi.fn();
-  const draw = (selectedId: string | null) => chart({ annotations: { items: [point, outside], selectedId, onSelect } });
+  const draw = (selectedId: string | null) =>
+    chart({ annotations: { items: [point, outside], selectedId, onSelect } });
   const view = render(draw('outside'));
   expect(document.querySelectorAll('[data-ov-part="annotations"] > *')).toHaveLength(0);
-  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(true);
+  expect(screen.getByRole('button', { name: '00:00 Rollout' }).hasAttribute('data-ov-hidden')).toBe(
+    true,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(null);
   view.rerender(draw(null));
@@ -72,8 +116,14 @@ it('draws none while the one chosen is outside its window, and lets it go from t
 });
 
 it('keeps the label that has the focus when it is no longer of the latest 12', () => {
-  const many = Array.from({ length: 13 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` }));
-  const draw = (count: number) => chart({ annotations: { items: many.slice(0, count), selectedId: null, onSelect: vi.fn() } });
+  const many = Array.from({ length: 13 }, (_, i) => ({
+    ...point,
+    id: String(i),
+    startMs: 110 + i,
+    label: `Event ${String(i)}`,
+  }));
+  const draw = (count: number) =>
+    chart({ annotations: { items: many.slice(0, count), selectedId: null, onSelect: vi.fn() } });
   const view = render(draw(12));
   fireEvent.click(screen.getByRole('button', { name: '9 more' }));
   const oldest = screen.getByRole('button', { name: '00:00 Event 0' });
@@ -85,9 +135,18 @@ it('keeps the label that has the focus when it is no longer of the latest 12', (
 });
 
 it('refuses a malformed set without losing the chart', () => {
-  const draw = (marks: NonNullable<LineChartProps['annotations']>['items']) => chart({ annotations: { items: marks, selectedId: null, onSelect: vi.fn() } });
+  const draw = (marks: NonNullable<LineChartProps['annotations']>['items']) =>
+    chart({ annotations: { items: marks, selectedId: null, onSelect: vi.fn() } });
   const view = render(draw([point]));
-  for (const bad of [[point, point], [{ ...point, id: ' ' }], [{ ...point, startMs: NaN }], [{ ...point, endMs: Infinity }], [{ ...point, endMs: 9e15 }], [{ ...point, endMs: 130 }], [{ ...point, endMs: 99 }]]) {
+  for (const bad of [
+    [point, point],
+    [{ ...point, id: ' ' }],
+    [{ ...point, startMs: NaN }],
+    [{ ...point, endMs: Infinity }],
+    [{ ...point, endMs: 9e15 }],
+    [{ ...point, endMs: 130 }],
+    [{ ...point, endMs: 99 }],
+  ]) {
     view.rerender(draw(bad));
     expect(screen.getByText(/Events are not shown/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
@@ -96,23 +155,40 @@ it('refuses a malformed set without losing the chart', () => {
 });
 
 it('keeps the labels of many events to the latest three and the chosen one, with the others behind a button', () => {
-  const many = Array.from({ length: 6 }, (_, i) => ({ ...point, id: String(i), startMs: 110 + i, label: `Event ${String(i)}` })).reverse();
+  const many = Array.from({ length: 6 }, (_, i) => ({
+    ...point,
+    id: String(i),
+    startMs: 110 + i,
+    label: `Event ${String(i)}`,
+  })).reverse();
   const onSelect = vi.fn();
-  const draw = (count: number, selectedId: string | null = null) => chart({ annotations: { items: many.slice(-count), selectedId, onSelect } });
-  const names = () => screen.getAllByRole('button').map(button => button.textContent.replace('00:00 ', ''));
+  const draw = (count: number, selectedId: string | null = null) =>
+    chart({ annotations: { items: many.slice(-count), selectedId, onSelect } });
+  const names = () =>
+    screen.getAllByRole('button').map((button) => button.textContent.replace('00:00 ', ''));
   const view = render(draw(4));
   expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3']);
 
   view.rerender(draw(6));
   expect(names()).toEqual(['Event 3', 'Event 4', 'Event 5', '3 more']);
   // Every line is drawn: only the words are folded.
-  expect(document.querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]')).toHaveLength(6);
+  expect(document.querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]')).toHaveLength(
+    6,
+  );
   view.rerender(draw(6, '0'));
   expect(names()).toEqual(['Event 0', 'Event 3', 'Event 4', 'Event 5', '2 more']);
 
   const more = screen.getByRole('button', { name: '2 more', expanded: false });
   fireEvent.click(more);
-  expect(names()).toEqual(['Event 0', 'Event 1', 'Event 2', 'Event 3', 'Event 4', 'Event 5', 'Show fewer']);
+  expect(names()).toEqual([
+    'Event 0',
+    'Event 1',
+    'Event 2',
+    'Event 3',
+    'Event 4',
+    'Event 5',
+    'Show fewer',
+  ]);
   expect(more.getAttribute('aria-expanded')).toBe('true');
   expect(onSelect).not.toHaveBeenCalled();
   // New data leaves the set open.
@@ -147,11 +223,16 @@ it('keeps the labels of many events to the latest three and the chosen one, with
   expect(names()).toEqual(['Event 0', 'Event 2', 'Event 3', 'Event 4', '1 more']);
 });
 
-const stops = [{ timeMs: 100, text: 'Zero' }, { timeMs: 130, text: 'Missing' }, { timeMs: 200, text: 'Reported' }];
+const stops = [
+  { timeMs: 100, text: 'Zero' },
+  { timeMs: 130, text: 'Missing' },
+  { timeMs: 200, text: 'Reported' },
+];
 it('uses controlled, unsampled readings and no derived summary; navigation keeps the static drawing', () => {
   const onChange = vi.fn();
   const format = vi.fn(String);
-  const draw = (timeMs: number) => chart({ format, inspection: { summary: 'Partial coverage', stops, timeMs, onChange } });
+  const draw = (timeMs: number) =>
+    chart({ format, inspection: { summary: 'Partial coverage', stops, timeMs, onChange } });
   const view = render(draw(100));
   const slider = screen.getByRole('slider');
   expect(slider.closest('[role="img"]')).toBeNull();
@@ -172,7 +253,8 @@ it('uses controlled, unsampled readings and no derived summary; navigation keeps
 
 it('keeps input, focus and the plot gutter when the inspected time is withdrawn or not chosen yet', () => {
   const onChange = vi.fn();
-  const draw = (timeMs: number | null, readings = stops) => chart({ inspection: { summary: 'Queue', stops: readings, timeMs, onChange } });
+  const draw = (timeMs: number | null, readings = stops) =>
+    chart({ inspection: { summary: 'Queue', stops: readings, timeMs, onChange } });
   const view = render(draw(130));
   const slider = screen.getByRole('slider');
   slider.focus();
@@ -197,8 +279,13 @@ it('prints the reading outside the plot', () => {
 
 it('keeps the room of the tallest reading at every instant, and takes the main button only', () => {
   const onChange = vi.fn();
-  const texts = [{ timeMs: 100, text: 'A long reading on one line' }, { timeMs: 130, text: 'One\nTwo' }, { timeMs: 200, text: 'Three\nFour' }];
-  const draw = (timeMs: number | null) => chart({ inspection: { summary: 'Queue', stops: texts, timeMs, onChange } });
+  const texts = [
+    { timeMs: 100, text: 'A long reading on one line' },
+    { timeMs: 130, text: 'One\nTwo' },
+    { timeMs: 200, text: 'Three\nFour' },
+  ];
+  const draw = (timeMs: number | null) =>
+    chart({ inspection: { summary: 'Queue', stops: texts, timeMs, onChange } });
   const view = render(draw(100));
   const room = () => document.querySelector('[data-ov-part="reading"] [data-ov-room]')?.textContent;
   expect(room()).toBe('Three\nFour');
@@ -210,16 +297,34 @@ it('keeps the room of the tallest reading at every instant, and takes the main b
 });
 
 it('paints events over the guide and gives each of three simultaneous events its own dashes', () => {
-  const three = ['x', 'y', 'z'].map(id => ({ ...point, id, label: id }));
-  render(chart({ annotations: { items: three, selectedId: null, onSelect: vi.fn() }, inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() } }));
+  const three = ['x', 'y', 'z'].map((id) => ({ ...point, id, label: id }));
+  render(
+    chart({
+      annotations: { items: three, selectedId: null, onSelect: vi.fn() },
+      inspection: { summary: 'Queue', stops, timeMs: 130, onChange: vi.fn() },
+    }),
+  );
   const layer = document.querySelector('[data-ov-part="annotations"]')!;
-  expect(screen.getByRole('slider').compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(new Set([...layer.querySelectorAll('line[data-ov-tone]')].map(line => line.getAttribute('stroke-dashoffset'))).size).toBe(3);
+  expect(
+    screen.getByRole('slider').compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    new Set(
+      [...layer.querySelectorAll('line[data-ov-tone]')].map((line) =>
+        line.getAttribute('stroke-dashoffset'),
+      ),
+    ).size,
+  ).toBe(3);
 });
 
 it('keeps threshold context, preserves shortcuts and commits the last touch before pointer leave', () => {
   const onChange = vi.fn();
-  render(chart({ thresholds: [{ label: 'Budget 10', value: 10 }], inspection: { summary: 'Queue', stops, timeMs: 100, onChange } }));
+  render(
+    chart({
+      thresholds: [{ label: 'Budget 10', value: 10 }],
+      inspection: { summary: 'Queue', stops, timeMs: 100, onChange },
+    }),
+  );
   expect(screen.getByRole('img', { name: 'Work: Queue; Budget 10' })).toBeTruthy();
   const slider = screen.getByRole('slider');
   fireEvent.keyDown(slider, { key: 'End', metaKey: true });
@@ -255,7 +360,12 @@ it('cancels queued work on a linked endpoint key and on withdrawal', () => {
   const props = { inspection: { summary: 'Queue', stops, timeMs: 100, onChange } };
   const cancel = vi.spyOn(window, 'cancelAnimationFrame');
   try {
-    const view = render(<>{chart(props)}{chart(props)}</>);
+    const view = render(
+      <>
+        {chart(props)}
+        {chart(props)}
+      </>,
+    );
     const [first, second] = screen.getAllByRole('slider');
     fireEvent.pointerMove(first!, { clientX: 90 });
     fireEvent.pointerMove(first!, { clientX: 100 });
@@ -273,11 +383,18 @@ it('cancels queued work on a linked endpoint key and on withdrawal', () => {
 it('keeps stops beyond the tip sampling limit and ignores stale or unordered readings', () => {
   const onChange = vi.fn();
   const all = Array.from({ length: 1440 }, (_, i) => ({ timeMs: i, text: `Stop ${String(i)}` }));
-  const draw = (readings: typeof all) => chart({ range: { startMs: 0, endMs: 1439 }, inspection: { summary: 'History', stops: readings, timeMs: 720, onChange } });
+  const draw = (readings: typeof all) =>
+    chart({
+      range: { startMs: 0, endMs: 1439 },
+      inspection: { summary: 'History', stops: readings, timeMs: 720, onChange },
+    });
   const view = render(draw(all));
   for (const [init, time] of [
-    [{ key: 'ArrowLeft' }, 719], [{ key: 'ArrowRight', shiftKey: true }, 730], [{ key: 'ArrowDown', shiftKey: true }, 710],
-    [{ key: 'PageUp' }, 864], [{ key: 'PageDown' }, 576],
+    [{ key: 'ArrowLeft' }, 719],
+    [{ key: 'ArrowRight', shiftKey: true }, 730],
+    [{ key: 'ArrowDown', shiftKey: true }, 710],
+    [{ key: 'PageUp' }, 864],
+    [{ key: 'PageDown' }, 576],
   ] as const) {
     fireEvent.keyDown(screen.getByRole('slider'), init);
     expect(onChange).toHaveBeenLastCalledWith(time);
@@ -286,7 +403,12 @@ it('keeps stops beyond the tip sampling limit and ignores stale or unordered rea
   view.rerender(draw([]));
   expect(screen.queryByRole('slider')).toBeNull();
   expect(screen.queryByText(/Readings are not shown/)).toBeNull();
-  for (const invalid of [all.toReversed(), [...all, { timeMs: Infinity, text: 'Outside' }], [...all, all[0]!], [{ timeMs: 0, text: ' ' }]]) {
+  for (const invalid of [
+    all.toReversed(),
+    [...all, { timeMs: Infinity, text: 'Outside' }],
+    [...all, all[0]!],
+    [{ timeMs: 0, text: ' ' }],
+  ]) {
     view.rerender(draw(invalid));
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.queryByText('Stop 720')).toBeNull();
@@ -298,20 +420,52 @@ it('keeps stops beyond the tip sampling limit and ignores stale or unordered rea
 it('reads every instant from the series when only the time is shared, in the words of the table, and keeps the summary of the values', () => {
   const at = (minute: number) => Date.UTC(2026, 11, 14, 11, minute);
   const two = [
-    { id: 'in', label: 'In', tone: 'blue', points: [{ timeMs: at(0), value: 0 }, { timeMs: at(1), value: null }, { timeMs: at(2), value: 4 }] },
-    { id: 'out', label: 'Out', tone: 'cyan', points: [{ timeMs: at(0), value: 7 }, { timeMs: at(1), value: 8 }] },
+    {
+      id: 'in',
+      label: 'In',
+      tone: 'blue',
+      points: [
+        { timeMs: at(0), value: 0 },
+        { timeMs: at(1), value: null },
+        { timeMs: at(2), value: 4 },
+      ],
+    },
+    {
+      id: 'out',
+      label: 'Out',
+      tone: 'cyan',
+      points: [
+        { timeMs: at(0), value: 7 },
+        { timeMs: at(1), value: 8 },
+      ],
+    },
   ] as const;
   const onChange = vi.fn();
-  const draw = (timeMs: number | null) => chart({ series: two, range: undefined, zone: 'utc', format: (value) => `${String(value)} MB`, inspection: { timeMs, onChange } });
+  const draw = (timeMs: number | null) =>
+    chart({
+      series: two,
+      range: undefined,
+      zone: 'utc',
+      format: (value) => `${String(value)} MB`,
+      inspection: { timeMs, onChange },
+    });
   const view = render(draw(null));
-  expect(screen.getByRole('img', { name: 'Work: In latest 4 MB, lowest 0 MB, highest 4 MB; Out latest 8 MB, lowest 7 MB, highest 8 MB' })).toBeTruthy();
+  expect(
+    screen.getByRole('img', {
+      name: 'Work: In latest 4 MB, lowest 0 MB, highest 4 MB; Out latest 8 MB, lowest 7 MB, highest 8 MB',
+    }),
+  ).toBeTruthy();
   expect(document.querySelector('[data-ov-part="column"]')).toBeNull();
   const texts = [0, 1, 2].map((minute) => {
     view.rerender(draw(at(minute)));
     return screen.getByRole('slider').getAttribute('aria-valuetext');
   });
   // A zero, a gap that is reported and an instant one series has no sample at are three things.
-  expect(texts).toEqual(['Dec 14, 11:00 · In 0 MB · Out 7 MB', 'Dec 14, 11:01 · In no data · Out 8 MB', 'Dec 14, 11:02 · In 4 MB']);
+  expect(texts).toEqual([
+    'Dec 14, 11:00 · In 0 MB · Out 7 MB',
+    'Dec 14, 11:01 · In no data · Out 8 MB',
+    'Dec 14, 11:02 · In 4 MB',
+  ]);
   fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
   expect(onChange).toHaveBeenLastCalledWith(at(0));
 });
@@ -319,7 +473,13 @@ it('reads every instant from the series when only the time is shared, in the wor
 /** Two linked charts whose time the test holds, as a page does. */
 function Pair() {
   const [timeMs, onChange] = useState<number | null>(null);
-  return <>{chart({ inspection: { stops, timeMs, onChange } })}{chart({ inspection: { stops, timeMs, onChange } })}<button type="button">Elsewhere</button></>;
+  return (
+    <>
+      {chart({ inspection: { stops, timeMs, onChange } })}
+      {chart({ inspection: { stops, timeMs, onChange } })}
+      <button type="button">Elsewhere</button>
+    </>
+  );
 }
 
 describe('a time that is held', () => {
@@ -329,13 +489,15 @@ describe('a time that is held', () => {
   const move = (slider: HTMLElement, clientX: number, init = {}) => {
     fireEvent.pointerMove(slider, { clientX, pointerType: 'mouse', ...init });
     act(() => {
-      vi.runAllTimers(); 
+      vi.runAllTimers();
     });
   };
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 120));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 100, 120),
+    );
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -380,12 +542,14 @@ describe('a time that is held', () => {
     const draw = (timeMs: number) => chart({ inspection: { stops, timeMs, onChange } });
     const view = render(draw(100));
     const [slider] = sliders();
-    expect(fireEvent.pointerDown(slider!, { button: 0, clientX: 0, pointerType: 'mouse' })).toBe(false);
+    expect(fireEvent.pointerDown(slider!, { button: 0, clientX: 0, pointerType: 'mouse' })).toBe(
+      false,
+    );
     slider!.blur();
     fireEvent.pointerMove(slider!, { clientX: 98, pointerType: 'mouse' });
     view.rerender(draw(130));
     act(() => {
-      vi.runAllTimers(); 
+      vi.runAllTimers();
     });
     expect(onChange).toHaveBeenLastCalledWith(200);
   });
@@ -393,7 +557,9 @@ describe('a time that is held', () => {
 
 it('words only the readings it shows, and keeps the row of the reading when the data goes', () => {
   const format = vi.fn(String);
-  const many = [{ ...series[0], points: Array.from({ length: 20_000 }, (_, i) => ({ timeMs: i, value: i })) }];
+  const many = [
+    { ...series[0], points: Array.from({ length: 20_000 }, (_, i) => ({ timeMs: i, value: i })) },
+  ];
   const inspection = { timeMs: null, onChange: vi.fn() };
   const view = render(chart({ series: many, range: undefined, format, inspection }));
   expect(format.mock.calls.length).toBeLessThan(1000);
@@ -402,17 +568,37 @@ it('words only the readings it shows, and keeps the row of the reading when the 
 });
 
 it('prints a threshold at the top of the axis under its line, clear of the reading', () => {
-  render(chart({ max: 100, thresholds: [{ value: 100, label: 'Limit 100' }, { value: 50, label: 'Half' }] }));
-  const under = (name: string) => screen.getAllByText(name).find((node) => node.dataset.ovPart === 'threshold-label')?.hasAttribute('data-ov-under');
+  render(
+    chart({
+      max: 100,
+      thresholds: [
+        { value: 100, label: 'Limit 100' },
+        { value: 50, label: 'Half' },
+      ],
+    }),
+  );
+  const under = (name: string) =>
+    screen
+      .getAllByText(name)
+      .find((node) => node.dataset.ovPart === 'threshold-label')
+      ?.hasAttribute('data-ov-under');
   expect([under('Limit 100'), under('Half')]).toEqual([true, false]);
 });
 
 it('leaves no line of a series that has gone when two had one id, and prints whole milliseconds', () => {
-  const one = { ...series[0], points: [{ timeMs: 100.45654, value: 1 }, { timeMs: 200, value: 2 }] };
+  const one = {
+    ...series[0],
+    points: [
+      { timeMs: 100.45654, value: 1 },
+      { timeMs: 200, value: 2 },
+    ],
+  };
   const inspection = { timeMs: 100.45654, onChange: vi.fn() };
   const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const view = render(chart({ zone: 'utc', series: [one, one, { ...one, id: 'b' }], inspection }));
-  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Jan 1, 00:00:00\.100 · /);
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(
+    /^Jan 1, 00:00:00\.100 · /,
+  );
   view.rerender(chart({ series: [{ ...one, id: 'b' }], inspection }));
   expect(document.querySelectorAll('[data-ov-part="line"]')).toHaveLength(1);
   expect(error).not.toHaveBeenCalled();

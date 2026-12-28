@@ -4,15 +4,18 @@ import { parseSync } from 'vite';
 export function moduleImports(file: string, script: string): string[] {
   const parsed = parseSync(file, script);
   if (parsed.errors.length) {
-    throw new Error(`${file}: ${parsed.errors.map(error => error.message).join('\n')}`);
+    throw new Error(`${file}: ${parsed.errors.map((error) => error.message).join('\n')}`);
   }
 
-  const imports = parsed.module.staticImports.map(item => item.moduleRequest.value);
+  const imports = parsed.module.staticImports.map((item) => item.moduleRequest.value);
   // An empty `export {} from` has side effects but no entry in the export table.
   // Consult the syntax tree if an empty list (possibly with comments) is possible.
   if (/\bexport\s*(?:\/|\{\s*[}/])/.test(script)) {
     for (const node of parsed.program.body) {
-      if ((node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source) {
+      if (
+        (node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') &&
+        node.source
+      ) {
         imports.push(node.source.value);
       }
     }
@@ -27,8 +30,11 @@ export function moduleImports(file: string, script: string): string[] {
 
   // Dynamic records give spans, not decoded strings. Parse just the argument to
   // distinguish literals (including escapes) from computed paths without evaluation.
-  for (const { moduleRequest: { start, end } } of parsed.module.dynamicImports) {
-    const statement = parseSync(file, `(${script.slice(start, end)})`, { preserveParens: false }).program.body[0];
+  for (const {
+    moduleRequest: { start, end },
+  } of parsed.module.dynamicImports) {
+    const statement = parseSync(file, `(${script.slice(start, end)})`, { preserveParens: false })
+      .program.body[0];
     if (statement?.type !== 'ExpressionStatement') {
       continue;
     }

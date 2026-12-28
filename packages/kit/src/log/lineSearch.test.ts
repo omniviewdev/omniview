@@ -21,7 +21,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const entry = (n: number, text: string, level?: LogLevel): LineEntry => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level, runs: undefined });
+const entry = (n: number, text: string, level?: LogLevel): LineEntry => ({
+  kind: 'line',
+  n,
+  seq: n,
+  source: '',
+  timestamp: '',
+  text,
+  level,
+  runs: undefined,
+});
 
 function setup(capacity = 200_000) {
   const buffer = new LineBuffer(capacity);
@@ -63,14 +72,17 @@ describe('the query', () => {
     expect(search.pattern).toBeNull();
   });
 
-  it.each(['(', '[', 'a{2,1}', '.*', 'x|', 'a?'])('is invalid as a regular expression when it is not one the search can run safely: %s', (query) => {
-    const { search, add } = setup();
-    add('hello');
-    search.configure({ query, regex: true, caseSensitive: false });
-    expect(search.status).toBe('invalid');
-    expect(search.step(5)).toBe(false);
-    expect(search.pattern).toBeNull();
-  });
+  it.each(['(', '[', 'a{2,1}', '.*', 'x|', 'a?'])(
+    'is invalid as a regular expression when it is not one the search can run safely: %s',
+    (query) => {
+      const { search, add } = setup();
+      add('hello');
+      search.configure({ query, regex: true, caseSensitive: false });
+      expect(search.status).toBe('invalid');
+      expect(search.step(5)).toBe(false);
+      expect(search.pattern).toBeNull();
+    },
+  );
 
   it('takes a literal literally: the dot of "a.b" is a dot', () => {
     const { search, add } = setup();
@@ -292,9 +304,12 @@ describe('the bounds of the carried engine hold (HLT-11)', () => {
 
 describe('what the match cap bounds: the matches held, not the life of the stream (HLT-11)', () => {
   /** The ordinals of the lines the search holds, in the order it holds them. */
-  const held = (search: LineSearch) => Array.from({ length: search.count }, (_, index) => search.at(index));
+  const held = (search: LineSearch) =>
+    Array.from({ length: search.count }, (_, index) => search.at(index));
   /** The ordinals of the lines a spy on the view's `at` was asked for, in the order it was asked: the lines the scan read. */
-  const readBy = (reads: { readonly mock: { readonly results: ReadonlyArray<{ readonly value: unknown }> } }) => reads.mock.results.map((result) => (result.value as LogEntry).n);
+  const readBy = (reads: {
+    readonly mock: { readonly results: ReadonlyArray<{ readonly value: unknown }> };
+  }) => reads.mock.results.map((result) => (result.value as LogEntry).n);
 
   it('resumes when eviction takes the held matches under the cap: the lines that came while it was stopped are read, and a match among them is found', () => {
     const { buffer, search, add, addMany } = setup(MAX_MATCH_COUNT);
@@ -331,7 +346,9 @@ describe('what the match cap bounds: the matches held, not the life of the strea
     const reads = vi.spyOn(view, 'at');
     drain(search);
     // Thirty matches were given back: it read the thirty lines after the last one it had read, and stopped at the cap again with exactly the cap held.
-    expect(readBy(reads)).toEqual(Array.from({ length: 30 }, (_, index) => MAX_MATCH_COUNT + 1 + index));
+    expect(readBy(reads)).toEqual(
+      Array.from({ length: 30 }, (_, index) => MAX_MATCH_COUNT + 1 + index),
+    );
     expect([search.status, search.count]).toEqual(['capped', MAX_MATCH_COUNT]);
     expect([search.at(0), search.at(search.count - 1)]).toEqual([31, MAX_MATCH_COUNT + 30]);
   });
@@ -342,7 +359,11 @@ describe('what the match cap bounds: the matches held, not the life of the strea
     search.configure(literal('ab'));
     drain(search);
     // 3,333 lines of three matches make 9,999; the first match of line 3,334 is the 10,000th, and the cap falls inside that line.
-    expect([search.status, search.count, search.at(search.count - 1)]).toEqual(['capped', 3334, 3334]);
+    expect([search.status, search.count, search.at(search.count - 1)]).toEqual([
+      'capped',
+      3334,
+      3334,
+    ]);
     addMany(2, () => 'quiet');
     search.trim(buffer.first);
     const reads = vi.spyOn(view, 'at');
@@ -350,7 +371,12 @@ describe('what the match cap bounds: the matches held, not the life of the strea
     // The two oldest lines gave back six matches: the two that line 3,334 still held after the cap, the three of line 3,335 and the first of line 3,336. It is at the cap again, not a
     // match short and not a match over, and holds what a search that starts now over the same lines holds.
     expect(readBy(reads)).toEqual([3334, 3335, 3336]);
-    expect([search.status, search.count, search.at(0), search.at(search.count - 1)]).toEqual(['capped', 3334, 3, 3336]);
+    expect([search.status, search.count, search.at(0), search.at(search.count - 1)]).toEqual([
+      'capped',
+      3334,
+      3,
+      3336,
+    ]);
     reads.mockRestore();
     const fresh = new LineSearch(view);
     fresh.configure(literal('ab'));
@@ -446,7 +472,9 @@ describe('what the match cap bounds: the matches held, not the life of the strea
     search.configure(literal('needle'));
     // The carried engine reads its clock at the end of a chunk of 512 lines: a clock that has jumped past its budget by then stops it there.
     let readings = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
     try {
       drain(search);
     } finally {
@@ -483,7 +511,8 @@ describe('what a change of the version says', () => {
 
 // A line that is JSON is drawn as its message and fields, and is searched as written and as drawn: in two passes, which find what one pass over "the written line, or else the drawn one" finds.
 describe('lines that are drawn as other text than was written', () => {
-  const held = (search: LineSearch) => Array.from({ length: search.count }, (_, index) => search.at(index));
+  const held = (search: LineSearch) =>
+    Array.from({ length: search.count }, (_, index) => search.at(index));
   /** Numbers that repeat from the same seed. */
   const random = (seed: number) => () => {
     seed = (seed * 48_271) % 2_147_483_647;
@@ -492,10 +521,43 @@ describe('lines that are drawn as other text than was written', () => {
 
   it('finds in two passes what the written line, or else the drawn one, holds: random lines, every kind of query, lines that come while it searches', () => {
     const next = random(7);
-    const pick = <Value>(values: readonly Value[]) => values[Math.floor(next() * values.length)] as Value;
-    const words = ['ok', 'status', '200', 'a b', 'x="y"', 'café', 'c:\\tmp', 'two\nlines', '\u202eabc', 'request', 'ms'];
-    const line = () => (next() < 0.2 ? `plain ${pick(words)}` : JSON.stringify({ level: 'info', msg: pick(words), [pick(['status', 'user', 'a b'])]: pick<unknown>([...words, 200, 12]) }));
-    const queries = [literal('status'), literal('200'), literal('status=200'), literal('a b'), literal('"y"'), literal('café'), literal('\\tmp'), literal('u202e'), literal('lines'), literal('ok status'), { query: '^request .*=', regex: true, caseSensitive: false }, { query: 'STATUS', regex: false, caseSensitive: true }];
+    const pick = <Value>(values: readonly Value[]) =>
+      values[Math.floor(next() * values.length)] as Value;
+    const words = [
+      'ok',
+      'status',
+      '200',
+      'a b',
+      'x="y"',
+      'café',
+      'c:\\tmp',
+      'two\nlines',
+      '\u202eabc',
+      'request',
+      'ms',
+    ];
+    const line = () =>
+      next() < 0.2
+        ? `plain ${pick(words)}`
+        : JSON.stringify({
+            level: 'info',
+            msg: pick(words),
+            [pick(['status', 'user', 'a b'])]: pick<unknown>([...words, 200, 12]),
+          });
+    const queries = [
+      literal('status'),
+      literal('200'),
+      literal('status=200'),
+      literal('a b'),
+      literal('"y"'),
+      literal('café'),
+      literal('\\tmp'),
+      literal('u202e'),
+      literal('lines'),
+      literal('ok status'),
+      { query: '^request .*=', regex: true, caseSensitive: false },
+      { query: 'STATUS', regex: false, caseSensitive: true },
+    ];
     for (const options of queries) {
       const { view, add, addMany, search } = setup();
       addMany(1500, line);
@@ -512,12 +574,19 @@ describe('lines that are drawn as other text than was written', () => {
       for (let index = 0; index < view.length; index += 1) {
         const at = view.at(index) as LineEntry;
         const drawn = drawnText(at);
-        if (matchRanges(at.text, pattern, 1).length > 0 || (drawn !== undefined && matchRanges(drawn, pattern, 1).length > 0)) {
+        if (
+          matchRanges(at.text, pattern, 1).length > 0 ||
+          (drawn !== undefined && matchRanges(drawn, pattern, 1).length > 0)
+        ) {
           expected.push(at.n);
         }
       }
 
-      expect([options.query, search.status, held(search)]).toEqual([options.query, 'done', expected]);
+      expect([options.query, search.status, held(search)]).toEqual([
+        options.query,
+        'done',
+        expected,
+      ]);
     }
   });
 

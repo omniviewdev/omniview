@@ -21,10 +21,15 @@ export const SYNTAX_ROLES = {
 export type SyntaxRule = { readonly token: string; readonly role: EditorSyntaxRole };
 
 /** A rule of the editor's theme. */
-export type ThemeRule = { readonly token: string; readonly foreground: string; readonly fontStyle?: string };
+export type ThemeRule = {
+  readonly token: string;
+  readonly foreground: string;
+  readonly fontStyle?: string;
+};
 
 /** Whether a name is a role of the theme: a language is given by a caller, and a role it names that does not exist is plain text, not an error in the middle of typing. */
-export const isSyntaxRole = (name: string): name is EditorSyntaxRole => Object.hasOwn(SYNTAX_ROLES, name);
+export const isSyntaxRole = (name: string): name is EditorSyntaxRole =>
+  Object.hasOwn(SYNTAX_ROLES, name);
 
 /** Monaco's token color map ignores alpha. Flatten token colors against the editor paint first. */
 export function opaqueTokenColor(color: string, background: string): string {
@@ -33,10 +38,12 @@ export function opaqueTokenColor(color: string, background: string): string {
   }
 
   const alpha = Number.parseInt(color.slice(7), 16) / 255;
-  const channels = [1, 3, 5].map(offset => {
+  const channels = [1, 3, 5].map((offset) => {
     const foreground = Number.parseInt(color.slice(offset, offset + 2), 16);
     const backdrop = Number.parseInt(background.slice(offset, offset + 2), 16);
-    return Math.round(foreground * alpha + backdrop * (1 - alpha)).toString(16).padStart(2, '0');
+    return Math.round(foreground * alpha + backdrop * (1 - alpha))
+      .toString(16)
+      .padStart(2, '0');
   });
 
   return `#${channels.join('')}`;
@@ -57,7 +64,11 @@ export function themeRulesOf(
     if (foreground !== '') {
       const value = style?.(role);
       // Monaco distinguishes an absent style (inherit its default) from an empty style (explicitly plain).
-      found.push(value ? { token, foreground, fontStyle: value === 'normal' ? '' : value } : { token, foreground });
+      found.push(
+        value
+          ? { token, foreground, fontStyle: value === 'normal' ? '' : value }
+          : { token, foreground },
+      );
     }
   }
 

@@ -9,9 +9,21 @@ type Size = Pick<DOMRectReadOnly, 'width' | 'height'>;
 export type MenuPosition =
   | { readonly kind: 'point'; readonly x: number; readonly y: number }
   | { readonly kind: 'trigger'; readonly rect: Box; readonly align: 'start' | 'end' }
-  | { readonly kind: 'branch'; readonly panel: Box; readonly rowTop: number; readonly lead: number; readonly side: Side | undefined }
+  | {
+      readonly kind: 'branch';
+      readonly panel: Box;
+      readonly rowTop: number;
+      readonly lead: number;
+      readonly side: Side | undefined;
+    }
   /** A flyout: beside its trigger (`panel` is the trigger's box), a gap away, its first item level with the trigger's top. */
-  | { readonly kind: 'beside'; readonly panel: Box; readonly rowTop: number; readonly lead: number; readonly side: Side | undefined };
+  | {
+      readonly kind: 'beside';
+      readonly panel: Box;
+      readonly rowTop: number;
+      readonly lead: number;
+      readonly side: Side | undefined;
+    };
 
 export type MenuPlacement = {
   readonly side: Side;
@@ -23,10 +35,16 @@ export type MenuPlacement = {
   readonly maxWidth: number;
 };
 
-const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(value, max));
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(value, max));
 
 /** Keep the menu inside the viewport. Flip before clipping, then give any remaining height to the scrolling body. */
-export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rtl: boolean): MenuPlacement {
+export function placeMenu(
+  position: MenuPosition,
+  size: Size,
+  viewport: Size,
+  rtl: boolean,
+): MenuPlacement {
   const rightEdge = Math.max(MARGIN, viewport.width - MARGIN);
   const bottomEdge = Math.max(MARGIN, viewport.height - MARGIN);
   const maxWidth = rightEdge - MARGIN;
@@ -45,7 +63,9 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
     const right = rightEdge - rightStart;
     const leftRoom = leftEnd - MARGIN;
     const preferRight = position.side === 'right' || (position.side !== 'left' && !rtl);
-    const toRight = preferRight ? width <= right || right >= leftRoom : !(width <= leftRoom || leftRoom >= right);
+    const toRight = preferRight
+      ? width <= right || right >= leftRoom
+      : !(width <= leftRoom || leftRoom >= right);
     side = toRight ? 'right' : 'left';
     left = toRight ? rightStart : leftEnd - width;
     top = position.rowTop - position.lead;
@@ -59,7 +79,9 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
       aboveEnd = belowStart;
       const rightRoom = rightEdge - x;
       const leftRoom = x - MARGIN;
-      const toRight = rtl ? !(width <= leftRoom || leftRoom >= rightRoom) : width <= rightRoom || rightRoom >= leftRoom;
+      const toRight = rtl
+        ? !(width <= leftRoom || leftRoom >= rightRoom)
+        : width <= rightRoom || rightRoom >= leftRoom;
       left = toRight ? x : x - width;
     } else {
       const { rect } = position;
@@ -70,7 +92,11 @@ export function placeMenu(position: MenuPosition, size: Size, viewport: Size, rt
 
     const below = bottomEdge - belowStart;
     const above = aboveEnd - MARGIN;
-    if (position.kind === 'trigger' && position.align === 'start' && Math.max(below, above) < Math.min(naturalHeight, (bottomEdge - MARGIN) / 2)) {
+    if (
+      position.kind === 'trigger' &&
+      position.align === 'start' &&
+      Math.max(below, above) < Math.min(naturalHeight, (bottomEdge - MARGIN) / 2)
+    ) {
       // A keyboard context target may cover most of the window. Place inside its visible part instead.
       const { rect } = position;
       const y = (clamp(rect.top, MARGIN, bottomEdge) + clamp(rect.bottom, MARGIN, bottomEdge)) / 2;

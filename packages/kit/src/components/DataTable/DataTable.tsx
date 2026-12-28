@@ -1,5 +1,14 @@
 import { CELL_INSET, FIT_FLOOR } from '../TableFit/fitColumns';
-import { useLayoutEffect, useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import {
+  useLayoutEffect,
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+} from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -10,7 +19,13 @@ import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
-import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
+import type {
+  DataTableColumn,
+  DataTableDirection,
+  DataTableLayout,
+  DataTableProps,
+  DataTableSort,
+} from './types';
 import { heightOf, useMeasure, viewHeightOf, widthOf } from './useMeasure';
 import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
@@ -51,17 +66,36 @@ function nextDirection(sort: DataTableSort | undefined, column: string): DataTab
  * Whether the column in `index` is the row's commands: the last column, when it is fixed and has no word to show or sort by. They stay at the end
  * edge while the table scrolls, and the person does not size them.
  */
-function endsRow<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, index: number, sortable: boolean): boolean {
+function endsRow<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  index: number,
+  sortable: boolean,
+): boolean {
   const column = columns[index];
-  return column !== undefined && index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !(sortable && column.sortKey !== undefined);
+  return (
+    column !== undefined &&
+    index === columns.length - 1 &&
+    column.fit === 'fixed' &&
+    column.hideHeader === true &&
+    !(sortable && column.sortKey !== undefined)
+  );
 }
 
 /**
  * The width the layout gives a column, when the table takes it: a column that cannot be resized and the commands that end the row keep the
  * width they have, and a number that is not a width (it is not finite, or not above zero) is none.
  */
-function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableColumn<TRow>, trailing: boolean): number | undefined {
-  if (widths === undefined || column.resizable === false || trailing || !Object.hasOwn(widths, column.id)) {
+function widthGiven<TRow>(
+  widths: DataTableLayout['widths'],
+  column: DataTableColumn<TRow>,
+  trailing: boolean,
+): number | undefined {
+  if (
+    widths === undefined ||
+    column.resizable === false ||
+    trailing ||
+    !Object.hasOwn(widths, column.id)
+  ) {
     return undefined;
   }
 
@@ -80,11 +114,24 @@ const buttonsRoom = (count: number) => count * 28;
 
 /** The narrowest the columns go while a table still fits: what a fixed one declares, and the least text of the others with its cell's insets. */
 function leastWidth<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>): number {
-  return columns.reduce((total, column) => total + (column.fit === 'fixed' ? column.width ?? 0 : FIT_FLOOR[column.fit] + 2 * CELL_INSET), 0);
+  return columns.reduce(
+    (total, column) =>
+      total +
+      (column.fit === 'fixed' ? (column.width ?? 0) : FIT_FLOOR[column.fit] + 2 * CELL_INSET),
+    0,
+  );
 }
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths'], buttons: number, identity: number): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  hasSelection: boolean,
+  menu: 'none' | 'own' | 'shared',
+  sortable: boolean,
+  widths: DataTableLayout['widths'],
+  buttons: number,
+  identity: number,
+): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
@@ -98,7 +145,10 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       header: column.hideHeader === true && !sorts ? '' : column.header,
       sortable: sorts,
       // The row's commands make room for the menu button that stands with them.
-      width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
+      width:
+        menu === 'shared' && trailing && column.width !== undefined
+          ? column.width + MENU_ROOM + buttonsRoom(buttons)
+          : column.width,
       user: widthGiven(widths, column, trailing),
       draws: !!column.head,
       // A header whose word is not drawn draws no mark either.
@@ -108,11 +158,40 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       trailing,
       locked: column.resizable === false,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
-      tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
+      tail:
+        column.keepEnd === undefined
+          ? undefined
+          : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
-  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: SELECTION_WIDTH, utility: true, text: () => '' }, ...declared] : declared;
-  return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46 + buttonsRoom(buttons), trailing: true, text: () => '' }] : led;
+  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection
+    ? [
+        {
+          id: 'selection',
+          kind: 'fixed',
+          header: '',
+          sortable: false,
+          width: SELECTION_WIDTH,
+          utility: true,
+          text: () => '',
+        },
+        ...declared,
+      ]
+    : declared;
+  return menu === 'own'
+    ? [
+        ...led,
+        {
+          id: 'row-menu',
+          kind: 'fixed',
+          header: '',
+          sortable: false,
+          width: 46 + buttonsRoom(buttons),
+          trailing: true,
+          text: () => '',
+        },
+      ]
+    : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
@@ -122,7 +201,11 @@ const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
 function scrolledOf({ scrollLeft, scrollTop, scrollWidth, clientWidth }: HTMLElement): number {
   // A region that reads right to left counts its sideways scroll downwards from 0.
   const across = Math.abs(scrollLeft);
-  return (across > 0 ? 1 : 0) | (scrollTop > 0 ? 2 : 0) | (across > 0 && across >= scrollWidth - clientWidth - 1 ? 4 : 0);
+  return (
+    (across > 0 ? 1 : 0) |
+    (scrollTop > 0 ? 2 : 0) |
+    (across > 0 && across >= scrollWidth - clientWidth - 1 ? 4 : 0)
+  );
 }
 
 /**
@@ -178,51 +261,102 @@ export function DataTable<TRow>({
   const restoringRegion = useRef(false);
 
   // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
-  const flat = useRowModel({ rows: nest === undefined ? rows : NO_ROWS, getRowKey, columns, sort, rowsAreImmutable });
+  const flat = useRowModel({
+    rows: nest === undefined ? rows : NO_ROWS,
+    getRowKey,
+    columns,
+    sort,
+    rowsAreImmutable,
+  });
   const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
   const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
   const chosen = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
   const viewHeight = useMeasure(regionRef, viewHeightOf, 0);
-  const beside = (selection === undefined ? 0 : SELECTION_WIDTH) + (rowMenu === undefined || rowMenuLabel === undefined ? 0 : MENU_ROOM + buttonsRoom(rowButtons?.items.length ?? 0));
+  const beside =
+    (selection === undefined ? 0 : SELECTION_WIDTH) +
+    (rowMenu === undefined || rowMenuLabel === undefined
+      ? 0
+      : MENU_ROOM + buttonsRoom(rowButtons?.items.length ?? 0));
   const tight = width > 0 && beside + leastWidth(chosen) > width;
-  const visible = useMemo(() => (tight && chosen.some((column) => column.givesWay) ? chosen.filter((column) => !column.givesWay) : chosen), [tight, chosen]);
+  const visible = useMemo(
+    () =>
+      tight && chosen.some((column) => column.givesWay)
+        ? chosen.filter((column) => !column.givesWay)
+        : chosen,
+    [tight, chosen],
+  );
   // One visible row plus overscan covers a short list. Draw it directly but
   // keep observing the viewport so a burst of rows needs no second commit.
   const count = sorted.length;
   const small = count <= OVERSCAN + 1;
-  const windowed = useVirtualRows({ count: small ? 0 : count, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP, anticipate: true });
+  const windowed = useVirtualRows({
+    count: small ? 0 : count,
+    getScrollElement: () => regionRef.current,
+    rowHeight,
+    overscan: OVERSCAN,
+    rangeStep: RANGE_STEP,
+    anticipate: true,
+  });
   const items = small ? undefined : windowed.items;
-  const { keysRef, scrollTopRef } = useNestView(regionRef, nested, { rowHeight, order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`, nest, activatable: onRowActivate !== undefined });
+  const { keysRef, scrollTopRef } = useNestView(regionRef, nested, {
+    rowHeight,
+    order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`,
+    nest,
+    activatable: onRowActivate !== undefined,
+  });
   useRowArrows(regionRef, keysRef);
   // A nested table keeps the place of its focus itself (`useNestView`).
   useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
   useDrawnRows(onDrawnRows, sorted, items, nested);
   // The column that draws the chevron and the indent: the identity, or the first where the table names none.
-  const identity = nested === undefined ? -1 : Math.max(0, visible.findIndex((column) => column.fit === 'id'));
+  const identity =
+    nested === undefined
+      ? -1
+      : Math.max(
+          0,
+          visible.findIndex((column) => column.fit === 'id'),
+        );
 
   const hasSelection = selection !== undefined;
   const menuLabel = rowMenu === undefined ? undefined : rowMenuLabel;
   const hasMenu = menuLabel !== undefined;
-  const buttons = hasMenu && rowButtons !== undefined && rowButtons.items.length > 0 ? rowButtons : undefined;
+  const buttons =
+    hasMenu && rowButtons !== undefined && rowButtons.items.length > 0 ? rowButtons : undefined;
   const buttonCount = buttons?.items.length ?? 0;
   const placeholder = pending && sorted.length === 0;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
   const unavailable = selection?.disabledReason;
-  const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
+  const selectReason =
+    unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
   // Rows that end in their own commands keep the menu button in the same cell, so that all of them stay at the end edge.
   const sharesMenu = hasMenu && endsRow(visible, visible.length - 1, canSort);
   const widths = layout?.widths;
-  const fitted = useMemo(() => fitColumns(visible, hasSelection, sharesMenu ? 'shared' : hasMenu ? 'own' : 'none', canSort, widths, buttonCount, identity), [visible, hasSelection, hasMenu, sharesMenu, canSort, widths, buttonCount, identity]);
+  const fitted = useMemo(
+    () =>
+      fitColumns(
+        visible,
+        hasSelection,
+        sharesMenu ? 'shared' : hasMenu ? 'own' : 'none',
+        canSort,
+        widths,
+        buttonCount,
+        identity,
+      ),
+    [visible, hasSelection, hasMenu, sharesMenu, canSort, widths, buttonCount, identity],
+  );
   const first = items?.[0];
   const last = items?.at(-1);
   const { plan, inputs } = useTableFit({
     columns: fitted,
     rows: sorted,
-    window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
+    window:
+      first === undefined || last === undefined
+        ? undefined
+        : { first: first.index, last: last.index },
     available: width,
     scope: regionRef,
     epoch: rowHeight,
@@ -231,17 +365,51 @@ export function DataTable<TRow>({
   // A handle on the end edge of each column the person may size, and only where the table can keep what they do. A drag runs outside React and the keys of a handle do not
   // drag: the controller reads what the last commit drew from a ref (`useResize`), so nothing here depends on it.
   const resizing = onLayoutChange !== undefined;
-  const sizable = useMemo(() => (resizing ? visible.map((column, index) => column.resizable !== false && !endsRow(visible, index, canSort)) : undefined), [visible, canSort, resizing]);
-  const { table: resizeRef, status: statusRef } = useResize({ declared: columns, columns: visible, lead: hasSelection ? 1 : 0, inputs, plan, available: width, layout, onLayoutChange });
+  const sizable = useMemo(
+    () =>
+      resizing
+        ? visible.map(
+            (column, index) => column.resizable !== false && !endsRow(visible, index, canSort),
+          )
+        : undefined,
+    [visible, canSort, resizing],
+  );
+  const { table: resizeRef, status: statusRef } = useResize({
+    declared: columns,
+    columns: visible,
+    lead: hasSelection ? 1 : 0,
+    inputs,
+    plan,
+    available: width,
+    layout,
+    onLayoutChange,
+  });
   // A header the person may move, where the table can keep the order: the drag is the header row's own and the table holds nothing of it (`headerReorder.ts`).
-  const reorder = useMemo(() => (onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange)), [columns, layout, onLayoutChange]);
+  const reorder = useMemo(
+    () =>
+      onLayoutChange === undefined ? undefined : headerReorder(columns, layout, onLayoutChange),
+    [columns, layout, onLayoutChange],
+  );
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
-  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
+  const pins = useMemo<Pins>(
+    () => ({
+      pinned: pinKey.split('').map((bit) => bit === '1'),
+      edge: pinKey.lastIndexOf('1'),
+      end: plan.end,
+    }),
+    [pinKey, plan.end],
+  );
 
   // Only a table with a column that draws its own header tells its widths: what stands in such a column reads them.
-  const drawsWidths = useMemo(() => (visible.some((column) => !!column.head) ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0])) : undefined), [visible, fitted, plan.widths]);
+  const drawsWidths = useMemo(
+    () =>
+      visible.some((column) => !!column.head)
+        ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0]))
+        : undefined,
+    [visible, fitted, plan.widths],
+  );
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
   // Another width of the table or of its columns moves the far side with no scroll: at the end of a table that then narrows, columns are behind that edge again.
@@ -256,30 +424,45 @@ export function DataTable<TRow>({
 
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
-  const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
+  const coverStart =
+    lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
 
-  const reportRowFocus = (region: HTMLDivElement, target: EventTarget, from?: EventTarget | null) => {
+  const reportRowFocus = (
+    region: HTMLDivElement,
+    target: EventTarget,
+    from?: EventTarget | null,
+  ) => {
     if (onRowFocus === undefined || !(target instanceof Element) || !region.contains(target)) {
       return;
     }
 
     // Mousedown is a new interaction. A dialog can already be closed or removed when it sends focus back.
     const fromPress = from === undefined;
-    const restoring = restoringRegion.current && (viewportFocus(region.ownerDocument, from) ||
-      (from instanceof Element && from.closest('dialog, [role="dialog"][aria-modal="true"]') !== null));
+    const restoring =
+      restoringRegion.current &&
+      (viewportFocus(region.ownerDocument, from) ||
+        (from instanceof Element &&
+          from.closest('dialog, [role="dialog"][aria-modal="true"]') !== null));
     restoringRegion.current = false;
     const pressed = pressedRef.current;
     const fallback = target === region;
     const keep = fallback && !fromPress && (pressed || restoring);
     const element = keep ? pressedElementRef.current : target.closest('tr[data-ov-index]');
     // Only a row of this table supplies evidence, never a nested table's index or an unmounted row.
-    const row = element?.parentElement?.parentElement?.parentElement === region
-      ? sorted[Number(element.getAttribute('data-ov-index'))]
-      : undefined;
+    const row =
+      element?.parentElement?.parentElement?.parentElement === region
+        ? sorted[Number(element.getAttribute('data-ov-index'))]
+        : undefined;
     const previous = pressedRowRef.current;
-    if (!fromPress && (pressed || keep) && element === pressedElementRef.current &&
-        row !== undefined && row.id === previous?.id && Object.is(row.original, previous.original)) {
+    if (
+      !fromPress &&
+      (pressed || keep) &&
+      element === pressedElementRef.current &&
+      row !== undefined &&
+      row.id === previous?.id &&
+      Object.is(row.original, previous.original)
+    ) {
       return;
     }
 
@@ -291,7 +474,11 @@ export function DataTable<TRow>({
 
   const onRegionBlur = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target, relatedTarget: next } = event;
-    if (target !== region || pressedElementRef.current === null || (next instanceof Node && region.contains(next))) {
+    if (
+      target !== region ||
+      pressedElementRef.current === null ||
+      (next instanceof Node && region.contains(next))
+    ) {
       return;
     }
 
@@ -324,14 +511,24 @@ export function DataTable<TRow>({
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
     // A row of a nested table is as wide as the table: there is nowhere to move it to.
-    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.tagName === 'TR' || target.closest('[data-ov-pin]') !== null) {
+    if (
+      pressedRef.current ||
+      coverStart + coverEnd === 0 ||
+      target === region ||
+      !(target instanceof Element) ||
+      target.tagName === 'TR' ||
+      target.closest('[data-ov-pin]') !== null
+    ) {
       return;
     }
 
     const box = target.getBoundingClientRect();
     const left = region.getBoundingClientRect().left;
     const end = left + region.clientWidth - coverEnd;
-    region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
+    region.scrollLeft +=
+      box.right > end
+        ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart)
+        : Math.min(box.left - left - coverStart, 0);
   };
 
   const range = useRowRange(regionRef, sorted, selection, selectReason === undefined, sort);
@@ -339,90 +536,144 @@ export function DataTable<TRow>({
 
   const open = nest?.open;
   const onOpenChange = nest?.onOpenChange;
-  const onBodyClick = useCallback((event: MouseEvent<HTMLTableSectionElement>) => {
-    const target = event.target;
-    if (event.defaultPrevented || !(target instanceof Element)) {
-      return;
-    }
-
-    const element = target.closest('tr[data-ov-index]');
-    const line = element === null ? undefined : sorted[Number(element.getAttribute('data-ov-index'))];
-    const original = line?.original;
-    if (element === null || original === undefined || !event.currentTarget.contains(element)) {
-      return;
-    }
-
-    // The chevron is the pointer's way to open a row (the keys are the row's own), and never an activation.
-    const chevron = target.closest('[data-ov-toggle]');
-    if (chevron !== null && element.contains(chevron) && open !== undefined) {
-      onOpenChange?.(toggled(open, line!.id));
-      return;
-    }
-
-    const control = target.closest(INTERACTIVE);
-    const index = Number(element.getAttribute('data-ov-index'));
-    // The row's own checkbox is the one control the table handles: one handler for every row's. With Shift its cell is the box too, and opens nothing.
-    if (control?.hasAttribute('data-ov-select') === true || (event.shiftKey && target.closest('td[data-ov-kind="select"]') !== null)) {
-      pick(index, event.shiftKey);
-      return;
-    }
-
-    // The row of a nested table is focusable itself: that is not a control of it.
-    if (control !== null && control !== element && element.contains(control)) {
-      // One handler for every row's buttons, as for every row's checkbox.
-      const pressed = control.getAttribute('data-ov-row-button');
-      if (pressed !== null && control instanceof HTMLElement && control.getAttribute('aria-disabled') !== 'true') {
-        buttons?.onPress(original, pressed, control);
+  const onBodyClick = useCallback(
+    (event: MouseEvent<HTMLTableSectionElement>) => {
+      const target = event.target;
+      if (event.defaultPrevented || !(target instanceof Element)) {
+        return;
       }
 
-      return;
-    }
+      const element = target.closest('tr[data-ov-index]');
+      const line =
+        element === null ? undefined : sorted[Number(element.getAttribute('data-ov-index'))];
+      const original = line?.original;
+      if (element === null || original === undefined || !event.currentTarget.contains(element)) {
+        return;
+      }
 
-    onRowActivate?.(original, event);
-  }, [sorted, pick, onRowActivate, buttons, open, onOpenChange]);
+      // The chevron is the pointer's way to open a row (the keys are the row's own), and never an activation.
+      const chevron = target.closest('[data-ov-toggle]');
+      if (chevron !== null && element.contains(chevron) && open !== undefined) {
+        onOpenChange?.(toggled(open, line!.id));
+        return;
+      }
+
+      const control = target.closest(INTERACTIVE);
+      const index = Number(element.getAttribute('data-ov-index'));
+      // The row's own checkbox is the one control the table handles: one handler for every row's. With Shift its cell is the box too, and opens nothing.
+      if (
+        control?.hasAttribute('data-ov-select') === true ||
+        (event.shiftKey && target.closest('td[data-ov-kind="select"]') !== null)
+      ) {
+        pick(index, event.shiftKey);
+        return;
+      }
+
+      // The row of a nested table is focusable itself: that is not a control of it.
+      if (control !== null && control !== element && element.contains(control)) {
+        // One handler for every row's buttons, as for every row's checkbox.
+        const pressed = control.getAttribute('data-ov-row-button');
+        if (
+          pressed !== null &&
+          control instanceof HTMLElement &&
+          control.getAttribute('aria-disabled') !== 'true'
+        ) {
+          buttons?.onPress(original, pressed, control);
+        }
+
+        return;
+      }
+
+      onRowActivate?.(original, event);
+    },
+    [sorted, pick, onRowActivate, buttons, open, onOpenChange],
+  );
 
   const { totalSize } = windowed;
-  const body = useMemo(() => (
-    <TableBody
-      rows={sorted}
-      items={items}
-      totalSize={totalSize}
-      rowHeight={rowHeight}
-      columns={visible}
-      selection={selection}
-      reason={selectReason}
-      reasonId={reasonId}
-      pins={pins}
-      menu={rowMenu}
-      menuLabel={menuLabel}
-      sharesMenu={sharesMenu}
-      buttons={buttons}
-      groupStart={sort === undefined ? groupStart : undefined}
-      span={fitted.length}
-      placeholder={placeholder}
-      nest={nested}
-      identity={identity}
-      onClick={onBodyClick}
-    />
-  ), [nested, identity, sorted, items, totalSize, rowHeight, visible, selection, selectReason, reasonId, pins, rowMenu, menuLabel, sharesMenu, buttons, sort, groupStart, fitted.length, placeholder, onBodyClick]);
+  const body = useMemo(
+    () => (
+      <TableBody
+        rows={sorted}
+        items={items}
+        totalSize={totalSize}
+        rowHeight={rowHeight}
+        columns={visible}
+        selection={selection}
+        reason={selectReason}
+        reasonId={reasonId}
+        pins={pins}
+        menu={rowMenu}
+        menuLabel={menuLabel}
+        sharesMenu={sharesMenu}
+        buttons={buttons}
+        groupStart={sort === undefined ? groupStart : undefined}
+        span={fitted.length}
+        placeholder={placeholder}
+        nest={nested}
+        identity={identity}
+        onClick={onBodyClick}
+      />
+    ),
+    [
+      nested,
+      identity,
+      sorted,
+      items,
+      totalSize,
+      rowHeight,
+      visible,
+      selection,
+      selectReason,
+      reasonId,
+      pins,
+      rowMenu,
+      menuLabel,
+      sharesMenu,
+      buttons,
+      sort,
+      groupStart,
+      fitted.length,
+      placeholder,
+      onBodyClick,
+    ],
+  );
 
   // Moving the body window changes none of the header controls or their drag bindings.
-  const header = useMemo(() => (
-    <TableHeader
-      columns={visible}
-      selection={selection}
-      reason={selectReason}
-      reasonId={reasonId}
-      sort={sort}
-      onSort={onSortChange === undefined ? undefined : (column) => {
-        onSortChange({ column, direction: nextDirection(sort, column) });
-      }}
-      pins={pins}
-      sizable={sizable}
-      reorder={reorder}
-      menu={hasMenu && !sharesMenu}
-    />
-  ), [visible, selection, selectReason, reasonId, sort, onSortChange, pins, sizable, reorder, hasMenu, sharesMenu]);
+  const header = useMemo(
+    () => (
+      <TableHeader
+        columns={visible}
+        selection={selection}
+        reason={selectReason}
+        reasonId={reasonId}
+        sort={sort}
+        onSort={
+          onSortChange === undefined
+            ? undefined
+            : (column) => {
+                onSortChange({ column, direction: nextDirection(sort, column) });
+              }
+        }
+        pins={pins}
+        sizable={sizable}
+        reorder={reorder}
+        menu={hasMenu && !sharesMenu}
+      />
+    ),
+    [
+      visible,
+      selection,
+      selectReason,
+      reasonId,
+      sort,
+      onSortChange,
+      pins,
+      sizable,
+      reorder,
+      hasMenu,
+      sharesMenu,
+    ],
+  );
 
   return (
     <div
@@ -436,7 +687,11 @@ export function DataTable<TRow>({
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
       data-ov-nest={nest === undefined ? undefined : ''}
-      style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
+      style={{
+        '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`,
+        '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`,
+        '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px`,
+      }}
       data-ov-scrolled={SCROLLED_AXES[scrolled & 3]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
@@ -448,30 +703,51 @@ export function DataTable<TRow>({
           setScrolled(next);
         }
       }}
-      onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
-        // The table's own move to the region is no one leaving a row.
-        if (keysRef.current?.parking === true) {
-          return;
-        }
+      onFocusCapture={
+        onRowFocus === undefined
+          ? undefined
+          : (event) => {
+              // The table's own move to the region is no one leaving a row.
+              if (keysRef.current?.parking === true) {
+                return;
+              }
 
-        reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
-      }}
+              reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
+            }
+      }
       onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
       onFocus={onFocus}
       onKeyDown={range.onKeyDown}
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
-      {placeholder ? <span className={styles.hidden} role="status" aria-busy="true" aria-label={`Loading ${label}`} /> : null}
+      {placeholder ? (
+        <span
+          className={styles.hidden}
+          role="status"
+          aria-busy="true"
+          aria-label={`Loading ${label}`}
+        />
+      ) : null}
       {selectReason === undefined ? null : (
         <span id={reasonId} hidden>
           {selectReason}
         </span>
       )}
-      {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
+      {resizing ? (
+        <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" />
+      ) : null}
       {/* A soft shade at each edge that has columns behind it. It is of no height, so it takes no room. */}
       {plan.scroll && viewHeight > 0 ? (
-        <div className={styles.shades} aria-hidden="true" style={{ '--_table-width': `${plan.total}px`, '--_view-width': `${width}px`, '--_view-height': `${viewHeight}px` }}>
+        <div
+          className={styles.shades}
+          aria-hidden="true"
+          style={{
+            '--_table-width': `${plan.total}px`,
+            '--_view-width': `${width}px`,
+            '--_view-height': `${viewHeight}px`,
+          }}
+        >
           {/* A box as wide as the table, and in it one as wide as the region that stays put: WebKit holds a box in a region that reads right to left only within what holds it. */}
           <div className={styles.held}>
             {(scrolled & 1) === 0 ? null : <span className={styles.shade} data-ov-shade="start" />}
@@ -500,11 +776,19 @@ export function DataTable<TRow>({
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (
-            <col key={fitted[slot]?.id ?? slot} className={styles.col} style={{ '--_width': `${columnWidth}px` }} />
+            <col
+              key={fitted[slot]?.id ?? slot}
+              className={styles.col}
+              style={{ '--_width': `${columnWidth}px` }}
+            />
           ))}
         </colgroup>
         {header}
-        {drawsWidths === undefined ? body : <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>}
+        {drawsWidths === undefined ? (
+          body
+        ) : (
+          <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
+        )}
       </table>
     </div>
   );

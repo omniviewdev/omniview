@@ -41,7 +41,9 @@ function reachCutValues(root: HTMLElement): void {
   for (const value of root.querySelectorAll<HTMLElement>('[data-ov-line]')) {
     const control = value.querySelector<HTMLElement>('a[href], button');
     const target = control ?? value;
-    const cut = value.querySelector('[data-ov-sensitive]') === null && [value, ...value.querySelectorAll('[data-ov-clip]')].some(cutShort);
+    const cut =
+      value.querySelector('[data-ov-sensitive]') === null &&
+      [value, ...value.querySelectorAll('[data-ov-clip]')].some(cutShort);
     if (cut) {
       target.dataset.ovCut = '';
       target.dataset.ovTip = value.textContent;
@@ -64,7 +66,12 @@ function content({ label, value, mono }: KeyValueRow, line: boolean): ReactNode 
   }
 
   // A text of one line keeps its end, which tells it from its siblings.
-  const shown = line && typeof value === 'string' && value.length >= LONG && !value.includes('\n') ? <MiddleEllipsis>{value}</MiddleEllipsis> : value;
+  const shown =
+    line && typeof value === 'string' && value.length >= LONG && !value.includes('\n') ? (
+      <MiddleEllipsis>{value}</MiddleEllipsis>
+    ) : (
+      value
+    );
   return mono === true ? <span className={styles.code}>{shown}</span> : shown;
 }
 
@@ -109,16 +116,34 @@ export function KeyValue({ rows, columns = 1, labelWidth = 130, ...rest }: KeyVa
 
   const keyOf = uniqueKeys();
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-part="key-value" data-ov-columns={columns} data-ov-label-width={labelWidth}>
+    <div
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      data-ov-part="key-value"
+      data-ov-columns={columns}
+      data-ov-label-width={labelWidth}
+    >
       <dl className={styles.list}>
         {rows.map((row) => {
           const line = many && row.wide !== true;
           return (
-            <div key={keyOf(row.id ?? row.label)} className={styles.row} data-ov-part="row" data-ov-wide={row.wide === true ? 'true' : undefined}>
+            <div
+              key={keyOf(row.id ?? row.label)}
+              className={styles.row}
+              data-ov-part="row"
+              data-ov-wide={row.wide === true ? 'true' : undefined}
+            >
               <dt className={styles.label} data-ov-part="label">
                 {row.label}
               </dt>
-              <dd className={styles.value} data-ov-part="value" data-ov-selectable data-ov-line={line ? '' : undefined} data-ov-clip={line ? '' : undefined}>
+              <dd
+                className={styles.value}
+                data-ov-part="value"
+                data-ov-selectable
+                data-ov-line={line ? '' : undefined}
+                data-ov-clip={line ? '' : undefined}
+              >
                 {content(row, line)}
               </dd>
             </div>

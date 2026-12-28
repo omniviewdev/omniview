@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { capsName, capsText, chordFromKeyPress, chordGlyphs, chordHasModifier, chordKeys, chordName, keyCaps, keyJoiner, keyboardPlatform } from './keys';
+import {
+  capsName,
+  capsText,
+  chordFromKeyPress,
+  chordGlyphs,
+  chordHasModifier,
+  chordKeys,
+  chordName,
+  keyCaps,
+  keyJoiner,
+  keyboardPlatform,
+} from './keys';
 
 describe('the chord of a key hint (S70)', () => {
   it('writes the keys the way the mock does on a Mac: one glyph for each key, Command before Shift', () => {
@@ -31,7 +42,7 @@ describe('the chord of a key hint (S70)', () => {
     expect(chordGlyphs('Control+Alt+ArrowLeft', 'other')).toBe('Ctrl+Alt+←');
   });
 
-  it('says the same chord to a screen reader in words, and to aria-keyshortcuts with the platform\'s key', () => {
+  it("says the same chord to a screen reader in words, and to aria-keyshortcuts with the platform's key", () => {
     expect(chordName('Mod+Shift+Enter', 'mac')).toBe('Command Shift Enter');
     expect(chordName('Alt+Enter', 'mac')).toBe('Option Enter');
     expect(chordName('Mod+Enter', 'other')).toBe('Control Enter');
@@ -130,7 +141,16 @@ describe('the caps of a hint', () => {
   });
 
   it('draws exactly the text chordGlyphs writes, and names it with the words chordName says', () => {
-    for (const chord of ['Mod+K', 'Mod+Shift+Enter', 'Control+Alt+Shift+T', 'Escape', 'Mod+Plus', 'ArrowRight', 'Ctrl+Alt+O', 'Mod+F5']) {
+    for (const chord of [
+      'Mod+K',
+      'Mod+Shift+Enter',
+      'Control+Alt+Shift+T',
+      'Escape',
+      'Mod+Plus',
+      'ArrowRight',
+      'Ctrl+Alt+O',
+      'Mod+F5',
+    ]) {
       for (const platform of ['mac', 'other'] as const) {
         const caps = keyCaps(chord, platform);
         expect(capsText(caps, platform)).toBe(chordGlyphs(chord, platform));
@@ -141,27 +161,48 @@ describe('the caps of a hint', () => {
 });
 
 describe('the chord of a key press', () => {
-  const press = (init: Partial<Parameters<typeof chordFromKeyPress>[0]> & { readonly code: string }) => ({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init });
+  const press = (
+    init: Partial<Parameters<typeof chordFromKeyPress>[0]> & { readonly code: string },
+  ) => ({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init });
 
   it('names the primary modifier Mod on each platform and a held Control on a Mac Control', () => {
     expect(chordFromKeyPress(press({ code: 'KeyK', ctrlKey: true }), 'other')).toBe('Mod+K');
     expect(chordFromKeyPress(press({ code: 'KeyK', metaKey: true }), 'mac')).toBe('Mod+K');
     expect(chordFromKeyPress(press({ code: 'KeyK', ctrlKey: true }), 'mac')).toBe('Control+K');
     expect(chordFromKeyPress(press({ code: 'KeyK', metaKey: true }), 'other')).toBe('Meta+K');
-    expect(chordFromKeyPress(press({ code: 'KeyK', ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }), 'mac')).toBe('Control+Alt+Shift+Meta+K');
+    expect(
+      chordFromKeyPress(
+        press({ code: 'KeyK', ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }),
+        'mac',
+      ),
+    ).toBe('Control+Alt+Shift+Meta+K');
   });
 
   it('reads the physical key, not the character Option made', () => {
     expect(chordFromKeyPress(press({ code: 'KeyK', key: '˚', altKey: true }), 'mac')).toBe('Alt+K');
-    expect(chordFromKeyPress(press({ code: 'Digit1', key: '!', shiftKey: true }), 'other')).toBe('Shift+1');
+    expect(chordFromKeyPress(press({ code: 'Digit1', key: '!', shiftKey: true }), 'other')).toBe(
+      'Shift+1',
+    );
     expect(chordFromKeyPress(press({ code: 'Comma', ctrlKey: true }), 'other')).toBe('Mod+,');
   });
 
   it('refuses a modifier alone, a dead key, a composition and AltGr', () => {
-    expect(chordFromKeyPress(press({ code: 'ControlLeft', key: 'Control', ctrlKey: true }), 'other')).toBeUndefined();
+    expect(
+      chordFromKeyPress(press({ code: 'ControlLeft', key: 'Control', ctrlKey: true }), 'other'),
+    ).toBeUndefined();
     expect(chordFromKeyPress(press({ code: 'KeyE', key: 'Dead' }), 'mac')).toBeUndefined();
     expect(chordFromKeyPress(press({ code: 'KeyK', isComposing: true }), 'other')).toBeUndefined();
-    expect(chordFromKeyPress(press({ code: 'KeyK', ctrlKey: true, altKey: true, getModifierState: (key) => key === 'AltGraph' }), 'other')).toBeUndefined();
+    expect(
+      chordFromKeyPress(
+        press({
+          code: 'KeyK',
+          ctrlKey: true,
+          altKey: true,
+          getModifierState: (key) => key === 'AltGraph',
+        }),
+        'other',
+      ),
+    ).toBeUndefined();
   });
 
   it('says a chord may stand alone only with a modifier or as a function key', () => {

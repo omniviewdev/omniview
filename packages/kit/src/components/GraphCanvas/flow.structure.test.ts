@@ -7,11 +7,32 @@ import { buildModel } from './model';
 import { shapeGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphFlowDirection, GraphGroup } from './types';
 
-const scenarios = { ...graphScenarios, network: networkGraph, trust: (): FlowGraph => ({ ...trustGraph(), groups: [] }) };
-const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind: 'item', label: id, step: 1, state: 'present', ...more });
-const line = (from: string, to: string, role: CanvasEdge['role'] = 'flow'): CanvasEdge => ({ id: `${from}>${to}`, from, to, role, state: 'present' });
+const scenarios = {
+  ...graphScenarios,
+  network: networkGraph,
+  trust: (): FlowGraph => ({ ...trustGraph(), groups: [] }),
+};
+const node = (id: string, more: Partial<CanvasNode> = {}): CanvasNode => ({
+  id,
+  kind: 'item',
+  label: id,
+  step: 1,
+  state: 'present',
+  ...more,
+});
+const line = (from: string, to: string, role: CanvasEdge['role'] = 'flow'): CanvasEdge => ({
+  id: `${from}>${to}`,
+  from,
+  to,
+  role,
+  state: 'present',
+});
 const flow = (graph: FlowGraph, direction: GraphFlowDirection, aspect = 1.6): GraphLayout =>
-  layoutGraph(buildModel(graph.nodes, graph.edges, undefined, false), 'flow', 0, undefined, { direction, groups: graph.groups, aspect });
+  layoutGraph(buildModel(graph.nodes, graph.edges, undefined, false), 'flow', 0, undefined, {
+    direction,
+    groups: graph.groups,
+    aspect,
+  });
 
 function shuffle<T>(input: readonly T[], seed: number): T[] {
   const result = [...input];
@@ -35,10 +56,14 @@ function drawing(layout: GraphLayout) {
   };
 }
 
-const contains = (outer: GraphRect, inner: GraphRect) => outer.x0 <= inner.x0 && outer.x1 >= inner.x1 && outer.y0 <= inner.y0 && outer.y1 >= inner.y1;
-const intersects = (a: GraphRect, b: GraphRect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+const contains = (outer: GraphRect, inner: GraphRect) =>
+  outer.x0 <= inner.x0 && outer.x1 >= inner.x1 && outer.y0 <= inner.y0 && outer.y1 >= inner.y1;
+const intersects = (a: GraphRect, b: GraphRect) =>
+  a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
-function expectDisjoint(entries: ReadonlyArray<{ readonly id: string; readonly box: GraphRect }>): void {
+function expectDisjoint(
+  entries: ReadonlyArray<{ readonly id: string; readonly box: GraphRect }>,
+): void {
   const sorted = [...entries].sort((a, b) => a.box.x0 - b.box.x0);
   for (const [index, a] of sorted.entries()) {
     for (let next = index + 1; next < sorted.length; next += 1) {
@@ -65,7 +90,10 @@ function expectFrames(graph: FlowGraph, layout: GraphLayout): void {
     siblings.set(group.parentId, peers);
     if (group.parentId !== undefined) {
       const parent = placedGroups.get(group.parentId);
-      expect(parent !== undefined && contains(parent.box, frame.box), `nested frame ${frame.id}`).toBe(true);
+      expect(
+        parent !== undefined && contains(parent.box, frame.box),
+        `nested frame ${frame.id}`,
+      ).toBe(true);
     }
   }
 
@@ -79,7 +107,9 @@ function expectFrames(graph: FlowGraph, layout: GraphLayout): void {
     for (let id = member.groupId; id !== undefined; id = groups.get(id)?.parentId) {
       ancestors.add(id);
       const frame = placedGroups.get(id);
-      expect(frame !== undefined && contains(frame.box, box), `${member.id} belongs to ${id}`).toBe(true);
+      expect(frame !== undefined && contains(frame.box, box), `${member.id} belongs to ${id}`).toBe(
+        true,
+      );
     }
 
     for (const frame of placedGroups.values()) {
@@ -90,7 +120,11 @@ function expectFrames(graph: FlowGraph, layout: GraphLayout): void {
   }
 }
 
-function expectContiguousChildren(graph: FlowGraph, layout: GraphLayout, direction: GraphFlowDirection): void {
+function expectContiguousChildren(
+  graph: FlowGraph,
+  layout: GraphLayout,
+  direction: GraphFlowDirection,
+): void {
   const input = new Map(graph.nodes.map((member) => [member.id, member]));
   const { rank, parent } = layout.flow!;
   const main = direction === 'right' ? 'x' : 'y';
@@ -110,7 +144,10 @@ function expectContiguousChildren(graph: FlowGraph, layout: GraphLayout, directi
     let previous: string | undefined;
     for (const { id } of row) {
       const candidate = parent.get(id);
-      const owner = candidate !== undefined && input.get(candidate)?.groupId === input.get(id)?.groupId ? candidate : undefined;
+      const owner =
+        candidate !== undefined && input.get(candidate)?.groupId === input.get(id)?.groupId
+          ? candidate
+          : undefined;
       if (owner !== undefined && owner !== previous) {
         if (runs.has(owner)) {
           throw new Error(`The children of ${owner} split in rank ${rank.get(id)}`);
@@ -126,8 +163,8 @@ function expectContiguousChildren(graph: FlowGraph, layout: GraphLayout, directi
 
 function axes(direction: GraphFlowDirection) {
   return direction === 'right'
-    ? { main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const
-    : { main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const;
+    ? ({ main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const)
+    : ({ main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const);
 }
 
 describe.each(['right', 'down'] as const)('flow structure, direction %s', (direction) => {
@@ -139,9 +176,14 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
       expect(nodes.length).toBeLessThanOrEqual(250);
       const initial = flow(graph, direction);
       expect(initial.nodes.map(({ id }) => id).sort()).toEqual(nodes.map(({ id }) => id).sort());
-      expect(initial.edges.map(({ id, from, to }) => [id, from, to])).toEqual(edges.map(({ id, from, to }) => [id, from, to]));
+      expect(initial.edges.map(({ id, from, to }) => [id, from, to])).toEqual(
+        edges.map(({ id, from, to }) => [id, from, to]),
+      );
       for (const { id, box } of initial.nodes) {
-        expect(Object.values(box).every(Number.isFinite) && box.x0 < box.x1 && box.y0 < box.y1, `${id} has a drawable box`).toBe(true);
+        expect(
+          Object.values(box).every(Number.isFinite) && box.x0 < box.x1 && box.y0 < box.y1,
+          `${id} has a drawable box`,
+        ).toBe(true);
       }
 
       expectDisjoint(initial.nodes);
@@ -167,37 +209,56 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
       groups: [{ id: groupId, label: 'Shared frame', arrange: 'aligned' }] as const,
       nodes: ['p', 'q', 'a', 'b', 'c', 'd', 'w', 'x', 'y', 'z'].map((id) => node(id, { groupId })),
       edges: [
-        line('p', 'a'), line('p', 'c'), line('q', 'b'), line('q', 'd'),
-        line('a', 'z'), line('b', 'w'), line('c', 'x'), line('d', 'y'),
-        line('d', 'z'), line('c', 'w'),
+        line('p', 'a'),
+        line('p', 'c'),
+        line('q', 'b'),
+        line('q', 'd'),
+        line('a', 'z'),
+        line('b', 'w'),
+        line('c', 'x'),
+        line('d', 'y'),
+        line('d', 'z'),
+        line('c', 'w'),
       ],
     };
     const layout = flow(graph, direction);
     const { cross } = axes(direction);
     const at = (id: string) => layout.byId.get(id)![cross];
-    const ownersInOrder = (ids: string[], owners: Readonly<Record<string, string>>) => ids.sort((a, b) => at(a) - at(b)).map((id) => owners[id]);
+    const ownersInOrder = (ids: string[], owners: Readonly<Record<string, string>>) =>
+      ids.sort((a, b) => at(a) - at(b)).map((id) => owners[id]);
     expectContiguousChildren(graph, layout, direction);
     const children = ownersInOrder(['a', 'b', 'c', 'd'], { a: 'p', b: 'q', c: 'p', d: 'q' });
     expect(children).toEqual(at('p') < at('q') ? ['p', 'p', 'q', 'q'] : ['q', 'q', 'p', 'p']);
-    expect(ownersInOrder(['w', 'x', 'y', 'z'], { w: 'q', x: 'p', y: 'q', z: 'p' })).toEqual(children);
+    expect(ownersInOrder(['w', 'x', 'y', 'z'], { w: 'q', x: 'p', y: 'q', z: 'p' })).toEqual(
+      children,
+    );
     expect(at('p')).toBeCloseTo((at('a') + at('c')) / 2, 1);
     expect(at('q')).toBeCloseTo((at('b') + at('d')) / 2, 1);
   });
 
   it('wraps a shallow fan to suit the viewport without changing its ranks', () => {
     const children = Array.from({ length: 32 }, (_, index) => node(`leaf-${index}`));
-    const graph = { nodes: [node('root'), ...children], edges: children.map(({ id }) => line('root', id)), groups: [] };
+    const graph = {
+      nodes: [node('root'), ...children],
+      edges: children.map(({ id }) => line('root', id)),
+      groups: [],
+    };
     const wideAcross = direction === 'right' ? 0.2 : 25;
     const narrowAcross = direction === 'right' ? 4 : 0.25;
     const unwrapped = flow(graph, direction, wideAcross);
     const wrapped = flow(graph, direction, narrowAcross);
     const { main, low, high } = axes(direction);
-    const rows = (layout: GraphLayout) => new Set(children.map(({ id }) => layout.byId.get(id)![main])).size;
+    const rows = (layout: GraphLayout) =>
+      new Set(children.map(({ id }) => layout.byId.get(id)![main])).size;
     expect(rows(unwrapped)).toBe(1);
     expect(rows(wrapped)).toBeGreaterThan(1);
-    expect(wrapped.bounds[high] - wrapped.bounds[low]).toBeLessThan(unwrapped.bounds[high] - unwrapped.bounds[low]);
+    expect(wrapped.bounds[high] - wrapped.bounds[low]).toBeLessThan(
+      unwrapped.bounds[high] - unwrapped.bounds[low],
+    );
     expect(wrapped.flow!.rank).toEqual(unwrapped.flow!.rank);
-    expect(wrapped.nodes.map(({ id }) => id).sort()).toEqual(graph.nodes.map(({ id }) => id).sort());
+    expect(wrapped.nodes.map(({ id }) => id).sort()).toEqual(
+      graph.nodes.map(({ id }) => id).sort(),
+    );
     expectDisjoint(wrapped.nodes);
   });
 
@@ -205,8 +266,22 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
     // Two owners with one part each and a card that a part refers to, in one frame, and other lines between them.
     const inFrame = (id: string) => node(id, { groupId: 'frame' });
     const graph = {
-      nodes: [inFrame('part'), inFrame('entry'), inFrame('route'), inFrame('owner'), inFrame('account'), node('host')],
-      edges: [line('entry', 'route'), line('owner', 'part'), line('entry', 'part', 'reference'), line('route', 'part', 'reference'), line('host', 'part', 'reference'), line('account', 'part')],
+      nodes: [
+        inFrame('part'),
+        inFrame('entry'),
+        inFrame('route'),
+        inFrame('owner'),
+        inFrame('account'),
+        node('host'),
+      ],
+      edges: [
+        line('entry', 'route'),
+        line('owner', 'part'),
+        line('entry', 'part', 'reference'),
+        line('route', 'part', 'reference'),
+        line('host', 'part', 'reference'),
+        line('account', 'part'),
+      ],
       groups: [{ id: 'frame', label: 'frame' }],
     };
     const { main } = axes(direction);
@@ -222,11 +297,20 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
   it('shares rank coordinates in aligned frames and sizes packed frames independently', () => {
     const nodes = [
       ...['a', 'b'].map((id) => node(id, { groupId: 'small', form: 'dot' })),
-      ...Array.from({ length: 9 }, (_, index) => node(`large-${index}`, { groupId: 'large', form: 'stack' })),
+      ...Array.from({ length: 9 }, (_, index) =>
+        node(`large-${index}`, { groupId: 'large', form: 'stack' }),
+      ),
     ];
-    const internal = [line('a', 'b'), ...Array.from({ length: 8 }, (_, index) => line(`large-${index}`, `large-${index + 1}`))];
-    const groups: readonly GraphGroup[] = [{ id: 'small', label: 'Small' }, { id: 'large', label: 'Large' }];
-    const arranged = (edges: readonly CanvasEdge[], arrange?: GraphGroup['arrange']) => flow({ nodes, edges, groups: groups.map((group) => ({ ...group, arrange })) }, direction);
+    const internal = [
+      line('a', 'b'),
+      ...Array.from({ length: 8 }, (_, index) => line(`large-${index}`, `large-${index + 1}`)),
+    ];
+    const groups: readonly GraphGroup[] = [
+      { id: 'small', label: 'Small' },
+      { id: 'large', label: 'Large' },
+    ];
+    const arranged = (edges: readonly CanvasEdge[], arrange?: GraphGroup['arrange']) =>
+      flow({ nodes, edges, groups: groups.map((group) => ({ ...group, arrange })) }, direction);
     const packed = arranged(internal, 'packed');
     const aligned = arranged(internal, 'aligned');
     const { main } = axes(direction);
@@ -247,8 +331,21 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
   });
 
   it('encloses rank boxes in their bands and reserves a clear track across each intervening band', () => {
-    const nodes = [node('start'), node('one', { form: 'stack' }), node('two'), node('end'), node('branch', { form: 'dot' })];
-    const edges = [line('start', 'one'), line('one', 'two'), line('two', 'end'), line('start', 'branch'), line('start', 'end'), line('end', 'branch', 'reference')];
+    const nodes = [
+      node('start'),
+      node('one', { form: 'stack' }),
+      node('two'),
+      node('end'),
+      node('branch', { form: 'dot' }),
+    ];
+    const edges = [
+      line('start', 'one'),
+      line('one', 'two'),
+      line('two', 'end'),
+      line('start', 'branch'),
+      line('start', 'end'),
+      line('end', 'branch', 'reference'),
+    ];
     const layout = flow({ nodes, edges, groups: [] }, direction);
     const { bands, corridors, rank } = layout.flow!;
     const { main, cross, start, end, low, high } = axes(direction);
@@ -269,23 +366,39 @@ describe.each(['right', 'down'] as const)('flow structure, direction %s', (direc
 
     const track = corridors.get('start>end') ?? [];
     expect([...corridors.keys()]).toEqual(['start>end']);
-    const spans = (a: GraphPoint, b: GraphPoint, from: number, to: number) => a[cross] === b[cross] && Math.min(a[main], b[main]) <= from && Math.max(a[main], b[main]) >= to;
+    const spans = (a: GraphPoint, b: GraphPoint, from: number, to: number) =>
+      a[cross] === b[cross] &&
+      Math.min(a[main], b[main]) <= from &&
+      Math.max(a[main], b[main]) >= to;
     for (const band of bands.slice(1, -1)) {
       const obstructions = layout.nodes.filter(({ id }) => rank.get(id) === band.rank);
-      expect(track.some((to, index) => {
-        const from = track[index - 1];
-        return from !== undefined && spans(from, to, band.start, band.end) && obstructions.every(({ box }) => from[cross] < box[low] || from[cross] > box[high]);
-      }), `clear track across rank ${band.rank}`).toBe(true);
+      expect(
+        track.some((to, index) => {
+          const from = track[index - 1];
+          return (
+            from !== undefined &&
+            spans(from, to, band.start, band.end) &&
+            obstructions.every(({ box }) => from[cross] < box[low] || from[cross] > box[high])
+          );
+        }),
+        `clear track across rank ${band.rank}`,
+      ).toBe(true);
     }
   });
-
 });
 
 describe('flow frames', () => {
   it('keeps a docked row and the count pill below it apart without resizing the body', () => {
     const nodes = [node('upper'), node('lower', { hiddenConnections: 99 })];
-    const docked = new Map([['upper', ['leaf-a']], ['lower', ['leaf-b']]]);
-    const placed = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, undefined, { direction: 'right', groups: [], docked }).nodes;
+    const docked = new Map([
+      ['upper', ['leaf-a']],
+      ['lower', ['leaf-b']],
+    ]);
+    const placed = layoutGraph(buildModel(nodes, [], undefined, false), 'flow', 0, undefined, {
+      direction: 'right',
+      groups: [],
+      docked,
+    }).nodes;
     const sorted = [...placed].sort((a, b) => a.y - b.y);
     const upper = sorted.at(0)!;
     const lower = sorted.at(1)!;
@@ -301,28 +414,69 @@ describe('flow frames', () => {
 
   it('never draws a frame heading past a budget under six characters, in a frame as narrow as one short pill flowing right', () => {
     const nodes = [node('i', { form: 'pill', groupId: 'g' })];
-    const label = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }] }, 'right').groups!.at(0)!.label;
+    const label = flow(
+      { nodes, edges: [], groups: [{ id: 'g', label: 'production' }] },
+      'right',
+    ).groups!.at(0)!.label;
     expect(Array.from(label).length).toBeLessThanOrEqual(5);
     expect(label.startsWith('prod')).toBe(true);
   });
 
-  it.each(['right', 'down'] as const)('never draws the heading of a frame that a live update made past that budget either, flowing %s', (direction) => {
-    // A frame made by an update is as wide as its first member, and not as wide as the card it would close into.
-    const groups = [{ id: 'g', label: 'production' }];
-    const options = { direction, groups };
-    const before = layoutGraph(buildModel([node('i', { form: 'pill' }), node('other', { form: 'pill' })], [], undefined, false), 'flow', 0, undefined, options);
-    const update = layoutGraph(buildModel([node('i', { form: 'pill', groupId: 'g' }), node('other', { form: 'pill' })], [], undefined, false), 'flow', 0, before, options);
-    const frame = update.groups!.at(0)!;
-    expect(frame.id).toBe('g');
-    expect(frame.box.x1 - frame.box.x0).toBeLessThan(70);
-    expect(Array.from(frame.label).length).toBeLessThanOrEqual(5);
-    expect(frame.label.startsWith('prod')).toBe(true);
-  });
+  it.each(['right', 'down'] as const)(
+    'never draws the heading of a frame that a live update made past that budget either, flowing %s',
+    (direction) => {
+      // A frame made by an update is as wide as its first member, and not as wide as the card it would close into.
+      const groups = [{ id: 'g', label: 'production' }];
+      const options = { direction, groups };
+      const before = layoutGraph(
+        buildModel(
+          [node('i', { form: 'pill' }), node('other', { form: 'pill' })],
+          [],
+          undefined,
+          false,
+        ),
+        'flow',
+        0,
+        undefined,
+        options,
+      );
+      const update = layoutGraph(
+        buildModel(
+          [node('i', { form: 'pill', groupId: 'g' }), node('other', { form: 'pill' })],
+          [],
+          undefined,
+          false,
+        ),
+        'flow',
+        0,
+        before,
+        options,
+      );
+      const frame = update.groups!.at(0)!;
+      expect(frame.id).toBe('g');
+      expect(frame.box.x1 - frame.box.x0).toBeLessThan(70);
+      expect(Array.from(frame.label).length).toBeLessThanOrEqual(5);
+      expect(frame.label.startsWith('prod')).toBe(true);
+    },
+  );
 
   it('never draws a frame narrower than the card it closes into, so that its neighbours stay clear when it closes in place', () => {
     // Two frames side by side with one pill each, flowing down: they stand 16 apart and neither can grow into the other.
-    const nodes = [node('i', { form: 'pill', groupId: 'g' }), node('j', { form: 'pill', groupId: 'h' })];
-    const layout = flow({ nodes, edges: [], groups: [{ id: 'g', label: 'production' }, { id: 'h', label: 'staging' }] }, 'down');
+    const nodes = [
+      node('i', { form: 'pill', groupId: 'g' }),
+      node('j', { form: 'pill', groupId: 'h' }),
+    ];
+    const layout = flow(
+      {
+        nodes,
+        edges: [],
+        groups: [
+          { id: 'g', label: 'production' },
+          { id: 'h', label: 'staging' },
+        ],
+      },
+      'down',
+    );
     expect(layout.groups!.map(({ box }) => box.x1 - box.x0)).toEqual([184, 184]);
     expect(layout.groups!.map(({ label }) => label)).toEqual(['production', 'staging']);
   });

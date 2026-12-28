@@ -18,18 +18,39 @@ const SETTINGS: readonly TreeNode[] = [
     children: [
       { id: 'appearance', label: 'Appearance' },
       { id: 'menus', label: 'Menus and Toolbars' },
-      { id: 'system', label: 'System Settings', children: [{ id: 'proxy', label: 'HTTP Proxy' }, { id: 'updates', label: 'Updates', modified: true }] },
+      {
+        id: 'system',
+        label: 'System Settings',
+        children: [
+          { id: 'proxy', label: 'HTTP Proxy' },
+          { id: 'updates', label: 'Updates', modified: true },
+        ],
+      },
       { id: 'notifications', label: 'Notifications', count: 3 },
     ],
   },
   { id: 'keymap', label: 'Keymap', emphasis: 'strong' },
-  { id: 'editor', label: 'Editor', emphasis: 'strong', children: [{ id: 'fonts', label: 'Font' }, { id: 'general', label: 'General' }] },
+  {
+    id: 'editor',
+    label: 'Editor',
+    emphasis: 'strong',
+    children: [
+      { id: 'fonts', label: 'Font' },
+      { id: 'general', label: 'General' },
+    ],
+  },
 ];
 
-const flat = (...names: readonly string[]): readonly TreeNode[] => names.map((id) => ({ id, label: id }));
+const flat = (...names: readonly string[]): readonly TreeNode[] =>
+  names.map((id) => ({ id, label: id }));
 
 describe('the focus when its row leaves the tree', () => {
-  const draw = (nodes: readonly TreeNode[]) => <><button type="button">Elsewhere</button><Tree label="Rows" nodes={nodes} open={new Set()} onOpenChange={() => undefined} /></>;
+  const draw = (nodes: readonly TreeNode[]) => (
+    <>
+      <button type="button">Elsewhere</button>
+      <Tree label="Rows" nodes={nodes} open={new Set()} onOpenChange={() => undefined} />
+    </>
+  );
   const row = (name: string) => screen.getByRole('treeitem', { name });
 
   it('goes to the row that has its place, else the last, else the tree itself', () => {
@@ -74,11 +95,25 @@ describe('the focus when its row leaves the tree', () => {
 
   it('goes to its next row also when another row is revealed in the same update', () => {
     const handle = createRef<TreeHandle>();
-    const Followed = ({ nodes, current }: { readonly nodes: readonly TreeNode[]; readonly current: string }) => {
+    const Followed = ({
+      nodes,
+      current,
+    }: {
+      readonly nodes: readonly TreeNode[];
+      readonly current: string;
+    }) => {
       useLayoutEffect(() => {
         handle.current?.reveal(current);
       }, [current]);
-      return <Tree label="Rows" nodes={nodes} open={new Set()} onOpenChange={() => undefined} handle={handle} />;
+      return (
+        <Tree
+          label="Rows"
+          nodes={nodes}
+          open={new Set()}
+          onOpenChange={() => undefined}
+          handle={handle}
+        />
+      );
     };
 
     const { rerender } = render(<Followed nodes={flat('a', 'b', 'c')} current="a" />);
@@ -112,7 +147,9 @@ describe('the focus when its row leaves the tree', () => {
 
 const ids = () => screen.getAllByRole('treeitem').map((item) => item.getAttribute('data-ov-id'));
 const item = (id: string) => {
-  const found = screen.getAllByRole('treeitem').find((candidate) => candidate.getAttribute('data-ov-id') === id);
+  const found = screen
+    .getAllByRole('treeitem')
+    .find((candidate) => candidate.getAttribute('data-ov-id') === id);
   if (found === undefined) {
     throw new Error(`no row ${id}`);
   }
@@ -120,9 +157,19 @@ const item = (id: string) => {
   return found;
 };
 
-type HarnessProps = Partial<Omit<TreeProps, 'open' | 'onOpenChange'>> & { readonly start?: readonly string[]; readonly onOpen?: (open: ReadonlySet<string>) => void };
+type HarnessProps = Partial<Omit<TreeProps, 'open' | 'onOpenChange'>> & {
+  readonly start?: readonly string[];
+  readonly onOpen?: (open: ReadonlySet<string>) => void;
+};
 
-function Harness({ nodes = SETTINGS, start = ['core'], onOpen, selected: initial, onSelect, ...rest }: HarnessProps): ReactElement {
+function Harness({
+  nodes = SETTINGS,
+  start = ['core'],
+  onOpen,
+  selected: initial,
+  onSelect,
+  ...rest
+}: HarnessProps): ReactElement {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(start));
   const [selected, setSelected] = useState(initial);
   return (
@@ -152,9 +199,14 @@ function Harness({ nodes = SETTINGS, start = ['core'], onOpen, selected: initial
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
-  vi.stubGlobal('ResizeObserver', class {
-    observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn(); 
-  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
 });
 
 afterEach(() => {
@@ -167,7 +219,15 @@ describe('Tree structure', () => {
     render(<Harness selected="appearance" />);
     const tree = screen.getByRole('tree', { name: 'Settings' });
     expect(within(tree).getAllByRole('treeitem')).toHaveLength(7);
-    expect(ids()).toEqual(['core', 'appearance', 'menus', 'system', 'notifications', 'keymap', 'editor']);
+    expect(ids()).toEqual([
+      'core',
+      'appearance',
+      'menus',
+      'system',
+      'notifications',
+      'keymap',
+      'editor',
+    ]);
     const core = item('core');
     expect(core.getAttribute('aria-level')).toBe('1');
     expect(core.getAttribute('aria-expanded')).toBe('true');
@@ -188,15 +248,26 @@ describe('Tree structure', () => {
   });
 
   it('adds the spoken words of a row after its facts', () => {
-    render(<Tree label="Keys" nodes={[{ id: 'a', label: 'Toggle panel', modified: true, spoken: 'Control J' }]} open={new Set()} onOpenChange={vi.fn()} />);
-    expect(screen.getByRole('treeitem', { name: 'Toggle panel, Modified, Control J' })).toBeTruthy();
+    render(
+      <Tree
+        label="Keys"
+        nodes={[{ id: 'a', label: 'Toggle panel', modified: true, spoken: 'Control J' }]}
+        open={new Set()}
+        onOpenChange={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole('treeitem', { name: 'Toggle panel, Modified, Control J' }),
+    ).toBeTruthy();
   });
 
   it('reserves the disclosure slot on every row and draws the chevron only on groups', () => {
     render(<Harness />);
     for (const row of screen.getAllByRole('treeitem')) {
       expect(row.querySelectorAll('[data-ov-part="disclosure"]')).toHaveLength(1);
-      expect(row.querySelectorAll('[data-ov-part="disclosure"] svg')).toHaveLength(row.hasAttribute('aria-expanded') ? 1 : 0);
+      expect(row.querySelectorAll('[data-ov-part="disclosure"] svg')).toHaveLength(
+        row.hasAttribute('aria-expanded') ? 1 : 0,
+      );
     }
   });
 
@@ -217,17 +288,27 @@ describe('Tree structure', () => {
 describe('Tree keyboard', () => {
   it('holds one Tab stop: the selected row, else the first', () => {
     const { unmount } = render(<Harness selected="menus" />);
-    expect(screen.getAllByRole('treeitem').filter((row) => row.tabIndex === 0).map((row) => row.getAttribute('data-ov-id'))).toEqual(['menus']);
+    expect(
+      screen
+        .getAllByRole('treeitem')
+        .filter((row) => row.tabIndex === 0)
+        .map((row) => row.getAttribute('data-ov-id')),
+    ).toEqual(['menus']);
     unmount();
     render(<Harness />);
-    expect(screen.getAllByRole('treeitem').filter((row) => row.tabIndex === 0).map((row) => row.getAttribute('data-ov-id'))).toEqual(['core']);
+    expect(
+      screen
+        .getAllByRole('treeitem')
+        .filter((row) => row.tabIndex === 0)
+        .map((row) => row.getAttribute('data-ov-id')),
+    ).toEqual(['core']);
   });
 
   it('moves focus and the Tab stop with the arrows, Home and End, and selects nothing', () => {
     const onSelect = vi.fn();
     render(<Harness onSelect={onSelect} />);
     act(() => {
-      item('core').focus(); 
+      item('core').focus();
     });
     fireEvent.keyDown(item('core'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item('appearance'));
@@ -246,7 +327,7 @@ describe('Tree keyboard', () => {
     const onOpen = vi.fn();
     render(<Harness onOpen={onOpen} />);
     act(() => {
-      item('system').focus(); 
+      item('system').focus();
     });
     fireEvent.keyDown(item('system'), { key: 'ArrowRight' });
     expect(onOpen).toHaveBeenLastCalledWith(new Set(['core', 'system']));
@@ -262,7 +343,7 @@ describe('Tree keyboard', () => {
   it('opens every group among the siblings of the row with *', () => {
     render(<Harness />);
     act(() => {
-      item('core').focus(); 
+      item('core').focus();
     });
     fireEvent.keyDown(item('core'), { key: '*' });
     expect(item('editor').getAttribute('aria-expanded')).toBe('true');
@@ -273,7 +354,7 @@ describe('Tree keyboard', () => {
   it('goes to the next row whose label starts with what is typed, and repeats cycle', () => {
     render(<Harness />);
     act(() => {
-      item('core').focus(); 
+      item('core').focus();
     });
     fireEvent.keyDown(item('core'), { key: 'n' });
     expect(document.activeElement).toBe(item('notifications'));
@@ -288,7 +369,7 @@ describe('Tree keyboard', () => {
     const onActivate = vi.fn();
     render(<Harness onSelect={onSelect} onActivate={onActivate} />);
     act(() => {
-      item('menus').focus(); 
+      item('menus').focus();
     });
     fireEvent.keyDown(item('menus'), { key: ' ' });
     expect(onSelect).toHaveBeenLastCalledWith('menus', expect.objectContaining({ id: 'menus' }));
@@ -300,7 +381,7 @@ describe('Tree keyboard', () => {
     const onSelect = vi.fn();
     render(<Harness onSelect={onSelect} />);
     act(() => {
-      item('editor').focus(); 
+      item('editor').focus();
     });
     fireEvent.keyDown(item('editor'), { key: 'Enter' });
     expect(item('editor').getAttribute('aria-expanded')).toBe('true');
@@ -348,7 +429,11 @@ describe('Tree pointer', () => {
     const onAuxSelect = vi.fn();
     render(<Harness onAuxSelect={onAuxSelect} holdFocus={(node) => node.id === 'menus'} />);
     fireEvent(item('menus'), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
-    expect(onAuxSelect).toHaveBeenCalledWith('menus', expect.objectContaining({ id: 'menus' }), expect.anything());
+    expect(onAuxSelect).toHaveBeenCalledWith(
+      'menus',
+      expect.objectContaining({ id: 'menus' }),
+      expect.anything(),
+    );
     expect(fireEvent.mouseDown(item('menus'))).toBe(false);
     expect(fireEvent.mouseDown(item('keymap'))).toBe(true);
   });
@@ -374,7 +459,14 @@ describe('Tree pointer', () => {
   });
 
   it('holds the count column empty for a count that is not known yet, and draws an estimate with a tilde and names it "about"', () => {
-    render(<Harness nodes={[{ id: 'a', label: 'Alpha', count: null }, { id: 'b', label: 'Beta', count: 1234, countApproximate: true }]} />);
+    render(
+      <Harness
+        nodes={[
+          { id: 'a', label: 'Alpha', count: null },
+          { id: 'b', label: 'Beta', count: 1234, countApproximate: true },
+        ]}
+      />,
+    );
     expect(item('a').querySelector('[data-ov-part="count"]')?.textContent).toBe('');
     expect(item('a').getAttribute('aria-label')).toBe('Alpha');
     expect(item('b').querySelector('[data-ov-part="count"]')?.textContent).toBe(' ~1,234');
@@ -383,7 +475,15 @@ describe('Tree pointer', () => {
 
   it('does not select or activate a disabled row', () => {
     const onSelect = vi.fn();
-    render(<Harness onSelect={onSelect} nodes={[{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta', disabled: true }]} />);
+    render(
+      <Harness
+        onSelect={onSelect}
+        nodes={[
+          { id: 'a', label: 'Alpha' },
+          { id: 'b', label: 'Beta', disabled: true },
+        ]}
+      />,
+    );
     fireEvent.click(item('b'));
     expect(onSelect).not.toHaveBeenCalled();
     expect(item('b').getAttribute('aria-disabled')).toBe('true');
@@ -396,7 +496,10 @@ describe('Tree slots', () => {
       <Harness
         start={['core', 'system']}
         trailing={(node) => (node.id === 'keymap' ? <kbd>⌘K</kbd> : null)}
-        nodes={[...SETTINGS.slice(0, 1), { id: 'keymap', label: 'Keymap', status: { role: 'error', label: 'Conflict' } }]}
+        nodes={[
+          ...SETTINGS.slice(0, 1),
+          { id: 'keymap', label: 'Keymap', status: { role: 'error', label: 'Conflict' } },
+        ]}
       />,
     );
     expect(within(item('keymap')).getByText('⌘K')).toBeTruthy();
@@ -416,14 +519,24 @@ describe('Tree slots', () => {
 
   it('draws the muted detail after the label', () => {
     render(<Harness nodes={[{ id: 'a', label: 'Copy', detail: 'inherited from Default' }]} />);
-    expect(item('a').querySelector('[data-ov-part="detail"]')?.textContent).toBe('inherited from Default');
+    expect(item('a').querySelector('[data-ov-part="detail"]')?.textContent).toBe(
+      'inherited from Default',
+    );
     expect(item('a').getAttribute('aria-label')).toBe('Copy, inherited from Default');
   });
 });
 
 describe('a tree that is inset', () => {
   it('draws its rows one step in and says their levels as they are', () => {
-    render(<Tree label="Rows" nodes={[{ id: 'one', label: 'One', children: [{ id: 'two', label: 'Two' }] }]} open={new Set(['one'])} onOpenChange={() => undefined} inset />);
+    render(
+      <Tree
+        label="Rows"
+        nodes={[{ id: 'one', label: 'One', children: [{ id: 'two', label: 'Two' }] }]}
+        open={new Set(['one'])}
+        onOpenChange={() => undefined}
+        inset
+      />,
+    );
     const rows = screen.getAllByRole('treeitem');
     expect(rows.map((row) => row.style.getPropertyValue('--_depth'))).toEqual(['1', '2']);
     expect(rows.map((row) => row.getAttribute('aria-level'))).toEqual(['1', '2']);
@@ -432,10 +545,12 @@ describe('a tree that is inset', () => {
 
 describe('Tree context menu', () => {
   it('opens the menu of the focused row with Shift+F10 and of the row clicked on with the pointer', () => {
-    const menu = vi.fn((node: TreeNode): readonly MenuItem[] => [{ kind: 'action', id: 'copy', label: `Copy ${node.id}`, onSelect: () => undefined }]);
+    const menu = vi.fn((node: TreeNode): readonly MenuItem[] => [
+      { kind: 'action', id: 'copy', label: `Copy ${node.id}`, onSelect: () => undefined },
+    ]);
     render(<Harness contextMenu={menu} />);
     act(() => {
-      item('menus').focus(); 
+      item('menus').focus();
     });
     fireEvent.keyDown(item('menus'), { key: 'F10', shiftKey: true });
     expect(screen.getByRole('menuitem', { name: 'Copy menus' })).toBeTruthy();
@@ -468,7 +583,13 @@ function counted(id: string, label: string, children?: TreeNode[]): TreeNode {
 function wide(): TreeNode[] {
   // 100 groups of 100 leaves: 10,100 nodes, all of them on screen when every group is open.
   return Array.from({ length: 100 }, (_, group) =>
-    counted(`g${String(group)}`, `Group ${String(group)}`, Array.from({ length: 100 }, (__, leaf) => counted(`g${String(group)}.${String(leaf)}`, `Item ${String(group)}.${String(leaf)}`))),
+    counted(
+      `g${String(group)}`,
+      `Group ${String(group)}`,
+      Array.from({ length: 100 }, (__, leaf) =>
+        counted(`g${String(group)}.${String(leaf)}`, `Item ${String(group)}.${String(leaf)}`),
+      ),
+    ),
   );
 }
 
@@ -485,7 +606,11 @@ describe('Tree at scale', () => {
 
   it('draws every row of a small tree whatever the height asks, and of a tall one when it is told not to window', () => {
     // A tree windows above 200 rows. The rows either side of that are enough, and thousands of unwindowed rows cost jsdom seconds under load.
-    const flat = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `r${String(index)}`, label: `Row ${String(index)}` }));
+    const flat = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `r${String(index)}`,
+        label: `Row ${String(index)}`,
+      }));
     const drawn = () => screen.getByRole('tree').querySelectorAll('[role="treeitem"]').length;
     for (const height of ['fill', 'content'] as const) {
       const small = render(<Harness nodes={flat(200)} height={height} />);
@@ -504,7 +629,7 @@ describe('Tree at scale', () => {
   it('draws again only the two rows that gain and lose the Tab stop on an arrow key', () => {
     render(<Harness nodes={nodes} start={[...every]} />);
     act(() => {
-      item('g0').focus(); 
+      item('g0').focus();
     });
     touched.clear();
     fireEvent.keyDown(item('g0'), { key: 'ArrowDown' });
@@ -520,7 +645,11 @@ describe('Tree at scale', () => {
     const tree = screen.getByRole('tree');
     const before = new Set(ids());
     touched.clear();
-    Object.defineProperty(tree, 'scrollTop', { configurable: true, writable: true, value: 24 * 30 });
+    Object.defineProperty(tree, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 24 * 30,
+    });
     fireEvent.scroll(tree);
     expect(item('g0.29')).toBeTruthy();
     for (const id of touched) {
@@ -533,7 +662,7 @@ describe('Tree at scale', () => {
   it('keeps a row that is focused and scrolled away reachable: End scrolls to the last row and focuses it', () => {
     render(<Harness nodes={nodes} start={[...every]} />);
     act(() => {
-      item('g0').focus(); 
+      item('g0').focus();
     });
     fireEvent.keyDown(item('g0'), { key: 'End' });
     expect(document.activeElement).toBe(item('g99.99'));
@@ -583,25 +712,41 @@ describe('Tree examples', () => {
 });
 
 describe('Tree geometry', () => {
-  const css = async () => cssRules(await readFile(path.join(import.meta.dirname, 'Tree.module.css'), 'utf8'));
+  const css = async () =>
+    cssRules(await readFile(path.join(import.meta.dirname, 'Tree.module.css'), 'utf8'));
 
   it('starts a row at the row inset plus its depth times the indent step, from the tokens', async () => {
     const rules = await css();
     const row = rules.find((rule) => rule.selector === '.row');
-    expect(row?.declarations['padding-inline-start']).toBe('calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))');
+    expect(row?.declarations['padding-inline-start']).toBe(
+      'calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))',
+    );
   });
 
   it('gives the disclosure slot the token width and the gap the token gap, on leaves too', async () => {
     const rules = await css();
-    expect(rules.find((rule) => rule.selector === '.disclosure')?.declarations['inline-size']).toBe('var(--ov-disclosure-size)');
-    expect(rules.find((rule) => rule.selector === '.row')?.declarations.gap).toBe('var(--ov-indent-gap)');
+    expect(rules.find((rule) => rule.selector === '.disclosure')?.declarations['inline-size']).toBe(
+      'var(--ov-disclosure-size)',
+    );
+    expect(rules.find((rule) => rule.selector === '.row')?.declarations.gap).toBe(
+      'var(--ov-indent-gap)',
+    );
   });
 
   it('fills a selected row edge to edge (accent with the focus in the tree, muted without) and rings only a focused row that is not selected', async () => {
     const rules = await css();
     const selectors = rules.map((rule) => rule.selector);
-    expect(rules.find((rule) => rule.selector.startsWith('.row[aria-selected=\'true\']'))?.declarations['background-color']).toBe('var(--ov-selection-inactive)');
-    expect(rules.find((rule) => rule.selector.startsWith('.root:focus-within .row[aria-selected'))?.declarations['background-color']).toBe('var(--ov-selection-active)');
-    expect(selectors.find((selector) => selector.includes(':focus-visible'))).toMatch(/:not\(\[aria-selected='true'\]/);
+    expect(
+      rules.find((rule) => rule.selector.startsWith(".row[aria-selected='true']"))?.declarations[
+        'background-color'
+      ],
+    ).toBe('var(--ov-selection-inactive)');
+    expect(
+      rules.find((rule) => rule.selector.startsWith('.root:focus-within .row[aria-selected'))
+        ?.declarations['background-color'],
+    ).toBe('var(--ov-selection-active)');
+    expect(selectors.find((selector) => selector.includes(':focus-visible'))).toMatch(
+      /:not\(\[aria-selected='true'\]/,
+    );
   });
 });

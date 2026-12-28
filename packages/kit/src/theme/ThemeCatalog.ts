@@ -1,7 +1,12 @@
 import { DEFAULT_THEME_ID, THEMES, type ThemeScheme } from '../generated/tokenNames';
 import {
-  compileThemeVariant, getBuiltinDefinition, type CompiledThemeDefinition, type CompileThemeFamily,
-  type EffectiveThemeDefinition, type ThemeCompileContext, type ThemeCompileError,
+  compileThemeVariant,
+  getBuiltinDefinition,
+  type CompiledThemeDefinition,
+  type CompileThemeFamily,
+  type EffectiveThemeDefinition,
+  type ThemeCompileContext,
+  type ThemeCompileError,
 } from './compiler';
 import { builtinContrast } from './resolvedPalette';
 import { themeOwnerPrefix, themeVariantOwner, type ThemeOwner } from './themeOwner';
@@ -36,7 +41,10 @@ export type ThemeCatalogReplacement = {
   /** A retired variant must not recover stale paint if re-added within the same owner lifetime. */
   readonly variantLifetimes?: Readonly<Record<string, string | undefined>>;
   /** Previously admitted original families, used when a refusal has no local last-good paint. */
-  readonly lastAccepted?: ReadonlyArray<{ readonly family: CompileThemeFamily; readonly variants: readonly string[] }>;
+  readonly lastAccepted?: ReadonlyArray<{
+    readonly family: CompileThemeFamily;
+    readonly variants: readonly string[];
+  }>;
 };
 
 /** An owner snapshot from the host. Plugin IDs do not imply personal ownership. */
@@ -59,18 +67,25 @@ type Entry = {
   readonly sheet: CSSStyleSheet | undefined;
 };
 
-const builtins: readonly ThemeCatalogTheme[] = THEMES.map(theme => ({
+const builtins: readonly ThemeCatalogTheme[] = THEMES.map((theme) => ({
   ...theme,
   contrast: builtinContrast(theme.id),
   material: 'any',
   revision: 0,
 }));
-const darkFallback = builtins.find(theme => theme.id === DEFAULT_THEME_ID)!;
-const lightFallback = builtins.find(theme => theme.id === 'light')!;
+const darkFallback = builtins.find((theme) => theme.id === DEFAULT_THEME_ID)!;
+const lightFallback = builtins.find((theme) => theme.id === 'light')!;
 const retiredSchemeLimit = 256;
 
-function recoverDefinition(owner: string, familyId: string, variantId: string, accepted: ThemeCatalogReplacement['lastAccepted']) {
-  const saved = accepted?.find(({ family, variants }) => family.id === familyId && variants.includes(variantId));
+function recoverDefinition(
+  owner: string,
+  familyId: string,
+  variantId: string,
+  accepted: ThemeCatalogReplacement['lastAccepted'],
+) {
+  const saved = accepted?.find(
+    ({ family, variants }) => family.id === familyId && variants.includes(variantId),
+  );
   if (!saved) {
     return undefined;
   }
@@ -134,7 +149,10 @@ export class ThemeCatalog {
   constructor(target: Document | undefined = globalThis.document) {
     this.#target = target;
     const Sheet = target?.defaultView?.CSSStyleSheet ?? globalThis.CSSStyleSheet;
-    if (target?.adoptedStyleSheets !== undefined && typeof Sheet?.prototype?.replaceSync === 'function') {
+    if (
+      target?.adoptedStyleSheets !== undefined &&
+      typeof Sheet?.prototype?.replaceSync === 'function'
+    ) {
       this.#sheet = Sheet;
     }
   }
@@ -146,7 +164,8 @@ export class ThemeCatalog {
   readonly getSnapshot = () => this.#snapshot;
 
   /** Read the effective palette, optional paint and provenance of this exact variant, not a resolved sibling. */
-  readonly getDefinition = (id: string): EffectiveThemeDefinition | undefined => this.#entries.get(id)?.definition ?? getBuiltinDefinition(id);
+  readonly getDefinition = (id: string): EffectiveThemeDefinition | undefined =>
+    this.#entries.get(id)?.definition ?? getBuiltinDefinition(id);
 
   readonly subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -167,9 +186,12 @@ export class ThemeCatalog {
 
   /** Resolve the requested ID, then an admitted same-scheme sibling, then the scheme default. */
   resolve(id: string, scheme?: ThemeScheme, highContrast = false): ThemeCatalogTheme {
-    const requested = this.#entries.get(id)?.theme ?? builtins.find(theme => theme.id === id);
-    const desired = scheme ?? requested?.scheme ?? this.#retiredSchemes.get(id)
-      ?? (this.#hint?.id === id ? this.#hint.scheme : undefined);
+    const requested = this.#entries.get(id)?.theme ?? builtins.find((theme) => theme.id === id);
+    const desired =
+      scheme ??
+      requested?.scheme ??
+      this.#retiredSchemes.get(id) ??
+      (this.#hint?.id === id ? this.#hint.scheme : undefined);
     if (desired === undefined) {
       return darkFallback;
     }
@@ -203,14 +225,15 @@ export class ThemeCatalog {
   /** Register a compiled theme for its owner. Refuse duplicates and invalid definitions. */
   register(definition: CompiledThemeDefinition, owner: ThemeOwner): () => void {
     const { id } = definition;
-    if (this.#entries.has(id) || builtins.some(theme => theme.id === id)) {
+    if (this.#entries.has(id) || builtins.some((theme) => theme.id === id)) {
       throw new Error(`Theme "${id}" is already registered`);
     }
 
     const prefix = themeOwnerPrefix(owner);
     const segment = themeVariantOwner(id);
     const personal = typeof owner !== 'string';
-    const ownsDefinition = personal ? definition.owner?.kind === 'user'
+    const ownsDefinition = personal
+      ? definition.owner?.kind === 'user'
       : definition.owner?.kind === 'plugin' && definition.owner.id === owner;
     if (!prefix || !segment || !id.startsWith(prefix) || !ownsDefinition) {
       throw new Error(`Invalid owner for theme "${id}"`);
@@ -222,11 +245,13 @@ export class ThemeCatalog {
 
     const paint = compileDefinition(definition);
     if (!paint.ok) {
-      throw new Error(`Invalid theme "${id}": ${paint.issues.map(issue => issue.code).join(', ')}`);
+      throw new Error(
+        `Invalid theme "${id}": ${paint.issues.map((issue) => issue.code).join(', ')}`,
+      );
     }
 
     const entry = this.#entry(definition, segment, paint);
-    const registrations = this.#registrations ??= new WeakSet<Entry>();
+    const registrations = (this.#registrations ??= new WeakSet<Entry>());
     registrations.add(entry);
     this.#publish(new Map(this.#entries).set(id, entry));
     return () => {
@@ -239,14 +264,22 @@ export class ThemeCatalog {
   }
 
   /** Replace one owner's families atomically. Install any referenced plugin owners before personal themes. */
-  replace(owner: ThemeOwner, families: readonly CompileThemeFamily[], { lifetime, variantLifetimes, lastAccepted }: ThemeCatalogReplacement = {}): ThemeCatalogUpdate {
+  replace(
+    owner: ThemeOwner,
+    families: readonly CompileThemeFamily[],
+    { lifetime, variantLifetimes, lastAccepted }: ThemeCatalogReplacement = {},
+  ): ThemeCatalogUpdate {
     const prefix = themeOwnerPrefix(owner);
     if (!prefix) {
-      throw new Error(typeof owner === 'string' ? `Invalid theme owner "${owner}"` : 'Invalid theme owner');
+      throw new Error(
+        typeof owner === 'string' ? `Invalid theme owner "${owner}"` : 'Invalid theme owner',
+      );
     }
 
     const personal = typeof owner !== 'string';
-    const context: ThemeCompileContext = personal ? { owner, resolveParent: this.getDefinition } : { owner };
+    const context: ThemeCompileContext = personal
+      ? { owner, resolveParent: this.getDefinition }
+      : { owner };
     const refusalOwner = personal ? 'user:' : owner;
     const received = new Map<string, CompileThemeFamily | undefined>();
     for (const family of families) {
@@ -261,7 +294,10 @@ export class ThemeCatalog {
     const admitted = new Map<string, CompiledThemeDefinition>();
     const refusals: ThemeCatalogRefusal[] = [];
     for (const [id, entry] of previous) {
-      if (id.startsWith(prefix) && (entry.lifetime !== (variantLifetimes?.[id] ?? lifetime) || !received.has(id))) {
+      if (
+        id.startsWith(prefix) &&
+        (entry.lifetime !== (variantLifetimes?.[id] ?? lifetime) || !received.has(id))
+      ) {
         if (next === previous) {
           next = new Map(previous);
         }
@@ -292,7 +328,12 @@ export class ThemeCatalog {
       let paint = definition && compileDefinition(definition, true);
       const accepted = definition !== undefined && paint?.ok === true;
       if (!definition || !paint?.ok) {
-        const issues = result && !result.ok ? result.errors : paint && !paint.ok ? paint.issues : [{ code: 'duplicate_id' } as const];
+        const issues =
+          result && !result.ok
+            ? result.errors
+            : paint && !paint.ok
+              ? paint.issues
+              : [{ code: 'duplicate_id' } as const];
         refusals.push({ id, owner: refusalOwner, issues });
         if (personal) {
           // Refusal must never keep paint inherited from an uninstalled base.
@@ -309,7 +350,12 @@ export class ThemeCatalog {
             continue;
           }
 
-          definition = recoverDefinition(owner, id.slice(prefix.length, slash), variantId, lastAccepted);
+          definition = recoverDefinition(
+            owner,
+            id.slice(prefix.length, slash),
+            variantId,
+            lastAccepted,
+          );
         }
 
         paint = definition && compileDefinition(definition, true);
@@ -343,17 +389,37 @@ export class ThemeCatalog {
     return { admitted, refusals };
   }
 
-  #entry(definition: CompiledThemeDefinition, owner: string, { css, contrast, material }: ThemePaint, prior?: Entry, lifetime?: string): Entry {
+  #entry(
+    definition: CompiledThemeDefinition,
+    owner: string,
+    { css, contrast, material }: ThemePaint,
+    prior?: Entry,
+    lifetime?: string,
+  ): Entry {
     const { id, name, scheme, base, family, missingParent } = definition;
-    if (prior?.css === css && prior.theme.name === name && prior.theme.base === base
-      && prior.theme.family?.name === family.name && prior.theme.missingParent === missingParent
-      && prior.theme.contrast === contrast && prior.theme.material === material) {
+    if (
+      prior?.css === css &&
+      prior.theme.name === name &&
+      prior.theme.base === base &&
+      prior.theme.family?.name === family.name &&
+      prior.theme.missingParent === missingParent &&
+      prior.theme.contrast === contrast &&
+      prior.theme.material === material
+    ) {
       return sameThemeData(prior.definition, definition) ? prior : { ...prior, definition };
     }
 
     const theme = {
-      id, name, scheme, family, owner, ownerKind: definition.owner.kind, contrast, material,
-      ...(base !== undefined && { base }), ...(missingParent !== undefined && { missingParent }),
+      id,
+      name,
+      scheme,
+      family,
+      owner,
+      ownerKind: definition.owner.kind,
+      contrast,
+      material,
+      ...(base !== undefined && { base }),
+      ...(missingParent !== undefined && { missingParent }),
     };
     if (prior?.css === css) {
       return { ...prior, theme: { ...theme, revision: prior.theme.revision }, definition };
@@ -392,7 +458,7 @@ export class ThemeCatalog {
     if (this.#target) {
       const adopted = this.#target.adoptedStyleSheets;
       const discarded = removed;
-      let replacement = discarded ? adopted.filter(sheet => !discarded.has(sheet)) : undefined;
+      let replacement = discarded ? adopted.filter((sheet) => !discarded.has(sheet)) : undefined;
       for (const [id, { sheet }] of next) {
         if (sheet && this.#entries.get(id)?.sheet !== sheet) {
           (replacement ??= [...adopted]).push(sheet);
@@ -406,7 +472,7 @@ export class ThemeCatalog {
 
     this.#entries = next;
     const installed = Array.from(next.values(), ({ theme }) => theme);
-    installed.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    installed.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     this.#snapshot = installed.length ? [...builtins, ...installed] : builtins;
     this.#notify();
   }

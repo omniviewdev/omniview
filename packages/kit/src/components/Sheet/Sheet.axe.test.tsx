@@ -6,7 +6,10 @@ import { Sheet } from './Sheet';
 
 // An open sheet under axe-core in jsdom: the dialog's name, the heading, the Close control's name, and what a body holds. jsdom has no layout, so colour contrast and the rules that need it are off here;
 // the real-engine check looks at the sheet in WebKit and Chromium, in three themes, where they are judged. jsdom has no modal dialog either: a stand-in opens the element, as the attribute does.
-const dialogPrototype = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const dialogPrototype = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 dialogPrototype.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -17,7 +20,9 @@ dialogPrototype.close ??= function close(this: HTMLDialogElement) {
 
 beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-    return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
+    return (this.closest('[hidden]') === null
+      ? [{ width: 1, height: 1 }]
+      : []) as unknown as DOMRectList;
   });
 });
 
@@ -31,7 +36,10 @@ const RULES = { rules: { 'color-contrast': { enabled: false }, region: { enabled
 
 const violations = async (container: Element) => {
   const result = await axe.run(container, RULES);
-  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+  return result.violations.map(
+    (violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+  );
 };
 
 describe('the open sheet, by axe-core', () => {

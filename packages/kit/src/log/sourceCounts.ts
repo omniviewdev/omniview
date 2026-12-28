@@ -70,7 +70,12 @@ export class SourceCounters {
 
   /** The counts of the source in a slot. */
   at(slot: number): LogSourceCounts {
-    return { retained: this.retained[slot] ?? 0, evicted: this.evicted[slot] ?? 0, dropped: this.dropped[slot] ?? 0, exact: !this.estimated };
+    return {
+      retained: this.retained[slot] ?? 0,
+      evicted: this.evicted[slot] ?? 0,
+      dropped: this.dropped[slot] ?? 0,
+      exact: !this.estimated,
+    };
   }
 
   /** The lines the buffer holds of the source in a slot: what is read for every shown source when the list is empty, so it is its own read. */

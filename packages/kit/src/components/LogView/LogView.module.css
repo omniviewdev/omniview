@@ -274,7 +274,10 @@
   }
 
   .row[data-ov-current='true'] {
-    box-shadow: inset 2px 0 0 var(--ov-accent), inset 0 1px 0 var(--ov-accent), inset 0 -1px 0 var(--ov-accent);
+    box-shadow:
+      inset 2px 0 0 var(--ov-accent),
+      inset 0 1px 0 var(--ov-accent),
+      inset 0 -1px 0 var(--ov-accent);
   }
 
   .time,

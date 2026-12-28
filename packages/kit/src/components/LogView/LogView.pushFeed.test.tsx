@@ -9,7 +9,10 @@ import { LogView } from './LogView';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -26,19 +29,46 @@ beforeAll(() => {
   });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-const line = (seq: number, text: string, level?: LogFeedLine['level']): LogFeedLine => ({ seq, source: '', timestamp: '2026-12-08T10:30:00Z', text, level });
+const line = (seq: number, text: string, level?: LogFeedLine['level']): LogFeedLine => ({
+  seq,
+  source: '',
+  timestamp: '2026-12-08T10:30:00Z',
+  text,
+  level,
+});
 const frame = (count = 1) => {
   act(() => {
     vi.advanceTimersByTime(16 * count);
@@ -46,7 +76,10 @@ const frame = (count = 1) => {
 };
 
 /** The message of each row the list draws, in order. */
-const messages = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n]')].map((row) => row.querySelector('[role="gridcell"]:last-child')?.textContent);
+const messages = (view: RenderResult) =>
+  [...view.container.querySelectorAll('[role="row"][data-n]')].map(
+    (row) => row.querySelector('[role="gridcell"]:last-child')?.textContent,
+  );
 
 describe('LogView over a push feed', () => {
   it('shows no line of a log whose access ended while it was hidden, from the moment it is shown again', () => {
@@ -105,7 +138,7 @@ describe('LogView over a push feed', () => {
     expect(messages(view)).toEqual(['one', 'two', 'three']);
   });
 
-  it('says the producer\'s state in its strip: a stream that ended reads ended, and its lines stay', () => {
+  it("says the producer's state in its strip: a stream that ended reads ended, and its lines stay", () => {
     const feed = createPushLogFeed();
     feed.push([line(1, 'done')]);
     const view = render(<LogView label="orders-api output" feed={feed} />);
@@ -114,7 +147,9 @@ describe('LogView over a push feed', () => {
       feed.setState('ended');
     });
     frame();
-    expect(view.getByRole('group', { name: 'Session status' }).textContent).toContain('Stream ended');
+    expect(view.getByRole('group', { name: 'Session status' }).textContent).toContain(
+      'Stream ended',
+    );
     expect(messages(view)).toEqual(['done']);
   });
 
@@ -132,18 +167,31 @@ describe('LogView over a push feed', () => {
     });
     frame();
     const rows = [...view.container.querySelectorAll('[role="row"][data-n]')];
-    expect(rows.map((row) => row.getAttribute('data-ov-kind') ?? 'line')).toEqual(['line', 'gap', 'line']);
+    expect(rows.map((row) => row.getAttribute('data-ov-kind') ?? 'line')).toEqual([
+      'line',
+      'gap',
+      'line',
+    ]);
     expect(rows[1]?.textContent).toBe('30 lines dropped');
     expect(messages(view)).toEqual(['before', '30 lines dropped', 'after']);
   });
 
-  it('says what the bound dropped, as the view\'s own: the lines the feed let go of while it held them for a reader that was not reading', () => {
+  it("says what the bound dropped, as the view's own: the lines the feed let go of while it held them for a reader that was not reading", () => {
     const feed = createPushLogFeed({ maxHeld: 5 });
-    feed.push(Array.from({ length: 8 }, (_, index) => line(index + 1, `line ${String(index + 1)}`)));
+    feed.push(
+      Array.from({ length: 8 }, (_, index) => line(index + 1, `line ${String(index + 1)}`)),
+    );
     const view = render(<LogView label="orders-api output" feed={feed} />);
     frame();
     const rows = [...view.container.querySelectorAll('[role="row"][data-n]')];
     expect(rows[0]?.textContent).toBe('3 lines dropped');
-    expect(messages(view)).toEqual(['3 lines dropped', 'line 4', 'line 5', 'line 6', 'line 7', 'line 8']);
+    expect(messages(view)).toEqual([
+      '3 lines dropped',
+      'line 4',
+      'line 5',
+      'line 6',
+      'line 7',
+      'line 8',
+    ]);
   });
 });

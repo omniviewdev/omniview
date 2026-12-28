@@ -34,7 +34,11 @@ export const Rail = () => {
 export const WithProblem = () => (
   <div className={styles.rail}>
     <RovingGroup label="Tools" kind="column">
-      <RailItem icon="status-error" label="Servers, did not load" problem="The interface could not be read." />
+      <RailItem
+        icon="status-error"
+        label="Servers, did not load"
+        problem="The interface could not be read."
+      />
     </RovingGroup>
   </div>
 );
@@ -43,8 +47,17 @@ export const WithProblem = () => (
 export const WithCount = () => (
   <div className={styles.rail}>
     <RovingGroup label="Pages" kind="column">
-      <RailItem icon="key-round" label="Credentials" badge={{ count: 3, label: '3 need your action' }} />
-      <RailItem icon="key-round" label="Credentials" badge={{ count: 12, label: '12 need your action' }} current />
+      <RailItem
+        icon="key-round"
+        label="Credentials"
+        badge={{ count: 3, label: '3 need your action' }}
+      />
+      <RailItem
+        icon="key-round"
+        label="Credentials"
+        badge={{ count: 12, label: '12 need your action' }}
+        current
+      />
     </RovingGroup>
   </div>
 );
@@ -55,23 +68,41 @@ export const WithCount = () => (
  */
 export const CollapsedNavigation = () => {
   const [current, setCurrent] = useState('items');
-  const groups = useMenu((key) => (key !== 'workloads' ? null : [{
-    kind: 'radio',
-    id: 'places',
-    value: current,
-    options: [
-      { id: 'items', label: 'Items', visual: { fallback: 'box' }, count: 42 },
-      { id: 'records', label: 'Records', visual: { fallback: 'server' }, count: 8 },
-    ],
-    onChange: setCurrent,
-  }]));
+  const groups = useMenu((key) =>
+    key !== 'workloads'
+      ? null
+      : [
+          {
+            kind: 'radio',
+            id: 'places',
+            value: current,
+            options: [
+              { id: 'items', label: 'Items', visual: { fallback: 'box' }, count: 42 },
+              { id: 'records', label: 'Records', visual: { fallback: 'server' }, count: 8 },
+            ],
+            onChange: setCurrent,
+          },
+        ],
+  );
   return (
     <div className={styles.rail}>
       <RovingGroup label="Navigation" kind="column" data-ov-tip-side="right">
-        <RailItem icon="house" visual={{ fallback: 'house' }} label="Overview" current={current === 'overview'} onClick={() => {
-          setCurrent('overview');
-        }} />
-        <RailItem icon="layers" visual={{ fallback: 'layers' }} label="Workloads" current={current === 'items' || current === 'records'} {...menuTrigger(groups, 'workloads', 'flyout')} />
+        <RailItem
+          icon="house"
+          visual={{ fallback: 'house' }}
+          label="Overview"
+          current={current === 'overview'}
+          onClick={() => {
+            setCurrent('overview');
+          }}
+        />
+        <RailItem
+          icon="layers"
+          visual={{ fallback: 'layers' }}
+          label="Workloads"
+          current={current === 'items' || current === 'records'}
+          {...menuTrigger(groups, 'workloads', 'flyout')}
+        />
       </RovingGroup>
     </div>
   );

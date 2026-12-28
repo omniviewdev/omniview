@@ -75,7 +75,16 @@ function Command({ action, variant, tone, tips }: CommandProps) {
  * @category Actions
  * @icon clipboard-check
  */
-export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead, autoFocus, reasonTips, ...rest }: FormActionsProps) {
+export function FormActions({
+  primary,
+  secondary,
+  cancel,
+  tone = 'neutral',
+  lead,
+  autoFocus,
+  reasonTips,
+  ...rest
+}: FormActionsProps) {
   const root = useRef<HTMLDivElement>(null);
 
   // The focus is taken in the lane's own effect, as a field takes it: what presents the lane may open itself in its own layout effect, and a control of a surface that is not open yet cannot take the focus.
@@ -122,8 +131,12 @@ export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead
           {cancel.label}
         </Button>
       )}
-      {secondary?.map((action) => <Command key={action.label} action={action} variant="secondary" tips={reasonTips} />)}
-      {primary === undefined ? null : <Command action={primary} variant="primary" tone={tone} tips={reasonTips} />}
+      {secondary?.map((action) => (
+        <Command key={action.label} action={action} variant="secondary" tips={reasonTips} />
+      ))}
+      {primary === undefined ? null : (
+        <Command action={primary} variant="primary" tone={tone} tips={reasonTips} />
+      )}
     </div>
   );
 }

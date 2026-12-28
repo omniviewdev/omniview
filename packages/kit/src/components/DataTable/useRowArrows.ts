@@ -14,14 +14,19 @@ export function focusAcross(region: Element, element: HTMLElement): void {
   }
 }
 
-export const controlsOf = (row: Element | null): HTMLElement[] => (row === null ? [] : [...row.querySelectorAll<HTMLElement>(CONTROL)]);
+export const controlsOf = (row: Element | null): HTMLElement[] =>
+  row === null ? [] : [...row.querySelectorAll<HTMLElement>(CONTROL)];
 
-export function useRowArrows(regionRef: RefObject<HTMLElement | null>, nest: RefObject<NestKeys | undefined>): void {
+export function useRowArrows(
+  regionRef: RefObject<HTMLElement | null>,
+  nest: RefObject<NestKeys | undefined>,
+): void {
   useLayoutEffect(() => {
     const region = regionRef.current!;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      const chord = event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+      const chord =
+        event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
       // The region holds the focus while the focused row of a nested table is not mounted.
       if (target === region) {
         // Shift with Tab leaves as it always does.
@@ -53,7 +58,8 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>, nest: Ref
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         // The same place in the next row, counted by cell: rows need not hold the same controls.
         const row = cell!.parentElement!;
-        const beside = (from: Element) => (event.key === 'ArrowUp' ? from.previousElementSibling : from.nextElementSibling);
+        const beside = (from: Element) =>
+          event.key === 'ArrowUp' ? from.previousElementSibling : from.nextElementSibling;
         let to = beside(row);
         // A row with no control, a heading of a part, is passed over; a row of a nested table takes the focus itself.
         while (to !== null && !to.hasAttribute('data-ov-nest') && controlsOf(to).length === 0) {
@@ -61,10 +67,20 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>, nest: Ref
         }
 
         const there = controlsOf(to);
-        const same = there.filter((control) => control.closest('td')!.cellIndex === (cell as HTMLTableCellElement).cellIndex);
-        next = same[own.filter((control) => control.closest('td') === cell).indexOf(target)] ?? same.at(-1) ?? there[0] ?? (to as HTMLElement | null) ?? undefined;
+        const same = there.filter(
+          (control) =>
+            control.closest('td')!.cellIndex === (cell as HTMLTableCellElement).cellIndex,
+        );
+        next =
+          same[own.filter((control) => control.closest('td') === cell).indexOf(target)] ??
+          same.at(-1) ??
+          there[0] ??
+          (to as HTMLElement | null) ??
+          undefined;
       } else {
-        const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: own.length - 1 }[event.key];
+        const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: own.length - 1 }[
+          event.key
+        ];
         if (to === undefined) {
           return;
         }
@@ -78,7 +94,13 @@ export function useRowArrows(regionRef: RefObject<HTMLElement | null>, nest: Ref
 
       // A key that moves nothing is left to what stands around the table (Up at the first row may go to a search field). It is kept where it would open a menu: in a row an arrow moves, and a menu opens with Enter or Space.
       const still = next === undefined || next === target;
-      if (still && !((event.key === 'ArrowUp' || event.key === 'ArrowDown') && target.hasAttribute('aria-haspopup'))) {
+      if (
+        still &&
+        !(
+          (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+          target.hasAttribute('aria-haspopup')
+        )
+      ) {
         return;
       }
 

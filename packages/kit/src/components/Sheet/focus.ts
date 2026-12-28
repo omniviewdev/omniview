@@ -5,13 +5,20 @@
 /** What has the focus now, if it is an element the user can come back to: not the body or the document element, which have it when nothing does. */
 export function opener(doc: Document): HTMLElement | null {
   const { activeElement } = doc;
-  return activeElement instanceof HTMLElement && activeElement !== doc.body && activeElement !== doc.documentElement ? activeElement : null;
+  return activeElement instanceof HTMLElement &&
+    activeElement !== doc.body &&
+    activeElement !== doc.documentElement
+    ? activeElement
+    : null;
 }
 
 /** What Tab can stop on, before the layout is asked: links, buttons, fields, summaries, editable text and whatever has a tabindex. */
-const CANDIDATES = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]';
+const CANDIDATES =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
-const candidates = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(CANDIDATES)];
+const candidates = (root: HTMLElement): HTMLElement[] => [
+  ...root.querySelectorAll<HTMLElement>(CANDIDATES),
+];
 
 /**
  * Whether Tab stops on `element` now: not disabled (a control unavailable for a reason, `aria-disabled`, is still a stop), not out of the order by a negative tabindex, not inert, and drawn: it has a box,
@@ -44,7 +51,9 @@ export function wrapTarget(root: HTMLElement, backwards: boolean): HTMLElement |
   const { activeElement } = root.ownerDocument;
   const found = candidates(root);
   if (backwards) {
-    return activeElement === root || activeElement === found.find(stopsTab) ? (found.findLast(stopsTab) ?? null) : null;
+    return activeElement === root || activeElement === found.find(stopsTab)
+      ? (found.findLast(stopsTab) ?? null)
+      : null;
   }
 
   return activeElement === found.findLast(stopsTab) ? (found.find(stopsTab) ?? null) : null;

@@ -34,26 +34,57 @@ export type SwatchPickerProps = {
  * @icon paintbrush
  */
 export function SwatchPicker({ label, options, value, onValueChange, ...rest }: SwatchPickerProps) {
-  const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason: undefined });
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly: undefined,
+    disabledReason: undefined,
+  });
   const base = useId();
   // The swatch the focus last was on is the Tab stop while the focus stays in the group; once it leaves, the chosen swatch is the stop again.
   const [focused, setFocused] = useState<DataColor | null>(null);
 
   // The reason a swatch is unavailable, from its option or from the Field; the swatch stays in the group and reachable.
-  const reasons = options.map((option) => (option.disabledReason === undefined || option.disabledReason.trim() === '' ? control.reason : option.disabledReason));
+  const reasons = options.map((option) =>
+    option.disabledReason === undefined || option.disabledReason.trim() === ''
+      ? control.reason
+      : option.disabledReason,
+  );
   // The Tab stop: the swatch the focus last was on, else the chosen one, else the first that can be chosen, else the first.
   const focusedAt = options.findIndex((option) => option.color === focused);
   const chosenAt = options.findIndex((option) => option.color === value);
-  const stop = focusedAt >= 0 ? focusedAt : chosenAt >= 0 ? chosenAt : Math.max(0, reasons.findIndex((reason) => reason === undefined));
+  const stop =
+    focusedAt >= 0
+      ? focusedAt
+      : chosenAt >= 0
+        ? chosenAt
+        : Math.max(
+            0,
+            reasons.findIndex((reason) => reason === undefined),
+          );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key that something else took, a composition, and a chord are not the group's.
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
     const { key } = event;
-    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Home' && key !== 'End') {
+    if (
+      key !== 'ArrowLeft' &&
+      key !== 'ArrowRight' &&
+      key !== 'ArrowUp' &&
+      key !== 'ArrowDown' &&
+      key !== 'Home' &&
+      key !== 'End'
+    ) {
       return;
     }
 
@@ -65,7 +96,14 @@ export function SwatchPicker({ label, options, value, onValueChange, ...rest }: 
 
     event.preventDefault();
     const last = swatches.length - 1;
-    const to = key === 'Home' ? 0 : key === 'End' ? last : key === 'ArrowLeft' || key === 'ArrowUp' ? (at + last) % swatches.length : (at + 1) % swatches.length;
+    const to =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? last
+          : key === 'ArrowLeft' || key === 'ArrowUp'
+            ? (at + last) % swatches.length
+            : (at + 1) % swatches.length;
     swatches[to]?.focus();
   };
 

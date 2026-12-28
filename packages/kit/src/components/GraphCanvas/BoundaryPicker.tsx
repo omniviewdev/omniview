@@ -31,7 +31,11 @@ function BoundaryChoices({ choices, runs, onChange }: Choices) {
   const full = shown.size === LIMIT;
   return (
     <div className={styles.choices}>
-      {full && choices.length > LIMIT ? <Text variant="caption" tone="muted">{WORDS.boundaryLimit}</Text> : null}
+      {full && choices.length > LIMIT ? (
+        <Text variant="caption" tone="muted">
+          {WORDS.boundaryLimit}
+        </Text>
+      ) : null}
       {choices.map(({ id, label }) => {
         const parts = shown.get(id);
         return (
@@ -58,12 +62,26 @@ function BoundaryChoices({ choices, runs, onChange }: Choices) {
 }
 
 /** A multi-choice panel stays open while one outline is hidden and another is shown. */
-export function BoundaryPicker({ compact, choices, runs, onChange }: Choices & { readonly compact: boolean }) {
+export function BoundaryPicker({
+  compact,
+  choices,
+  runs,
+  onChange,
+}: Choices & { readonly compact: boolean }) {
   return (
     <Popover
       {...dataAttributes(tip(compact ? WORDS.boundaries : undefined))}
       label={WORDS.boundaries}
-      face={compact ? <Icon name="layers" /> : <>{WORDS.boundaries}<Icon name="chevron-down" size={12} /></>}
+      face={
+        compact ? (
+          <Icon name="layers" />
+        ) : (
+          <>
+            {WORDS.boundaries}
+            <Icon name="chevron-down" size={12} />
+          </>
+        )
+      }
       iconOnly={compact}
       align="end"
       width="narrow"

@@ -23,7 +23,8 @@ export type DisclosureProps = {
   DataAttributes;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /**
  * A heading with one full-width trigger button (chevron, title, a count in the count box of the kit, muted meta) over a body that is mounted only while open, for an
@@ -33,12 +34,33 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * @category Layout
  * @icon chevron-right
  */
-export function Disclosure({ title, count, meta, level = 3, lead, aside, children, open: controlled, defaultOpen, onOpenChange, ...rest }: DisclosureProps) {
-  const { open, toggle, triggerId, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
+export function Disclosure({
+  title,
+  count,
+  meta,
+  level = 3,
+  lead,
+  aside,
+  children,
+  open: controlled,
+  defaultOpen,
+  onOpenChange,
+  ...rest
+}: DisclosureProps) {
+  const { open, toggle, triggerId, bodyId } = useExpanded({
+    open: controlled,
+    defaultOpen,
+    onOpenChange,
+  });
   const Heading = level === 4 ? 'h4' : 'h3';
   const hasBody = open && drawn(children);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="disclosure" data-ov-open={open ? 'true' : undefined}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="disclosure"
+      data-ov-open={open ? 'true' : undefined}
+    >
       <div className={styles.bar} data-ov-part="bar">
         {drawn(lead) ? (
           <div className={styles.side} data-ov-part="lead">
@@ -46,7 +68,15 @@ export function Disclosure({ title, count, meta, level = 3, lead, aside, childre
           </div>
         ) : null}
         <Heading className={styles.heading} data-ov-part="heading">
-          <button type="button" tabIndex={0} id={triggerId} className={styles.trigger} aria-expanded={open} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
+          <button
+            type="button"
+            tabIndex={0}
+            id={triggerId}
+            className={styles.trigger}
+            aria-expanded={open}
+            aria-controls={hasBody ? bodyId : undefined}
+            onClick={toggle}
+          >
             <Icon name="chevron-right" />
             <span className={styles.title}>{title}</span>
             {count === undefined ? null : <Count value={count} />}
@@ -64,7 +94,13 @@ export function Disclosure({ title, count, meta, level = 3, lead, aside, childre
         ) : null}
       </div>
       {hasBody ? (
-        <div id={bodyId} className={styles.body} role="region" aria-labelledby={triggerId} data-ov-part="body">
+        <div
+          id={bodyId}
+          className={styles.body}
+          role="region"
+          aria-labelledby={triggerId}
+          data-ov-part="body"
+        >
           {children}
         </div>
       ) : null}

@@ -6,20 +6,35 @@ import { MenuHost, menuTrigger, useMenu, type MenuItem } from './index';
 // the vertical arrows (those are the column's), and a pointer that opens it by resting on the trigger and closes it by leaving the trigger and the menu, never one the person opened by a click or a key.
 
 const items = (picked: (id: string) => void): readonly MenuItem[] => [
-  { kind: 'action', id: 'items', label: 'Items', count: 42, onSelect: () => {
-    picked('items'); 
-  } },
-  { kind: 'action', id: 'jobs', label: 'Jobs', onSelect: () => {
-    picked('jobs'); 
-  } },
+  {
+    kind: 'action',
+    id: 'items',
+    label: 'Items',
+    count: 42,
+    onSelect: () => {
+      picked('items');
+    },
+  },
+  {
+    kind: 'action',
+    id: 'jobs',
+    label: 'Jobs',
+    onSelect: () => {
+      picked('jobs');
+    },
+  },
 ];
 
 function Column({ picked }: { readonly picked: (id: string) => void }) {
   const menu = useMenu((key) => (key === 'workloads' || key === 'network' ? items(picked) : null));
   return (
     <div>
-      <button type="button" {...menuTrigger(menu, 'workloads', 'flyout')}>Workloads</button>
-      <button type="button" {...menuTrigger(menu, 'network', 'flyout')}>Network</button>
+      <button type="button" {...menuTrigger(menu, 'workloads', 'flyout')}>
+        Workloads
+      </button>
+      <button type="button" {...menuTrigger(menu, 'network', 'flyout')}>
+        Network
+      </button>
     </div>
   );
 }
@@ -27,11 +42,19 @@ function Column({ picked }: { readonly picked: (id: string) => void }) {
 function setup() {
   vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
   vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
-    return this.getAttribute('role') === 'menu' ? new DOMRect(48, 0, 200, 120) : new DOMRect(0, 0, 40, 40);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(
+    this: Element,
+  ) {
+    return this.getAttribute('role') === 'menu'
+      ? new DOMRect(48, 0, 200, 120)
+      : new DOMRect(0, 0, 40, 40);
   });
   const picked = vi.fn();
-  render(<MenuHost><Column picked={picked} /></MenuHost>);
+  render(
+    <MenuHost>
+      <Column picked={picked} />
+    </MenuHost>,
+  );
   return {
     picked,
     workloads: screen.getByRole('button', { name: 'Workloads' }),
@@ -39,7 +62,8 @@ function setup() {
   };
 }
 
-const over = (target: Element, x = 20, y = 20) => fireEvent.pointerOver(target, { pointerType: 'mouse', clientX: x, clientY: y });
+const over = (target: Element, x = 20, y = 20) =>
+  fireEvent.pointerOver(target, { pointerType: 'mouse', clientX: x, clientY: y });
 const leave = (target: Element) => fireEvent.pointerLeave(target, { pointerType: 'mouse' });
 
 afterEach(() => {
@@ -115,7 +139,11 @@ describe('a flyout and the pointer', () => {
       vi.advanceTimersByTime(250);
     });
     leave(workloads);
-    fireEvent.pointerMove(screen.getByRole('menu'), { pointerType: 'mouse', clientX: 60, clientY: 20 });
+    fireEvent.pointerMove(screen.getByRole('menu'), {
+      pointerType: 'mouse',
+      clientX: 60,
+      clientY: 20,
+    });
     act(() => {
       vi.advanceTimersByTime(1000);
     });
@@ -147,7 +175,11 @@ describe('a flyout and the pointer', () => {
     fireEvent.pointerMove(network, { pointerType: 'mouse', clientX: 10, clientY: 60 });
     over(workloads, 30, 50);
     expect(screen.getByRole('menu', { name: 'Network' })).toBeTruthy();
-    fireEvent.pointerMove(screen.getByRole('menu'), { pointerType: 'mouse', clientX: 60, clientY: 50 });
+    fireEvent.pointerMove(screen.getByRole('menu'), {
+      pointerType: 'mouse',
+      clientX: 60,
+      clientY: 50,
+    });
     act(() => {
       vi.advanceTimersByTime(1000);
     });
@@ -179,7 +211,11 @@ describe('a flyout and the pointer', () => {
       act(() => {
         vi.advanceTimersByTime(250);
       });
-      fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), { pointerType: 'mouse', clientX: 60, clientY: 20 });
+      fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), {
+        pointerType: 'mouse',
+        clientX: 60,
+        clientY: 20,
+      });
       expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Items/ }));
     };
 
@@ -207,7 +243,11 @@ describe('a flyout and the pointer', () => {
     act(() => {
       vi.advanceTimersByTime(250);
     });
-    fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), { pointerType: 'mouse', clientX: 60, clientY: 20 });
+    fireEvent.pointerMove(screen.getByRole('menuitem', { name: /Items/ }), {
+      pointerType: 'mouse',
+      clientX: 60,
+      clientY: 20,
+    });
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
     fireEvent.pointerLeave(screen.getByRole('menu'), { pointerType: 'mouse' });
     act(() => {

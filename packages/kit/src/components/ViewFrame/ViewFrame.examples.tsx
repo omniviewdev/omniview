@@ -2,7 +2,10 @@ import { Button, PageHeader, TabPanel, Tabs, Text, ViewFrame } from '@omniviewde
 import { useState } from 'react';
 import styles from './ViewFrame.examples.module.css';
 
-const LINES = Array.from({ length: 60 }, (_, index) => `Line ${String(index + 1)} of a section longer than its viewport`);
+const LINES = Array.from(
+  { length: 60 },
+  (_, index) => `Line ${String(index + 1)} of a section longer than its viewport`,
+);
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -14,7 +17,9 @@ function Lines({ count }: { readonly count: number }) {
   return (
     <>
       {LINES.slice(0, count).map((line) => (
-        <div key={line} className={styles.row}><Text>{line}</Text></div>
+        <div key={line} className={styles.row}>
+          <Text>{line}</Text>
+        </div>
       ))}
     </>
   );
@@ -30,8 +35,22 @@ export const WithTabs = () => {
     <div className={styles.box}>
       <ViewFrame
         label="Item sections"
-        header={<PageHeader title="checkout" level={2} commands={{ primary: { id: 'edit', label: 'Edit', onSelect: () => undefined } }} />}
-        tabs={<Tabs id="frame-tabs" label="Item sections" tabs={TABS} selected={selected} onSelect={setSelected} />}
+        header={
+          <PageHeader
+            title="checkout"
+            level={2}
+            commands={{ primary: { id: 'edit', label: 'Edit', onSelect: () => undefined } }}
+          />
+        }
+        tabs={
+          <Tabs
+            id="frame-tabs"
+            label="Item sections"
+            tabs={TABS}
+            selected={selected}
+            onSelect={setSelected}
+          />
+        }
       >
         <TabPanel id="frame-tabs" selected={selected}>
           <Lines count={selected === 'overview' ? 4 : 60} />
@@ -44,7 +63,16 @@ export const WithTabs = () => {
 /** A view with no tabs: the header stays, the content scrolls. The region is named and a Tab stop, so the keyboard scrolls it. */
 export const WithoutTabs = () => (
   <div className={styles.box}>
-    <ViewFrame label="Settings" header={<PageHeader title="Settings" level={2} commands={{ utility: { id: 'reset', label: 'Reset', onSelect: () => undefined } }} />}>
+    <ViewFrame
+      label="Settings"
+      header={
+        <PageHeader
+          title="Settings"
+          level={2}
+          commands={{ utility: { id: 'reset', label: 'Reset', onSelect: () => undefined } }}
+        />
+      }
+    >
       <Lines count={60} />
     </ViewFrame>
   </div>
@@ -55,7 +83,9 @@ export const FillBody = () => (
   <div className={styles.box}>
     <ViewFrame label="Items" fill header={<PageHeader title="Items" level={2} />}>
       <div>
-        <Button variant="secondary" onClick={() => undefined}>Its own toolbar</Button>
+        <Button variant="secondary" onClick={() => undefined}>
+          Its own toolbar
+        </Button>
         <Lines count={4} />
       </div>
     </ViewFrame>

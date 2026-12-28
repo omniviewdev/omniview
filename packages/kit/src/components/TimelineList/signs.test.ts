@@ -4,13 +4,21 @@ import { KINDS } from './words';
 import type { HistoryChangeKind } from './types';
 
 /** The extent of the strokes of a path made of the commands M, H, V, L and l (absolute and relative), with the half stroke round them: the ink of a sign, as the browser's `getBBox` plus half the stroke would say. */
-function inkOf(path: string, stroke: number): { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } {
+function inkOf(
+  path: string,
+  stroke: number,
+): {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+} {
   const tokens = path.match(/[MmLlHhVv]|-?\d*\.?\d+/g) ?? [];
   let x = 0;
   let y = 0;
   let command = '';
   const points: Array<readonly [number, number]> = [];
-  for (let at = 0; at < tokens.length; ) {
+  for (let at = 0; at < tokens.length;) {
     const token = tokens[at] ?? '';
     if (/[A-Za-z]/.test(token)) {
       command = token;
@@ -68,7 +76,13 @@ describe('the signs of the rail', () => {
 
   it('has a sign for every kind of change the rail can draw, and the same sign for the two kinds that say a thing began', () => {
     const kinds = Object.keys(KINDS) as HistoryChangeKind[];
-    expect(kinds.map((kind) => KINDS[kind].sign).sort()).toEqual(['both-ways', 'minus', 'not-equal', 'plus', 'plus']);
+    expect(kinds.map((kind) => KINDS[kind].sign).sort()).toEqual([
+      'both-ways',
+      'minus',
+      'not-equal',
+      'plus',
+      'plus',
+    ]);
     expect(new Set(kinds.map((kind) => KINDS[kind].sign))).toEqual(new Set(NAMES));
     expect(KINDS.created.sign).toBe(KINDS['first-seen'].sign);
   });

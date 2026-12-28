@@ -1,6 +1,14 @@
 import { CELL, crowded, emptyGrid, put, STRIDE, type Grid } from './boxGrid';
 import type { GraphPoint, GraphRect } from './engine';
-import { BOLD_CHAR_WIDTH, flowDockBoxes, flowPillBox, lengthOf, overlaps, truncateMiddle, unite } from './geometry';
+import {
+  BOLD_CHAR_WIDTH,
+  flowDockBoxes,
+  flowPillBox,
+  lengthOf,
+  overlaps,
+  truncateMiddle,
+  unite,
+} from './geometry';
 import { LABEL_ROW } from './flowFrames';
 import type { LaneBand } from './laneBands';
 import type { GraphLayout, PlacedNode } from './layout';
@@ -44,7 +52,11 @@ const CLEAR = 2;
 /** The list uses all public originals. The toolbar and tags use only drawn ones, but a folded
  * stub still rules out displaying a name or key derived from the whole set. Never copy a raw
  * boundary into a scene: its id is for selection, not a replacement for a missing label. */
-export function boundaryChoices(boundaries: readonly GraphBoundary[], source: Pick<GraphModel, 'byId'> | GraphLayout, drawn?: GraphLayout): readonly GraphBoundary[] {
+export function boundaryChoices(
+  boundaries: readonly GraphBoundary[],
+  source: Pick<GraphModel, 'byId'> | GraphLayout,
+  drawn?: GraphLayout,
+): readonly GraphBoundary[] {
   const seen = new Set<string>();
   const choices: GraphBoundary[] = [];
   for (const boundary of boundaries) {
@@ -76,16 +88,25 @@ export function boundaryChoices(boundaries: readonly GraphBoundary[], source: Pi
 
     if (members.size > 0) {
       const memberIds = [...members].sort(compare);
-      choices.push(restricted
-        ? { id, memberIds, label: WORDS.boundary, kind: 'custom' }
-        : { id, memberIds, label: boundary.label.trim() === '' ? WORDS.boundary : boundary.label, kind: boundary.kind, hue: boundary.hue });
+      choices.push(
+        restricted
+          ? { id, memberIds, label: WORDS.boundary, kind: 'custom' }
+          : {
+              id,
+              memberIds,
+              label: boundary.label.trim() === '' ? WORDS.boundary : boundary.label,
+              kind: boundary.kind,
+              hue: boundary.hue,
+            },
+      );
     }
   }
 
   return choices.sort((a, b) => compare(a.id, b.id));
 }
 
-const contains = (outer: GraphRect, inner: GraphRect) => outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
+const contains = (outer: GraphRect, inner: GraphRect) =>
+  outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1;
 
 /** How many boxes overlap `box` when it is `pad` larger on every side, each counted once however many cells it is in. */
 function neighbours(grid: Grid, box: GraphRect, pad: number): number {
@@ -109,21 +130,39 @@ function neighbours(grid: Grid, box: GraphRect, pad: number): number {
 
 /** An outline is clear but for the cards it holds, so a join can only meet a card in what it adds: the four strips of the new outline beyond the old one. */
 function clearToJoin(cards: Grid, outline: GraphRect, joined: GraphRect, joining: string): boolean {
-  return !(crowded(cards, joined.x0, joined.y0, joined.x1, outline.y0, joining)
-    || crowded(cards, joined.x0, outline.y1, joined.x1, joined.y1, joining)
-    || crowded(cards, joined.x0, outline.y0, outline.x0, outline.y1, joining)
-    || crowded(cards, outline.x1, outline.y0, joined.x1, outline.y1, joining));
+  return !(
+    crowded(cards, joined.x0, joined.y0, joined.x1, outline.y0, joining) ||
+    crowded(cards, joined.x0, outline.y1, joined.x1, joined.y1, joining) ||
+    crowded(cards, joined.x0, outline.y0, outline.x0, outline.y1, joining) ||
+    crowded(cards, outline.x1, outline.y0, joined.x1, outline.y1, joining)
+  );
 }
 
-type Part = { readonly box: GraphRect; readonly margin: number; readonly memberIds: readonly string[] };
+type Part = {
+  readonly box: GraphRect;
+  readonly margin: number;
+  readonly memberIds: readonly string[];
+};
 
-function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: boolean, margin: number): Part[] {
+function split(
+  layout: GraphLayout,
+  cards: Grid,
+  ids: readonly string[],
+  down: boolean,
+  margin: number,
+): Part[] {
   const main = down ? 'y' : 'x';
   const low = down ? 'x0' : 'y0';
   const high = down ? 'x1' : 'y1';
   const rank = layout.flow!.rank;
   const members = ids.map((id) => layout.byId.get(id)!);
-  members.sort((a, b) => rank.get(a.id)! - rank.get(b.id)! || a[main] - b[main] || a.box[low] - b.box[low] || compare(a.id, b.id));
+  members.sort(
+    (a, b) =>
+      rank.get(a.id)! - rank.get(b.id)! ||
+      a[main] - b[main] ||
+      a.box[low] - b.box[low] ||
+      compare(a.id, b.id),
+  );
 
   const parts: Part[] = [];
   const groups = layout.groups ?? [];
@@ -145,11 +184,20 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
       }
     }
 
-    const padded = { x0: box.x0 - margin, y0: box.y0 - margin, x1: box.x1 + margin, y1: box.y1 + margin };
+    const padded = {
+      x0: box.x0 - margin,
+      y0: box.y0 - margin,
+      x1: box.x1 + margin,
+      y1: box.y1 + margin,
+    };
     // Wrapped rows in one logical band have different main coordinates. Packed bands can
     // share a coordinate, so the physical row alone is not a substitute for the rank.
-    const adjacent = last !== undefined && frame === lastFrame && rank.get(id) === rank.get(last.id)
-      && member[main] === last[main] && box[low] - last.box[high] <= JOIN_GAP;
+    const adjacent =
+      last !== undefined &&
+      frame === lastFrame &&
+      rank.get(id) === rank.get(last.id) &&
+      member[main] === last[main] &&
+      box[low] - last.box[high] <= JOIN_GAP;
     const joined = adjacent && outline !== undefined ? unite(outline, padded) : undefined;
     if (joined !== undefined && clearToJoin(cards, outline!, joined, id)) {
       outline = joined;
@@ -176,7 +224,12 @@ function split(layout: GraphLayout, cards: Grid, ids: readonly string[], down: b
 }
 
 /** What a tag keeps off: above all the cards, the lane headers and the strips of the frames' names; then the counts and docked rows of the cards; then the lines and the borders of the frames. */
-type Obstacles = { readonly hard: Grid; readonly soft: Grid; readonly lines: Lines; readonly frames: readonly GraphRect[] };
+type Obstacles = {
+  readonly hard: Grid;
+  readonly soft: Grid;
+  readonly lines: Lines;
+  readonly frames: readonly GraphRect[];
+};
 
 /** A line or border along one axis: where it is on the other, and what it spans on its own. */
 type Stroke = { readonly at: number; readonly from: number; readonly to: number };
@@ -208,7 +261,13 @@ function past(strokes: readonly Stroke[], at: number): number {
 }
 
 /** Whether a stroke lies inside `low`..`high` of its axis and reaches into `from`..`to`. */
-function struck(strokes: readonly Stroke[], low: number, high: number, from: number, to: number): boolean {
+function struck(
+  strokes: readonly Stroke[],
+  low: number,
+  high: number,
+  from: number,
+  to: number,
+): boolean {
   for (let i = past(strokes, low); i < strokes.length && strokes[i]!.at < high; i += 1) {
     const each = strokes[i]!;
     if (each.from < to && each.to > from) {
@@ -250,7 +309,9 @@ function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstac
     stroke(lines, { x: x1, y: y0 }, { x: x1, y: y1 });
   }
 
-  for (const { route: { path } } of layout.edges) {
+  for (const {
+    route: { path },
+  } of layout.edges) {
     // A flow's lines run along the axes.
     if (path.kind !== 'curve') {
       for (let i = 1; i < path.points.length; i += 1) {
@@ -268,12 +329,23 @@ function obstacles(layout: GraphLayout, { bands = [], docked }: Options): Obstac
 const HOLD = 24;
 
 /** Offers the places beside each upright line or frame border that crosses one of the two borders where a tag still holds the outline, until one is taken. */
-function elsewhere(box: GraphRect, width: number, upper: number, lower: number, { upright }: Lines, offer: (x0: number, y0: number) => boolean): void {
+function elsewhere(
+  box: GraphRect,
+  width: number,
+  upper: number,
+  lower: number,
+  { upright }: Lines,
+  offer: (x0: number, y0: number) => boolean,
+): void {
   const from = box.x0 + HOLD - width;
   const to = box.x1 - HOLD;
   for (const y0 of [upper, lower]) {
     let tried: number | undefined;
-    for (let i = past(upright, from - CLEAR - 1); i < upright.length && upright[i]!.at <= to + width + CLEAR; i += 1) {
+    for (
+      let i = past(upright, from - CLEAR - 1);
+      i < upright.length && upright[i]!.at <= to + width + CLEAR;
+      i += 1
+    ) {
       const line = upright[i]!;
       // Legs one above another share a place.
       if (line.at === tried || line.from >= y0 + TAG_HEIGHT + CLEAR || line.to <= y0 - CLEAR) {
@@ -297,9 +369,17 @@ function elsewhere(box: GraphRect, width: number, upper: number, lower: number, 
  * of lines and frame borders: when no end is, also beside each upright line or border that
  * crosses a border of the outline, and under a frame that ends where the lower tag would be.
  */
-function tag(part: Part, name: string, parts: number, { hard, soft, lines, frames }: Obstacles, tags: Grid) {
+function tag(
+  part: Part,
+  name: string,
+  parts: number,
+  { hard, soft, lines, frames }: Obstacles,
+  tags: Grid,
+) {
   const { box, margin } = part;
-  const room = Math.floor((box.x1 - box.x0 - 2 * (TAG_INSET + TAG_PAD)) / BOLD_CHAR_WIDTH) - lengthOf(WORDS.boundaryTag('', parts));
+  const room =
+    Math.floor((box.x1 - box.x0 - 2 * (TAG_INSET + TAG_PAD)) / BOLD_CHAR_WIDTH) -
+    lengthOf(WORDS.boundaryTag('', parts));
   const label = WORDS.boundaryTag(truncateMiddle(name, Math.max(6, room)), parts);
   const width = Math.ceil(lengthOf(label) * BOLD_CHAR_WIDTH) + 2 * TAG_PAD;
   const start = box.x0 + TAG_INSET;
@@ -312,7 +392,11 @@ function tag(part: Part, name: string, parts: number, { hard, soft, lines, frame
     const candidate = { x0, y0, x1: x0 + width, y1: y0 + TAG_HEIGHT };
     const on = (grid: Grid) => crowded(grid, x0, y0 - CLEAR, candidate.x1, candidate.y1 + CLEAR);
     // The lines only break a tie. They are read first, being the cheapest, and a place that has lost already is read no further.
-    const line = struck(lines.upright, x0, candidate.x1, y0 - CLEAR, candidate.y1 + CLEAR) || struck(lines.flat, y0 - CLEAR, candidate.y1 + CLEAR, x0, candidate.x1) ? 1 : 0;
+    const line =
+      struck(lines.upright, x0, candidate.x1, y0 - CLEAR, candidate.y1 + CLEAR) ||
+      struck(lines.flat, y0 - CLEAR, candidate.y1 + CLEAR, x0, candidate.x1)
+        ? 1
+        : 0;
     if (line < least) {
       // Each rank outweighs all of the ranks under it: there are never as many tags as `rank`.
       const rank = tags.boxes.length + 2;
@@ -334,7 +418,11 @@ function tag(part: Part, name: string, parts: number, { hard, soft, lines, frame
     elsewhere(box, width, upper, lower, lines, offer);
     if (least > 0) {
       for (const frame of frames) {
-        if (contains(frame, box) && frame.y1 < lower + TAG_HEIGHT + CLEAR && (offer(start, frame.y1 + CLEAR) || offer(end, frame.y1 + CLEAR))) {
+        if (
+          contains(frame, box) &&
+          frame.y1 < lower + TAG_HEIGHT + CLEAR &&
+          (offer(start, frame.y1 + CLEAR) || offer(end, frame.y1 + CLEAR))
+        ) {
           break;
         }
       }
@@ -346,8 +434,13 @@ function tag(part: Part, name: string, parts: number, { hard, soft, lines, frame
 }
 
 /** Outlines for the chosen choices, all of them tested against the final placed footprints. It reads nothing of the originals: what may be said of them is in the choices. */
-export function placeBoundaries(layout: GraphLayout, choices: readonly GraphBoundary[], options: Omit<Options, 'model'> = {}): readonly BoundaryRun[] {
-  const down = options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
+export function placeBoundaries(
+  layout: GraphLayout,
+  choices: readonly GraphBoundary[],
+  options: Omit<Options, 'model'> = {},
+): readonly BoundaryRun[] {
+  const down =
+    options.direction === undefined ? layout.routing?.down === true : options.direction === 'down';
   const runs: BoundaryRun[] = [];
   const tags = emptyGrid();
   let cards: Grid | undefined;
@@ -368,7 +461,14 @@ export function placeBoundaries(layout: GraphLayout, choices: readonly GraphBoun
     blocked ??= obstacles(layout, options);
     const parts = split(layout, cards, choice.memberIds, down, MARGINS[shown]!);
     for (const [i, part] of parts.entries()) {
-      runs.push({ ...choice, memberIds: part.memberIds, box: part.box, part: i + 1, parts: parts.length, ...tag(part, choice.label, parts.length, blocked, tags) });
+      runs.push({
+        ...choice,
+        memberIds: part.memberIds,
+        box: part.box,
+        part: i + 1,
+        parts: parts.length,
+        ...tag(part, choice.label, parts.length, blocked, tags),
+      });
     }
 
     shown += 1;
@@ -381,7 +481,11 @@ export function placeBoundaries(layout: GraphLayout, choices: readonly GraphBoun
 }
 
 /** Build a safe menu independently of the visible set. Only selected choices allocate outlines. */
-export function boundaryRuns(layout: GraphLayout, boundaries: readonly GraphBoundary[], options: Options = {}): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
+export function boundaryRuns(
+  layout: GraphLayout,
+  boundaries: readonly GraphBoundary[],
+  options: Options = {},
+): { readonly choices: readonly GraphBoundary[]; readonly runs: readonly BoundaryRun[] } {
   if (layout.flow === undefined || boundaries.length === 0) {
     return { choices: [], runs: [] };
   }

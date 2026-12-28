@@ -40,7 +40,11 @@ export const LongValueClamped = () => (
     <TagList
       label="Annotations"
       items={[
-        { key: 'description', value: 'receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment' },
+        {
+          key: 'description',
+          value:
+            'receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment',
+        },
         { key: 'tier', value: 'backend' },
       ]}
     />
@@ -75,7 +79,10 @@ export const LongKeyWithValueChip = () => (
 
 /** A tag with no value shows its key alone. */
 export const KeyWithoutValue = () => (
-  <TagList label="Selectors" items={[{ key: 'orders-api' }, { key: 'tier', value: 'backend' }, { key: 'north-yard' }]} />
+  <TagList
+    label="Selectors"
+    items={[{ key: 'orders-api' }, { key: 'tier', value: 'backend' }, { key: 'north-yard' }]}
+  />
 );
 
 /** The 342 px column of a page's aside, with a mix of everything: the line wraps where the chips run out. */

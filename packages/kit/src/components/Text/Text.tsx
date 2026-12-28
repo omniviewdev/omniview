@@ -21,10 +21,23 @@ export type TextProps = {
  * Text in one of the closed type roles. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Text
  */
-export function Text({ as = 'span', variant = 'body', tone = 'default', selectable = false, children, ...rest }: TextProps) {
+export function Text({
+  as = 'span',
+  variant = 'body',
+  tone = 'default',
+  selectable = false,
+  children,
+  ...rest
+}: TextProps) {
   const Element = as;
   return (
-    <Element {...dataAttributes(rest)} className={styles.root} data-ov-variant={variant} data-ov-tone={tone} data-ov-selectable={selectable ? 'true' : undefined}>
+    <Element
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-variant={variant}
+      data-ov-tone={tone}
+      data-ov-selectable={selectable ? 'true' : undefined}
+    >
       {children}
     </Element>
   );

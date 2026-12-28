@@ -65,7 +65,9 @@ export function instantFromDate(date: Date): TimeInstant {
  */
 export function instantFromMillis(millis: number): TimeInstant {
   if (!Number.isFinite(millis)) {
-    throw new RangeError('The reading is not an instant: it is not a finite number of milliseconds.');
+    throw new RangeError(
+      'The reading is not an instant: it is not a finite number of milliseconds.',
+    );
   }
 
   return (BigInt(Math.max(0, Math.trunc(millis))) * MICROS.millisecond).toString();
@@ -77,7 +79,8 @@ export function dateFromInstant(instant: TimeInstant): Date {
   return new Date(count === undefined ? Number.NaN : Number(count / MICROS.millisecond));
 }
 
-export const clamp = (value: bigint, low: bigint, high: bigint): bigint => (value < low ? low : value > high ? high : value);
+export const clamp = (value: bigint, low: bigint, high: bigint): bigint =>
+  value < low ? low : value > high ? high : value;
 
 export const min = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 

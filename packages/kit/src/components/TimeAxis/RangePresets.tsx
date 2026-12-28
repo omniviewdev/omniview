@@ -5,10 +5,7 @@ import styles from './controls.module.css';
 import { WORDS } from './words';
 
 /** One way to say how much time the strip shows: its value, and the words on its button. */
-export type RangePresetOption = {
-  readonly value: string;
-  readonly label: string;
-};
+export type RangePresetOption = { readonly value: string; readonly label: string };
 
 /** The default presets: a day, a week, everything there is. */
 export const DEFAULT_RANGE_PRESETS: readonly RangePresetOption[] = [
@@ -34,14 +31,35 @@ export type RangePresetsProps = {
  * Presets for how much time a strip shows: a row of joined buttons (one Tab stop, the arrows choose), or a select when the room is narrow.
  * Built from the kit's `SegmentedControl` and `Select`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function RangePresets({ value, onValueChange, options = DEFAULT_RANGE_PRESETS, label = WORDS.rangeShown, select, ...rest }: RangePresetsProps) {
+export function RangePresets({
+  value,
+  onValueChange,
+  options = DEFAULT_RANGE_PRESETS,
+  label = WORDS.rangeShown,
+  select,
+  ...rest
+}: RangePresetsProps) {
   if (select === true) {
     return (
       <span {...dataAttributes(rest)} className={styles.select} data-ov-part="range-presets">
-        <Select label={label} value={value} options={options.map((option) => ({ value: option.value, label: option.label }))} onValueChange={onValueChange} width="fill" />
+        <Select
+          label={label}
+          value={value}
+          options={options.map((option) => ({ value: option.value, label: option.label }))}
+          onValueChange={onValueChange}
+          width="fill"
+        />
       </span>
     );
   }
 
-  return <SegmentedControl {...dataAttributes(rest)} label={label} value={value} options={options.map((option) => ({ value: option.value, label: option.label }))} onValueChange={onValueChange} />;
+  return (
+    <SegmentedControl
+      {...dataAttributes(rest)}
+      label={label}
+      value={value}
+      options={options.map((option) => ({ value: option.value, label: option.label }))}
+      onValueChange={onValueChange}
+    />
+  );
 }

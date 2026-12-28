@@ -1,4 +1,16 @@
-import { Fragment, cloneElement, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  Fragment,
+  cloneElement,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf } from '../../shared/visualRef';
@@ -66,7 +78,8 @@ export type SourceChipsProps = {
 } & DataAttributes;
 
 /** What a source is called when the view has no words for it: its name, else its id. */
-const nameOf = (source: LogFeedSource): string => (source.label === undefined || source.label === '' ? source.id : source.label);
+const nameOf = (source: LogFeedSource): string =>
+  source.label === undefined || source.label === '' ? source.id : source.label;
 
 /**
  * The strip of sources of a log, for the `sources` slot of its filter row: one chip for each source while they all fit the box they are in, and one summary button that opens a picker when they do not, or when the
@@ -81,7 +94,18 @@ const nameOf = (source: LogFeedSource): string => (source.label === undefined ||
  * @category Filters
  * @icon network
  */
-export function SourceChips({ label, sources, dimensions, shown, total, partial, onShownChange, picker, menuItems, ...rest }: SourceChipsProps) {
+export function SourceChips({
+  label,
+  sources,
+  dimensions,
+  shown,
+  total,
+  partial,
+  onShownChange,
+  picker,
+  menuItems,
+  ...rest
+}: SourceChipsProps) {
   const box = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -103,18 +127,35 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   // The strip is for a catalog of more than one source, and its listing is all of the catalog unless the producer says the catalog is bigger (or says it is part of one it cannot count).
   const whole = partial !== true && (total === undefined || total <= sources.length);
   const present = partial === true || Math.max(total ?? 0, sources.length) > 1;
-  const texts = useMemo(() => sources.map((source) => tags.get(source.id)?.text ?? words.get(source.id) ?? nameOf(source)), [sources, tags, words]);
+  const texts = useMemo(
+    () =>
+      sources.map((source) => tags.get(source.id)?.text ?? words.get(source.id) ?? nameOf(source)),
+    [sources, tags, words],
+  );
 
   // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it; a listing that
   // is part of the catalog is never the chips, so nothing is measured for it.
-  const needed = look.width === 0 || !whole ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined, source.visual !== undefined)));
+  const needed =
+    look.width === 0 || !whole
+      ? 0
+      : rowWidth(
+          sources.map((source, index) =>
+            chipWidth(
+              measureText(canvas, look.font, texts[index] ?? ''),
+              markOf(source.state) !== undefined,
+              source.visual !== undefined,
+            ),
+          ),
+        );
 
   // The chips while they fit, the summary when they do not (and when the listing is part of the catalog), and the chips back with 24 px to spare. A picker that is open stays: it is the summary's. The focus is told before
   // the change, and handed on after it.
   const next = pickerOpen ? mode : whole ? nextMode(mode, needed, look.width) : 'summary';
   if (next !== mode) {
     setMode(next);
-    setHandedTo(document.activeElement?.closest(`[data-ov-chips="${id}"]`) == null ? undefined : next);
+    setHandedTo(
+      document.activeElement?.closest(`[data-ov-chips="${id}"]`) == null ? undefined : next,
+    );
   }
 
   const read = useEffectEvent(() => {
@@ -128,7 +169,9 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
     const face = view.getComputedStyle(sample);
     const font = `${face.fontWeight} ${face.fontSize} ${face.fontFamily}`;
     const width = element.clientWidth;
-    setLook((previous) => (previous.width === width && previous.font === font ? previous : { width, font }));
+    setLook((previous) =>
+      previous.width === width && previous.font === font ? previous : { width, font },
+    );
   });
 
   // What the page says (the box's width, the font the chips are drawn in) is read when the one observer reports the box: an engine does that after it laid the page out and before it paints, when it starts to watch a box
@@ -160,7 +203,10 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
     }
 
     const control =
-      mode === 'summary' ? element.querySelector<HTMLElement>('button[aria-haspopup="dialog"]') : (element.querySelector<HTMLElement>('[data-ov-roving] [tabindex="0"]') ?? element.querySelector<HTMLElement>('[data-ov-roving] button'));
+      mode === 'summary'
+        ? element.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')
+        : (element.querySelector<HTMLElement>('[data-ov-roving] [tabindex="0"]') ??
+          element.querySelector<HTMLElement>('[data-ov-roving] button'));
     control?.focus({ preventScroll: true });
   }, [mode, handedTo]);
 
@@ -225,13 +271,23 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   const showOnly = (id: string) => {
     const { shown: base } = latest.current;
     settle();
-    report({ on: base.has(id) ? [] : [id], off: [...base].filter((other) => other !== id), action: 'only' });
+    report({
+      on: base.has(id) ? [] : [id],
+      off: [...base].filter((other) => other !== id),
+      action: 'only',
+    });
   };
 
   const showAll = () => {
     const { shown: base, sources: listed } = latest.current;
     settle();
-    report({ on: listed.filter((source) => source.state !== 'removed' && !base.has(source.id)).map((source) => source.id), off: [], action: 'all' });
+    report({
+      on: listed
+        .filter((source) => source.state !== 'removed' && !base.has(source.id))
+        .map((source) => source.id),
+      off: [],
+      action: 'all',
+    });
   };
 
   const menu = useMenu((key) => {
@@ -252,7 +308,13 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
           showOnly(found.id);
         },
       },
-      { kind: 'action', id: 'all', label: 'Show all', disabled: all ? 'Every source is shown' : undefined, onSelect: showAll },
+      {
+        kind: 'action',
+        id: 'all',
+        label: 'Show all',
+        disabled: all ? 'Every source is shown' : undefined,
+        onSelect: showAll,
+      },
     ];
     const more = menuItems?.(found) ?? [];
     return more.length === 0 ? own : [...own, { kind: 'separator', id: 'more' }, ...more];
@@ -263,12 +325,24 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
   }
 
   return (
-    <div {...dataAttributes(rest)} ref={box} className={styles.box} data-ov-part="source-chips" data-ov-chips={id} data-ov-mode={mode}>
+    <div
+      {...dataAttributes(rest)}
+      ref={box}
+      className={styles.box}
+      data-ov-part="source-chips"
+      data-ov-chips={id}
+      data-ov-mode={mode}
+    >
       {mode === 'chips' ? (
         <RovingGroup label={label} kind="row" gap={4} align="center">
           {sources.map((source, index) => {
             const mark = markOf(source.state);
-            const said = mark === undefined ? undefined : source.message === undefined || source.message === '' ? mark.word : `${mark.word}: ${source.message}`;
+            const said =
+              mark === undefined
+                ? undefined
+                : source.message === undefined || source.message === ''
+                  ? mark.word
+                  : `${mark.word}: ${source.message}`;
             const name = nameOf(source);
             const describedBy = `${id}-${String(index)}`;
             return (
@@ -289,12 +363,22 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
                 >
                   {source.visual === undefined ? null : (
                     <span className={styles.glyph} aria-hidden="true">
-                      <ResourceGlyph visual={source.visual.visual} type={source.visual.type} fallback={fallbackOf(source.visual)} marked={source.visual.marked} size={16} />
+                      <ResourceGlyph
+                        visual={source.visual.visual}
+                        type={source.visual.type}
+                        fallback={fallbackOf(source.visual)}
+                        marked={source.visual.marked}
+                        size={16}
+                      />
                     </span>
                   )}
                   <span className={styles.text}>{texts[index]}</span>
                   {mark === undefined ? null : (
-                    <span className={statusPaintClass(styles.mark, mark.role)} data-ov-role={mark.role} aria-hidden="true">
+                    <span
+                      className={statusPaintClass(styles.mark, mark.role)}
+                      data-ov-role={mark.role}
+                      aria-hidden="true"
+                    >
                       <StatusGlyph role={mark.role} queued={mark.queued} />
                     </span>
                   )}

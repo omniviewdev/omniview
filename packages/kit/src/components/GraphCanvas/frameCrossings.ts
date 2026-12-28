@@ -28,7 +28,12 @@ type Frame = {
 };
 
 // Power coefficients, constant first, for one coordinate of the painted segment.
-function coefficients(start: number, end: number, first?: number, second?: number): readonly number[] {
+function coefficients(
+  start: number,
+  end: number,
+  first?: number,
+  second?: number,
+): readonly number[] {
   if (first === undefined) {
     return [start, end - start];
   }
@@ -70,7 +75,7 @@ function split(turns: number[], cuts: number[], distance: (t: number) => number)
           break;
         }
 
-        if ((side < 0) === (before < 0)) {
+        if (side < 0 === before < 0) {
           low = mid;
         } else {
           high = mid;
@@ -121,7 +126,14 @@ function roots(poly: readonly number[], target: number, cuts: number[]): void {
 /** A cubic can meet an ellipse six times. Partition by the derivative of
  * squared distance, then evaluate the actual distance to avoid cancellation
  * near the far end of a long route. The span test discards the other quadrants. */
-function corner(x: readonly number[], y: readonly number[], cx: number, cy: number, { rx, ry }: Frame, cuts: number[]): void {
+function corner(
+  x: readonly number[],
+  y: readonly number[],
+  cx: number,
+  cy: number,
+  { rx, ry }: Frame,
+  cuts: number[],
+): void {
   const slope = new Array<number>(2 * x.length - 2).fill(0);
   for (let i = 0; i < x.length; i += 1) {
     const dx = (x[i]! - (i === 0 ? cx : 0)) / (rx * rx);
@@ -138,12 +150,25 @@ function corner(x: readonly number[], y: readonly number[], cx: number, cy: numb
 }
 
 /** Both central strips of the rounded rectangle are convex, including their edges. */
-function inStrip({ box, left, right, top, bottom }: Frame, x0: number, y0: number, x1: number, y1: number): boolean {
-  return (x0 >= left && x1 <= right && y0 >= box.y0 && y1 <= box.y1)
-    || (y0 >= top && y1 <= bottom && x0 >= box.x0 && x1 <= box.x1);
+function inStrip(
+  { box, left, right, top, bottom }: Frame,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): boolean {
+  return (
+    (x0 >= left && x1 <= right && y0 >= box.y0 && y1 <= box.y1) ||
+    (y0 >= top && y1 <= bottom && x0 >= box.x0 && x1 <= box.x1)
+  );
 }
 
-function crossings(path: GraphScenePath, edgeId: string, frame: Frame, result: FrameCrossing[]): void {
+function crossings(
+  path: GraphScenePath,
+  edgeId: string,
+  frame: Frame,
+  result: FrameCrossing[],
+): void {
   const { box, left, right, top, bottom, rx, ry, seen } = frame;
   let inside: boolean | undefined;
   let exitX = 0;
@@ -261,8 +286,16 @@ function crossings(path: GraphScenePath, edgeId: string, frame: Frame, result: F
 
 /** Crossings of the drawn routes, in edge and frame id order, then in travel
  * order. Membership alone says nothing about a detour through another frame. */
-export function frameCrossings(layout: GraphLayout, groups: readonly GraphGroup[]): readonly FrameCrossing[] {
-  if (layout.groups === undefined || layout.groups.length === 0 || groups.length === 0 || layout.edges.length === 0) {
+export function frameCrossings(
+  layout: GraphLayout,
+  groups: readonly GraphGroup[],
+): readonly FrameCrossing[] {
+  if (
+    layout.groups === undefined ||
+    layout.groups.length === 0 ||
+    groups.length === 0 ||
+    layout.edges.length === 0
+  ) {
     return [];
   }
 
@@ -279,7 +312,18 @@ export function frameCrossings(layout: GraphLayout, groups: readonly GraphGroup[
     if (kind === 'network' || kind === 'scope') {
       const rx = Math.min(FRAME_RADIUS, (box.x1 - box.x0) / 2);
       const ry = Math.min(FRAME_RADIUS, (box.y1 - box.y0) / 2);
-      frames.push({ id, kind, box, rx, ry, left: box.x0 + rx, right: box.x1 - rx, top: box.y0 + ry, bottom: box.y1 - ry, seen: new Set() });
+      frames.push({
+        id,
+        kind,
+        box,
+        rx,
+        ry,
+        left: box.x0 + rx,
+        right: box.x1 - rx,
+        top: box.y0 + ry,
+        bottom: box.y1 - ry,
+        seen: new Set(),
+      });
     }
   }
 
@@ -297,7 +341,10 @@ export function frameCrossings(layout: GraphLayout, groups: readonly GraphGroup[
   }
 
   const result: FrameCrossing[] = [];
-  for (const { id, route: { path } } of edges) {
+  for (const {
+    id,
+    route: { path },
+  } of edges) {
     if (path.points.length < 2) {
       continue;
     }

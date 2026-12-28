@@ -31,7 +31,8 @@ export type StatInput = {
 const NUMBER = new Intl.NumberFormat('en-US');
 const RATE = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-const plural = (count: number, word: string): string => `${NUMBER.format(count)} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string): string =>
+  `${NUMBER.format(count)} ${word}${count === 1 ? '' : 's'}`;
 
 /**
  * What the strip says where the rate would be when none is known: the mock's words for a rate that is absent (cat-msg-c-eventbridge4.js:91, `['Rate', r.rate ? `${M.nf(r.rate)}/s` : EB.none('No rate')]`, the dash of
@@ -44,7 +45,12 @@ export const NO_RATE = 'No rate';
  * total in the mock's words ("N older lines dropped"); a person who wants to know whether the lines were ever on screen finds it here: the lines the feed dropped never were, and the ones
  * the view evicted had been.
  */
-export function droppedNote({ dropped, unread, capacity, charBound }: Pick<StatInput, 'dropped' | 'unread' | 'capacity' | 'charBound'>): string | undefined {
+export function droppedNote({
+  dropped,
+  unread,
+  capacity,
+  charBound,
+}: Pick<StatInput, 'dropped' | 'unread' | 'capacity' | 'charBound'>): string | undefined {
   if (dropped <= 0) {
     return undefined;
   }
@@ -52,19 +58,35 @@ export function droppedNote({ dropped, unread, capacity, charBound }: Pick<StatI
   const evicted = dropped - unread;
   const sentences: string[] = [];
   if (unread > 0) {
-    sentences.push(`${plural(unread, 'line')} never reached the view: the feed held too many while the view was not reading.`);
+    sentences.push(
+      `${plural(unread, 'line')} never reached the view: the feed held too many while the view was not reading.`,
+    );
   }
 
   if (evicted > 0) {
-    sentences.push(`${plural(evicted, 'older line')} ${evicted === 1 ? 'was' : 'were'} pushed out of the view, which keeps ${charBound === undefined ? `the latest ${NUMBER.format(capacity)}` : `at most ${NUMBER.format(charBound)} characters of text`}.`);
+    sentences.push(
+      `${plural(evicted, 'older line')} ${evicted === 1 ? 'was' : 'were'} pushed out of the view, which keeps ${charBound === undefined ? `the latest ${NUMBER.format(capacity)}` : `at most ${NUMBER.format(charBound)} characters of text`}.`,
+    );
   }
 
   return sentences.join(' ');
 }
 
 /** The strip's text: parts separated by a middle dot, from the count to what was dropped. */
-export function statText({ shown, total, rate, live, paused, held, following, unseen, dropped }: StatInput): string {
-  const parts = [shown === total ? plural(total, 'line') : `${NUMBER.format(shown)} of ${plural(total, 'line')}`];
+export function statText({
+  shown,
+  total,
+  rate,
+  live,
+  paused,
+  held,
+  following,
+  unseen,
+  dropped,
+}: StatInput): string {
+  const parts = [
+    shown === total ? plural(total, 'line') : `${NUMBER.format(shown)} of ${plural(total, 'line')}`,
+  ];
   if (live) {
     parts.push(rate === undefined ? NO_RATE : `${RATE.format(rate)} lines/s`);
   }
@@ -89,7 +111,9 @@ export function statText({ shown, total, rate, live, paused, held, following, un
  * is told why. Undefined at 50 rows, which is what a line shows while the log fits, and for a list that does not wrap (`cap` undefined).
  */
 export function wrapCapNote(cap: number | undefined): string | undefined {
-  return cap === undefined || cap >= WRAP_MAX_ROWS ? undefined : `Long lines show ${plural(cap, 'row')}: the log is too tall for more`;
+  return cap === undefined || cap >= WRAP_MAX_ROWS
+    ? undefined
+    : `Long lines show ${plural(cap, 'row')}: the log is too tall for more`;
 }
 
 /** What is said of the sources a session follows: whether none of them is read, and the sentence the strip says (none while all of them are). */
@@ -99,7 +123,9 @@ export type SourcesRead = { readonly none: boolean; readonly sentence: string | 
  * Which of the sources a session follows are read. One that is only available (in the catalog and not selected) or was removed is not followed; one the feed says nothing of the state of is taken to be read.
  * Undefined when the feed lists no source; when it lists some and follows none of them, none is read, and the sentence says why. While none is read the sentence is what they wait for, where each of them says that it waits to start (the label `waiting`), and else what they are doing, the most hopeful first; else it says how many are not read, which a source that ended is not: its lines are all in.
  */
-export function sourcesRead(sources: readonly LogFeedSource[] | undefined): SourcesRead | undefined {
+export function sourcesRead(
+  sources: readonly LogFeedSource[] | undefined,
+): SourcesRead | undefined {
   let followed = 0;
   let ended = 0;
   let unread = 0;
@@ -133,11 +159,19 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
   }
 
   if (followed === 0) {
-    return sources === undefined || sources.length === 0 ? undefined : { none: true, sentence: available ? 'No source is selected' : 'No source is left' };
+    return sources === undefined || sources.length === 0
+      ? undefined
+      : { none: true, sentence: available ? 'No source is selected' : 'No source is left' };
   }
 
   if (ended + unread < followed) {
-    return { none: false, sentence: unread === 0 ? undefined : `${NUMBER.format(unread)} of ${plural(followed, 'source')} ${unread === 1 ? 'is' : 'are'} not read` };
+    return {
+      none: false,
+      sentence:
+        unread === 0
+          ? undefined
+          : `${NUMBER.format(unread)} of ${plural(followed, 'source')} ${unread === 1 ? 'is' : 'are'} not read`,
+    };
   }
 
   // A container between two runs is tried again and again, and reconnects to nothing: it waits to be started.
@@ -145,6 +179,16 @@ export function sourcesRead(sources: readonly LogFeedSource[] | undefined): Sour
     return { none: true, sentence: `Waiting to start: ${[...reasons].join(', ')}` };
   }
 
-  const sentence = reconnecting ? 'Reconnecting…' : connecting ? 'Connecting…' : waiting ? 'Waiting…' : unread === 0 ? 'Every source has ended' : ended === 0 ? 'Every source has failed' : 'Every source has ended or failed';
+  const sentence = reconnecting
+    ? 'Reconnecting…'
+    : connecting
+      ? 'Connecting…'
+      : waiting
+        ? 'Waiting…'
+        : unread === 0
+          ? 'Every source has ended'
+          : ended === 0
+            ? 'Every source has failed'
+            : 'Every source has ended or failed';
   return { none: true, sentence };
 }

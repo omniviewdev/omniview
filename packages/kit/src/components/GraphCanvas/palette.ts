@@ -13,7 +13,10 @@ function read(style: CSSStyleDeclaration, token: `var(${string})`): string {
 /** The baseline's paint roles, resolved on the engine's element for a renderer that cannot read a stylesheet. */
 export function readPalette(element: Element, time: GraphTime): GraphPalette {
   const style = getComputedStyle(element);
-  const hue = (color: DataColor, tint: `var(${string})`) => ({ ink: read(style, dataColorVar(color)), tint: read(style, tint) });
+  const hue = (color: DataColor, tint: `var(${string})`) => ({
+    ink: read(style, dataColorVar(color)),
+    tint: read(style, tint),
+  });
   const statusPaint = (role: StatusRole) => ({
     ink: read(style, tokenVar(`${TOKEN_PREFIX}status-${role}`)),
     tint: read(style, tokenVar(`${TOKEN_PREFIX}status-${role}-tint`)),
@@ -28,7 +31,10 @@ export function readPalette(element: Element, time: GraphTime): GraphPalette {
     info: statusPaint('info'),
   };
   return {
-    background: read(style, time === 'live' ? tokenVar('--ov-graph-canvas') : tokenVar('--ov-graph-canvas-past')),
+    background: read(
+      style,
+      time === 'live' ? tokenVar('--ov-graph-canvas') : tokenVar('--ov-graph-canvas-past'),
+    ),
     text: read(style, tokenVar('--ov-fg')),
     textMuted: read(style, tokenVar('--ov-fg-muted')),
     textSecondary: read(style, tokenVar('--ov-fg-secondary')),

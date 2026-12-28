@@ -32,7 +32,16 @@ export type SparklineProps = {
  * @category Charts & metrics
  * @icon heart-pulse
  */
-export function Sparkline({ label, values, scale = 'zero', max, capacity, tone = 'neutral', width = 48, ...rest }: SparklineProps) {
+export function Sparkline({
+  label,
+  values,
+  scale = 'zero',
+  max,
+  capacity,
+  tone = 'neutral',
+  width = 48,
+  ...rest
+}: SparklineProps) {
   const { line, last } = geometry(values, width, scale, max, capacity);
   return (
     <svg
@@ -45,9 +54,18 @@ export function Sparkline({ label, values, scale = 'zero', max, capacity, tone =
       data-ov-tone={tone}
       data-ov-width={width}
     >
-      <line className={styles.base} x1={0} x2={width} y1={HEIGHT - 0.5} y2={HEIGHT - 0.5} data-ov-part="baseline" />
+      <line
+        className={styles.base}
+        x1={0}
+        x2={width}
+        y1={HEIGHT - 0.5}
+        y2={HEIGHT - 0.5}
+        data-ov-part="baseline"
+      />
       {line === '' ? null : <path className={styles.line} d={line} data-ov-part="line" />}
-      {last === undefined ? null : <circle className={styles.point} cx={last.x} cy={last.y} r={1.5} data-ov-part="point" />}
+      {last === undefined ? null : (
+        <circle className={styles.point} cx={last.x} cy={last.y} r={1.5} data-ov-part="point" />
+      )}
     </svg>
   );
 }

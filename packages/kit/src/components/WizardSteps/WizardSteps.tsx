@@ -30,7 +30,14 @@ export type WizardStepsProps = {
  * @category Navigation
  * @icon route
  */
-export function WizardSteps({ label, steps, current, onSelect, reach = 'done', ...rest }: WizardStepsProps) {
+export function WizardSteps({
+  label,
+  steps,
+  current,
+  onSelect,
+  reach = 'done',
+  ...rest
+}: WizardStepsProps) {
   const at = steps.findIndex((step) => step.id === current);
   // The step a person opened here: once it is the current step its button is gone, so the focus goes to the step itself rather than to the document.
   const opened = useRef<string | undefined>(undefined);
@@ -43,7 +50,12 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
     opened.current = undefined;
   }, [current]);
   return (
-    <ol {...dataAttributes(rest)} className={styles.root} aria-label={label} data-ov-part="wizard-steps">
+    <ol
+      {...dataAttributes(rest)}
+      className={styles.root}
+      aria-label={label}
+      data-ov-part="wizard-steps"
+    >
       {steps.map((step, index) => {
         const state = index < at ? 'done' : index === at ? 'current' : 'upcoming';
         const face: ReactNode = (
@@ -57,9 +69,16 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
             </span>
           </>
         );
-        const reachable = onSelect !== undefined && state !== 'current' && (reach === 'all' || state === 'done');
+        const reachable =
+          onSelect !== undefined && state !== 'current' && (reach === 'all' || state === 'done');
         return (
-          <li key={step.id} className={styles.step} aria-current={state === 'current' ? 'step' : undefined} data-ov-part="step" data-ov-state={state}>
+          <li
+            key={step.id}
+            className={styles.step}
+            aria-current={state === 'current' ? 'step' : undefined}
+            data-ov-part="step"
+            data-ov-state={state}
+          >
             {reachable ? (
               <button
                 type="button"
@@ -74,7 +93,11 @@ export function WizardSteps({ label, steps, current, onSelect, reach = 'done', .
                 {face}
               </button>
             ) : (
-              <span ref={state === 'current' ? currentFace : undefined} className={styles.face} tabIndex={state === 'current' ? -1 : undefined}>
+              <span
+                ref={state === 'current' ? currentFace : undefined}
+                className={styles.face}
+                tabIndex={state === 'current' ? -1 : undefined}
+              >
                 {face}
               </span>
             )}

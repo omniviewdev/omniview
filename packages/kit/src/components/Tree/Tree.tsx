@@ -1,5 +1,30 @@
-import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref, type UIEvent } from 'react';
-import { allGroupIds, flatten, hasNode, press, revealed, stopOf, toggled, typeahead, type TreeRow } from '../../tree';
+import {
+  memo,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  type UIEvent,
+} from 'react';
+import {
+  allGroupIds,
+  flatten,
+  hasNode,
+  press,
+  revealed,
+  stopOf,
+  toggled,
+  typeahead,
+  type TreeRow,
+} from '../../tree';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
@@ -47,7 +72,9 @@ export type TreeNode = {
   /** A hue of the data palette that tints the row's glyph. Absent: the tree's `accent`, else the icon colour. */
   readonly tone?: 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'cyan' | 'gray' | undefined;
   /** The row's state, the role's glyph in the status column. The label is its word: read, and the glyph's tip. */
-  readonly status?: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined } | undefined;
+  readonly status?:
+    | { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined }
+    | undefined;
   /** The row has a change that is not saved or not the default: a dot in the modified column. */
   readonly modified?: boolean | undefined;
   /** The row is shown and focusable but cannot be selected or activated. */
@@ -89,7 +116,9 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
   /** A press on a row that opens elsewhere and must not take the focus from where it is: when this says so, the press is cancelled. */
   readonly holdFocus?: ((node: Node, event: MouseEvent) => boolean) | undefined;
   /** The pointer (a mouse or a pen, never a touch) rests on a row or leaves it, or the focus arrives at it or leaves it. Told as it happens; nothing is drawn. */
-  readonly onIntent?: ((id: string, node: Node, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
+  readonly onIntent?:
+    | ((id: string, node: Node, phase: 'on' | 'off', how: 'pointer' | 'focus') => void)
+    | undefined;
   /** The brand hue of the glyphs. */
   readonly accent?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' | undefined;
   /** A row was activated: Enter or Space on a leaf, or a double click on any row. */
@@ -138,8 +167,18 @@ type RowProps = {
 
 /** What a screen reader says of a row: its words, then each fact the row shows. The trailing slot is left out: it is the caller's and may be interactive. */
 function nameOf(node: TreeNode): string {
-  const count = node.count === undefined || node.count === null ? undefined : `${countText(node.count)}${node.countApproximate === true ? ' approximately' : ''}`;
-  const facts = [node.label, node.detail, count, node.status?.label, node.modified === true ? 'Modified' : undefined, node.spoken];
+  const count =
+    node.count === undefined || node.count === null
+      ? undefined
+      : `${countText(node.count)}${node.countApproximate === true ? ' approximately' : ''}`;
+  const facts = [
+    node.label,
+    node.detail,
+    count,
+    node.status?.label,
+    node.modified === true ? 'Modified' : undefined,
+    node.spoken,
+  ];
   return facts.filter((fact) => fact !== undefined).join(', ');
 }
 
@@ -147,7 +186,23 @@ function nameOf(node: TreeNode): string {
  * One row. Every prop is a primitive or an object that only changes when the row's own data does, so the row draws again only when it
  * gains or loses the Tab stop or the selection, opens or closes, moves, or is given other data: an arrow key draws two rows.
  */
-const Row = memo(function Row({ node, index, level, expandable, expanded, setSize, position, selectable, selected, stop, glyphs, matcher, trailing, menu, inset }: RowProps): ReactElement {
+const Row = memo(function Row({
+  node,
+  index,
+  level,
+  expandable,
+  expanded,
+  setSize,
+  position,
+  selectable,
+  selected,
+  stop,
+  glyphs,
+  matcher,
+  trailing,
+  menu,
+  inset,
+}: RowProps): ReactElement {
   const end = trailing?.(node);
   return (
     <div
@@ -178,8 +233,23 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       </span>
       {glyphs ? (
         <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-          {node.mark !== undefined ? <PluginIcon src={node.mark.image} fallback={node.mark.icon} brand={node.mark.brand} tone={node.mark.tone ?? 'inherit'} size={16} />
-            : node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} marked={node.visual.marked} size={16} />}
+          {node.mark !== undefined ? (
+            <PluginIcon
+              src={node.mark.image}
+              fallback={node.mark.icon}
+              brand={node.mark.brand}
+              tone={node.mark.tone ?? 'inherit'}
+              size={16}
+            />
+          ) : node.visual === undefined ? null : (
+            <ResourceGlyph
+              visual={node.visual.visual}
+              type={node.visual.type}
+              fallback={fallbackOf(node.visual)}
+              marked={node.visual.marked}
+              size={16}
+            />
+          )}
         </span>
       ) : null}
       <span className={styles.label} data-ov-part="label" data-ov-clip="">
@@ -193,15 +263,25 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       {node.count === undefined ? null : (
         <span className={styles.count} data-ov-part="count" aria-hidden="true">
           {/* The leading space is not drawn (the first space of a flex item collapses); it keeps the row's visible text, which a checker reads as one string, from running the label into the count: "Entry 89", not "Entry89". */}
-          {node.count === null ? null : ` ${node.countApproximate === true ? '~' : ''}${countText(node.count)}`}
+          {node.count === null
+            ? null
+            : ` ${node.countApproximate === true ? '~' : ''}${countText(node.count)}`}
         </span>
       )}
       {node.status === undefined ? null : (
-        <span className={statusPaintClass(styles.status, node.status.role)} data-ov-part="status" data-ov-role={node.status.role} aria-hidden="true" {...dataAttributes(tip(node.status.label))}>
+        <span
+          className={statusPaintClass(styles.status, node.status.role)}
+          data-ov-part="status"
+          data-ov-role={node.status.role}
+          aria-hidden="true"
+          {...dataAttributes(tip(node.status.label))}
+        >
           <StatusGlyph role={node.status.role} queued={node.status.queued} />
         </span>
       )}
-      {node.modified === true ? <span className={styles.modified} data-ov-part="modified" aria-hidden="true" /> : null}
+      {node.modified === true ? (
+        <span className={styles.modified} data-ov-part="modified" aria-hidden="true" />
+      ) : null}
       {end === undefined || end === null || end === false ? null : (
         <span className={styles.end} data-ov-part="end">
           {end}
@@ -211,13 +291,24 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
   );
 });
 
-const hasVisual = (nodes: readonly TreeNode[]): boolean => nodes.some((node) => node.visual !== undefined || node.mark !== undefined || (node.children !== undefined && hasVisual(node.children)));
+const hasVisual = (nodes: readonly TreeNode[]): boolean =>
+  nodes.some(
+    (node) =>
+      node.visual !== undefined ||
+      node.mark !== undefined ||
+      (node.children !== undefined && hasVisual(node.children)),
+  );
 
 /** The row an event came from, and whether the event was on the row itself rather than on something the caller put inside it. */
-function rowOf(event: { readonly target: EventTarget; readonly currentTarget: Element }): { readonly element: HTMLElement; readonly own: boolean } | undefined {
+function rowOf(event: {
+  readonly target: EventTarget;
+  readonly currentTarget: Element;
+}): { readonly element: HTMLElement; readonly own: boolean } | undefined {
   const target = event.target as Element;
   const element = target.closest<HTMLElement>('[role="treeitem"]');
-  return element === null || !event.currentTarget.contains(element) ? undefined : { element, own: element === target };
+  return element === null || !event.currentTarget.contains(element)
+    ? undefined
+    : { element, own: element === target };
 }
 
 /**
@@ -266,7 +357,9 @@ export function Tree<Node extends TreeNode = TreeNode>({
   const pending = useRef<{ readonly id: string; readonly focus: boolean } | undefined>(undefined);
 
   // The row the focus is on, and its place. The element that has the focus may leave the document, which is told of by no event.
-  const focused = useRef<{ readonly id: string; readonly index: number; readonly element: HTMLElement } | undefined>(undefined);
+  const focused = useRef<
+    { readonly id: string; readonly index: number; readonly element: HTMLElement } | undefined
+  >(undefined);
 
   const base: readonly TreeNode[] = nodes;
   const rows = useMemo(() => flatten(base, open), [base, open]);
@@ -299,13 +392,19 @@ export function Tree<Node extends TreeNode = TreeNode>({
     // Test runtimes without layout have no observer.
     // A resize is measured on the next frame: measuring inside the observer changes the rows, which can add the scrollbar, which resizes what is observed (the engine reports a loop).
     let frame = 0;
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    });
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(measure);
+          });
     resize?.observe(element);
     const density = new MutationObserver(measure);
-    density.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-density'] });
+    density.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-ov-density'],
+    });
     return () => {
       cancelAnimationFrame(frame);
       resize?.disconnect();
@@ -358,7 +457,12 @@ export function Tree<Node extends TreeNode = TreeNode>({
   useLayoutEffect(() => {
     const last = focused.current;
     const element = viewport.current;
-    if (last === undefined || element === null || (document.activeElement !== document.body && document.activeElement !== element) || rows.some((row) => row.id === last.id)) {
+    if (
+      last === undefined ||
+      element === null ||
+      (document.activeElement !== document.body && document.activeElement !== element) ||
+      rows.some((row) => row.id === last.id)
+    ) {
       return;
     }
 
@@ -419,7 +523,11 @@ export function Tree<Node extends TreeNode = TreeNode>({
   }));
 
   const choose = (row: TreeRow<TreeNode>, click?: MouseEvent) => {
-    if (onSelect !== undefined && row.node.disabled !== true && (selectAgain === true || row.id !== selected)) {
+    if (
+      onSelect !== undefined &&
+      row.node.disabled !== true &&
+      (selectAgain === true || row.id !== selected)
+    ) {
       onSelect(row.id, row.node as Node, click);
     }
   };
@@ -448,7 +556,10 @@ export function Tree<Node extends TreeNode = TreeNode>({
 
     const found = rowOf(event);
     const row = found === undefined ? undefined : rowAt(found.element);
-    const other = event.relatedTarget instanceof Element ? event.relatedTarget.closest('[role="treeitem"]') : null;
+    const other =
+      event.relatedTarget instanceof Element
+        ? event.relatedTarget.closest('[role="treeitem"]')
+        : null;
     if (row !== undefined && other !== found?.element) {
       onIntent(row.id, row.node as Node, phase, 'pointer');
     }
@@ -473,7 +584,8 @@ export function Tree<Node extends TreeNode = TreeNode>({
     }
   };
 
-  const rowAt = (element: HTMLElement): TreeRow<TreeNode> | undefined => rows[Number(element.getAttribute('data-ov-index'))];
+  const rowAt = (element: HTMLElement): TreeRow<TreeNode> | undefined =>
+    rows[Number(element.getAttribute('data-ov-index'))];
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const found = rowOf(event);
@@ -482,8 +594,11 @@ export function Tree<Node extends TreeNode = TreeNode>({
       return;
     }
 
-    const chevron = row.expandable && (event.target as Element).closest('[data-ov-part="disclosure"]') !== null;
-    const interactive = !found.own && (event.target as Element).closest('button, a, input, select, textarea') !== null;
+    const chevron =
+      row.expandable && (event.target as Element).closest('[data-ov-part="disclosure"]') !== null;
+    const interactive =
+      !found.own &&
+      (event.target as Element).closest('button, a, input, select, textarea') !== null;
     if (chevron || (expandOnClick === true && row.expandable && !interactive)) {
       onOpenChange(toggled(open, row.id));
     } else if (!interactive) {
@@ -494,7 +609,11 @@ export function Tree<Node extends TreeNode = TreeNode>({
   const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     const found = rowOf(event);
     const row = found === undefined ? undefined : rowAt(found.element);
-    if (row !== undefined && (event.target as Element).closest('[data-ov-part="disclosure"], [data-ov-part="end"]') === null) {
+    if (
+      row !== undefined &&
+      (event.target as Element).closest('[data-ov-part="disclosure"], [data-ov-part="end"]') ===
+        null
+    ) {
       activate(row);
     }
   };
@@ -503,7 +622,10 @@ export function Tree<Node extends TreeNode = TreeNode>({
     const found = rowOf(event);
     const row = found?.own === true ? rowAt(found.element) : undefined;
     if (found !== undefined) {
-      focused.current = row === undefined ? undefined : { id: row.id, index: rows.indexOf(row), element: found.element };
+      focused.current =
+        row === undefined
+          ? undefined
+          : { id: row.id, index: rows.indexOf(row), element: found.element };
     }
 
     if (row !== undefined && row.id !== stopId) {
@@ -523,7 +645,9 @@ export function Tree<Node extends TreeNode = TreeNode>({
     }
 
     if (event.key === '*' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const siblings = rows.filter((candidate) => candidate.parent === row.parent && candidate.expandable).map((candidate) => candidate.id);
+      const siblings = rows
+        .filter((candidate) => candidate.parent === row.parent && candidate.expandable)
+        .map((candidate) => candidate.id);
       onOpenChange(new Set([...open, ...siblings]));
       event.preventDefault();
       return;
@@ -531,7 +655,10 @@ export function Tree<Node extends TreeNode = TreeNode>({
 
     const now = clock();
     if (typeaheadOn && isTyping(event, typed.current, now)) {
-      const text = typed.current !== undefined && now - typed.current.at <= TYPING_MS ? `${typed.current.text}${event.key}` : event.key;
+      const text =
+        typed.current !== undefined && now - typed.current.at <= TYPING_MS
+          ? `${typed.current.text}${event.key}`
+          : event.key;
       typed.current = { text, at: now };
       const at = typeahead(rows, rows.indexOf(row), text, (node) => node.label);
       const target = rows[at];
@@ -598,7 +725,12 @@ export function Tree<Node extends TreeNode = TreeNode>({
       onKeyDown={onKeyDown}
       onScroll={onScroll}
     >
-      <div className={styles.canvas} role="none" data-ov-part="canvas" style={{ '--_total': rows.length }}>
+      <div
+        className={styles.canvas}
+        role="none"
+        data-ov-part="canvas"
+        style={{ '--_total': rows.length }}
+      >
         {rows.slice(range.start, range.end).map((row, offset) => (
           <Row
             key={row.id}
@@ -623,4 +755,3 @@ export function Tree<Node extends TreeNode = TreeNode>({
     </div>
   );
 }
-

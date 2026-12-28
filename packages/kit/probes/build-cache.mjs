@@ -24,7 +24,9 @@ export const CONTROL_VARIABLES = ['NEGATIVE_CONTROL', 'ASSERTION_OFF'];
 
 /** `env` less the variables of the control (a new object: the caller's is not changed). */
 export function withoutControl(env = process.env) {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !CONTROL_VARIABLES.includes(name)));
+  return Object.fromEntries(
+    Object.entries(env).filter(([name]) => !CONTROL_VARIABLES.includes(name)),
+  );
 }
 
 const seconds = (started) => ((performance.now() - started) / 1000).toFixed(1);
@@ -32,7 +34,12 @@ const seconds = (started) => ((performance.now() - started) / 1000).toFixed(1);
 /** Where the build goes: the shared place and the directory to build in beside it, or a directory of its own when nothing is shared. */
 function place({ kind, mode, env }) {
   const cache = env.BUILD_CACHE;
-  if (cache === undefined || cache === '') return { shared: false, final: undefined, work: mkdtempSync(path.join(os.tmpdir(), `${kind}-${mode}-`)) };
+  if (cache === undefined || cache === '')
+    return {
+      shared: false,
+      final: undefined,
+      work: mkdtempSync(path.join(os.tmpdir(), `${kind}-${mode}-`)),
+    };
   const final = path.join(cache, kind, mode);
   mkdirSync(path.dirname(final), { recursive: true });
   const work = `${final}.partial-${process.pid}-${Date.now()}`;
@@ -56,9 +63,18 @@ function publish({ final, work }) {
 }
 
 /** The directory of the build `kind`/`mode`: built by `build(directory, env)` when no process has built it yet, read otherwise. */
-export function sharedBuild({ kind, mode, build, env = process.env, log = (line) => console.log(line) }) {
+export function sharedBuild({
+  kind,
+  mode,
+  build,
+  env = process.env,
+  log = (line) => console.log(line),
+}) {
   const name = `${kind}/${mode}`;
-  const asked = env.BUILD_CACHE === undefined || env.BUILD_CACHE === '' ? undefined : path.join(env.BUILD_CACHE, kind, mode);
+  const asked =
+    env.BUILD_CACHE === undefined || env.BUILD_CACHE === ''
+      ? undefined
+      : path.join(env.BUILD_CACHE, kind, mode);
   if (asked !== undefined && existsSync(asked)) {
     log(`probe-build: ${name} reused`);
     return asked;

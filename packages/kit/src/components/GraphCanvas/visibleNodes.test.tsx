@@ -7,41 +7,88 @@ import { GraphCanvas } from './GraphCanvas';
 import type { CanvasNode, GraphViewport } from './types';
 import { useVisibleNodes } from './useVisibleNodes';
 
-const node = (id: string, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, label: id, kind: 'host', state: 'present', step: 1, ...rest });
-const flow = { state: 'ready', label: 'Graph', layout: 'flow', nouns: SAMPLE_NOUNS, kinds: SAMPLE_KINDS, nodes: [node('root', { form: 'card' })], edges: [], centreId: 'root' } as const;
+const node = (id: string, rest: Partial<CanvasNode> = {}): CanvasNode => ({
+  id,
+  label: id,
+  kind: 'host',
+  state: 'present',
+  step: 1,
+  ...rest,
+});
+const flow = {
+  state: 'ready',
+  label: 'Graph',
+  layout: 'flow',
+  nouns: SAMPLE_NOUNS,
+  kinds: SAMPLE_KINDS,
+  nodes: [node('root', { form: 'card' })],
+  edges: [],
+  centreId: 'root',
+} as const;
 const listener = () => vi.fn<(ids: readonly string[]) => void>();
 
 function card(id: string, box: GraphRect): GraphSceneNode {
   return {
-    id, label: id, form: 'card', box, x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, radius: 0, centre: false,
-    sublabel: undefined, labelSide: 'below', labelled: true, hue: 'gray', state: 'present', mark: undefined, dimmed: false,
-    hiddenConnections: 0, icon: { glyph: 'box', src: undefined, mode: undefined, tone: undefined },
+    id,
+    label: id,
+    form: 'card',
+    box,
+    x: (box.x0 + box.x1) / 2,
+    y: (box.y0 + box.y1) / 2,
+    radius: 0,
+    centre: false,
+    sublabel: undefined,
+    labelSide: 'below',
+    labelled: true,
+    hue: 'gray',
+    state: 'present',
+    mark: undefined,
+    dimmed: false,
+    hiddenConnections: 0,
+    icon: { glyph: 'box', src: undefined, mode: undefined, tone: undefined },
   };
 }
 
-type Seen = Pick<IntersectionObserverEntry, 'isIntersecting' | 'intersectionRatio' | 'boundingClientRect' | 'intersectionRect'>;
+type Seen = Pick<
+  IntersectionObserverEntry,
+  'isIntersecting' | 'intersectionRatio' | 'boundingClientRect' | 'intersectionRect'
+>;
 
 const rect = (left: number, top: number, right: number, bottom: number): DOMRectReadOnly => ({
-  x: left, y: top, left, top, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}),
+  x: left,
+  y: top,
+  left,
+  top,
+  right,
+  bottom,
+  width: right - left,
+  height: bottom - top,
+  toJSON: () => ({}),
 });
 
 /** What the browser says of the canvas: how much of it is on screen, and where. */
 const seen = (ratio: number, bounds = rect(0, 0, 100, 80), visible = bounds): Seen => ({
-  isIntersecting: ratio > 0, intersectionRatio: ratio, boundingClientRect: bounds, intersectionRect: visible,
+  isIntersecting: ratio > 0,
+  intersectionRatio: ratio,
+  boundingClientRect: bounds,
+  intersectionRect: visible,
 });
 
 /** The browser decides when a canvas is on screen; the test says so. */
 function stubExposure() {
   const disconnect = vi.fn();
   const watchers: IntersectionObserverCallback[] = [];
-  vi.stubGlobal('IntersectionObserver', class {
-    observe = vi.fn();
-    disconnect = disconnect;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe = vi.fn();
+      disconnect = disconnect;
 
-    constructor(change: IntersectionObserverCallback) {
-      watchers.push(change);
-    }
-  });
+      constructor(change: IntersectionObserverCallback) {
+        watchers.push(change);
+      }
+    },
+  );
   return {
     disconnect,
     say(entry: Seen) {
@@ -99,9 +146,10 @@ describe('visible flow cards', () => {
     const painted = { current: viewport };
     const box = { current: document.createElement('div') };
     const send = listener();
-    const { result, rerender } = renderHook(({ rows, width }) => useVisibleNodes(rows, { ...size, width }, painted, viewport, send, box), {
-      initialProps: { rows: nodes, width: size.width },
-    });
+    const { result, rerender } = renderHook(
+      ({ rows, width }) => useVisibleNodes(rows, { ...size, width }, painted, viewport, send, box),
+      { initialProps: { rows: nodes, width: size.width } },
+    );
     expect(send).toHaveBeenCalledExactlyOnceWith(['a', 'z']);
     rerender({ rows: [...nodes].reverse(), width: size.width });
     painted.current = { ...viewport, x: -19 };
@@ -126,14 +174,34 @@ describe('visible flow cards', () => {
     const peers = ['one', 'two', 'three', 'four'].map((id) => node(id));
     const members = ['inside', 'other'].map((id) => node(id, { groupId: 'closed' }));
     const nodes = [
-      ...flow.nodes, ...peers, ...members, node('leaf'), node('point', { form: 'dot' }), node('small', { form: 'pill' }),
-      ...(['unavailable', 'unknown', 'last-seen', 'removed'] as const).map((state) => node(state, { state, form: 'card' })),
+      ...flow.nodes,
+      ...peers,
+      ...members,
+      node('leaf'),
+      node('point', { form: 'dot' }),
+      node('small', { form: 'pill' }),
+      ...(['unavailable', 'unknown', 'last-seen', 'removed'] as const).map((state) =>
+        node(state, { state, form: 'card' }),
+      ),
     ];
     const edges = [...peers, ...members, node('leaf')].map(({ id }) => ({
-      id, from: 'root', to: id, state: 'present' as const, role: id === 'leaf' ? 'reference' as const : 'hierarchy' as const,
+      id,
+      from: 'root',
+      to: id,
+      state: 'present' as const,
+      role: id === 'leaf' ? ('reference' as const) : ('hierarchy' as const),
     }));
     const send = listener();
-    const { container } = render(<GraphCanvas {...flow} nodes={nodes} edges={edges} groups={[{ id: 'closed', label: 'Closed', collapsed: true }]} onSelect={vi.fn()} onVisibleNodes={send} />);
+    const { container } = render(
+      <GraphCanvas
+        {...flow}
+        nodes={nodes}
+        edges={edges}
+        groups={[{ id: 'closed', label: 'Closed', collapsed: true }]}
+        onSelect={vi.fn()}
+        onVisibleNodes={send}
+      />,
+    );
     expect(container.querySelector('[data-ov-form="stack"]')).not.toBeNull();
     expect(container.querySelector('[data-ov-form="summary"]')).not.toBeNull();
     expect(send).toHaveBeenCalledExactlyOnceWith(['root']);
@@ -143,7 +211,11 @@ describe('visible flow cards', () => {
     vi.useFakeTimers();
     const send = listener();
     const committed = vi.fn();
-    const { container } = render(<Profiler id="graph" onRender={committed}><GraphCanvas {...flow} onSelect={vi.fn()} onVisibleNodes={send} /></Profiler>);
+    const { container } = render(
+      <Profiler id="graph" onRender={committed}>
+        <GraphCanvas {...flow} onSelect={vi.fn()} onVisibleNodes={send} />
+      </Profiler>,
+    );
     const graph = container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
     const pointer = { pointerId: 1, button: 0, pointerType: 'mouse', clientY: 10 };
     fireEvent.pointerDown(graph, { ...pointer, clientX: 0 });
@@ -241,9 +313,14 @@ describe('visible flow cards', () => {
     const send = listener();
     const viewport: GraphViewport = { x: 0, y: 0, k: 1 };
     const painted = { current: viewport };
-    const nodes = [card('first', { x0: 0, y0: 0, x1: 10, y1: 10 }), card('next', { x0: 100, y0: 0, x1: 110, y1: 10 })];
+    const nodes = [
+      card('first', { x0: 0, y0: 0, x1: 10, y1: 10 }),
+      card('next', { x0: 100, y0: 0, x1: 110, y1: 10 }),
+    ];
     const box = { current: document.createElement('div') };
-    const { result, unmount } = renderHook(() => useVisibleNodes(nodes, { width: 100, height: 80 }, painted, viewport, send, box));
+    const { result, unmount } = renderHook(() =>
+      useVisibleNodes(nodes, { width: 100, height: 80 }, painted, viewport, send, box),
+    );
     expect(send).not.toHaveBeenCalled();
     browser.say(seen(1));
     browser.say(seen(0));
@@ -267,9 +344,15 @@ describe('visible flow cards', () => {
     const send = listener();
     const viewport: GraphViewport = { x: 0, y: 0, k: 1 };
     const painted = { current: viewport };
-    const nodes = [card('left', { x0: 0, y0: 0, x1: 10, y1: 10 }), card('middle', { x0: 40, y0: 0, x1: 50, y1: 10 }), card('right', { x0: 80, y0: 0, x1: 90, y1: 10 })];
+    const nodes = [
+      card('left', { x0: 0, y0: 0, x1: 10, y1: 10 }),
+      card('middle', { x0: 40, y0: 0, x1: 50, y1: 10 }),
+      card('right', { x0: 80, y0: 0, x1: 90, y1: 10 }),
+    ];
     const box = { current: document.createElement('div') };
-    renderHook(() => useVisibleNodes(nodes, { width: 100, height: 80 }, painted, viewport, send, box));
+    renderHook(() =>
+      useVisibleNodes(nodes, { width: 100, height: 80 }, painted, viewport, send, box),
+    );
     // The canvas sits at 100 to 200 on the page, and a scroller shows half of it at a time.
     const bounds = rect(100, 0, 200, 80);
     browser.say(seen(0.5, bounds, rect(100, 0, 150, 80)));

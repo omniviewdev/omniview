@@ -12,7 +12,11 @@ export type FlowMetadata = {
   readonly reversed: ReadonlySet<string>;
   readonly conflicts: readonly string[];
   /** Occupied tiers only, in rank order. A wrapped band includes all its rows. */
-  readonly bands: ReadonlyArray<{ readonly rank: number; readonly start: number; readonly end: number }>;
+  readonly bands: ReadonlyArray<{
+    readonly rank: number;
+    readonly start: number;
+    readonly end: number;
+  }>;
   /** A reserved crossing of the intermediate bands, keyed by the original spine edge id. */
   readonly corridors: ReadonlyMap<string, readonly GraphPoint[]>;
 };
@@ -42,7 +46,11 @@ type CorridorDrawing = Pick<FrameLayout, 'bands' | 'width'> & {
 };
 
 /** Reserve a straight crossing outside the nearer edge of the drawing, including its frames. Disjoint crossings can reuse the same track. The router owns the connections to the two ports. */
-export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, drawing: CorridorDrawing, down: boolean): ReadonlyMap<string, readonly GraphPoint[]> {
+export function reserveCorridors(
+  ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>,
+  drawing: CorridorDrawing,
+  down: boolean,
+): ReadonlyMap<string, readonly GraphPoint[]> {
   const corridors = new Map<string, readonly GraphPoint[]>();
   if (!ranks.spineEdges.some((edge) => ranks.rank.get(edge.to)! - ranks.rank.get(edge.from)! > 1)) {
     return corridors;
@@ -53,7 +61,10 @@ export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, 
   const limits = new Map<number, { entry: number; exit: number }>();
   let before = -Infinity;
   for (const band of drawing.bands) {
-    limits.set(band.rank, { entry: Math.max(band.start - CLEARANCE, before + CLEARANCE), exit: band.end + CLEARANCE });
+    limits.set(band.rank, {
+      entry: Math.max(band.start - CLEARANCE, before + CLEARANCE),
+      exit: band.end + CLEARANCE,
+    });
     before = Math.max(before, band.end);
   }
 
@@ -85,7 +96,14 @@ export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, 
 
     const start = limits.get(fromRank)!.exit;
     const end = limits.get(toRank)!.entry;
-    const track = { id: edge.id, first: start, last: end, width: 0, offset: 0, near: from[crossAxis] + to[crossAxis] < low + drawing.width };
+    const track = {
+      id: edge.id,
+      first: start,
+      last: end,
+      width: 0,
+      offset: 0,
+      near: from[crossAxis] + to[crossAxis] < low + drawing.width,
+    };
     (track.near ? near : far).push(track);
     tracks.push(track);
   }
@@ -93,10 +111,21 @@ export function reserveCorridors(ranks: Pick<FlowRanks, 'rank' | 'spineEdges'>, 
   packSpans(near, TRACK_GAP);
   packSpans(far, TRACK_GAP);
   for (const track of tracks) {
-    const cross = track.near ? low - CLEARANCE - track.offset : drawing.width + CLEARANCE + track.offset;
-    corridors.set(track.id, down
-      ? [{ x: cross, y: track.first }, { x: cross, y: track.last }]
-      : [{ x: track.first, y: cross }, { x: track.last, y: cross }]);
+    const cross = track.near
+      ? low - CLEARANCE - track.offset
+      : drawing.width + CLEARANCE + track.offset;
+    corridors.set(
+      track.id,
+      down
+        ? [
+            { x: cross, y: track.first },
+            { x: cross, y: track.last },
+          ]
+        : [
+            { x: track.first, y: cross },
+            { x: track.last, y: cross },
+          ],
+    );
   }
 
   return corridors;
@@ -110,20 +139,42 @@ export function arrangeFlow(model: GraphModel, options: FlowOptions): FlowArrang
   const positions = new Map<string, GraphPoint>();
   const sides = new Map<string, GraphLabelSide>();
   for (const [id, member] of drawing.members) {
-    positions.set(id, down ? { x: member.cross, y: member.main } : { x: member.main, y: member.cross });
+    positions.set(
+      id,
+      down ? { x: member.cross, y: member.main } : { x: member.main, y: member.cross },
+    );
     sides.set(id, down || member.node.form === 'dot' ? 'right' : 'below');
   }
 
   const { rank, parent, reversed, conflicts } = ranks;
   const { bands, width } = drawing;
-  const flow = { rank, parent, reversed, conflicts, bands, corridors: reserveCorridors(ranks, { bands, width, positions }, down) };
-  return { positions, sides, order: drawing.order, groups: drawing.groups, paths: drawing.paths, flow };
+  const flow = {
+    rank,
+    parent,
+    reversed,
+    conflicts,
+    bands,
+    corridors: reserveCorridors(ranks, { bands, width, positions }, down),
+  };
+  return {
+    positions,
+    sides,
+    order: drawing.order,
+    groups: drawing.groups,
+    paths: drawing.paths,
+    flow,
+  };
 }
 
 /** Apply the router's feedback to the placed drawing without another ranking, wrap or frame pack.
  * Move the near and far sides of a frame independently: a frame spanning a cut grows, while a
  * frame entirely beyond it moves with its members. Leave the previous routing input intact. */
-export function widenFlow(arranged: Pick<FlowArrangement, 'flow' | 'groups'>, nodes: readonly PlacedNode[], cuts: Cuts, down: boolean) {
+export function widenFlow(
+  arranged: Pick<FlowArrangement, 'flow' | 'groups'>,
+  nodes: readonly PlacedNode[],
+  cuts: Cuts,
+  down: boolean,
+) {
   const { flow } = arranged;
   const alongX = cutOffset(cuts.x);
   const alongY = cutOffset(cuts.y);
@@ -150,10 +201,18 @@ export function widenFlow(arranged: Pick<FlowArrangement, 'flow' | 'groups'>, no
     const { box, labelAt } = group;
     const near = moved({ x: box.x0, y: box.y0 });
     const far = moved({ x: box.x1, y: box.y1 });
-    return { ...group, box: { x0: near.x, y0: near.y, x1: far.x, y1: far.y }, labelAt: { x: labelAt.x + near.x - box.x0, y: labelAt.y + near.y - box.y0 } };
+    return {
+      ...group,
+      box: { x0: near.x, y0: near.y, x1: far.x, y1: far.y },
+      labelAt: { x: labelAt.x + near.x - box.x0, y: labelAt.y + near.y - box.y0 },
+    };
   });
 
-  const bands = flow.bands.map(({ rank, start, end }) => ({ rank, start: start + main(start), end: end + main(end) }));
+  const bands = flow.bands.map(({ rank, start, end }) => ({
+    rank,
+    start: start + main(start),
+    end: end + main(end),
+  }));
   const corridors = new Map<string, readonly GraphPoint[]>();
   for (const [id, points] of flow.corridors) {
     corridors.set(id, points.map(moved));

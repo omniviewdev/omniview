@@ -14,21 +14,35 @@ type Entry = {
   readonly summary: string;
   readonly effect: string;
   readonly keywords: readonly string[] | null;
-  readonly resource?: { readonly kind: string; readonly plural: string; readonly shortNames: readonly string[] | null; readonly categories: readonly string[] | null } | null;
+  readonly resource?: {
+    readonly kind: string;
+    readonly plural: string;
+    readonly shortNames: readonly string[] | null;
+    readonly categories: readonly string[] | null;
+  } | null;
 };
 
-type Query = { readonly id: string; readonly query: string; readonly top1: string | null; readonly kitAgrees?: boolean };
+type Query = {
+  readonly id: string;
+  readonly query: string;
+  readonly top1: string | null;
+  readonly kitAgrees?: boolean;
+};
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const corpus = JSON.parse(readFileSync(path.resolve(here, '../../../../../backend/pkg/toolcatalog/testdata/relevance.json'), 'utf8')) as {
-  readonly entries: readonly Entry[];
-  readonly queries: readonly Query[];
-};
+const corpus = JSON.parse(
+  readFileSync(
+    path.resolve(here, '../../../../../backend/pkg/toolcatalog/testdata/relevance.json'),
+    'utf8',
+  ),
+) as { readonly entries: readonly Entry[]; readonly queries: readonly Query[] };
 
 const fieldsOf = ({ title, summary, plugin, keywords, resource }: Entry): Fields => ({
   title,
   keywords: (keywords ?? []).join(' '),
-  aliases: resource ? [resource.kind.toLowerCase(), resource.plural, ...(resource.shortNames ?? [])].join(' ') : '',
+  aliases: resource
+    ? [resource.kind.toLowerCase(), resource.plural, ...(resource.shortNames ?? [])].join(' ')
+    : '',
   context: [summary, ...(resource?.categories ?? []), plugin].join(' '),
 });
 
@@ -36,7 +50,12 @@ const fieldsOf = ({ title, summary, plugin, keywords, resource }: Entry): Fields
 const EFFECTS = ['read', 'write', 'destructive', 'open-ui'];
 
 const candidates = corpus.entries
-  .map((entry) => ({ id: entry.id, effect: EFFECTS.indexOf(entry.effect), lane: entry.lane === 'op' ? 0 : 1, fields: fieldsOf(entry) }))
+  .map((entry) => ({
+    id: entry.id,
+    effect: EFFECTS.indexOf(entry.effect),
+    lane: entry.lane === 'op' ? 0 : 1,
+    fields: fieldsOf(entry),
+  }))
   .sort((a, b) => a.effect - b.effect || a.lane - b.lane || (a.id < b.id ? -1 : 1));
 
 function first(query: string): string | null {

@@ -56,7 +56,9 @@
   }
 
   .root[data-ov-meta='true'][data-ov-value='true'][data-ov-duration='true'] {
-    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px) var(--_elapsed);
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) var(--_value, 72px) var(
+        --_elapsed
+      );
   }
 
   /* A fixed 20 px state tile, a gap and an end inset of 4 px each leave the original 72 px for the figure. */
@@ -563,11 +565,19 @@
     inset-inline-start: calc(var(--_from, 0) * 1% - 1px);
     inline-size: calc(var(--_size, 0) * 1% + 2px);
     block-size: 8px;
-    background-image: repeating-linear-gradient(var(--_direction), var(--ov-data-gray) 0 2px, transparent 2px round(up, 4px, calc((100% - 2px) / var(--_gaps, 1))));
+    background-image: repeating-linear-gradient(
+      var(--_direction),
+      var(--ov-data-gray) 0 2px,
+      transparent 2px round(up, 4px, calc((100% - 2px) / var(--_gaps, 1)))
+    );
   }
 
   .cadence[data-ov-single='true'] {
-    background-image: linear-gradient(var(--_direction), var(--ov-data-gray) 0 2px, transparent 2px);
+    background-image: linear-gradient(
+      var(--_direction),
+      var(--ov-data-gray) 0 2px,
+      transparent 2px
+    );
   }
 
   /* A mark is centred on its place: a diamond of the tone, or the glyph it asks for, whose ink is the tone. */
@@ -655,7 +665,8 @@
   }
 
   button.span::after {
-    inset-inline: min(0px, calc(50% - min(12px, var(--_before, 100) * 1cqi))) min(0px, calc(50% - min(12px, var(--_after, 100) * 1cqi)));
+    inset-inline: min(0px, calc(50% - min(12px, var(--_before, 100) * 1cqi)))
+      min(0px, calc(50% - min(12px, var(--_after, 100) * 1cqi)));
   }
 
   /* Only the box of a mark is pressed, not its glyph: that can reach over the glyph beside it. */
@@ -664,7 +675,8 @@
   }
 
   button.mark::after {
-    inset-inline: calc(50% - min(12px, var(--_before, 100) * 1cqi)) calc(50% - min(12px, var(--_after, 100) * 1cqi));
+    inset-inline: calc(50% - min(12px, var(--_before, 100) * 1cqi))
+      calc(50% - min(12px, var(--_after, 100) * 1cqi));
   }
 
   button.span[aria-pressed='true'],
@@ -690,7 +702,11 @@
     justify-content: center;
     inline-size: 2px;
     /* Painted from under the ticks' line: a moment at the start of the axis would else run through its "0". */
-    background: linear-gradient(to bottom, transparent calc(var(--ov-row-height) - var(--ov-spacing-8)), var(--_tone) 0);
+    background: linear-gradient(
+      to bottom,
+      transparent calc(var(--ov-row-height) - var(--ov-spacing-8)),
+      var(--_tone) 0
+    );
     color: var(--_tone);
     pointer-events: auto;
   }

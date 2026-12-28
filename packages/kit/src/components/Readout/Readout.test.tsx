@@ -31,7 +31,15 @@ describe('Readout', () => {
   });
 
   it('keeps its props closed: data attributes reach the slot and nothing else does', () => {
-    const loose: Record<string, unknown> = { children: '12%', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, 'data-testid': 'probe' };
+    const loose: Record<string, unknown> = {
+      children: '12%',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      tabIndex: 3,
+      'data-testid': 'probe',
+    };
     render(<Readout {...(loose as ReadoutProps)} />);
 
     const slot = screen.getByTestId('probe');
@@ -56,17 +64,25 @@ describe('Readout', () => {
     expect(slot['text-align']).toBe('end');
     expect(slot['white-space']).toBe('nowrap');
     expect(slot['font-size']).toBe('var(--ov-fs-13)');
-    const widths = Object.fromEntries(['short', 'medium', 'long'].map((width) => [width, declarationsOf(css, `.root[data-ov-width='${width}']`)['min-inline-size']]));
+    const widths = Object.fromEntries(
+      ['short', 'medium', 'long'].map((width) => [
+        width,
+        declarationsOf(css, `.root[data-ov-width='${width}']`)['min-inline-size'],
+      ]),
+    );
     expect(widths).toEqual({ short: '6ch', medium: '9ch', long: '12ch' });
     expect(slot['inline-size']).toBeUndefined();
     expect(css).not.toMatch(/overflow/);
   });
 
-  it.each(Object.entries(examples))('draws the %s example with at least one readout', (_name, Example) => {
-    const Component = Example as ComponentType;
-    const { container, unmount } = render(<Component />);
-    expect(container.querySelectorAll('[data-ov-part="readout"]').length).toBeGreaterThan(0);
+  it.each(Object.entries(examples))(
+    'draws the %s example with at least one readout',
+    (_name, Example) => {
+      const Component = Example as ComponentType;
+      const { container, unmount } = render(<Component />);
+      expect(container.querySelectorAll('[data-ov-part="readout"]').length).toBeGreaterThan(0);
 
-    unmount();
-  });
+      unmount();
+    },
+  );
 });

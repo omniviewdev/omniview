@@ -50,7 +50,9 @@ beforeEach(() => {
     );
   }
 
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+    this: HTMLElement,
+  ) {
     const index = IDS.indexOf(this.getAttribute('data-ov-sortable-item') as (typeof IDS)[number]);
     if (this.getAttribute('data-testid') === 'list') {
       return new DOMRect(0, 0, SIZE, SIZE * IDS.length);
@@ -66,7 +68,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type ListProps = { readonly onMove: (id: string, before: string | undefined) => void; readonly axis?: SortableAxis; readonly enabled?: boolean; readonly ids?: readonly string[]; readonly order?: readonly string[]; readonly onClick?: (id: string) => void };
+type ListProps = {
+  readonly onMove: (id: string, before: string | undefined) => void;
+  readonly axis?: SortableAxis;
+  readonly enabled?: boolean;
+  readonly ids?: readonly string[];
+  readonly order?: readonly string[];
+  readonly onClick?: (id: string) => void;
+};
 
 function List({ onMove, axis = 'block', enabled, ids = IDS, order, onClick }: ListProps) {
   const ref = useSortable({ axis, onMove, enabled, order });
@@ -92,8 +101,21 @@ const item = (name: string) => screen.getByRole('button', { name });
 /** The `translate` an item was given, as the two lengths a browser reads it as (jsdom writes a bare 0 as 0px). */
 const travelOf = (name: string) => item(name).style.translate.replace(/(^| )0(?= |$)/g, '$10px');
 /** One event of the pointer. The frames asked for run after it, as the browser would run them between two events; `frames: false` leaves them pending, as it may between two that arrive together. */
-const pointer = (type: string, target: Element | Window, init: PointerEventInit = {}, { frames: run = true }: { frames?: boolean } = {}) => {
-  const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init });
+const pointer = (
+  type: string,
+  target: Element | Window,
+  init: PointerEventInit = {},
+  { frames: run = true }: { frames?: boolean } = {},
+) => {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    ...init,
+  });
   act(() => {
     target.dispatchEvent(event);
     if (run) {
@@ -114,7 +136,11 @@ const drag = (name: string, y: number, { release = true }: { release?: boolean }
 };
 
 describe('dropSlot', () => {
-  const spans: readonly Span[] = IDS.map((id, index) => ({ id, start: index * SIZE, end: index * SIZE + SIZE }));
+  const spans: readonly Span[] = IDS.map((id, index) => ({
+    id,
+    start: index * SIZE,
+    end: index * SIZE + SIZE,
+  }));
 
   it('is before the first item whose middle the pointer has not passed, and last past every middle', () => {
     expect(dropSlot(5, spans, 2)).toEqual({ before: 'a', edge: 0, stays: false });
@@ -206,7 +232,12 @@ describe('useSortable: the pointer', () => {
     expect(travelOf('a')).toBe('0px 80px');
     expect(item('b').hasAttribute('data-ov-sortable-dragging')).toBe(false);
     // The DOM keeps its order for the whole drag.
-    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual(['a', 'b', 'c', 'd']);
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
     pointer('pointerup', window, { clientX: 20, clientY: 100 });
     expect(list.hasAttribute('data-ov-sorting')).toBe(false);
     expect(item('a').hasAttribute('data-ov-sortable-dragging')).toBe(false);
@@ -311,9 +342,13 @@ describe('useSortable: the pointer', () => {
     const onMove = vi.fn();
     const { unmount } = render(<List onMove={onMove} axis="inline" />);
     // Items 40 px wide here, laid out along x by the same boxes turned: the press is on `a`, the release is 100 px along.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+      this: HTMLElement,
+    ) {
       const index = IDS.indexOf(this.getAttribute('data-ov-sortable-item') as (typeof IDS)[number]);
-      return index < 0 ? new DOMRect(0, 0, SIZE * IDS.length, SIZE) : new DOMRect(index * SIZE, 0, SIZE, SIZE);
+      return index < 0
+        ? new DOMRect(0, 0, SIZE * IDS.length, SIZE)
+        : new DOMRect(index * SIZE, 0, SIZE, SIZE);
     });
     pointer('pointerdown', item('a'), { clientX: 20, clientY: 20 });
     pointer('pointermove', window, { clientX: 100, clientY: 22 });
@@ -393,7 +428,7 @@ describe('useSortable: the keyboard', () => {
     return event;
   };
 
-  it('moves the item one place with Alt and the arrows of the axis, and the key is the list\'s', () => {
+  it("moves the item one place with Alt and the arrows of the axis, and the key is the list's", () => {
     const onMove = vi.fn();
     render(<List onMove={onMove} />);
     expect(press('c', 'ArrowUp').defaultPrevented).toBe(true);
@@ -412,7 +447,7 @@ describe('useSortable: the keyboard', () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it('is not the list\'s without Alt, with another modifier, or for a key of the other axis, and a list that is off has none', () => {
+  it("is not the list's without Alt, with another modifier, or for a key of the other axis, and a list that is off has none", () => {
     const onMove = vi.fn();
     const { rerender } = render(<List onMove={onMove} />);
     expect(press('b', 'ArrowDown', {}).defaultPrevented).toBe(false);
@@ -445,7 +480,12 @@ describe('useSortable: a list that the container draws in part', () => {
   const ORDER = ['a', 'b', 'c', 'd', 'e', 'f'];
   const press = (name: string, key: string) => {
     item(name).focus();
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, altKey: true });
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      altKey: true,
+    });
     act(() => {
       item(name).dispatchEvent(event);
       flush();
@@ -460,7 +500,7 @@ describe('useSortable: a list that the container draws in part', () => {
     expect(onMove).toHaveBeenCalledExactlyOnceWith('d', 'f');
   });
 
-  it('keeps the ends of the whole list: its first item has nowhere to go up, and the key is still the list\'s', () => {
+  it("keeps the ends of the whole list: its first item has nowhere to go up, and the key is still the list's", () => {
     const onMove = vi.fn();
     render(<List onMove={onMove} order={ORDER} />);
     expect(press('a', 'ArrowUp').defaultPrevented).toBe(true);
@@ -486,10 +526,33 @@ describe('useSortable: a list that the container draws in part', () => {
 });
 
 // The a11y matrix of the examples: what a person who does not see the list meets in each one. Each is a real composition, a roving group of the kit's own controls under the hook, and not this file's list.
-type Row = { readonly group: string; readonly axis: SortableAxis; readonly items: ReadonlyArray<readonly [name: string, id: string]> };
+type Row = {
+  readonly group: string;
+  readonly axis: SortableAxis;
+  readonly items: ReadonlyArray<readonly [name: string, id: string]>;
+};
 const MATRIX: Readonly<Record<string, Row>> = {
-  Column: { group: 'Tools', axis: 'block', items: [['Layers', 'layers'], ['Boxes', 'box'], ['Servers', 'server'], ['Globe', 'globe'], ['Network', 'network']] },
-  Row: { group: 'Views', axis: 'inline', items: [['Overview', 'Overview'], ['Details', 'Details'], ['History', 'History'], ['Events', 'Events']] },
+  Column: {
+    group: 'Tools',
+    axis: 'block',
+    items: [
+      ['Layers', 'layers'],
+      ['Boxes', 'box'],
+      ['Servers', 'server'],
+      ['Globe', 'globe'],
+      ['Network', 'network'],
+    ],
+  },
+  Row: {
+    group: 'Views',
+    axis: 'inline',
+    items: [
+      ['Overview', 'Overview'],
+      ['Details', 'Details'],
+      ['History', 'History'],
+      ['Events', 'Events'],
+    ],
+  },
 };
 
 describe('Sortable examples: the a11y matrix', () => {
@@ -511,7 +574,9 @@ describe('Sortable examples: the a11y matrix', () => {
       const nameOf = (one: HTMLElement) => one.getAttribute('aria-label') ?? one.textContent;
       expect(buttons().map(nameOf)).toEqual(row.items.map(([name]) => name));
       // The control forwards the attribute that makes it an item: without it the hook has nothing to drag.
-      expect(buttons().map((one) => one.getAttribute('data-ov-sortable-item'))).toEqual(row.items.map(([, id]) => id));
+      expect(buttons().map((one) => one.getAttribute('data-ov-sortable-item'))).toEqual(
+        row.items.map(([, id]) => id),
+      );
       for (const one of buttons()) {
         expect(one.tagName).toBe('BUTTON');
         expect(one.getAttribute('type')).toBe('button');
@@ -525,15 +590,29 @@ describe('Sortable examples: the a11y matrix', () => {
       expect(first).toBeDefined();
       first?.focus();
       act(() => {
-        first?.dispatchEvent(new KeyboardEvent('keydown', { key: row.axis === 'block' ? 'ArrowDown' : 'ArrowRight', altKey: true, bubbles: true, cancelable: true }));
+        first?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: row.axis === 'block' ? 'ArrowDown' : 'ArrowRight',
+            altKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
         flush();
       });
       const [one, two, ...rest] = row.items;
       expect(buttons().map(nameOf)).toEqual([two, one, ...rest].map((entry) => entry?.[0]));
       expect(document.activeElement).toBe(buttons()[1]);
 
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+      ).toEqual([]);
     });
   }
 });

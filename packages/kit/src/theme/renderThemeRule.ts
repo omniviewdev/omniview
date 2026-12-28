@@ -17,11 +17,19 @@ export function restingBorder(edge: string, island: string, scheme: string, high
 }
 
 /** Serialize a CSS string, not a selector fragment supplied by the theme. */
-const themeSelector = (id: string): string => `[data-ov-theme='${id.replace(/['\\\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `)}']`;
+const themeSelector = (id: string): string =>
+  `[data-ov-theme='${id.replace(/['\\\n\r\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}']`;
 
 /** Render a scoped palette from kit roles and already validated literal colors. */
 export function renderThemeRule<Colour extends string>(
-  theme: { readonly id: string; readonly scheme: string; readonly contrast?: 'normal' | 'high' | undefined; readonly colors: Readonly<Record<NoInfer<Colour> | 'bg-window' | 'bg-island' | 'border-control', string>> },
+  theme: {
+    readonly id: string;
+    readonly scheme: string;
+    readonly contrast?: 'normal' | 'high' | undefined;
+    readonly colors: Readonly<
+      Record<NoInfer<Colour> | 'bg-window' | 'bg-island' | 'border-control', string>
+    >;
+  },
   groups: ReadonlyArray<readonly [string, readonly Colour[]]>,
   fills: ReadonlyArray<readonly [string, { readonly colour: Colour; readonly opacity: string }]>,
   prefix: string,
@@ -39,9 +47,13 @@ export function renderThemeRule<Colour extends string>(
   );
   const high = theme.contrast === 'high';
   const edge = theme.colors['border-control'];
-  lines.push(`    ${prefix}border-rest: ${restingBorder(edge, theme.colors['bg-island'], theme.scheme, high)};`);
+  lines.push(
+    `    ${prefix}border-rest: ${restingBorder(edge, theme.colors['bg-island'], theme.scheme, high)};`,
+  );
   // Leave the outer two pixels for the keyboard focus outline; both cues must remain visible.
-  lines.push(`    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`);
+  lines.push(
+    `    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`,
+  );
   for (const [group, roles] of groups) {
     if (isDefault) {
       lines.push(`    /* ${group} */`);
@@ -62,37 +74,56 @@ export function renderThemeRule<Colour extends string>(
 
   for (const [role, { colour, opacity }] of fills) {
     const hex = theme.colors[colour];
-    const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
+    const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16));
     const rgb = channels.join(' ');
     let solid = rgb;
     // A surface's cover is the opaque colour its fill composites to: what a sticky part paints
     // so that the content passing under it stays hidden. Chrome lies on the window backdrop; every other surface lies on chrome. Where the
     // backdrop is the desktop (glass, translucent) it is unknowable, and the opaque window colour stands in for it.
-    const base = role === 'chrome' ? 'var(--_cover-backdrop, var(--_opaque-window))' : `var(${prefix}surface-chrome-cover)`;
+    const base =
+      role === 'chrome'
+        ? 'var(--_cover-backdrop, var(--_opaque-window))'
+        : `var(${prefix}surface-chrome-cover)`;
     if (runtime && hex.length === 9) {
       // Opaque backing removes window transparency, not the author's color mix.
       // Paint against the same bg-window backdrop as the contrast checker.
       const alpha = Number.parseInt(hex.slice(7), 16) / 255;
       const windowColor = theme.colors['bg-window'];
-      solid = channels.map((channel, index) => {
-        const offset = 1 + 2 * index;
-        const behind = Number.parseInt(windowColor.slice(offset, offset + 2), 16);
-        return Math.round(channel * alpha + behind * (1 - alpha));
-      }).join(' ');
+      solid = channels
+        .map((channel, index) => {
+          const offset = 1 + 2 * index;
+          const behind = Number.parseInt(windowColor.slice(offset, offset + 2), 16);
+          return Math.round(channel * alpha + behind * (1 - alpha));
+        })
+        .join(' ');
       if (!forceOpaque) {
-        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
+        solidFills.push(
+          `    ${prefix}surface-${role}: rgb(${solid});`,
+          `    ${prefix}surface-${role}-cover: rgb(${solid});`,
+        );
       }
     }
 
     if (forceOpaque) {
-      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
+      lines.push(
+        `    ${prefix}surface-${role}: rgb(${solid});`,
+        `    ${prefix}surface-${role}-cover: rgb(${solid});`,
+      );
     } else {
       const materialAlpha = `var(--_${opacity}-opacity, 100%)`;
-      const alpha = hex.length === 9 ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)` : materialAlpha;
+      const alpha =
+        hex.length === 9
+          ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)`
+          : materialAlpha;
       const share = `max(var(--_material-floor, 100%), ${alpha})`;
       // Without color-mix() (Safari below 16.2, macOS 13.0) a mixed cover is invalid at computed-value time and paints nothing: the default is solid.
-      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / ${share});`, `    ${prefix}surface-${role}-cover: rgb(${solid});`);
-      mixedCovers.push(`    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`);
+      lines.push(
+        `    ${prefix}surface-${role}: rgb(${rgb} / ${share});`,
+        `    ${prefix}surface-${role}-cover: rgb(${solid});`,
+      );
+      mixedCovers.push(
+        `    ${prefix}surface-${role}-cover: color-mix(in srgb, rgb(${rgb}) ${share}, ${base});`,
+      );
     }
   }
 
@@ -108,7 +139,13 @@ export function renderThemeRule<Colour extends string>(
   lines.push('  }');
   if (mixedCovers.length) {
     // Ahead of the runtime's solid fills below, which must still win.
-    lines.push('  @supports (color: color-mix(in srgb, red, blue)) {', `  ${selector} {`, ...mixedCovers, '  }', '  }');
+    lines.push(
+      '  @supports (color: color-mix(in srgb, red, blue)) {',
+      `  ${selector} {`,
+      ...mixedCovers,
+      '  }',
+      '  }',
+    );
   }
 
   if (runtime && !forceOpaque) {
@@ -120,8 +157,13 @@ export function renderThemeRule<Colour extends string>(
       '  }',
     );
     if (solidFills.length) {
-      lines.push('  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {',
-        `  ${selector} {`, ...solidFills, '  }', '  }');
+      lines.push(
+        '  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {',
+        `  ${selector} {`,
+        ...solidFills,
+        '  }',
+        '  }',
+      );
     }
   }
 

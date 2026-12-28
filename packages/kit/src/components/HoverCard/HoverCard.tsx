@@ -1,4 +1,15 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { CARD_BINDING_ATTRIBUTE, type HoverCardAttributes } from './card';
 import { createHoverCards, type HoverCards } from './controller';
 import styles from './HoverCard.module.css';
@@ -101,7 +112,7 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
   });
   const { cards } = context;
   const card = useSyncExternalStore(cards.subscribe, cards.getSnapshot, getNone);
-  const content = card === null ? undefined : card.preview ?? render?.(card.key);
+  const content = card === null ? undefined : (card.preview ?? render?.(card.key));
 
   useLayoutEffect(() => {
     cards.setAvailability((key) => render?.(key) !== undefined);
@@ -129,7 +140,15 @@ export function HoverCardHost({ render, children }: HoverCardHostProps): ReactEl
   return (
     <HoverCardBindings value={context}>
       {children}
-      <div ref={popover} role="dialog" popover="manual" hidden={content === undefined} aria-label={content?.label} className={styles.root} data-ov-part="hover-card">
+      <div
+        ref={popover}
+        role="dialog"
+        popover="manual"
+        hidden={content === undefined}
+        aria-label={content?.label}
+        className={styles.root}
+        data-ov-part="hover-card"
+      >
         {card === null || content === undefined ? null : (
           <div key={`${card.attribute}:${card.key}`} className={styles.body}>
             {content.content}

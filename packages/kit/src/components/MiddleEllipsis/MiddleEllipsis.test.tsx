@@ -10,7 +10,8 @@ import * as examples from './MiddleEllipsis.examples';
 const NAME = 'report-renderer-7d8c6f49b-7x5nx';
 
 // The two drawn halves are the first two children; each carries its text as an attribute that the stylesheet draws (see the module).
-const halves = (root: Element) => [...root.children].slice(0, 2).map((child) => child.getAttribute('data-ov-text'));
+const halves = (root: Element) =>
+  [...root.children].slice(0, 2).map((child) => child.getAttribute('data-ov-text'));
 
 /** What assistive technology reads inside `node`: its text, minus whatever is hidden from it (`aria-hidden`). */
 function exposedText(node: Node): string {
@@ -18,16 +19,24 @@ function exposedText(node: Node): string {
     return '';
   }
 
-  return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '') : [...node.childNodes].map(exposedText).join('');
+  return node.nodeType === Node.TEXT_NODE
+    ? (node.textContent ?? '')
+    : [...node.childNodes].map(exposedText).join('');
 }
 
 /** The elements that hold `text` as text of their own. */
-const holding = (container: Element, text: string) => [...container.querySelectorAll('*')].filter((element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent === text));
+const holding = (container: Element, text: string) =>
+  [...container.querySelectorAll('*')].filter((element) =>
+    [...element.childNodes].some(
+      (child) => child.nodeType === Node.TEXT_NODE && child.textContent === text,
+    ),
+  );
 
 describe('MiddleEllipsis', () => {
   describe('a sentence that is cut', () => {
     it('keeps an end that begins at a word, so that a number is not cut through, and says the whole text in its tip', () => {
-      const said = 'failed to pull image "ghcr.io/acme/missing:0": failed to resolve reference: unexpected status: 403 Forbidden';
+      const said =
+        'failed to pull image "ghcr.io/acme/missing:0": failed to resolve reference: unexpected status: 403 Forbidden';
       const { container } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
       const root = container.firstElementChild!;
       expect(halves(root)[1]).toBe('403 Forbidden');
@@ -35,7 +44,10 @@ describe('MiddleEllipsis', () => {
     });
 
     it('cuts as a name is cut where the word to keep is longer than about sixteen letters, which a narrow cell would cut in turn', () => {
-      for (const said of ['shop-system resolver-76f75df574-abcd', 'Back-off restarting failed container in unit cart-7d9f8b6c5-abcd0']) {
+      for (const said of [
+        'shop-system resolver-76f75df574-abcd',
+        'Back-off restarting failed container in unit cart-7d9f8b6c5-abcd0',
+      ]) {
         const { container, unmount } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
         expect(halves(container.firstElementChild!)[1]).toBe(said.slice(-12));
         unmount();
@@ -43,12 +55,16 @@ describe('MiddleEllipsis', () => {
     });
 
     it('starts at the next word where the word the cut falls in is too long', () => {
-      const { container } = render(<MiddleEllipsis>Waiting for the administrator-of-the-answer to finish</MiddleEllipsis>);
+      const { container } = render(
+        <MiddleEllipsis>Waiting for the administrator-of-the-answer to finish</MiddleEllipsis>,
+      );
       expect(halves(container.firstElementChild!)[1]).toBe('to finish');
     });
 
     it('leaves a path to the rule of paths, which cuts at a slash and never inside a folder', () => {
-      const { container } = render(<MiddleEllipsis path>/Users/jo/Library/Application Support/clusters.yaml</MiddleEllipsis>);
+      const { container } = render(
+        <MiddleEllipsis path>/Users/jo/Library/Application Support/clusters.yaml</MiddleEllipsis>,
+      );
       expect(halves(container.firstElementChild!)[1]).toBe('/clusters.yaml');
     });
   });
@@ -98,11 +114,13 @@ describe('MiddleEllipsis', () => {
     it('keeps the number of trailing characters the caller says: `-7x5nx` stays whole', () => {
       const { container } = render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);
       expect(container.querySelectorAll('span')[2]?.getAttribute('data-ov-text')).toBe('-7x5nx');
-      const { container: timestamped } = render(<MiddleEllipsis tail={9}>nightly-backup-28733280</MiddleEllipsis>);
+      const { container: timestamped } = render(
+        <MiddleEllipsis tail={9}>nightly-backup-28733280</MiddleEllipsis>,
+      );
       expect(halves(timestamped.firstElementChild!)).toEqual(['nightly-backup', '-28733280']);
     });
 
-    it('keeps a third of the name, from 6 to 12 characters, when it is not told: the mock\'s rule', () => {
+    it("keeps a third of the name, from 6 to 12 characters, when it is not told: the mock's rule", () => {
       const tails = new Map<number, number>([
         [13, 6],
         [18, 6],
@@ -135,14 +153,20 @@ describe('MiddleEllipsis', () => {
     });
 
     it('counts characters, not code units: a pair is never split', () => {
-      const { container } = render(<MiddleEllipsis tail={1}>{'abcdefghijkl\u{1F600}'}</MiddleEllipsis>);
+      const { container } = render(
+        <MiddleEllipsis tail={1}>{'abcdefghijkl\u{1F600}'}</MiddleEllipsis>,
+      );
       expect(halves(container.firstElementChild!)).toEqual(['abcdefghijkl', '\u{1F600}']);
-      const { container: twelve } = render(<MiddleEllipsis>{'\u{1F600}'.repeat(12)}</MiddleEllipsis>);
+      const { container: twelve } = render(
+        <MiddleEllipsis>{'\u{1F600}'.repeat(12)}</MiddleEllipsis>,
+      );
       expect(twelve.firstElementChild).toHaveProperty('dataset.ovShape', 'plain');
     });
 
     it('keeps the spaces of the name: the halves are not trimmed', () => {
-      const { container } = render(<MiddleEllipsis tail={4}>{'first part  and last'}</MiddleEllipsis>);
+      const { container } = render(
+        <MiddleEllipsis tail={4}>{'first part  and last'}</MiddleEllipsis>,
+      );
       expect(halves(container.firstElementChild!)).toEqual(['first part  and ', 'last']);
     });
   });
@@ -176,13 +200,26 @@ describe('MiddleEllipsis', () => {
   });
 
   it('has the elements it says: one for a short name, four for a name that can be cut (the root, the two drawn halves, the name)', () => {
-    expect(render(<MiddleEllipsis>worker-0</MiddleEllipsis>).container.querySelectorAll('*')).toHaveLength(1);
-    expect(render(<MiddleEllipsis>{NAME}</MiddleEllipsis>).container.querySelectorAll('*')).toHaveLength(4);
+    expect(
+      render(<MiddleEllipsis>worker-0</MiddleEllipsis>).container.querySelectorAll('*'),
+    ).toHaveLength(1);
+    expect(
+      render(<MiddleEllipsis>{NAME}</MiddleEllipsis>).container.querySelectorAll('*'),
+    ).toHaveLength(4);
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = MiddleEllipsis as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { children: NAME, 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', 'aria-label': 'Name', role: 'img' };
+    const loose: Record<string, unknown> = {
+      children: NAME,
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      'aria-label': 'Name',
+      role: 'img',
+    };
     const { getByTestId } = render(<Loose {...loose} />);
     const root = getByTestId('probe');
     expect(root.getAttribute('class')).not.toContain('restyled');
@@ -193,7 +230,11 @@ describe('MiddleEllipsis', () => {
 
   it('has closed props: a name that is text and a tail that is a number, no className, no style', () => {
     // Types only: these are never rendered.
-    const accepted: MiddleEllipsisProps[] = [{ children: NAME }, { children: NAME, tail: 6 }, { children: NAME, tail: undefined, 'data-testid': 'probe' }];
+    const accepted: MiddleEllipsisProps[] = [
+      { children: NAME },
+      { children: NAME, tail: 6 },
+      { children: NAME, tail: undefined, 'data-testid': 'probe' },
+    ];
     // @ts-expect-error a name is required
     const nameless: MiddleEllipsisProps = {};
     // @ts-expect-error the name is text, not an element
@@ -206,7 +247,15 @@ describe('MiddleEllipsis', () => {
     const withStyle: MiddleEllipsisProps = { children: NAME, style: { width: 10 } };
     // @ts-expect-error a title is not a prop: the tip is the shared host's, shown only while the name is cut
     const withTitle: MiddleEllipsisProps = { children: NAME, title: NAME };
-    expect([accepted, nameless, elementName, textTail, withClass, withStyle, withTitle]).toHaveLength(7);
+    expect([
+      accepted,
+      nameless,
+      elementName,
+      textTail,
+      withClass,
+      withStyle,
+      withTitle,
+    ]).toHaveLength(7);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -236,20 +285,41 @@ describe('the MiddleEllipsis stylesheet', () => {
   });
 
   it('makes the root the clipping box, in both shapes, so the host can measure the cut on it: overflow hidden, never visible', () => {
-    expect(rule('.root[data-ov-shape=\'split\']')).toMatchObject({ position: 'relative', display: 'flex', 'min-width': '0', 'max-width': '100%', overflow: 'hidden' });
-    expect(rule('.root[data-ov-shape=\'plain\']')).toMatchObject({ display: 'block', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
+    expect(rule(".root[data-ov-shape='split']")).toMatchObject({
+      position: 'relative',
+      display: 'flex',
+      'min-width': '0',
+      'max-width': '100%',
+      overflow: 'hidden',
+    });
+    expect(rule(".root[data-ov-shape='plain']")).toMatchObject({
+      display: 'block',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'nowrap',
+    });
     expect(css).not.toMatch(/overflow(?:-x)?\s*:\s*visible/);
   });
 
   it('lets the head give way with an ellipsis and keeps the tail whole, on one line', () => {
-    expect(rule('.head')).toMatchObject({ flex: '0 1 auto', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'pre' });
+    expect(rule('.head')).toMatchObject({
+      flex: '0 1 auto',
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'white-space': 'pre',
+    });
     expect(rule('.tail')).toMatchObject({ flex: '0 0 auto', 'white-space': 'pre' });
     // A tail that is wider than the whole box says that it is cut too.
-    expect(rule('.tail')).toMatchObject({ 'max-width': '100%', overflow: 'hidden', 'text-overflow': 'ellipsis' });
+    expect(rule('.tail')).toMatchObject({
+      'max-width': '100%',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+    });
   });
 
-  it('measures the cut with a hidden copy of the whole name, so the root\'s scroll width is the width of the full name', () => {
-    expect(rule('.root[data-ov-shape=\'split\']::after')).toMatchObject({
+  it("measures the cut with a hidden copy of the whole name, so the root's scroll width is the width of the full name", () => {
+    expect(rule(".root[data-ov-shape='split']::after")).toMatchObject({
       content: 'attr(data-ov-full)',
       position: 'absolute',
       'inset-block-start': '0',
@@ -260,12 +330,16 @@ describe('the MiddleEllipsis stylesheet', () => {
     });
   });
 
-  it('draws the halves from their attribute only while the name is cut, and the name itself otherwise: a halves\' text is generated, the name is real and selects whole under them', () => {
+  it("draws the halves from their attribute only while the name is cut, and the name itself otherwise: a halves' text is generated, the name is real and selects whole under them", () => {
     expect(rule('.head::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.tail::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.root:not([data-ov-cut]) > [aria-hidden]')).toEqual({ display: 'none' });
     expect(rule('.name').position).toBeUndefined();
-    expect(rule('.root[data-ov-cut] > .name')).toMatchObject({ position: 'absolute', inset: '0', color: 'transparent' });
+    expect(rule('.root[data-ov-cut] > .name')).toMatchObject({
+      position: 'absolute',
+      inset: '0',
+      color: 'transparent',
+    });
   });
 
   it('gives the pointer to the root, not to the halves, so one hover lands on the box that holds the whole name', () => {
@@ -275,24 +349,59 @@ describe('the MiddleEllipsis stylesheet', () => {
 
   it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
     // But for the name that lies unseen over its halves.
-    const declared = new Set(cssRules(css).flatMap((entry) => Object.entries(entry.declarations).filter(([property, value]) => property !== 'color' || value !== 'transparent').map(([property]) => property)));
-    for (const property of ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'padding', 'margin', 'letter-spacing']) {
+    const declared = new Set(
+      cssRules(css).flatMap((entry) =>
+        Object.entries(entry.declarations)
+          .filter(([property, value]) => property !== 'color' || value !== 'transparent')
+          .map(([property]) => property),
+      ),
+    );
+    for (const property of [
+      'font-family',
+      'font-size',
+      'font-weight',
+      'line-height',
+      'color',
+      'padding',
+      'margin',
+      'letter-spacing',
+    ]) {
       expect(declared.has(property), property).toBe(false);
     }
   });
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a MiddleEllipsis is shown in.
-type Row = { readonly text: string; readonly shape: 'plain' | 'split'; readonly halves?: readonly [string, string] };
+type Row = {
+  readonly text: string;
+  readonly shape: 'plain' | 'split';
+  readonly halves?: readonly [string, string];
+};
 const MATRIX: Readonly<Record<string, Row>> = {
   Short: { text: 'worker-0', shape: 'plain' },
   GeneratedName: { text: NAME, shape: 'split', halves: ['report-renderer-7d8c6f49b', '-7x5nx'] },
-  LongGeneratedName: { text: 'payments-reconciliation-worker-6f9d8b7c5d-x7k2m', shape: 'split', halves: ['payments-reconciliation-worker-6f9d8b7c5d', '-x7k2m'] },
-  Timestamped: { text: 'nightly-backup-28733280', shape: 'split', halves: ['nightly-backup', '-28733280'] },
-  DefaultTail: { text: 'a-long-name-with-no-tail-rule-at-all-1234567', shape: 'split', halves: ['a-long-name-with-no-tail-rule-at', '-all-1234567'] },
+  LongGeneratedName: {
+    text: 'payments-reconciliation-worker-6f9d8b7c5d-x7k2m',
+    shape: 'split',
+    halves: ['payments-reconciliation-worker-6f9d8b7c5d', '-x7k2m'],
+  },
+  Timestamped: {
+    text: 'nightly-backup-28733280',
+    shape: 'split',
+    halves: ['nightly-backup', '-28733280'],
+  },
+  DefaultTail: {
+    text: 'a-long-name-with-no-tail-rule-at-all-1234567',
+    shape: 'split',
+    halves: ['a-long-name-with-no-tail-rule-at', '-all-1234567'],
+  },
   TwelveCharacters: { text: 'exactly-12ch', shape: 'plain' },
   ThirteenCharacters: { text: 'exactly-13chr', shape: 'split', halves: ['exactly', '-13chr'] },
-  Path: { text: '/etc/ssl/orders/certificates/chain', shape: 'split', halves: ['/etc/ssl/orders', '/certificates/chain'] },
+  Path: {
+    text: '/etc/ssl/orders/certificates/chain',
+    shape: 'split',
+    halves: ['/etc/ssl/orders', '/certificates/chain'],
+  },
 };
 
 describe('MiddleEllipsis examples: the a11y matrix', () => {
@@ -331,29 +440,34 @@ describe('MiddleEllipsis while it is cut', () => {
   it('is marked when its box is narrower than the name, again for another name, and no longer once it fits', () => {
     const observed: Element[] = [];
     let tell: ((entries: Array<{ target: Element }>) => void) | undefined;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: (entries: Array<{ target: Element }>) => void) {
-        tell = callback;
-      }
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: Array<{ target: Element }>) => void) {
+          tell = callback;
+        }
 
-      observe(element: Element) {
-        observed.push(element);
-      }
+        observe(element: Element) {
+          observed.push(element);
+        }
 
-      unobserve() {
-        observed.push(document.body);
-      }
+        unobserve() {
+          observed.push(document.body);
+        }
 
-      disconnect() {
-        // The last name went: nothing of this double is left to stop.
-      }
-    });
+        disconnect() {
+          // The last name went: nothing of this double is left to stop.
+        }
+      },
+    );
     // The mark is written in the next frame: the frame here is now.
     vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
       frame(0);
       return 0;
     });
-    const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
+    const { container, rerender } = render(
+      <MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>,
+    );
     const root = container.firstElementChild!;
     const size = (scroll: number) => {
       Object.defineProperty(root, 'scrollWidth', { configurable: true, value: scroll });

@@ -60,15 +60,38 @@ const GLYPHS: Readonly<Record<NoticeTone, IconName>> = {
  * @category Status & feedback
  * @icon triangle-alert
  */
-export function Notice({ tone = 'info', icon, title, children, description, live, actions, details, dismiss, ...rest }: NoticeProps) {
+export function Notice({
+  tone = 'info',
+  icon,
+  title,
+  children,
+  description,
+  live,
+  actions,
+  details,
+  dismiss,
+  ...rest
+}: NoticeProps) {
   const descriptionId = useId();
   const explanation = description?.trim() === '' ? undefined : description?.trim();
   const hasTitle = title !== undefined && title !== '';
-  const { open, toggle, bodyId } = useExpanded({ open: details?.open, defaultOpen: details?.defaultOpen, onOpenChange: details?.onOpenChange });
-  const hasActions = actions !== undefined && actions !== null && actions !== false && actions !== '';
+  const { open, toggle, bodyId } = useExpanded({
+    open: details?.open,
+    defaultOpen: details?.defaultOpen,
+    onOpenChange: details?.onOpenChange,
+  });
+  const hasActions =
+    actions !== undefined && actions !== null && actions !== false && actions !== '';
   const showsDetails = details !== undefined && open;
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="notice" data-ov-tone={tone} role={live} aria-describedby={explanation === undefined ? undefined : descriptionId}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="notice"
+      data-ov-tone={tone}
+      role={live}
+      aria-describedby={explanation === undefined ? undefined : descriptionId}
+    >
       {explanation === undefined ? null : (
         <span id={descriptionId} hidden>
           {explanation}
@@ -90,12 +113,25 @@ export function Notice({ tone = 'info', icon, title, children, description, live
       {hasActions || details !== undefined || dismiss !== undefined ? (
         <div className={styles.actions} data-ov-part="actions">
           {details === undefined ? null : (
-            <Button variant="ghost" size="compact" aria-expanded={open} aria-controls={showsDetails ? bodyId : undefined} onClick={toggle}>
+            <Button
+              variant="ghost"
+              size="compact"
+              aria-expanded={open}
+              aria-controls={showsDetails ? bodyId : undefined}
+              onClick={toggle}
+            >
               {details.label}
             </Button>
           )}
           {hasActions ? actions : null}
-          {dismiss === undefined ? null : <IconButton icon="close" label={dismiss.label} variant="ghost" onClick={dismiss.onDismiss} />}
+          {dismiss === undefined ? null : (
+            <IconButton
+              icon="close"
+              label={dismiss.label}
+              variant="ghost"
+              onClick={dismiss.onDismiss}
+            />
+          )}
         </div>
       ) : null}
     </div>

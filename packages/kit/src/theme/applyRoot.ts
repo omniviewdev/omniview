@@ -19,7 +19,10 @@ function writeAttribute(root: HTMLElement, attribute: string, value: string | nu
 }
 
 /** Set theme attributes before paint and restore their previous values on cleanup. */
-export function applyRootAttributes(root: HTMLElement, values: ReadonlyArray<readonly [string, string | null]>): () => void {
+export function applyRootAttributes(
+  root: HTMLElement,
+  values: ReadonlyArray<readonly [string, string | null]>,
+): () => void {
   const previous = values.map(([attribute]) => [attribute, root.getAttribute(attribute)] as const);
   for (const [attribute, value] of values) {
     writeAttribute(root, attribute, value);

@@ -68,14 +68,22 @@ export const Dirty = () => {
 
 /** A check that the host is making of the new secret, which is held until it answers. */
 export const Validating = () => (
-  <Field label="API token" layout="stacked" message={{ kind: 'checking', text: 'Verifying the token…' }}>
+  <Field
+    label="API token"
+    layout="stacked"
+    message={{ kind: 'checking', text: 'Verifying the token…' }}
+  >
     <SecretInput presence="set" changed width="normal" onValueChange={() => undefined} />
   </Field>
 );
 
 /** A secret the host refused: the typed one is kept (in memory, never on the page), the field is marked invalid, and the lane says why. */
 export const Invalid = () => (
-  <Field label="API token" layout="stacked" message={{ kind: 'error', text: 'Too short. Use 8 or more characters.' }}>
+  <Field
+    label="API token"
+    layout="stacked"
+    message={{ kind: 'error', text: 'Too short. Use 8 or more characters.' }}
+  >
     <SecretInput presence="unset" changed width="normal" onValueChange={() => undefined} />
   </Field>
 );
@@ -87,7 +95,11 @@ export const CouldNotCheck = () => {
     <Field
       label="API token"
       layout="stacked"
-      message={asked ? { kind: 'checking', text: 'Verifying the token…' } : { kind: 'retry', text: '', retry: true }}
+      message={
+        asked
+          ? { kind: 'checking', text: 'Verifying the token…' }
+          : { kind: 'retry', text: '', retry: true }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -106,7 +118,12 @@ export const DisabledWithReason = () => (
 
 /** A secret of a kind this version does not know: read-only, with nothing to replace it with. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Signing key" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Signing key"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <SecretInput presence="unset" changed={false} width="normal" onValueChange={() => undefined} />
   </Field>
 );

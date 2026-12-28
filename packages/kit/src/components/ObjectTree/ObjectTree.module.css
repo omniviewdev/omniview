@@ -183,12 +183,15 @@
     }
 
     /* Only where every row is drawn: a tree that draws the rows in view knows where each is by their one height. */
-    .root[data-ov-height='content'] .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) {
+    .root[data-ov-height='content']
+      .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) {
       flex-wrap: wrap;
       block-size: auto;
     }
 
-    .root[data-ov-height='content'] .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed']) .secret {
+    .root[data-ov-height='content']
+      .row:has([data-ov-part='sensitive-value'][data-ov-state='revealed'])
+      .secret {
       flex-basis: 100%;
     }
 
@@ -213,8 +216,19 @@
   }
 
   /* What the tree did not read (a circular member, a getter, a member whose read threw, members over a budget): said, in the muted face, never left out. */
-  .value:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='more'], [data-ov-kind='omitted']),
-  .cell:is([data-ov-kind='circular'], [data-ov-kind='accessor'], [data-ov-kind='unreadable'], [data-ov-kind='omitted']) {
+  .value:is(
+    [data-ov-kind='circular'],
+    [data-ov-kind='accessor'],
+    [data-ov-kind='unreadable'],
+    [data-ov-kind='more'],
+    [data-ov-kind='omitted']
+  ),
+  .cell:is(
+    [data-ov-kind='circular'],
+    [data-ov-kind='accessor'],
+    [data-ov-kind='unreadable'],
+    [data-ov-kind='omitted']
+  ) {
     color: var(--ov-fg-muted);
     font-style: italic;
   }

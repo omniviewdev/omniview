@@ -1,7 +1,16 @@
 // What the two lists draw, worked out from their rows with no DOM: the rows grouped by calendar day, which of them are options (all of them
 // but the day headers), and for each row its clock, the words that name it for a screen reader and the line a copy carries. Pure functions
 // of the rows, the zone and the density, so a test pins each.
-import { civilAt, clockText, dayText, durationText, momentText, weekdayText, yearAt, zoneNameAt } from '../TimeAxis/format';
+import {
+  civilAt,
+  clockText,
+  dayText,
+  durationText,
+  momentText,
+  weekdayText,
+  yearAt,
+  zoneNameAt,
+} from '../TimeAxis/format';
 import { MICROS, parseInstant, type TimeInstant, type TimeSpan } from '../TimeAxis/instant';
 import type { HistoryGap, HistoryStart, TimelineChange, TimelineRow } from './types';
 import {
@@ -87,7 +96,11 @@ export function countOf(instant: TimeInstant): bigint | undefined {
 function anchorOf(row: TimelineRow): bigint | undefined {
   switch (row.kind) {
     case 'change':
-      return row.at === undefined ? (row.between === undefined ? undefined : countOf(row.between.to)) : countOf(row.at);
+      return row.at === undefined
+        ? row.between === undefined
+          ? undefined
+          : countOf(row.between.to)
+        : countOf(row.at);
     case 'gap':
       return countOf(row.span.to);
     case 'start':
@@ -109,10 +122,17 @@ type Group = {
  * when the day of a row differs from the day of the row before it; a row that has no time at all joins the group it follows, or begins one of
  * its own when it comes first.
  */
-export function buildTimeline(rows: readonly TimelineRow[], { zone, nouns }: TimelineOptions): Timeline {
+export function buildTimeline(
+  rows: readonly TimelineRow[],
+  { zone, nouns }: TimelineOptions,
+): Timeline {
   const anchors = rows.map(anchorOf);
   const civils = anchors.map((count) => (count === undefined ? undefined : civilAt(count, zone)));
-  const keys = civils.map((civil) => (civil === undefined ? undefined : `${String(civil.year)}-${String(civil.month)}-${String(civil.day)}`));
+  const keys = civils.map((civil) =>
+    civil === undefined
+      ? undefined
+      : `${String(civil.year)}-${String(civil.month)}-${String(civil.day)}`,
+  );
   let newest: bigint | undefined;
   for (const count of anchors) {
     if (count !== undefined && (newest === undefined || count > newest)) {
@@ -154,7 +174,12 @@ export function buildTimeline(rows: readonly TimelineRow[], { zone, nouns }: Tim
   for (const group of groups) {
     const header = entries.length;
     const first = rows[group.rows[0] ?? 0];
-    entries.push({ type: 'day', key: `day:${first?.id ?? header}`, label: group.label ?? TIME_UNKNOWN, summary: spansDays ? daySummary(group.changes, group.gaps, nouns) : '' });
+    entries.push({
+      type: 'day',
+      key: `day:${first?.id ?? header}`,
+      label: group.label ?? TIME_UNKNOWN,
+      summary: spansDays ? daySummary(group.changes, group.gaps, nouns) : '',
+    });
     headerOf.push(header);
     changes += group.changes;
     gaps += group.gaps;
@@ -167,7 +192,14 @@ export function buildTimeline(rows: readonly TimelineRow[], { zone, nouns }: Tim
       const option = options.length;
       options.push(entries.length);
       optionOf.set(row.id, option);
-      entries.push({ type: 'row', key: row.id, row, option, first: place === 0, last: place === group.rows.length - 1 });
+      entries.push({
+        type: 'row',
+        key: row.id,
+        row,
+        option,
+        first: place === 0,
+        last: place === group.rows.length - 1,
+      });
       headerOf.push(header);
     });
   }
@@ -191,10 +223,14 @@ const SECONDS_BELOW = 2n * MICROS.minute;
 const UNDER_A_SECOND = 'under 1 s';
 
 /** A time as a row's name and copy say it: the day and the clock. */
-const stampOf = (count: bigint, context: FaceContext, seconds: boolean): string => momentText(count, context.zone, context.referenceYear, seconds);
+const stampOf = (count: bigint, context: FaceContext, seconds: boolean): string =>
+  momentText(count, context.zone, context.referenceYear, seconds);
 
 /** The two ends of a span, written to the minute (to the second when the span is two minutes or less, so that two ends never read alike). */
-function spanStamps(span: TimeSpan | undefined, context: FaceContext): { readonly from: string; readonly to: string } | undefined {
+function spanStamps(
+  span: TimeSpan | undefined,
+  context: FaceContext,
+): { readonly from: string; readonly to: string } | undefined {
   const from = span === undefined ? undefined : countOf(span.from);
   const to = span === undefined ? undefined : countOf(span.to);
   if (from === undefined || to === undefined) {
@@ -243,7 +279,8 @@ export type StartFace = {
 
 export type Face = ChangeFace | GapFace | StartFace;
 
-const headlineOf = (row: TimelineChange): string => (row.subject === undefined ? (row.title ?? '') : `${row.subject.type} ${row.subject.name}`);
+const headlineOf = (row: TimelineChange): string =>
+  row.subject === undefined ? (row.title ?? '') : `${row.subject.type} ${row.subject.name}`;
 
 function changeFace(row: TimelineChange, context: FaceContext): ChangeFace {
   const count = row.at === undefined ? undefined : countOf(row.at);
@@ -272,11 +309,21 @@ function changeFace(row: TimelineChange, context: FaceContext): ChangeFace {
     headline,
     detail,
     dated ? undefined : foundAfterGapName(between),
-    chipWords.length === 0 ? undefined : chipWords.join(', ') + (chips.rest === 0 ? '' : ` +${String(chips.rest)}`),
+    chipWords.length === 0
+      ? undefined
+      : chipWords.join(', ') + (chips.rest === 0 ? '' : ` +${String(chips.rest)}`),
   ]
     .filter((part): part is string => part !== undefined && part.trim() !== '')
     .join(' \u00b7 ');
-  return { kind: 'change', clock: dated ? clockText(civilAt(count, context.zone), true) : UNDATED_CLOCK, dated, timeTip, headline, name, copy };
+  return {
+    kind: 'change',
+    clock: dated ? clockText(civilAt(count, context.zone), true) : UNDATED_CLOCK,
+    dated,
+    timeTip,
+    headline,
+    name,
+    copy,
+  };
 }
 
 function gapFace(row: HistoryGap, context: FaceContext): GapFace {
@@ -284,13 +331,27 @@ function gapFace(row: HistoryGap, context: FaceContext): GapFace {
   const to = countOf(row.span.to);
   const stamps = spanStamps(row.span, context);
   const micros = from === undefined || to === undefined ? 0n : to - from;
-  const duration = micros <= 0n ? undefined : micros < MICROS.second ? UNDER_A_SECOND : durationText(micros);
+  const duration =
+    micros <= 0n ? undefined : micros < MICROS.second ? UNDER_A_SECOND : durationText(micros);
   const clock = from === undefined ? '?' : clockText(civilAt(from, context.zone), false);
   const title = gapTitle(duration);
   // A span whose ends are not instants is still a gap: it says what the caller said, and that changes in it are unknown.
-  const detail = stamps === undefined ? joinSentences(sentence(row.reason), GAP_MEANING) : gapDetail(stamps.from, stamps.to, row.reason);
-  const name = stamps === undefined ? joinSentences(`${title}.`, detail) : gapName(stamps.from, stamps.to, duration, row.reason);
-  return { kind: 'gap', clock, title: gapLabel(duration), tip: gapTip(stamps, duration), name, copy: `${title} \u00b7 ${detail}` };
+  const detail =
+    stamps === undefined
+      ? joinSentences(sentence(row.reason), GAP_MEANING)
+      : gapDetail(stamps.from, stamps.to, row.reason);
+  const name =
+    stamps === undefined
+      ? joinSentences(`${title}.`, detail)
+      : gapName(stamps.from, stamps.to, duration, row.reason);
+  return {
+    kind: 'gap',
+    clock,
+    title: gapLabel(duration),
+    tip: gapTip(stamps, duration),
+    name,
+    copy: `${title} \u00b7 ${detail}`,
+  };
 }
 
 function startFace(row: HistoryStart, context: FaceContext): StartFace {
@@ -302,8 +363,11 @@ function startFace(row: HistoryStart, context: FaceContext): StartFace {
     clock: count === undefined ? '?' : clockText(civilAt(count, context.zone), true),
     title: START_TITLE,
     tip: startTip(stamp),
-    name: stamp === undefined ? joinSentences(`${START_TITLE}.`, detail) : startName(stamp, row.text),
-    copy: [stamp, START_TITLE, detail].filter((part): part is string => part !== undefined && part !== '').join(' \u00b7 '),
+    name:
+      stamp === undefined ? joinSentences(`${START_TITLE}.`, detail) : startName(stamp, row.text),
+    copy: [stamp, START_TITLE, detail]
+      .filter((part): part is string => part !== undefined && part !== '')
+      .join(' \u00b7 '),
   };
 }
 
@@ -344,7 +408,10 @@ export function estimateSize(entry: Entry | undefined, dense: boolean): number {
 }
 
 /** The change a Space or a Cmd-click on `id` makes to the two ends of a comparison: it marks A, then B, then moves A; a mark pressed again is taken off. */
-export function nextCompare(ends: readonly [string | undefined, string | undefined], id: string): readonly [string | undefined, string | undefined] {
+export function nextCompare(
+  ends: readonly [string | undefined, string | undefined],
+  id: string,
+): readonly [string | undefined, string | undefined] {
   const [a, b] = ends;
   if (a === id) {
     return [undefined, b];

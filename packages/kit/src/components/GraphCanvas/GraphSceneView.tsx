@@ -22,11 +22,13 @@ export type GraphSceneViewProps = {
   readonly motion: GraphMotion | undefined;
   readonly decoration?: FrameDecoration | undefined;
   /** Flow only. Highlight is paint state, never part of a scene or a route. */
-  readonly highlight: {
-    readonly nodes: ReadonlySet<string>;
-    readonly lines: ReadonlySet<string>;
-    readonly ends: { readonly from: string; readonly to: string } | undefined;
-  } | undefined;
+  readonly highlight:
+    | {
+        readonly nodes: ReadonlySet<string>;
+        readonly lines: ReadonlySet<string>;
+        readonly ends: { readonly from: string; readonly to: string } | undefined;
+      }
+    | undefined;
   readonly viewport: GraphEngineFrame['viewport'];
   readonly size: GraphSize;
   /** A flow changes detail at settled zoom levels. Rings keep their own label and glyph budgets. */
@@ -67,12 +69,69 @@ const NO_FRAMES: readonly string[] = [];
 const NO_RUNS: FrameDecoration['runs'] = [];
 const NO_CROSSINGS: FrameDecoration['crossings'] = [];
 
-type EdgeLayersProps = Pick<ContentProps, 'highlight' | 'selectedId' | 'selectedEdgeId' | 'focusedId' | 'hoveredId' | 'focusedEdgeId' | 'hoveredEdgeId' | 'edgeHover' | 'edgeLabels' | 'detail' | 'zoom' | 'waiting'> & { readonly edges: GraphScene['edges'] };
+type EdgeLayersProps = Pick<
+  ContentProps,
+  | 'highlight'
+  | 'selectedId'
+  | 'selectedEdgeId'
+  | 'focusedId'
+  | 'hoveredId'
+  | 'focusedEdgeId'
+  | 'hoveredEdgeId'
+  | 'edgeHover'
+  | 'edgeLabels'
+  | 'detail'
+  | 'zoom'
+  | 'waiting'
+> & { readonly edges: GraphScene['edges'] };
 
 /** The lines and their words need no reconciliation when only a node's paint changes. */
-const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, selectedEdgeId, focusedId, hoveredId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom, waiting }: EdgeLayersProps) {
-  const all = useMemo(() => edgeElements({ edges, highlight, selectedId, selectedEdgeId, focusedId, hoveredId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom }),
-    [edges, highlight, selectedId, selectedEdgeId, focusedId, hoveredId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom]);
+const EdgeLayers = memo(function EdgeLayers({
+  edges,
+  highlight,
+  selectedId,
+  selectedEdgeId,
+  focusedId,
+  hoveredId,
+  focusedEdgeId,
+  hoveredEdgeId,
+  edgeHover,
+  edgeLabels,
+  detail,
+  zoom,
+  waiting,
+}: EdgeLayersProps) {
+  const all = useMemo(
+    () =>
+      edgeElements({
+        edges,
+        highlight,
+        selectedId,
+        selectedEdgeId,
+        focusedId,
+        hoveredId,
+        focusedEdgeId,
+        hoveredEdgeId,
+        edgeHover,
+        edgeLabels,
+        detail,
+        zoom,
+      }),
+    [
+      edges,
+      highlight,
+      selectedId,
+      selectedEdgeId,
+      focusedId,
+      hoveredId,
+      focusedEdgeId,
+      hoveredEdgeId,
+      edgeHover,
+      edgeLabels,
+      detail,
+      zoom,
+    ],
+  );
   let { lines, words } = all;
   if (waiting !== undefined) {
     const held = new Set<string>();
@@ -97,7 +156,23 @@ const EdgeLayers = memo(function EdgeLayers({ edges, highlight, selectedId, sele
 });
 
 /** An element for each line, in the order of the lines, and for each word. The elements of a drawing that mounts over several tasks stay the same ones, so a slice visits only what it adds. */
-function edgeElements({ edges, highlight, selectedId, selectedEdgeId, focusedId, hoveredId, focusedEdgeId, hoveredEdgeId, edgeHover, edgeLabels, detail, zoom }: Omit<EdgeLayersProps, 'waiting'>): { readonly lines: readonly ReactElement[]; readonly words: readonly ReactElement[] } {
+function edgeElements({
+  edges,
+  highlight,
+  selectedId,
+  selectedEdgeId,
+  focusedId,
+  hoveredId,
+  focusedEdgeId,
+  hoveredEdgeId,
+  edgeHover,
+  edgeLabels,
+  detail,
+  zoom,
+}: Omit<EdgeLayersProps, 'waiting'>): {
+  readonly lines: readonly ReactElement[];
+  readonly words: readonly ReactElement[];
+} {
   const lines: ReactElement[] = [];
   const words: ReactElement[] = [];
   const readable = zoom === undefined || zoom === 'full';
@@ -110,7 +185,8 @@ function edgeElements({ edges, highlight, selectedId, selectedEdgeId, focusedId,
     const raised = highlight?.lines.has(edge.id);
     const muted = raised === false && !hovered && !focused ? 'true' : undefined;
     // A flow only reveals the word of the line under the pointer or selected. Below full detail each bundle is just one line.
-    const word = edgeLabels && edge.label !== undefined && (zoom === undefined || picked || hovered);
+    const word =
+      edgeLabels && edge.label !== undefined && (zoom === undefined || picked || hovered);
     const showWord = readable && (word || (edge.path.count ?? 1) > 1);
     const hit = edgeHover === true && zoom !== undefined && canPreviewEdge(edge, zoom);
     lines.push(
@@ -121,7 +197,10 @@ function edgeElements({ edges, highlight, selectedId, selectedEdgeId, focusedId,
         picked={picked}
         hovered={hovered}
         focused={focused}
-        endLit={edge.quiet === true && [selectedId, focusedId, hoveredId].some((id) => id === edge.from || id === edge.to)}
+        endLit={
+          edge.quiet === true &&
+          [selectedId, focusedId, hoveredId].some((id) => id === edge.from || id === edge.to)
+        }
         data-ov-muted={muted}
         data-ov-with-word={showWord && edge.status !== undefined ? 'true' : undefined}
         data-ov-hit={hit ? 'true' : undefined}
@@ -147,7 +226,10 @@ function edgeElements({ edges, highlight, selectedId, selectedEdgeId, focusedId,
   return { lines, words };
 }
 
-type CardsProps = Pick<ContentProps, 'selectedId' | 'focusedId' | 'hoveredId' | 'nodeHover' | 'time' | 'onImageError' | 'waiting'> & {
+type CardsProps = Pick<
+  ContentProps,
+  'selectedId' | 'focusedId' | 'hoveredId' | 'nodeHover' | 'time' | 'onImageError' | 'waiting'
+> & {
   readonly nodes: GraphScene['nodes'];
   readonly zoom: GraphZoom;
   readonly highlighted: ReadonlySet<string> | undefined;
@@ -155,7 +237,19 @@ type CardsProps = Pick<ContentProps, 'selectedId' | 'focusedId' | 'hoveredId' | 
 };
 
 /** The cards of a flow, less those that wait. As with the lines, a slice finds the elements of the cards already mounted unchanged and passes them over. */
-const Cards = memo(function Cards({ nodes, zoom, selectedId, focusedId, hoveredId, highlighted, nodeHover, time, framed, onImageError, waiting }: CardsProps) {
+const Cards = memo(function Cards({
+  nodes,
+  zoom,
+  selectedId,
+  focusedId,
+  hoveredId,
+  highlighted,
+  nodeHover,
+  time,
+  framed,
+  onImageError,
+  waiting,
+}: CardsProps) {
   const all = useMemo(() => {
     const cards: ReactElement[] = [];
     for (const node of nodes) {
@@ -180,13 +274,49 @@ const Cards = memo(function Cards({ nodes, zoom, selectedId, focusedId, hoveredI
     }
 
     return cards;
-  }, [nodes, zoom, selectedId, focusedId, hoveredId, highlighted, nodeHover, time, framed, onImageError]);
+  }, [
+    nodes,
+    zoom,
+    selectedId,
+    focusedId,
+    hoveredId,
+    highlighted,
+    nodeHover,
+    time,
+    framed,
+    onImageError,
+  ]);
   return waiting === undefined ? all : all.filter(({ key }) => !waiting.has(key!));
 });
 
 /** Both layers draw in graph units. Neither the settled camera nor a gesture belongs on the SVG. */
-const Content = memo(function Content({ scene, decoration, highlight, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, nodeHover, edgeHover, reach, labels, edgeLabels, sublabels, detail, time, onImageError, zoom, waiting, frames }: ContentProps) {
-  const groups = decoration === undefined || frames === undefined ? decoration?.groups : decoration.groups.filter(({ id }) => frames.has(id));
+const Content = memo(function Content({
+  scene,
+  decoration,
+  highlight,
+  selectedId,
+  selectedEdgeId,
+  focusedId,
+  focusedEdgeId,
+  hoveredId,
+  hoveredEdgeId,
+  nodeHover,
+  edgeHover,
+  reach,
+  labels,
+  edgeLabels,
+  sublabels,
+  detail,
+  time,
+  onImageError,
+  zoom,
+  waiting,
+  frames,
+}: ContentProps) {
+  const groups =
+    decoration === undefined || frames === undefined
+      ? decoration?.groups
+      : decoration.groups.filter(({ id }) => frames.has(id));
   const complete = frames === undefined ? decoration : undefined;
   const base = useId().replaceAll(':', '');
   const hatchId = `${base}-hatch`;
@@ -198,7 +328,12 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     if (glyphs) {
       for (const node of scene.nodes) {
         const { src, mode } = node.icon;
-        if ((node.form === undefined || node.form === 'dot') && src !== undefined && mode === 'mask' && !byPicture.has(src)) {
+        if (
+          (node.form === undefined || node.form === 'dot') &&
+          src !== undefined &&
+          mode === 'mask' &&
+          !byPicture.has(src)
+        ) {
           byPicture.set(src, `${base}-mask-${String(byPicture.size)}`);
         }
       }
@@ -208,7 +343,10 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
   }, [scene.nodes, base, glyphs]);
   const maskList = useMemo(() => [...masks], [masks]);
   // Flow progress and change batches share one motion budget (see `useProgressMotion`). Rings keep the three arcs that turn by themselves.
-  const limit = useMemo(() => zoom === undefined ? progressLimit(scene.nodes, (node) => node) : 0, [scene.nodes, zoom]);
+  const limit = useMemo(
+    () => (zoom === undefined ? progressLimit(scene.nodes, (node) => node) : 0),
+    [scene.nodes, zoom],
+  );
   const dots: ReactElement[] = [];
   const raised: ReactElement[] = [];
   for (const [index, node] of scene.nodes.entries()) {
@@ -220,14 +358,31 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
     const focused = node.id === focusedId;
     const hovered = node.id === hoveredId;
     const muted = highlight !== undefined && !highlight.nodes.has(node.id) && !focused;
-    const motion = zoom === undefined && time === 'live' && (node.activity !== 'progress' || index <= limit) ? 'auto' : 'still';
+    const motion =
+      zoom === undefined && time === 'live' && (node.activity !== 'progress' || index <= limit)
+        ? 'auto'
+        : 'still';
     const hover = nodeHover === true && canPreviewNode(node);
     // Raise only the label: moving a body between SVG groups restarts its progress arc.
-    const up = !overview && !muted && (node.centre || selected || focused || hovered || node.id === highlight?.ends?.from || node.id === highlight?.ends?.to);
+    const up =
+      !overview &&
+      !muted &&
+      (node.centre ||
+        selected ||
+        focused ||
+        hovered ||
+        node.id === highlight?.ends?.from ||
+        node.id === highlight?.ends?.to);
     if (up) {
-      raised.push(zoom === undefined
-        ? <ForegroundLabel key={node.id} node={node} showSublabel />
-        : <g key={node.id} data-ov-label-for={node.id}><ForegroundLabel node={node} showSublabel={zoom !== 'compact'} /></g>);
+      raised.push(
+        zoom === undefined ? (
+          <ForegroundLabel key={node.id} node={node} showSublabel />
+        ) : (
+          <g key={node.id} data-ov-label-for={node.id}>
+            <ForegroundLabel node={node} showSublabel={zoom !== 'compact'} />
+          </g>
+        ),
+      );
     }
 
     dots.push(
@@ -254,26 +409,97 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
 
   return (
     <>
-      <svg className={styles.scene} style={{ '--_hit': reach === undefined ? undefined : String(reach) }} data-ov-time={time} data-ov-summary-control={decoration !== undefined && decoration.controls.size > decoration.groups.length ? 'true' : undefined} aria-hidden="true" focusable="false">
+      <svg
+        className={styles.scene}
+        style={{ '--_hit': reach === undefined ? undefined : String(reach) }}
+        data-ov-time={time}
+        data-ov-summary-control={
+          decoration !== undefined && decoration.controls.size > decoration.groups.length
+            ? 'true'
+            : undefined
+        }
+        aria-hidden="true"
+        focusable="false"
+      >
         <GraphDefs hatchId={hatchId} masks={maskList} />
-        {decoration !== undefined && decoration.bands.length > 0 ? <FrameBands bands={decoration.bands} /> : null}
-        {decoration !== undefined && groups !== undefined && (decoration.runs.length > 0 || (overview && groups.length > 0)) ? (
-          <FrameFills groups={groups} choices={decoration.choices} runs={complete?.runs ?? NO_RUNS} overview={overview} />
+        {decoration !== undefined && decoration.bands.length > 0 ? (
+          <FrameBands bands={decoration.bands} />
         ) : null}
-        {scene.rings.length > 0 && <g>{scene.rings.map((ring) => <GraphRingShape key={ring.step} ring={ring} />)}</g>}
-        <EdgeLayers edges={scene.edges} highlight={highlight} selectedId={selectedId} selectedEdgeId={selectedEdgeId} focusedId={focusedId} hoveredId={hoveredId} focusedEdgeId={focusedEdgeId} hoveredEdgeId={hoveredEdgeId} edgeHover={edgeHover} edgeLabels={edgeLabels} detail={detail} zoom={zoom} waiting={waiting} />
-        {decoration !== undefined && groups !== undefined && (groups.length > 0 || decoration.runs.length > 0) ? (
-          <FrameLayer groups={groups} choices={decoration.choices} runs={complete?.runs ?? NO_RUNS} crossings={complete?.crossings ?? NO_CROSSINGS} overview={overview} interactive={decoration.onCollapse !== undefined} />
+        {decoration !== undefined &&
+        groups !== undefined &&
+        (decoration.runs.length > 0 || (overview && groups.length > 0)) ? (
+          <FrameFills
+            groups={groups}
+            choices={decoration.choices}
+            runs={complete?.runs ?? NO_RUNS}
+            overview={overview}
+          />
         ) : null}
-        {scene.slots.length > 0 && !overview && <g>{scene.slots.map((slot) => <GraphSlotShape key={slot.id} slot={slot} />)}</g>}
+        {scene.rings.length > 0 && (
+          <g>
+            {scene.rings.map((ring) => (
+              <GraphRingShape key={ring.step} ring={ring} />
+            ))}
+          </g>
+        )}
+        <EdgeLayers
+          edges={scene.edges}
+          highlight={highlight}
+          selectedId={selectedId}
+          selectedEdgeId={selectedEdgeId}
+          focusedId={focusedId}
+          hoveredId={hoveredId}
+          focusedEdgeId={focusedEdgeId}
+          hoveredEdgeId={hoveredEdgeId}
+          edgeHover={edgeHover}
+          edgeLabels={edgeLabels}
+          detail={detail}
+          zoom={zoom}
+          waiting={waiting}
+        />
+        {decoration !== undefined &&
+        groups !== undefined &&
+        (groups.length > 0 || decoration.runs.length > 0) ? (
+          <FrameLayer
+            groups={groups}
+            choices={decoration.choices}
+            runs={complete?.runs ?? NO_RUNS}
+            crossings={complete?.crossings ?? NO_CROSSINGS}
+            overview={overview}
+            interactive={decoration.onCollapse !== undefined}
+          />
+        ) : null}
+        {scene.slots.length > 0 && !overview && (
+          <g>
+            {scene.slots.map((slot) => (
+              <GraphSlotShape key={slot.id} slot={slot} />
+            ))}
+          </g>
+        )}
         {dots.length > 0 && <g data-ov-layer="node">{dots}</g>}
         {raised.length > 0 && <g data-ov-layer="node-label">{raised}</g>}
       </svg>
       {zoom === undefined ? null : (
-        <Cards nodes={scene.nodes} zoom={zoom} selectedId={selectedId} focusedId={focusedId} hoveredId={hoveredId} highlighted={highlight?.nodes} nodeHover={nodeHover} time={time} framed={decoration?.framed} onImageError={onImageError} waiting={waiting} />
+        <Cards
+          nodes={scene.nodes}
+          zoom={zoom}
+          selectedId={selectedId}
+          focusedId={focusedId}
+          hoveredId={hoveredId}
+          highlighted={highlight?.nodes}
+          nodeHover={nodeHover}
+          time={time}
+          framed={decoration?.framed}
+          onImageError={onImageError}
+          waiting={waiting}
+        />
       )}
       {complete?.onCollapse !== undefined && complete.controls.size > 0 ? (
-        <FrameControls controls={complete.controls} names={complete.names} onCollapse={complete.onCollapse} />
+        <FrameControls
+          controls={complete.controls}
+          names={complete.names}
+          onCollapse={complete.onCollapse}
+        />
       ) : null}
     </>
   );
@@ -281,7 +507,10 @@ const Content = memo(function Content({ scene, decoration, highlight, selectedId
 
 function View(props: GraphSceneViewProps) {
   const { scene, viewport, size, zoom } = props;
-  const visible = useMemo(() => zoom === undefined ? scene : visibleScene(scene, viewport, size, zoom), [scene, viewport, size, zoom]);
+  const visible = useMemo(
+    () => (zoom === undefined ? scene : visibleScene(scene, viewport, size, zoom)),
+    [scene, viewport, size, zoom],
+  );
   const full = props.decoration;
   const decoration = useMemo(() => {
     if (full === undefined || full.crossings.length === 0 || visible.edges === scene.edges) {
@@ -292,13 +521,28 @@ function View(props: GraphSceneViewProps) {
     const mounted = new Set(visible.edges.map((edge) => edge.id));
     return { ...full, crossings: full.crossings.filter(({ edgeId }) => mounted.has(edgeId)) };
   }, [full, visible.edges, scene.edges]);
-  const cards = useMemo(() => zoom === undefined ? NO_CARDS : visible.nodes.filter((node) => node.form !== 'dot'), [visible.nodes, zoom]);
+  const cards = useMemo(
+    () => (zoom === undefined ? NO_CARDS : visible.nodes.filter((node) => node.form !== 'dot')),
+    [visible.nodes, zoom],
+  );
   const { width, height } = size;
-  const centre = { x: (width / 2 - viewport.x) / viewport.k, y: (height / 2 - viewport.y) / viewport.k };
+  const centre = {
+    x: (width / 2 - viewport.x) / viewport.k,
+    y: (height / 2 - viewport.y) / viewport.k,
+  };
   const highlightEnds = props.highlight?.ends;
   const groups = decoration?.groups;
-  const frameIds = useMemo(() => groups === undefined || groups.length === 0 ? NO_FRAMES : groups.map(({ id }) => id), [groups]);
-  const { cards: mounted, frames } = useMounted(cards, frameIds, centre, [props.focusedId, props.selectedId, props.hoveredId, highlightEnds?.from, highlightEnds?.to], props.motion !== undefined);
+  const frameIds = useMemo(
+    () => (groups === undefined || groups.length === 0 ? NO_FRAMES : groups.map(({ id }) => id)),
+    [groups],
+  );
+  const { cards: mounted, frames } = useMounted(
+    cards,
+    frameIds,
+    centre,
+    [props.focusedId, props.selectedId, props.hoveredId, highlightEnds?.from, highlightEnds?.to],
+    props.motion !== undefined,
+  );
   const waiting = useMemo(() => {
     if (mounted === undefined) {
       return undefined;
@@ -319,7 +563,9 @@ function View(props: GraphSceneViewProps) {
         scene={visible}
         decoration={decoration}
         zoom={zoom}
-        reach={props.edgeHover === true && zoom !== undefined ? (2 * EDGE_SLOP) / viewport.k : undefined}
+        reach={
+          props.edgeHover === true && zoom !== undefined ? (2 * EDGE_SLOP) / viewport.k : undefined
+        }
         waiting={waiting}
         frames={frames}
         highlight={props.highlight}
