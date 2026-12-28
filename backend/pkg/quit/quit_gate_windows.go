@@ -1,6 +1,6 @@
 //go:build !server
 
-package main
+package quit
 
 import (
 	"sync/atomic"
@@ -10,9 +10,9 @@ import (
 
 const wmEndSession = 0x0016
 
-// installQuitGate tells the end of the Windows session, which Wails turns into a quit, from a person's: Windows ends the process as soon as
+// InstallGate tells the end of the Windows session, which Wails turns into a quit, from a person's: Windows ends the process as soon as
 // the message is answered.
-func installQuitGate(options *application.Options) *quitGate {
+func InstallGate(options *application.Options) *Gate {
 	gate := newQuitGate(options.ShouldQuit)
 	gate.takeSignals(options)
 	var sessionEnds atomic.Bool

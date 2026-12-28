@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"testing"
@@ -27,7 +27,7 @@ func TestAHandOverThatNobodyTakesEndsTheStartAndSaysWhy(t *testing.T) {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					handOver(func() {
+					HandOver(func() {
 						if running.hangs {
 							<-release
 						}

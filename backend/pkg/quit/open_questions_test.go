@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func (u unanswered) Approve(context.Context, access.Confirmation) (bool, error) 
 
 func TestAQuestionIsCountedWhileItIsOpen(t *testing.T) {
 	inner := unanswered{Presenter: nil, asked: make(chan bool), answer: make(chan bool)}
-	questions, count := countQuestions(inner)
+	questions, count := CountQuestions(inner)
 	answered := make(chan bool)
 	go func() {
 		yes, err := questions.Approve(t.Context(), access.Confirmation{})

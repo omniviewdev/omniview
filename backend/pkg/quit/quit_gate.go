@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"cmp"
@@ -22,7 +22,7 @@ import (
 // Wails maps false to NSTerminateCancel, and on the other platforms goes on running. Ask it again after the drain
 // rather than waiting in applicationShouldTerminate: for work that can itself
 // need the main run loop. Only the final request enters Wails cleanup.
-type quitGate struct {
+type Gate struct {
 	approve func() bool
 	// prepare asks about the operations that a quit would cut off and stops them. It returns false when the app must go on running. The end
 	// of ctx ends the question and the wait. A signal on again is a person who asked to quit once more.
@@ -31,17 +31,17 @@ type quitGate struct {
 	stopNow func()
 	// idle says that prepare and drain have nothing to do.
 	idle func() bool
-	// declined hears that the person took a quit back.
-	declined func()
-	// tell says to the person, in the app, why a quit that they asked for did not happen.
-	tell   func(resourcev2.ActivityPresentation) error
-	drain  func()
-	resume func()
+	// Declined hears that the person took a quit back.
+	Declined func()
+	// Tell says to the person, in the app, why a quit that they asked for did not happen.
+	Tell   func(resourcev2.ActivityPresentation) error
+	Drain  func()
+	Resume func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
-	// abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
-	abandon func(during string)
+	// Abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
+	Abandon func(during string)
 
 	mu    sync.Mutex
 	state quitState
@@ -50,8 +50,8 @@ type quitGate struct {
 	// started is closed once the application runs. A signal that comes before waits for it: nothing can quit the application yet.
 	started chan struct{}
 	start   sync.Once
-	// save writes, at a signal, what the ordered way would write at its end.
-	save func()
+	// Save writes, at a signal, what the ordered way would write at its end.
+	Save func()
 	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
 	unready atomic.Bool
 	exit    func()
@@ -72,36 +72,36 @@ const (
 	quitReady
 )
 
-// signalQuitLimit is how long the quit that a signal asks for may take in all, and the process ends here when it has not. What that quit
+// SignalLimit is how long the quit that a signal asks for may take in all, and the process ends here when it has not. What that quit
 // runs has bounds of its own, which in a row come to 15 s: the running operations 4 s (systemQuitLimit), the MCP server 5 s, then the
 // plugins (5 s for all their remote work, the ending of credential leases in it) and the terminals (5 s) side by side, and 1 s for
 // telemetry. Not bounded by themselves: the controllers' own steps of a plugin's stop and the plugins' lifecycle locks.
-const signalQuitLimit = 20 * time.Second
+const SignalLimit = 20 * time.Second
 
 // abandonLimit is how long the last words of an abandoned quit may take.
 const abandonLimit = 2 * time.Second
 
-// beforeExit names what a signal that ends the process before the gate stands must close first.
-func (q *quitGate) beforeExit(closing func()) { q.closing.Store(&closing) }
+// BeforeExit names what a signal that ends the process before the gate stands must close first.
+func (q *Gate) BeforeExit(closing func()) { q.closing.Store(&closing) }
 
-// stand says that all a quit runs is there.
-func (q *quitGate) stand() { q.unready.Store(false) }
+// Stand says that all a quit runs is there.
+func (q *Gate) Stand() { q.unready.Store(false) }
 
-// running says that the application runs. A platform can say so again: GTK's "activate" comes with another launch too.
-func (q *quitGate) running() { q.start.Do(func() { close(q.started) }) }
+// Running says that the application runs. A platform can say so again: GTK's "activate" comes with another launch too.
+func (q *Gate) Running() { q.start.Do(func() { close(q.started) }) }
 
 // takeSignals has the gate, and not Wails, hear SIGTERM and SIGINT: the quit that Wails makes of one looks like a person's. Until the
 // gate stands, one ends the process: a start that hangs must not ignore it.
-func (q *quitGate) takeSignals(options *application.Options) {
+func (q *Gate) takeSignals(options *application.Options) {
 	options.DisableDefaultSignalHandler = true
 	q.unready.Store(true)
 	signal.Notify(q.signals, os.Interrupt, syscall.SIGTERM)
 	go q.hear()
 }
 
-// endNow says what held a quit, ends what would outlive it and exits, in abandonLimit whether or not the first two came to an end: a disk
+// EndNow says what held a quit, ends what would outlive it and exits, in abandonLimit whether or not the first two came to an end: a disk
 // that hangs holds a log line, and the records that the ending of processes is locked behind.
-func endNow(report, kill, exit func()) {
+func EndNow(report, kill, exit func()) {
 	var last sync.WaitGroup
 	last.Go(report)
 	last.Go(kill)
@@ -117,25 +117,25 @@ func endNow(report, kill, exit func()) {
 	exit()
 }
 
-// leaving says that a quit is under way that nobody can take back any more.
-func (q *quitGate) leaving() bool {
+// Leaving says that a quit is under way that nobody can take back any more.
+func (q *Gate) Leaving() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.state == quitDraining || q.state == quitReady
 }
 
-// bySystem says that the system asked for a quit, by a signal or a session's end: nothing may start the app again after it.
-func (q *quitGate) bySystem() bool { return q.system.Load() }
+// BySystem says that the system asked for a quit, by a signal or a session's end: nothing may start the app again after it.
+func (q *Gate) BySystem() bool { return q.system.Load() }
 
-// at says what the quit is doing now.
-func (q *quitGate) at(doing string) {
+// At says what the quit is doing now.
+func (q *Gate) At(doing string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.doing = doing
 }
 
-func newQuitGate(approve func() bool) *quitGate {
-	q := new(quitGate)
+func newQuitGate(approve func() bool) *Gate {
+	q := new(Gate)
 	q.approve = approve
 	q.again = make(chan struct{})
 	q.started = make(chan struct{})
@@ -144,7 +144,7 @@ func newQuitGate(approve func() bool) *quitGate {
 	return q
 }
 
-func (q *quitGate) shouldQuit(systemRequest bool) bool {
+func (q *Gate) shouldQuit(systemRequest bool) bool {
 	q.mu.Lock()
 	state, hurry := q.state, q.hurry
 	q.mu.Unlock()
@@ -188,7 +188,7 @@ func (q *quitGate) shouldQuit(systemRequest bool) bool {
 }
 
 // begin prepares the quit and asks Wails for it again. With urgent it asks no person, and ends a question or a wait that is open.
-func (q *quitGate) begin(urgent bool) {
+func (q *Gate) begin(urgent bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.state != quitIdle {
@@ -205,12 +205,12 @@ func (q *quitGate) begin(urgent bool) {
 	go q.quit(ctx)
 }
 
-func (q *quitGate) quit(ctx context.Context) {
+func (q *Gate) quit(ctx context.Context) {
 	if ctx.Err() != nil && q.started != nil {
-		q.at("waiting for the application to start")
+		q.At("waiting for the application to start")
 		<-q.started
 	}
-	q.at("asking about the running operations")
+	q.At("asking about the running operations")
 	allowed := q.prepare == nil || ctx.Err() == nil && q.prepare(ctx, q.again)
 	q.mu.Lock()
 	urgent := ctx.Err() != nil
@@ -229,28 +229,28 @@ func (q *quitGate) quit(ctx context.Context) {
 		return
 	}
 	if urgent && q.stopNow != nil {
-		q.at("stopping the running operations")
+		q.At("stopping the running operations")
 		q.stopNow()
 	}
-	if q.drain != nil {
-		q.drain()
+	if q.Drain != nil {
+		q.Drain()
 	}
 	q.mu.Lock()
 	q.state = quitReady
 	q.doing = "closing the application"
 	q.mu.Unlock()
-	q.resume()
+	q.Resume()
 }
 
 // systemQuitLimit is what a logout, a restart or a shutdown waits for operations that were asked to stop. macOS asks the person about an
 // app that takes long, and Windows ends one after five seconds.
 const systemQuitLimit = 4 * time.Second
 
-// guard has a quit ask about the operations it would cut off. Where no window can ask, they are stopped and the quit goes on, unless
+// Guard has a quit ask about the operations it would cut off. Where no window can ask, they are stopped and the quit goes on, unless
 // something is unsaved: then the app stays open. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
 // that Wails makes of the first one looks like a person's, and it makes none of the next.
-func (q *quitGate) guard(endings *actions.Endings) {
-	q.idle = func() bool { return q.drain == nil && endings.EndIdle() }
+func (q *Gate) Guard(endings *actions.Endings) {
+	q.idle = func() bool { return q.Drain == nil && endings.EndIdle() }
 	q.stopNow = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), systemQuitLimit)
 		defer cancel()
@@ -259,12 +259,12 @@ func (q *quitGate) guard(endings *actions.Endings) {
 	q.prepare = func(ctx context.Context, again <-chan struct{}) bool {
 		var everything actions.EndScope
 		_, err := endings.Prepare(ctx, actions.Ending{Scope: everything, Verb: "Quit", Do: "quit", Certain: true}, again)
-		if err != nil && ctx.Err() == nil && q.declined != nil {
-			q.declined()
+		if err != nil && ctx.Err() == nil && q.Declined != nil {
+			q.Declined()
 		}
-		if err != nil && ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
+		if err != nil && ctx.Err() == nil && q.Tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
 			// A message that cannot be kept changes nothing: the app stays open all the same.
-			_ = q.tell(notQuit(endings.Unsaved()))
+			_ = q.Tell(notQuit(endings.Unsaved()))
 		}
 		return err == nil
 	}
@@ -290,7 +290,7 @@ func notQuit(unsaved []actions.Draft) resourcev2.ActivityPresentation {
 	return said
 }
 
-func (q *quitGate) hear() {
+func (q *Gate) hear() {
 	var bound sync.Once
 	for range q.signals {
 		if q.unready.Load() {
@@ -303,17 +303,17 @@ func (q *quitGate) hear() {
 		q.system.Store(true)
 		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
 		bound.Do(func() {
-			if q.save != nil {
-				go q.save()
+			if q.Save != nil {
+				go q.Save()
 			}
-			time.AfterFunc(signalQuitLimit, func() {
-				if q.abandon == nil {
+			time.AfterFunc(SignalLimit, func() {
+				if q.Abandon == nil {
 					return
 				}
 				q.mu.Lock()
 				doing := q.doing
 				q.mu.Unlock()
-				q.abandon(doing)
+				q.Abandon(doing)
 			})
 		})
 		q.begin(true)

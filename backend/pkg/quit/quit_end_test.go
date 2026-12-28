@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"context"
@@ -26,16 +26,16 @@ func TestQuitEndClosesTheCrashMarkerFirstAndOnce(t *testing.T) {
 
 	var order []string
 	var options application.Options
-	end := installQuitEnd(&options, capture)
-	end.closeDiagnostics = func() {
+	end := InstallEnd(&options, capture)
+	end.CloseDiagnostics = func() {
 		require.NoFileExists(t, marker)
 		order = append(order, "diagnostics")
 	}
-	end.confirm = func() { order = append(order, "supervisor") }
+	end.Confirm = func() { order = append(order, "supervisor") }
 	require.FileExists(t, marker, "a hang or a kill while the services stop must still be reported")
 	options.PostShutdown()
 	// Where app.Run returns, main runs it again after Wails has.
-	end.run()
+	end.Run()
 	require.Equal(t, []string{"diagnostics", "supervisor"}, order)
 }
 
@@ -73,15 +73,15 @@ func TestQuitEndDoesNotWaitForAnExporterThatNeverAnswers(t *testing.T) {
 		exporter := silentExporter{release: make(chan struct{})}
 		service.SetRemote(exporter)
 		confirmed, closed := false, make(chan struct{})
-		end := quitEnd{
-			closeDiagnostics: func() {
+		end := End{
+			CloseDiagnostics: func() {
 				defer close(closed)
 				_ = service.Close()
 			},
-			confirm: func() { confirmed = true },
+			Confirm: func() { confirmed = true },
 		}
 		start := time.Now()
-		end.run()
+		end.Run()
 		require.Equal(t, diagnosticsCloseLimit, time.Since(start))
 		require.True(t, confirmed)
 		close(exporter.release)

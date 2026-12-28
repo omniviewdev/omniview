@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"context"
@@ -14,8 +14,8 @@ type countedQuestions struct {
 	open atomic.Int32
 }
 
-// countQuestions has the questions asked of presenter counted. A build with no window to ask in has none, and none open.
-func countQuestions(presenter consent.Presenter) (consent.Presenter, func() int) {
+// CountQuestions has the questions asked of presenter counted. A build with no window to ask in has none, and none open.
+func CountQuestions(presenter consent.Presenter) (consent.Presenter, func() int) {
 	if presenter == nil {
 		return nil, func() int { return 0 }
 	}
