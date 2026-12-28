@@ -1,4 +1,4 @@
-package main
+package notices
 
 import (
 	"context"
@@ -50,7 +50,7 @@ func (c *aCenter) Clear()               { c.cleared++ }
 
 type aDesk struct {
 	center  *aCenter
-	notices *osNotices
+	notices *System
 	runs    *activity.Service
 
 	mu       sync.Mutex
@@ -66,7 +66,7 @@ func (d *aDesk) set(on bool)     { d.mu.Lock(); defer d.mu.Unlock(); d.on = on }
 
 // commit is what the settings do with a switch that a person turned.
 func (d *aDesk) commit(next func(context.Context, map[string]any) error, on bool) error {
-	err := d.notices.before(next)(context.Background(), map[string]any{systemNoticesSetting: on})
+	err := d.notices.Before(next)(context.Background(), map[string]any{Setting: on})
 	if err == nil {
 		d.set(on)
 	}
@@ -83,15 +83,15 @@ func atDesk(t *testing.T, on, allowed bool, test func(t *testing.T, d *aDesk)) {
 		runs, err := activity.NewService(state.RootDir(), nil)
 		require.NoError(t, err)
 		d := &aDesk{center: &aCenter{allowed: allowed}, runs: runs, on: on, window: window.MainWindowName}
-		d.notices = newOSNotices(func(pressed func(string)) osnotice.Center { d.center.pressed = pressed; return d.center }, osNoticesHost{
-			runs: runs, isOn: d.isOn, turnOff: func() error { d.set(false); return nil },
-			place:    func(string, string) string { return "" },
-			question: func(id string) (bool, bool) { d.add("question " + id); return id == d.question, false },
-			windowOf: func(string) string { return d.window },
-			focus:    func(name string) error { d.add("focus " + name); return nil },
-			tell:     func(event string) { d.add(event) },
+		d.notices = New(func(pressed func(string)) osnotice.Center { d.center.pressed = pressed; return d.center }, Host{
+			Runs: runs, IsOn: d.isOn, TurnOff: func() error { d.set(false); return nil },
+			Place:    func(string, string) string { return "" },
+			Question: func(id string) (bool, bool) { d.add("question " + id); return id == d.question, false },
+			WindowOf: func(string) string { return d.window },
+			Focus:    func(name string) error { d.add("focus " + name); return nil },
+			Tell:     func(event string) { d.add(event) },
 		})
-		defer func() { d.notices.close(); require.NoError(t, runs.Shutdown()) }()
+		defer func() { d.notices.Close(); require.NoError(t, runs.Shutdown()) }()
 		synctest.Wait()
 		test(t, d)
 	})
@@ -100,9 +100,9 @@ func atDesk(t *testing.T, on, allowed bool, test func(t *testing.T, d *aDesk)) {
 func TestThePermissionIsAskedByThePressOfTheSwitchAlone(t *testing.T) {
 	atDesk(t, false, false, func(t *testing.T, d *aDesk) {
 		d.center.watch()
-		d.notices.changed()
+		d.notices.Changed()
 		synctest.Wait()
-		require.NoError(t, d.notices.before(none)(t.Context(), map[string]any{"notifications.toastDuration": 5}))
+		require.NoError(t, d.notices.Before(none)(t.Context(), map[string]any{"notifications.toastDuration": 5}))
 		require.NoError(t, d.commit(none, false))
 		require.Zero(t, d.center.asked)
 
@@ -133,9 +133,9 @@ func TestAnErrorAfterAnEarlierNoIsThatNo(t *testing.T) {
 
 func TestTheRunOfAWindowThatHasNoRunsOpensInTheMainOne(t *testing.T) {
 	kinds := []window.Info{{Name: "main", Kind: window.KindWorkspace}, {Name: "second", Kind: window.KindWorkspace}, {Name: window.SettingsWindowName, Kind: window.KindSettings}}
-	require.Equal(t, "second", workspaceOf("second", kinds))
+	require.Equal(t, "second", WorkspaceOf("second", kinds))
 	for _, name := range []string{window.SettingsWindowName, "closed", ""} {
-		require.Equal(t, window.MainWindowName, workspaceOf(name, kinds))
+		require.Equal(t, window.MainWindowName, WorkspaceOf(name, kinds))
 	}
 }
 
@@ -160,7 +160,7 @@ func TestAPressLeadsToTheRunOnceThereAreWindows(t *testing.T) {
 		go d.center.pressed("run:a")
 		synctest.Wait()
 		require.Empty(t, d.did, "the press started the application")
-		d.notices.windowsReady()
+		d.notices.WindowsReady()
 		synctest.Wait()
 		require.Equal(t, []string{"focus main", openedEvent}, d.did)
 
@@ -172,7 +172,7 @@ func TestAPressLeadsToTheRunOnceThereAreWindows(t *testing.T) {
 
 func TestAPressOnAQuestionLeadsToItAndAnswersNothing(t *testing.T) {
 	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
-		d.notices.windowsReady()
+		d.notices.WindowsReady()
 		require.NoError(t, d.runs.ActivateProducer("native:alpha"))
 		run, err := d.runs.BeginOwnedTask("native:alpha", sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}, nil)
 		require.NoError(t, err)
@@ -191,7 +191,7 @@ func TestAPressOnAQuestionLeadsToItAndAnswersNothing(t *testing.T) {
 // The window of a question is a process of its own. One that asks for the front before the system has brought the application there loses it to the application.
 func TestAPressOnAQuestionWaitsForTheApplicationToBeInFront(t *testing.T) {
 	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
-		d.notices.windowsReady()
+		d.notices.WindowsReady()
 		require.NoError(t, d.runs.ActivateProducer("native:alpha"))
 		run, err := d.runs.BeginOwnedTask("native:alpha", sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}, nil)
 		require.NoError(t, err)
@@ -217,7 +217,7 @@ func TestAPressOnAQuestionWaitsForTheApplicationToBeInFront(t *testing.T) {
 
 func TestAPressLeadsNowhereOnceTheApplicationEnds(t *testing.T) {
 	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
-		d.notices.windowsReady()
+		d.notices.WindowsReady()
 		require.NoError(t, d.runs.ActivateProducer("native:alpha"))
 		run, err := d.runs.BeginOwnedTask("native:alpha", sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}, nil)
 		require.NoError(t, err)
@@ -227,7 +227,7 @@ func TestAPressLeadsNowhereOnceTheApplicationEnds(t *testing.T) {
 		go func() { d.center.pressed("run:" + run.ID + ":asks"); close(waits) }()
 		time.Sleep(arrival / 2)
 		began := time.Now()
-		d.notices.close()
+		d.notices.Close()
 		<-waits
 		require.Less(t, time.Since(began), arrival/4, "it does not wait on")
 		d.center.pressed("run:a")
@@ -236,20 +236,20 @@ func TestAPressLeadsNowhereOnceTheApplicationEnds(t *testing.T) {
 	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
 		go d.center.pressed("run:a")
 		synctest.Wait()
-		d.notices.close()
+		d.notices.Close()
 		synctest.Wait()
-		d.notices.windowsReady()
+		d.notices.WindowsReady()
 		synctest.Wait()
 		require.Empty(t, d.did, "it ended before there were windows")
 	})
 }
 
 func TestABuildWithoutNotificationsHasNone(t *testing.T) {
-	var o *osNotices
-	o.changed()
-	o.windowsReady()
-	o.close()
-	require.ErrorIs(t, o.before(none)(t.Context(), map[string]any{systemNoticesSetting: true}), errNoNotices)
-	require.NoError(t, o.before(none)(t.Context(), map[string]any{systemNoticesSetting: false}))
-	require.Nil(t, newOSNotices(func(func(string)) osnotice.Center { return nil }, osNoticesHost{}))
+	var o *System
+	o.Changed()
+	o.WindowsReady()
+	o.Close()
+	require.ErrorIs(t, o.Before(none)(t.Context(), map[string]any{Setting: true}), errNoNotices)
+	require.NoError(t, o.Before(none)(t.Context(), map[string]any{Setting: false}))
+	require.Nil(t, New(func(func(string)) osnotice.Center { return nil }, Host{}))
 }
