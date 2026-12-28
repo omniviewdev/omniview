@@ -29,15 +29,23 @@ export type MeterStripProps = {
   readonly items: readonly MeterStripItem[];
 } & DataAttributes;
 
-function Item({ item: { label, value, references = [], format, age, pending, note } }: { readonly item: MeterStripItem }) {
+function Item({
+  item: { label, value, references = [], format, age, pending, note },
+}: {
+  readonly item: MeterStripItem;
+}) {
   const known = value !== undefined && Number.isFinite(value);
   const { max, parts, marks, end, cap } = usageScale(value, references, format);
   const share = parts[0]?.label;
   // With a value the share names the scale, so what follows it is what else bounds the amount: the marks before the ceiling's.
-  const words = note ?? (share === undefined
-    ? references.filter((reference) => reference.value > 0 && Number.isFinite(reference.value)).map((reference) => `${reference.name} ${format(reference.value)}`)
-    : [share, ...(marks ?? []).slice(0, -1).map((mark) => mark.label)]
-  ).join(' · ');
+  const words =
+    note ??
+    (share === undefined
+      ? references
+          .filter((reference) => reference.value > 0 && Number.isFinite(reference.value))
+          .map((reference) => `${reference.name} ${format(reference.value)}`)
+      : [share, ...(marks ?? []).slice(0, -1).map((mark) => mark.label)]
+    ).join(' · ');
 
   return (
     <div className={styles.item} data-ov-part="meter-strip-item">
@@ -55,7 +63,11 @@ function Item({ item: { label, value, references = [], format, age, pending, not
         end={end}
         cap={cap}
       />
-      <span {...dataAttributes(tip(words))} className={styles.words} data-ov-part="meter-strip-words">
+      <span
+        {...dataAttributes(tip(words))}
+        className={styles.words}
+        data-ov-part="meter-strip-words"
+      >
         {words}
       </span>
     </div>
@@ -74,7 +86,13 @@ export function MeterStrip({ label, items, ...rest }: MeterStripProps) {
   }
 
   return (
-    <div {...dataAttributes(rest)} className={styles.strip} role="group" aria-label={label} data-ov-part="meter-strip">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.strip}
+      role="group"
+      aria-label={label}
+      data-ov-part="meter-strip"
+    >
       {items.map((item) => (
         <Item key={item.id} item={item} />
       ))}

@@ -2,10 +2,21 @@ import { isIconName, type FacetVisual, type KindTileTone, type StatusRole } from
 
 // The static check of a list page's filter catalog, as admission reads it: only the declaration is inspected, and no row reader is ever invoked. The host's compile, match and memory code for the same catalog lives in the host (`ui-next/page/listFilters.ts`).
 
-const TONES = { neutral: true, orange: true, green: true, blue: true, purple: true, pink: true, red: true, teal: true } satisfies Record<KindTileTone, true>;
-const isTone = (value: unknown): boolean => typeof value === 'string' && Object.hasOwn(TONES, value);
+const TONES = {
+  neutral: true,
+  orange: true,
+  green: true,
+  blue: true,
+  purple: true,
+  pink: true,
+  red: true,
+  teal: true,
+} satisfies Record<KindTileTone, true>;
+const isTone = (value: unknown): boolean =>
+  typeof value === 'string' && Object.hasOwn(TONES, value);
 
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!isObject(value) || Array.isArray(value)) {
@@ -16,25 +27,41 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
 
 const facetStatusRoles = {
-  healthy: true, running: true, progress: true, attention: true, error: true, stopped: true, info: true,
+  healthy: true,
+  running: true,
+  progress: true,
+  attention: true,
+  error: true,
+  stopped: true,
+  info: true,
 } satisfies Record<StatusRole, true>;
 
-function hasDataMember(value: Record<string, unknown> | readonly unknown[], member: PropertyKey): boolean {
+function hasDataMember(
+  value: Record<string, unknown> | readonly unknown[],
+  member: PropertyKey,
+): boolean {
   const descriptor = Object.getOwnPropertyDescriptor(value, member);
   return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value');
 }
 
 function hasDataMembers(value: Record<string, unknown>, members: readonly string[]): boolean {
-  return Reflect.ownKeys(value).length === members.length && members.every(member => hasDataMember(value, member));
+  return (
+    Reflect.ownKeys(value).length === members.length &&
+    members.every((member) => hasDataMember(value, member))
+  );
 }
 
 /** Admission and later array operations must see the same indexed data. */
 function isDataArray(value: unknown): value is readonly unknown[] {
-  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype ||
-      Reflect.ownKeys(value).length !== value.length + 1) {
+  if (
+    !Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Array.prototype ||
+    Reflect.ownKeys(value).length !== value.length + 1
+  ) {
     return false;
   }
 
@@ -55,15 +82,23 @@ function isFacetVisual(value: unknown): value is FacetVisual {
   // A plugin's filter carries no `image`: the host draws a plugin's mark by the rail's own rule (the image the host serves for it), and an image that a plugin named would be drawn as a plugin's mark, its own or another's.
   if (Object.hasOwn(value, 'icon')) {
     const tinted = Object.hasOwn(value, 'tone');
-    return hasDataMembers(value, tinted ? ['icon', 'tone'] : ['icon']) &&
-      typeof value.icon === 'string' && isIconName(value.icon) &&
-      (!tinted || value.tone === undefined || isTone(value.tone));
+    return (
+      hasDataMembers(value, tinted ? ['icon', 'tone'] : ['icon']) &&
+      typeof value.icon === 'string' &&
+      isIconName(value.icon) &&
+      (!tinted || value.tone === undefined || isTone(value.tone))
+    );
   }
 
   const queued = Object.hasOwn(value, 'queued');
-  return hasDataMembers(value, queued ? ['role', 'queued'] : ['role']) &&
-    typeof value.role === 'string' && Object.hasOwn(facetStatusRoles, value.role) &&
-    (!queued || value.queued === undefined || (value.role === 'progress' && typeof value.queued === 'boolean'));
+  return (
+    hasDataMembers(value, queued ? ['role', 'queued'] : ['role']) &&
+    typeof value.role === 'string' &&
+    Object.hasOwn(facetStatusRoles, value.role) &&
+    (!queued ||
+      value.queued === undefined ||
+      (value.role === 'progress' && typeof value.queued === 'boolean'))
+  );
 }
 
 function hasFacetMembers(value: Record<string, unknown>, ...members: string[]): boolean {
@@ -77,9 +112,11 @@ function hasFacetMembers(value: Record<string, unknown>, ...members: string[]): 
     members.push('visual');
   }
 
-  return hasDataMembers(value, members) &&
+  return (
+    hasDataMembers(value, members) &&
     (!described || value.description === undefined || isText(value.description)) &&
-    (!illustrated || value.visual === undefined || isFacetVisual(value.visual));
+    (!illustrated || value.visual === undefined || isFacetVisual(value.visual))
+  );
 }
 
 /** Inspect only the static declaration. Admission never invokes a row reader. */
@@ -89,7 +126,13 @@ export function isListFilterCatalog(value: unknown): boolean {
   }
 
   // A member the catalog does not know is left alone, as the rest of a definition is: only what the host reads must be plain data.
-  if (!hasDataMember(value, 'fields') || ['primary', 'pinned'].some(member => Object.hasOwn(value, member) && !hasDataMember(value, member)) || !isDataArray(value.fields)) {
+  if (
+    !hasDataMember(value, 'fields') ||
+    ['primary', 'pinned'].some(
+      (member) => Object.hasOwn(value, member) && !hasDataMember(value, member),
+    ) ||
+    !isDataArray(value.fields)
+  ) {
     return false;
   }
 
@@ -99,8 +142,14 @@ export function isListFilterCatalog(value: unknown): boolean {
       return false;
     }
 
-    const members = field.kind === 'string' ? ['suggest'] : field.kind === 'choice' ? ['options'] :
-      field.kind === 'keyed' ? ['keys', 'keyMode'] : undefined;
+    const members =
+      field.kind === 'string'
+        ? ['suggest']
+        : field.kind === 'choice'
+          ? ['options']
+          : field.kind === 'keyed'
+            ? ['keys', 'keyMode']
+            : undefined;
     if (members === undefined) {
       return false;
     }
@@ -110,8 +159,13 @@ export function isListFilterCatalog(value: unknown): boolean {
       members.push('aliases');
     }
 
-    if (!hasFacetMembers(field, 'id', 'label', 'kind', 'read', ...members) ||
-        !isText(field.id) || !isText(field.label) || typeof field.read !== 'function' || domains.has(field.id)) {
+    if (
+      !hasFacetMembers(field, 'id', 'label', 'kind', 'read', ...members) ||
+      !isText(field.id) ||
+      !isText(field.label) ||
+      typeof field.read !== 'function' ||
+      domains.has(field.id)
+    ) {
       return false;
     }
 
@@ -138,7 +192,13 @@ export function isListFilterCatalog(value: unknown): boolean {
 
       const choices = new Set<string>();
       for (const option of field.options) {
-        if (!isPlainObject(option) || !hasFacetMembers(option, 'value', 'label') || !isText(option.value) || !isText(option.label) || choices.has(option.value)) {
+        if (
+          !isPlainObject(option) ||
+          !hasFacetMembers(option, 'value', 'label') ||
+          !isText(option.value) ||
+          !isText(option.label) ||
+          choices.has(option.value)
+        ) {
           return false;
         }
 

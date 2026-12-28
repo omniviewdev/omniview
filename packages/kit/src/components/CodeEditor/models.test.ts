@@ -8,14 +8,16 @@ const vendor = vi.hoisted(() => {
     let value = initial;
     let version = 1;
     const text = {
-      uri, language,
+      uri,
+      language,
       getValue: vi.fn(() => value),
       getVersionId: () => version,
       setValue(next: string) {
-        value = next; version++; 
+        value = next;
+        version++;
       },
       dispose() {
-        open.delete(text); 
+        open.delete(text);
       },
     };
     open.add(text);
@@ -23,19 +25,26 @@ const vendor = vi.hoisted(() => {
   });
   return { model, open };
 });
-vi.mock('monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js', () => ({ StandaloneServices: { get: () => ({ removeElements: () => undefined }) } }));
-// eslint-disable-next-line @typescript-eslint/naming-convention -- the engine's name of its service
-vi.mock('monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js', () => ({ IUndoRedoService: {} }));
+vi.mock('monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js', () => ({
+  StandaloneServices: { get: () => ({ removeElements: () => undefined }) },
+}));
+vi.mock('monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js', () => ({
+  // oxlint-disable-next-line conventions/naming-convention -- the engine's name of its service
+  IUndoRedoService: {},
+}));
 vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
   editor: {
     createModel: vendor.model,
     setModelLanguage: (model: { language: string }, language: string) => {
-      model.language = language; 
+      model.language = language;
     },
   },
-  Uri: { from: ({ scheme, authority, path }: { scheme: string; authority: string; path: string }) => ({
-    scheme, toString: () => `${scheme}://${authority}${path}`,
-  }) },
+  Uri: {
+    from: ({ scheme, authority, path }: { scheme: string; authority: string; path: string }) => ({
+      scheme,
+      toString: () => `${scheme}://${authority}${path}`,
+    }),
+  },
 }));
 
 const definitions = {
@@ -102,7 +111,9 @@ describe('editor leases', () => {
   it('does not register a network ref from a subschema and does not treat example data as a schema', async () => {
     const update = vi.fn();
     const model = createModels(update).acquire({}, 'source', 'document.json', 'json', '{}');
-    expect(model.configure('json', { allOf: [{ $ref: 'https://example.invalid/schema' }] })).toBe(false);
+    expect(model.configure('json', { allOf: [{ $ref: 'https://example.invalid/schema' }] })).toBe(
+      false,
+    );
     await Promise.resolve();
     expect(update).not.toHaveBeenCalled();
     const local = { type: 'object', example: { $ref: 'https://example.invalid/schema' } };
@@ -113,7 +124,13 @@ describe('editor leases', () => {
   });
   it('holds plain text as plain text, and applies no schema to it: one that is given is said to be unusable, and nothing is registered', async () => {
     const update = vi.fn();
-    const text = createModels(update).acquire({}, 'source', 'statement', 'text', 'MATCH (n) RETURN n');
+    const text = createModels(update).acquire(
+      {},
+      'source',
+      'statement',
+      'text',
+      'MATCH (n) RETURN n',
+    );
     await Promise.resolve();
 
     expect(text.model).toMatchObject({ language: 'plaintext' });

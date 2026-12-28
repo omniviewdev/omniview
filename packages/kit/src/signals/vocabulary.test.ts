@@ -46,6 +46,8 @@ describe('signal vocabulary', () => {
   });
 
   it('lists every dimension that a unit has', () => {
-    expect(new Set<string>(UNITS.map((unit) => unit.dimension))).toEqual(new Set<string>(UNIT_DIMENSIONS));
+    expect(new Set<string>(UNITS.map((unit) => unit.dimension))).toEqual(
+      new Set<string>(UNIT_DIMENSIONS),
+    );
   });
 });

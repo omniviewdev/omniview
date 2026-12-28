@@ -5,7 +5,18 @@ import type { NoticeInput, RunRow } from './types';
 // The second source of the toasts and the list (`store.drawRuns`): the rows of runs that the activity service keeps, drawn as every other record, and read, cleared and brought back there.
 
 const run = (id: string, more: Partial<RunRow> = {}): RunRow => ({
-  id, source: 'host', title: `Upgrade ${id}`, detail: 'Failed · Cloud', severity: 'error', at: START, read: false, asks: false, rank: 3, toastOnly: false, actions: [{ route: { plugin: 'host', contribution: 'operations', params: { id } } }], ...more,
+  id,
+  source: 'host',
+  title: `Upgrade ${id}`,
+  detail: 'Failed · Cloud',
+  severity: 'error',
+  at: START,
+  read: false,
+  asks: false,
+  rank: 3,
+  toastOnly: false,
+  actions: [{ route: { plugin: 'host', contribution: 'operations', params: { id } } }],
+  ...more,
 });
 
 function drawn(...first: readonly RunRow[]) {
@@ -24,7 +35,9 @@ function drawn(...first: readonly RunRow[]) {
     ...calls,
   });
   return {
-    ...f, ...calls, stop,
+    ...f,
+    ...calls,
+    stop,
     say: (...next: readonly RunRow[]) => {
       rows = next;
       heard.forEach((listener) => {
@@ -32,7 +45,10 @@ function drawn(...first: readonly RunRow[]) {
       });
     },
     titles: () => f.store.getSnapshot().recent.map(({ title }) => title),
-    toasts: () => f.store.getSnapshot().toasts.items.map(({ record, summary }) => record?.title ?? summary?.count),
+    toasts: () =>
+      f.store
+        .getSnapshot()
+        .toasts.items.map(({ record, summary }) => record?.title ?? summary?.count),
   };
 }
 
@@ -42,8 +58,18 @@ describe('the runs among the notices', () => {
     f.store.notify({ title: 'First' });
     await f.clock.advance(2000);
     f.store.notify({ title: 'Third' });
-    f.say(run('second', { at: START + 1000 }), run('last', { at: START + 3000 }), run('oldest', { at: START - 1 }));
-    expect(f.titles()).toEqual(['Upgrade last', 'Third', 'Upgrade second', 'First', 'Upgrade oldest']);
+    f.say(
+      run('second', { at: START + 1000 }),
+      run('last', { at: START + 3000 }),
+      run('oldest', { at: START - 1 }),
+    );
+    expect(f.titles()).toEqual([
+      'Upgrade last',
+      'Third',
+      'Upgrade second',
+      'First',
+      'Upgrade oldest',
+    ]);
     expect([f.store.getSnapshot().bell.errors, f.toasts()]).toEqual([3, ['First', 'Third']]);
     f.store.toastRun('last');
     expect(f.toasts()).toEqual(['First', 'Third', 'Upgrade last']);
@@ -90,7 +116,9 @@ describe('the runs among the notices', () => {
     const f = drawn(run('a'));
     f.store.toastRun('a');
     f.say(run('a', { detail: 'Failed · Cloud: exit status 1' }));
-    expect(f.store.getSnapshot().toasts.items.map(({ record }) => record?.text)).toEqual(['Failed · Cloud: exit status 1']);
+    expect(f.store.getSnapshot().toasts.items.map(({ record }) => record?.text)).toEqual([
+      'Failed · Cloud: exit status 1',
+    ]);
     f.say(run('a', { read: true }));
     expect(f.toasts()).toEqual([]);
     expect(f.read).not.toHaveBeenCalled();
@@ -115,14 +143,33 @@ describe('the runs among the notices', () => {
 
   it('ask until they are answered, whatever their source, which no notice of a plugin can', async () => {
     const answer = vi.fn();
-    const f = drawn(run('a', { source: 'cloud', severity: 'info', asks: true, actions: [{ id: 'answer', label: 'Answer', run: answer }] }));
+    const f = drawn(
+      run('a', {
+        source: 'cloud',
+        severity: 'info',
+        asks: true,
+        actions: [{ id: 'answer', label: 'Answer', run: answer }],
+      }),
+    );
     f.store.toastRun('a');
     const claims = { id: 'b', toastOnly: true, asks: true, source: 'host' };
-    const forged: NoticeInput = { title: 'Mine', severity: 'info', ...claims, actions: [{ id: 'go', label: 'Go', run: answer }] };
+    const forged: NoticeInput = {
+      title: 'Mine',
+      severity: 'info',
+      ...claims,
+      actions: [{ id: 'go', label: 'Go', run: answer }],
+    };
     const cloud = f.store.forSource('cloud');
     expect(Object.keys(cloud).sort()).toEqual(['fromError', 'notify', 'source']);
     cloud.notify(forged);
-    expect(f.store.getSnapshot().toasts.items.map(({ record, sticky }) => [record?.title, sticky, record?.run])).toEqual([['Mine', false, undefined], ['Upgrade a', true, 'a']]);
+    expect(
+      f.store
+        .getSnapshot()
+        .toasts.items.map(({ record, sticky }) => [record?.title, sticky, record?.run]),
+    ).toEqual([
+      ['Mine', false, undefined],
+      ['Upgrade a', true, 'a'],
+    ]);
     await f.clock.advance(60_000);
     expect(f.toasts()).toEqual(['Upgrade a']);
     f.store.run('run:a', 'answer');
@@ -132,8 +179,15 @@ describe('the runs among the notices', () => {
   });
 
   it('have their question in sight while others pour in, and closing the summary or reading the list does not take it away', () => {
-    const many = Array.from({ length: 50 }, (_, index) => run(String(index), { at: START + index + 1 }));
-    const question = run('q', { asks: true, severity: 'warning', at: START - 9 * 86_400_000, rank: 0 });
+    const many = Array.from({ length: 50 }, (_, index) =>
+      run(String(index), { at: START + index + 1 }),
+    );
+    const question = run('q', {
+      asks: true,
+      severity: 'warning',
+      at: START - 9 * 86_400_000,
+      rank: 0,
+    });
     const f = drawn(question);
     f.store.toastRun('q');
     f.say(question, ...many);
@@ -150,7 +204,9 @@ describe('the runs among the notices', () => {
   });
 
   it('do not lose the questions behind a summary of them', () => {
-    const many = Array.from({ length: 5 }, (_, index) => run(String(index), { asks: true, severity: 'warning', rank: 0 }));
+    const many = Array.from({ length: 5 }, (_, index) =>
+      run(String(index), { asks: true, severity: 'warning', rank: 0 }),
+    );
     const f = drawn(...many);
     many.forEach(({ id }) => {
       f.store.toastRun(id);
@@ -175,7 +231,11 @@ describe('the runs among the notices', () => {
     f.store.mute('cloud');
     f.store.toastRun('a');
     f.store.toastRun('b');
-    expect([f.toasts(), f.store.getSnapshot().counts.unread, f.titles().length]).toEqual([['Upgrade b'], 1, 2]);
+    expect([f.toasts(), f.store.getSnapshot().counts.unread, f.titles().length]).toEqual([
+      ['Upgrade b'],
+      1,
+      2,
+    ]);
     f.store.unmute('cloud');
     expect(f.toasts()).toEqual(['Upgrade b']);
   });
@@ -183,7 +243,11 @@ describe('the runs among the notices', () => {
   it('have no row for a success, whose toast goes by itself', async () => {
     const f = drawn(run('a', { severity: 'success', toastOnly: true }));
     f.store.toastRun('a');
-    expect([f.toasts(), f.titles(), f.store.getSnapshot().bell.unread]).toEqual([['Upgrade a'], [], 0]);
+    expect([f.toasts(), f.titles(), f.store.getSnapshot().bell.unread]).toEqual([
+      ['Upgrade a'],
+      [],
+      0,
+    ]);
     await f.clock.advance(8100);
     expect(f.toasts()).toEqual([]);
   });

@@ -5,7 +5,8 @@
  * (https://bugs.webkit.org/show_bug.cgi?id=317503); the emulator uses the two elements the same way. Only a Mac gets it: on Linux the emulator puts the selection, line breaks and all, in this field for the middle click.
  */
 export function lineInputDocument(page: Document): Document {
-  const createElement = (name: string, options?: ElementCreationOptions): HTMLElement => page.createElement(name === 'textarea' ? 'input' : name, options);
+  const createElement = (name: string, options?: ElementCreationOptions): HTMLElement =>
+    page.createElement(name === 'textarea' ? 'input' : name, options);
   return new Proxy(page, {
     get: (_, key) => {
       if (key === 'createElement') {
@@ -14,7 +15,7 @@ export function lineInputDocument(page: Document): Document {
 
       // The page's own members refuse to be called on the proxy.
       const value: unknown = Reflect.get(page, key, page);
-      return typeof value === 'function' ? value.bind(page) as unknown : value;
+      return typeof value === 'function' ? (value.bind(page) as unknown) : value;
     },
   });
 }

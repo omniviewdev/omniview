@@ -18,8 +18,14 @@ export async function renderLintCompiler(root: string): Promise<string> {
     },
   });
   const [bundle] = Array.isArray(result) ? result : [result];
-  const entry = bundle && 'output' in bundle && bundle.output.length === 1 ? bundle.output[0] : undefined;
-  if (entry?.type !== 'chunk' || !entry.isEntry || entry.imports.length !== 0 || entry.dynamicImports.length !== 0) {
+  const entry =
+    bundle && 'output' in bundle && bundle.output.length === 1 ? bundle.output[0] : undefined;
+  if (
+    entry?.type !== 'chunk' ||
+    !entry.isEntry ||
+    entry.imports.length !== 0 ||
+    entry.dynamicImports.length !== 0
+  ) {
     throw new Error('Theme lint compiler must bundle into one self-contained script');
   }
 

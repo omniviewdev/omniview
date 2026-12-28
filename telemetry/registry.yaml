@@ -1727,18 +1727,6 @@ spans:
     sources: [host]
     attributes: [omniview.report.mode, pyroscope.profile.id, session_id]
     note: one slowness capture, from the press that started it to the bundle built from it; carries the report.created event (plans/05 section 2.8)
-  exec.attach_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.AttachSession; the hub maps the name
-  exec.attach_terminal:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.AttachTerminal; the hub maps the name
   exec.channel_terminal_busy:
     owner: core
     expires: never
@@ -1775,48 +1763,18 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.CloseChannelTerminal; the hub maps the name
-  exec.close_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.CloseSession; the hub maps the name
-  exec.create_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.CreateSession; the hub maps the name
   exec.create_terminal:
     owner: core
     expires: never
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
     note: started as exec.CreateTerminal; the hub maps the name
-  exec.detach_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.DetachSession; the hub maps the name
-  exec.detach_terminal:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.DetachTerminal; the hub maps the name
   exec.dismiss_channel_terminal:
     owner: core
     expires: never
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.DismissChannelTerminal; the hub maps the name
-  exec.get_cwd:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.GetCwd; the hub maps the name
   exec.get_handler:
     owner: core
     expires: never
@@ -1847,36 +1805,18 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.GetPluginHandlers; the hub maps the name
-  exec.get_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.GetSession; the hub maps the name
   exec.has_plugin:
     owner: core
     expires: never
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.HasPlugin; the hub maps the name
-  exec.is_busy:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.IsBusy; the hub maps the name
   exec.list_plugins:
     owner: core
     expires: never
     sources: [host]
     attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
     note: started as exec.ListPlugins; the hub maps the name
-  exec.list_sessions:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id]
-    note: started as exec.ListSessions; the hub maps the name
   exec.on_plugin_destroy:
     owner: core
     expires: never
@@ -1907,30 +1847,6 @@ spans:
     sources: [host]
     attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
     note: started as exec.OpenNativeSession; the hub maps the name
-  exec.resize_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.ResizeSession; the hub maps the name
-  exec.resize_terminal:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.ResizeTerminal; the hub maps the name
-  exec.write_session:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.connection.present, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, session_id]
-    note: started as exec.WriteSession; the hub maps the name
-  exec.write_terminal:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, pyroscope.profile.id, session_id]
-    note: started as exec.WriteTerminal; the hub maps the name
   extension.confirm_command:
     owner: core
     expires: never

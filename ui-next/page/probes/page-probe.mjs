@@ -23,7 +23,19 @@
 // Tolerances: 1 px for a fixed size, 2 px for one that depends on its room or its text; a text box whose words differ from the mock's is compared by x, y
 // and height only. Exit code 1 when anything is outside them.
 import { ENGINES, VIEWPORTS } from '../../../packages/kit/probes/probe-lib.mjs';
-import { Report, buildFixture, diffRect, frameAdditions, openCase, readRects, reference, round2, serve, showKeys, sleep } from './lib.mjs';
+import {
+  Report,
+  buildFixture,
+  diffRect,
+  frameAdditions,
+  openCase,
+  readRects,
+  reference,
+  round2,
+  serve,
+  showKeys,
+  sleep,
+} from './lib.mjs';
 import { EPS, HEADER_PARTS, LIST_PARTS, OPERATIONS, frames, installSampler } from './shift.mjs';
 import { SORT_VIEWPORTS, perfStage, sortStage } from './sort.mjs';
 import { ABSENT, CHROME, compactList, GAPS, MOCK_RAIL, PAGE_RISE } from './targets.mjs';
@@ -31,7 +43,9 @@ import { ABSENT, CHROME, compactList, GAPS, MOCK_RAIL, PAGE_RISE } from './targe
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const stages = (process.env.STAGES ?? 'chrome,shift,sort,perf').split(',');
-const sortViewportNames = (process.env.SORT_VIEWPORTS ?? Object.keys(SORT_VIEWPORTS).join(',')).split(',');
+const sortViewportNames = (
+  process.env.SORT_VIEWPORTS ?? Object.keys(SORT_VIEWPORTS).join(',')
+).split(',');
 const QUIET = process.env.QUIET === '1';
 
 const report = new Report();
@@ -39,7 +53,8 @@ const say = report.line.bind(report);
 report.line = (where, target, mock, got, delta, status, note) => {
   if (QUIET && status === 'ok') {
     report.lines += 1;
-    if (typeof delta === 'number') report.worst.set(target, Math.max(report.worst.get(target) ?? 0, delta));
+    if (typeof delta === 'number')
+      report.worst.set(target, Math.max(report.worst.get(target) ?? 0, delta));
     return;
   }
 
@@ -52,20 +67,33 @@ function refOf(record, ref) {
   return ref.split('.').reduce((node, key) => node?.[key], record)?.r ?? null;
 }
 
-const specsOf = (targets) => targets.map((target) => ({ name: target.name, sel: target.sel, nth: target.nth, kind: target.kind }));
+const specsOf = (targets) =>
+  targets.map((target) => ({
+    name: target.name,
+    sel: target.sel,
+    nth: target.nth,
+    kind: target.kind,
+  }));
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* (a) The chrome of the list.                                                                                                      */
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 
 async function chrome(browser, engine, viewportName, viewport, origin) {
-  const { page, context, errors } = await openCase(browser, origin, 'list', viewport, { ready: 'tbody tr[data-ov-index]' });
+  const { page, context, errors } = await openCase(browser, origin, 'list', viewport, {
+    ready: 'tbody tr[data-ov-index]',
+  });
   const read = await readRects(page, [
     ...specsOf(CHROME),
     ...ABSENT.map((item) => ({ name: `absent ${item.name}`, sel: item.sel, kind: 'count' })),
     { name: 'slot', sel: '[data-ov-slot]' },
   ]);
-  const rects = Object.fromEntries(CHROME.map((target) => [target.name, target.kind === 'text' ? read[target.name]?.rect : read[target.name]]));
+  const rects = Object.fromEntries(
+    CHROME.map((target) => [
+      target.name,
+      target.kind === 'text' ? read[target.name]?.rect : read[target.name],
+    ]),
+  );
   const { rail, lane } = await page.evaluate(frameAdditions, MOCK_RAIL);
   for (const error of errors) report.fail(`${engine} ${viewportName}`, `page error: ${error}`);
 
@@ -76,7 +104,10 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
       const want = refOf(record, target.ref);
       const got = rects[target.name];
       if (want === null || want === undefined) {
-        report.fail(where, `${target.name}: the mock's record has no ${typeof target.ref === 'string' ? target.ref : 'part'}`);
+        report.fail(
+          where,
+          `${target.name}: the mock's record has no ${typeof target.ref === 'string' ? target.ref : 'part'}`,
+        );
         continue;
       }
 
@@ -86,54 +117,126 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
       }
 
       const known = { ...target.adjust };
-      const add = (key, value) => { if (value !== 0) known[key] = round2((known[key] ?? 0) + value); };
+      const add = (key, value) => {
+        if (value !== 0) known[key] = round2((known[key] ?? 0) + value);
+      };
       if (target.rail !== undefined) add('x', rail);
       if (target.rail === 'shrinks') add('w', -rail);
       if (target.lane) add('w', -lane);
       const result = diffRect(want, got, { ...target, adjust: known });
-      const adjusted = Object.keys(known).length === 0 ? '' : `by construction ${JSON.stringify(known)}`;
-      report.line(where, target.name, showKeys(result.keys, 0), showKeys(result.keys, 1), result.delta, result.ok ? 'ok' : 'FAIL', adjusted);
+      const adjusted =
+        Object.keys(known).length === 0 ? '' : `by construction ${JSON.stringify(known)}`;
+      report.line(
+        where,
+        target.name,
+        showKeys(result.keys, 0),
+        showKeys(result.keys, 1),
+        result.delta,
+        result.ok ? 'ok' : 'FAIL',
+        adjusted,
+      );
     }
 
     for (const gap of GAPS) {
       const between = (side) => {
-        const from = side === 'mock' ? refOf(record, CHROME.find((t) => t.name === gap.from).ref) : rects[gap.from];
-        const to = side === 'mock' ? refOf(record, CHROME.find((t) => t.name === gap.to).ref) : rects[gap.to];
+        const from =
+          side === 'mock'
+            ? refOf(record, CHROME.find((t) => t.name === gap.from).ref)
+            : rects[gap.from];
+        const to =
+          side === 'mock'
+            ? refOf(record, CHROME.find((t) => t.name === gap.to).ref)
+            : rects[gap.to];
         return round2(to[1] - (from[1] + from[3]));
       };
       const mock = between('mock');
       const got = between('page');
       const delta = round2(Math.abs(mock - got));
-      report.line(where, gap.name, `${mock} (design ${gap.want})`, got, delta, delta <= 1 && mock === gap.want ? 'ok' : 'FAIL');
+      report.line(
+        where,
+        gap.name,
+        `${mock} (design ${gap.want})`,
+        got,
+        delta,
+        delta <= 1 && mock === gap.want ? 'ok' : 'FAIL',
+      );
     }
 
-    for (const item of ABSENT.filter((entry) => entry.only === undefined || entry.only === viewportName)) {
+    for (const item of ABSENT.filter(
+      (entry) => entry.only === undefined || entry.only === viewportName,
+    )) {
       const count = read[`absent ${item.name}`];
-      const drawn = record[item.ref] !== undefined && refOf(record, item.ref) !== null && refOf(record, item.ref)[2] > 0;
-      report.line(where, item.name, drawn ? 'drawn' : 'absent', `${count} match`, 'n/a', count === item.count ? 'known' : 'FAIL', item.why);
+      const drawn =
+        record[item.ref] !== undefined &&
+        refOf(record, item.ref) !== null &&
+        refOf(record, item.ref)[2] > 0;
+      report.line(
+        where,
+        item.name,
+        drawn ? 'drawn' : 'absent',
+        `${count} match`,
+        'n/a',
+        count === item.count ? 'known' : 'FAIL',
+        item.why,
+      );
     }
   }
 
   // The header of a list is the mock's `h-list` (a title and Refresh alone): title and Refresh to the pixel, with the slot declared and at rest.
   const header = reference('header', 'h-list', viewportName, engine);
   const where = `h-list ${viewportName} ${engine}`;
-  const title = diffRect(header.title.r, rects.title, { flex: 'w', adjust: { x: rail, y: -PAGE_RISE, w: -rail } });
-  report.line(where, 'title (Refresh alone)', showKeys(title.keys, 0), showKeys(title.keys, 1), title.delta, title.ok ? 'ok' : 'FAIL', 'the slot at rest takes no room beside the title');
+  const title = diffRect(header.title.r, rects.title, {
+    flex: 'w',
+    adjust: { x: rail, y: -PAGE_RISE, w: -rail },
+  });
+  report.line(
+    where,
+    'title (Refresh alone)',
+    showKeys(title.keys, 0),
+    showKeys(title.keys, 1),
+    title.delta,
+    title.ok ? 'ok' : 'FAIL',
+    'the slot at rest takes no room beside the title',
+  );
   const refresh = diffRect(header.cmd0.r, rects.refresh, { adjust: { y: -PAGE_RISE } });
-  report.line(where, 'refresh (alone)', showKeys(refresh.keys, 0), showKeys(refresh.keys, 1), refresh.delta, refresh.ok ? 'ok' : 'FAIL');
+  report.line(
+    where,
+    'refresh (alone)',
+    showKeys(refresh.keys, 0),
+    showKeys(refresh.keys, 1),
+    refresh.delta,
+    refresh.ok ? 'ok' : 'FAIL',
+  );
   const slot = read.slot;
   const slotMock = reference('slot', undefined, viewportName, engine).rest.slot.r;
   const slotOk = slot !== null && slot[2] === 0 && slot[3] === 28;
-  report.line(`slot ${viewportName} ${engine}`, 'slot at rest', `w${slotMock[2]} h${slotMock[3]}`, slot === null ? 'none' : `w${slot[2]} h${slot[3]}`, slot === null ? 'none' : round2(Math.abs(slot[2] - slotMock[2]) + Math.abs(slot[3] - slotMock[3])), slotOk ? 'ok' : 'FAIL');
+  report.line(
+    `slot ${viewportName} ${engine}`,
+    'slot at rest',
+    `w${slotMock[2]} h${slotMock[3]}`,
+    slot === null ? 'none' : `w${slot[2]} h${slot[3]}`,
+    slot === null
+      ? 'none'
+      : round2(Math.abs(slot[2] - slotMock[2]) + Math.abs(slot[3] - slotMock[3])),
+    slotOk ? 'ok' : 'FAIL',
+  );
   // The two supported widths fit one line. Also force a split-pane width.
-  await page.setViewportSize({ width: Math.round(viewport.width - rects.dvHeader[2] + 360), height: viewport.height });
-  const narrow = await readRects(page, specsOf(CHROME.filter(({ name }) => ['dvHeader', 'toolbar', 'search', 'thead'].includes(name))));
+  await page.setViewportSize({
+    width: Math.round(viewport.width - rects.dvHeader[2] + 360),
+    height: viewport.height,
+  });
+  const narrow = await readRects(
+    page,
+    specsOf(CHROME.filter(({ name }) => ['dvHeader', 'toolbar', 'search', 'thead'].includes(name))),
+  );
   const [x, , width] = narrow.dvHeader;
   const bottom = (rect) => rect[1] + rect[3];
-  if (Math.abs(narrow.thead[1] - bottom(narrow.toolbar) - 8) > 1) report.fail(where, 'table did not follow the toolbar');
+  if (Math.abs(narrow.thead[1] - bottom(narrow.toolbar) - 8) > 1)
+    report.fail(where, 'table did not follow the toolbar');
   for (const name of ['toolbar', 'search']) {
     const [left, , w] = narrow[name];
-    if (left < x - 1 || left + w > x + width + 1) report.fail(where, `${name} overflowed the narrow pane`);
+    if (left < x - 1 || left + w > x + width + 1)
+      report.fail(where, `${name} overflowed the narrow pane`);
   }
   await context.close();
 }
@@ -144,32 +247,60 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
 
 function reportShift(where, label, state, extra = '') {
   const moves = Object.entries(state.moves);
-  const phases = Object.entries(state.phases).map(([name, count]) => `${name}:${count}`).join(' ');
+  const phases = Object.entries(state.phases)
+    .map(([name, count]) => `${name}:${count}`)
+    .join(' ');
   if (moves.length === 0) {
-    report.line(where, label, 'no move', `0 of ${state.frames} frames moved`, 0, 'ok', `${extra}${extra ? '; ' : ''}layout-shift ${state.shiftValue === null ? 'n/a' : state.shiftValue.toFixed(4)}; ${phases}`);
+    report.line(
+      where,
+      label,
+      'no move',
+      `0 of ${state.frames} frames moved`,
+      0,
+      'ok',
+      `${extra}${extra ? '; ' : ''}layout-shift ${state.shiftValue === null ? 'n/a' : state.shiftValue.toFixed(4)}; ${phases}`,
+    );
   } else {
-    for (const [key, move] of moves) report.line(where, `${label} ${key}`, 'no move', `moved ${round2(move.max)} px in ${move.frames} frames, first in "${move.phase}"`, round2(move.max), 'FAIL');
+    for (const [key, move] of moves)
+      report.line(
+        where,
+        `${label} ${key}`,
+        'no move',
+        `moved ${round2(move.max)} px in ${move.frames} frames, first in "${move.phase}"`,
+        round2(move.max),
+        'FAIL',
+      );
   }
-
 }
 
-const slotText = (page) => page.evaluate(() => document.querySelector('[data-ov-slot]')?.textContent?.trim() ?? '');
+const slotText = (page) =>
+  page.evaluate(() => document.querySelector('[data-ov-slot]')?.textContent?.trim() ?? '');
 
 /** The page's own Refresh, felt: idle, Refreshing… (at least 700 ms), Updated, then cleared (by Dismiss, or by the presenter's own clock after 8 s). */
 async function refresh(browser, engine, viewportName, viewport, origin, { clearsItself }) {
   const where = `shift refresh ${viewportName} ${engine}`;
-  const { page, context, errors } = await openCase(browser, origin, 'refresh', viewport, { ready: 'tbody tr[data-ov-index]' });
+  const { page, context, errors } = await openCase(browser, origin, 'refresh', viewport, {
+    ready: 'tbody tr[data-ov-index]',
+  });
   for (const error of errors) report.fail(where, `page error: ${error}`);
   // The control: the title's width is a move by design (it shares its row with the slot), so a sampler that sees nothing of it is blind.
-  await page.evaluate(installSampler, { specs: [...LIST_PARTS, { name: 'control title', sel: 'h1', ignore: 'xyh' }], eps: EPS });
+  await page.evaluate(installSampler, {
+    specs: [...LIST_PARTS, { name: 'control title', sel: 'h1', ignore: 'xyh' }],
+    eps: EPS,
+  });
   const button = '[role="group"][aria-label$=" commands"] button';
   await sleep(250);
 
   await page.evaluate(() => window.__sampler.phase('refreshing'));
   const clicked = Date.now();
   await page.click(button);
-  await page.waitForFunction(() => document.querySelector('[data-ov-slot]')?.textContent?.includes('Refreshing'));
-  const open = await readRects(page, [{ name: 'slot', sel: '[data-ov-slot]' }, { name: 'title', sel: 'h1' }]);
+  await page.waitForFunction(() =>
+    document.querySelector('[data-ov-slot]')?.textContent?.includes('Refreshing'),
+  );
+  const open = await readRects(page, [
+    { name: 'slot', sel: '[data-ov-slot]' },
+    { name: 'title', sel: 'h1' },
+  ]);
   await sleep(900);
   const stillRefreshing = (await slotText(page)).includes('Refreshing');
 
@@ -177,7 +308,9 @@ async function refresh(browser, engine, viewportName, viewport, origin, { clears
     window.__sampler.phase('updated');
     window.__fixture.release();
   });
-  await page.waitForFunction(() => document.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'));
+  await page.waitForFunction(() =>
+    document.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'),
+  );
   const updatedAfter = Date.now() - clicked;
   await frames(page, 4);
   await sleep(300);
@@ -196,34 +329,65 @@ async function refresh(browser, engine, viewportName, viewport, origin, { clears
   await sleep(300);
   const state = await page.evaluate(() => window.__sampler.stop());
   const control = state.moves['control title.w'];
-  if (control === undefined) report.fail(where, 'the sampler did not see the title shrink while the slot was open: it cannot see a move');
+  if (control === undefined)
+    report.fail(
+      where,
+      'the sampler did not see the title shrink while the slot was open: it cannot see a move',
+    );
   delete state.moves['control title.w'];
-  reportShift(where, 'list parts', state, `control: title shrank ${control === undefined ? 0 : round2(control.max)} px; ${clearsItself ? 'cleared by its own clock' : 'cleared by Dismiss'}; slot open ${open.slot?.[2]}x${open.slot?.[3]}, title ${open.title?.[2]}`);
+  reportShift(
+    where,
+    'list parts',
+    state,
+    `control: title shrank ${control === undefined ? 0 : round2(control.max)} px; ${clearsItself ? 'cleared by its own clock' : 'cleared by Dismiss'}; slot open ${open.slot?.[2]}x${open.slot?.[3]}, title ${open.title?.[2]}`,
+  );
 
   if (!stillRefreshing) report.fail(where, 'Refreshing… was gone before the read ended');
-  if (updatedAfter < 700) report.fail(where, `Updated came ${updatedAfter} ms after the click: the refresh is felt for at least 700 ms`);
-  if (await slotText(page) !== '') report.fail(where, `the slot is not clear at the end: "${await slotText(page)}"`);
+  if (updatedAfter < 700)
+    report.fail(
+      where,
+      `Updated came ${updatedAfter} ms after the click: the refresh is felt for at least 700 ms`,
+    );
+  if ((await slotText(page)) !== '')
+    report.fail(where, `the slot is not clear at the end: "${await slotText(page)}"`);
   const rest = slotAfter.slot;
-  if (rest === null || rest[2] !== 0 || rest[3] !== 28) report.fail(where, `the slot at rest is ${rest === null ? 'missing' : `${rest[2]} x ${rest[3]}`}, wanted 0 x 28`);
+  if (rest === null || rest[2] !== 0 || rest[3] !== 28)
+    report.fail(
+      where,
+      `the slot at rest is ${rest === null ? 'missing' : `${rest[2]} x ${rest[3]}`}, wanted 0 x 28`,
+    );
   await context.close();
 }
 
 /** A header on its own, in each shape, through every state of an operation; the slot at rest is 0 px wide and 28 px high. */
 async function headers(browser, engine, viewportName, viewport, origin) {
-  const { page, context, errors } = await openCase(browser, origin, 'header', viewport, { ready: 'header h1' });
-  for (const error of errors) report.fail(`shift header ${viewportName} ${engine}`, `page error: ${error}`);
+  const { page, context, errors } = await openCase(browser, origin, 'header', viewport, {
+    ready: 'header h1',
+  });
+  for (const error of errors)
+    report.fail(`shift header ${viewportName} ${engine}`, `page error: ${error}`);
   for (const shape of ['list', 'list-full', 'detail', 'detail-long', 'disabled', 'note']) {
     const where = `shift ${shape} ${viewportName} ${engine}`;
     await page.evaluate(([name]) => window.__fixture.header(name, null), [shape]);
     await frames(page, 3);
     const rest = (await readRects(page, [{ name: 'slot', sel: '[data-ov-slot]' }])).slot;
-    report.line(where, 'slot at rest', 'w0 h28', rest === null ? 'none' : `w${rest[2]} h${rest[3]}`, rest === null ? 'none' : Math.abs(rest[2]) + Math.abs(rest[3] - 28), rest !== null && rest[2] === 0 && rest[3] === 28 ? 'ok' : 'FAIL');
+    report.line(
+      where,
+      'slot at rest',
+      'w0 h28',
+      rest === null ? 'none' : `w${rest[2]} h${rest[3]}`,
+      rest === null ? 'none' : Math.abs(rest[2]) + Math.abs(rest[3] - 28),
+      rest !== null && rest[2] === 0 && rest[3] === 28 ? 'ok' : 'FAIL',
+    );
     await page.evaluate(installSampler, { specs: HEADER_PARTS, eps: EPS });
     for (const [label, spec] of OPERATIONS) {
-      await page.evaluate(([name, record]) => {
-        window.__sampler.phase(name);
-        window.__fixture.operation(record);
-      }, [label, spec]);
+      await page.evaluate(
+        ([name, record]) => {
+          window.__sampler.phase(name);
+          window.__fixture.operation(record);
+        },
+        [label, spec],
+      );
       await frames(page, 3);
     }
 
@@ -245,18 +409,22 @@ for (const engineName of engineNames) {
   const browser = await ENGINES[engineName].launch();
   for (const viewportName of viewportNames) {
     const viewport = VIEWPORTS[viewportName];
-    if (stages.includes('chrome')) await chrome(browser, engineName, viewportName, viewport, origin);
+    if (stages.includes('chrome'))
+      await chrome(browser, engineName, viewportName, viewport, origin);
     if (stages.includes('shift')) {
       await refresh(browser, engineName, viewportName, viewport, origin, { clearsItself: false });
-      if (process.env.AUTOCLEAR !== '0' && viewportName === '1440x900') await refresh(browser, engineName, viewportName, viewport, origin, { clearsItself: true });
+      if (process.env.AUTOCLEAR !== '0' && viewportName === '1440x900')
+        await refresh(browser, engineName, viewportName, viewport, origin, { clearsItself: true });
       await headers(browser, engineName, viewportName, viewport, origin);
     }
   }
 
   for (const viewportName of sortViewportNames) {
     const viewport = SORT_VIEWPORTS[viewportName];
-    if (stages.includes('sort')) await sortStage(report, browser, engineName, viewportName, viewport, origin);
-    if (stages.includes('perf') && viewportName === '1440x900') await perfStage(report, browser, engineName, viewportName, viewport, origin);
+    if (stages.includes('sort'))
+      await sortStage(report, browser, engineName, viewportName, viewport, origin);
+    if (stages.includes('perf') && viewportName === '1440x900')
+      await perfStage(report, browser, engineName, viewportName, viewport, origin);
   }
 
   await browser.close();
@@ -264,9 +432,13 @@ for (const engineName of engineNames) {
 }
 
 server.close();
-console.log(`\n${report.lines} lines, ${report.known} known differences, ${report.failures.length} failures`);
+console.log(
+  `\n${report.lines} lines, ${report.known} known differences, ${report.failures.length} failures`,
+);
 if (report.failures.length > 0) {
-  console.error(`\n${report.failures.length} failures:\n${report.failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${report.failures.length} failures:\n${report.failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 

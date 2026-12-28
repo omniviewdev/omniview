@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecorded, incarnate, neighbourhood, node } from '../../../graph/testing';
-import { windowGraphOf } from '../graphHost';
+import { windowGraphOf } from './graphHost';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSlot } from './RelationshipsSlot';
 import { createSourceDouble, link, REQUEST } from './testing';
@@ -18,8 +18,14 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   useGraphBinding: (binding: unknown) => hub.use(binding),
 }));
 
-const ANSWER = neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]);
-const OTHER = neighbourhood([node('widgets', 'beta', 0), node('gadgets', 'h', 1)], [link(0, 1, 'uses')]);
+const ANSWER = neighbourhood(
+  [node('widgets', 'alpha', 0), node('gadgets', 'g', 1)],
+  [link(0, 1, 'uses')],
+);
+const OTHER = neighbourhood(
+  [node('widgets', 'beta', 0), node('gadgets', 'h', 1)],
+  [link(0, 1, 'uses')],
+);
 
 afterEach(() => {
   cleanup();
@@ -44,16 +50,41 @@ describe('the slot a detail page is given', () => {
     hub.use = double.use as (binding: unknown) => unknown;
     const refreshes = createRefreshes();
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
+    const view = render(
+      <RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />,
+    );
     expect(asked).toHaveLength(0);
     await paintDetail();
     expect(asked).toHaveLength(1);
     // The binding is made with the authority that is current for the kind, not the one the reference was saved under.
-    expect(asked[0]).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { authority: 'current' } } }, up: 1, down: 1 });
+    expect(asked[0]).toMatchObject({
+      target: {
+        pluginID: 'acme',
+        route: { connection: 'north' },
+        reference: { address: { authority: 'current' } },
+      },
+      up: 1,
+      down: 1,
+    });
 
-    view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { ...REQUEST.reference, address: { ...REQUEST.reference.address } } }} refreshes={refreshes} />);
+    view.rerender(
+      <RelationshipsSlot
+        source={source}
+        request={{
+          ...REQUEST,
+          reference: { ...REQUEST.reference, address: { ...REQUEST.reference.address } },
+        }}
+        refreshes={refreshes}
+      />,
+    );
     expect(asked).toHaveLength(1);
-    view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }} refreshes={refreshes} />);
+    view.rerender(
+      <RelationshipsSlot
+        source={source}
+        request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }}
+        refreshes={refreshes}
+      />,
+    );
     expect(asked).toHaveLength(1);
     await paintDetail();
     expect(asked).toHaveLength(2);
@@ -63,7 +94,9 @@ describe('the slot a detail page is given', () => {
     const { source, double, asked } = createSourceDouble(ANSWER);
     hub.use = double.use as (binding: unknown) => unknown;
     const refreshes = createRefreshes();
-    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
+    const view = render(
+      <RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />,
+    );
     await waitFor(() => {
       expect(asked).toHaveLength(1);
     });
@@ -92,28 +125,51 @@ describe('the slot a detail page is given', () => {
 
   it('opens only the page’s centre in the Graph page and loses that action without rebinding when recording is withdrawn', async () => {
     const centre = incarnate(node('widgets', 'alpha', 0, 'live', [['bay', 'east']]), 'one');
-    const reference = { ...centre.resource.reference, address: { ...centre.resource.reference.address, authority: 'saved' } };
+    const reference = {
+      ...centre.resource.reference,
+      address: { ...centre.resource.reference.address, authority: 'saved' },
+    };
     const request = { ...REQUEST, reference };
     const far = node('gadgets', 'g', 1);
-    const linked = { ...far, resource: { ...far.resource, pluginID: 'other', route: { connection: 'south' } } };
-    const { source, double, calls } = createSourceDouble(neighbourhood([centre, linked], [link(0, 1, 'uses')]));
+    const linked = {
+      ...far,
+      resource: { ...far.resource, pluginID: 'other', route: { connection: 'south' } },
+    };
+    const { source, double, calls } = createSourceDouble(
+      neighbourhood([centre, linked], [link(0, 1, 'uses')]),
+    );
     hub.use = double.use as (binding: unknown) => unknown;
     const resolve = vi.spyOn(source.authority, 'resolve');
     const catalog = vi.spyOn(source, 'catalog');
     const connection = { plugin: request.plugin, connection: request.connection };
     const { source: recorded } = fakeRecorded([connection]);
     const open = vi.fn<Parameters<typeof windowGraphOf>[1]>(() => ({ ok: true }) as const);
-    const hosts = windowGraphOf({ ...source, recorded: { ...recorded, markNoticed: async () => undefined }, offered: () => true }, open);
+    const hosts = windowGraphOf(
+      {
+        ...source,
+        recorded: { ...recorded, markNoticed: async () => undefined },
+        offered: () => true,
+      },
+      open,
+    );
     const refreshes = createRefreshes();
     const section = () => (
-      <RelationshipsSlot source={hosts.relationships} request={request} refreshes={refreshes} show={hosts.showOf(hosts.getSnapshot(), request.plugin, request.connection)} />
+      <RelationshipsSlot
+        source={hosts.relationships}
+        request={request}
+        refreshes={refreshes}
+        show={hosts.showOf(hosts.getSnapshot(), request.plugin, request.connection)}
+      />
     );
 
     const user = userEvent.setup();
     const view = render(section());
     await user.click(await screen.findByRole('radio', { name: 'Graph' }));
     await user.click(await screen.findByRole('button', { name: 'Open in Graph' }));
-    expect(open).toHaveBeenCalledExactlyOnceWith({ contribution: 'graph', params: { ...connection, resource: addressKey(reference.address) } });
+    expect(open).toHaveBeenCalledExactlyOnceWith({
+      contribution: 'graph',
+      params: { ...connection, resource: addressKey(reference.address) },
+    });
 
     await recorded.record(connection, false);
     view.rerender(section());
@@ -137,15 +193,27 @@ describe('the slot a detail page is given', () => {
     hub.use = (binding) => {
       const given = binding as RuntimeApi.GraphBinding | undefined;
       const result = double.use(given);
-      return given?.read === 'neighbourhood' ? { ...result, data: said.get(given.request.target.reference?.incarnation) } : result;
+      return given?.read === 'neighbourhood'
+        ? { ...result, data: said.get(given.request.target.reference?.incarnation) }
+        : result;
     };
 
     const refreshes = createRefreshes();
-    const view = render(<RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />);
-    expect(await within(await screen.findByRole('list', { name: 'Uses' })).findByText('g')).toBeInTheDocument();
+    const view = render(
+      <RelationshipsSlot source={source} request={REQUEST} refreshes={refreshes} />,
+    );
+    expect(
+      await within(await screen.findByRole('list', { name: 'Uses' })).findByText('g'),
+    ).toBeInTheDocument();
 
     await act(async () => {
-      view.rerender(<RelationshipsSlot source={source} request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }} refreshes={refreshes} />);
+      view.rerender(
+        <RelationshipsSlot
+          source={source}
+          request={{ ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'two' } }}
+          refreshes={refreshes}
+        />,
+      );
     });
     expect(screen.queryByRole('list', { name: 'Uses' })).toBeNull();
 
@@ -158,7 +226,7 @@ describe('the slot a detail page is given', () => {
     expect(within(list).queryByText('g')).toBeNull();
   });
 
-  it('is the section\'s failure, in its own card with a Retry, when what it draws throws: the page around it stays', async () => {
+  it("is the section's failure, in its own card with a Retry, when what it draws throws: the page around it stays", async () => {
     const { source } = createSourceDouble(ANSWER);
 
     hub.use = () => {

@@ -1,10 +1,10 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PluginSource } from '../../../plugins/host/contributions';
-import { readUnloaded, type EventSource } from '../../../plugins/host/lifecycle';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../../plugins/host/rail';
+import type { PluginSource } from '../../../plugins/host/context/contributions';
+import { readUnloaded, type EventSource } from '../../../plugins/loader/lifecycle';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
+import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../pluginRail';
 import { actionsOf, type Actions, type Availability } from './availability';
 import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';
@@ -71,7 +71,11 @@ type Placed = { readonly icon: IconName; readonly accent: ShellAccent | undefine
  * What stands for a plugin in a row and in the header: its own icon (`image`, where the host serves it) and, while it has none or it cannot be loaded, the glyph and the colour of the rail's entry; and what has happened to the plugin as a badge on it
  * (`status`: a fault, work under way, running with errors; none for a plugin that runs or that the person turned off). The icon stays whatever the state: the state is a badge on it, and the plugin is found by its mark in a state as in any other.
  */
-export type Tile = Placed & { readonly image: string | undefined; readonly brand?: string | undefined; readonly status: StatusRole | undefined };
+export type Tile = Placed & {
+  readonly image: string | undefined;
+  readonly brand?: string | undefined;
+  readonly status: StatusRole | undefined;
+};
 
 /** One plugin as the list draws it. The same object until something it says changes. */
 export type RowView = {
@@ -122,12 +126,25 @@ export type PluginsModel = {
 };
 
 /** What events said of a plugin after the read that is on screen began. */
-type Patch = { readonly at: number; readonly phase?: Phase | undefined; readonly enabled?: boolean | undefined; readonly removed?: boolean | undefined };
+type Patch = {
+  readonly at: number;
+  readonly phase?: Phase | undefined;
+  readonly enabled?: boolean | undefined;
+  readonly removed?: boolean | undefined;
+};
 
 /** The events that change the list: the ones the window's own inventory is read again after (`useInstalledPlugins`). */
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_install_error'] as const;
+const INVENTORY_EVENTS = [
+  'plugin/init_complete',
+  'plugin/inventory_changed',
+  'plugin/install_finished',
+  'plugin/update_complete',
+  'plugin/dev_install_complete',
+  'plugin/dev_install_error',
+] as const;
 
-const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((word, index) => word === b[index]);
+const sameWords = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((word, index) => word === b[index]);
 
 function sameInstalled(a: Installed, b: Installed): boolean {
   return (
@@ -173,17 +190,42 @@ function sameInstalled(a: Installed, b: Installed): boolean {
 }
 
 const sameState = (a: State, b: State): boolean =>
-  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.needsOmniview === b.needsOmniview && a.ownerLacks === b.ownerLacks && a.fit === b.fit && a.faulted === b.faulted;
+  a.kind === b.kind &&
+  a.word === b.word &&
+  a.tone === b.tone &&
+  a.busy === b.busy &&
+  a.cause === b.cause &&
+  a.title === b.title &&
+  a.sentence === b.sentence &&
+  a.needsOmniview === b.needsOmniview &&
+  a.ownerLacks === b.ownerLacks &&
+  a.fit === b.fit &&
+  a.faulted === b.faulted;
 
-const reasonOf = (availability: Availability): string => (availability.available ? '' : availability.reason);
+const reasonOf = (availability: Availability): string =>
+  availability.available ? '' : availability.reason;
 
-const sameActions = (a: Actions, b: Actions): boolean => (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every((name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]));
+const sameActions = (a: Actions, b: Actions): boolean =>
+  (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every(
+    (name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]),
+  );
 
 const sameRow = (a: RowView, b: RowView): boolean =>
-  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.brand === b.tile.brand && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
+  a.op === b.op &&
+  a.tile.icon === b.tile.icon &&
+  a.tile.accent === b.tile.accent &&
+  a.tile.image === b.tile.image &&
+  a.tile.brand === b.tile.brand &&
+  a.tile.status === b.tile.status &&
+  sameInstalled(a.plugin, b.plugin) &&
+  sameState(a.state, b.state) &&
+  sameActions(a.actions, b.actions);
 
 /** The tile of a plugin the window has never placed: the glyph of its category, else the host's generic one, and no colour. */
-const neutralTileOf = (category: string): Placed => ({ icon: categoryGlyphOf(category) ?? DEFAULT_RAIL_ICON, accent: undefined });
+const neutralTileOf = (category: string): Placed => ({
+  icon: categoryGlyphOf(category) ?? DEFAULT_RAIL_ICON,
+  accent: undefined,
+});
 
 /** The badge a plugin's state puts on its icon: the fault, work under way, a plugin that runs with errors. None for the rest: a plugin that runs, or that the person turned off, is its own icon and nothing more. */
 function badgeOf(state: State): StatusRole | undefined {
@@ -204,7 +246,8 @@ function placedOf(entry: PluginEntry | undefined): Placed | undefined {
   return placed === undefined ? undefined : { icon: placed.icon, accent: placed.accent };
 }
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** What the page was left with, read back: the plugin the person was reading, or none. */
 function keptSelection(kept: unknown): string | undefined {
@@ -248,12 +291,18 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     }
 
     const entry = held.get(id);
-    const found = base.get(id) ?? (entry === undefined ? undefined : (known.get(id) ?? { ...emptyInstalled(id), name: entry.name }));
+    const found =
+      base.get(id) ??
+      (entry === undefined
+        ? undefined
+        : (known.get(id) ?? { ...emptyInstalled(id), name: entry.name }));
     if (found === undefined) {
       return undefined;
     }
 
-    return patch === undefined || (patch.phase === undefined && patch.enabled === undefined) ? found : { ...found, phase: patch.phase ?? found.phase, enabled: patch.enabled ?? found.enabled };
+    return patch === undefined || (patch.phase === undefined && patch.enabled === undefined)
+      ? found
+      : { ...found, phase: patch.phase ?? found.phase, enabled: patch.enabled ?? found.enabled };
   };
 
   const rowAt = (id: string): RowView | undefined => {
@@ -275,7 +324,13 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     return {
       id,
       plugin: installed,
-      tile: { icon, accent, image: installed.iconUrl === '' ? undefined : installed.iconUrl, ...(installed.brand === undefined ? {} : { brand: installed.brand }), status: badgeOf(state) },
+      tile: {
+        icon,
+        accent,
+        image: installed.iconUrl === '' ? undefined : installed.iconUrl,
+        ...(installed.brand === undefined ? {} : { brand: installed.brand }),
+        status: badgeOf(state),
+      },
       state,
       op,
       actions: actionsOf(installed, state, op),
@@ -331,13 +386,22 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
   /** The order and the selection, after the rows were settled: the list changes only when its members, their order, the selection or the status did. */
   const settleList = (): void => {
-    const next = [...rows.values()].map((row) => row.plugin).sort(compareInstalled).map((plugin) => plugin.id);
-    const members = ids.length === next.length && ids.every((id, index) => id === next[index]) ? ids : next;
+    const next = [...rows.values()]
+      .map((row) => row.plugin)
+      .sort(compareInstalled)
+      .map((plugin) => plugin.id);
+    const members =
+      ids.length === next.length && ids.every((id, index) => id === next[index]) ? ids : next;
     let choice = selected;
     // Nothing is chosen while the list is still being read: the plugins the window holds are not the list, and the first of them, chosen now, would outrank the plugin the page remembers.
     if (status !== 'loading' && (choice === null || !members.includes(choice))) {
       const kept = choice === null ? keptSelection(memory?.read()) : undefined;
-      choice = kept !== undefined && members.includes(kept) ? kept : choice !== null && ids.includes(choice) ? neighbourOf(choice, ids) : (members[0] ?? null);
+      choice =
+        kept !== undefined && members.includes(kept)
+          ? kept
+          : choice !== null && ids.includes(choice)
+            ? neighbourOf(choice, ids)
+            : (members[0] ?? null);
       if (choice !== null && !members.includes(choice)) {
         choice = members[0] ?? null;
       }
@@ -520,7 +584,12 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
    * Runs one of the host's actions on a plugin: the row says the work is going on from now until the host answers, and what the plugin came to is what the events and the read after it say, never what this page hopes. A
    * call that fails is the host's to word and the person's to retry; the inventory is read again either way, because the host tells nothing for some of what can fail (a failed stop, a rolled-back uninstall).
    */
-  const run = (operation: Operation, permit: keyof Actions, id: string, call: () => Promise<unknown>): void => {
+  const run = (
+    operation: Operation,
+    permit: keyof Actions,
+    id: string,
+    call: () => Promise<unknown>,
+  ): void => {
     const row = rows.get(id);
     if (!row?.actions[permit].available) {
       return;
@@ -583,7 +652,9 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
   const resolve = (id: string, restore: boolean): void => {
     // Offered where the plugin can be uninstalled: it is one of the two ways out of being held back.
-    run(restore ? 'restore' : 'remove', 'uninstall', id, async () => deps.actions.resolve(id, restore));
+    run(restore ? 'restore' : 'remove', 'uninstall', id, async () =>
+      deps.actions.resolve(id, restore),
+    );
   };
 
   /**
@@ -671,5 +742,30 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], requires: [], capabilities: [], declarationsKnown: false, undeclaredCapabilities: [], iconUrl: '', hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return {
+    id,
+    name: id,
+    version: '',
+    versionIdentity: '',
+    revision: '',
+    installedAt: '',
+    description: '',
+    publisher: '',
+    license: '',
+    category: '',
+    repository: '',
+    website: '',
+    tags: [],
+    requires: [],
+    capabilities: [],
+    declarationsKnown: false,
+    undeclaredCapabilities: [],
+    iconUrl: '',
+    hasSettings: false,
+    builtin: false,
+    enabled: true,
+    devMode: false,
+    releaseChannel: '',
+    phase: 'Failed',
+  };
 }

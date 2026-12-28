@@ -4,7 +4,9 @@ import type { ActionStore } from './store';
 import { HOST_DELETE_ENTRY } from './types';
 
 type Notices = Pick<NoticesStore, 'notify'>;
-type Watched = Pick<ActionHost, 'subscribe'> & { readonly store: Pick<ActionStore, 'hostState' | 'readHost' | 'hostEntry'> };
+type Watched = Pick<ActionHost, 'subscribe'> & {
+  readonly store: Pick<ActionStore, 'hostState' | 'readHost' | 'hostEntry'>;
+};
 
 /** The notice's burst: a failure after a recovery is news again. A key would hold a second failure back for ten minutes, and this watcher already shows one notice at a time. */
 const GROUP = 'host-actions-unreadable';
@@ -16,7 +18,8 @@ const GROUP = 'host-actions-unreadable';
 export function watchHostCatalogFailure(host: Watched, notices: Notices): () => void {
   let shown: { readonly dismiss: () => void } | undefined;
   const check = (): void => {
-    const failed = host.store.hostState() === 'failed' && host.store.hostEntry(HOST_DELETE_ENTRY) === undefined;
+    const failed =
+      host.store.hostState() === 'failed' && host.store.hostEntry(HOST_DELETE_ENTRY) === undefined;
     if (failed && shown === undefined) {
       shown = notices.notify({
         title: 'Host actions could not be read.',
@@ -24,9 +27,16 @@ export function watchHostCatalogFailure(host: Watched, notices: Notices): () => 
         severity: 'warning',
         initiator: 'system',
         group: GROUP,
-        actions: [{ id: 'retry', label: 'Retry', primary: true, run: () => {
-          host.store.readHost();
-        } }],
+        actions: [
+          {
+            id: 'retry',
+            label: 'Retry',
+            primary: true,
+            run: () => {
+              host.store.readHost();
+            },
+          },
+        ],
       });
     } else if (!failed && shown !== undefined) {
       shown.dismiss();

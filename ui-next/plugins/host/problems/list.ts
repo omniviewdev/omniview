@@ -1,8 +1,17 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type {
+  Row,
+  SearchAnswer,
+} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
 import { checkingLabel } from '../../../shell/panel/problems/tool';
-import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot } from '../../../shell/panel/problems/types';
+import type {
+  Condition,
+  FacetCount,
+  Fixes,
+  Problems,
+  ProblemsSnapshot,
+} from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from './condition';
 import { reading } from './reading';
 import type { HostProblems } from './store';
@@ -46,18 +55,53 @@ export function createProblemsList(host: HostProblems): Problems {
   }
   /** What each row was made from and as, by its id, and by its place under a group. */
 
-  let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
+  let made = new Map<
+    string,
+    { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }
+  >();
 
-  function conditionOf(row: Row, next: typeof made, several: boolean, level = 0, inList?: number): Condition {
+  function conditionOf(
+    row: Row,
+    next: typeof made,
+    several: boolean,
+    level = 0,
+    inList?: number,
+  ): Condition {
     const member = level > 0;
     const name = sourceNameOf(host, row);
     const { plugin = '', connection: key = '' } = row.subject;
     const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = level < 2 && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable, row.under, row.underWorst, row.cause, row.thing, row.snoozedUntil, inList, opened && !members.has(row.group ?? ''),
+      row.severity,
+      row.label,
+      row.title,
+      name,
+      row.targetName,
+      row.state,
+      row.stale,
+      row.subject,
+      row.source,
+      row.key,
+      row.group,
+      row.members,
+      row.typeName,
+      row.labels?.owner,
+      opened,
+      connection,
+      row.fixable,
+      row.under,
+      row.underWorst,
+      row.cause,
+      row.thing,
+      row.snoozedUntil,
+      inList,
+      opened && !members.has(row.group ?? ''),
     ]);
-    const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
+    const fixes =
+      row.source === 'alerts' && row.key.startsWith('alert:')
+        ? host.offered().get(row.key.slice('alert:'.length))
+        : undefined;
     const id = member ? `member:${String(level)}:${row.id}` : row.id;
     const held = made.get(id);
     if (held?.said === said && sameFixes(held.fixes, fixes)) {
@@ -66,26 +110,41 @@ export function createProblemsList(host: HostProblems): Problems {
     }
 
     const fresh = conditionOfRow(row, name, fixes, opened, connection);
-    const one = opened && fresh.group !== undefined && !members.has(fresh.group.id) ? { ...fresh, group: { ...fresh.group, loading: true } } : fresh;
+    const one =
+      opened && fresh.group !== undefined && !members.has(fresh.group.id)
+        ? { ...fresh, group: { ...fresh.group, loading: true } }
+        : fresh;
     const placed = member ? { ...one, member, ...(level > 1 ? { deep: true } : {}) } : one;
     const condition = inList === undefined ? placed : { ...placed, inList };
     next.set(id, { said, fixes, condition });
     return condition;
   }
 
-  const unchanged = <T>(before: readonly T[], after: readonly T[], same: (a: T, b: T) => boolean): readonly T[] =>
-    before.length === after.length && before.every((item, index) => same(item, after[index])) ? before : after;
+  const unchanged = <T>(
+    before: readonly T[],
+    after: readonly T[],
+    same: (a: T, b: T) => boolean,
+  ): readonly T[] =>
+    before.length === after.length && before.every((item, index) => same(item, after[index]))
+      ? before
+      : after;
   const sameRow = (a: Condition, b: Condition): boolean => a === b;
-  const sameFacet = (a: FacetCount, b: FacetCount): boolean => a.value === b.value && a.count === b.count;
+  const sameFacet = (a: FacetCount, b: FacetCount): boolean =>
+    a.value === b.value && a.count === b.count;
 
   /** What stands where the list says there is no problem, while that is not known: of a connection that is being made, or that the checks have not first answered for. */
   function checkingNow(): string | undefined {
     const waited = new Map<string, string | undefined>();
-    for (const { plugin, connection } of [...host.connecting(), ...(answer?.reads ?? []).filter((one) => !one.answered)]) {
+    for (const { plugin, connection } of [
+      ...host.connecting(),
+      ...(answer?.reads ?? []).filter((one) => !one.answered),
+    ]) {
       waited.set(`${plugin}\n${connection}`, host.nameOfConnection(plugin, connection));
     }
 
-    return waited.size > 0 || answer?.checking === true ? checkingLabel([...waited.values()]) : undefined;
+    return waited.size > 0 || answer?.checking === true
+      ? checkingLabel([...waited.values()])
+      : undefined;
   }
 
   /**
@@ -101,7 +160,7 @@ export function createProblemsList(host: HostProblems): Problems {
       }
 
       const into = cause.id === undefined || cause.id === '' ? byWords : byId;
-      const key = into === byId ? cause.id ?? '' : `${cause.label}\n${cause.name}`;
+      const key = into === byId ? (cause.id ?? '') : `${cause.label}\n${cause.name}`;
       into.set(key, (into.get(key) ?? 0) + count);
     }
 
@@ -140,7 +199,9 @@ export function createProblemsList(host: HostProblems): Problems {
     const next: typeof made = new Map();
     // A row says its connection when there is another to mistake it for: among the rows, those that could not be evaluated too, and what the checks read, so that the names stay when one of two fails.
     const known = new Set((answer?.reads ?? []).map((one) => `${one.plugin}\n${one.connection}`));
-    for (const { subject: { plugin = '', connection = '' } } of answer?.rows ?? []) {
+    for (const {
+      subject: { plugin = '', connection = '' },
+    } of answer?.rows ?? []) {
       if (connection !== '') {
         known.add(`${plugin}\n${connection}`);
       }
@@ -148,7 +209,9 @@ export function createProblemsList(host: HostProblems): Problems {
 
     const several = known.size > 1;
     // A folded row carries the id of one of its members: it is no row of that problem.
-    const rowsOfTheirOwn = new Set((answer?.rows ?? []).flatMap((row) => (row.members === undefined ? [row.id] : [])));
+    const rowsOfTheirOwn = new Set(
+      (answer?.rows ?? []).flatMap((row) => (row.members === undefined ? [row.id] : [])),
+    );
     const inList = countInList(answer?.rows ?? []);
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
@@ -184,7 +247,14 @@ export function createProblemsList(host: HostProblems): Problems {
       unsureTotal: answer?.unsure ?? 0,
       leftOut: answer?.leftOut ?? 0,
       under: answer?.underTotal ?? 0,
-      notRead: unchanged(snapshot.notRead, (answer?.causesNotRead ?? []).map((one) => `Causes not read: ${String(one.problems)} ${one.problems === 1 ? 'problem' : 'problems'}, ${one.reason}`), (a, b) => a === b),
+      notRead: unchanged(
+        snapshot.notRead,
+        (answer?.causesNotRead ?? []).map(
+          (one) =>
+            `Causes not read: ${String(one.problems)} ${one.problems === 1 ? 'problem' : 'problems'}, ${one.reason}`,
+        ),
+        (a, b) => a === b,
+      ),
       severities: unchanged(snapshot.severities, answer?.facets.severity ?? [], sameFacet),
       categories: unchanged(snapshot.categories, answer?.facets.category ?? [], sameFacet),
       query,
@@ -197,9 +267,19 @@ export function createProblemsList(host: HostProblems): Problems {
       open: answer?.open ?? 0,
       openUnder: answer?.openUnder ?? 0,
       notes: answer?.notes ?? 0,
-      off: unchanged(snapshot.off, (answer?.reads ?? []).filter((one) => one.off === true).map((one) => `${one.plugin}\n${one.connection}`), (a, b) => a === b),
+      off: unchanged(
+        snapshot.off,
+        (answer?.reads ?? [])
+          .filter((one) => one.off === true)
+          .map((one) => `${one.plugin}\n${one.connection}`),
+        (a, b) => a === b,
+      ),
     };
-    if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {
+    if (
+      (Object.keys(after) as Array<keyof ProblemsSnapshot>).every(
+        (member) => after[member] === snapshot[member],
+      )
+    ) {
       return;
     }
 
@@ -222,17 +302,45 @@ export function createProblemsList(host: HostProblems): Problems {
       const sent = asked === '' ? UNSEARCHED : asked;
       try {
         const as = asOf === 0 ? {} : { asOf };
-        const found = await api.search(JSON.stringify({ query: sent, limit: PAGE, fold: true, causes: true, ...as }));
+        const found = await api.search(
+          JSON.stringify({ query: sent, limit: PAGE, fold: true, causes: true, ...as }),
+        );
         // An answer to another search than the one now asked for is not shown, nor one that came too late.
         if (asked !== query || found === null || !current()) {
           return;
         }
 
-        const openedIn = (rows: readonly Row[]): string[] => rows.flatMap((row) => (row.group !== undefined && open.has(row.group) ? [row.group] : []));
+        const openedIn = (rows: readonly Row[]): string[] =>
+          rows.flatMap((row) =>
+            row.group !== undefined && open.has(row.group) ? [row.group] : [],
+          );
         const listed = new Map<string, readonly Row[]>();
         // The members of the opened rows of the list, then of the opened rows among those: under a head a folded row opens once more.
-        for (let opened = openedIn(found.rows), level = 0; opened.length > 0 && level < 2; level += 1) {
-          const read = await Promise.all([...new Set(opened)].map(async (group) => [group, (await api.search(JSON.stringify({ query: sent, limit: PAGE, group, fold: true, causes: true, ...as })))?.rows ?? []] as const));
+        for (
+          let opened = openedIn(found.rows), level = 0;
+          opened.length > 0 && level < 2;
+          level += 1
+        ) {
+          const read = await Promise.all(
+            [...new Set(opened)].map(
+              async (group) =>
+                [
+                  group,
+                  (
+                    await api.search(
+                      JSON.stringify({
+                        query: sent,
+                        limit: PAGE,
+                        group,
+                        fold: true,
+                        causes: true,
+                        ...as,
+                      }),
+                    )
+                  )?.rows ?? [],
+                ] as const,
+            ),
+          );
           if (asked !== query || !current()) {
             return;
           }
@@ -246,7 +354,10 @@ export function createProblemsList(host: HostProblems): Problems {
 
         members = listed;
         // The first answer that says all causes are read is what the list on screen is of.
-        if (asOf === 0 && ((found.causesNotRead?.length ?? 0) === 0 || Date.now() - since >= FOLDS_FOR_MS)) {
+        if (
+          asOf === 0 &&
+          ((found.causesNotRead?.length ?? 0) === 0 || Date.now() - since >= FOLDS_FOR_MS)
+        ) {
           asOf = found.revision;
         }
 
@@ -288,9 +399,13 @@ export function createProblemsList(host: HostProblems): Problems {
       listeners.add(listener);
       if (unfollow === undefined) {
         renew();
-        unfollow = host.follow(() => {
-          void read();
-        }, show, () => answer !== undefined && refusal === undefined && !failed);
+        unfollow = host.follow(
+          () => {
+            void read();
+          },
+          show,
+          () => answer !== undefined && refusal === undefined && !failed,
+        );
         // What was offered and named while nobody looked, and then what the host says now.
         show();
         void read();

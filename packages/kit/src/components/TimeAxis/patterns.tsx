@@ -5,7 +5,10 @@ import type { PatternIds } from './stripContext';
 /** Unique ids for the hatch patterns of one svg, so that two strips (or a strip and a key) on a page never share a pattern. */
 export function usePatternIds(): PatternIds {
   const base = useId().replace(/[^A-Za-z0-9_-]/g, '');
-  return useMemo(() => ({ before: `${base}-before`, partial: `${base}-partial`, undated: `${base}-undated` }), [base]);
+  return useMemo(
+    () => ({ before: `${base}-before`, partial: `${base}-partial`, undated: `${base}-undated` }),
+    [base],
+  );
 }
 
 /**
@@ -15,14 +18,32 @@ export function usePatternIds(): PatternIds {
 export function PatternDefs({ ids }: { readonly ids: PatternIds }) {
   return (
     <defs>
-      <pattern id={ids.before} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <pattern
+        id={ids.before}
+        width={6}
+        height={6}
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(45)"
+      >
         <line className={styles.patternBefore} x1={0} y1={0} x2={0} y2={6} />
       </pattern>
-      <pattern id={ids.partial} width={5} height={5} patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <pattern
+        id={ids.partial}
+        width={5}
+        height={5}
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(-45)"
+      >
         <rect className={styles.patternPartialFill} width={5} height={5} />
         <line className={styles.patternPartialLine} x1={0} y1={0} x2={0} y2={5} />
       </pattern>
-      <pattern id={ids.undated} width={4} height={4} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <pattern
+        id={ids.undated}
+        width={4}
+        height={4}
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(45)"
+      >
         <line className={styles.patternUndated} x1={0} y1={0} x2={0} y2={4} />
       </pattern>
     </defs>

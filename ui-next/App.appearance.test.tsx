@@ -7,7 +7,7 @@ import { App } from './App';
 // drawn with that page replaced by nothing (`App.test.tsx` keeps it, for the tests that are about it). The page is 5,500 nodes, and jsdom answers a
 // query by walking all of them: one `getByRole('button', { name })` costs 75 ms (it computes the name of each of the page's 380 buttons), nine of them
 // 0.7 s, and drawing the page 0.2 s. The walk through the nine themes took 1.9 s on a laptop, 4.2 s at 16 busy loops and 3.8 to 4.5 s on the CI runner,
-// against vitest's 5 s, and every part added to the page made it dearer (docs/ui-next/status/FM2a-fix.md). Without the page a lookup costs 2 ms and the
+// against vitest's 5 s, and every part added to the page made it dearer. Without the page a lookup costs 2 ms and the
 // draw 10 ms, and the controls, the state they flip, the kit's theme provider and the attributes it writes on the document are all the real ones.
 vi.mock('./parts/PartsPage', () => ({ PartsPage: () => null }));
 

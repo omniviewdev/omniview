@@ -15,13 +15,21 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const pw = createRequire(import.meta.url)('playwright');
 const { build } = await import('vite');
-const react = (await import(createRequire(path.join(repo, 'packages/kit/package.json')).resolve('@vitejs/plugin-react'))).default;
+const react = (
+  await import(
+    createRequire(path.join(repo, 'packages/kit/package.json')).resolve('@vitejs/plugin-react')
+  )
+).default;
 
 async function page(name, kit) {
   const out = path.join(os.tmpdir(), `ov-nest-bench-${name}`);
   rmSync(out, { recursive: true, force: true });
   await build({
-    root: path.join(here, 'nest'), configFile: false, logLevel: 'error', base: './', plugins: [react()],
+    root: path.join(here, 'nest'),
+    configFile: false,
+    logLevel: 'error',
+    base: './',
+    plugins: [react()],
     resolve: {
       alias: [
         { find: /^@omniviewdev\/kit$/, replacement: path.join(kit, 'index.js') },
@@ -33,9 +41,15 @@ async function page(name, kit) {
     build: { outDir: out, emptyOutDir: true },
   });
   const server = http.createServer((request, response) => {
-    const file = path.join(out, new URL(request.url, 'http://x').pathname.replace(/^\/$/, '/index.html'));
+    const file = path.join(
+      out,
+      new URL(request.url, 'http://x').pathname.replace(/^\/$/, '/index.html'),
+    );
     try {
-      response.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html');
+      response.setHeader(
+        'content-type',
+        file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html',
+      );
       response.end(readFileSync(file));
     } catch {
       response.statusCode = 404;
@@ -47,17 +61,46 @@ async function page(name, kit) {
 }
 
 const after = await page('after', path.join(repo, 'packages/kit/dist'));
-const before = process.env.KIT_BEFORE ? await page('before', path.resolve(process.env.KIT_BEFORE)) : undefined;
-const configs = [...(before ? [['flat-before', `${before.url}?mode=flat`]] : []), ['flat-after', `${after.url}?mode=flat`], ['nest', `${after.url}?mode=nest`]];
+const before = process.env.KIT_BEFORE
+  ? await page('before', path.resolve(process.env.KIT_BEFORE))
+  : undefined;
+const configs = [
+  ...(before ? [['flat-before', `${before.url}?mode=flat`]] : []),
+  ['flat-after', `${after.url}?mode=flat`],
+  ['nest', `${after.url}?mode=nest`],
+];
 const rounds = Number(process.env.ROUNDS ?? 3);
-const at = (values, q) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * q) - 1)];
-const show = (values) => `p50 ${at(values, 0.5).toFixed(1)} p95 ${at(values, 0.95).toFixed(1)} max ${Math.max(...values).toFixed(1)}`;
+const at = (values, q) =>
+  [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * q) - 1)];
+const show = (values) =>
+  `p50 ${at(values, 0.5).toFixed(1)} p95 ${at(values, 0.95).toFixed(1)} max ${Math.max(...values).toFixed(1)}`;
 
 for (const engine of (process.env.ENGINES ?? 'webkit,chromium').split(',')) {
   const browser = await pw[engine].launch();
-  const all = Object.fromEntries(configs.map(([name]) => [name, { interval: [], work: [], update: [], cells: [], commits: [], blank: 0, openBig: [], closeBig: [], openSmall: [], updateCells: [] }]));
+  const all = Object.fromEntries(
+    configs.map(([name]) => [
+      name,
+      {
+        interval: [],
+        work: [],
+        update: [],
+        cells: [],
+        commits: [],
+        blank: 0,
+        openBig: [],
+        closeBig: [],
+        openSmall: [],
+        updateCells: [],
+      },
+    ]),
+  );
   for (let round = 0; round < rounds; round++) {
-    console.log(`${engine} round ${round + 1}: load ${os.loadavg().map((n) => n.toFixed(0)).join(' ')}`);
+    console.log(
+      `${engine} round ${round + 1}: load ${os
+        .loadavg()
+        .map((n) => n.toFixed(0))
+        .join(' ')}`,
+    );
     for (let step = 0; step < configs.length; step++) {
       const [name, url] = configs[(step + round) % configs.length];
       const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
@@ -90,7 +133,9 @@ for (const engine of (process.env.ENGINES ?? 'webkit,chromium').split(',')) {
           into.closeBig.push(await tab.evaluate(() => window.bench.open('repository-00', false)));
           into.openBig.push(await tab.evaluate(() => window.bench.open('repository-00', true)));
           await tab.evaluate(() => window.bench.open('repository-00/workflow-0', false));
-          into.openSmall.push(await tab.evaluate(() => window.bench.open('repository-00/workflow-0', true)));
+          into.openSmall.push(
+            await tab.evaluate(() => window.bench.open('repository-00/workflow-0', true)),
+          );
         }
       }
 
@@ -101,8 +146,13 @@ for (const engine of (process.env.ENGINES ?? 'webkit,chromium').split(',')) {
 
   await browser.close();
   for (const [name, r] of Object.entries(all)) {
-    console.log(`${engine} ${name}\n  frame interval ${show(r.interval)}\n  frame work     ${show(r.work)}\n  scroll: cells ${r.cells.join('/')} commits ${r.commits.join('/')} blank frames ${r.blank}\n  leaf update    ${show(r.update)} cells ${show(r.updateCells)}`);
-    if (r.openBig.length) console.log(`  open repository (1,010 rows) ${show(r.openBig)}\n  close repository             ${show(r.closeBig)}\n  open workflow (100 rows)     ${show(r.openSmall)}`);
+    console.log(
+      `${engine} ${name}\n  frame interval ${show(r.interval)}\n  frame work     ${show(r.work)}\n  scroll: cells ${r.cells.join('/')} commits ${r.commits.join('/')} blank frames ${r.blank}\n  leaf update    ${show(r.update)} cells ${show(r.updateCells)}`,
+    );
+    if (r.openBig.length)
+      console.log(
+        `  open repository (1,010 rows) ${show(r.openBig)}\n  close repository             ${show(r.closeBig)}\n  open workflow (100 rows)     ${show(r.openSmall)}`,
+      );
   }
 }
 

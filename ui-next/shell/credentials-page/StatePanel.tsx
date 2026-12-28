@@ -26,10 +26,16 @@ export function StatePanel({ panel, store, reading, onReset, onNew, commands }: 
   };
 
   const action =
-    panel.action === 'new' ? (onNew === undefined ? undefined : { label: ENTRY.create.title, icon: 'plus' as const, onSelect: onNew })
-      : panel.action === 'stop' ? { label: PAGE.stop, onSelect: store.cancel }
-        : panel.action === 'reset' ? { label: panel.id === 'resetFailed' ? RESET.again : RESET.action, onSelect: onReset }
-          : panel.action === 'retry' ? { label: PAGE.retry, onSelect: retry }
+    panel.action === 'new'
+      ? onNew === undefined
+        ? undefined
+        : { label: ENTRY.create.title, icon: 'plus' as const, onSelect: onNew }
+      : panel.action === 'stop'
+        ? { label: PAGE.stop, onSelect: store.cancel }
+        : panel.action === 'reset'
+          ? { label: panel.id === 'resetFailed' ? RESET.again : RESET.action, onSelect: onReset }
+          : panel.action === 'retry'
+            ? { label: PAGE.retry, onSelect: retry }
             : undefined;
   return (
     <>
@@ -50,7 +56,15 @@ export function StatePanel({ panel, store, reading, onReset, onNew, commands }: 
         }}
       />
       <div className={styles.stage}>
-        <EmptyState icon={glyphOf(panel)} title={panel.title} hint={panel.line} action={action} data-cu-part="state" data-cu-state={panel.id} data-cu-tone={panel.tone} />
+        <EmptyState
+          icon={glyphOf(panel)}
+          title={panel.title}
+          hint={panel.line}
+          action={action}
+          data-cu-part="state"
+          data-cu-state={panel.id}
+          data-cu-tone={panel.tone}
+        />
       </div>
     </>
   );

@@ -24,13 +24,29 @@ type TopRowButtonProps = {
  * is not drawn beside the glyph: a tool of the row keeps its size and padding). It takes the focus when it is pressed: Safari does not focus a button it was clicked on, and what a dialog it opens gives the focus back to is the element
  * that had it when it opened, so the control must be that element. Kit part it should become: the window actions' button.
  */
-export function TopRowButton({ part, label, icon, command, opens, needs, onPress }: TopRowButtonProps) {
+export function TopRowButton({
+  part,
+  label,
+  icon,
+  command,
+  opens,
+  needs,
+  onPress,
+}: TopRowButtonProps) {
   const chord = useCommandChord(command);
-  const [{ count, show }, setNeeded] = useState<{ readonly count: number; readonly show?: (() => void) | undefined }>({ count: 0 });
-  useEffect(() => needs?.((next, lead) => {
-    setNeeded({ count: next, show: lead });
-  }), [needs]);
-  const name = count === 0 ? label : `${label}, ${String(count)} ${count === 1 ? 'needs' : 'need'} you`;
+  const [{ count, show }, setNeeded] = useState<{
+    readonly count: number;
+    readonly show?: (() => void) | undefined;
+  }>({ count: 0 });
+  useEffect(
+    () =>
+      needs?.((next, lead) => {
+        setNeeded({ count: next, show: lead });
+      }),
+    [needs],
+  );
+  const name =
+    count === 0 ? label : `${label}, ${String(count)} ${count === 1 ? 'needs' : 'need'} you`;
   return (
     <button
       type="button"
@@ -48,7 +64,14 @@ export function TopRowButton({ part, label, icon, command, opens, needs, onPress
       }}
     >
       <Icon name={icon} size={20} />
-      {needs === undefined ? null : <i className={styles.dot} data-shell-part="needsDot" data-on={count === 0 ? undefined : ''} aria-hidden="true" />}
+      {needs === undefined ? null : (
+        <i
+          className={styles.dot}
+          data-shell-part="needsDot"
+          data-on={count === 0 ? undefined : ''}
+          aria-hidden="true"
+        />
+      )}
     </button>
   );
 }

@@ -2,7 +2,22 @@
 // wanted for, as values the host owns: an id, a phase, one of six causes. The text an event may carry (a state change's `reason` holds the error of a failure, in the plugin's own words) is never read.
 
 /** The phases a plugin is in (`backend/pkg/plugin/lifecycle/state.go`): a closed set, so a word that is not one of these is not a phase of this host. */
-export const PHASES = ['Uninstalled', 'Installing', 'Installed', 'Building', 'BuildFailed', 'Validating', 'Starting', 'Running', 'Degraded', 'Recovering', 'Stopping', 'Stopped', 'Failed', 'Uninstalling'] as const;
+export const PHASES = [
+  'Uninstalled',
+  'Installing',
+  'Installed',
+  'Building',
+  'BuildFailed',
+  'Validating',
+  'Starting',
+  'Running',
+  'Degraded',
+  'Recovering',
+  'Stopping',
+  'Stopped',
+  'Failed',
+  'Uninstalling',
+] as const;
 
 export type Phase = (typeof PHASES)[number];
 
@@ -33,5 +48,7 @@ export function readEnablement(data: unknown): Enablement | undefined {
 
   const id: unknown = Reflect.get(data, 'pluginID');
   const enabled: unknown = Reflect.get(data, 'enabled');
-  return typeof id === 'string' && id !== '' && typeof enabled === 'boolean' ? { id, enabled } : undefined;
+  return typeof id === 'string' && id !== '' && typeof enabled === 'boolean'
+    ? { id, enabled }
+    : undefined;
 }

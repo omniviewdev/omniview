@@ -31,16 +31,32 @@ export const series = (values, digits = 1) => summarizeSeries(values, digits);
 export function buildPage({ react = 'normal', dist, trace = false, kit }) {
   const identity = kitIdentity(kit);
   try {
-    execFileSync('pnpm', ['exec', 'vite', 'build', '--config', 'bench/table/vite.config.ts', '--logLevel', 'warn'], {
-      cwd: repo,
-      env: { ...process.env, OV_BENCH_REACT: react, OV_BENCH_DIST: dist, OV_BENCH_TRACE: trace ? '1' : '0', ...(kit === undefined ? {} : { OV_BENCH_KIT_DIR: path.resolve(kit) }) },
-      stdio: 'pipe',
-    });
+    execFileSync(
+      'pnpm',
+      ['exec', 'vite', 'build', '--config', 'bench/table/vite.config.ts', '--logLevel', 'warn'],
+      {
+        cwd: repo,
+        env: {
+          ...process.env,
+          OV_BENCH_REACT: react,
+          OV_BENCH_DIST: dist,
+          OV_BENCH_TRACE: trace ? '1' : '0',
+          ...(kit === undefined ? {} : { OV_BENCH_KIT_DIR: path.resolve(kit) }),
+        },
+        stdio: 'pipe',
+      },
+    );
   } catch (error) {
-    throw new Error(`the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`, { cause: error });
+    throw new Error(
+      `the page did not build:\n${String(error.stderr ?? error.stdout ?? error.message)}`,
+      { cause: error },
+    );
   }
 
-  writeFileSync(path.join(dist, 'identity.json'), `${JSON.stringify({ ...identity, react, trace, builtAt: new Date().toISOString() }, null, 2)}\n`);
+  writeFileSync(
+    path.join(dist, 'identity.json'),
+    `${JSON.stringify({ ...identity, react, trace, builtAt: new Date().toISOString() }, null, 2)}\n`,
+  );
 }
 
 /** What a built page was made of: `identity.json` of its directory. */
@@ -50,7 +66,10 @@ export function pageIdentity(dist) {
 
 /** The kit the page is built against: the file the page imports (`kit`: the built directory it was told to use instead of `packages/kit/dist`), hashed, and the commit of the working tree. */
 export function kitIdentity(kit) {
-  const file = path.join(kit === undefined ? path.join(repo, 'packages/kit/dist') : path.resolve(kit), 'index.js');
+  const file = path.join(
+    kit === undefined ? path.join(repo, 'packages/kit/dist') : path.resolve(kit),
+    'index.js',
+  );
   if (!existsSync(file)) {
     throw new Error(`${file} is missing: run \`pnpm --filter @omniviewdev/kit run build\` first`);
   }
@@ -61,7 +80,9 @@ export function kitIdentity(kit) {
     kitDistBytes: statSync(file).size,
     kitDir: kit === undefined ? null : path.resolve(kit),
     commit: git('rev-parse', 'HEAD'),
-    dirty: git('status', '--porcelain', '--', 'packages/kit/src', 'bench/table', ':!bench/table/results').length > 0,
+    dirty:
+      git('status', '--porcelain', '--', 'packages/kit/src', 'bench/table', ':!bench/table/results')
+        .length > 0,
   };
 }
 
@@ -74,7 +95,14 @@ export function ensureCorpus() {
   return JSON.parse(readFileSync(path.join(CACHE, 'corpus.json'), 'utf8'));
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
 
 /**
  * Serve `dist` at / and the row files at /corpus/. The headers make the page cross-origin isolated, which gives both engines timers finer
@@ -84,7 +112,11 @@ export function serve(dist, { isolate = true } = {}) {
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://x');
     const root = url.pathname.startsWith('/corpus/') ? CACHE : dist;
-    const relative = url.pathname.startsWith('/corpus/') ? url.pathname.slice('/corpus/'.length) : url.pathname === '/' ? 'index.html' : url.pathname;
+    const relative = url.pathname.startsWith('/corpus/')
+      ? url.pathname.slice('/corpus/'.length)
+      : url.pathname === '/'
+        ? 'index.html'
+        : url.pathname;
     const file = path.join(root, relative);
     try {
       if (!file.startsWith(root)) {
@@ -106,7 +138,10 @@ export function serve(dist, { isolate = true } = {}) {
   });
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
-      resolve({ url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((done) => server.close(done)) });
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}/`,
+        close: () => new Promise((done) => server.close(done)),
+      });
     });
   });
 }
@@ -129,7 +164,9 @@ export async function openPage(browser, url, { cpu = 1, countListeners = false }
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   const page = await context.newPage();
   const problems = [];
-  page.on('pageerror', (error) => problems.push(`pageerror: ${String(error.message).slice(0, 300)}`));
+  page.on('pageerror', (error) =>
+    problems.push(`pageerror: ${String(error.message).slice(0, 300)}`),
+  );
   page.on('console', (message) => {
     if (message.type() === 'error') {
       problems.push(`console: ${message.text().slice(0, 300)}`);
@@ -144,7 +181,11 @@ export async function openPage(browser, url, { cpu = 1, countListeners = false }
       const remove = EventTarget.prototype.removeEventListener;
       EventTarget.prototype.addEventListener = function patched(...args) {
         counts.adds += 1;
-        if (this instanceof Node && this.nodeType === 1 && this.closest?.('[data-bench-scroller]')) {
+        if (
+          this instanceof Node &&
+          this.nodeType === 1 &&
+          this.closest?.('[data-bench-scroller]')
+        ) {
           counts.inRegionAdds += 1;
         }
 
@@ -182,7 +223,18 @@ export async function cdpMetrics(cdp) {
   return Object.fromEntries(metrics.map((metric) => [metric.name, metric.value]));
 }
 
-const WANTED = ['LayoutCount', 'RecalcStyleCount', 'LayoutDuration', 'RecalcStyleDuration', 'ScriptDuration', 'TaskDuration', 'ThreadTime', 'Nodes', 'JSEventListeners', 'JSHeapUsedSize'];
+const WANTED = [
+  'LayoutCount',
+  'RecalcStyleCount',
+  'LayoutDuration',
+  'RecalcStyleDuration',
+  'ScriptDuration',
+  'TaskDuration',
+  'ThreadTime',
+  'Nodes',
+  'JSEventListeners',
+  'JSHeapUsedSize',
+];
 
 /** What the engine did between two readings: durations in ms, counts as they are. */
 export function metricsDelta(before, after) {
@@ -197,7 +249,10 @@ export function metricsDelta(before, after) {
     }
 
     const delta = after[name] - before[name];
-    out[name] = name.endsWith('Duration') || name === 'ThreadTime' ? Math.round(delta * 1000 * 10) / 10 : delta;
+    out[name] =
+      name.endsWith('Duration') || name === 'ThreadTime'
+        ? Math.round(delta * 1000 * 10) / 10
+        : delta;
   }
 
   return out;
@@ -212,7 +267,11 @@ export async function calibrate(page) {
   const delivered = await page.evaluate(() => window.__bench.scrollTop());
   await page.evaluate(() => window.__bench.resetScroll());
   const scale = delivered > 0 ? schedule.requestedPx / delivered : 1;
-  return { requestedPx: schedule.requestedPx, deliveredPx: delivered, scale: Math.round(scale * 1000) / 1000 };
+  return {
+    requestedPx: schedule.requestedPx,
+    deliveredPx: delivered,
+    scale: Math.round(scale * 1000) / 1000,
+  };
 }
 
 /** Paced wheel input at `pxPerSec` for `durationMs`, 60 events a second, from this process. */
@@ -236,7 +295,11 @@ export function scrollWindow(record) {
   let first = -1;
   let last = -1;
   for (let index = 1; index < tops.length; index += 1) {
-    if (tops[index] !== tops[index - 1] && !Number.isNaN(tops[index]) && !Number.isNaN(tops[index - 1])) {
+    if (
+      tops[index] !== tops[index - 1] &&
+      !Number.isNaN(tops[index]) &&
+      !Number.isNaN(tops[index - 1])
+    ) {
       if (first < 0) {
         first = index;
       }
@@ -272,7 +335,11 @@ export async function calibrateX(page) {
   const delivered = await page.evaluate(() => window.__bench.scrollLeft());
   await page.evaluate(() => window.__bench.resetScrollX());
   const scale = delivered > 0 ? schedule.requestedPx / delivered : 1;
-  return { requestedPx: schedule.requestedPx, deliveredPx: delivered, scale: Math.round(scale * 1000) / 1000 };
+  return {
+    requestedPx: schedule.requestedPx,
+    deliveredPx: delivered,
+    scale: Math.round(scale * 1000) / 1000,
+  };
 }
 
 /**
@@ -313,7 +380,16 @@ export function dragSchedule({ fromX, dxPx, durationMs, hz = 60, netPx = 0 }) {
     xs[index] = fromX + Math.round(t <= 0.5 ? dxPx * t * 2 : dxPx + (netPx - dxPx) * (t - 0.5) * 2);
   }
 
-  return { hz, intervalMs, durationMs, events, plannedMs, deltaY: xs, requestedPx: dxPx + Math.abs(dxPx - netPx), scale: 1 };
+  return {
+    hz,
+    intervalMs,
+    durationMs,
+    events,
+    plannedMs,
+    deltaY: xs,
+    requestedPx: dxPx + Math.abs(dxPx - netPx),
+    scale: 1,
+  };
 }
 
 /** Send the moves of a drag schedule at `y`, each at its due time. The caller presses and releases the button. */
@@ -329,7 +405,16 @@ export function pressSchedule({ count, gapMs }) {
     plannedMs[index] = (index + 1) * gapMs;
   }
 
-  return { hz: 1000 / gapMs, intervalMs: gapMs, durationMs: count * gapMs, events: count, plannedMs, deltaY: new Float64Array(count), requestedPx: 0, scale: 1 };
+  return {
+    hz: 1000 / gapMs,
+    intervalMs: gapMs,
+    durationMs: count * gapMs,
+    events: count,
+    plannedMs,
+    deltaY: new Float64Array(count),
+    requestedPx: 0,
+    scale: 1,
+  };
 }
 
 /** Press a control (a real mouse click at its centre) `count` times, `gapMs` apart. */

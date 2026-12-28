@@ -1,5 +1,33 @@
-import { CHANNEL_VERSION, MAX_INPUT_BYTES, MAX_KEPT_INPUT_BYTES, MAX_MARKS, type ChannelLaunch, type ChannelLink, type TerminalChannels } from './channel';
-import type { TerminalBusy, TerminalClosedBy, TerminalDirectory, TerminalExit, TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot, TerminalFeedStage, TerminalFinished, TerminalIntegration, TerminalLink, TerminalReveal, TerminalIntegrationState, PlacedMark, TerminalMark, TerminalModes, TerminalOutput, TerminalReplay, TerminalRestart } from './feed';
+import {
+  CHANNEL_VERSION,
+  MAX_INPUT_BYTES,
+  MAX_KEPT_INPUT_BYTES,
+  MAX_MARKS,
+  type ChannelLaunch,
+  type ChannelLink,
+  type TerminalChannels,
+} from './channel';
+import type {
+  TerminalBusy,
+  TerminalClosedBy,
+  TerminalDirectory,
+  TerminalExit,
+  TerminalFeedCause,
+  TerminalFeedHandle,
+  TerminalFeedSnapshot,
+  TerminalFeedStage,
+  TerminalFinished,
+  TerminalIntegration,
+  TerminalLink,
+  TerminalReveal,
+  TerminalIntegrationState,
+  PlacedMark,
+  TerminalMark,
+  TerminalModes,
+  TerminalOutput,
+  TerminalReplay,
+  TerminalRestart,
+} from './feed';
 import { marksOf } from './marks';
 import { titleOf } from './title';
 import { createHeldOutput } from './heldOutput';
@@ -39,7 +67,12 @@ export type ExecAttach = {
   /** The host listed another shell than the one asked for as the one that runs (`shell.requested`): the arguments asked for belong to the shell that was not there. */
   readonly replaced?: boolean | undefined;
   /** What the terminal was asked to start with, as the host listed it back (`params`): the shell and its arguments, and the environment. A restart runs the same. */
-  readonly launch?: { readonly command?: readonly string[] | undefined; readonly env?: Readonly<Record<string, string>> | undefined } | undefined;
+  readonly launch?:
+    | {
+        readonly command?: readonly string[] | undefined;
+        readonly env?: Readonly<Record<string, string>> | undefined;
+      }
+    | undefined;
 };
 
 export type ExecFeedOptions = {
@@ -108,12 +141,18 @@ const IDLE: TerminalBusy = Object.freeze({ state: 'idle' });
 const UNKNOWN: TerminalBusy = Object.freeze({ state: 'unknown' });
 /** The most cells a size may have on a side: the host's own limit (`MaxDimension` in backend/pkg/terminal). The first size makes the terminal and the host refuses a larger one, and a feed whose start failed takes no later size. */
 const MAX_CELLS = 1000;
-const CLOSED_BY: readonly unknown[] = ['request', 'window', 'shutdown', 'detach-timeout'] satisfies readonly TerminalClosedBy[];
+const CLOSED_BY: readonly unknown[] = [
+  'request',
+  'shutdown',
+  'detach-timeout',
+] satisfies readonly TerminalClosedBy[];
 /** What the session says when the output of the terminal did not come in order: it never says where, since the person cannot do anything with an offset. */
-const OUTPUT_GAP = 'Some of the terminal\'s output did not arrive.';
+const OUTPUT_GAP = "Some of the terminal's output did not arrive.";
 /** What the session says when the host's first frame was something the page cannot join the output to. */
-const UNREADABLE_ATTACH = 'The terminal could not be taken over: the host\'s answer was not understood.';
-const INPUT_OVERFLOW = 'More was typed than the terminal has taken: the page keeps at most 1 MiB of input that the host has not said it applied, so the terminal was given up.';
+const UNREADABLE_ATTACH =
+  "The terminal could not be taken over: the host's answer was not understood.";
+const INPUT_OVERFLOW =
+  'More was typed than the terminal has taken: the page keeps at most 1 MiB of input that the host has not said it applied, so the terminal was given up.';
 
 /** What a host of another version of the stream says: the number when it gives one. */
 const unsupportedWords = (version: unknown): string =>
@@ -121,7 +160,8 @@ const unsupportedWords = (version: unknown): string =>
     ? `The terminal host speaks version ${String(version)} of the terminal channel and this page speaks version ${String(CHANNEL_VERSION)}, so the terminal cannot be reached.`
     : `The terminal host speaks another version of the terminal channel than this page (version ${String(CHANNEL_VERSION)}), so the terminal cannot be reached.`;
 /** What the session says when the host does not know the terminal: it ended while this window was away, or its capability is not valid any more. */
-const TERMINAL_GONE = 'The terminal is not there any more: the host ended it while this window was away.';
+const TERMINAL_GONE =
+  'The terminal is not there any more: the host ended it while this window was away.';
 /** What the session says when the stream of the terminal dropped and could not be opened again. The terminal may still run: a reload may find it. */
 const CONNECTION_LOST = 'The connection to the terminal was lost.';
 
@@ -147,8 +187,10 @@ const consoleWarn = (message: string, error?: unknown): void => {
   }
 };
 
-const finite = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
-const worded = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+const finite = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+const worded = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 
 /** The shell the host started, by the name it gave in the answer to the call that started it (`terminal.Session.shell.name`); nothing when the answer does not say. */
 function programOf(answer: unknown): string | undefined {
@@ -157,7 +199,9 @@ function programOf(answer: unknown): string | undefined {
   }
 
   const shell: unknown = Reflect.get(answer, 'shell');
-  return typeof shell === 'object' && shell !== null ? worded(Reflect.get(shell, 'name')) : undefined;
+  return typeof shell === 'object' && shell !== null
+    ? worded(Reflect.get(shell, 'name'))
+    : undefined;
 }
 
 /** The absolute path of the shell the host started, as it says it in a `terminal.Session` (`shell.path`); nothing when it does not say. */
@@ -167,7 +211,9 @@ function shellPathOf(session: unknown): string | undefined {
   }
 
   const shell: unknown = Reflect.get(session, 'shell');
-  return typeof shell === 'object' && shell !== null ? worded(Reflect.get(shell, 'path')) : undefined;
+  return typeof shell === 'object' && shell !== null
+    ? worded(Reflect.get(shell, 'path'))
+    : undefined;
 }
 
 /** The shell the caller asked for when the host started another in its place (`shell.requested`): nothing when the shell that started is the one asked for. */
@@ -177,7 +223,11 @@ function replacedOf(session: unknown): boolean {
   }
 
   const shell: unknown = Reflect.get(session, 'shell');
-  return typeof shell === 'object' && shell !== null && worded(Reflect.get(shell, 'requested')) !== undefined;
+  return (
+    typeof shell === 'object' &&
+    shell !== null &&
+    worded(Reflect.get(shell, 'requested')) !== undefined
+  );
 }
 
 const INTEGRATION_STATES: readonly string[] = ['on', 'off', 'skipped', 'failed', 'unconfirmed'];
@@ -237,7 +287,12 @@ function linkOf(answer: unknown): TerminalLink {
     if ((kind === 'file' || kind === 'dir') && typeof path === 'string' && path !== '') {
       const line: unknown = Reflect.get(answer, 'line');
       const col: unknown = Reflect.get(answer, 'col');
-      return { kind, path, ...(typeof line === 'number' ? { line } : {}), ...(typeof col === 'number' ? { col } : {}) };
+      return {
+        kind,
+        path,
+        ...(typeof line === 'number' ? { line } : {}),
+        ...(typeof col === 'number' ? { col } : {}),
+      };
     }
 
     const reason: unknown = Reflect.get(answer, 'reason');
@@ -324,8 +379,12 @@ function endOf(data: unknown): TerminalFeedSnapshot {
   const reason: unknown = Reflect.get(data, 'reason');
   if (reason === 'failed') {
     const failure: unknown = Reflect.get(data, 'failure');
-    const message = typeof failure === 'object' && failure !== null ? Reflect.get(failure, 'message') : undefined;
-    return { state: 'failed', cause: { stage: 'session', message: typeof message === 'string' ? message : '' } };
+    const message =
+      typeof failure === 'object' && failure !== null ? Reflect.get(failure, 'message') : undefined;
+    return {
+      state: 'failed',
+      cause: { stage: 'session', message: typeof message === 'string' ? message : '' },
+    };
   }
 
   const exit = exitOf(data as Record<string, unknown>, reason);
@@ -333,7 +392,8 @@ function endOf(data: unknown): TerminalFeedSnapshot {
 }
 
 /** A count the host made: a whole number of at least `least`, or nothing. */
-const counted = (value: unknown, least: number): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value >= least ? value : undefined);
+const counted = (value: unknown, least: number): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= least ? value : undefined;
 
 /**
  * What runs in the session, from the host's answer (`terminal.Foreground`, docs/ui-next/status/T1-go.md 2.3): the state and why. Anything the page cannot read, a busy with no cause it knows or with a count that is no count, is
@@ -370,7 +430,9 @@ function busyOf(answer: unknown): TerminalBusy {
       return UNKNOWN;
     }
 
-    return name === undefined ? { state: 'busy', cause, jobs, stopped } : { state: 'busy', cause, jobs, stopped, name };
+    return name === undefined
+      ? { state: 'busy', cause, jobs, stopped }
+      : { state: 'busy', cause, jobs, stopped, name };
   }
 
   return UNKNOWN;
@@ -390,11 +452,15 @@ function pieceLength(text: string): number {
 
   scratch ??= new Uint8Array(MAX_INPUT_BYTES);
   // `encodeInto` stops where the next character does not fit. A window of `MAX_INPUT_BYTES` units is at least that many bytes, so the window never ends the piece before the room does, and a pair of units it cuts is not taken.
-  return new TextEncoder().encodeInto(text.length > MAX_INPUT_BYTES ? text.slice(0, MAX_INPUT_BYTES) : text, scratch).read;
+  return new TextEncoder().encodeInto(
+    text.length > MAX_INPUT_BYTES ? text.slice(0, MAX_INPUT_BYTES) : text,
+    scratch,
+  ).read;
 }
 
 /** The two sizes are the same size: they have the same columns and the same rows, whichever measurement each came from. */
-const sameSize = (one: Size, other: Size): boolean => one.cols === other.cols && one.rows === other.rows;
+const sameSize = (one: Size, other: Size): boolean =>
+  one.cols === other.cols && one.rows === other.rows;
 
 /** A size the host states: whole cells, at least one in each direction. Anything else is no size. */
 function sizeOfWire(value: unknown): Size | undefined {
@@ -404,13 +470,29 @@ function sizeOfWire(value: unknown): Size | undefined {
 
   const cols = finite(Reflect.get(value, 'cols'));
   const rows = finite(Reflect.get(value, 'rows'));
-  return cols !== undefined && rows !== undefined && Number.isInteger(cols) && Number.isInteger(rows) && cols >= 1 && rows >= 1 ? { cols, rows } : undefined;
+  return cols !== undefined &&
+    rows !== undefined &&
+    Number.isInteger(cols) &&
+    Number.isInteger(rows) &&
+    cols >= 1 &&
+    rows >= 1
+    ? { cols, rows }
+    : undefined;
 }
 
 /** The modes the host states (`terminal.TerminalModes`): what it does not say is off, and the stack of the keyboard protocol is at most 16 flags of whole numbers. */
 function modesOf(value: unknown): TerminalModes {
   if (typeof value !== 'object' || value === null) {
-    return { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
+    return {
+      altScreen: false,
+      bracketedPaste: false,
+      applicationCursor: false,
+      focusEvents: false,
+      cursorHidden: false,
+      mouseTracking: 0,
+      mouseEncoding: 0,
+      kittyKeyboard: [],
+    };
   }
 
   const flag = (name: string): boolean => Reflect.get(value, name) === true;
@@ -420,7 +502,14 @@ function modesOf(value: unknown): TerminalModes {
   };
 
   const stack: unknown = Reflect.get(value, 'kitty_keyboard');
-  const kitty = Array.isArray(stack) ? (stack as unknown[]).filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0).slice(0, 16) : [];
+  const kitty = Array.isArray(stack)
+    ? (stack as unknown[])
+        .filter(
+          (entry): entry is number =>
+            typeof entry === 'number' && Number.isInteger(entry) && entry >= 0,
+        )
+        .slice(0, 16)
+    : [];
   return {
     altScreen: flag('alt_screen'),
     bracketedPaste: flag('bracketed_paste'),
@@ -434,12 +523,15 @@ function modesOf(value: unknown): TerminalModes {
 }
 
 /** The result of a session that ended, named by the shell it ran when it is known. */
-function withProgram(result: TerminalFeedSnapshot, program: string | undefined): TerminalFeedSnapshot {
+function withProgram(
+  result: TerminalFeedSnapshot,
+  program: string | undefined,
+): TerminalFeedSnapshot {
   return result.state === 'ended' && program !== undefined ? { ...result, program } : result;
 }
 
 /**
- * One terminal of what the host lists for a page key (`terminal.Listed`, T2-go 2.2), as far as the page needs it: its id, the shell it runs, whether a window holds it now (`attached`, when the host says), and `ended` when
+ * One terminal of what the host lists (`terminal.ChannelListed`), as far as the page needs it: its id, the shell it runs, whether a window holds it now (`attached`, when the host says), and `ended` when
  * the host lists how it ended: its shell ended while no page held it, and the host keeps it, with its output, for the rest of its lease. `ended` is left out for a terminal that runs.
  */
 export type ListedTerminal = {
@@ -527,11 +619,26 @@ function readyOf(value: unknown): Ready | undefined {
   const lost = said === undefined ? 0 : finite(said);
   const inputApplied = finite(Reflect.get(value, 'input_applied'));
   const size = sizeOfWire(Reflect.get(value, 'size'));
-  if (start === undefined || end === undefined || lost === undefined || inputApplied === undefined || size === undefined) {
+  if (
+    start === undefined ||
+    end === undefined ||
+    lost === undefined ||
+    inputApplied === undefined ||
+    size === undefined
+  ) {
     return undefined;
   }
 
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(lost) || !Number.isSafeInteger(inputApplied) || start < 0 || end < start || lost < 0 || inputApplied < 0) {
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    !Number.isSafeInteger(lost) ||
+    !Number.isSafeInteger(inputApplied) ||
+    start < 0 ||
+    end < start ||
+    lost < 0 ||
+    inputApplied < 0
+  ) {
     return undefined;
   }
 
@@ -617,7 +724,11 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   const encoder = new TextEncoder();
   const listeners = new Set<() => void>();
   const listed = attachTo?.program;
-  let status: TerminalFeedSnapshot = { state: 'starting', ...(listed === undefined ? {} : { program: listed }), ...(options.startNote === undefined ? {} : { startNote: options.startNote }) };
+  let status: TerminalFeedSnapshot = {
+    state: 'starting',
+    ...(listed === undefined ? {} : { program: listed }),
+    ...(options.startNote === undefined ? {} : { startNote: options.startNote }),
+  };
   /** The host has the terminal: the call that made it was answered, or it is a terminal this page attaches to. A close of a terminal the host never made has nothing to end. */
   let created = attachTo !== undefined;
   let started = attachTo !== undefined;
@@ -697,17 +808,35 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   let lastFinished: TerminalFinished | undefined;
   let lastStart: { readonly id: string; readonly command: string | undefined } | undefined;
   /** The status with what the host said of the integration, the proof and the last finished command added: the same object until one of them changes. */
-  let composed: { readonly status: TerminalFeedSnapshot; readonly integration: TerminalIntegration | undefined; readonly proven: boolean; readonly lastFinished: TerminalFinished | undefined; readonly out: TerminalFeedSnapshot } | undefined;
+  let composed:
+    | {
+        readonly status: TerminalFeedSnapshot;
+        readonly integration: TerminalIntegration | undefined;
+        readonly proven: boolean;
+        readonly lastFinished: TerminalFinished | undefined;
+        readonly out: TerminalFeedSnapshot;
+      }
+    | undefined;
   const snapshotOf = (): TerminalFeedSnapshot => {
     if (integration === undefined && !proven && lastFinished === undefined) {
       return status;
     }
 
-    if (composed?.status === status && composed.integration === integration && composed.proven === proven && composed.lastFinished === lastFinished) {
+    if (
+      composed?.status === status &&
+      composed.integration === integration &&
+      composed.proven === proven &&
+      composed.lastFinished === lastFinished
+    ) {
       return composed.out;
     }
 
-    const out: TerminalFeedSnapshot = { ...status, ...(integration === undefined ? {} : { integration }), ...(proven ? { proven: true as const } : {}), ...(lastFinished === undefined ? {} : { finished: lastFinished }) };
+    const out: TerminalFeedSnapshot = {
+      ...status,
+      ...(integration === undefined ? {} : { integration }),
+      ...(proven ? { proven: true as const } : {}),
+      ...(lastFinished === undefined ? {} : { finished: lastFinished }),
+    };
     composed = { status, integration, proven, lastFinished, out };
     return out;
   };
@@ -793,7 +922,8 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   };
 
   /** Frames may be sent now: the stream said ready, this page holds the terminal, and nobody closed the feed. */
-  const usable = (): boolean => !closed() && !left && status.state === 'running' && streaming && link !== undefined;
+  const usable = (): boolean =>
+    !closed() && !left && status.state === 'running' && streaming && link !== undefined;
 
   /** The way out of a session that ended or failed: nothing is listened to, nothing is waited for, what was written stays readable. Once. */
   const over = (result: TerminalFeedSnapshot, closeStream = false) => {
@@ -811,7 +941,12 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     const message = channels.describe(error);
     const code = channels.codeOf(error);
     const tried = channels.triedOf(error);
-    return { stage, message, ...(code === undefined ? {} : { code }), ...(tried === undefined || tried.length === 0 ? {} : { tried }) };
+    return {
+      stage,
+      message,
+      ...(code === undefined ? {} : { code }),
+      ...(tried === undefined || tried.length === 0 ? {} : { tried }),
+    };
   };
 
   /** The feed gives the stream up in words: what the host sent cannot be joined to what the screen shows. The terminal may still run, so a close ends it. */
@@ -822,12 +957,20 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   /** Makes a terminal this page lost free, or held again: the snapshot changes, and the listeners are told, only when that changes something. */
   const setFree = (free: boolean) => {
     const current = status.detached;
-    if (current === undefined || current.free === free || (!free && current.free === undefined && current.unwatched !== true)) {
+    if (
+      current === undefined ||
+      current.free === free ||
+      (!free && current.free === undefined && current.unwatched !== true)
+    ) {
       return;
     }
 
-    const base = current.unwatched === true ? { by: current.by, unwatched: true } : { by: current.by };
-    status = { ...status, detached: free ? { ...base, free } : current.unwatched === true ? { ...base, free } : base };
+    const base =
+      current.unwatched === true ? { by: current.by, unwatched: true } : { by: current.by };
+    status = {
+      ...status,
+      detached: free ? { ...base, free } : current.unwatched === true ? { ...base, free } : base,
+    };
     tell();
   };
 
@@ -959,7 +1102,9 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     }
 
     if (drop > keptBytes) {
-      warn(`[terminal] the host says it applied ${String(total)} bytes of input and the feed typed ${String(applied + keptBytes)}`);
+      warn(
+        `[terminal] the host says it applied ${String(total)} bytes of input and the feed typed ${String(applied + keptBytes)}`,
+      );
       drop = keptBytes;
     }
 
@@ -1048,7 +1193,14 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     complete = true;
     attempts = 0;
     if (replay !== undefined) {
-      publish(cursor, { data: joined(replay.parts), startSize: replay.startSize, startModes: replay.startModes, size: replay.size, modes: replay.modes, ...(replay.marks.length === 0 ? {} : { marks: replay.marks }) });
+      publish(cursor, {
+        data: joined(replay.parts),
+        startSize: replay.startSize,
+        startModes: replay.startModes,
+        size: replay.size,
+        modes: replay.modes,
+        ...(replay.marks.length === 0 ? {} : { marks: replay.marks }),
+      });
     }
   };
 
@@ -1062,7 +1214,9 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     // With bytes applied and none lost the output continues where it was; with nothing applied, or with bytes lost, the host's ring is a replay for a fresh screen.
     const resumed = next !== undefined && ready.lost === 0;
     if (resumed && ready.start !== next) {
-      warn(`[terminal] the output of the terminal does not join: it continues at offset ${String(ready.start)} and the feed is at ${String(next)}`);
+      warn(
+        `[terminal] the output of the terminal does not join: it continues at offset ${String(ready.start)} and the feed is at ${String(next)}`,
+      );
       failStream(OUTPUT_GAP);
       return;
     }
@@ -1082,7 +1236,16 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       outstanding = Math.max(0, outstanding - held.bytes());
       held.clear();
       awaiting = undefined;
-      gathering = { start: ready.start, end: ready.end, parts: [], startSize: ready.startSize, startModes: ready.startModes, size: ready.size, modes: ready.modes, marks: [] };
+      gathering = {
+        start: ready.start,
+        end: ready.end,
+        parts: [],
+        startSize: ready.startSize,
+        startModes: ready.startModes,
+        size: ready.size,
+        modes: ready.modes,
+        marks: [],
+      };
     }
 
     forgiven = outstanding;
@@ -1129,7 +1292,9 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     shellReplaced = shellReplaced || ready.replaced;
     // The host's word on the integration: told when it changes (the first ready of a terminal, or a host that says another thing), never guessed.
     const hostSays = ready.integration;
-    const integrationChanged = hostSays !== undefined && (integration?.state !== hostSays.state || integration.reason !== hostSays.reason);
+    const integrationChanged =
+      hostSays !== undefined &&
+      (integration?.state !== hostSays.state || integration.reason !== hostSays.reason);
     if (integrationChanged) {
       integration = hostSays;
     }
@@ -1137,7 +1302,11 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     if (status.state === 'starting') {
       const program = ready.program ?? createdProgram ?? status.program;
       const { startNote } = status;
-      status = { state: 'running', ...(program === undefined ? {} : { program }), ...(startNote === undefined ? {} : { startNote }) };
+      status = {
+        state: 'running',
+        ...(program === undefined ? {} : { program }),
+        ...(startNote === undefined ? {} : { startNote }),
+      };
       tell();
     } else if (integrationChanged) {
       tell();
@@ -1166,7 +1335,9 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     }
 
     if (offset !== cursor || (gathering !== undefined && offset + bytes.length > gathering.end)) {
-      warn(`[terminal] the output of the terminal does not join: a frame came at offset ${String(offset)} and the feed is at ${String(cursor)}`);
+      warn(
+        `[terminal] the output of the terminal does not join: a frame came at offset ${String(offset)} and the feed is at ${String(cursor)}`,
+      );
       failStream(OUTPUT_GAP);
       return;
     }
@@ -1204,7 +1375,9 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
   /** The host overwrote `[from, to)` before it sent it: what the screen shows cannot be continued, so it is brought to `to` by a replay of nothing, which resets it. */
   const onGap = (from: number, to: number) => {
     if (!streaming || from !== cursor || to < from) {
-      warn(`[terminal] the output of the terminal does not join: a gap came from offset ${String(from)} and the feed is at ${String(cursor)}`);
+      warn(
+        `[terminal] the output of the terminal does not join: a gap came from offset ${String(from)} and the feed is at ${String(cursor)}`,
+      );
       failStream(OUTPUT_GAP);
       return;
     }
@@ -1245,7 +1418,13 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       // The terminal ended while another stream held it: this page learns how, and the end is not its to dismiss.
       unlink(false);
       const result = endOf(end);
-      status = result.state === 'ended' ? { ...withProgram(result, status.program), ...(status.detached === undefined ? {} : { detached: { by: status.detached.by } }) } : result;
+      status =
+        result.state === 'ended'
+          ? {
+              ...withProgram(result, status.program),
+              ...(status.detached === undefined ? {} : { detached: { by: status.detached.by } }),
+            }
+          : result;
       tell();
       return;
     }
@@ -1289,13 +1468,19 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       if (gathering === undefined && awaiting !== undefined && mark.end <= awaiting.end) {
         // The replay is complete and not taken yet, and the mark stands in it (the host sends a mark after the bytes it ends at, and the last of them completed the replay).
         const start = awaiting.end - awaiting.data.length;
-        awaiting = { ...awaiting, marks: [...(awaiting.marks ?? []), { mark, at: Math.max(0, mark.end - start) }] };
+        awaiting = {
+          ...awaiting,
+          marks: [...(awaiting.marks ?? []), { mark, at: Math.max(0, mark.end - start) }],
+        };
       } else if (gathering === undefined) {
         held.mark(mark, cursor - mark.end);
         placed = true;
         live = true;
       } else {
-        gathering.marks.push({ mark, at: Math.min(Math.max(0, mark.end - gathering.start), cursor - gathering.start) });
+        gathering.marks.push({
+          mark,
+          at: Math.min(Math.max(0, mark.end - gathering.start), cursor - gathering.start),
+        });
       }
 
       // A mark the host says the nonce vouched for is the shell proving itself; the page never decides what is vouched for. A start whose line was proved gives the command of the end mark that follows.
@@ -1305,11 +1490,19 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       }
 
       if (mark.kind === 'command-start') {
-        lastStart = mark.id === undefined ? undefined : { id: mark.id, command: mark.trust === 'nonce' ? mark.command : undefined };
+        lastStart =
+          mark.id === undefined
+            ? undefined
+            : { id: mark.id, command: mark.trust === 'nonce' ? mark.command : undefined };
       }
 
       // A command finished LIVE is news: the marks of a replay (a reload, a reconnect that lost bytes) are of commands that finished before the page came.
-      if (live && !(mark.end > historicalFrom && mark.end <= historicalEnd) && mark.kind === 'command-end' && mark.id !== undefined) {
+      if (
+        live &&
+        !(mark.end > historicalFrom && mark.end <= historicalEnd) &&
+        mark.kind === 'command-end' &&
+        mark.id !== undefined
+      ) {
         const command = lastStart?.id === mark.id ? lastStart.command : undefined;
         lastFinished = {
           id: mark.id,
@@ -1398,7 +1591,10 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     gathering = undefined;
     dropOutgoing();
     const { program } = status;
-    status = program === undefined ? { state: 'ended', detached: { by: 'taken-over' } } : { state: 'ended', program, detached: { by: 'taken-over' } };
+    status =
+      program === undefined
+        ? { state: 'ended', detached: { by: 'taken-over' } }
+        : { state: 'ended', program, detached: { by: 'taken-over' } };
     tell();
   };
 
@@ -1482,46 +1678,51 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     readyEnded = undefined;
     const heard =
       <Args extends unknown[]>(listener: (...args: Args) => void) =>
-        (...args: Args): void => {
-          if (connection === mine && !closed()) {
-            listener(...args);
-          }
-        };
+      (...args: Args): void => {
+        if (connection === mine && !closed()) {
+          listener(...args);
+        }
+      };
 
     /** What can end the stream also ends a close in flight on it: the close is over, however it was answered. */
     const heardEnd =
       <Args extends unknown[]>(listener: (...args: Args) => void) =>
-        (...args: Args): void => {
-          if (connection === mine && ending !== undefined) {
-            finishEnding();
-          } else {
-            heard(listener)(...args);
-          }
-        };
+      (...args: Args): void => {
+        if (connection === mine && ending !== undefined) {
+          finishEnding();
+        } else {
+          heard(listener)(...args);
+        }
+      };
 
     try {
-      link = channels.connect(id, from, {
-        ready: heard(onReady),
-        // While a close is in flight the bytes the host still sends are not the reader's, and are credited as they come: the host sends the end only after every byte, and sends bytes only against credit.
-        output: (offset, bytes) => {
-          if (connection === mine && ending !== undefined) {
-            link?.ack(bytes.length);
-          } else {
-            heard(onOutput)(offset, bytes);
-          }
+      link = channels.connect(
+        id,
+        from,
+        {
+          ready: heard(onReady),
+          // While a close is in flight the bytes the host still sends are not the reader's, and are credited as they come: the host sends the end only after every byte, and sends bytes only against credit.
+          output: (offset, bytes) => {
+            if (connection === mine && ending !== undefined) {
+              link?.ack(bytes.length);
+            } else {
+              heard(onOutput)(offset, bytes);
+            }
+          },
+          gap: heard(onGap),
+          applied: heard(onApplied),
+          marks: heard(onMarks),
+          title: heard(onTitle),
+          ended: heardEnd(onEnded),
+          takenOver: heard(onTakenOver),
+          closeRefused: heardEnd(() => undefined),
+          released: heardEnd(onReleased),
+          unsupported: heardEnd(onUnsupported),
+          notFound: heardEnd(onNotFound),
+          closed: heardEnd(onClosed),
         },
-        gap: heard(onGap),
-        applied: heard(onApplied),
-        marks: heard(onMarks),
-        title: heard(onTitle),
-        ended: heardEnd(onEnded),
-        takenOver: heard(onTakenOver),
-        closeRefused: heardEnd(() => undefined),
-        released: heardEnd(onReleased),
-        unsupported: heardEnd(onUnsupported),
-        notFound: heardEnd(onNotFound),
-        closed: heardEnd(onClosed),
-      }, writer);
+        writer,
+      );
     } catch (error) {
       connection = undefined;
       over({ state: 'failed', cause: causeOf('start', error) });
@@ -1533,7 +1734,14 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     started = true;
     delivered = first;
     const params = paramsOf(options);
-    const made = async (launch: ExecFeedOptions['launch']) => channels.create(id, { cols: first.cols, rows: first.rows, ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }), ...launch, ...(params === undefined ? {} : { params }) });
+    const made = async (launch: ExecFeedOptions['launch']) =>
+      channels.create(id, {
+        cols: first.cols,
+        rows: first.rows,
+        ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
+        ...launch,
+        ...(params === undefined ? {} : { params }),
+      });
     const answered = (answer: unknown) => {
       created = true;
       createdProgram = programOf(answer);
@@ -1561,7 +1769,12 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     creating = made(options.launch).then(answered, async (error: unknown) => {
       const dir = options.launch?.cwd;
       // The directory an ended terminal started in may have been removed since: the host refuses it (`INVALID_REQUEST`) and the terminal starts in its default directory instead, and says so.
-      if (options.homeIfMissing !== true || dir === undefined || closed() || channels.codeOf(error) !== 'INVALID_REQUEST') {
+      if (
+        options.homeIfMissing !== true ||
+        dir === undefined ||
+        closed() ||
+        channels.codeOf(error) !== 'INVALID_REQUEST'
+      ) {
         failed(error);
         return;
       }
@@ -1597,7 +1810,13 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
           resolve(channels.listed(id));
         });
         // What the page learned meanwhile stands: a feed that was closed, or whose terminal ended, has nothing to change.
-        if (closed() || status.detached === undefined || status.exit !== undefined || typeof entry !== 'object' || entry === null) {
+        if (
+          closed() ||
+          status.detached === undefined ||
+          status.exit !== undefined ||
+          typeof entry !== 'object' ||
+          entry === null
+        ) {
           return true;
         }
 
@@ -1680,7 +1899,12 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       return;
     }
 
-    const off = real.cols > 1 ? { cols: real.cols - 1, rows: real.rows } : real.rows > 1 ? { cols: real.cols, rows: real.rows - 1 } : undefined;
+    const off =
+      real.cols > 1
+        ? { cols: real.cols - 1, rows: real.rows }
+        : real.rows > 1
+          ? { cols: real.cols, rows: real.rows - 1 }
+          : undefined;
     if (off === undefined) {
       return;
     }
@@ -1750,7 +1974,10 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
 
     directory: async (): Promise<TerminalDirectory> => {
       // Where the terminal started is what the host said at its start; a terminal that never said has no such fact, and nothing is made up in its place.
-      const start: TerminalDirectory = startedIn === undefined ? { state: 'unknown', reason: 'ended' } : { state: 'known', path: startedIn, source: 'start' };
+      const start: TerminalDirectory =
+        startedIn === undefined
+          ? { state: 'unknown', reason: 'ended' }
+          : { state: 'known', path: startedIn, source: 'start' };
       // Only a shell that runs and that this page holds can be asked: an ended terminal, one this page lost, one that could not be started and one the page is leaving have the directory they started in.
       if (closed() || left || status.state !== 'running') {
         return start;
@@ -1795,9 +2022,18 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     launch: () => {
       const asked = options.launch ?? attachTo?.launch;
       // The arguments asked for a shell that was not there are not carried on: the shell that ran, alone.
-      const command = shellReplaced ? (startedShell === undefined ? undefined : [startedShell]) : asked?.command === undefined || asked.command.length === 0 ? undefined : [...asked.command];
-      const env = asked?.env === undefined || Object.keys(asked.env).length === 0 ? undefined : asked.env;
-      return command === undefined && env === undefined ? undefined : { ...(command === undefined ? {} : { command }), ...(env === undefined ? {} : { env }) };
+      const command = shellReplaced
+        ? startedShell === undefined
+          ? undefined
+          : [startedShell]
+        : asked?.command === undefined || asked.command.length === 0
+          ? undefined
+          : [...asked.command];
+      const env =
+        asked?.env === undefined || Object.keys(asked.env).length === 0 ? undefined : asked.env;
+      return command === undefined && env === undefined
+        ? undefined
+        : { ...(command === undefined ? {} : { command }), ...(env === undefined ? {} : { env }) };
     },
 
     restart: (): TerminalRestart | undefined => {
@@ -1808,9 +2044,20 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
       // What the terminal was asked to start with: its own launch, or what the listing said it was asked for (a page after a reload). The shell is the one the host says it started, with the arguments that were asked for.
       const asked = options.launch ?? attachTo?.launch;
       const path = startedShell;
-      const command = path === undefined ? (asked?.command === undefined || asked.command.length === 0 ? undefined : [...asked.command]) : [path, ...(shellReplaced ? [] : (asked?.command?.slice(1) ?? []))];
-      const env = asked?.env === undefined || Object.keys(asked.env).length === 0 ? undefined : asked.env;
-      return { id, ...(command === undefined ? {} : { command }), ...(startedIn === undefined ? {} : { cwd: startedIn }), ...(env === undefined ? {} : { env }) };
+      const command =
+        path === undefined
+          ? asked?.command === undefined || asked.command.length === 0
+            ? undefined
+            : [...asked.command]
+          : [path, ...(shellReplaced ? [] : (asked?.command?.slice(1) ?? []))];
+      const env =
+        asked?.env === undefined || Object.keys(asked.env).length === 0 ? undefined : asked.env;
+      return {
+        id,
+        ...(command === undefined ? {} : { command }),
+        ...(startedIn === undefined ? {} : { cwd: startedIn }),
+        ...(env === undefined ? {} : { env }),
+      };
     },
 
     write: (text, writeOptions) => {
@@ -1824,11 +2071,24 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
     inputs: () => typed,
 
     // Nothing typed waits for a stream, and nothing sent waits in the link; a session that is over sends nothing more, so nothing is left to wait for.
-    inputsSettled: () => closed() || finished() || (keptBytes === 0 && sentTo >= kept.length && (link?.pending() ?? 0) === 0),
+    inputsSettled: () =>
+      closed() ||
+      finished() ||
+      (keptBytes === 0 && sentTo >= kept.length && (link?.pending() ?? 0) === 0),
 
     resize: (cols, rows) => {
       const target = { cols: Math.floor(cols), rows: Math.floor(rows) };
-      if (closed() || left || !(target.cols >= 1 && target.cols <= MAX_CELLS && target.rows >= 1 && target.rows <= MAX_CELLS) || finished()) {
+      if (
+        closed() ||
+        left ||
+        !(
+          target.cols >= 1 &&
+          target.cols <= MAX_CELLS &&
+          target.rows >= 1 &&
+          target.rows <= MAX_CELLS
+        ) ||
+        finished()
+      ) {
         return;
       }
 
@@ -1868,10 +2128,17 @@ export function createExecFeed(options: ExecFeedOptions): ExecFeed {
 
       // Whether this feed holds a live stream to the terminal now, or made the terminal and never opened one (nobody else can hold it): only then is it this page's to end. A stream that dropped, is being connected again or is not ready may have been
       // taken by another tab meanwhile, and a close of the capability alone would end what that tab shows: it is left to the host's lease, until the host binds a close to the holder.
-      const holding = (streaming && link !== undefined) || (attachTo === undefined && !everConnected);
+      const holding =
+        (streaming && link !== undefined) || (attachTo === undefined && !everConnected);
       // A terminal this feed holds a live stream to is ended by the stream: the host ends it only if this stream still holds it (a page that was displaced without knowing is told `close-refused`), and tells the stream. The close of the
       // capability is for a terminal that was made and never attached: nobody else can hold it.
-      if (fate === 'ours' && !left && streaming && link !== undefined && status.state === 'running') {
+      if (
+        fate === 'ours' &&
+        !left &&
+        streaming &&
+        link !== undefined &&
+        status.state === 'running'
+      ) {
         const stream = link;
         // What the stream delivered and was not credited yet (what the reader has not parsed, and what it owes) is credited now: the discarded bytes would otherwise hold the end back.
         // (`owed` is always nothing here: a stream that is running credits what the reader parsed as it comes.)

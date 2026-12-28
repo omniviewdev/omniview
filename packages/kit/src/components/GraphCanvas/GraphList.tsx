@@ -14,7 +14,15 @@ import type { GraphKind, GraphNouns, GraphTime } from './types';
 import { wordsFor } from './words';
 
 /** The tone of a glyph in a list that matches the hue of its node: the data palette's names for the brand tones the tile has. */
-const TONES = { blue: 'blue', green: 'green', amber: 'orange', red: 'red', purple: 'purple', cyan: 'teal', gray: 'neutral' } as const satisfies Record<DataColor, KindTileTone>;
+const TONES = {
+  blue: 'blue',
+  green: 'green',
+  amber: 'orange',
+  red: 'red',
+  purple: 'purple',
+  cyan: 'teal',
+  gray: 'neutral',
+} as const satisfies Record<DataColor, KindTileTone>;
 
 export type GraphListProps = {
   /** The name of the table: what the graph is ("Graph, 8 resources and 7 connections, centred on checkout-api"). */
@@ -84,13 +92,25 @@ function listPages(rows: readonly GraphRow[]): Page[] {
 }
 
 /** Prefer the end the user was reading. An edge selected outside the list may have no known end. */
-function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | undefined, edgeId: string | undefined, offset = 0, direction?: GraphRow['connections'][number]['direction']): number | undefined {
+function pageOf(
+  rows: readonly GraphRow[],
+  pages: readonly Page[],
+  id: string | undefined,
+  edgeId: string | undefined,
+  offset = 0,
+  direction?: GraphRow['connections'][number]['direction'],
+): number | undefined {
   let at = id === undefined ? -1 : rows.findIndex((row) => row.node.id === id);
   let index = -1;
   if (edgeId !== undefined) {
     // A loop is listed at both of its ends in one row. Stay with the end that had focus.
     const find = (row: GraphRow) => {
-      const end = direction === undefined ? -1 : row.connections.findIndex((entry) => entry.edge.id === edgeId && entry.direction === direction);
+      const end =
+        direction === undefined
+          ? -1
+          : row.connections.findIndex(
+              (entry) => entry.edge.id === edgeId && entry.direction === direction,
+            );
       return end >= 0 ? end : row.connections.findIndex((entry) => entry.edge.id === edgeId);
     };
 
@@ -116,7 +136,8 @@ function pageOf(rows: readonly GraphRow[], pages: readonly Page[], id: string | 
   }
 
   const first = pages.findIndex((page) => page.start <= at && at < page.end);
-  const position = index >= 0 ? index : Math.min(offset, Math.max(0, rows.at(at)!.connections.length - 1));
+  const position =
+    index >= 0 ? index : Math.min(offset, Math.max(0, rows.at(at)!.connections.length - 1));
   return first + Math.floor(position / PAGE_CONNECTIONS);
 }
 
@@ -156,7 +177,25 @@ function connectionCount(rows: readonly GraphRow[]): number {
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
-export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReason, focusedId, focusedEdgeId, revealId, revealEdgeId, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+export function GraphList({
+  label,
+  time = 'live',
+  rows,
+  kinds,
+  nouns,
+  pagedReason,
+  focusedId,
+  focusedEdgeId,
+  revealId,
+  revealEdgeId,
+  selectedId,
+  selectedEdgeId,
+  onSelect,
+  onSelectEdge,
+  onActivate,
+  onExpand,
+  ...rest
+}: GraphListProps) {
   const words = wordsFor(nouns);
   const prefix = useId();
   const groupHeading = `${prefix}-group`;
@@ -179,14 +218,30 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
   if (request !== seen) {
     setSeen(request);
     if (revealId !== undefined) {
-      setVisit({ page: undefined, index: 0, nodeId: revealId, edgeId: revealEdgeId, direction: undefined, action: undefined, asked: true, requestedId, requestedEdgeId });
+      setVisit({
+        page: undefined,
+        index: 0,
+        nodeId: revealId,
+        edgeId: revealEdgeId,
+        direction: undefined,
+        action: undefined,
+        asked: true,
+        requestedId,
+        requestedEdgeId,
+      });
     }
   }
 
   // Paging away from the selection is intentional. Follow a new selection, but don't jump to the
   // opposite end of a link when the user selects the one that already has focus here.
-  if (visit !== undefined && (visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)) {
-    const here = requestedEdgeId === undefined ? visit.nodeId === requestedId : visit.edgeId === requestedEdgeId;
+  if (
+    visit !== undefined &&
+    (visit.requestedId !== requestedId || visit.requestedEdgeId !== requestedEdgeId)
+  ) {
+    const here =
+      requestedEdgeId === undefined
+        ? visit.nodeId === requestedId
+        : visit.edgeId === requestedEdgeId;
     setVisit(here ? { ...visit, requestedId, requestedEdgeId } : undefined);
   }
 
@@ -195,8 +250,11 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
       return 0;
     }
 
-    const end = selectedEdgeId === undefined ? selectedId : selectedId ?? focusedId;
-    const hinted = () => pageOf(rows, pages, end, selectedEdgeId) ?? pageOf(rows, pages, focusedId, focusedEdgeId) ?? 0;
+    const end = selectedEdgeId === undefined ? selectedId : (selectedId ?? focusedId);
+    const hinted = () =>
+      pageOf(rows, pages, end, selectedEdgeId) ??
+      pageOf(rows, pages, focusedId, focusedEdgeId) ??
+      0;
     if (visit === undefined) {
       return hinted();
     }
@@ -206,14 +264,29 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
     }
 
     // Live inserts may move the active control across a page break; stay with its original id. A visit without a page has no place to stay at.
-    return pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page?.offset, visit.direction) ?? (visit.page === undefined ? hinted() : Math.min(visit.index, pages.length - 1));
+    return (
+      pageOf(rows, pages, visit.nodeId, visit.edgeId, visit.page?.offset, visit.direction) ??
+      (visit.page === undefined ? hinted() : Math.min(visit.index, pages.length - 1))
+    );
   }, [rows, pages, visit, selectedId, selectedEdgeId, focusedId, focusedEdgeId]);
   const page = pages.at(current);
-  const visible = useMemo(() => page === undefined ? rows : rows.slice(page.start, page.end), [rows, page]);
+  const visible = useMemo(
+    () => (page === undefined ? rows : rows.slice(page.start, page.end)),
+    [rows, page],
+  );
   const limit = progressLimit(visible, (row) => row.node);
   const goTo = (index: number) => {
     const next = pages.at(index)!;
-    setVisit({ page: next, index, nodeId: rows.at(next.start)!.node.id, edgeId: undefined, direction: undefined, action: undefined, requestedId, requestedEdgeId });
+    setVisit({
+      page: next,
+      index,
+      nodeId: rows.at(next.start)!.node.id,
+      edgeId: undefined,
+      direction: undefined,
+      action: undefined,
+      requestedId,
+      requestedEdgeId,
+    });
   };
 
   const body = useRef<HTMLTableSectionElement>(null);
@@ -228,11 +301,17 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
     }
 
     const previous = active.current;
-    const lost = previous !== null && !previous.isConnected && table.ownerDocument.activeElement === table.ownerDocument.body;
+    const lost =
+      previous !== null &&
+      !previous.isConnected &&
+      table.ownerDocument.activeElement === table.ownerDocument.body;
     if (lost || visit === undefined || visit.asked === true) {
-      const target = table.querySelector<HTMLElement>('[data-ov-target]') ?? table.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const target =
+        table.querySelector<HTMLElement>('[data-ov-target]') ??
+        table.querySelector<HTMLElement>('[aria-pressed="true"]');
       if (lost) {
-        const button = target?.matches('button') === true ? target : target?.querySelector('button');
+        const button =
+          target?.matches('button') === true ? target : target?.querySelector('button');
         (button ?? table.querySelector('button'))?.focus();
       } else {
         target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -242,24 +321,63 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
 
   const last = pages.length - 1;
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list" data-ov-paged={paged ? 'true' : undefined}>
-      {paged ? <p className={styles.limit} role="status" data-ov-part="graph-limit">{pagedReason}</p> : null}
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="list"
+      data-ov-paged={paged ? 'true' : undefined}
+    >
+      {paged ? (
+        <p className={styles.limit} role="status" data-ov-part="graph-limit">
+          {pagedReason}
+        </p>
+      ) : null}
       <p className={styles.summary}>{words.listSummary(rows.length, connections)}</p>
       {pages.length > 1 ? (
         <div className={styles.pages}>
-          {last > 1 ? <Button size="row" disabledReason={current === 0 ? words.atStart : undefined} onClick={() => {
-            goTo(0); 
-          }}>{words.firstPage}</Button> : null}
-          <Button size="row" disabledReason={current === 0 ? words.atStart : undefined} onClick={() => {
-            goTo(current - 1); 
-          }}>{words.previousPage}</Button>
-          <span aria-live="polite" aria-atomic="true">{words.listPage(current + 1, pages.length)}</span>
-          <Button size="row" disabledReason={current === last ? words.atEnd : undefined} onClick={() => {
-            goTo(current + 1); 
-          }}>{words.nextPage}</Button>
-          {last > 1 ? <Button size="row" disabledReason={current === last ? words.atEnd : undefined} onClick={() => {
-            goTo(last); 
-          }}>{words.lastPage}</Button> : null}
+          {last > 1 ? (
+            <Button
+              size="row"
+              disabledReason={current === 0 ? words.atStart : undefined}
+              onClick={() => {
+                goTo(0);
+              }}
+            >
+              {words.firstPage}
+            </Button>
+          ) : null}
+          <Button
+            size="row"
+            disabledReason={current === 0 ? words.atStart : undefined}
+            onClick={() => {
+              goTo(current - 1);
+            }}
+          >
+            {words.previousPage}
+          </Button>
+          <span aria-live="polite" aria-atomic="true">
+            {words.listPage(current + 1, pages.length)}
+          </span>
+          <Button
+            size="row"
+            disabledReason={current === last ? words.atEnd : undefined}
+            onClick={() => {
+              goTo(current + 1);
+            }}
+          >
+            {words.nextPage}
+          </Button>
+          {last > 1 ? (
+            <Button
+              size="row"
+              disabledReason={current === last ? words.atEnd : undefined}
+              onClick={() => {
+                goTo(last);
+              }}
+            >
+              {words.lastPage}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <RovingGroup key={current} label={label} kind="column">
@@ -268,7 +386,11 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
             <tr>
               <th scope="col">{words.listResource}</th>
               <th scope="col">{words.listKind}</th>
-              {grouped ? <th scope="col" id={groupHeading}>{words.listGroup}</th> : null}
+              {grouped ? (
+                <th scope="col" id={groupHeading}>
+                  {words.listGroup}
+                </th>
+              ) : null}
               <th scope="col">{words.listState}</th>
               <th scope="col">{words.listConnections}</th>
             </tr>
@@ -282,7 +404,16 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                 active.current = event.target;
                 const link = event.target.closest('li');
                 const action = event.target.dataset.ovAction as RowAction | undefined;
-                setVisit({ page, index: current, nodeId, edgeId: link?.dataset.ovEdge, direction: link?.dataset.ovDirection as Visit['direction'], action, requestedId, requestedEdgeId });
+                setVisit({
+                  page,
+                  index: current,
+                  nodeId,
+                  edgeId: link?.dataset.ovEdge,
+                  direction: link?.dataset.ovDirection as Visit['direction'],
+                  action,
+                  requestedId,
+                  requestedEdgeId,
+                });
               }
             }}
             onBlur={(event) => {
@@ -296,23 +427,53 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
               const { node } = row;
               const split = page !== undefined && row.connections.length > PAGE_CONNECTIONS;
               const offset = page?.offset ?? 0;
-              const links = split ? row.connections.slice(offset, offset + PAGE_CONNECTIONS) : row.connections;
+              const links = split
+                ? row.connections.slice(offset, offset + PAGE_CONNECTIONS)
+                : row.connections;
               // Roving focus lands on the button, not the table cells. Reference the same visible words in either mode.
-              const waitingId = row.waiting === true ? `${prefix}-waiting-${String(index)}` : undefined;
-              const groupId = row.group === undefined ? undefined : `${prefix}-group-${String(index)}`;
-              const detailId = row.reduction === undefined && row.context === undefined && row.details === undefined ? undefined : `${prefix}-detail-${String(index)}`;
-              const description = [groupId === undefined ? undefined : `${groupHeading} ${groupId}`, waitingId, detailId].filter((id) => id !== undefined).join(' ') || undefined;
+              const waitingId =
+                row.waiting === true ? `${prefix}-waiting-${String(index)}` : undefined;
+              const groupId =
+                row.group === undefined ? undefined : `${prefix}-group-${String(index)}`;
+              const detailId =
+                row.reduction === undefined &&
+                row.context === undefined &&
+                row.details === undefined
+                  ? undefined
+                  : `${prefix}-detail-${String(index)}`;
+              const description =
+                [
+                  groupId === undefined ? undefined : `${groupHeading} ${groupId}`,
+                  waitingId,
+                  detailId,
+                ]
+                  .filter((id) => id !== undefined)
+                  .join(' ') || undefined;
               const kind = kindOf(kinds, node.kind);
-              const fallback = node.visual?.fallback !== undefined && isIconName(node.visual.fallback) ? node.visual.fallback : kind.glyph;
+              const fallback =
+                node.visual?.fallback !== undefined && isIconName(node.visual.fallback)
+                  ? node.visual.fallback
+                  : kind.glyph;
               const canExpand = row.hidden !== 0 && onExpand !== undefined;
               const canOpen = node.live === true && onActivate !== undefined;
               const state = row.reason === undefined ? row.state : `${row.state} · ${row.reason}`;
               // The focused command if the row still has it; its name otherwise.
               const here = tracked && targetEdgeId === undefined && node.id === targetId;
-              const nameTarget = here && (targetAction === undefined || (targetAction === 'open' ? !canOpen : !canExpand));
+              const nameTarget =
+                here &&
+                (targetAction === undefined || (targetAction === 'open' ? !canOpen : !canExpand));
               return (
-                <tr key={node.id} data-ov-id={node.id} data-ov-centre={row.centre ? 'true' : undefined} data-ov-waiting={waitingId === undefined ? undefined : 'true'}>
-                  <th scope="row" className={styles.name} data-ov-reduced={row.reduction === undefined ? undefined : 'true'}>
+                <tr
+                  key={node.id}
+                  data-ov-id={node.id}
+                  data-ov-centre={row.centre ? 'true' : undefined}
+                  data-ov-waiting={waitingId === undefined ? undefined : 'true'}
+                >
+                  <th
+                    scope="row"
+                    className={styles.name}
+                    data-ov-reduced={row.reduction === undefined ? undefined : 'true'}
+                  >
                     <button
                       type="button"
                       className={styles.select}
@@ -323,31 +484,62 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                         onSelect(node.id);
                       }}
                     >
-                      <ResourceGlyph visual={node.visual?.visual} type={node.visual?.type} fallback={fallback} tone={TONES[kind.hue]} size={16} label={node.label} />
+                      <ResourceGlyph
+                        visual={node.visual?.visual}
+                        type={node.visual?.type}
+                        fallback={fallback}
+                        tone={TONES[kind.hue]}
+                        size={16}
+                        label={node.label}
+                      />
                       <span>{node.label}</span>
                     </button>
                     {row.centre ? <span className={styles.note}>{words.centre}</span> : null}
-                    {waitingId === undefined ? null : <span id={waitingId} className={styles.note}>{words.listWaiting}</span>}
+                    {waitingId === undefined ? null : (
+                      <span id={waitingId} className={styles.note}>
+                        {words.listWaiting}
+                      </span>
+                    )}
                     {detailId === undefined ? null : (
                       <span id={detailId}>
-                        {row.reduction === undefined ? null : <span className={styles.detail}>{row.reduction}</span>}
-                        {row.context === undefined ? null : <span className={styles.detail}>{row.context}</span>}
-                        {row.details === undefined ? null : <span className={styles.detail}>{row.details.join(' · ')}</span>}
+                        {row.reduction === undefined ? null : (
+                          <span className={styles.detail}>{row.reduction}</span>
+                        )}
+                        {row.context === undefined ? null : (
+                          <span className={styles.detail}>{row.context}</span>
+                        )}
+                        {row.details === undefined ? null : (
+                          <span className={styles.detail}>{row.details.join(' · ')}</span>
+                        )}
                       </span>
                     )}
                   </th>
                   <td>{row.kind}</td>
                   {grouped ? <td id={groupId}>{row.group ?? ''}</td> : null}
                   <td>
-                    {node.activity === undefined ? state : (
-                      <Status role={node.activity} motion={time === 'live' && node.state === 'present' && index <= limit ? 'auto' : 'still'}>
+                    {node.activity === undefined ? (
+                      state
+                    ) : (
+                      <Status
+                        role={node.activity}
+                        motion={
+                          time === 'live' && node.state === 'present' && index <= limit
+                            ? 'auto'
+                            : 'still'
+                        }
+                      >
                         {state}
                       </Status>
                     )}
                     {row.mark === undefined ? null : ` · ${row.mark}`}
                   </td>
                   <td>
-                    {split ? <span className={styles.detail}>{words.listConnections} {words.listRange(offset + 1, offset + links.length, row.connections.length)}</span> : null}
+                    {split ? (
+                      <span className={styles.detail}>
+                        {words.listConnections}{' '}
+                        {words.listRange(offset + 1, offset + links.length, row.connections.length)}
+                      </span>
+                    ) : null}
                     {row.connections.length === 0 && row.slots.length === 0 ? (
                       <span className={styles.note}>{words.noConnections}</span>
                     ) : (
@@ -357,7 +549,16 @@ export function GraphList({ label, time = 'live', rows, kinds, nouns, pagedReaso
                             key={`${connection.direction}:${connection.edge.id}`}
                             data-ov-edge={connection.edge.id}
                             data-ov-direction={connection.direction}
-                            data-ov-target={tracked && connection.edge.id === targetEdgeId && (visit === undefined || (node.id === targetId && (visit.direction === undefined || connection.direction === visit.direction))) ? 'true' : undefined}
+                            data-ov-target={
+                              tracked &&
+                              connection.edge.id === targetEdgeId &&
+                              (visit === undefined ||
+                                (node.id === targetId &&
+                                  (visit.direction === undefined ||
+                                    connection.direction === visit.direction)))
+                                ? 'true'
+                                : undefined
+                            }
                           >
                             {onSelectEdge === undefined ? (
                               connection.text

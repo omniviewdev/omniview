@@ -37,6 +37,45 @@ Unsure where to start? Look for issues tagged with `good first issue`—these ar
 - **Testing**: Adding tests for new features or fixing bugs increases the stability of Omniview. We love tests!
 - **Documentation**: If your changes need documentation, please update it. Good documentation is key to user adoption.
 
+## Formatting
+
+UI code (TypeScript, JavaScript, CSS, JSON, YAML, HTML, Markdown) is formatted by Oxfmt. Run `pnpm format` before you commit; `pnpm lint` checks it. The rules are in `packages/omniviewdev-vite-plugin/oxfmt.json`, and `oxfmt.config.ts` says what is excluded. Go is formatted by `gofmt`, not by this.
+
+Not all of the tree is formatted yet. `oxfmt.pending.json` lists what is left: `pending` only shrinks, and `notOnMain` holds files that so far exist only on open branches. Neither list grows. A new file is formatted even in a pending folder (`pnpm format` does it), and a file of `notOnMain` that arrives is formatted or moved to `pending`.
+
+A pull request that formats code holds only the formatter's output (and regenerated API reports and the shorter pending list), in one commit. What has to be changed by hand for it, such as a disable comment that formatting would take off its line, goes into a normal pull request before it. It is one commit on `main`; before it is merged, `node scripts/ci/format-check.mjs pure <head>` must pass. After it is squash-merged, add the merged commit to `.git-blame-ignore-revs` in a follow-up pull request:
+
+```sh
+git fetch origin main
+git log -1 --format='# %s%n%H' <merged-sha> >> .git-blame-ignore-revs
+git config blame.ignoreRevsFile .git-blame-ignore-revs   # once per clone; GitHub reads the file by itself
+```
+
+### A branch that is behind a formatting pull request
+
+This is only for a squash commit `F` that holds the formatter's output alone. With any other commit, `merge -X ours` drops changes of main without a conflict. It is never for the pull request that added Oxfmt (#2560): merge that one as usual.
+
+Format your own branch with the same rules first, then merge. Stop if the check of `F` fails.
+
+```sh
+git fetch origin main
+git merge F~1                                    # everything before it; resolve real conflicts as usual
+pnpm install --frozen-lockfile
+```
+
+Then, as one command: a step that fails stops the rest, so that `merge -X ours` never runs after a failed check.
+
+```sh
+node scripts/ci/format-check.mjs pure F &&
+  git checkout F -- oxfmt.pending.json &&
+  pnpm exec oxfmt --disable-nested-config --no-error-on-unmatched-pattern $(git diff --name-only --diff-filter=d F~1 HEAD) &&
+  git commit --allow-empty -am "style: format before the merge" &&
+  git merge -X ours F &&
+  pnpm format && git diff --exit-code && pnpm lint   # nothing is left to format
+```
+
+A file that your branch deleted or moved still conflicts in the last merge: keep your side (`git rm <old path>`), then commit. A branch that changes published types also runs `api:update` for `@omniviewdev/runtime` or `@omniviewdev/kit`. If lint reports an unused disable comment, move the comment to the line it is for; do not let `--fix` remove it.
+
 ## Release notes
 
 The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.

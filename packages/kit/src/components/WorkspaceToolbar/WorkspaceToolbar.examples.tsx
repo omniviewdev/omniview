@@ -7,11 +7,13 @@ function Lane({ filtered, withEnd }: { readonly filtered: boolean; readonly with
   return (
     <WorkspaceToolbar
       label="Search and filter items"
-      end={withEnd ? (
-        <Button variant="ghost" size="compact" icon="columns">
-          Columns
-        </Button>
-      ) : undefined}
+      end={
+        withEnd ? (
+          <Button variant="ghost" size="compact" icon="columns">
+            Columns
+          </Button>
+        ) : undefined
+      }
     >
       <SearchField label="Search items" value={draft} onValueChange={setDraft} />
       {filtered ? (
@@ -36,9 +38,18 @@ export const Default = () => <Lane filtered={false} withEnd={false} />;
 /** The field, a Clear filters command while a filter is on, and the Columns chooser at the end of the lane. The count is not here: the footer has it. */
 export const WithFiltersAndEnd = () => <Lane filtered withEnd />;
 
-const boards = [{ value: 'home', label: 'Home' }, { value: 'overview', label: 'Overview' }];
-const ranges = [{ value: '1h', label: 'Last hour' }, { value: '6h', label: 'Last six hours' }];
-const connections = [{ value: 'west', label: 'West' }, { value: 'east', label: 'East' }];
+const boards = [
+  { value: 'home', label: 'Home' },
+  { value: 'overview', label: 'Overview' },
+];
+const ranges = [
+  { value: '1h', label: 'Last hour' },
+  { value: '6h', label: 'Last six hours' },
+];
+const connections = [
+  { value: 'west', label: 'West' },
+  { value: 'east', label: 'East' },
+];
 
 // The service supplies the panel text for each connection and time range.
 const west = {
@@ -61,12 +72,18 @@ export function Dashboard() {
   const [time, setTime] = useState('1h');
   const [connection, setConnection] = useState('west');
   const snapshot = connection === 'west' ? west : east;
-  const attention = { title: 'Needs attention', text: time === '1h' ? snapshot.hour : snapshot.sixHours };
-  const panels = board === 'home'
-    ? [{ title: 'Resume', text: snapshot.resume }, attention]
-    : [attention, { title: 'Capacity', text: snapshot.capacity }];
+  const attention = {
+    title: 'Needs attention',
+    text: time === '1h' ? snapshot.hour : snapshot.sixHours,
+  };
+  const panels =
+    board === 'home'
+      ? [{ title: 'Resume', text: snapshot.resume }, attention]
+      : [attention, { title: 'Capacity', text: snapshot.capacity }];
   const query = search.trim().toLowerCase();
-  const matches = query ? panels.filter(panel => panel.title.toLowerCase().includes(query)) : panels;
+  const matches = query
+    ? panels.filter((panel) => panel.title.toLowerCase().includes(query))
+    : panels;
 
   function resetFilters() {
     setSearch('');
@@ -78,28 +95,40 @@ export function Dashboard() {
     <Stack gap={12}>
       <WorkspaceToolbar
         label="Dashboard controls"
-        end={(
+        end={
           <Button
             variant="ghost"
             size="compact"
-            disabledReason={!search && time === '1h' && connection === 'west' ? 'Filters are at their defaults.' : undefined}
+            disabledReason={
+              !search && time === '1h' && connection === 'west'
+                ? 'Filters are at their defaults.'
+                : undefined
+            }
             onClick={resetFilters}
           >
             Reset filters
           </Button>
-        )}
+        }
       >
         <Select label="Dashboard" value={board} options={boards} onValueChange={setBoard} />
         <SearchField label="Search panels" value={search} onValueChange={setSearch} />
         <Select label="Time range" value={time} options={ranges} onValueChange={setTime} />
-        <Select label="Connection" value={connection} options={connections} onValueChange={setConnection} />
+        <Select
+          label="Connection"
+          value={connection}
+          options={connections}
+          onValueChange={setConnection}
+        />
       </WorkspaceToolbar>
       <div role="status">
         {matches.length === 0 ? (
-          <Text>No matching panels on {board === 'home' ? 'Home' : 'Overview'}. Clear search to show all panels.</Text>
+          <Text>
+            No matching panels on {board === 'home' ? 'Home' : 'Overview'}. Clear search to show all
+            panels.
+          </Text>
         ) : (
           <Stack gap={8}>
-            {matches.map(panel => (
+            {matches.map((panel) => (
               <Stack key={panel.title} gap={4}>
                 <Text variant="title">{panel.title}</Text>
                 <Text selectable>{panel.text}</Text>

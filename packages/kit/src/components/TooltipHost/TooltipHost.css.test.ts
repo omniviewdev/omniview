@@ -61,7 +61,11 @@ describe('the tooltip surface (design 12, the tooltip host; the mock, core.css .
     postcss.parse(css).walkAtRules((rule) => {
       atRules.push(rule.name);
     });
-    expect(properties.filter((property) => /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property))).toEqual([]);
+    expect(
+      properties.filter((property) =>
+        /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property),
+      ),
+    ).toEqual([]);
     expect(atRules).toEqual(['layer']);
     expect(rules().some((rule) => rule.selector.includes('::backdrop'))).toBe(false);
   });
@@ -71,19 +75,36 @@ describe('the tooltip surface (design 12, the tooltip host; the mock, core.css .
     const found = rules().filter((rule) => rule.selector.includes('::before'));
     expect(found.length).toBeGreaterThanOrEqual(5);
     for (const side of ['bottom', 'top']) {
-      expect(found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations.height, side).toBe(bridge);
+      expect(
+        found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations
+          .height,
+        side,
+      ).toBe(bridge);
     }
 
     for (const side of ['right', 'left']) {
-      expect(found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations.width, side).toBe(bridge);
+      expect(
+        found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations
+          .width,
+        side,
+      ).toBe(bridge);
     }
   });
 
   it('scrolls its text inside, never the tooltip itself: an overflow on the root would clip the bridge to the trigger', () => {
     const root = surface();
     expect(root.overflow).toBe('visible');
-    expect(rules().some((rule) => rule.selector.startsWith('.root[data-ov-clamped') && !rule.selector.includes('>') && 'overflow-y' in rule.declarations)).toBe(false);
-    const body = rules().find((rule) => rule.selector === '.root[data-ov-clamped=\'true\'] > [data-ov-tip-body]');
+    expect(
+      rules().some(
+        (rule) =>
+          rule.selector.startsWith('.root[data-ov-clamped') &&
+          !rule.selector.includes('>') &&
+          'overflow-y' in rule.declarations,
+      ),
+    ).toBe(false);
+    const body = rules().find(
+      (rule) => rule.selector === ".root[data-ov-clamped='true'] > [data-ov-tip-body]",
+    );
     expect(body?.declarations['overflow-y']).toBe('auto');
   });
 

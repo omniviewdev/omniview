@@ -8,7 +8,10 @@ import * as examples from './SourceChips.examples';
 
 let boxWidth = 0;
 /** The observers of the page and what each watches. */
-const watchers: Array<{ readonly callback: (entries: Array<{ readonly target: Element }>) => void; readonly observed: Element[] }> = [];
+const watchers: Array<{
+  readonly callback: (entries: Array<{ readonly target: Element }>) => void;
+  readonly observed: Element[];
+}> = [];
 
 beforeEach(() => {
   boxWidth = 0;
@@ -28,19 +31,29 @@ beforeEach(() => {
       }
 
       unobserve(element: Element) {
-
         this.watcher.observed.splice(this.watcher.observed.indexOf(element), 1);
-
       }
-
 
       disconnect() {
         this.watcher.observed.length = 0;
       }
     },
   );
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(
+    this: Element,
+  ) {
     return this.getAttribute('data-ov-part') === 'source-chips' ? boxWidth : 0;
   });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -93,7 +106,15 @@ const chipAt = (index: number): HTMLElement => {
 
 describe('the examples of the strip of sources', () => {
   it('has one for each state worth seeing: few sources, many, every state of a source, the failed and the waiting, a narrow row, a listing that is part of a bigger catalog and the log that holds it', () => {
-    expect(Object.keys(examples).sort()).toEqual(['FailedAndWaiting', 'FewSources', 'InLogView', 'ManySources', 'Narrow', 'PartOfTheCatalog', 'States']);
+    expect(Object.keys(examples).sort()).toEqual([
+      'FailedAndWaiting',
+      'FewSources',
+      'InLogView',
+      'ManySources',
+      'Narrow',
+      'PartOfTheCatalog',
+      'States',
+    ]);
   });
 
   it('FewSources: the sources are chips, the first two on', () => {
@@ -137,7 +158,17 @@ describe('the examples of the strip of sources', () => {
   it('States: a chip for each state a source can be in, each with its glyph, and the words in its tooltip', () => {
     show(examples.States, 4000);
     const said = chips().map((chip) => chip.getAttribute('data-ov-state'));
-    for (const state of ['connecting', 'reconnecting', 'waiting', 'pending', 'streaming', 'ended', 'failed', 'removed', 'available']) {
+    for (const state of [
+      'connecting',
+      'reconnecting',
+      'waiting',
+      'pending',
+      'streaming',
+      'ended',
+      'failed',
+      'removed',
+      'available',
+    ]) {
       expect(said).toContain(state);
     }
 
@@ -159,7 +190,9 @@ describe('the examples of the strip of sources', () => {
     }
 
     expect(failed.getAttribute('data-ov-tip')).toMatch(/Failed: /);
-    expect(chips().filter((chip) => chip.getAttribute('data-ov-state') === 'waiting').length).toBeGreaterThan(1);
+    expect(
+      chips().filter((chip) => chip.getAttribute('data-ov-state') === 'waiting').length,
+    ).toBeGreaterThan(1);
     fireEvent.contextMenu(failed, { button: 2, clientX: 10, clientY: 10 });
     expect(screen.getByRole('menuitem', { name: 'Try again' })).toBeTruthy();
   });

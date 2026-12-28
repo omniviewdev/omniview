@@ -9,7 +9,12 @@ import type { GraphProjectionOptions } from './scene';
 export type GraphGroupBy =
   | { readonly by: 'scope'; readonly dimension: string; readonly kind?: GraphBoundaryKind }
   | { readonly by: 'fact'; readonly name: string }
-  | { readonly by: 'relation'; readonly type: string; readonly group?: 'source' | 'target'; readonly kind?: GraphBoundaryKind }
+  | {
+      readonly by: 'relation';
+      readonly type: string;
+      readonly group?: 'source' | 'target';
+      readonly kind?: GraphBoundaryKind;
+    }
   | { readonly by: 'connection' }
   | { readonly by: 'plugin' }
   | { readonly by: 'kind' };
@@ -34,7 +39,11 @@ export type GraphLens = {
 };
 
 /** A flow with no chosen lens leaves its frames and fold thresholds to the types it draws. */
-export type FlowPolicy = Pick<GraphLens, 'spine' | 'boundaries' | 'lanes' | 'direction' | 'relations'> & Partial<Pick<GraphLens, 'groupBy' | 'fold'>>;
+export type FlowPolicy = Pick<
+  GraphLens,
+  'spine' | 'boundaries' | 'lanes' | 'direction' | 'relations'
+> &
+  Partial<Pick<GraphLens, 'groupBy' | 'fold'>>;
 
 const defaultFlow: FlowPolicy = {
   spine: Object.freeze(['hierarchy', 'flow'] as const),
@@ -44,7 +53,12 @@ const defaultFlow: FlowPolicy = {
 };
 
 /** An explicit empty grouping is a choice too. Neither a lens nor a pack can put frames back after the person turned them off. */
-export function flowPolicy({ layout, lens, groupBy, fold }: GraphProjectionOptions): FlowPolicy | undefined {
+export function flowPolicy({
+  layout,
+  lens,
+  groupBy,
+  fold,
+}: GraphProjectionOptions): FlowPolicy | undefined {
   if (layout === 'rings') {
     return undefined;
   }
@@ -52,7 +66,11 @@ export function flowPolicy({ layout, lens, groupBy, fold }: GraphProjectionOptio
   if (base === undefined || (groupBy === undefined && fold === undefined)) {
     return base;
   }
-  return { ...base, ...(groupBy === undefined ? {} : { groupBy }), ...(fold === undefined ? {} : { fold }) };
+  return {
+    ...base,
+    ...(groupBy === undefined ? {} : { groupBy }),
+    ...(fold === undefined ? {} : { fold }),
+  };
 }
 
 // The window and every plugin share the same presets. A page changes one by deriving a new lens, not by editing the shared arrays or descriptors.
@@ -74,7 +92,9 @@ function preset(lens: GraphLens): GraphLens {
 }
 
 /** Built-in structures. The labels are defaults; a page can supply its own words. */
-export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>> = Object.freeze({
+export const graphLenses: Readonly<
+  Record<'ownership' | 'traffic' | 'placement' | 'dependencies', GraphLens>
+> = Object.freeze({
   ownership: preset({
     id: 'ownership',
     label: 'Ownership',
@@ -100,7 +120,10 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
     id: 'placement',
     label: 'Placement',
     spine: [],
-    groupBy: [{ by: 'fact', name: 'zone' }, { by: 'relation', type: 'runs_on' }],
+    groupBy: [
+      { by: 'fact', name: 'zone' },
+      { by: 'relation', type: 'runs_on' },
+    ],
     lanes: false,
     direction: 'right',
     fold: { dock: false, stackAt: 4 },
@@ -123,15 +146,24 @@ export const graphLenses: Readonly<Record<'ownership' | 'traffic' | 'placement' 
  * Ownership, Placement and a pack's own presets are always offered, and so is the preset in use, so that a filter that hides its last line cannot take the person's choice away.
  * With no roles (nothing is read yet) neither is offered. The list is `choices` itself when nothing is left out. A preset is known by its id, not its object: a copy of one, derived or sent across a boundary, is the same preset.
  */
-export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[] {
+export function offeredGraphLenses(
+  choices: readonly GraphLens[],
+  roles: readonly GraphEdgeRole[] | undefined,
+  active?: GraphLens,
+): readonly GraphLens[] {
   const flow = roles?.includes('flow') === true;
   const traffic = flow || active?.id === graphLenses.traffic.id;
-  const dependencies = flow || roles?.includes('reference') === true || active?.id === graphLenses.dependencies.id;
+  const dependencies =
+    flow || roles?.includes('reference') === true || active?.id === graphLenses.dependencies.id;
   if (traffic && dependencies) {
     return choices;
   }
 
-  return choices.filter(({ id }) => (traffic || id !== graphLenses.traffic.id) && (dependencies || id !== graphLenses.dependencies.id));
+  return choices.filter(
+    ({ id }) =>
+      (traffic || id !== graphLenses.traffic.id) &&
+      (dependencies || id !== graphLenses.dependencies.id),
+  );
 }
 
 export const ATTRIBUTE_LIMIT = 16;
@@ -140,21 +172,30 @@ export const ATTRIBUTE_LIMIT = 16;
 const statusFacts: readonly string[] = ['status', 'statusRole'];
 /** The instant a status began holds only as long as the status does: the host asks for it with the status, after every place that a request has left (`graphHintAttributes`), and withholds it with the status. */
 export const STATUS_SINCE = 'statusSince';
-export const isStatusFact = (name: string): boolean => name === STATUS_SINCE || statusFacts.includes(name);
+export const isStatusFact = (name: string): boolean =>
+  name === STATUS_SINCE || statusFacts.includes(name);
 
 function addFacts(names: string[], groups: readonly GraphGroupBy[]): void {
   for (const group of groups) {
     if (names.length === ATTRIBUTE_LIMIT) {
       break;
     }
-    if (group.by === 'fact' && group.name !== '' && !isStatusFact(group.name) && !names.includes(group.name)) {
+    if (
+      group.by === 'fact' &&
+      group.name !== '' &&
+      !isStatusFact(group.name) &&
+      !names.includes(group.name)
+    ) {
       names.push(group.name);
     }
   }
 }
 
 /** The history projection, in priority order up to the read limit: status when enabled, then distinct frame and boundary facts in lens order. */
-export function graphAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean): readonly string[] {
+export function graphAttributes(
+  lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined,
+  status: boolean,
+): readonly string[] {
   const names = status ? [...statusFacts] : [];
   if (lens) {
     addFacts(names, lens.groupBy);

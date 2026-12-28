@@ -1,11 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSweep, sweepSessions } from './ids';
-import { openSession, type SessionOptions, type SessionPayload, type SessionState } from './session';
+import {
+  openSession,
+  type SessionOptions,
+  type SessionPayload,
+  type SessionState,
+} from './session';
 
 // The host here is the bound calls and the topics, which record what the module does in the order it does it. It answers when the test says.
 const host = vi.hoisted(() => {
-  interface Call { readonly request: Record<string, unknown>; readonly cancelled: () => boolean; readonly resolve: (key: { key: string }) => void; readonly reject: (error: unknown) => void }
+  interface Call {
+    readonly request: Record<string, unknown>;
+    readonly cancelled: () => boolean;
+    readonly resolve: (key: { key: string }) => void;
+    readonly reject: (error: unknown) => void;
+  }
   return {
     log: [] as string[],
     watches: [] as Call[],
@@ -82,7 +92,15 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   },
 }));
 
-const golden = JSON.parse(readFileSync(new URL('../../../../backend/pkg/signals/desktop/testdata/frames/logs-stream.json', import.meta.url), 'utf8')) as { m: Record<string, unknown> };
+const golden = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../../backend/pkg/signals/desktop/testdata/frames/logs-stream.json',
+      import.meta.url,
+    ),
+    'utf8',
+  ),
+) as { m: Record<string, unknown> };
 const KEY = 'a-key-of-32-bytes';
 
 /** The microtasks that the answers of the host run in. */
@@ -122,13 +140,26 @@ const emit = async (body: Record<string, unknown>, id = idOf()) => {
   await settle();
 };
 const answer = (seq: number) => ({ seq, type: 'answer', frames: [], noData: [] });
-const ended = (seq: number, cause: string) => ({ seq, type: 'event', event: { kind: 'ended', cause } });
+const ended = (seq: number, cause: string) => ({
+  seq,
+  type: 'event',
+  event: { kind: 'ended', cause },
+});
 const answerCall = async (key = '') => {
   latest().resolve({ key });
   await settle();
 };
 /** The host's error envelope, as a bound call rejects with it. */
-const error = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/refused', title: 'Refused', status: 400, detail: 'refused', code }));
+const error = (code: string) =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:resource/refused',
+      title: 'Refused',
+      status: 400,
+      detail: 'refused',
+      code,
+    }),
+  );
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -154,7 +185,12 @@ describe('a session of the window', () => {
     await opened();
     await opened();
 
-    expect(host.log.filter((entry) => entry === 'subscribe' || entry === 'watch')).toEqual(['subscribe', 'watch', 'subscribe', 'watch']);
+    expect(host.log.filter((entry) => entry === 'subscribe' || entry === 'watch')).toEqual([
+      'subscribe',
+      'watch',
+      'subscribe',
+      'watch',
+    ]);
     expect(idOf(0)).not.toBe(idOf(1));
     expect(latest().request).toMatchObject({ subjects: [], session: idOf() });
   });
@@ -177,7 +213,9 @@ describe('a session of the window', () => {
   });
 
   it('holds a fetch notice that comes before the call has given the key, and puts the key in the header alone', async () => {
-    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(answer(1))));
+    const fetched = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response(JSON.stringify(answer(1))),
+    );
     vi.stubGlobal('fetch', fetched);
     const { payloads } = await opened({ transport: 'fetch' });
 
@@ -186,7 +224,10 @@ describe('a session of the window', () => {
 
     await answerCall(KEY);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetched).toHaveBeenCalledWith(`/_/signals/${idOf()}/1`, expect.objectContaining({ headers: { 'X-Omniview-Signals-Key': KEY } }));
+    expect(fetched).toHaveBeenCalledWith(
+      `/_/signals/${idOf()}/1`,
+      expect.objectContaining({ headers: { 'X-Omniview-Signals-Key': KEY } }),
+    );
     expect(payloads.map((payload) => payload.seq)).toEqual([1]);
   });
 
@@ -200,7 +241,10 @@ describe('a session of the window', () => {
     expect(host.closed).toEqual([idOf()]);
     await answerCall();
 
-    expect(host.closed, 'the host made the session after the first close').toEqual([idOf(), idOf()]);
+    expect(host.closed, 'the host made the session after the first close').toEqual([
+      idOf(),
+      idOf(),
+    ]);
     expect(states.map((state) => state.status)).toEqual(['opening']);
   });
 
@@ -253,22 +297,28 @@ describe('a session of the window', () => {
     expect(host.watches).toHaveLength(3);
   });
 
-  it.each(['denied', 'failed'])('does not watch a %s watch again until it is asked to', async (cause) => {
-    const { session, states } = await opened();
-    await answerCall();
-    host.log.length = 0;
+  it.each(['denied', 'failed'])(
+    'does not watch a %s watch again until it is asked to',
+    async (cause) => {
+      const { session, states } = await opened();
+      await answerCall();
+      host.log.length = 0;
 
-    await emit(ended(1, cause));
-    expect(host.log, 'what is drawn is dropped before the host is called').toEqual(['ended', 'close']);
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(host.watches).toHaveLength(1);
-    expect(states.at(-1)).toEqual({ status: 'ended', cause });
+      await emit(ended(1, cause));
+      expect(host.log, 'what is drawn is dropped before the host is called').toEqual([
+        'ended',
+        'close',
+      ]);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(host.watches).toHaveLength(1);
+      expect(states.at(-1)).toEqual({ status: 'ended', cause });
 
-    session.refresh();
-    await settle();
-    expect(host.watches).toHaveLength(2);
-    expect(idOf()).not.toBe(idOf(0));
-  });
+      session.refresh();
+      await settle();
+      expect(host.watches).toHaveLength(2);
+      expect(idOf()).not.toBe(idOf(0));
+    },
+  );
 
   it('says a refused watch is denied', async () => {
     const { states } = await opened();
@@ -355,29 +405,35 @@ describe('the one life of a session', () => {
     expect(states.at(-1)).toEqual({ status: 'ended', cause: 'denied' });
   });
 
-  it.each(['NOT_FOUND', 'CONNECTION_NOT_STARTED', 'PROVIDER_ERROR', 'UNAVAILABLE'])('keeps watching again after a refusal of %s', async (code) => {
-    await opened();
-    await answerCall();
-    await emit(ended(1, 'restarted'));
-    await vi.advanceTimersByTimeAsync(1000);
-    latest().reject(error(code));
-    await settle();
+  it.each(['NOT_FOUND', 'CONNECTION_NOT_STARTED', 'PROVIDER_ERROR', 'UNAVAILABLE'])(
+    'keeps watching again after a refusal of %s',
+    async (code) => {
+      await opened();
+      await answerCall();
+      await emit(ended(1, 'restarted'));
+      await vi.advanceTimersByTimeAsync(1000);
+      latest().reject(error(code));
+      await settle();
 
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(host.watches).toHaveLength(3);
-  });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(host.watches).toHaveLength(3);
+    },
+  );
 
-  it.each(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT', 'FORBIDDEN'])('stops watching again after a refusal of %s', async (code) => {
-    await opened();
-    await answerCall();
-    await emit(ended(1, 'restarted'));
-    await vi.advanceTimersByTimeAsync(1000);
-    latest().reject(error(code));
-    await settle();
+  it.each(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT', 'FORBIDDEN'])(
+    'stops watching again after a refusal of %s',
+    async (code) => {
+      await opened();
+      await answerCall();
+      await emit(ended(1, 'restarted'));
+      await vi.advanceTimersByTimeAsync(1000);
+      latest().reject(error(code));
+      await settle();
 
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(host.watches).toHaveLength(2);
-  });
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(host.watches).toHaveLength(2);
+    },
+  );
 
   it('asks for its request anew at each attempt', async () => {
     let from = 0;
@@ -416,7 +472,10 @@ describe('the one life of a session', () => {
     expect(host.watches).toHaveLength(1);
   });
 
-  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when a number stays missing', async (kind, cause) => {
+  it.each([
+    ['watch', 'restarted'],
+    ['live', 'failed'],
+  ] as const)('ends a %s session when a number stays missing', async (kind, cause) => {
     let lost: (() => void) | undefined;
     const { states, payloads } = await opened({
       kind,
@@ -439,7 +498,10 @@ describe('the one life of a session', () => {
 
   it('forgets a gap that is filled, and takes a slow fetch for none', async () => {
     let waiting = 0;
-    vi.stubGlobal('fetch', vi.fn(async () => new Promise<Response>(() => undefined)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Promise<Response>(() => undefined)),
+    );
     await opened({
       transport: 'fetch',
       gapClock: () => {
@@ -465,7 +527,10 @@ describe('the one life of a session', () => {
     await settle();
   };
 
-  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('ends a %s session when the events connection comes back', async (kind, cause) => {
+  it.each([
+    ['watch', 'restarted'],
+    ['live', 'failed'],
+  ] as const)('ends a %s session when the events connection comes back', async (kind, cause) => {
     const { states } = await opened({ kind });
     await answerCall();
     await emit(kind === 'watch' ? answer(1) : { seq: 1, type: 'rows', frames: [] });
@@ -590,7 +655,11 @@ describe('the one life of a session', () => {
     });
     await answerCall();
     await emit({ seq: 1, type: 'rows', frames: [golden] });
-    await emit({ seq: 2, type: 'event', event: { kind: 'retired', retired: { subjects: [], sources: [11] } } });
+    await emit({
+      seq: 2,
+      type: 'event',
+      event: { kind: 'retired', retired: { subjects: [], sources: [11] } },
+    });
 
     expect(held).toEqual([11]);
   });
@@ -611,7 +680,9 @@ describe('the one life of a session', () => {
   });
 
   it('aborts its fetches when it is closed, and starts none after', async () => {
-    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Promise<Response>(() => undefined));
+    const fetched = vi.fn(
+      async (_url: string, _init: RequestInit) => new Promise<Response>(() => undefined),
+    );
     vi.stubGlobal('fetch', fetched);
     const { session } = await opened({ transport: 'fetch' });
     await answerCall(KEY);
@@ -636,7 +707,12 @@ describe('the one life of a session', () => {
   });
 
   it('calls nothing when it is closed before the sweep has answered', async () => {
-    const session = openSession({ kind: 'watch', request: () => ({}), onPayload: () => undefined, onState: () => undefined });
+    const session = openSession({
+      kind: 'watch',
+      request: () => ({}),
+      onPayload: () => undefined,
+      onState: () => undefined,
+    });
     session.close();
     await settle();
 
@@ -664,7 +740,10 @@ describe('the one life of a session', () => {
   });
 
   it('ends when a fetched payload has another number than its notice', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(answer(2)))));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(answer(2)))),
+    );
     const { states, payloads } = await opened({ transport: 'fetch' });
     await answerCall(KEY);
     await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
@@ -751,12 +830,23 @@ describe('a live session', () => {
     await answerCall();
 
     const events = payloads.flatMap((payload) => (payload.type === 'event' ? [payload.event] : []));
-    const said = events.flatMap((event) => (event.kind === 'source' ? [event.source as unknown as { id: string; state?: string }] : []));
+    const said = events.flatMap((event) =>
+      event.kind === 'source' ? [event.source as unknown as { id: string; state?: string }] : [],
+    );
     expect(events.filter((event) => event.kind === 'summary')).toHaveLength(1);
-    expect([...new Set(said.map((source) => source.id))]).toEqual(['a', 'b', 'c', 'd', 'e', 'busy']);
+    expect([...new Set(said.map((source) => source.id))]).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+      'busy',
+    ]);
     expect(said.at(-1)?.state).toBe('121');
     // Only what is over the bound is let go of.
-    expect(events.filter((event) => event.kind === 'source' || event.kind === 'summary')).toHaveLength(100);
+    expect(
+      events.filter((event) => event.kind === 'source' || event.kind === 'summary'),
+    ).toHaveLength(100);
   });
 
   it('is never opened again by itself', async () => {
@@ -776,12 +866,19 @@ describe('a live session', () => {
 
     await emit({ seq: 1, type: 'rows', frames: [golden], dropped: { 11: 6 } });
     await emit({ seq: 2, type: 'rows', frames: [] });
-    const [first, second] = payloads as [Extract<SessionPayload, { type: 'rows' }>, Extract<SessionPayload, { type: 'rows' }>];
+    const [first, second] = payloads as [
+      Extract<SessionPayload, { type: 'rows' }>,
+      Extract<SessionPayload, { type: 'rows' }>,
+    ];
     expect([...second.tables.sources.keys()]).toEqual([11]);
     expect([...second.tables.subjects.keys()]).toEqual([7]);
     expect(first.dropped.get(11)).toBe(6);
 
-    await emit({ seq: 3, type: 'event', event: { kind: 'retired', retired: { subjects: [], sources: [11] } } });
+    await emit({
+      seq: 3,
+      type: 'event',
+      event: { kind: 'retired', retired: { subjects: [], sources: [11] } },
+    });
     expect([...second.tables.sources.keys()]).toEqual([]);
     expect([...second.tables.subjects.keys()]).toEqual([7]);
   });
@@ -789,7 +886,14 @@ describe('a live session', () => {
 
 describe('a payload that cannot be read', () => {
   it.each([
-    ['a frame that is not of its kind', { seq: 1, type: 'rows', frames: [{ k: 'logs', v: [1, 0], r: 1, f: [], m: { status: 'ok' } }] }],
+    [
+      'a frame that is not of its kind',
+      {
+        seq: 1,
+        type: 'rows',
+        frames: [{ k: 'logs', v: [1, 0], r: 1, f: [], m: { status: 'ok' } }],
+      },
+    ],
     ['no number', { type: 'rows', frames: [] }],
     ['a kind there is not', { seq: 1, type: 'more' }],
   ])('%s ends the session, which is not opened again by itself', async (_, payload) => {
@@ -806,19 +910,28 @@ describe('a payload that cannot be read', () => {
     expect(host.topics.size).toBe(0);
   });
 
-  it.each([['watch', 'restarted'], ['live', 'failed']] as const)('that a fetch could not give a %s session says nothing of the key', async (kind, cause) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('not found', { status: 404 })));
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { states } = await opened({ kind, transport: 'fetch' });
-    await answerCall(KEY);
+  it.each([
+    ['watch', 'restarted'],
+    ['live', 'failed'],
+  ] as const)(
+    'that a fetch could not give a %s session says nothing of the key',
+    async (kind, cause) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('not found', { status: 404 })),
+      );
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { states } = await opened({ kind, transport: 'fetch' });
+      await answerCall(KEY);
 
-    await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
-    await vi.advanceTimersByTimeAsync(0);
+      await emit({ seq: 1, type: 'fetch', bytes: 9_000 });
+      await vi.advanceTimersByTimeAsync(0);
 
-    expect(states.at(-1)).toEqual({ status: 'ended', cause });
-    expect(JSON.stringify([states, logged.mock.calls])).not.toContain(KEY);
-    logged.mockRestore();
-  });
+      expect(states.at(-1)).toEqual({ status: 'ended', cause });
+      expect(JSON.stringify([states, logged.mock.calls])).not.toContain(KEY);
+      logged.mockRestore();
+    },
+  );
 });
 
 describe('the sessions that a page before this one left', () => {
@@ -841,6 +954,8 @@ describe('the sessions that a page before this one left', () => {
     await settle();
 
     expect(host.closed).toEqual(['stray-1', 'stray-2']);
-    expect(host.log.filter((entry) => entry === 'list' || entry === 'close' || entry === 'watch')).toEqual(['list', 'close', 'close', 'watch']);
+    expect(
+      host.log.filter((entry) => entry === 'list' || entry === 'close' || entry === 'watch'),
+    ).toEqual(['list', 'close', 'close', 'watch']);
   });
 });

@@ -6,18 +6,35 @@ import type { ActionRequest } from './domain';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn(),
-  listen: vi.fn<(_topic: string, notify: (event: { sender?: string; data?: unknown }) => void) => () => void>(),
+  listen:
+    vi.fn<
+      (_topic: string, notify: (event: { sender?: string; data?: unknown }) => void) => () => void
+    >(),
   reconnect: vi.fn<(notify: () => void) => () => void>(),
 }));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
   Events: { On: transport.listen },
-  Create: { Any: (value: unknown) => value, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn, Array: (fn: unknown) => fn },
+  Create: {
+    Any: (value: unknown) => value,
+    Nullable: (fn: unknown) => fn,
+    Map: (_key: unknown, fn: unknown) => fn,
+    Array: (fn: unknown) => fn,
+  },
 }));
-vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
+vi.mock(
+  '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper',
+  () => ({}),
+);
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: transport.reconnect }));
 import * as client from './client';
-import { AttachStreamAction, CancelStreamAction, Catalog, ListenStreamAction, type ActionSnapshot } from './client';
+import {
+  AttachStreamAction,
+  CancelStreamAction,
+  Catalog,
+  ListenStreamAction,
+  type ActionSnapshot,
+} from './client';
 import { observeResourceCall } from './observeCall';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
@@ -31,11 +48,14 @@ beforeEach(() => {
   records = [];
   setFrontendSpanRecorder((...args) => records.push(args));
 });
-afterEach(() => { setFrontendSpanRecorder(null); vi.clearAllMocks(); });
+afterEach(() => {
+  setFrontendSpanRecorder(null);
+  vi.clearAllMocks();
+});
 
-describe('the client the plugins\' UI shares', () => {
+describe("the client the plugins' UI shares", () => {
   it('offers no pull of source view events, which would take them from the view that opened them', () => {
-    expect(Object.keys(client).filter(name => /pull/i.test(name))).toEqual([]);
+    expect(Object.keys(client).filter((name) => /pull/i.test(name))).toEqual([]);
   });
 });
 
@@ -55,10 +75,20 @@ describe('the catalog call', () => {
   it('gives each type of a catalog what the host found of its write-only values, and no other type anything', async () => {
     const writeOnly = { paths: [[{ Kind: 'field', Name: 'code' }]] };
     const types = [{ type: 'widgets' }, { type: 'constructor' }, { type: 'gadgets' }];
-    transport.call.mockReturnValue(Promise.resolve({ catalog: { revision: 'r1', types }, writeOnly: { widgets: writeOnly, gadgets: {} } }));
+    transport.call.mockReturnValue(
+      Promise.resolve({
+        catalog: { revision: 'r1', types },
+        writeOnly: { widgets: writeOnly, gadgets: {} },
+      }),
+    );
 
     await expect(Catalog('provider', { route: request.route })).resolves.toEqual({
-      revision: 'r1', types: [{ type: 'widgets', writeOnly }, { type: 'constructor' }, { type: 'gadgets', writeOnly: {} }],
+      revision: 'r1',
+      types: [
+        { type: 'widgets', writeOnly },
+        { type: 'constructor' },
+        { type: 'gadgets', writeOnly: {} },
+      ],
     });
   });
 });
@@ -67,10 +97,12 @@ describe('action service transport', () => {
   it.each([
     ['plugin', ''],
     ['connection', 'route/雪'],
-  ] as const)('observes the %s catalog and pins the exact decoded descriptor instance', async (scope, connection) => {
-    const route = { connection };
-    const digest = 'f'.repeat(64);
-    transport.call.mockResolvedValueOnce(`[{
+  ] as const)(
+    'observes the %s catalog and pins the exact decoded descriptor instance',
+    async (scope, connection) => {
+      const route = { connection };
+      const digest = 'f'.repeat(64);
+      transport.call.mockResolvedValueOnce(`[{
       "digest":"${digest}",
       "descriptor":{
         "id":"rotate","label":"Rotate","description":"","icon":"","scope":"${scope}","effect":"write","streaming":false,
@@ -78,12 +110,21 @@ describe('action service transport', () => {
       }
     }]`);
 
-    const [descriptor] = await GetActions('provider', route, '');
-    expect(descriptor!.paramsSchema?.properties?.limit).toEqual({ type: 'integer', maximum: '18446744073709551615' });
-    expect(actionDescriptorDigestOf(descriptor!)).toBe(digest);
-    expect(actionDescriptorDigestOf({ ...descriptor! })).toBeUndefined();
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.ListPinned`, 'provider', route, '');
-  });
+      const [descriptor] = await GetActions('provider', route, '');
+      expect(descriptor!.paramsSchema?.properties?.limit).toEqual({
+        type: 'integer',
+        maximum: '18446744073709551615',
+      });
+      expect(actionDescriptorDigestOf(descriptor!)).toBe(digest);
+      expect(actionDescriptorDigestOf({ ...descriptor! })).toBeUndefined();
+      expect(transport.call).toHaveBeenCalledExactlyOnceWith(
+        `${actionService}.ListPinned`,
+        'provider',
+        route,
+        '',
+      );
+    },
+  );
 
   it('opens one stream with exact input and only cancels the returned handle', async () => {
     const action: ActionRequest = {
@@ -98,7 +139,9 @@ describe('action service transport', () => {
         },
       },
     };
-    transport.call.mockResolvedValueOnce({ handle: 'owner-bound-handle' }).mockResolvedValueOnce(undefined);
+    transport.call
+      .mockResolvedValueOnce({ handle: 'owner-bound-handle' })
+      .mockResolvedValueOnce(undefined);
 
     const handle = await StreamAction('provider', action);
     await CancelStreamAction(handle);
@@ -115,7 +158,9 @@ describe('action service transport', () => {
 it('attaches native action snapshots with only canonical resource proposals', async () => {
   const proposal = {
     route: { connection: 'route' },
-    reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
+    reference: {
+      address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' },
+    },
     action: 'resize',
     input: { kind: 'uint64', value: '18446744073709551615' } as const,
   };
@@ -125,11 +170,17 @@ it('attaches native action snapshots with only canonical resource proposals', as
     operationId: 'previous-operation',
   });
   const typeProposal = {
-    route: proposal.route, action: 'inspect', input: { kind: 'null' },
+    route: proposal.route,
+    action: 'inspect',
+    input: { kind: 'null' },
     typeTarget: { provider: 'p', authority: 'a', type: 'disk', scope: [] },
     reference: { address: { provider: '', authority: '', type: '', id: '', scope: null } },
   };
-  const connectionProposal = { route: proposal.route, action: 'connection-information', input: { kind: 'null' } };
+  const connectionProposal = {
+    route: proposal.route,
+    action: 'connection-information',
+    input: { kind: 'null' },
+  };
   const pluginProposal = { action: 'plugin-information', input: { kind: 'null' } };
   const ambiguousProposal = { ...typeProposal, reference: proposal.reference, action: 'ambiguous' };
   const snapshot = {
@@ -140,17 +191,28 @@ it('attaches native action snapshots with only canonical resource proposals', as
       data: { kind: 'uint64', value: '9007199254740993' },
       activity: {
         title: 'Resizing',
-        actions: [pinnedRequest, connectionProposal, typeProposal, ambiguousProposal, pluginProposal].map(request => ({
-          id: request.action, kind: 'resource-action', label: request.action, intent: { pluginID: 'p', request },
+        actions: [
+          pinnedRequest,
+          connectionProposal,
+          typeProposal,
+          ambiguousProposal,
+          pluginProposal,
+        ].map((request) => ({
+          id: request.action,
+          kind: 'resource-action',
+          label: request.action,
+          intent: { pluginID: 'p', request },
         })),
       },
     },
   };
   transport.call.mockResolvedValue(snapshot);
   const attached = await AttachStreamAction('run');
-  expect(attached.event.activity?.actions?.map(action =>
-    action.kind === 'resource-action' ? action.intent : action,
-  )).toEqual([
+  expect(
+    attached.event.activity?.actions?.map((action) =>
+      action.kind === 'resource-action' ? action.intent : action,
+    ),
+  ).toEqual([
     { pluginID: 'p', request: proposal },
     { pluginID: 'p', request: typeProposal },
   ]);
@@ -162,7 +224,9 @@ describe('owner-bound action stream observation', () => {
   const removeListener = vi.fn();
   const removeReconnect = vi.fn();
   const progress: ActionSnapshot = {
-    sequence: 2, terminal: false, event: { type: 'progress', data: { kind: 'int64', value: '9007199254740993' } },
+    sequence: 2,
+    terminal: false,
+    event: { type: 'progress', data: { kind: 'int64', value: '9007199254740993' } },
   };
   const completed: ActionSnapshot = { sequence: 3, terminal: true, event: { type: 'complete' } };
   let stop: (() => void) | undefined;
@@ -206,7 +270,8 @@ describe('owner-bound action stream observation', () => {
 
   it('coalesces signals behind a single attach and discards duplicate or older snapshots', async () => {
     const first = Promise.withResolvers<ActionSnapshot>();
-    transport.call.mockReturnValueOnce(first.promise)
+    transport.call
+      .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce(progress)
       .mockResolvedValueOnce({ ...progress, sequence: 1 })
       .mockResolvedValueOnce(completed);
@@ -276,25 +341,32 @@ describe('owner-bound action stream observation', () => {
   });
 
   it('ends observation as unknown after a silent loss without exposing a rejection or the previous result', async () => {
-    transport.call.mockResolvedValueOnce(progress).mockRejectedValueOnce(new Error('private transport diagnostic'));
+    transport.call
+      .mockResolvedValueOnce(progress)
+      .mockRejectedValueOnce(new Error('private transport diagnostic'));
     const { notify, receive } = observe();
     notify({});
     await vi.advanceTimersByTimeAsync(29_000);
 
     expect(receive.mock.calls).toEqual([
       [progress],
-      [{
-        sequence: 3,
-        terminal: true,
-        event: { type: 'unknown', error: {
-          type: 'omniview:resource/partial',
-          title: 'Action outcome unknown',
-          status: 422,
-          detail: 'The host can no longer observe the action outcome.',
-          code: 'ACTIVITY_OBSERVATION_LOST',
-          recovery: 'none',
-        } },
-      }],
+      [
+        {
+          sequence: 3,
+          terminal: true,
+          event: {
+            type: 'unknown',
+            error: {
+              type: 'omniview:resource/partial',
+              title: 'Action outcome unknown',
+              status: 422,
+              detail: 'The host can no longer observe the action outcome.',
+              code: 'ACTIVITY_OBSERVATION_LOST',
+              recovery: 'none',
+            },
+          },
+        },
+      ],
     ]);
     expect(transport.call).toHaveBeenCalledTimes(2);
     expect(removeListener).toHaveBeenCalledOnce();
@@ -303,22 +375,44 @@ describe('owner-bound action stream observation', () => {
 });
 
 describe('resource client spans', () => {
-  const observed = (call: Promise<unknown>) => observeResourceCall('get', 'kubernetes', call as CancellablePromise<unknown>, 'core::v1::Pod');
+  const observed = (call: Promise<unknown>) =>
+    observeResourceCall('get', 'kubernetes', call as CancellablePromise<unknown>, 'core::v1::Pod');
 
   it('records a classified failure without the error text and keeps cancel', async () => {
-    const promise = Object.assign(Promise.reject({ code: 'FORBIDDEN', title: 'Denied', message: 'token=abc123' }), { cancel: vi.fn() });
+    const promise = Object.assign(
+      Promise.reject({ code: 'FORBIDDEN', title: 'Denied', message: 'token=abc123' }),
+      { cancel: vi.fn() },
+    );
     const result = observed(promise);
     expect(result).toBe(promise);
     expect(result.cancel).toBeTypeOf('function');
     await expect(result).rejects.toBeDefined();
     expect(records).toHaveLength(1);
     expect(records[0][0]).toBe('frontend.resource.call');
-    expect(records[0][1]).toMatchObject({ operation: 'get', plugin_id: 'kubernetes', resource_type: 'core::v1::Pod', outcome: 'failure', error_class: 'FORBIDDEN' });
+    expect(records[0][1]).toMatchObject({
+      operation: 'get',
+      plugin_id: 'kubernetes',
+      resource_type: 'core::v1::Pod',
+      outcome: 'failure',
+      error_class: 'FORBIDDEN',
+    });
     expect(JSON.stringify(records)).not.toContain('abc123');
   });
 
   it('records a cancelled call as canceled', async () => {
-    await expect(observed(Object.assign(Promise.reject({ type: 'CANCELLED', code: 'CANCELLED', title: 'Cancelled', message: 'x' }), { cancel: vi.fn() }))).rejects.toBeDefined();
+    await expect(
+      observed(
+        Object.assign(
+          Promise.reject({
+            type: 'CANCELLED',
+            code: 'CANCELLED',
+            title: 'Cancelled',
+            message: 'x',
+          }),
+          { cancel: vi.fn() },
+        ),
+      ),
+    ).rejects.toBeDefined();
     expect(records[0][1]).toMatchObject({ operation: 'get', outcome: 'canceled' });
     expect(records[0][4]).toBe(false);
   });

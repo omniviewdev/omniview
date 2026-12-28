@@ -42,7 +42,10 @@ export type Cuts = { readonly x: readonly Cut[]; readonly y: readonly Cut[] };
 
 /** Open only undersized gaps between occupied ranks. Packed islands can have overlapping rank
  * envelopes (no common gap) or gaps out of physical order. */
-export function gapCuts(bands: ReadonlyArray<Readonly<Band>>, required: ReadonlyMap<number, number>): Cut[] {
+export function gapCuts(
+  bands: ReadonlyArray<Readonly<Band>>,
+  required: ReadonlyMap<number, number>,
+): Cut[] {
   const cuts: Cut[] = [];
   for (let i = 1; i < bands.length; i += 1) {
     const before = bands[i - 1]!;
@@ -62,7 +65,7 @@ export function cutOffset(cuts: readonly Cut[]): (at: number) => number {
   const sorted = [...cuts].sort((a, b) => a.at - b.at);
   const ats = sorted.map(({ at }) => at);
   let total = 0;
-  const shifts = sorted.map(({ shift }) => total += shift);
+  const shifts = sorted.map(({ shift }) => (total += shift));
   return (at) => {
     let lo = 0;
     let hi = ats.length;
@@ -104,8 +107,20 @@ export type FrameLayout = {
 
 function makeFrame(group: GraphGroup | undefined): Frame {
   return {
-    group, depth: -1, children: [], members: [], roots: [], first: Infinity, last: -Infinity,
-    shared: false, opening: 0, closing: 0, width: 0, offset: 0, ownWidth: 0, ownOffset: 0,
+    group,
+    depth: -1,
+    children: [],
+    members: [],
+    roots: [],
+    first: Infinity,
+    last: -Infinity,
+    shared: false,
+    opening: 0,
+    closing: 0,
+    width: 0,
+    offset: 0,
+    ownWidth: 0,
+    ownOffset: 0,
   };
 }
 
@@ -129,7 +144,14 @@ export function reservedBox(node: CanvasNode, leaves: number): GraphRect {
 }
 
 /** Cut only at frame boundaries, retaining the ranker's subtree order on both sides of each cut. */
-function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphModel, ranks: FlowRanks, down: boolean, docked: FlowOptions['docked']): Map<string, Member> {
+function populate(
+  root: Frame,
+  frames: ReadonlyMap<string, Frame>,
+  model: GraphModel,
+  ranks: FlowRanks,
+  down: boolean,
+  docked: FlowOptions['docked'],
+): Map<string, Member> {
   const members = new Map<string, Member>();
   const pending = [...ranks.roots].reverse();
   while (pending.length > 0) {
@@ -142,7 +164,18 @@ function populate(root: Frame, frames: ReadonlyMap<string, Frame>, model: GraphM
     const pad = dockPad(box, docked?.get(id)?.length ?? 0);
     const width = box.x1 - box.x0;
     const height = box.y1 - box.y0 + pad;
-    const member: Member = { node, frame, rank, width: down ? width : height, length: down ? height : width, trailing: 0, children: [], cross: 0, row: 0, main: 0 };
+    const member: Member = {
+      node,
+      frame,
+      rank,
+      width: down ? width : height,
+      length: down ? height : width,
+      trailing: 0,
+      children: [],
+      cross: 0,
+      row: 0,
+      main: 0,
+    };
     members.set(id, member);
     frame.members.push(member);
     frame.first = Math.min(frame.first, rank);
@@ -179,7 +212,7 @@ function reserveLeaves(members: ReadonlyMap<string, Member>, ranks: FlowRanks, c
         continue;
       }
 
-      const tails = frame.tails ??= new Map<number, Branch>();
+      const tails = (frame.tails ??= new Map<number, Branch>());
       let tail = tails.get(rank);
       if (tail === undefined || ranks.parent.get(tail.node.id) !== parent) {
         tail = member;
@@ -196,7 +229,9 @@ function reserveLeaves(members: ReadonlyMap<string, Member>, ranks: FlowRanks, c
 function measureSpan(frame: Frame, down: boolean): void {
   if (frame.children.length > 0) {
     frame.children = frame.children.filter((child) => child.first <= child.last);
-    frame.shared = frame.children.some((child) => child.first <= frame.last && frame.first <= child.last);
+    frame.shared = frame.children.some(
+      (child) => child.first <= frame.last && frame.first <= child.last,
+    );
     for (const child of frame.children) {
       frame.first = Math.min(frame.first, child.first);
       frame.last = Math.max(frame.last, child.last);
@@ -220,7 +255,11 @@ function measureSpan(frame: Frame, down: boolean): void {
 }
 
 /** An explicit preference sets the default for the other top-level frames. A packed exception may still sit beside an aligned set. */
-function packedByDefault(frames: readonly Frame[], members: ReadonlyMap<string, Member>, ranks: FlowRanks): boolean {
+function packedByDefault(
+  frames: readonly Frame[],
+  members: ReadonlyMap<string, Member>,
+  ranks: FlowRanks,
+): boolean {
   if (frames.some((frame) => frame.group?.arrange === 'aligned')) {
     return false;
   }
@@ -307,7 +346,10 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
     const padding = frame.group === undefined ? 0 : FRAME_PAD;
     const leading = padding + (padding > 0 && !down ? LABEL_ROW : 0);
     // A frame closes into one card at its own corner, between neighbours that stand only FRAME_GAP away: it is never narrower than that card across the ranks.
-    const closed = frame.group === undefined ? 0 : (down ? ROLLUP.x1 - ROLLUP.x0 : ROLLUP.y1 - ROLLUP.y0) - leading - padding;
+    const closed =
+      frame.group === undefined
+        ? 0
+        : (down ? ROLLUP.x1 - ROLLUP.x0 : ROLLUP.y1 - ROLLUP.y0) - leading - padding;
     const width = Math.max(frame.shared ? inner + FRAME_GAP + own : Math.max(inner, own), closed);
     frame.width = leading + width + padding;
     frame.ownOffset = leading + (frame.shared ? inner + FRAME_GAP : (width - own) / 2);
@@ -335,7 +377,8 @@ function measure(frames: readonly Frame[], down: boolean, scale: number): Island
   for (const band of [...bands.values()].sort((a, b) => a.rank - b.rank)) {
     cursor += band.before;
     band.start = cursor;
-    const rows = band.rows.size === 1 ? band.rows.keys() : [...band.rows.keys()].sort((a, b) => a - b);
+    const rows =
+      band.rows.size === 1 ? band.rows.keys() : [...band.rows.keys()].sort((a, b) => a - b);
     for (const row of rows) {
       const length = band.rows.get(row)!;
       band.rows.set(row, cursor + length / 2);
@@ -372,7 +415,9 @@ function isNarrow(frames: readonly Frame[]): boolean {
 function measureIsland(frames: readonly Frame[], down: boolean, aspect: number): Island {
   const flat = measure(frames, down, 1);
   const target = aspect * flat.length;
-  return flat.width > 3 * target && !isNarrow(frames) ? measure(frames, down, Math.sqrt(target / flat.width)) : flat;
+  return flat.width > 3 * target && !isNarrow(frames)
+    ? measure(frames, down, Math.sqrt(target / flat.width))
+    : flat;
 }
 
 /** `truncateMiddle` keeps at least a one-character head, an ellipsis and a four-character tail. A narrower budget keeps only the head. */
@@ -388,9 +433,15 @@ function heading(label: string, room: number): string {
 export function sceneGroup(group: GraphGroup, depth: number, box: GraphRect): GraphSceneGroup {
   const room = Math.max(4, Math.floor((box.x1 - box.x0 - 2 * FRAME_PAD) / CHAR));
   const { label, sublabel } = group;
-  const whole = sublabel !== undefined && sublabel !== '' && lengthOf(label) + 2 + lengthOf(sublabel) <= room;
+  const whole =
+    sublabel !== undefined && sublabel !== '' && lengthOf(label) + 2 + lengthOf(sublabel) <= room;
   return {
-    id: group.id, depth, hue: group.hue, box, label: heading(label, room), sublabel: whole ? sublabel : undefined,
+    id: group.id,
+    depth,
+    hue: group.hue,
+    box,
+    label: heading(label, room),
+    sublabel: whole ? sublabel : undefined,
     labelAt: { x: box.x0 + FRAME_PAD, y: box.y0 + LABEL_BASELINE },
   };
 }
@@ -406,11 +457,19 @@ function pathOf(frame: Frame): readonly string[] {
 }
 
 /** Shelf-pack whole islands. Their local rank axes are independent; expose the union of each rank's occupied bands in world coordinates. */
-function place(islands: readonly Island[], members: ReadonlyMap<string, Member>, down: boolean, aspect: number): FrameLayout {
+function place(
+  islands: readonly Island[],
+  members: ReadonlyMap<string, Member>,
+  down: boolean,
+  aspect: number,
+): FrameLayout {
   const groups: GraphSceneGroup[] = [];
   const paths = new Map<string, readonly string[]>();
   const bands = new Map<number, Band>();
-  const area = islands.reduce((total, island) => total + (island.width + FRAME_GAP) * (island.length + FRAME_GAP), 0);
+  const area = islands.reduce(
+    (total, island) => total + (island.width + FRAME_GAP) * (island.length + FRAME_GAP),
+    0,
+  );
   const limit = Math.sqrt(area * aspect);
   let main = 0;
   let cross = 0;
@@ -446,11 +505,14 @@ function place(islands: readonly Island[], members: ReadonlyMap<string, Member>,
         const end = main + island.bands.get(frame.last)!.end + frame.closing;
         const low = frame.offset;
         const high = low + frame.width;
-        const box = down ? { x0: low, y0: start, x1: high, y1: end } : { x0: start, y0: low, x1: end, y1: high };
+        const box = down
+          ? { x0: low, y0: start, x1: high, y1: end }
+          : { x0: start, y0: low, x1: end, y1: high };
         groups.push(sceneGroup(frame.group, frame.depth, box));
       }
 
-      const path = frame.group === undefined || frame.members.length === 0 ? undefined : pathOf(frame);
+      const path =
+        frame.group === undefined || frame.members.length === 0 ? undefined : pathOf(frame);
       frame.ownOffset += frame.offset;
       for (const member of frame.members) {
         member.cross += frame.ownOffset;
@@ -470,16 +532,34 @@ function place(islands: readonly Island[], members: ReadonlyMap<string, Member>,
   const order = [...members.keys()].sort((a, b) => {
     const left = members.get(a)!;
     const right = members.get(b)!;
-    return left.rank - right.rank || left.frame.ownOffset - right.frame.ownOffset || (left.frame === right.frame ? 0 : left.main - right.main);
+    return (
+      left.rank - right.rank ||
+      left.frame.ownOffset - right.frame.ownOffset ||
+      (left.frame === right.frame ? 0 : left.main - right.main)
+    );
   });
 
-  return { members, order, groups, paths, width, bands: [...bands.values()].sort((a, b) => a.rank - b.rank) };
+  return {
+    members,
+    order,
+    groups,
+    paths,
+    width,
+    bands: [...bands.values()].sort((a, b) => a.rank - b.rank),
+  };
 }
 
 /** Partition only at the top level, so `GraphGroup.arrange` is read on top-level groups only. Nested frames share their island's axis and keep the same outer-to-inner ancestry in either arrangement. */
-export function layoutFrames(model: GraphModel, ranks: FlowRanks, options: FlowOptions): FrameLayout {
+export function layoutFrames(
+  model: GraphModel,
+  ranks: FlowRanks,
+  options: FlowOptions,
+): FrameLayout {
   const down = options.direction === 'down';
-  const viewport = options.aspect !== undefined && Number.isFinite(options.aspect) && options.aspect > 0 ? options.aspect : 1.6;
+  const viewport =
+    options.aspect !== undefined && Number.isFinite(options.aspect) && options.aspect > 0
+      ? options.aspect
+      : 1.6;
   const aspect = down ? viewport : 1 / viewport;
   const root = makeFrame(undefined);
   const frames = new Map<string, Frame>();

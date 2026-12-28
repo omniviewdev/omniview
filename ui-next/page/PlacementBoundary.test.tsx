@@ -1,6 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PlacementBoundary, PlacementReportContext, type PlacementReport } from './PlacementBoundary';
+import {
+  PlacementBoundary,
+  PlacementReportContext,
+  type PlacementReport,
+} from './PlacementBoundary';
 
 afterEach(() => {
   cleanup();
@@ -25,12 +29,17 @@ function expectLogged(call: unknown[] | undefined, placement: string): void {
 }
 
 describe('PlacementBoundary reports to the window', () => {
-  it('tells the window\'s report of a failure, with the plugin it names, beside onError', () => {
+  it("tells the window's report of a failure, with the plugin it names, beside onError", () => {
     const report = vi.fn<PlacementReport>();
     const onError = vi.fn();
     render(
       <PlacementReportContext value={report}>
-        <PlacementBoundary placement="acme page widgets" plugin="acme" onError={onError} fallback={() => <p>Failed</p>}>
+        <PlacementBoundary
+          placement="acme page widgets"
+          plugin="acme"
+          onError={onError}
+          fallback={() => <p>Failed</p>}
+        >
           <Thrower />
         </PlacementBoundary>
       </PlacementReportContext>,
@@ -63,13 +72,15 @@ describe('PlacementBoundary reports to the window', () => {
     expectLogged(logged.mock.calls[0], 'terminal menu');
   });
 
-  it('draws the fallback and keeps its own report when the window\'s report throws, or when there is none', () => {
+  it("draws the fallback and keeps its own report when the window's report throws, or when there is none", () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const onError = vi.fn();
     render(
-      <PlacementReportContext value={() => {
-        throw new Error('report');
-      }}>
+      <PlacementReportContext
+        value={() => {
+          throw new Error('report');
+        }}
+      >
         <PlacementBoundary placement="a" onError={onError} fallback={() => <p>First</p>}>
           <Thrower />
         </PlacementBoundary>

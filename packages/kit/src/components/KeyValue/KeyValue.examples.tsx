@@ -1,11 +1,16 @@
-import { KeyValue, Link, LinkProvider, MiddleEllipsis, Status, type KeyValueRow, type PageLinkTarget } from '@omniviewdev/kit';
+import {
+  KeyValue,
+  Link,
+  LinkProvider,
+  MiddleEllipsis,
+  Status,
+  type KeyValueRow,
+  type PageLinkTarget,
+} from '@omniviewdev/kit';
 import styles from './KeyValue.examples.module.css';
 
 // A link that goes nowhere: the examples are about how a value looks.
-const handler = {
-  hrefOf: (target: PageLinkTarget) => `#/${target.page}`,
-  onOpen: () => undefined,
-};
+const handler = { hrefOf: (target: PageLinkTarget) => `#/${target.page}`, onOpen: () => undefined };
 
 // The facts of the mock's Details card, in the order it draws them.
 const details: readonly KeyValueRow[] = [
@@ -65,7 +70,12 @@ export const WideRow = () => (
     rows={[
       { label: 'Name', value: 'orders-api' },
       { label: 'Group', value: 'checkout' },
-      { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.', wide: true },
+      {
+        label: 'Description',
+        value:
+          'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.',
+        wide: true,
+      },
       { label: 'Owner', value: 'north-yard' },
     ]}
   />
@@ -127,8 +137,17 @@ export const CodeValue = () => (
 export const LongValueWrapping = () => (
   <KeyValue
     rows={[
-      { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment, one line at a time.' },
-      { label: 'Image', value: 'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag', mono: true },
+      {
+        label: 'Description',
+        value:
+          'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment, one line at a time.',
+      },
+      {
+        label: 'Image',
+        value:
+          'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag',
+        mono: true,
+      },
     ]}
   />
 );
@@ -138,7 +157,10 @@ export const CutValue = () => (
   <KeyValue
     rows={[
       { label: 'Name', value: 'orders-api' },
-      { label: 'Instance', value: <MiddleEllipsis tail={6}>orders-api-report-renderer-7d8c6f49b-7x5nx</MiddleEllipsis> },
+      {
+        label: 'Instance',
+        value: <MiddleEllipsis tail={6}>orders-api-report-renderer-7d8c6f49b-7x5nx</MiddleEllipsis>,
+      },
     ]}
   />
 );

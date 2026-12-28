@@ -118,10 +118,6 @@ func (p *shellTestProvider) GetSession(_ *sdktypes.PluginContext, id string) (*s
 	return &result, nil
 }
 
-func (p *shellTestProvider) ListSessions(*sdktypes.PluginContext) ([]*sdkexec.Session, error) {
-	return []*sdkexec.Session{&p.session}, nil
-}
-
 func (p *shellTestProvider) CloseSession(_ *sdktypes.PluginContext, id string) error {
 	p.closes = append(p.closes, id)
 	if id != p.session.ID {
@@ -155,7 +151,7 @@ func (w *shellTestWindow) OnWindowEvent(_ events.WindowEventType, fn func(*appli
 }
 
 type shellTest struct {
-	*anEndedSessionFixture
+	*pluginFixture
 	w         ServiceWrapper
 	page      *shellTestWindow
 	ctx       context.Context
@@ -167,31 +163,31 @@ type shellTest struct {
 
 func newShellTest(t *testing.T) *shellTest {
 	t.Helper()
-	f := newEndedSessionFixture(t)
+	f := newPluginFixture(t)
 	page := &shellTestWindow{id: 1}
 	realm := invocation.NewWindowRealm(nil)
 	principal := realm.ScopeForWindow(page).Principal()
 	uid := "incarnation-of-object"
 	r := &shellTestResources{rootCurrent: true, proof: resource.ExtensionRootProof{
-		Owner: endedFixturePlugin, Connection: endedFixtureConnection, ViewID: "view", ViewGeneration: "generation", RowKey: "row",
+		Owner: fixturePlugin, Connection: fixtureConnection, ViewID: "view", ViewGeneration: "generation", RowKey: "row",
 		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "canonical", Type: "thing", ID: "object", Authority: "authority", Scope: []resourcev2.ScopeEntry{}}, Incarnation: &uid},
 	}}
 	p := &shellTestProvider{}
-	s := &shellTest{anEndedSessionFixture: f, w: ServiceWrapper{Ctrl: f.ctrl, Realm: realm}, page: page,
+	s := &shellTest{pluginFixture: f, w: ServiceWrapper{Ctrl: f.ctrl, Realm: realm}, page: page,
 		ctx: context.WithValue(t.Context(), application.WindowKey, page), r: r, p: p, permitted: true, id: uuid.NewString()}
-	f.install(endedFixturePlugin, p)
+	f.install(fixturePlugin, p)
 	f.ctrl.resourceClient = r
 	f.ctrl.startTerminals(t.Context())
-	f.ctrl.handlerMap[endedFixturePlugin] = map[string]sdkexec.Handler{"thing": {
-		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}},
+	f.ctrl.handlerMap[fixturePlugin] = map[string]sdkexec.Handler{"thing": {
+		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}, LabelSelector: "target"},
 	}}
 	streamCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	f.ctrl.streams = map[string]execProviderStream{endedFixturePlugin: {ctx: streamCtx, cancel: cancel, done: make(chan struct{}), inputLock: &sync.RWMutex{}}}
+	f.ctrl.streams = map[string]execProviderStream{fixturePlugin: {ctx: streamCtx, cancel: cancel, done: make(chan struct{}), inputLock: &sync.RWMutex{}}}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(who invocation.Principal, operation string, target invocation.Target) error {
 		require.Equal(t, principal, who)
 		require.Equal(t, "exec.CreateSession", operation)
-		require.Equal(t, endedFixturePlugin, target.Provider)
+		require.Equal(t, fixturePlugin, target.Provider)
 		if !s.permitted {
 			return resourcev2.NewError("FORBIDDEN", "Exec not permitted.")
 		}
@@ -221,7 +217,7 @@ func encodedShellRoot(t *testing.T, proof resource.ExtensionRootProof) string {
 
 func (s *shellTest) launch() *ResourceShellAttachment {
 	s.t.Helper()
-	result, err := s.w.CreateResourceShell(s.ctx, endedFixturePlugin, s.encoded(map[string]string{"target": "a"}))
+	result, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 	require.NoError(s.t, err)
 	require.Equal(s.t, s.id, result.ID)
 	require.NotEmpty(s.t, result.Attachment)
@@ -257,7 +253,7 @@ func TestResourceShellRequiresRowExecAndRegisteredSelector(t *testing.T) {
 				s.id = "session"
 				encoded = s.encoded(nil)
 			}
-			result, err := s.w.CreateResourceShell(ctx, endedFixturePlugin, encoded)
+			result, err := s.w.CreateResourceShell(ctx, fixturePlugin, encoded)
 			require.Error(t, err)
 			require.Nil(t, result)
 			require.Zero(t, s.p.creates)
@@ -270,8 +266,8 @@ func TestResourceShellFirstAttachAndWindowOwnedIO(t *testing.T) {
 	a := s.launch()
 	pid := s.p.session.ID
 	require.NotEqual(t, s.id, pid)
-	require.Equal(t, 1, s.ctrl.CountSessions(endedFixturePlugin, s.r.proof.Connection), "a shell of a resource ends with its connection too")
-	require.Zero(t, s.ctrl.CountSessions(endedFixturePlugin, "another"))
+	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, s.r.proof.Connection), "a shell of a resource ends with its connection too")
+	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, "another"))
 	require.Equal(t, []byte("before attach"), a.Replay)
 	require.True(t, s.p.opts.TTY)
 	require.Nil(t, s.p.opts.ResourceData)
@@ -293,36 +289,22 @@ func TestResourceShellFirstAttachAndWindowOwnedIO(t *testing.T) {
 	s.permitted = true
 	require.True(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, fresh))
 	require.NoError(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("input")))
-	input := <-s.ctrl.inChans[endedFixturePlugin]
+	input := <-s.ctrl.inChans[fixturePlugin]
 	require.Equal(t, pid, input.SessionID)
 	require.Equal(t, []byte("input"), input.Data)
 	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, make([]byte, resourceShellInputLimit+1)))
-	require.Empty(t, s.ctrl.inChans[endedFixturePlugin])
+	require.Empty(t, s.ctrl.inChans[fixturePlugin])
 	require.NoError(t, s.w.ResizeResourceShell(s.ctx, s.id, a.Attachment, 30, 90))
-	s.frame(endedFixturePlugin, aStdoutFrame(pid, "after attach"))
-	require.False(t, s.window.told(localOutputEvent+s.id), "output is never broadcast")
+	s.frame(fixturePlugin, aStdoutFrame(pid, "after attach"))
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
 	require.Equal(t, shellRunning, frame.State)
 	require.Equal(t, []byte("after attach"), frame.Data)
-	require.False(t, s.window.told(localOutputEvent+pid))
 	other := context.WithValue(t.Context(), application.WindowKey, &shellTestWindow{id: 2})
 	require.False(t, s.w.CheckResourceShell(other, s.id, a.Attachment, fresh))
 	require.Error(t, s.w.WriteResourceShell(other, s.id, a.Attachment, []byte("input")))
 	require.Error(t, s.w.ResizeResourceShell(other, s.id, a.Attachment, 30, 90))
 	require.Error(t, s.w.CloseResourceShell(other, s.id, a.Attachment))
-	for _, id := range []string{s.id, pid} {
-		_, _, attachErr := s.w.AttachSession(id)
-		require.Error(t, attachErr)
-		_, detachErr := s.w.DetachSession(id)
-		require.Error(t, detachErr)
-		require.Error(t, s.w.WriteSession(id, []byte("legacy")))
-		require.Error(t, s.w.ResizeSession(id, 30, 90))
-		require.Error(t, s.w.CloseSession(id))
-	}
-	listed, err := s.w.ListSessions()
-	require.NoError(t, err)
-	require.Empty(t, listed, "no restore/adoption of another window's shell")
 	s.page.retire(nil)
 	require.Equal(t, []string{pid}, s.p.closes)
 	frame, err = s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
@@ -351,7 +333,7 @@ func TestResourceShellChecksActualProcessOnAttach(t *testing.T) {
 					s.page.retire(nil)
 				}
 			}
-			a, err := s.w.CreateResourceShell(s.ctx, endedFixturePlugin, s.encoded(map[string]string{"target": "a"}))
+			a, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 			require.Nil(t, a)
 			require.Error(t, err)
 			require.Equal(t, 1, s.p.creates)
@@ -368,11 +350,9 @@ func TestResourceShellOldAttachmentCannotAffectReplacement(t *testing.T) {
 	b := s.launch() // deliberately reuse the public event ID
 	require.NotEqual(t, a.Attachment, b.Attachment)
 	require.NotEqual(t, old, s.p.session.ID)
-	before := len(s.window.events)
-	s.frame(endedFixturePlugin, aStdoutFrame(old, "late"))
-	s.frame(endedFixturePlugin, aCloseSignal(old))
-	s.frame(endedFixturePlugin, aCloseSignal(s.id)) // only private IDs identify a provider process
-	require.Len(t, s.window.events, before)
+	s.frame(fixturePlugin, aStdoutFrame(old, "late"))
+	s.frame(fixturePlugin, aCloseSignal(old))
+	s.frame(fixturePlugin, aCloseSignal(s.id)) // only private IDs identify a provider process
 	root := encodedShellRoot(t, s.r.proof)
 	require.False(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, root))
 	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("late")))
@@ -402,7 +382,7 @@ func TestResourceShellRetiredRouteBlocksInputWithoutClosingTranscript(t *testing
 		require.ErrorAs(t, err, &app)
 		require.Equal(t, apperror.TypeSessionNotFound, app.Type)
 	}
-	require.Empty(t, s.ctrl.inChans[endedFixturePlugin])
+	require.Empty(t, s.ctrl.inChans[fixturePlugin])
 	require.Empty(t, s.p.resizes)
 	require.Empty(t, s.p.closes, "withdrawn menu eligibility does not dispose the user's shell")
 	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, a.Attachment), "the owner can still dispose the actual process")
@@ -411,8 +391,8 @@ func TestResourceShellRetiredRouteBlocksInputWithoutClosingTranscript(t *testing
 func TestResourceShellStreamRetirementSignalsLostAttachment(t *testing.T) {
 	s := newShellTest(t)
 	a := s.launch()
-	old := s.ctrl.streams[endedFixturePlugin]
-	s.ctrl.endResourceShellStream(endedFixturePlugin, old.done)
+	old := s.ctrl.streams[fixturePlugin]
+	s.ctrl.endResourceShellStream(fixturePlugin, old.done)
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
 	require.Equal(t, shellDetached, frame.State)
@@ -454,9 +434,9 @@ func TestResourceShellPrivateReadWaitCancelAndFinalBytes(t *testing.T) {
 	s.p.session = sdkexec.Session{} // real SDK removes GetSession before its ordered final frames
 	require.False(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, encodedShellRoot(t, s.r.proof)))
 	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("late")))
-	s.frame(endedFixturePlugin, aStdoutFrame(id, "first"))
-	s.frame(endedFixturePlugin, sdkexec.StreamOutput{SessionID: id, Target: sdkexec.StreamTargetStdErr, Data: []byte("-second")})
-	s.frame(endedFixturePlugin, aCloseSignal(id))
+	s.frame(fixturePlugin, aStdoutFrame(id, "first"))
+	s.frame(fixturePlugin, sdkexec.StreamOutput{SessionID: id, Target: sdkexec.StreamTargetStdErr, Data: []byte("-second")})
+	s.frame(fixturePlugin, aCloseSignal(id))
 	require.False(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, encodedShellRoot(t, s.r.proof)), "no origin during held final output")
 	final, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
@@ -466,7 +446,6 @@ func TestResourceShellPrivateReadWaitCancelAndFinalBytes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, shellDetached, gone.State)
 	require.Empty(t, gone.Data)
-	require.Empty(t, s.window.events, "no private data or signal reached the global event transport")
 }
 
 func TestResourceShellPrivateBufferFailsClosedAtBound(t *testing.T) {
@@ -476,8 +455,8 @@ func TestResourceShellPrivateBufferFailsClosedAtBound(t *testing.T) {
 	s.p.closed = make(chan struct{})
 	buf := make([]byte, resourceShellPendingLimit)
 	buf[len(buf)-1] = '!'
-	s.frame(endedFixturePlugin, sdkexec.StreamOutput{SessionID: pid, Data: buf})
-	s.frame(endedFixturePlugin, aStdoutFrame(pid, "one byte too many"))
+	s.frame(fixturePlugin, sdkexec.StreamOutput{SessionID: pid, Data: buf})
+	s.frame(fixturePlugin, aStdoutFrame(pid, "one byte too many"))
 	// The failure, not a successful truncated replay, tells the page that the stream was lost.
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
@@ -486,7 +465,6 @@ func TestResourceShellPrivateBufferFailsClosedAtBound(t *testing.T) {
 	require.Equal(t, byte('!'), frame.Data[len(frame.Data)-1])
 	require.False(t, s.w.CheckResourceShell(s.ctx, s.id, a.Attachment, encodedShellRoot(t, s.r.proof)))
 	require.Error(t, s.w.WriteResourceShell(s.ctx, s.id, a.Attachment, []byte("late")))
-	require.Empty(t, s.window.events)
 	select {
 	case <-s.p.closed:
 	case <-time.After(time.Second):
@@ -497,13 +475,12 @@ func TestResourceShellPrivateBufferFailsClosedAtBound(t *testing.T) {
 func TestResourceShellDiagnosticRemainsPrivate(t *testing.T) {
 	s := newShellTest(t)
 	a := s.launch()
-	s.frame(endedFixturePlugin, sdkexec.StreamOutput{SessionID: s.p.session.ID, Target: sdkexec.StreamTargetStdErr, Signal: sdkexec.StreamSignalError, Data: []byte("denied")})
+	s.frame(fixturePlugin, sdkexec.StreamOutput{SessionID: s.p.session.ID, Target: sdkexec.StreamTargetStdErr, Signal: sdkexec.StreamSignalError, Data: []byte("denied")})
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
 	wire, err := json.Marshal(frame)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"state":"failed","data":"ZGVuaWVk"}`, string(wire))
-	require.Empty(t, s.window.events)
 }
 
 func TestResourceShellMenuRequiresCurrentMemberAndGetPolicyAcrossProviderRead(t *testing.T) {
@@ -536,7 +513,7 @@ func TestResourceShellMenuRequiresCurrentMemberAndGetPolicyAcrossProviderRead(t 
 	s.r.rootCurrent = true
 	require.True(t, check(fresh), "a new witness for the original resource works")
 	require.Equal(t, 1, s.p.creates)
-	require.Empty(t, s.ctrl.inChans[endedFixturePlugin])
+	require.Empty(t, s.ctrl.inChans[fixturePlugin])
 	require.Empty(t, s.p.closes)
 }
 
@@ -584,8 +561,8 @@ func TestResourceShellResizeOfAProcessThatJustExitedSaysThatTheSessionIsGone(t *
 	var app *apperror.AppError
 	require.ErrorAs(t, s.w.ResizeResourceShell(s.ctx, s.id, a.Attachment, 30, 90), &app)
 	require.Equal(t, apperror.TypeSessionNotFound, app.Type)
-	s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, "last"))
-	s.frame(endedFixturePlugin, aCloseSignal(s.p.session.ID))
+	s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, "last"))
+	s.frame(fixturePlugin, aCloseSignal(s.p.session.ID))
 	frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 	require.NoError(t, err)
 	require.Equal(t, shellEnded, frame.State)

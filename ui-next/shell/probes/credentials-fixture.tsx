@@ -22,14 +22,20 @@ import { createRoot } from 'react-dom/client';
 import type { ConnectionsApi } from '../../plugins/host/connections';
 import type { StateRecord } from '../../plugins/host/connections/api';
 import { registerHostPage } from '../../plugins/host/hostPages';
-import { describePlugins, type InstalledPlugin } from '../../plugins/host/inventory';
+import { describePlugins, type InstalledPlugin } from '../../plugins/host/window/inventory';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps } from '../../plugins/host/pluginStore';
-import { useHashLink } from '../../plugins/host/route';
+import { PluginStore, type LoaderDeps } from '../../plugins/loader/pluginStore';
+import { useHashLink } from '../../plugins/host/pages/route';
 import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';
 import { createCredentialsPage } from '../credentials-page/CredentialsPage';
-import { createTwin, FILLED_CONNECTIONS, withLease, worlds, type Call } from '../credentials-page/testing';
+import {
+  createTwin,
+  FILLED_CONNECTIONS,
+  withLease,
+  worlds,
+  type Call,
+} from '../credentials-page/testing';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 
 const params = new URLSearchParams(window.location.search);
@@ -41,9 +47,19 @@ if (scene === undefined) {
 }
 
 // A plugin that is only a backend: its manifest lists `credential` and not `ui`, so the window's plugin store has no entry for it and the rail no mark, and the image the host serves for it (the probe writes it beside the build) is read from the service's list of plugins.
-const BACKEND_ONLY: Readonly<Record<string, string>> = { 'delta-vault': '/shell/probes/vault-icon.svg' };
+const BACKEND_ONLY: Readonly<Record<string, string>> = {
+  'delta-vault': '/shell/probes/vault-icon.svg',
+};
 // The manifest icons the address gives plugins: such a plugin has no image of its own, so that what the window draws for it is the mark of the brand its icon names.
-const ICONS = new Map((params.get('icons') ?? '').split(',').filter((entry) => entry !== '').map((entry): [string, string] => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1)]));
+const ICONS = new Map(
+  (params.get('icons') ?? '')
+    .split(',')
+    .filter((entry) => entry !== '')
+    .map((entry): [string, string] => [
+      entry.slice(0, entry.indexOf(':')),
+      entry.slice(entry.indexOf(':') + 1),
+    ]),
+);
 const world = {
   ...scene,
   plugins: scene.plugins.map(({ iconUrl: _iconUrl, ...plugin }) => {
@@ -52,7 +68,9 @@ const world = {
       return { ...plugin, icon };
     }
 
-    return BACKEND_ONLY[plugin.id] === undefined ? { ...plugin, ...(_iconUrl === undefined ? {} : { iconUrl: _iconUrl }) } : { ...plugin, icon: 'LuLock', iconUrl: BACKEND_ONLY[plugin.id] };
+    return BACKEND_ONLY[plugin.id] === undefined
+      ? { ...plugin, ...(_iconUrl === undefined ? {} : { iconUrl: _iconUrl }) }
+      : { ...plugin, icon: 'LuLock', iconUrl: BACKEND_ONLY[plugin.id] };
   }),
 };
 
@@ -67,7 +85,12 @@ if (held !== null) {
 // The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host. A plugin that lists its capabilities and not `ui` has no interface and no entry in the rail (`describePlugins`), so these list it.
 
 // What each plugin's rail entry draws, as the plugin contributes it: a glyph and a hue, and for one the image the host serves (the probe writes it beside the build): the page draws each plugin by the same mark.
-const MARKS: Readonly<Record<string, { readonly icon: IconName; readonly accent: ShellAccent; readonly iconUrl?: string }>> = {
+const MARKS: Readonly<
+  Record<
+    string,
+    { readonly icon: IconName; readonly accent: ShellAccent; readonly iconUrl?: string }
+  >
+> = {
   atlas: { icon: 'rocket', accent: 'teal', iconUrl: '/shell/probes/atlas-icon.svg' },
   borealis: { icon: 'package', accent: 'blue' },
   cirrus: { icon: 'gauge', accent: 'orange' },
@@ -75,18 +98,37 @@ const MARKS: Readonly<Record<string, { readonly icon: IconName; readonly accent:
 // The entries are shaped as the real host sends them: the manifest's list in `metadata.capabilities`, and at the top level the set the running process detected, which never holds `ui`.
 const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => {
   const named = ICONS.get(plugin.id);
-  const iconUrl = named === undefined ? (MARKS[plugin.id]?.iconUrl ?? BACKEND_ONLY[plugin.id]) : undefined;
-  const capabilities = BACKEND_ONLY[plugin.id] === undefined ? ['ui', 'credential'] : ['credential'];
-  return listedPlugin(plugin.id, capabilities, { metadata: { name: plugin.name, version: '1.0.0', capabilities, ...(named === undefined ? {} : { icon: named }) }, ...(iconUrl === undefined ? {} : { iconUrl }) });
+  const iconUrl =
+    named === undefined ? (MARKS[plugin.id]?.iconUrl ?? BACKEND_ONLY[plugin.id]) : undefined;
+  const capabilities =
+    BACKEND_ONLY[plugin.id] === undefined ? ['ui', 'credential'] : ['credential'];
+  return listedPlugin(plugin.id, capabilities, {
+    metadata: {
+      name: plugin.name,
+      version: '1.0.0',
+      capabilities,
+      ...(named === undefined ? {} : { icon: named }),
+    },
+    ...(iconUrl === undefined ? {} : { iconUrl }),
+  });
 });
 const loader: LoaderDeps = {
-  importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id, accent: MARKS[id]?.accent ?? 'blue' }, rail: { icon: MARKS[id]?.icon ?? 'box' } }) }),
+  importBundle: async (id) => ({
+    contributionV1: acme({
+      plugin: { name: id, accent: MARKS[id]?.accent ?? 'blue' },
+      rail: { icon: MARKS[id]?.icon ?? 'box' },
+    }),
+  }),
   clearBundle: () => undefined,
   log: () => undefined,
 };
 const store = new PluginStore(loader, 5, async () => true);
 
-const READINESS: Readonly<Record<string, string>> = { connected: 'CONNECTED', connecting: 'PENDING', disconnected: 'DISCONNECTED' };
+const READINESS: Readonly<Record<string, string>> = {
+  connected: 'CONNECTED',
+  connecting: 'PENDING',
+  disconnected: 'DISCONNECTED',
+};
 
 /** The host's refusal of a credential at a start, as its list gives it: the class, its code and its own sentence, which is longer than the connection store keeps of it. */
 const REFUSAL: AppError = {
@@ -94,7 +136,8 @@ const REFUSAL: AppError = {
   title: 'Credential unavailable',
   status: 424,
   code: 'CREDENTIAL_AUDIENCE_MISMATCH',
-  detail: 'The credential issued for this connection is not valid for the server the connection now points at. Use another credential, or point the connection at the server it was issued for, then connect again.',
+  detail:
+    'The credential issued for this connection is not valid for the server the connection now points at. Use another credential, or point the connection at the server it was issued for, then connect again.',
 };
 const refused = params.get('refused');
 
@@ -105,7 +148,11 @@ function listed(): Record<string, StateRecord[]> {
     const refusal = entry.key === refused;
     byPlugin[entry.plugin] = [
       ...(byPlugin[entry.plugin] ?? []),
-      { connection: { id: entry.key, name: entry.name }, readiness: refusal ? 'FAILED' : (READINESS[entry.state] ?? 'FAILED'), ...(refusal ? { readinessError: REFUSAL } : {}) },
+      {
+        connection: { id: entry.key, name: entry.name },
+        readiness: refusal ? 'FAILED' : (READINESS[entry.state] ?? 'FAILED'),
+        ...(refusal ? { readinessError: REFUSAL } : {}),
+      },
     ];
   }
 
@@ -132,20 +179,38 @@ function Screen(): ReactNode {
       void store.load(plugin);
     }
   }, []);
-  return <PluginHost plugins={store} inventory="ready" link={link} connections={connections} onRetry={() => undefined} onRetryInventory={() => undefined} />;
+  return (
+    <PluginHost
+      plugins={store}
+      inventory="ready"
+      link={link}
+      connections={connections}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+    />
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The pages, in place of the production page, and the probe's handles.
 
 registerHostPage(createCredentialsPage({ client: twin.client }));
-registerHostPage({ id: 'blank', title: 'Blank', icon: 'key-round', Page: () => <p data-fixture="blank">Another page</p> });
+registerHostPage({
+  id: 'blank',
+  title: 'Blank',
+  icon: 'key-round',
+  Page: () => <p data-fixture="blank">Another page</p>,
+});
 
 Reflect.set(window, '__twin', twin);
 Reflect.set(window, '__scene', SCENE);
-Reflect.set(window, '__lease', (plugin: string, id: string, patch: Parameters<typeof withLease>[3]): void => {
-  twin.set(withLease(twin.world(), plugin, id, patch));
-});
+Reflect.set(
+  window,
+  '__lease',
+  (plugin: string, id: string, patch: Parameters<typeof withLease>[3]): void => {
+    twin.set(withLease(twin.world(), plugin, id, patch));
+  },
+);
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={createQueryClient()}>

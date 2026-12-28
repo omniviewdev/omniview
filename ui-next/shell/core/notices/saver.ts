@@ -7,7 +7,10 @@ import type { PersistedNotices } from './types';
 export type { Saver };
 
 export type NoticesSaverOptions = {
-  readonly store: { readonly serialise: () => PersistedNotices; readonly subscribe: (listener: () => void) => () => void };
+  readonly store: {
+    readonly serialise: () => PersistedNotices;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   /** Receives the document to save. */
   readonly write: (value: PersistedNotices) => void;
   /** Quiet time after the last change before the write. Default 400 ms. */

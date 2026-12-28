@@ -3,7 +3,7 @@ import { GLYPHS, isIconName, type IconName } from './glyphs';
 
 const names = Object.keys(GLYPHS) as IconName[];
 
-// Bytes of the registry as JSON; see docs/ui-next/status/1a.4a.md.
+// Bytes of the registry as JSON.
 const BUDGET = 38500;
 
 // The only layers that may be filled, by glyph name and layer index: a solid mark, which an outline cannot draw, or a status disc:
@@ -59,7 +59,10 @@ describe('the glyph registry', () => {
   it('gives every line round caps and joins and no setting of its own, so that all draw at STROKE', () => {
     for (const name of names) {
       for (const layer of GLYPHS[name].layers) {
-        expect(Object.keys(layer).filter((key) => !['d', 'fill', 'stroke', 'cap', 'join'].includes(key)), name).toEqual([]);
+        expect(
+          Object.keys(layer).filter((key) => !['d', 'fill', 'stroke', 'cap', 'join'].includes(key)),
+          name,
+        ).toEqual([]);
         if (layer.stroke === undefined) {
           expect(layer.fill, name).toBeDefined();
           expect(layer.cap, name).toBeUndefined();
@@ -73,12 +76,26 @@ describe('the glyph registry', () => {
   });
 
   it('fills only the solid marks named in FILLED', () => {
-    const filled = names.flatMap((name) => GLYPHS[name].layers.flatMap((layer, index) => (layer.fill === undefined ? [] : [`${name}:${index}`])));
+    const filled = names.flatMap((name) =>
+      GLYPHS[name].layers.flatMap((layer, index) =>
+        layer.fill === undefined ? [] : [`${name}:${index}`],
+      ),
+    );
     expect(filled.sort()).toEqual([...FILLED].sort());
   });
 
   it('paints in ink, a role of the stylesheet or the white of a status mark', () => {
-    const paints = ['ink', 'chevron', 'run', 'success', 'error', 'info', 'warning', 'warning-mark', '#FFFFFF'];
+    const paints = [
+      'ink',
+      'chevron',
+      'run',
+      'success',
+      'error',
+      'info',
+      'warning',
+      'warning-mark',
+      '#FFFFFF',
+    ];
     for (const name of names) {
       for (const layer of GLYPHS[name].layers) {
         for (const paint of [layer.fill, layer.stroke]) {
@@ -91,7 +108,16 @@ describe('the glyph registry', () => {
   });
 
   it('costs one svg and one path per paint: two elements, three for the status glyphs and where a solid mark is a paint of its own', () => {
-    const threeElements = ['circle-half', 'key-round', 'status-error', 'status-info', 'status-success', 'status-warning', 'tag', 'tags'];
+    const threeElements = [
+      'circle-half',
+      'key-round',
+      'status-error',
+      'status-info',
+      'status-success',
+      'status-warning',
+      'tag',
+      'tags',
+    ];
     for (const name of names) {
       expect(1 + GLYPHS[name].layers.length, name).toBe(threeElements.includes(name) ? 3 : 2);
     }

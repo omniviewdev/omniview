@@ -260,7 +260,7 @@ func TestADisplacedStreamStaysAsAWatcherAndIsToldOnceWhenTheTerminalIsFree(t *te
 		assert.Empty(t, st.ended, "the terminal did not end")
 		assert.Empty(t, st.faults)
 		waitHost(t, s, nil, "the terminal was never let go", func(cs channelStats) bool { return !cs.held })
-		detached, _, lease, _ := s.state()
+		detached, lease := s.state()
 		assert.True(t, detached, "the terminal is detached")
 		assert.True(t, lease, "its lease runs")
 	})
@@ -425,7 +425,7 @@ func TestAWatcherThatLeavesChangesNothingForTheHolderAndTheLease(t *testing.T) {
 	a2.waitServed()
 	guarded(t, "watcher-is-not-holder", func() {
 		assert.True(t, s.channelStats().held, "the holder still holds it")
-		detached, _, lease, _ := s.state()
+		detached, lease := s.state()
 		assert.False(t, detached, "no lease runs")
 		assert.False(t, lease)
 		assert.Zero(t, a.state().released+a2.state().released, "a watcher that left is sent nothing")

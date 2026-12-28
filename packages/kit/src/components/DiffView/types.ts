@@ -4,7 +4,13 @@ import type { TimeInstant, TimeSpan } from '../TimeAxis';
  * A recorded value: what JSON can hold. A string, a number, a boolean, `null`, a list of values or an object of values. `undefined` is not a value:
  * a key that is absent is absent. A value must not contain itself.
  */
-export type DiffValue = string | number | boolean | null | readonly DiffValue[] | { readonly [key: string]: DiffValue };
+export type DiffValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly DiffValue[]
+  | { readonly [key: string]: DiffValue };
 
 /** The values of one record: a section of a version, such as its details or its labels. */
 export type DiffRecord = Readonly<Record<string, DiffValue>>;
@@ -16,12 +22,12 @@ export type DiffRecord = Readonly<Record<string, DiffValue>>;
 export type DiffCell =
   | { readonly kind: 'value'; readonly value: DiffValue }
   | {
-    readonly kind: 'unknown';
-    /** Why it is not recorded: the name of the glyph that stands in place of the value, its tip, and what a screen reader says in its place. */
-    readonly reason: string;
-    /** The glyph: `eye-off` (the default: not recorded), `lock` (kept by name only), `shield` (a sensitive kind) or `circle-dashed` (named by a relationship and not recorded). */
-    readonly glyph?: 'eye-off' | 'lock' | 'shield' | 'circle-dashed' | undefined;
-  };
+      readonly kind: 'unknown';
+      /** Why it is not recorded: the name of the glyph that stands in place of the value, its tip, and what a screen reader says in its place. */
+      readonly reason: string;
+      /** The glyph: `eye-off` (the default: not recorded), `lock` (kept by name only), `shield` (a sensitive kind) or `circle-dashed` (named by a relationship and not recorded). */
+      readonly glyph?: 'eye-off' | 'lock' | 'shield' | 'circle-dashed' | undefined;
+    };
 
 /** What happened to a fact between the two versions. A fact that did not change is not a row: it is counted. */
 export type DiffRowStatus = 'added' | 'removed' | 'changed';
@@ -46,10 +52,30 @@ type RowBase = {
  * of the two values.
  */
 export type DiffRow =
-  | (RowBase & { readonly status: 'added'; readonly after: DiffCell; readonly before?: undefined; readonly nested?: undefined })
-  | (RowBase & { readonly status: 'removed'; readonly before: DiffCell; readonly after?: undefined; readonly nested?: undefined })
-  | (RowBase & { readonly status: 'changed'; readonly before: DiffCell; readonly after: DiffCell; readonly nested?: undefined })
-  | (RowBase & { readonly status: 'changed'; readonly nested: DiffRows; readonly before?: undefined; readonly after?: undefined });
+  | (RowBase & {
+      readonly status: 'added';
+      readonly after: DiffCell;
+      readonly before?: undefined;
+      readonly nested?: undefined;
+    })
+  | (RowBase & {
+      readonly status: 'removed';
+      readonly before: DiffCell;
+      readonly after?: undefined;
+      readonly nested?: undefined;
+    })
+  | (RowBase & {
+      readonly status: 'changed';
+      readonly before: DiffCell;
+      readonly after: DiffCell;
+      readonly nested?: undefined;
+    })
+  | (RowBase & {
+      readonly status: 'changed';
+      readonly nested: DiffRows;
+      readonly before?: undefined;
+      readonly after?: undefined;
+    });
 
 /** A fact that is the same in both versions. */
 export type DiffUnchangedItem = {

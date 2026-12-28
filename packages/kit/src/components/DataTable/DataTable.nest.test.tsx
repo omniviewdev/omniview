@@ -6,48 +6,95 @@ import { MenuHost } from '../Menu';
 import { DataTable } from './DataTable';
 import type { DataTableColumn, DataTableProps, DataTableSort } from './types';
 
-type Node = { readonly id: string; readonly rank?: number; readonly kids?: readonly Node[] | 'loading' | undefined };
+type Node = {
+  readonly id: string;
+  readonly rank?: number;
+  readonly kids?: readonly Node[] | 'loading' | undefined;
+};
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('role') === 'region' ? 600 : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('role') === 'region' ? 600 : 0;
+    },
+  });
   HTMLCanvasElement.prototype.getContext = () => null;
 });
 afterEach(cleanup);
 
 const columns: ReadonlyArray<DataTableColumn<Node>> = [
-  { id: 'name', header: 'Name', fit: 'id', cell: (row) => row.id, text: (row) => row.id, sortKey: (row) => row.id },
-  { id: 'rank', header: 'Rank', fit: 'fixed', width: 80, cell: (row) => row.rank ?? null, sortKey: (row) => row.rank, sortKind: 'number' },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    cell: (row) => row.id,
+    text: (row) => row.id,
+    sortKey: (row) => row.id,
+  },
+  {
+    id: 'rank',
+    header: 'Rank',
+    fit: 'fixed',
+    width: 80,
+    cell: (row) => row.rank ?? null,
+    sortKey: (row) => row.rank,
+    sortKind: 'number',
+  },
 ];
 const getRowKey = (row: Node) => row.id;
 const children = (row: Node) => row.kids;
 
 const tree = (): readonly Node[] => [
-  { id: 'repo-b', kids: [
-    { id: 'flow-2', kids: [{ id: 'job-10' }, { id: 'job-9' }] },
-    { id: 'flow-1' },
-  ] },
+  {
+    id: 'repo-b',
+    kids: [{ id: 'flow-2', kids: [{ id: 'job-10' }, { id: 'job-9' }] }, { id: 'flow-1' }],
+  },
   { id: 'repo-a', kids: [{ id: 'flow-3' }] },
 ];
 
-type Handle = { rows: (rows: readonly Node[]) => void; open: (keys: readonly string[]) => void; sort: (sort: DataTableSort | undefined) => void };
+type Handle = {
+  rows: (rows: readonly Node[]) => void;
+  open: (keys: readonly string[]) => void;
+  sort: (sort: DataTableSort | undefined) => void;
+};
 
-function mount(initial: readonly Node[], opened: readonly string[] = [], extra: Partial<DataTableProps<Node>> = {}) {
+function mount(
+  initial: readonly Node[],
+  opened: readonly string[] = [],
+  extra: Partial<DataTableProps<Node>> = {},
+) {
   const handle: Partial<Handle> = {};
   const changes = vi.fn();
   function Outline() {
     const [rows, setRows] = useState(initial);
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set(opened));
     const [sort, setSort] = useState<DataTableSort | undefined>(extra.sort);
-    Object.assign(handle, { rows: setRows, open: (keys: readonly string[]) => {
-      setOpen(new Set(keys));
-    }, sort: setSort });
+    Object.assign(handle, {
+      rows: setRows,
+      open: (keys: readonly string[]) => {
+        setOpen(new Set(keys));
+      },
+      sort: setSort,
+    });
     return (
-      <DataTable label="Outline" getRowKey={getRowKey} columns={columns} {...extra} rows={rows} sort={sort} onSortChange={setSort} nest={{ children, open, onOpenChange: (next) => {
-        changes([...next].sort());
-        setOpen(next);
-      } }} />
+      <DataTable
+        label="Outline"
+        getRowKey={getRowKey}
+        columns={columns}
+        {...extra}
+        rows={rows}
+        sort={sort}
+        onSortChange={setSort}
+        nest={{
+          children,
+          open,
+          onOpenChange: (next) => {
+            changes([...next].sort());
+            setOpen(next);
+          },
+        }}
+      />
     );
   }
 
@@ -59,7 +106,9 @@ function mount(initial: readonly Node[], opened: readonly string[] = [], extra: 
   return { view, changes, update, handle: handle as Handle };
 }
 
-const bodyRows = () => [...document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-ov-nest]')];
+const bodyRows = () => [
+  ...document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-ov-nest]'),
+];
 const names = () => bodyRows().map((row) => row.cells[0]?.textContent);
 const rowOf = (name: string) => bodyRows().find((row) => row.cells[0]?.textContent === name)!;
 const key = (name: string) => {
@@ -80,7 +129,13 @@ describe('a nested table', () => {
     mount(tree(), ['repo-b']);
 
     expect(screen.getByRole('treegrid', { name: 'Outline' })).toBeTruthy();
-    const said = bodyRows().map((row) => [row.cells[0]?.textContent, row.getAttribute('aria-level'), row.getAttribute('aria-posinset'), row.getAttribute('aria-setsize'), row.getAttribute('aria-expanded')]);
+    const said = bodyRows().map((row) => [
+      row.cells[0]?.textContent,
+      row.getAttribute('aria-level'),
+      row.getAttribute('aria-posinset'),
+      row.getAttribute('aria-setsize'),
+      row.getAttribute('aria-expanded'),
+    ]);
     expect(said).toEqual([
       ['repo-b', '1', '1', '2', 'true'],
       ['flow-2', '2', '1', '2', 'false'],
@@ -102,7 +157,16 @@ describe('a nested table', () => {
     expect(activate).toHaveBeenCalledWith({ id: 'flow-1' }, expect.anything());
   });
 
-  const linked: ReadonlyArray<DataTableColumn<Node>> = [columns[0]!, { id: 'go', header: 'Go', fit: 'fixed', width: 60, cell: (row) => <a href={`#${row.id}`} tabIndex={0}>{`go ${row.id}`}</a> }];
+  const linked: ReadonlyArray<DataTableColumn<Node>> = [
+    columns[0]!,
+    {
+      id: 'go',
+      header: 'Go',
+      fit: 'fixed',
+      width: 60,
+      cell: (row) => <a href={`#${row.id}`} tabIndex={0}>{`go ${row.id}`}</a>,
+    },
+  ];
 
   it('takes Left, Right, Home and End as a tree does', () => {
     mount(tree(), [], { columns: linked });
@@ -130,7 +194,10 @@ describe('a nested table', () => {
 
   it('gives Tab the focused row and its own controls alone, and Left on a control returns to the row', () => {
     mount(tree(), ['repo-b'], { columns: linked });
-    const stops = () => [...document.querySelectorAll('tbody [tabindex="0"]')].map((element) => element.tagName === 'TR' ? element.firstElementChild!.textContent : element.textContent);
+    const stops = () =>
+      [...document.querySelectorAll('tbody [tabindex="0"]')].map((element) =>
+        element.tagName === 'TR' ? element.firstElementChild!.textContent : element.textContent,
+      );
     expect(stops()).toEqual(['repo-b', 'go repo-b']);
 
     focus('flow-1');
@@ -144,7 +211,16 @@ describe('a nested table', () => {
   });
 
   it('keeps the column on Up and Down from a control', () => {
-    const list: ReadonlyArray<DataTableColumn<Node>> = [columns[0]!, { id: 'go', header: 'Go', fit: 'fixed', width: 60, cell: (row) => <a href={`#${row.id}`} tabIndex={0}>{`go ${row.id}`}</a> }];
+    const list: ReadonlyArray<DataTableColumn<Node>> = [
+      columns[0]!,
+      {
+        id: 'go',
+        header: 'Go',
+        fit: 'fixed',
+        width: 60,
+        cell: (row) => <a href={`#${row.id}`} tabIndex={0}>{`go ${row.id}`}</a>,
+      },
+    ];
     mount(tree(), [], { columns: list });
     act(() => {
       screen.getByRole('link', { name: 'go repo-b' }).focus();
@@ -160,7 +236,10 @@ describe('a nested table', () => {
     mount(tree(), [], { onRowActivate: activate });
     focus('repo-a');
     key('Enter');
-    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ id: 'repo-a' }), expect.anything());
+    expect(activate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'repo-a' }),
+      expect.anything(),
+    );
     cleanup();
 
     const { changes } = mount(tree());
@@ -204,7 +283,16 @@ describe('a nested table', () => {
 
   it('sorts each set of siblings by the same key, stably, with missing values last', () => {
     const rows: readonly Node[] = [
-      { id: 'b', rank: 2, kids: [{ id: 'b-none' }, { id: 'b-9', rank: 9 }, { id: 'b-1', rank: 1 }, { id: 'b-1b', rank: 1 }] },
+      {
+        id: 'b',
+        rank: 2,
+        kids: [
+          { id: 'b-none' },
+          { id: 'b-9', rank: 9 },
+          { id: 'b-1', rank: 1 },
+          { id: 'b-1b', rank: 1 },
+        ],
+      },
       { id: 'a', rank: 1 },
     ];
     const { update, handle } = mount(rows, ['b']);
@@ -224,16 +312,40 @@ describe('a nested table', () => {
 
   it('orders values no comparison can order as the flat table does, through new sorts and new values', () => {
     const pool = [3, Number.NaN, 1, 'a', 2, undefined, 0, 'b', null] as unknown as number[];
-    const rowsAt = (step: number): readonly Node[] => Array.from({ length: 12 }, (_, index) => ({ id: `r${index}`, rank: pool[(index * 7 + Math.floor(step / 2) * (index % 3)) % pool.length]! }));
-    const drawn = (skip: number) => [...document.querySelectorAll('tbody tr[data-ov-index]')].slice(skip).map((row) => row.querySelector('td')!.textContent);
+    const rowsAt = (step: number): readonly Node[] =>
+      Array.from({ length: 12 }, (_, index) => ({
+        id: `r${index}`,
+        rank: pool[(index * 7 + Math.floor(step / 2) * (index % 3)) % pool.length]!,
+      }));
+    const drawn = (skip: number) =>
+      [...document.querySelectorAll('tbody tr[data-ov-index]')]
+        .slice(skip)
+        .map((row) => row.querySelector('td')!.textContent);
     const run = (nest: boolean) => {
-      const draw = (rows: readonly Node[], sort: DataTableSort) => <DataTable label="Outline" rows={nest ? [{ id: 'group', kids: rows }] : rows} getRowKey={getRowKey} columns={columns} sort={sort} rowsAreImmutable {...(nest ? { nest: { children, open: new Set(['group']), onOpenChange: () => undefined } } : {})} />;
+      const draw = (rows: readonly Node[], sort: DataTableSort) => (
+        <DataTable
+          label="Outline"
+          rows={nest ? [{ id: 'group', kids: rows }] : rows}
+          getRowKey={getRowKey}
+          columns={columns}
+          sort={sort}
+          rowsAreImmutable
+          {...(nest
+            ? { nest: { children, open: new Set(['group']), onOpenChange: () => undefined } }
+            : {})}
+        />
+      );
       let rows = rowsAt(0);
       const view = render(draw(rows, { column: 'name', direction: 'descending' }));
       const seen: Array<ReturnType<typeof drawn>> = [];
       for (let step = 1; step < 12; step++) {
         rows = step % 2 === 0 ? rowsAt(step) : rows;
-        view.rerender(draw(rows, { column: step % 5 === 0 ? 'name' : 'rank', direction: step % 3 === 0 ? 'descending' : 'ascending' }));
+        view.rerender(
+          draw(rows, {
+            column: step % 5 === 0 ? 'name' : 'rank',
+            direction: step % 3 === 0 ? 'descending' : 'ascending',
+          }),
+        );
         seen.push(drawn(nest ? 1 : 0));
       }
 
@@ -247,10 +359,17 @@ describe('a nested table', () => {
   it('reads sort keys only of the siblings that are opened or changed', () => {
     const read = vi.fn((row: Node) => row.id);
     const list: ReadonlyArray<DataTableColumn<Node>> = [{ ...columns[0]!, sortKey: read }];
-    const group = (name: string): Node => ({ id: name, kids: [{ id: `${name}-2` }, { id: `${name}-1` }] });
+    const group = (name: string): Node => ({
+      id: name,
+      kids: [{ id: `${name}-2` }, { id: `${name}-1` }],
+    });
     const one = group('one');
     const two = group('two');
-    const { update, handle } = mount([one, two], ['one'], { columns: list, rowsAreImmutable: true, sort: { column: 'name', direction: 'ascending' } });
+    const { update, handle } = mount([one, two], ['one'], {
+      columns: list,
+      rowsAreImmutable: true,
+      sort: { column: 'name', direction: 'ascending' },
+    });
     const readIds = () => read.mock.calls.map(([row]) => row.id).sort();
 
     read.mockClear();
@@ -297,9 +416,13 @@ describe('a nested table', () => {
     const { update, handle } = mount(rows);
     const region = screen.getByRole('region', { name: 'Outline' });
     let top = 0;
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => {
-      top = value;
-    } });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
     vi.useFakeTimers();
     act(() => {
       region.scrollTop = 24 * 10 + 5;
@@ -320,13 +443,21 @@ describe('a nested table', () => {
   });
 
   it('does not move when the row at the top of the view is closed over all the rows in view', () => {
-    const rows: readonly Node[] = [...Array.from({ length: 30 }, (_, index) => ({ id: `n${index}` })), { id: 'big', kids: Array.from({ length: 60 }, (_, index) => ({ id: `k${index}` })) }, ...Array.from({ length: 30 }, (_, index) => ({ id: `m${index}` }))];
+    const rows: readonly Node[] = [
+      ...Array.from({ length: 30 }, (_, index) => ({ id: `n${index}` })),
+      { id: 'big', kids: Array.from({ length: 60 }, (_, index) => ({ id: `k${index}` })) },
+      ...Array.from({ length: 30 }, (_, index) => ({ id: `m${index}` })),
+    ];
     const { update, handle } = mount(rows, ['big']);
     const region = screen.getByRole('region', { name: 'Outline' });
     let top = 0;
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => {
-      top = value;
-    } });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
     vi.useFakeTimers();
     act(() => {
       region.scrollTop = 24 * 30;
@@ -342,15 +473,24 @@ describe('a nested table', () => {
     expect(top).toBe(24 * 30);
   });
 
-  const many = (count: number, rank: (index: number) => number): readonly Node[] => [{ id: 'group', kids: Array.from({ length: count }, (_, index) => ({ id: `k${index}`, rank: rank(index) })) }];
+  const many = (count: number, rank: (index: number) => number): readonly Node[] => [
+    {
+      id: 'group',
+      kids: Array.from({ length: count }, (_, index) => ({ id: `k${index}`, rank: rank(index) })),
+    },
+  ];
   /** A region that keeps a scroll position, as a browser does. */
   const scrollable = () => {
     const region = screen.getByRole('region', { name: 'Outline' });
     const at = { top: 0, writes: 0 };
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => at.top, set: (value: number) => {
-      at.top = value;
-      at.writes += 1;
-    } });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => at.top,
+      set: (value: number) => {
+        at.top = value;
+        at.writes += 1;
+      },
+    });
     const scroll = (top: number) => {
       vi.useFakeTimers();
       act(() => {
@@ -365,7 +505,11 @@ describe('a nested table', () => {
   };
 
   it('stays where it is while a live sort shuffles the rows in view, and never goes to the parent', () => {
-    const { update, handle } = mount(many(200, (index) => index), ['group'], { sort: { column: 'rank', direction: 'ascending' }, rowsAreImmutable: true });
+    const { update, handle } = mount(
+      many(200, (index) => index),
+      ['group'],
+      { sort: { column: 'rank', direction: 'ascending' }, rowsAreImmutable: true },
+    );
     const { at, scroll } = scrollable();
     scroll(24 * 50);
 
@@ -377,13 +521,21 @@ describe('a nested table', () => {
   });
 
   it('does not move for a focused row that is removed far from the view', () => {
-    const { update, handle } = mount(many(200, (index) => index), ['group']);
+    const { update, handle } = mount(
+      many(200, (index) => index),
+      ['group'],
+    );
     const { at, scroll } = scrollable();
     focus('k2');
     scroll(24 * 150);
 
     update(() => {
-      handle.rows([{ id: 'group', kids: (many(200, (index) => index)[0]!.kids as Node[]).filter((row) => row.id !== 'k2') }]);
+      handle.rows([
+        {
+          id: 'group',
+          kids: (many(200, (index) => index)[0]!.kids as Node[]).filter((row) => row.id !== 'k2'),
+        },
+      ]);
     });
 
     // One row above the view went: the rows in view are where they were.
@@ -392,7 +544,10 @@ describe('a nested table', () => {
 
   it.each([
     ['the wheel moves the view', (region: Element) => fireEvent.wheel(region)],
-    ['a paging key moves the view', (region: Element) => fireEvent.keyDown(region, { key: 'PageDown' })],
+    [
+      'a paging key moves the view',
+      (region: Element) => fireEvent.keyDown(region, { key: 'PageDown' }),
+    ],
     ['the view scrolls by itself', (region: Element) => fireEvent.scroll(region)],
     ['the scrollbar is held', (region: Element) => fireEvent.pointerDown(region)],
   ])('writes no scroll position while %s, and owes none afterwards', (_, move) => {
@@ -443,7 +598,10 @@ describe('a nested table', () => {
   });
 
   it('holds the first row in view when rows come in between all of them, in their order', () => {
-    const groups = Array.from({ length: 100 }, (_, index): Node => ({ id: `r${index}`, kids: [{ id: `r${index}-a` }, { id: `r${index}-b` }, { id: `r${index}-c` }] }));
+    const groups = Array.from({ length: 100 }, (_, index): Node => ({
+      id: `r${index}`,
+      kids: [{ id: `r${index}-a` }, { id: `r${index}-b` }, { id: `r${index}-c` }],
+    }));
     const { update, handle } = mount(groups);
     const { at, scroll } = scrollable();
     scroll(24 * 50);
@@ -456,21 +614,36 @@ describe('a nested table', () => {
   });
 
   it('does not follow the one row in view that a sort took far away', () => {
-    const { update, handle } = mount(many(200, (index) => index), ['group'], { sort: { column: 'rank', direction: 'ascending' }, rowsAreImmutable: true });
+    const { update, handle } = mount(
+      many(200, (index) => index),
+      ['group'],
+      { sort: { column: 'rank', direction: 'ascending' }, rowsAreImmutable: true },
+    );
     const { at, scroll } = scrollable();
     scroll(24 * 50);
 
     // The row at the top of the view is `k49`: it alone stays, and goes to the end.
     update(() => {
-      handle.rows([{ id: 'group', kids: (many(200, (index) => index)[0]!.kids as Node[]).filter((_, index) => index === 49 || index < 40 || index > 90).map((row) => (row.id === 'k49' ? { ...row, rank: 1000 } : row)) }]);
+      handle.rows([
+        {
+          id: 'group',
+          kids: (many(200, (index) => index)[0]!.kids as Node[])
+            .filter((_, index) => index === 49 || index < 40 || index > 90)
+            .map((row) => (row.id === 'k49' ? { ...row, rank: 1000 } : row)),
+        },
+      ]);
     });
 
     expect(at.top).toBe(24 * 50);
   });
 
   it('gives the focus to the parent when the focused row is closed away from outside', () => {
-    const leaves = (name: string, count: number) => Array.from({ length: count }, (_, index): Node => ({ id: `${name}${index}` }));
-    const { update, handle } = mount([...leaves('a', 50), ...many(200, (index) => index), ...leaves('z', 200)], ['group']);
+    const leaves = (name: string, count: number) =>
+      Array.from({ length: count }, (_, index): Node => ({ id: `${name}${index}` }));
+    const { update, handle } = mount(
+      [...leaves('a', 50), ...many(200, (index) => index), ...leaves('z', 200)],
+      ['group'],
+    );
     const { region, scroll } = scrollable();
     scroll(24 * 150);
     focus('k100');
@@ -499,7 +672,10 @@ describe('a nested table', () => {
   });
 
   it('goes from the region to the person\u2019s row on Tab', () => {
-    mount(many(200, (index) => index), ['group']);
+    mount(
+      many(200, (index) => index),
+      ['group'],
+    );
     const { region, scroll } = scrollable();
     focus('k2');
     scroll(24 * 150);
@@ -511,7 +687,10 @@ describe('a nested table', () => {
   });
 
   it('parks the focus on the region when its row scrolls out, and the arrows go on from that row', () => {
-    mount(many(200, (index) => index), ['group']);
+    mount(
+      many(200, (index) => index),
+      ['group'],
+    );
     const { region, scroll } = scrollable();
     focus('k2');
 
@@ -524,7 +703,11 @@ describe('a nested table', () => {
   });
 
   it('parks the focus when a sort takes its row out of the window', () => {
-    const { update, handle } = mount(many(200, (index) => index), ['group'], { sort: { column: 'rank', direction: 'ascending' } });
+    const { update, handle } = mount(
+      many(200, (index) => index),
+      ['group'],
+      { sort: { column: 'rank', direction: 'ascending' } },
+    );
     const { region } = scrollable();
     focus('k2');
 
@@ -548,18 +731,29 @@ describe('a nested table', () => {
   const outline = (late: Node['kids']): readonly Node[] => [
     { id: 'closed', kids: Array.from({ length: 300 }, (_, index) => ({ id: `c${index}` })) },
     { id: 'late', kids: late },
-    ...Array.from({ length: 100 }, (_, group): Node => ({ id: `g${group}`, kids: Array.from({ length: 50 }, (_, index) => ({ id: `g${group}-${index}` })) })),
+    ...Array.from({ length: 100 }, (_, group): Node => ({
+      id: `g${group}`,
+      kids: Array.from({ length: 50 }, (_, index) => ({ id: `g${group}-${index}` })),
+    })),
   ];
-  const firstInView = (top: number) => bodyRows().find((row) => Number(row.getAttribute('data-ov-index')) === Math.floor(top / 24))?.cells[0]?.textContent;
+  const firstInView = (top: number) =>
+    bodyRows().find((row) => Number(row.getAttribute('data-ov-index')) === Math.floor(top / 24))
+      ?.cells[0]?.textContent;
   const groupKeys = Array.from({ length: 100 }, (_, group) => `g${group}`);
 
   it.each([
-    ['a group above the view opens', (handle: Handle) => {
-      handle.open([...groupKeys, 'late', 'closed']);
-    }],
-    ['the children of a group above the view arrive late', (handle: Handle) => {
-      handle.rows(outline(Array.from({ length: 40 }, (_, index) => ({ id: `l${index}` }))));
-    }],
+    [
+      'a group above the view opens',
+      (handle: Handle) => {
+        handle.open([...groupKeys, 'late', 'closed']);
+      },
+    ],
+    [
+      'the children of a group above the view arrive late',
+      (handle: Handle) => {
+        handle.rows(outline(Array.from({ length: 40 }, (_, index) => ({ id: `l${index}` }))));
+      },
+    ],
   ])('does not move the rows of 5,000 in view when %s', (_, change) => {
     const { update, handle } = mount(outline('loading'), [...groupKeys, 'late']);
     const { at, scroll } = scrollable();
@@ -578,11 +772,33 @@ describe('a nested table', () => {
   });
 
   it('tells a reader where each mounted row stands in the whole, what is selected and what is loading', () => {
-    mount([{ id: 'repo', kids: 'loading' }, { id: 'other', kids: [{ id: 'flow' }] }], ['repo', 'other'], { selection: { selected: new Set(['flow']), onToggle: () => undefined, label: (row) => `Select ${row.id}` } });
+    mount(
+      [
+        { id: 'repo', kids: 'loading' },
+        { id: 'other', kids: [{ id: 'flow' }] },
+      ],
+      ['repo', 'other'],
+      {
+        selection: {
+          selected: new Set(['flow']),
+          onToggle: () => undefined,
+          label: (row) => `Select ${row.id}`,
+        },
+      },
+    );
     const grid = screen.getByRole('treegrid', { name: 'Outline' });
 
-    expect([grid.getAttribute('aria-rowcount'), grid.getAttribute('aria-multiselectable')]).toEqual(['5', 'true']);
-    expect([...grid.querySelectorAll('tbody tr')].map((row) => [row.getAttribute('aria-rowindex'), row.getAttribute('aria-level'), row.getAttribute('aria-selected'), row.getAttribute('aria-busy')])).toEqual([
+    expect([grid.getAttribute('aria-rowcount'), grid.getAttribute('aria-multiselectable')]).toEqual(
+      ['5', 'true'],
+    );
+    expect(
+      [...grid.querySelectorAll('tbody tr')].map((row) => [
+        row.getAttribute('aria-rowindex'),
+        row.getAttribute('aria-level'),
+        row.getAttribute('aria-selected'),
+        row.getAttribute('aria-busy'),
+      ]),
+    ).toEqual([
       ['2', '1', 'false', null],
       ['3', '2', null, 'true'],
       ['4', '1', 'false', null],
@@ -605,7 +821,13 @@ describe('a nested table', () => {
 
   it('draws rows that share a key under different parents, without a warning', () => {
     const error = vi.spyOn(console, 'error');
-    mount([{ id: 'a', kids: [{ id: 'build' }] }, { id: 'b', kids: [{ id: 'build' }] }], ['a', 'b']);
+    mount(
+      [
+        { id: 'a', kids: [{ id: 'build' }] },
+        { id: 'b', kids: [{ id: 'build' }] },
+      ],
+      ['a', 'b'],
+    );
 
     expect(names()).toEqual(['a', 'build', 'b', 'build']);
     expect(error).not.toHaveBeenCalled();
@@ -613,10 +835,19 @@ describe('a nested table', () => {
   });
 
   it('opens the row menu from Shift+F10 on a focused row', () => {
-    const resolver = vi.fn(() => [{ kind: 'action' as const, id: 'open', label: 'Open', onSelect: () => undefined }]);
+    const resolver = vi.fn(() => [
+      { kind: 'action' as const, id: 'open', label: 'Open', onSelect: () => undefined },
+    ]);
     render(
       <MenuHost menus={{ rows: resolver }}>
-        <DataTable label="Outline" rows={tree()} getRowKey={getRowKey} columns={columns} rowMenu="rows" nest={{ children, open: new Set(), onOpenChange: () => undefined }} />
+        <DataTable
+          label="Outline"
+          rows={tree()}
+          getRowKey={getRowKey}
+          columns={columns}
+          rowMenu="rows"
+          nest={{ children, open: new Set(), onOpenChange: () => undefined }}
+        />
       </MenuHost>,
     );
     focus('repo-a');
@@ -630,11 +861,19 @@ describe('a nested table', () => {
 
   it('selects the row that is pressed and none of its children', () => {
     const toggle = vi.fn();
-    mount(tree(), ['repo-b'], { selection: { selected: new Set(['repo-b']), onToggle: toggle, label: (row) => `Select ${row.id}` } });
+    mount(tree(), ['repo-b'], {
+      selection: {
+        selected: new Set(['repo-b']),
+        onToggle: toggle,
+        label: (row) => `Select ${row.id}`,
+      },
+    });
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select repo-b' }));
 
     expect(toggle).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select flow-2' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select flow-2' }).checked).toBe(
+      false,
+    );
   });
 });

@@ -18,7 +18,10 @@ export type Mode = 'chips' | 'summary';
 
 /** How wide a chip is for a text `text` px wide, with the glyph of a state (`marked`) and the glyph of a visual (`glyphed`). */
 export function chipWidth(text: number, marked: boolean, glyphed = false): number {
-  return Math.min(CHIP_MAX, text + CHIP_CHROME + (marked ? MARK_WIDTH : 0) + (glyphed ? GLYPH_WIDTH : 0));
+  return Math.min(
+    CHIP_MAX,
+    text + CHIP_CHROME + (marked ? MARK_WIDTH : 0) + (glyphed ? GLYPH_WIDTH : 0),
+  );
 }
 
 /** How wide a row of chips is. */

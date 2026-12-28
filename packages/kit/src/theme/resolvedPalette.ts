@@ -23,7 +23,7 @@ export type ResolvedPaletteResult =
 
 const roles = new Set<string>(COLOR_ROLES);
 export const colorDerivations: ReadonlyMap<ColorRole, ColorDerivation<ColorRole>> = new Map(
-  THEME_COLOR_DERIVATIONS.map(rule => [rule[0], rule]),
+  THEME_COLOR_DERIVATIONS.map((rule) => [rule[0], rule]),
 );
 
 export function isColorRole(role: string): role is ColorRole {
@@ -42,7 +42,11 @@ export function mergeResolvedPalette(
     if (!isColorRole(role)) {
       errors.push({ code: 'role_unknown', role, message: `Unknown color role "${role}".` });
     } else if (!isThemeColor(color)) {
-      errors.push({ code: 'color_invalid', role, message: `Color role "${role}" requires a 6- or 8-digit hex literal.` });
+      errors.push({
+        code: 'color_invalid',
+        role,
+        message: `Color role "${role}" requires a 6- or 8-digit hex literal.`,
+      });
     }
   }
 
@@ -72,9 +76,18 @@ export function builtinContrast(id: string): 'high' | 'normal' {
 }
 
 export function validateResolvedPalette(theme: ContrastTheme): ResolvedPaletteContrast {
-  const findings = { errors: [] as ContrastFinding[], warnings: [] as ContrastFinding[], info: [] as ContrastFinding[] };
+  const findings = {
+    errors: [] as ContrastFinding[],
+    warnings: [] as ContrastFinding[],
+    info: [] as ContrastFinding[],
+  };
   for (const finding of checkContrast(theme, contrastPairs)) {
-    (finding.level === 'error' ? findings.errors : finding.level === 'warning' ? findings.warnings : findings.info).push(finding);
+    (finding.level === 'error'
+      ? findings.errors
+      : finding.level === 'warning'
+        ? findings.warnings
+        : findings.info
+    ).push(finding);
   }
 
   return findings;

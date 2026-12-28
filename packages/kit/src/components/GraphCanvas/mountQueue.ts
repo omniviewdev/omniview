@@ -96,7 +96,12 @@ function distance(node: MountCard, centre: GraphPoint): number {
 }
 
 /** Adds the `count` waiting cards nearest `centre` to what is mounted. */
-function grow(cards: readonly MountCard[], mounted: ReadonlySet<string>, count: number, centre: GraphPoint): { readonly mounted: ReadonlySet<string>; readonly complete: boolean } {
+function grow(
+  cards: readonly MountCard[],
+  mounted: ReadonlySet<string>,
+  count: number,
+  centre: GraphPoint,
+): { readonly mounted: ReadonlySet<string>; readonly complete: boolean } {
   const waiting: MountCard[] = [];
   for (const card of cards) {
     if (!mounted.has(card.id)) {
@@ -109,7 +114,9 @@ function grow(cards: readonly MountCard[], mounted: ReadonlySet<string>, count: 
   }
 
   const next = new Set(mounted);
-  const order = waiting.map((card) => ({ id: card.id, d: distance(card, centre) })).sort((a, b) => a.d - b.d);
+  const order = waiting
+    .map((card) => ({ id: card.id, d: distance(card, centre) }))
+    .sort((a, b) => a.d - b.d);
   for (let i = 0; i < count; i += 1) {
     next.add(order[i]!.id);
   }
@@ -117,7 +124,14 @@ function grow(cards: readonly MountCard[], mounted: ReadonlySet<string>, count: 
   return { mounted: next, complete: false };
 }
 
-function arrive(previous: Queue | undefined, cards: readonly MountCard[], centre: GraphPoint, pinned: ReadonlyArray<string | undefined>, all: boolean, framed: boolean): Queue {
+function arrive(
+  previous: Queue | undefined,
+  cards: readonly MountCard[],
+  centre: GraphPoint,
+  pinned: ReadonlyArray<string | undefined>,
+  all: boolean,
+  framed: boolean,
+): Queue {
   const ids = previous?.cards === cards ? previous.ids : new Set(cards.map((card) => card.id));
   if (all && previous !== undefined) {
     return { cards, ids, complete: true, mounted: ids, frames: undefined, centre };
@@ -166,7 +180,18 @@ function arrive(previous: Queue | undefined, cards: readonly MountCard[], centre
 
   const grown = grow(cards, mounted, count, centre);
   // The frames of a first drawing that is sliced come after its first cards.
-  return { cards, ids, centre, frames: previous === undefined ? (framed && !grown.complete ? NO_FRAMES : undefined) : previous.frames, ...grown };
+  return {
+    cards,
+    ids,
+    centre,
+    frames:
+      previous === undefined
+        ? framed && !grown.complete
+          ? NO_FRAMES
+          : undefined
+        : previous.frames,
+    ...grown,
+  };
 }
 
 /** The next slice: the frames that wait, and once they are there the cards. */
@@ -176,11 +201,20 @@ function advance(queue: Queue, { size, centre, frames }: Slices): Queue {
   }
 
   const waiting = frames.filter((id) => !queue.frames!.has(id));
-  return { ...queue, frames: waiting.length <= size.frames ? undefined : new Set([...queue.frames, ...waiting.slice(0, size.frames)]) };
+  return {
+    ...queue,
+    frames:
+      waiting.length <= size.frames
+        ? undefined
+        : new Set([...queue.frames, ...waiting.slice(0, size.frames)]),
+  };
 }
 
 /** What is mounted now, each `undefined` when it is everything. */
-export type Mounted = { readonly cards: ReadonlySet<string> | undefined; readonly frames: ReadonlySet<string> | undefined };
+export type Mounted = {
+  readonly cards: ReadonlySet<string> | undefined;
+  readonly frames: ReadonlySet<string> | undefined;
+};
 
 /**
  * The cards of a drawing that are mounted now: every card, or a set that grows over later tasks until it holds them all.
@@ -188,17 +222,38 @@ export type Mounted = { readonly cards: ReadonlySet<string> | undefined; readonl
  * to lay out the name of a frame than a card. The list, navigation, hit testing, fit and hover read the scene, never what is mounted.
  * `all` mounts every card of a change at once: a change that animates plays from and to cards that are drawn. A first drawing has nothing to animate from.
  */
-export function useMounted(cards: readonly MountCard[], frames: readonly string[], centre: GraphPoint, pinned: ReadonlyArray<string | undefined>, all: boolean): Mounted {
+export function useMounted(
+  cards: readonly MountCard[],
+  frames: readonly string[],
+  centre: GraphPoint,
+  pinned: ReadonlyArray<string | undefined>,
+  all: boolean,
+): Mounted {
   const scheduler = useContext(MountSchedulerContext);
-  const [queue, setQueue] = useState<Queue>(() => arrive(undefined, cards, centre, pinned, all, frames.length > 0));
+  const [queue, setQueue] = useState<Queue>(() =>
+    arrive(undefined, cards, centre, pinned, all, frames.length > 0),
+  );
   let current = queue;
-  if (queue.cards !== cards || (!queue.complete && pinned.some((id) => id !== undefined && queue.ids.has(id) && !queue.mounted.has(id)))) {
+  if (
+    queue.cards !== cards ||
+    (!queue.complete &&
+      pinned.some((id) => id !== undefined && queue.ids.has(id) && !queue.mounted.has(id)))
+  ) {
     current = arrive(queue, cards, centre, pinned, all, frames.length > 0);
     setQueue(current);
   }
 
   // Read and written only in effects and in the scheduler's callback.
-  const slices = useRef<Slices>({ size: { cards: FIRST_SLICE, frames: FIRST_FRAMES }, used: 0, added: 0, running: false, waits: false, centre, frames, cancel: undefined });
+  const slices = useRef<Slices>({
+    size: { cards: FIRST_SLICE, frames: FIRST_FRAMES },
+    used: 0,
+    added: 0,
+    running: false,
+    waits: false,
+    centre,
+    frames,
+    cancel: undefined,
+  });
   const done = current.complete && current.frames === undefined;
   useEffect(() => {
     const state = slices.current;
@@ -237,10 +292,14 @@ export function useMounted(cards: readonly MountCard[], frames: readonly string[
         state.used += spent;
         state.added += kind === 'cards' ? state.size.cards : 0;
         if (spent > 0) {
-          state.size[kind] = Math.max(kind === 'cards' ? MIN_SLICE : 1, Math.min(FRAME_CARDS, Math.floor((SLICE_MS * state.size[kind]) / spent)));
+          state.size[kind] = Math.max(
+            kind === 'cards' ? MIN_SLICE : 1,
+            Math.min(FRAME_CARDS, Math.floor((SLICE_MS * state.size[kind]) / spent)),
+          );
         }
 
-        const soon = state.used + SLICE_MS <= FRAME_SLICES_MS && state.added + state.size.cards <= FRAME_CARDS;
+        const soon =
+          state.used + SLICE_MS <= FRAME_SLICES_MS && state.added + state.size.cards <= FRAME_CARDS;
         if (!soon) {
           state.used = 0;
           state.added = 0;

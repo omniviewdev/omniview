@@ -14,12 +14,25 @@ function harness() {
   const readHost = vi.fn();
   const dismiss = vi.fn();
   const notify = vi.fn((_spec: NoticeInput) => ({ dismiss }) as unknown as NoticeHandle);
-  const host = { subscribe: (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, store: { hostState: () => state, readHost, hostEntry: () => held ? hostDeleteEntry : undefined } };
+  const host = {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    store: {
+      hostState: () => state,
+      readHost,
+      hostEntry: () => (held ? hostDeleteEntry : undefined),
+    },
+  };
   return {
-    stop: watchHostCatalogFailure(host, { notify }), notify, dismiss, readHost, listeners, host, listen: (listener: () => void) => host.subscribe(listener),
+    stop: watchHostCatalogFailure(host, { notify }),
+    notify,
+    dismiss,
+    readHost,
+    listeners,
+    host,
+    listen: (listener: () => void) => host.subscribe(listener),
     become(next: State, entryHeld = held) {
       state = next;
       held = entryHeld;
@@ -38,8 +51,12 @@ describe('the notice of a host catalog that could not be read', () => {
     become('failed');
     expect(notify).toHaveBeenCalledTimes(1);
     const [spec] = notify.mock.calls[0];
-    expect(spec).toMatchObject({ title: 'Host actions could not be read.', detail: 'Delete is unavailable.', severity: 'warning' });
-    const retry = spec.actions?.find(action => action.id === 'retry');
+    expect(spec).toMatchObject({
+      title: 'Host actions could not be read.',
+      detail: 'Delete is unavailable.',
+      severity: 'warning',
+    });
+    const retry = spec.actions?.find((action) => action.id === 'retry');
     expect(retry?.label).toBe('Retry');
     retry?.run?.({} as never);
     expect(readHost).toHaveBeenCalledTimes(1);
@@ -77,10 +94,13 @@ describe('the notice of a host catalog that could not be read', () => {
     const notices = createNoticesStore({ scheduler: clock.scheduler });
     const listeners = new Set<() => void>();
     let state: State = 'unread';
-    const host = { subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    }, store: { hostState: () => state, readHost: vi.fn(), hostEntry: () => undefined } };
+    const host = {
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      store: { hostState: () => state, readHost: vi.fn(), hostEntry: () => undefined },
+    };
     watchHostCatalogFailure(host, notices);
     const become = async (next: State) => {
       state = next;

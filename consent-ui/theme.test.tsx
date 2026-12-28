@@ -6,20 +6,52 @@ import { ConsentPage } from './ConsentPage';
 
 const root = document.documentElement;
 const request = {
-  id: 'r', title: 'Restart web?', message: '', effect: 'write', sessionID: 's', credentialID: '', mcpName: '', pluginName: '', connectionName: '',
-  argumentsJSON: '{}', incarnation: '', kind: 'window', providerDeclared: true, stage: 'exact',
-  target: { Provider: 'p', Connection: 'c', ResourceType: 't', Object: 'web', Action: 'restart', Scope: null },
+  id: 'r',
+  title: 'Restart web?',
+  message: '',
+  effect: 'write',
+  sessionID: 's',
+  credentialID: '',
+  mcpName: '',
+  pluginName: '',
+  connectionName: '',
+  argumentsJSON: '{}',
+  incarnation: '',
+  kind: 'window',
+  providerDeclared: true,
+  stage: 'exact',
+  target: {
+    Provider: 'p',
+    Connection: 'c',
+    ResourceType: 't',
+    Object: 'web',
+    Action: 'restart',
+    Scope: null,
+  },
 };
 
 function prefer(...queries: readonly string[]) {
-  vi.spyOn(window, 'matchMedia').mockImplementation(media => Object.assign(new EventTarget(), {
-    media, matches: queries.some(query => media.includes(query)), onchange: null, addListener: vi.fn(), removeListener: vi.fn(),
-  }));
+  vi.spyOn(window, 'matchMedia').mockImplementation((media) =>
+    Object.assign(new EventTarget(), {
+      media,
+      matches: queries.some((query) => media.includes(query)),
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    }),
+  );
 }
 
 async function shown(theme: unknown) {
   root.setAttribute('data-ov-theme', 'void');
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => path.endsWith('/request') ? Response.json({ request, challenge: 'c', theme }) : new Response(null, { status: 204 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      path.endsWith('/request')
+        ? Response.json({ request, challenge: 'c', theme })
+        : new Response(null, { status: 204 }),
+    ),
+  );
   render(<ConsentPage Confirm={ActionConfirm} onTheme={paintTheme} />);
   await screen.findByRole('button', { name: 'Cancel' });
   const id = root.getAttribute('data-ov-theme');

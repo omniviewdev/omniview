@@ -9,8 +9,8 @@
  */
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import * as UpdateBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/updateservice';
-import { openExternal } from '../../plugins/host/openExternal';
+import * as UpdateBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/update/updateservice';
+import { openExternal } from '../openExternal';
 import type { UpdateClient } from './types';
 
 export const hostUpdateClient: UpdateClient = {
@@ -20,11 +20,19 @@ export const hostUpdateClient: UpdateClient = {
   cancel: async () => UpdateBinding.Cancel(),
   activeWork: async () => UpdateBinding.ActiveWork(),
   restart: async (despiteActiveWork) => UpdateBinding.Restart(despiteActiveWork),
+  listChannels: async () => UpdateBinding.ListChannels(),
+  switchChannel: async (target, copyCurrentData) =>
+    UpdateBinding.SwitchChannel(target, copyCurrentData),
   showUpdates: async (check) => UpdateBinding.ShowUpdates(check),
   pluginUpdates: async () => PluginManager.ListPluginUpdates(),
-  install: async (pluginID, release) => PluginManager.InstallRegistryRelease(pluginID, release as Parameters<typeof PluginManager.InstallRegistryRelease>[1]),
-  on: (event, listener) => Events.On(event, ({ data }) => {
-    listener(data);
-  }),
+  install: async (pluginID, release) =>
+    PluginManager.InstallRegistryRelease(
+      pluginID,
+      release as Parameters<typeof PluginManager.InstallRegistryRelease>[1],
+    ),
+  on: (event, listener) =>
+    Events.On(event, ({ data }) => {
+      listener(data);
+    }),
   openURL: openExternal,
 };

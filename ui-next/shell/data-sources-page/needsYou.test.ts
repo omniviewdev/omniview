@@ -3,11 +3,24 @@ import { takeAsk } from './needs/ask';
 import { followNeeds } from './needsYou';
 import type { Health, Target } from './types';
 
-const of = (datasource: string, over: Partial<Health> = {}): Health => ({ pluginId: 'alpha', connection: 'default', datasource, lastGood: 0, since: 0, class: '', stopped: [], unansweredSince: 0, ...over });
-const down = (datasource: string, over: Partial<Health> = {}): Health => of(datasource, { since: 5, class: 'unreachable', ...over });
+const of = (datasource: string, over: Partial<Health> = {}): Health => ({
+  pluginId: 'alpha',
+  connection: 'default',
+  datasource,
+  lastGood: 0,
+  since: 0,
+  class: '',
+  stopped: [],
+  unansweredSince: 0,
+  ...over,
+});
+const down = (datasource: string, over: Partial<Health> = {}): Health =>
+  of(datasource, { since: 5, class: 'unreachable', ...over });
 
 /** The saved sources of each connection: a connection that is not named keeps none that can be listed. */
-const SAVED: Readonly<Record<string, readonly string[]>> = { 'alpha/default': ['a', 'b', 'c', 'd'] };
+const SAVED: Readonly<Record<string, readonly string[]>> = {
+  'alpha/default': ['a', 'b', 'c', 'd'],
+};
 
 /** A host whose health is answered when the test says, and told of when the test says. */
 function host() {
@@ -19,7 +32,16 @@ function host() {
       throw new Error('this connection keeps no sources');
     }
 
-    return { datasources: ids.map((id) => ({ id, name: id, type: 'metrics', credentialSlot: '', settings: [] })), droppedValues: 0 };
+    return {
+      datasources: ids.map((id) => ({
+        id,
+        name: id,
+        type: 'metrics',
+        credentialSlot: '',
+        settings: [],
+      })),
+      droppedValues: 0,
+    };
   });
   return {
     reads,
@@ -33,10 +55,17 @@ function host() {
     client: {
       list,
       // `alpha` keeps sources on its one connection; `gamma` keeps none.
-      providers: async () => [{ pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] }],
-      health: async () => new Promise<readonly Health[]>((answer) => {
-        reads.push(answer);
-      }),
+      providers: async () => [
+        {
+          pluginId: 'alpha',
+          name: 'Alpha',
+          connections: [{ connection: 'default', name: 'Built in' }],
+        },
+      ],
+      health: async () =>
+        new Promise<readonly Health[]>((answer) => {
+          reads.push(answer);
+        }),
       onHealth: (listener: () => void) => {
         listeners.add(listener);
         return () => {
@@ -47,9 +76,10 @@ function host() {
   };
 }
 
-const settle = async () => new Promise<void>((done) => {
-  setTimeout(done, 0);
-});
+const settle = async () =>
+  new Promise<void>((done) => {
+    setTimeout(done, 0);
+  });
 
 describe('how many sources need the person', () => {
   it('counts the saved sources that fail, and none that works, was not read or only gives no answer: what the page lists', async () => {
@@ -75,7 +105,9 @@ describe('how many sources need the person', () => {
     await settle();
 
     expect(told).toEqual([0]);
-    expect(list.mock.calls.map(([target]) => target)).toEqual([{ plugin: 'alpha', connection: 'default' }]);
+    expect(list.mock.calls.map(([target]) => target)).toEqual([
+      { plugin: 'alpha', connection: 'default' },
+    ]);
   });
 
   it('lists nothing while nothing fails', async () => {
@@ -96,7 +128,11 @@ describe('how many sources need the person', () => {
     takeAsk();
     shows[0]?.();
 
-    expect(takeAsk()).toEqual({ kind: 'open', target: { plugin: 'alpha', connection: 'default' }, id: 'b' });
+    expect(takeAsk()).toEqual({
+      kind: 'open',
+      target: { plugin: 'alpha', connection: 'default' },
+      id: 'b',
+    });
     change();
     reads[1]?.([]);
     await settle();
@@ -116,8 +152,20 @@ describe('how many sources need the person', () => {
     expect(told).toEqual([0]);
   });
 
-  const busy = () => new Error(JSON.stringify({ type: 'about:blank', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'Another operation on this connection is running.' }));
-  const kept = async () => ({ datasources: [{ id: 'a', name: 'a', type: 'metrics', credentialSlot: '', settings: [] }], droppedValues: 0 });
+  const busy = () =>
+    new Error(
+      JSON.stringify({
+        type: 'about:blank',
+        code: 'UNAVAILABLE',
+        title: 'Unavailable',
+        status: 503,
+        detail: 'Another operation on this connection is running.',
+      }),
+    );
+  const kept = async () => ({
+    datasources: [{ id: 'a', name: 'a', type: 'metrics', credentialSlot: '', settings: [] }],
+    droppedValues: 0,
+  });
 
   it('asks a busy connection again, as when every window lists the same one at once', async () => {
     const { client, reads, list } = host();

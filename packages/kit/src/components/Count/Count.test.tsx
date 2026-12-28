@@ -8,7 +8,8 @@ import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Count, type CountProps } from './Count';
 import * as examples from './Count.examples';
 
-const box = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-part="count-box"]');
+const box = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>('[data-ov-part="count-box"]');
 
 describe('Count', () => {
   it('draws the number in one box of its own, and nothing else', () => {
@@ -39,7 +40,19 @@ describe('Count', () => {
 
   it('passes data attributes through but owns the part, the children and the styling', () => {
     const Loose = Count as unknown as (props: Record<string, unknown>) => ReactElement;
-    const { container } = render(<Loose value={3} data-testid="probe" data-ov-part="overridden" className="restyled" style={{ width: 1 }} role="status" aria-label="Other">extra</Loose>);
+    const { container } = render(
+      <Loose
+        value={3}
+        data-testid="probe"
+        data-ov-part="overridden"
+        className="restyled"
+        style={{ width: 1 }}
+        role="status"
+        aria-label="Other"
+      >
+        extra
+      </Loose>,
+    );
     const counted = screen.getByTestId('probe');
     expect(counted).toBe(box(container));
     expect(counted.getAttribute('data-ov-part')).toBe('count-box');
@@ -65,9 +78,19 @@ describe('the Count examples', () => {
   it('render, and axe finds no violation in any of them', async () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="count-box"]').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      expect(container.querySelectorAll('[data-ov-part="count-box"]').length, name).toBeGreaterThan(
+        0,
+      );
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+        name,
+      ).toEqual([]);
       unmount();
     }
   });

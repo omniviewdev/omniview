@@ -43,7 +43,9 @@ export type PageProps = {
 function ancestorsOf(page: PageView, pages: readonly PageView[]): readonly PageView[] {
   const chain: PageView[] = [];
   for (let at = page; at.parent !== undefined && chain.length < 4;) {
-    const up = pages.find((candidate) => candidate.id === at.parent && candidate.branch === page.branch);
+    const up = pages.find(
+      (candidate) => candidate.id === at.parent && candidate.branch === page.branch,
+    );
     if (up === undefined || chain.includes(up)) {
       break;
     }
@@ -55,41 +57,95 @@ function ancestorsOf(page: PageView, pages: readonly PageView[]): readonly PageV
   return chain;
 }
 
-export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, onRevert, revertFailed = false }: PageProps) {
+export function Page({
+  headingLevel,
+  page,
+  pages = [],
+  onSelect,
+  changes = 0,
+  onRevert,
+  revertFailed = false,
+}: PageProps) {
   const { form, session } = page;
   const slots = useContext(SettingsSlots);
   const level = headingLevel === 'h2' ? 'h3' : 'h4';
   const keys = useMemo(
-    () => page.pluginId === undefined
-      ? [...(page.page === undefined ? [] : [page.page]), ...(page.editors ?? []), ...page.fields]
-      : [slotKeyOf(page.pluginId, page.page)].filter((key): key is string => key !== undefined),
+    () =>
+      page.pluginId === undefined
+        ? [...(page.page === undefined ? [] : [page.page]), ...(page.editors ?? []), ...page.fields]
+        : [slotKeyOf(page.pluginId, page.page)].filter((key): key is string => key !== undefined),
     [page],
   );
   const matched = slots.pageSlots(keys);
   const helpAs = matched.some((slot) => slot.helpAs === 'tip') ? 'tip' : 'line';
   const nodes: readonly SectionNode[] = useMemo(
-    () => page.sections === undefined
-      ? [{ id: page.id, label: '', help: '', collapsed: false, depth: 0, own: page.fields, children: [], all: page.fields }]
-      : sectionTree(page.sections),
+    () =>
+      page.sections === undefined
+        ? [
+            {
+              id: page.id,
+              label: '',
+              help: '',
+              collapsed: false,
+              depth: 0,
+              own: page.fields,
+              children: [],
+              all: page.fields,
+            },
+          ]
+        : sectionTree(page.sections),
     [page],
   );
   const context: PageSlotContext = {
-    pageId: page.id, fields: page.fields, level, form, session, pluginId: page.pluginId, declaredId: page.declaredId, pageOnly: page.pageOnly,
+    pageId: page.id,
+    fields: page.fields,
+    level,
+    form,
+    session,
+    pluginId: page.pluginId,
+    declaredId: page.declaredId,
+    pageOnly: page.pageOnly,
     rows: () => <Sections nodes={nodes} context={context} helpAs={helpAs} />,
   };
-  const at = (position: SlotPosition): ReactNode[] => matched.filter((slot) => slot.position === position).map((slot) => <div key={slot.id} className={position === 'title-aside' ? undefined : position === 'replace' ? styles.fill : styles.slot} data-settings-slot={slot.id}>{slot.render(context)}</div>);
+  const at = (position: SlotPosition): ReactNode[] =>
+    matched
+      .filter((slot) => slot.position === position)
+      .map((slot) => (
+        <div
+          key={slot.id}
+          className={
+            position === 'title-aside'
+              ? undefined
+              : position === 'replace'
+                ? styles.fill
+                : styles.slot
+          }
+          data-settings-slot={slot.id}
+        >
+          {slot.render(context)}
+        </div>
+      ));
   const replaced = at('replace');
-  const children = pages.filter((candidate) => candidate.parent === page.id && candidate.branch === page.branch);
+  const children = pages.filter(
+    (candidate) => candidate.parent === page.id && candidate.branch === page.branch,
+  );
   const landing = children.length > 0 && page.fields.length === 0 && matched.length === 0;
   const trail = ancestorsOf(page, pages);
   const aside = at('title-aside');
   const title = (
     <Text as={headingLevel} variant="heading">
-      {page.title}{page.branch === 'plugins' && page.parent === undefined ? ' plugin' : ''}
+      {page.title}
+      {page.branch === 'plugins' && page.parent === undefined ? ' plugin' : ''}
     </Text>
   );
   return (
-    <section className={styles.page} aria-label={page.title} data-settings-part="page" data-settings-page-id={page.id} data-settings-fill={replaced.length > 0 ? '' : undefined}>
+    <section
+      className={styles.page}
+      aria-label={page.title}
+      data-settings-part="page"
+      data-settings-page-id={page.id}
+      data-settings-fill={replaced.length > 0 ? '' : undefined}
+    >
       <header className={styles.header} data-settings-part="header">
         <div className={styles.titleLine}>
           {trail.length === 0 ? null : (
@@ -97,8 +153,17 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
               <ol>
                 {trail.map((crumb) => (
                   <li key={crumb.id}>
-                    <button type="button" tabIndex={0} className={styles.crumb} onClick={() => onSelect?.(crumb.id)}>{crumb.title}</button>
-                    <span aria-hidden="true" className={styles.sep}>›</span>
+                    <button
+                      type="button"
+                      tabIndex={0}
+                      className={styles.crumb}
+                      onClick={() => onSelect?.(crumb.id)}
+                    >
+                      {crumb.title}
+                    </button>
+                    <span aria-hidden="true" className={styles.sep}>
+                      ›
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -107,7 +172,15 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
           {title}
           {aside.length === 0 ? null : <div className={styles.aside}>{aside}</div>}
           {onRevert !== undefined && changes > 0 ? (
-            <button type="button" tabIndex={0} className={styles.revert} data-settings-part="revert" onClick={onRevert}>Revert changes</button>
+            <button
+              type="button"
+              tabIndex={0}
+              className={styles.revert}
+              data-settings-part="revert"
+              onClick={onRevert}
+            >
+              Revert changes
+            </button>
           ) : null}
           {revertFailed ? <span role="alert">Couldn’t revert the changes.</span> : null}
         </div>
@@ -118,17 +191,31 @@ export function Page({ headingLevel, page, pages = [], onSelect, changes = 0, on
         )}
       </header>
       <Divider bleed="both" data-settings-part="header-divider" />
-      {replaced.length > 0 ? replaced : (
+      {replaced.length > 0 ? (
+        replaced
+      ) : (
         <>
           {at('before-rows')}
-          {page.pageOnly && matched.length > 0 ? null : <Sections nodes={nodes} context={context} helpAs={helpAs} />}
+          {page.pageOnly && matched.length > 0 ? null : (
+            <Sections nodes={nodes} context={context} helpAs={helpAs} />
+          )}
           {landing ? (
             <ul className={styles.landing} data-settings-part="landing">
               {children.map((child) => (
                 <li key={child.id}>
-                  <button type="button" tabIndex={0} className={styles.landingItem} data-settings-landing={child.id} onClick={() => onSelect?.(child.id)}>
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    className={styles.landingItem}
+                    data-settings-landing={child.id}
+                    onClick={() => onSelect?.(child.id)}
+                  >
                     <Text variant="body">{child.title}</Text>
-                    {child.description === '' ? null : <Text variant="caption" tone="muted">{child.description}</Text>}
+                    {child.description === '' ? null : (
+                      <Text variant="caption" tone="muted">
+                        {child.description}
+                      </Text>
+                    )}
                   </button>
                 </li>
               ))}

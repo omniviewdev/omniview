@@ -1,6 +1,6 @@
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
-import { nameText } from '../connectionName';
+import { nameText } from './connectionName';
 import type { ConnectOutcome, ConnectionBusy, ConnectionState, HostConnection, StateFace } from './types';
 
 // The words of a connection (HM1): what each state is called, which of the host's answers is which state, and the one line a person may be shown about a failure. The host says what happened in its own

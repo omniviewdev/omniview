@@ -3,7 +3,12 @@
 
 import type { Clock, Recorder } from './types';
 import { ATTR, METRIC, SPAN, type ErrorType, type OpDomain, type Outcome } from './registry';
-import { formatTraceparent, type ContextManager, type IdGenerator, type TraceContext } from './traceContext';
+import {
+  formatTraceparent,
+  type ContextManager,
+  type IdGenerator,
+  type TraceContext,
+} from './traceContext';
 import type { AnyFn, TraceTransport } from './traceTransport';
 
 export type BindingOp = {
@@ -59,7 +64,13 @@ const TYPE_RE = /"type"\s*:\s*"(omniview:[a-z/_-]{1,60})"/;
 /** Default classifier. Production passes one built on the runtime's `parseAppError` so there is one decoder. */
 export function classifyBindingError(error: unknown): Classified {
   try {
-    const e = error as { name?: unknown; code?: unknown; type?: unknown; message?: unknown; cause?: { code?: unknown; type?: unknown } } | null;
+    const e = error as {
+      name?: unknown;
+      code?: unknown;
+      type?: unknown;
+      message?: unknown;
+      cause?: { code?: unknown; type?: unknown };
+    } | null;
     const name = typeof e?.name === 'string' ? e.name : '';
     if (name === 'CancelError' || name === 'AbortError' || name === 'CancelledRejectionError') {
       return { outcome: 'canceled', errorType: 'canceled' };
@@ -70,7 +81,12 @@ export function classifyBindingError(error: unknown): Classified {
     }
 
     const message = typeof e?.message === 'string' ? e.message.slice(0, 4096) : '';
-    let code = typeof e?.code === 'string' ? e.code : typeof e?.cause?.code === 'string' ? e.cause.code : undefined;
+    let code =
+      typeof e?.code === 'string'
+        ? e.code
+        : typeof e?.cause?.code === 'string'
+          ? e.cause.code
+          : undefined;
     if (!code && message) {
       code = CODE_RE.exec(message)?.[1];
     }
@@ -79,7 +95,12 @@ export function classifyBindingError(error: unknown): Classified {
       return CODE_MAP[code];
     }
 
-    let type = typeof e?.type === 'string' ? e.type : typeof e?.cause?.type === 'string' ? e.cause.type : undefined;
+    let type =
+      typeof e?.type === 'string'
+        ? e.type
+        : typeof e?.cause?.type === 'string'
+          ? e.cause.type
+          : undefined;
     if (!type && message) {
       type = TYPE_RE.exec(message)?.[1];
     }
@@ -119,10 +140,20 @@ export type BindingTracerOptions = {
 type Thenable = { then(ok: (v: unknown) => unknown, err: (e: unknown) => unknown): unknown };
 
 function isThenable(v: unknown): v is Thenable {
-  return v !== null && (typeof v === 'object' || typeof v === 'function') && typeof (v as Thenable).then === 'function';
+  return (
+    v !== null &&
+    (typeof v === 'object' || typeof v === 'function') &&
+    typeof (v as Thenable).then === 'function'
+  );
 }
 
-export function wrapBinding(service: string, method: string, fn: AnyFn, recorder: Recorder, opts: BindingTracerOptions): AnyFn {
+export function wrapBinding(
+  service: string,
+  method: string,
+  fn: AnyFn,
+  recorder: Recorder,
+  opts: BindingTracerOptions,
+): AnyFn {
   const op = opFor(opts.allow, service, method);
   const classify = opts.classify ?? classifyBindingError;
   const sample = opts.sample ?? (() => true);
@@ -157,13 +188,22 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
         let c: Classified | undefined;
         if (failed) {
           c = classify(error);
-          attrs = { [ATTR.OP_DOMAIN]: op.domain, [ATTR.OUTCOME]: c.outcome, [ATTR.ERROR_TYPE]: c.errorType };
+          attrs = {
+            [ATTR.OP_DOMAIN]: op.domain,
+            [ATTR.OUTCOME]: c.outcome,
+            [ATTR.ERROR_TYPE]: c.errorType,
+          };
         }
 
         const isError = failed && c!.outcome !== 'canceled';
         const reason = ctx.sampled ? 'head' : isError ? 'error' : ms >= slowMs ? 'slow' : undefined;
         // The span below is kept, so the point can name it as its exemplar.
-        recorder.histogram(METRIC.BINDING_DURATION, ms, attrs, reason ? { traceId: ctx.traceId, spanId: ctx.spanId } : undefined);
+        recorder.histogram(
+          METRIC.BINDING_DURATION,
+          ms,
+          attrs,
+          reason ? { traceId: ctx.traceId, spanId: ctx.spanId } : undefined,
+        );
         if (reason) {
           recorder.span({
             name: SPAN.BINDING,
@@ -173,7 +213,12 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
             startMs: start,
             endMs: end,
             status: isError ? 'error' : 'ok',
-            attrs: { ...attrs, [ATTR.OP_NAME]: op.name, [ATTR.SAMPLING_REASON]: reason, [ATTR.PROPAGATION]: `${opts.transport.name}.${parent ? parent.via : 'root'}` },
+            attrs: {
+              ...attrs,
+              [ATTR.OP_NAME]: op.name,
+              [ATTR.SAMPLING_REASON]: reason,
+              [ATTR.PROPAGATION]: `${opts.transport.name}.${parent ? parent.via : 'root'}`,
+            },
           });
         }
       } catch {
@@ -192,11 +237,14 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
     // Return the original object: a Wails CancellablePromise keeps `.cancel()`. Observing it attaches a rejection
     // handler, so an unhandled binding rejection is reported here (outcome) rather than through `unhandledrejection`.
     if (isThenable(result)) {
-      result.then(() => {
-        finish(false);
-      }, (e) => {
-        finish(true, e);
-      });
+      result.then(
+        () => {
+          finish(false);
+        },
+        (e) => {
+          finish(true, e);
+        },
+      );
     } else {
       finish(false);
     }
@@ -211,7 +259,11 @@ export function wrapBinding(service: string, method: string, fn: AnyFn, recorder
  * Wraps every function of every service object in `modules` (shape of `@omniviewdev/runtime/api`: `{ ResourceClient: {Get, …}, … }`).
  * Returns a new frozen object; the input is not mutated (ES module objects are immutable anyway).
  */
-export function wrapBindings<T extends Record<string, unknown>>(modules: T, recorder: Recorder, opts: BindingTracerOptions): T {
+export function wrapBindings<T extends Record<string, unknown>>(
+  modules: T,
+  recorder: Recorder,
+  opts: BindingTracerOptions,
+): T {
   const exclude = new Set(opts.exclude ?? []);
   const out: Record<string, unknown> = {};
   for (const [service, value] of Object.entries(modules)) {
@@ -222,7 +274,10 @@ export function wrapBindings<T extends Record<string, unknown>>(modules: T, reco
 
     const ns: Record<string, unknown> = {};
     for (const [method, member] of Object.entries(value as Record<string, unknown>)) {
-      ns[method] = typeof member === 'function' ? wrapBinding(service, method, member as AnyFn, recorder, opts) : member;
+      ns[method] =
+        typeof member === 'function'
+          ? wrapBinding(service, method, member as AnyFn, recorder, opts)
+          : member;
     }
 
     out[service] = Object.freeze(ns);

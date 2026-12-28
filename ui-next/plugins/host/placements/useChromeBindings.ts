@@ -4,11 +4,11 @@ import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
-import { afterFrames } from '../afterFrames';
-import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
-import { tell } from '../extensionDiagnostics';
-import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
+import { afterFrames } from '../detail/afterFrames';
+import type { PluginSource } from '../context/contributions';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import { tell } from '../extensions/extensionDiagnostics';
+import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
 import type { HostItemStore } from './hostItems';
 import { hasItems, pointOf } from './points';
 
@@ -41,7 +41,14 @@ export type ChromeSources = {
  * A read that fails is said once, on the console (there is no bar to carry a mark, and no contributor to record it under: the way the item controller says what nothing records), and leaves the bars as they were. The gate then follows again, and the next change of what it
  * follows asks for the code again, as a failed item runs again when its input changes: nothing asks at once, because that would ask for ever, and nothing waits on a timer.
  */
-function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, moved: Set<() => void>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
+function watchBars(
+  authority: ExtensionAuthority,
+  layouts: NonNullable<ChromeSources['layouts']>,
+  hostItems: HostItemStore,
+  latest: RefObject<ChromeSources>,
+  moved: Set<() => void>,
+  seat: (bindings: ChromeBindings | undefined) => void,
+): () => void {
   let live = true;
   let stop: (() => void) | undefined;
   const following: Array<() => void> = [];
@@ -53,7 +60,10 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
 
   /** What could give a bar something to arrange: the host's items and the point of each bar. */
   const follow = () => {
-    following.push(hostItems.subscribe(check), ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)));
+    following.push(
+      hostItems.subscribe(check),
+      ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)),
+    );
   };
 
   const check = () => {
@@ -64,7 +74,10 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
         (chunk) => {
           if (live) {
             const started = chunk.startChrome({
-              authority, layouts, hostItems, now: () => latest.current,
+              authority,
+              layouts,
+              hostItems,
+              now: () => latest.current,
               navigated: (changed) => {
                 moved.add(changed);
                 return () => {
@@ -117,6 +130,12 @@ export function useChromeBindings(sources: ChromeSources): ChromeBindings | unde
       tell(moved);
     }
   });
-  useEffect(() => (authority === null || layouts === undefined || hostItems === undefined ? undefined : watchBars(authority, layouts, hostItems, latest, moved, setBindings)), [authority, layouts, hostItems, moved]);
+  useEffect(
+    () =>
+      authority === null || layouts === undefined || hostItems === undefined
+        ? undefined
+        : watchBars(authority, layouts, hostItems, latest, moved, setBindings),
+    [authority, layouts, hostItems, moved],
+  );
   return bindings;
 }

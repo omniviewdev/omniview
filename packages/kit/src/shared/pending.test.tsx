@@ -1,12 +1,25 @@
 import { act, render } from '@testing-library/react';
 import { Activity, StrictMode, useEffect, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PENDING_DELAY_MS, PENDING_MIN_VISIBLE_MS, SLOW_PENDING_MS, usePendingVisible } from './pending';
+import {
+  PENDING_DELAY_MS,
+  PENDING_MIN_VISIBLE_MS,
+  SLOW_PENDING_MS,
+  usePendingVisible,
+} from './pending';
 
 type Options = Parameters<typeof usePendingVisible>[1];
 
 /** Draws the hook's answer and tells the test, in order, every answer that was drawn: one entry for each commit. */
-function Probe({ pending, options, seen }: { readonly pending: Parameters<typeof usePendingVisible>[0]; readonly options?: Options; readonly seen: boolean[] }): ReactElement {
+function Probe({
+  pending,
+  options,
+  seen,
+}: {
+  readonly pending: Parameters<typeof usePendingVisible>[0];
+  readonly options?: Options;
+  readonly seen: boolean[];
+}): ReactElement {
   const visible = usePendingVisible(pending, options);
   useEffect(() => {
     seen.push(visible);
@@ -14,7 +27,8 @@ function Probe({ pending, options, seen }: { readonly pending: Parameters<typeof
   return <span data-visible={String(visible)} />;
 }
 
-const visibleNow = (container: HTMLElement) => container.querySelector('span')?.getAttribute('data-visible') === 'true';
+const visibleNow = (container: HTMLElement) =>
+  container.querySelector('span')?.getAttribute('data-visible') === 'true';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -36,12 +50,15 @@ describe('usePendingVisible', () => {
   it('observes fast source transitions without committing and unsubscribes when the collection changes', () => {
     let busy = false;
     const listeners = new Set<() => void>();
-    const source = { getSnapshot: () => busy, subscribe: (fn: () => void) => {
-      listeners.add(fn);
-      return () => {
-        listeners.delete(fn);
-      };
-    } };
+    const source = {
+      getSnapshot: () => busy,
+      subscribe: (fn: () => void) => {
+        listeners.add(fn);
+        return () => {
+          listeners.delete(fn);
+        };
+      },
+    };
     const set = (next: boolean) => {
       busy = next;
       for (const fn of listeners) {
@@ -50,7 +67,9 @@ describe('usePendingVisible', () => {
     };
 
     const seen: boolean[] = [];
-    const { rerender } = render(<Probe pending={source} options={{ minVisibleMs: 0 }} seen={seen} />);
+    const { rerender } = render(
+      <Probe pending={source} options={{ minVisibleMs: 0 }} seen={seen} />,
+    );
     act(() => {
       set(true);
       vi.advanceTimersByTime(PENDING_DELAY_MS - 1);
@@ -115,7 +134,13 @@ describe('usePendingVisible', () => {
 
   it('shows no indicator over an answer that was drawn, though the delay runs out before the machine is free again', () => {
     // A busy machine: the delay is overdue as soon as the answer is committed. A parent's layout effect runs in that commit, ahead of every passive effect.
-    function Busy({ pending, seen }: { readonly pending: boolean; readonly seen: boolean[] }): ReactElement {
+    function Busy({
+      pending,
+      seen,
+    }: {
+      readonly pending: boolean;
+      readonly seen: boolean[];
+    }): ReactElement {
       useLayoutEffect(() => {
         if (!pending) {
           vi.advanceTimersByTime(PENDING_DELAY_MS);

@@ -18,7 +18,9 @@ export const Conflict = () => (
     label="New shortcut"
     value="Mod+T"
     onCommit={() => undefined}
-    validate={(chord) => (chord === 'Mod+T' ? '`Ctrl+T` is already used by `New tab`. Choose another.' : undefined)}
+    validate={(chord) =>
+      chord === 'Mod+T' ? '`Ctrl+T` is already used by `New tab`. Choose another.' : undefined
+    }
   />
 );
 
@@ -27,7 +29,12 @@ export const Find = () => {
   const [found, setFound] = useState<string>();
   return (
     <div>
-      <ShortcutRecorder label="Find by shortcut" mode="find" value={undefined} onCommit={setFound} />
+      <ShortcutRecorder
+        label="Find by shortcut"
+        mode="find"
+        value={undefined}
+        onCommit={setFound}
+      />
       <p>{found === undefined ? 'Press a chord.' : `Looking for ${found}.`}</p>
     </div>
   );

@@ -2,7 +2,7 @@ import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/ru
 import type { GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
-import type { RefreshLinksRequest, RefreshLinksResult } from '../graphLinksClient';
+import type { RefreshLinksRequest, RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
@@ -37,7 +37,10 @@ export type RelationshipsPort = {
    * The binding of the object's neighbourhood, made with the authority that is current for its kind: a reference that was saved under another is read under the one the plugin says now. The links that keys make are followed: the sure ones (`strong`, what an identity both
    * ends hold proves), and the probable ones as well (`all`) when the person turned them on (`weak`).
    */
-  readonly binding: (request: RelationshipsRequest, weak: boolean) => Cancellable<NeighbourhoodBinding>;
+  readonly binding: (
+    request: RelationshipsRequest,
+    weak: boolean,
+  ) => Cancellable<NeighbourhoodBinding>;
   /** What a row's actions need of a kind of a connection before anything of a resource is read. Refused for a kind the connection's plugin does not name. */
   readonly kindOf: (plugin: string, connection: string, type: string) => Cancellable<LinkedKind>;
   /** Whether the person turned on the probable links. */
@@ -83,13 +86,20 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
   const port: RelationshipsPort = {
     kindOf: (plugin, connection, type) => {
       const call = catalog(plugin, { connection });
-      const kind = Promise.all([authority.resolve(plugin, { route: { connection }, type }), call]).then(([{ target }, { types }]): LinkedKind => {
+      const kind = Promise.all([
+        authority.resolve(plugin, { route: { connection }, type }),
+        call,
+      ]).then(([{ target }, { types }]): LinkedKind => {
         const declared = types.find((one) => one.type === type);
         if (declared === undefined) {
           throw new Error('The plugin names no such kind.');
         }
 
-        return { authority: target.authority, pointRead: declared.queryDimensions.some(({ selectsId }) => selectsId === true), sensitive: declared.history?.sensitive === true };
+        return {
+          authority: target.authority,
+          pointRead: declared.queryDimensions.some(({ selectsId }) => selectsId === true),
+          sensitive: declared.history?.sensitive === true,
+        };
       });
       return cancellable(kind, () => {
         call.cancel();
@@ -98,21 +108,38 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
     weakLinks,
     refreshLinks: (plugin, connection) => refreshLinks({ pluginID: plugin, route: { connection } }),
     binding: ({ plugin, connection, reference }, weak) => {
-      const resolving = Promise.resolve(authority.resolve(plugin, { route: { connection }, type: reference.address.type }));
+      const resolving = Promise.resolve(
+        authority.resolve(plugin, { route: { connection }, type: reference.address.type }),
+      );
       return cancellable(
         resolving.then(({ target }): NeighbourhoodBinding => ({
           source: 'graph',
           read: 'neighbourhood',
-          request: { target: { pluginID: plugin, route: { connection }, reference: { ...reference, address: { ...reference.address, authority: target.authority } } }, up: STEPS, down: STEPS, links: weak ? 'all' : 'strong' },
+          request: {
+            target: {
+              pluginID: plugin,
+              route: { connection },
+              reference: {
+                ...reference,
+                address: { ...reference.address, authority: target.authority },
+              },
+            },
+            up: STEPS,
+            down: STEPS,
+            links: weak ? 'all' : 'strong',
+          },
         })),
         () => undefined,
       );
     },
     kinds: (plugin, connection) => {
       const call = catalogOf(plugin, connection);
-      return cancellable(Promise.resolve(call).then(({ names }) => names), () => {
-        call.cancel();
-      });
+      return cancellable(
+        Promise.resolve(call).then(({ names }) => names),
+        () => {
+          call.cancel();
+        },
+      );
     },
   };
 

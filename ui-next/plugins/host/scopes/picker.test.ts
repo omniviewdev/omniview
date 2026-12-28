@@ -7,10 +7,22 @@ import { createScopeValues, type ScopeValuesState } from './values';
 // The picker of a scope dimension (SC1): its words are the plugin's, its values are the backend's, and a value that is chosen stays chosen whether the backend lists it or not.
 
 const any = (dimension: string): ScopeSelectionV1 => ({ dimension, match: 'any' });
-const oneOf = (dimension: string, ...values: string[]): ScopeSelectionV1 => ({ dimension, match: 'oneOf', values });
+const oneOf = (dimension: string, ...values: string[]): ScopeSelectionV1 => ({
+  dimension,
+  match: 'oneOf',
+  values,
+});
 const ready = (...values: string[]): ScopeValuesState => ({ status: 'ready', values });
 
-const make = (over: { dimension?: ScopeDimensionV1; values?: ScopeValuesState; selection?: ScopeSelectionV1; onChange?: (ids: readonly string[]) => void; onOpen?: () => void } = {}) => {
+const make = (
+  over: {
+    dimension?: ScopeDimensionV1;
+    values?: ScopeValuesState;
+    selection?: ScopeSelectionV1;
+    onChange?: (ids: readonly string[]) => void;
+    onOpen?: () => void;
+  } = {},
+) => {
   const dimension = over.dimension ?? zones;
   return pickerOf({
     dimension,
@@ -22,7 +34,7 @@ const make = (over: { dimension?: ScopeDimensionV1; values?: ScopeValuesState; s
 };
 
 describe('the picker of a dimension that takes several values', () => {
-  it('says the plugin\'s words: its label, what the empty field says, and what an empty list says', () => {
+  it("says the plugin's words: its label, what the empty field says, and what an empty list says", () => {
     const picker = make();
 
     expect(picker.title).toBe('Zones');
@@ -35,7 +47,13 @@ describe('the picker of a dimension that takes several values', () => {
   it('lists the values A to Z, as people sort them, with none chosen as every value', () => {
     const picker = make({ values: ready('south', 'Zeta', 'north', 'zone10', 'zone2') });
 
-    expect(picker.options.map((option) => option.label)).toEqual(['north', 'south', 'Zeta', 'zone2', 'zone10']);
+    expect(picker.options.map((option) => option.label)).toEqual([
+      'north',
+      'south',
+      'Zeta',
+      'zone2',
+      'zone10',
+    ]);
     expect(picker.many?.chosen).toEqual([]);
     expect(picker.options.every((option) => option.reason === undefined)).toBe(true);
     expect(picker.note).toBeUndefined();
@@ -43,7 +61,10 @@ describe('the picker of a dimension that takes several values', () => {
   });
 
   it('keeps a chosen value that the list no longer holds, chosen, with the reason', () => {
-    const picker = make({ values: ready('north', 'south'), selection: oneOf('zone', 'gone', 'north') });
+    const picker = make({
+      values: ready('north', 'south'),
+      selection: oneOf('zone', 'gone', 'north'),
+    });
 
     expect(picker.many?.chosen).toEqual(['gone', 'north']);
     expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
@@ -71,7 +92,9 @@ describe('the picker of a dimension that takes several values', () => {
     for (const values of unread) {
       const picker = make({ values, selection: oneOf('zone', 'north') });
 
-      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([['north', undefined]]);
+      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
+        ['north', undefined],
+      ]);
       expect(picker.note).toBeUndefined();
     }
   });
@@ -79,14 +102,26 @@ describe('the picker of a dimension that takes several values', () => {
   // The open of a picker reads the list again, and the host's watch reads it again when it changes: the state is `loading` over the list that was read, which is still the best the window knows. A value that list did not hold said it was not found a moment
   // before and says it again after, so the row is never drawn as chosen for the frames in between.
   it('keeps saying a chosen value is not found while the list that was read is read again', () => {
-    const picker = make({ values: { status: 'loading', values: ['north'], kept: true }, selection: oneOf('zone', 'gone') });
+    const picker = make({
+      values: { status: 'loading', values: ['north'], kept: true },
+      selection: oneOf('zone', 'gone'),
+    });
 
-    expect(picker.options.map((option) => [option.id, option.reason])).toEqual([['gone', NOT_FOUND], ['north', undefined]]);
+    expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
+      ['gone', NOT_FOUND],
+      ['north', undefined],
+    ]);
   });
 
   it('tells a list that was read and is empty from one that was never read: a value is not found in the one, and nothing is known of it in the other', () => {
-    const empty = make({ values: { status: 'loading', values: [], kept: true }, selection: oneOf('zone', 'gone') });
-    const never = make({ values: { status: 'loading', values: [], kept: false }, selection: oneOf('zone', 'gone') });
+    const empty = make({
+      values: { status: 'loading', values: [], kept: true },
+      selection: oneOf('zone', 'gone'),
+    });
+    const never = make({
+      values: { status: 'loading', values: [], kept: false },
+      selection: oneOf('zone', 'gone'),
+    });
     const done = make({ values: ready(), selection: oneOf('zone', 'gone') });
 
     expect(empty.options.map((option) => option.reason)).toEqual([NOT_FOUND]);
@@ -95,9 +130,16 @@ describe('the picker of a dimension that takes several values', () => {
   });
 
   it('says a chosen value is chosen and a value that is only listed is not, in either list state, and a missing one is neither', () => {
-    const settled = make({ values: ready('north', 'south'), selection: oneOf('zone', 'gone', 'north') });
-    const unsettled = make({ values: { status: 'loading', values: ['north', 'south'], kept: true }, selection: oneOf('zone', 'gone', 'north') });
-    const word = (picker: ReturnType<typeof make>, id: string) => picker.options.find((option) => option.id === id)?.state;
+    const settled = make({
+      values: ready('north', 'south'),
+      selection: oneOf('zone', 'gone', 'north'),
+    });
+    const unsettled = make({
+      values: { status: 'loading', values: ['north', 'south'], kept: true },
+      selection: oneOf('zone', 'gone', 'north'),
+    });
+    const word = (picker: ReturnType<typeof make>, id: string) =>
+      picker.options.find((option) => option.id === id)?.state;
 
     for (const id of ['gone', 'north', 'south']) {
       expect(word(unsettled, id)).toEqual(word(settled, id));
@@ -109,7 +151,11 @@ describe('the picker of a dimension that takes several values', () => {
   });
 
   it('says it in the picker of a dimension that takes one as well', () => {
-    const picker = make({ dimension: tiers, values: ready('gold', 'silver'), selection: oneOf('tier', 'gold') });
+    const picker = make({
+      dimension: tiers,
+      values: ready('gold', 'silver'),
+      selection: oneOf('tier', 'gold'),
+    });
     const word = (id: string) => picker.options.find((option) => option.id === id)?.state;
 
     expect(word('gold')).not.toEqual(word('silver'));
@@ -132,16 +178,27 @@ describe('the picker of a dimension that takes several values', () => {
     });
 
     it('still offers what was listed before, and says a chosen value that list did not hold is not found: the list that is kept was read', () => {
-      const picker = make({ values: { status: 'failed', values: ['north'], code: undefined, kept: true }, selection: oneOf('zone', 'typed') });
+      const picker = make({
+        values: { status: 'failed', values: ['north'], code: undefined, kept: true },
+        selection: oneOf('zone', 'typed'),
+      });
 
-      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([['north', undefined], ['typed', NOT_FOUND]]);
+      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
+        ['north', undefined],
+        ['typed', NOT_FOUND],
+      ]);
       expect(picker.many?.accept).toBe(true);
     });
 
     it('draws a chosen value, typed in, with no reason when no list was ever read', () => {
-      const picker = make({ values: { status: 'failed', values: [], code: undefined, kept: false }, selection: oneOf('zone', 'typed') });
+      const picker = make({
+        values: { status: 'failed', values: [], code: undefined, kept: false },
+        selection: oneOf('zone', 'typed'),
+      });
 
-      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([['typed', undefined]]);
+      expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
+        ['typed', undefined],
+      ]);
       expect(picker.many?.accept).toBe(true);
     });
   });
@@ -161,10 +218,18 @@ describe('the picker of a dimension that takes one value', () => {
   });
 
   it('is on the value that is chosen, and says so for a value the list no longer holds', () => {
-    const picker = make({ dimension: tiers, values: ready('gold'), selection: oneOf('tier', 'bronze') });
+    const picker = make({
+      dimension: tiers,
+      values: ready('gold'),
+      selection: oneOf('tier', 'bronze'),
+    });
 
     expect(picker.current).toBe('bronze');
-    expect(picker.options.map((option) => [option.id, option.reason])).toEqual([[ALL_OPTION, undefined], ['bronze', NOT_FOUND], ['gold', undefined]]);
+    expect(picker.options.map((option) => [option.id, option.reason])).toEqual([
+      [ALL_OPTION, undefined],
+      ['bronze', NOT_FOUND],
+      ['gold', undefined],
+    ]);
   });
 
   it('tells the host the value that was chosen, and an empty choice for every value', () => {
@@ -178,7 +243,10 @@ describe('the picker of a dimension that takes one value', () => {
   });
 
   it('says that the list could not be read, with no word about typing, which this picker does not take', () => {
-    const picker = make({ dimension: tiers, values: { status: 'failed', values: [], code: 'RESOURCE_LIMIT', kept: false } });
+    const picker = make({
+      dimension: tiers,
+      values: { status: 'failed', values: [], code: 'RESOURCE_LIMIT', kept: false },
+    });
 
     expect(picker.note).toBe('The list is too long to show.');
     expect(picker.many).toBeUndefined();
@@ -195,11 +263,22 @@ describe('the picker while its list is read again', () => {
       return answer.promise;
     });
     const selection = oneOf('zone', 'a', 'x');
-    const rows = () => make({ values: store.get('acme', 'k1', 'zone'), selection }).options.map((option) => [option.id, option.reason]);
-    const settled = [['a', undefined], ['b', undefined], ['x', NOT_FOUND]];
+    const rows = () =>
+      make({ values: store.get('acme', 'k1', 'zone'), selection }).options.map((option) => [
+        option.id,
+        option.reason,
+      ]);
+    const settled = [
+      ['a', undefined],
+      ['b', undefined],
+      ['x', NOT_FOUND],
+    ];
 
     const first = store.refresh('acme', 'k1', 'zone');
-    expect(rows()).toEqual([['a', undefined], ['x', undefined]]);
+    expect(rows()).toEqual([
+      ['a', undefined],
+      ['x', undefined],
+    ]);
     reads[0]?.resolve(['a', 'b']);
     await first;
     expect(rows()).toEqual(settled);

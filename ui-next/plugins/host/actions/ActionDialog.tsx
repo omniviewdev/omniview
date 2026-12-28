@@ -1,6 +1,6 @@
 import { FormActions, KeyValue, Notice, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import { ActionParameters } from './ActionParameters';
 import { ActionSheet, useActionTitle } from './ActionPlace';
 import { QuestionDialog } from './QuestionDialog';
@@ -8,22 +8,45 @@ import type { ActionDialog as Dialog, ResultFacts } from './run';
 import { drawnText, wordedKeys } from '../../../consent/words';
 import styles from './ActionDialogs.module.css';
 
-export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?: ((id: string) => string) | undefined; readonly names?: ConnectionNames | undefined };
+export type ActionDialogProps = {
+  readonly dialog: Dialog;
+  readonly pluginName?: ((id: string) => string) | undefined;
+  readonly names?: ConnectionNames | undefined;
+};
 
 /** A result's text as it is drawn: its lines stay lines, and an empty text is said, since no value is another thing. */
 function factValue(value: string) {
-  return value === ''
-    ? <Text as="span" tone="muted">Empty</Text>
-    : <span className={styles.lines}>{value.split(/\r?\n/).map((line) => drawnText(line.replaceAll('\t', ' '))).join('\n')}</span>;
+  return value === '' ? (
+    <Text as="span" tone="muted">
+      Empty
+    </Text>
+  ) : (
+    <span className={styles.lines}>
+      {value
+        .split(/\r?\n/)
+        .map((line) => drawnText(line.replaceAll('\t', ' ')))
+        .join('\n')}
+    </span>
+  );
 }
 
 function factRows(facts: ResultFacts) {
   const labels = wordedKeys(facts.map(([key]) => key));
-  return facts.map(([key, value], at) => ({ id: key, label: labels[at], value: value === undefined ? undefined : factValue(value) }));
+  return facts.map(([key, value], at) => ({
+    id: key,
+    label: labels[at],
+    value: value === undefined ? undefined : factValue(value),
+  }));
 }
 
 /** What an action answered, or why it did not. */
-function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'result' | 'failure' }>; readonly names: ConnectionNames | undefined }) {
+function Outcome({
+  dialog,
+  names,
+}: {
+  readonly dialog: Extract<Dialog, { readonly kind: 'result' | 'failure' }>;
+  readonly names: ConnectionNames | undefined;
+}) {
   const messageId = useId();
   const { about } = dialog;
   const title = useActionTitle(about.items, about.items.length, about.subject);
@@ -36,13 +59,25 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
       names={names}
       describedBy={messageId}
       onClose={dialog.dismiss}
-      footer={<FormActions cancel={{ label: 'Done', onSelect: dialog.dismiss }} autoFocus="cancel" />}
+      footer={
+        <FormActions cancel={{ label: 'Done', onSelect: dialog.dismiss }} autoFocus="cancel" />
+      }
     >
-      <div id={messageId}>{failed ? <Notice tone="error" live="alert">{dialog.message}</Notice> : <Text>{dialog.message}</Text>}</div>
-      {dialog.kind === 'result' && dialog.facts === undefined && dialog.text !== undefined ? <pre className={styles.result}>{dialog.text}</pre> : null}
-      {dialog.kind === 'result' && dialog.facts !== undefined
-        ? <KeyValue rows={factRows(dialog.facts)} />
-        : null}
+      <div id={messageId}>
+        {failed ? (
+          <Notice tone="error" live="alert">
+            {dialog.message}
+          </Notice>
+        ) : (
+          <Text>{dialog.message}</Text>
+        )}
+      </div>
+      {dialog.kind === 'result' && dialog.facts === undefined && dialog.text !== undefined ? (
+        <pre className={styles.result}>{dialog.text}</pre>
+      ) : null}
+      {dialog.kind === 'result' && dialog.facts !== undefined ? (
+        <KeyValue rows={factRows(dialog.facts)} />
+      ) : null}
     </ActionSheet>
   );
 }
@@ -53,16 +88,32 @@ function planningSays({ asked, writing }: Extract<Dialog, { readonly kind: 'plan
     return `Writing ${String(writing.at)} of ${String(writing.of)}…`;
   }
 
-  return asked === true ? 'Waiting for your yes in the window that opened…' : 'Working out what would change…';
+  return asked === true
+    ? 'Waiting for your yes in the window that opened…'
+    : 'Working out what would change…';
 }
 
-function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {
+function Planning({
+  dialog,
+  names,
+}: {
+  readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>;
+  readonly names: ConnectionNames | undefined;
+}) {
   const messageId = useId();
   const { about } = dialog;
   const title = useActionTitle(about.items, about.items.length, about.subject);
   return (
-    <ActionSheet title={title} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
-      footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
+    <ActionSheet
+      title={title}
+      items={about.items}
+      names={names}
+      describedBy={messageId}
+      onClose={dialog.dismiss}
+      footer={
+        <FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />
+      }
+    >
       <div id={messageId}>
         <Text>{dialog.stopping ? 'Cancelling…' : planningSays(dialog)}</Text>
       </div>
@@ -74,7 +125,9 @@ function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readon
 export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
   if (dialog.kind === 'question') {
     // A new question starts clean: nothing typed for another one counts.
-    return <QuestionDialog key={dialog.mount ?? dialog.question.id} dialog={dialog} names={names} />;
+    return (
+      <QuestionDialog key={dialog.mount ?? dialog.question.id} dialog={dialog} names={names} />
+    );
   }
 
   if (dialog.kind === 'planning') {

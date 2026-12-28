@@ -5,9 +5,29 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, buildPage, ensureCorpus, environment, here, openPage, pageIdentity, pointerOverTable, serve, sleep, wheel } from './lib.mjs';
+import {
+  ENGINES,
+  buildPage,
+  ensureCorpus,
+  environment,
+  here,
+  openPage,
+  pageIdentity,
+  pointerOverTable,
+  serve,
+  sleep,
+  wheel,
+} from './lib.mjs';
 
-const { values: args } = parseArgs({ options: { engine: { type: 'string' }, layouts: { type: 'string', default: 's' }, tag: { type: 'string' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({
+  options: {
+    engine: { type: 'string' },
+    layouts: { type: 'string', default: 's' },
+    tag: { type: 'string' },
+    dist: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+  },
+});
 const engine = args.engine;
 if (!(engine in ENGINES)) {
   throw new Error('--engine must be chromium or webkit');
@@ -28,7 +48,10 @@ const browserVersion = browser.version();
 
 const results = { engine, kit, fit: [], table: [] };
 {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
   const page = await context.newPage();
   await page.goto(`${server.url}fit.html`);
   await page.waitForFunction(() => window.__fit !== undefined);
@@ -42,7 +65,10 @@ const results = { engine, kit, fit: [], table: [] };
 // The real table: the widths of the first row's cells after a jump to each of 200 positions through the whole range, and after a wheel scroll.
 for (const variant of args.layouts.split(',')) {
   for (const rows of ['5025', 'tail-5025']) {
-    const { context, page } = await openPage(browser, `${server.url}?variant=${variant}&rows=${rows}&cells=real`);
+    const { context, page } = await openPage(
+      browser,
+      `${server.url}?variant=${variant}&rows=${rows}&cells=real`,
+    );
     const first = await page.evaluate(() => window.__bench.cellWidths());
     const readings = await page.evaluate(() => window.__bench.sweepWidths(200));
     await pointerOverTable(page);
@@ -50,8 +76,19 @@ for (const variant of args.layouts.split(',')) {
     await sleep(200);
     const afterWheel = await page.evaluate(() => window.__bench.cellWidths());
     const key = (widths) => widths.join(',');
-    const changes = readings.filter((reading, index) => index > 0 && key(reading) !== key(readings[index - 1])).length;
-    results.table.push({ variant, rows, firstReading: first, changesDuringSweep: changes, positions: readings.length, widthsAfterSweep: readings.at(-1), widthsAfterWheel: afterWheel, changedByWheel: key(afterWheel) !== key(readings.at(-1) ?? []) });
+    const changes = readings.filter(
+      (reading, index) => index > 0 && key(reading) !== key(readings[index - 1]),
+    ).length;
+    results.table.push({
+      variant,
+      rows,
+      firstReading: first,
+      changesDuringSweep: changes,
+      positions: readings.length,
+      widthsAfterSweep: readings.at(-1),
+      widthsAfterWheel: afterWheel,
+      changedByWheel: key(afterWheel) !== key(readings.at(-1) ?? []),
+    });
     await context.close();
   }
 }
@@ -68,16 +105,27 @@ const percentile = (values, p) => {
 for (const entry of results.fit) {
   const [rep1 = 0, ...steady] = entry.coldReps;
   entry.rep1Ms = rep1;
-  entry.planMsSteady = { n: steady.length, p50: percentile(steady, 0.5), p95: percentile(steady, 0.95) };
+  entry.planMsSteady = {
+    n: steady.length,
+    p50: percentile(steady, 0.5),
+    p95: percentile(steady, 0.95),
+  };
 }
 
-writeFileSync(path.join(out, 'fit.json'), `${JSON.stringify({ ...results, environment: environment({ [engine]: browserVersion }) }, null, 2)}\n`);
+writeFileSync(
+  path.join(out, 'fit.json'),
+  `${JSON.stringify({ ...results, environment: environment({ [engine]: browserVersion }) }, null, 2)}\n`,
+);
 for (const entry of results.fit) {
   const worst = Math.max(...entry.sampleVsOracle.map((column) => Math.abs(column.textDiff)));
   const worstPlan = Math.max(...entry.plans.flatMap((plan) => plan.diff.map(Math.abs)));
-  process.stdout.write(`${engine} ${entry.dataset}: plan cold p50 ${entry.planMs.cold.p50.toFixed(2)} p95 ${entry.planMs.cold.p95.toFixed(2)} warm p50 ${entry.planMs.warm.p50.toFixed(2)} ms; rep 1 ${entry.rep1Ms.toFixed(2)} ms, reps 2-30 p50 ${entry.planMsSteady.p50.toFixed(2)} p95 ${entry.planMsSteady.p95.toFixed(2)}; sampled vs oracle worst ${worst}px, plan width worst ${worstPlan}px; growth changes ${entry.growth.changes}\n`);
+  process.stdout.write(
+    `${engine} ${entry.dataset}: plan cold p50 ${entry.planMs.cold.p50.toFixed(2)} p95 ${entry.planMs.cold.p95.toFixed(2)} warm p50 ${entry.planMs.warm.p50.toFixed(2)} ms; rep 1 ${entry.rep1Ms.toFixed(2)} ms, reps 2-30 p50 ${entry.planMsSteady.p50.toFixed(2)} p95 ${entry.planMsSteady.p95.toFixed(2)}; sampled vs oracle worst ${worst}px, plan width worst ${worstPlan}px; growth changes ${entry.growth.changes}\n`,
+  );
 }
 
 for (const entry of results.table) {
-  process.stdout.write(`${engine} table ${entry.variant} ${entry.rows}: width changes over ${entry.positions} positions ${entry.changesDuringSweep}, by wheel ${entry.changedByWheel}\n`);
+  process.stdout.write(
+    `${engine} table ${entry.variant} ${entry.rows}: width changes over ${entry.positions} positions ${entry.changesDuringSweep}, by wheel ${entry.changedByWheel}\n`,
+  );
 }

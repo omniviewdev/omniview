@@ -47,7 +47,8 @@ export function iconNode(name: IconName): SVGSVGElement {
 
 /** What a visual draws: its picture when it names a path on the window's own origin (an image, or a mask when it is monochrome), else its registered glyph, else `fallback`. A picture that fails to load is the glyph from then on. */
 function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
-  const glyph = typeof visual?.icon === 'string' && isIconName(visual.icon) ? visual.icon : fallback;
+  const glyph =
+    typeof visual?.icon === 'string' && isIconName(visual.icon) ? visual.icon : fallback;
   const src = visual?.src;
   if (!isLocalSource(src)) {
     return iconNode(glyph);
@@ -81,7 +82,9 @@ function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
 /** The node that draws the glyph a reference means in the window's visual source, in a square the height of the row of the list, which centres it. */
 export function glyphNodeOf(source: VisualSource | undefined): (ref: VisualRef) => HTMLElement {
   return (ref) => {
-    const visual = (ref.visual === undefined ? undefined : source?.get(ref.visual)) ?? (ref.type === undefined ? undefined : source?.get(ref.type));
+    const visual =
+      (ref.visual === undefined ? undefined : source?.get(ref.visual)) ??
+      (ref.type === undefined ? undefined : source?.get(ref.type));
     const slot = document.createElement('span');
     slot.className = styles.glyph ?? '';
     slot.append(visualNode(visual, fallbackOf(ref)));

@@ -10,13 +10,19 @@ type Row = {
   name: string;
   representation: string;
   when: ActionCondition[];
-  record: { representation: string; body: Value; coverage: ResourceRecord['coverage'] & { projectedFrom?: string } };
+  record: {
+    representation: string;
+    body: Value;
+    coverage: ResourceRecord['coverage'] & { projectedFrom?: string };
+  };
   verdict: 'offered' | 'notOffered' | 'unknown';
 };
 
 const path = resolve(__dirname, '../../../../backend/pkg/leftopen/testdata/conditions.json');
 const table = JSON.parse(readFileSync(path, 'utf8')) as Row[];
-const reference = { address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' } };
+const reference = {
+  address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' },
+};
 
 describe('the table of conditions shared with the host', () => {
   it.each(table)('$name', ({ representation, when, record, verdict }) => {
@@ -31,7 +37,8 @@ describe('the table of conditions shared with the host', () => {
       { representation, when, reason: 'no' },
       { pluginID: 'example', route: { connection: 'one' }, reference, record: held },
     );
-    const got = reason === undefined ? 'offered' : reason === 'example says: “no”' ? 'notOffered' : 'unknown';
+    const got =
+      reason === undefined ? 'offered' : reason === 'example says: “no”' ? 'notOffered' : 'unknown';
     expect(got).toBe(verdict);
   });
 });

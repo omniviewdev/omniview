@@ -1,4 +1,10 @@
-import type { AccessRoute, ActionDescriptor, ResourceRecord, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type {
+  AccessRoute,
+  ActionDescriptor,
+  ResourceRecord,
+  ResourceReference,
+  TypeActionTarget,
+} from '@omniviewdev/runtime/ui/v2';
 
 import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 
@@ -6,13 +12,26 @@ import type { PartV1 } from '../../../../packages/omniviewdev-runtime/src/resour
 export const HOST_PLUGIN = 'omniview';
 
 /** Whether a person is offered an action, in every menu, button, palette, batch and shortcut: not a hidden one, nor one for agents alone, nor a read that asks first. The one place that says so. */
-export function isOfferedToPeople({ hidden, presentation, effect, confirmation }: ActionDescriptor): boolean {
-  return !(hidden === true || presentation?.agentOnly === true || (effect === 'read' && confirmation !== undefined));
+export function isOfferedToPeople({
+  hidden,
+  presentation,
+  effect,
+  confirmation,
+}: ActionDescriptor): boolean {
+  return !(
+    hidden === true ||
+    presentation?.agentOnly === true ||
+    (effect === 'read' && confirmation !== undefined)
+  );
 }
 
 /** Whether menus and commands list a catalog's action: one that a person is offered, and neither one the host runs under its own name nor one a plugin's own view presents. */
 export function isListedAction(descriptor: ActionDescriptor): boolean {
-  return !isHostActionID(descriptor.id) && descriptor.effect !== 'open-ui' && isOfferedToPeople(descriptor);
+  return (
+    !isHostActionID(descriptor.id) &&
+    descriptor.effect !== 'open-ui' &&
+    isOfferedToPeople(descriptor)
+  );
 }
 
 /** Whether an action id is of the host's own form. A plugin's catalog never holds one, and no plugin lane runs one. */
@@ -43,10 +62,7 @@ export type ActionTargetV1 = {
   readonly record?: ResourceRecord;
 };
 
-export type ActionRefV1 = {
-  readonly action: string;
-  readonly target: ActionTargetV1;
-};
+export type ActionRefV1 = { readonly action: string; readonly target: ActionTargetV1 };
 
 export type ActionItemV1 = {
   readonly ref: ActionRefV1;

@@ -44,5 +44,8 @@ export const elapsedSince: AgeFormatter = (date, now) => {
   }
 
   const step = elapsed < 3600 ? 1 : elapsed < 86_400 ? 60 : 3600;
-  return { text: formatElapsed(elapsed), changesAt: start + (Math.floor(elapsed / step) + 1) * step * 1000 };
+  return {
+    text: formatElapsed(elapsed),
+    changesAt: start + (Math.floor(elapsed / step) + 1) * step * 1000,
+  };
 };

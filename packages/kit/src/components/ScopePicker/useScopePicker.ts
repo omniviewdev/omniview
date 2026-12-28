@@ -50,7 +50,8 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
         pressedOpen.current = opened !== null;
       },
       onClick: (event) => {
-        const wasOpen = event.detail > 0 && pressedOpen.current !== null ? pressedOpen.current : opened !== null;
+        const wasOpen =
+          event.detail > 0 && pressedOpen.current !== null ? pressedOpen.current : opened !== null;
         pressedOpen.current = null;
         if (wasOpen) {
           close();
@@ -59,7 +60,13 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
         }
       },
       onKeyDown: (event) => {
-        if (event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (
+          event.key === 'ArrowDown' &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
           event.preventDefault();
           if (opened === null) {
             open(event.currentTarget);

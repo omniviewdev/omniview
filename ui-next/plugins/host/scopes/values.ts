@@ -16,19 +16,35 @@ import { MAX_VALUE_LENGTH } from './selection';
 export type ScopeValuesState =
   | { readonly status: 'idle' | 'ready'; readonly values: readonly string[] }
   | { readonly status: 'loading'; readonly values: readonly string[]; readonly kept: boolean }
-  | { readonly status: 'failed'; readonly values: readonly string[]; readonly code: string | undefined; readonly kept: boolean };
+  | {
+      readonly status: 'failed';
+      readonly values: readonly string[];
+      readonly code: string | undefined;
+      readonly kept: boolean;
+    };
 
 /**
  * Whether `values` is a list that was read: a value that a list that was read does not hold is known to be missing, and before any read answered nothing is known of it. A list that was read stays one through the read that follows and through one that fails, and an empty list
  * that was read is one.
  */
-export const isListed = (state: ScopeValuesState): boolean => (state.status === 'loading' || state.status === 'failed' ? state.kept : state.status === 'ready');
+export const isListed = (state: ScopeValuesState): boolean =>
+  state.status === 'loading' || state.status === 'failed' ? state.kept : state.status === 'ready';
 
 /** What the store asks of the host: the values the plugin lists for a dimension of a connection. Rejects with the host's error. The read is over when `signal` aborts: nothing it answers is taken. */
-export type ScopeValuesReader = (plugin: string, connection: string, dimension: string, signal: AbortSignal) => Promise<readonly string[]>;
+export type ScopeValuesReader = (
+  plugin: string,
+  connection: string,
+  dimension: string,
+  signal: AbortSignal,
+) => Promise<readonly string[]>;
 
 /** What the store asks of the host to be told that the values of a dimension of a connection changed: calls `onChanged` for each change, and answers the function that stops it. A host that does not watch the dimension never calls it. */
-export type ScopeValuesWatcher = (plugin: string, connection: string, dimension: string, onChanged: () => void) => () => void;
+export type ScopeValuesWatcher = (
+  plugin: string,
+  connection: string,
+  dimension: string,
+  onChanged: () => void,
+) => () => void;
 
 export type ScopeValuesStore = {
   /** The state of the values of a dimension of a connection. The same object until it changes. */
@@ -67,7 +83,8 @@ type Entry = {
   again: boolean;
 };
 
-const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+const sameList = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
 
 /** What the backend answered, as the list the store keeps: text of at most 253 characters, each once, A to Z. A list with no entry arrives as `null` (a Go nil slice): it is a list with no value. `undefined`: it is not a list. */
 function listOf(answer: unknown): readonly string[] | undefined {
@@ -79,13 +96,26 @@ function listOf(answer: unknown): readonly string[] | undefined {
     return undefined;
   }
 
-  return Object.freeze([...new Set((answer as readonly unknown[]).filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_VALUE_LENGTH))].sort(compareValues));
+  return Object.freeze(
+    [
+      ...new Set(
+        (answer as readonly unknown[]).filter(
+          (value): value is string =>
+            typeof value === 'string' && value.length > 0 && value.length <= MAX_VALUE_LENGTH,
+        ),
+      ),
+    ].sort(compareValues),
+  );
 }
 
-export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWatcher): ScopeValuesStore {
+export function createScopeValues(
+  read: ScopeValuesReader,
+  watch?: ScopeValuesWatcher,
+): ScopeValuesStore {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
-  const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
+  const keyOf = (plugin: string, connection: string, dimension: string): string =>
+    JSON.stringify([plugin, connection, dimension]);
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -95,14 +125,26 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
 
   const failedFor = (before: ScopeValuesState, error: unknown): ScopeValuesState => {
     const { code } = parseAppError(error);
-    return before.status === 'failed' && before.code === code ? before : { status: 'failed', values: before.values, code, kept: isListed(before) };
+    return before.status === 'failed' && before.code === code
+      ? before
+      : { status: 'failed', values: before.values, code, kept: isListed(before) };
   };
 
   const entryOf = (plugin: string, connection: string, dimension: string): Entry => {
     const key = keyOf(plugin, connection, dimension);
     let entry = entries.get(key);
     if (entry === undefined) {
-      entry = { plugin, connection, dimension, settled: IDLE, shown: IDLE, running: undefined, followers: new Set(), stopWatch: undefined, again: false };
+      entry = {
+        plugin,
+        connection,
+        dimension,
+        settled: IDLE,
+        shown: IDLE,
+        running: undefined,
+        followers: new Set(),
+        stopWatch: undefined,
+        again: false,
+      };
       entries.set(key, entry);
     }
 
@@ -110,11 +152,22 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
   };
 
   /** Answers whether one more read is due: a change was told while this one ran and somebody still follows the key. The state of a read that is followed by another is not told (the other tells `loading`). */
-  const answer = async (entry: Entry, running: Running, plugin: string, connection: string, dimension: string): Promise<boolean> => {
+  const answer = async (
+    entry: Entry,
+    running: Running,
+    plugin: string,
+    connection: string,
+    dimension: string,
+  ): Promise<boolean> => {
     let next: ScopeValuesState;
     try {
       const list = listOf(await read(plugin, connection, dimension, running.controller.signal));
-      next = list === undefined ? failedFor(entry.settled, undefined) : entry.settled.status === 'ready' && sameList(entry.settled.values, list) ? entry.settled : { status: 'ready', values: list };
+      next =
+        list === undefined
+          ? failedFor(entry.settled, undefined)
+          : entry.settled.status === 'ready' && sameList(entry.settled.values, list)
+            ? entry.settled
+            : { status: 'ready', values: list };
     } catch (error) {
       next = failedFor(entry.settled, error);
     }
@@ -144,7 +197,11 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
 
     const running: Running = { controller: new AbortController(), done: Promise.resolve() };
     entry.running = running;
-    entry.shown = { status: 'loading', values: entry.settled.values, kept: isListed(entry.settled) };
+    entry.shown = {
+      status: 'loading',
+      values: entry.settled.values,
+      kept: isListed(entry.settled),
+    };
     running.done = answer(entry, running, plugin, connection, dimension).then((due) => {
       if (!due) {
         return;
@@ -185,7 +242,8 @@ export function createScopeValues(read: ScopeValuesReader, watch?: ScopeValuesWa
   };
 
   return {
-    get: (plugin, connection, dimension) => entries.get(keyOf(plugin, connection, dimension))?.shown ?? IDLE,
+    get: (plugin, connection, dimension) =>
+      entries.get(keyOf(plugin, connection, dimension))?.shown ?? IDLE,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {

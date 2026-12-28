@@ -1,6 +1,10 @@
 import type { ColorRole } from '../generated/tokenNames';
 
-export type ColorDerivation<Role extends string> = readonly [target: Role, source: Role, operation?: 'tint'];
+export type ColorDerivation<Role extends string> = readonly [
+  target: Role,
+  source: Role,
+  operation?: 'tint',
+];
 
 type Colors = Record<ColorRole, string>;
 

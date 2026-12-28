@@ -22,15 +22,18 @@ const transport = vi.hoisted(() => ({
   create: vi.fn<(plugin: string, connection: string, encoded: string) => unknown>(),
 }));
 // The create call is the one the test settles by hand; the other calls of the session (the close, the acknowledgement of the payloads, the list of what the plugin supports) answer at once.
-vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper', () => ({
-  CreateSession: transport.create,
-  AckLines: async () => undefined,
-  CloseSession: async () => undefined,
-  GetSupportedResources: async () => [],
-  ListSources: async () => null,
-  ListFacetValues: async () => null,
-  UpdateSelection: async () => null,
-}));
+vi.mock(
+  '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper',
+  () => ({
+    CreateSession: transport.create,
+    AckLines: async () => undefined,
+    CloseSession: async () => undefined,
+    GetSupportedResources: async () => [],
+    ListSources: async () => null,
+    ListFacetValues: async () => null,
+    UpdateSelection: async () => null,
+  }),
+);
 vi.mock('@wailsio/runtime', async (importOriginal) => {
   const actual = await importOriginal<typeof WailsRuntime>();
   return {
@@ -51,7 +54,10 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -68,12 +74,33 @@ beforeAll(() => {
   });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -90,7 +117,17 @@ type Word = 'added' | 'caught-up' | 'reconnecting' | 'reconnected';
 
 const LABELS = { thing: 'orders', part: 'app' };
 /** A source as the host writes it. */
-const info = (id: string, state: string): Record<string, unknown> => ({ origin: 0, id, kind: 'container', label: id, labels: LABELS, default: true, state, selected: true, pinned: false });
+const info = (id: string, state: string): Record<string, unknown> => ({
+  origin: 0,
+  id,
+  kind: 'container',
+  label: id,
+  labels: LABELS,
+  default: true,
+  state,
+  selected: true,
+  pinned: false,
+});
 
 type Harness = {
   readonly session: LogSession;
@@ -110,13 +147,23 @@ type Harness = {
 function open(): Harness {
   const creation = CancellablePromise.withResolvers<Record<string, unknown> | null>();
   transport.create.mockReturnValue(creation.promise);
-  const session = openLogSession({ plugin: 'acme', connection: 'c1', origins: [{ resourceKey: 'item', resourceId: 'orders-api' }] });
+  const session = openLogSession({
+    plugin: 'acme',
+    connection: 'c1',
+    origins: [{ resourceKey: 'item', resourceId: 'orders-api' }],
+  });
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
   const streams = createLogStreams(store);
   streams.attach();
-  const opened = streams.open({ plugin: 'acme', id: 'item/orders-api', title: 'orders-api', scope: '', open: () => session });
+  const opened = streams.open({
+    plugin: 'acme',
+    id: 'item/orders-api',
+    title: 'orders-api',
+    scope: '',
+    open: () => session,
+  });
   const id = opened === undefined ? '' : 'id' in opened ? opened.id : '';
   const panel = store.getSnapshot().sessions[id];
   if (panel === undefined) {
@@ -125,13 +172,19 @@ function open(): Harness {
 
   const body = (visible: boolean): ReactElement => (
     <ThemeProvider>
-      <LogsBody streams={streams} session={store.getSnapshot().sessions[id] ?? panel} visible={visible} />
+      <LogsBody
+        streams={streams}
+        session={store.getSnapshot().sessions[id] ?? panel}
+        visible={visible}
+      />
     </ThemeProvider>
   );
   const view = render(body(true));
   const emit = (channel: 'lines' | 'event', data: unknown): void => {
     act(() => {
-      for (const listener of [...(transport.listeners.get(`core/logs2/${channel}/${session.id}`) ?? [])]) {
+      for (const listener of [
+        ...(transport.listeners.get(`core/logs2/${channel}/${session.id}`) ?? []),
+      ]) {
         listener({ data });
       }
     });
@@ -145,8 +198,16 @@ function open(): Harness {
     created: async (sources, markers) => {
       marked = markers;
       creation.resolve({
-        id: session.id, plugin_id: 'acme', connection_id: 'c1', origins: [], options: { follow: true, tail_budget: 1000, previous: false }, status: 'active',
-        summary: { streaming: sources.length, limit: 20, ceiling: 100, revision: 1 }, sources: sources.map((source) => info(source, 'streaming')), replay_markers: markers, created_at: '2026-11-22T10:00:00Z',
+        id: session.id,
+        plugin_id: 'acme',
+        connection_id: 'c1',
+        origins: [],
+        options: { follow: true, tail_budget: 1000, previous: false },
+        status: 'active',
+        summary: { streaming: sources.length, limit: 20, ceiling: 100, revision: 1 },
+        sources: sources.map((source) => info(source, 'streaming')),
+        replay_markers: markers,
+        created_at: '2026-11-22T10:00:00Z',
       });
       for (let turn = 0; turn < 8; turn++) {
         await Promise.resolve();
@@ -164,8 +225,18 @@ function open(): Harness {
       emit(
         'lines',
         JSON.stringify({
-          sources: known === undefined ? [{ n, origin: 0, id: source, label: source, labels: LABELS, replay: marked }] : [],
-          lines: Array.from({ length: count }, (_, index) => ({ n, ts: 1_764_000_000_123_456, text: `line ${String(index)}`, level: 0, origin: 1, ...(replay ? { replay: true } : {}) })),
+          sources:
+            known === undefined
+              ? [{ n, origin: 0, id: source, label: source, labels: LABELS, replay: marked }]
+              : [],
+          lines: Array.from({ length: count }, (_, index) => ({
+            n,
+            ts: 1_764_000_000_123_456,
+            text: `line ${String(index)}`,
+            level: 0,
+            origin: 1,
+            ...(replay ? { replay: true } : {}),
+          })),
         }),
       );
     },
@@ -175,11 +246,17 @@ function open(): Harness {
           emit('event', JSON.stringify({ type: 'caught_up', ref: { origin: 0, id: source } }));
           break;
         case 'reconnecting':
-          emit('event', JSON.stringify({ type: 'source_state', source: info(source, 'reconnecting') }));
+          emit(
+            'event',
+            JSON.stringify({ type: 'source_state', source: info(source, 'reconnecting') }),
+          );
           break;
         case 'added':
         case 'reconnected':
-          emit('event', JSON.stringify({ type: 'source_state', source: info(source, 'streaming') }));
+          emit(
+            'event',
+            JSON.stringify({ type: 'source_state', source: info(source, 'streaming') }),
+          );
           break;
       }
     },
@@ -202,7 +279,9 @@ function rateOf(text: string): number | undefined {
 
   const found = /([\d,.]+) lines\/s/.exec(text);
   if (found === null) {
-    throw new Error(`the strip says neither a rate nor that there is none: ${JSON.stringify(text)}`);
+    throw new Error(
+      `the strip says neither a rate nor that there is none: ${JSON.stringify(text)}`,
+    );
   }
 
   return Number(found[1].replace(/,/g, ''));
@@ -212,9 +291,19 @@ function rateOf(text: string): number | undefined {
  * Runs `seconds` of the sources writing: for each `[source, perSecond]` a line every 1000 / perSecond ms, delivered as the lane does (a batch is one emit, the lines of a 50 ms flush together), and reads the
  * strip every 250 ms. `between` runs at each 50 ms step with the time since the start of this run, for what the scenario does to the wire in the meantime (a marker, a replay, a reconnect).
  */
-function run(h: Harness, seconds: number, writing: ReadonlyArray<readonly [string, number]>, between: (ms: number) => void = () => undefined): Array<number | undefined> {
+function run(
+  h: Harness,
+  seconds: number,
+  writing: ReadonlyArray<readonly [string, number]>,
+  between: (ms: number) => void = () => undefined,
+): Array<number | undefined> {
   const tells: Array<number | undefined> = [];
-  const due = new Map(writing.map(([source, perSecond]) => [source, { every: 1000 / perSecond, next: 1000 / perSecond }]));
+  const due = new Map(
+    writing.map(([source, perSecond]) => [
+      source,
+      { every: 1000 / perSecond, next: 1000 / perSecond },
+    ]),
+  );
   for (let ms = 50; ms <= seconds * 1000; ms += 50) {
     for (const [source, timing] of due) {
       let count = 0;
@@ -238,7 +327,8 @@ function run(h: Harness, seconds: number, writing: ReadonlyArray<readonly [strin
   return tells;
 }
 
-const figures = (tells: ReadonlyArray<number | undefined>): number[] => tells.filter((tell): tell is number => tell !== undefined);
+const figures = (tells: ReadonlyArray<number | undefined>): number[] =>
+  tells.filter((tell): tell is number => tell !== undefined);
 
 describe('the strip of a Logs session, from the wire to the words on it (S1)', () => {
   it('never reads above twice the true rate for a source with a replay of thousands of lines, and settles on the true rate from the marker that follows the end of it', async () => {
@@ -263,7 +353,9 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     expect(Math.max(...figures(tells))).toBeLessThanOrEqual(10);
     expect(tells.at(-1)).toBeGreaterThanOrEqual(3.5);
     expect(tells.at(-1)).toBeLessThanOrEqual(6.5);
-    expect(tells.slice(-20).every((tell) => tell !== undefined && tell >= 3.5 && tell <= 6.5)).toBe(true);
+    expect(tells.slice(-20).every((tell) => tell !== undefined && tell >= 3.5 && tell <= 6.5)).toBe(
+      true,
+    );
     // The lines are all there: the replay is not hidden, only left out of the rate.
     expect(h.strip()).toMatch(/^[\d,]+ lines? · /);
     act(() => {
@@ -290,7 +382,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     });
   });
 
-  it('does not count the replay of a second container that arrives after the first one\'s first live line: no tell reads above twice the rate the two make', async () => {
+  it("does not count the replay of a second container that arrives after the first one's first live line: no tell reads above twice the rate the two make", async () => {
     const h = open();
     await h.created(['orders/app', 'orders/sidecar'], true);
     h.lines('orders/app', 1000, true);
@@ -308,7 +400,9 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
       }
     });
     // While b replays (3 s to 3.5 s) only a's lines are counted: at most twice a's 5; after b's word the two make 10, and the strip may read up to twice that.
-    expect(Math.max(...tells.slice(0, 14).filter((tell): tell is number => tell !== undefined))).toBeLessThanOrEqual(10);
+    expect(
+      Math.max(...tells.slice(0, 14).filter((tell): tell is number => tell !== undefined)),
+    ).toBeLessThanOrEqual(10);
     expect(Math.max(...figures(tells))).toBeLessThanOrEqual(20);
     expect(tells.at(-1)).toBeGreaterThanOrEqual(3.5);
     act(() => {
@@ -365,7 +459,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     });
   });
 
-  it('is not moved by a marker said twice, or by a marker for a source nobody listed: the rate stays the source\'s own', async () => {
+  it("is not moved by a marker said twice, or by a marker for a source nobody listed: the rate stays the source's own", async () => {
     const h = open();
     await h.created(['orders/app'], true);
     h.event('caught-up', 'orders/app');
@@ -378,7 +472,9 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
         h.event('caught-up', 'ghost/app');
       }
     });
-    expect(tells.slice(8).every((tell) => tell !== undefined && tell >= 3.5 && tell <= 6.5)).toBe(true);
+    expect(tells.slice(8).every((tell) => tell !== undefined && tell >= 3.5 && tell <= 6.5)).toBe(
+      true,
+    );
     expect(Math.max(...figures(tells))).toBeLessThanOrEqual(10);
     act(() => {
       h.session.close().catch(() => undefined);
@@ -408,7 +504,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     });
   });
 
-  it('says no rate for a restart\'s replay that a hidden view returns to before its marker, and reads a rate again from the marker', async () => {
+  it("says no rate for a restart's replay that a hidden view returns to before its marker, and reads a rate again from the marker", async () => {
     const h = open();
     await h.created(['orders/app'], true);
     h.event('caught-up', 'orders/app');

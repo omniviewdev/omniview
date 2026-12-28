@@ -1,6 +1,6 @@
 # P1b-4a: the Logs tool's toolbar, first slice (Follow, Pause, Clear, Copy, Local/UTC)
 
-Row: P1b-4a in the lead's tracker (not edited here). Worktree `~/Repos/omniviewdev/worktrees/ui-next-p1b4a-log-toolbar`, branch `wip/ui-next/p1b4a-log-toolbar`; the pull request's branch is `ui-next/p1b4a-log-toolbar` (one commit), from `origin/main` 694017e6. Spec read: `status/P1b-3a.md` ("P1b-4: log session controls"), `P1b-2.md`, `L1.md`, `L2.md`, `L3.md`, `P1b-3d.md`.
+Row: P1b-4a in the lead's tracker (not edited here). Worktree `~/Repos/omniviewdev/worktrees/ui-next-p1b4a-log-toolbar`, branch `wip/ui-next/p1b4a-log-toolbar`; the pull request's branch is `ui-next/p1b4a-log-toolbar` (one commit), from `origin/main` 694017e6. Spec read: `status/P1b-3a.md` ("P1b-4: log session controls"), `L1.md`, `L2.md`, `L3.md`, `P1b-3d.md`.
 
 **State (2026-11-21): finished and in review.** Everything in the lead's rulings is built and verified as listed below: the five buttons, the toolbar role, Copy as the mock's, Clear as the mock's, the `⋯` More actions menu for a short panel, the ninth shard, the seam, the host cluster check, the bench. Open: the runner's seconds for the two grown units of the shard table (a second push after the first CI run), CodeRabbit, and what is listed under NOT verified.
 

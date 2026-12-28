@@ -68,7 +68,9 @@ const cfg = {
 
 const probe = window.__omniviewWKPerf;
 if (probe?.attached !== true) {
-  throw new Error('the page probe is not attached: launch a profiling build (task build:wkperf UI=next) through wkperf-wails or with the OMNIVIEW_WKPERF_* variables');
+  throw new Error(
+    'the page probe is not attached: launch a profiling build (task build:wkperf UI=next) through wkperf-wails or with the OMNIVIEW_WKPERF_* variables',
+  );
 }
 
 const started = performance.now();
@@ -76,7 +78,14 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 // The recorder refuses a whole batch of marks for one detail that is not a finite number: a value that is not one goes out as -1.
 const mark = (stage, detail) => {
-  probe.mark(stage, detail === undefined ? undefined : Object.fromEntries(Object.entries(detail).map(([key, value]) => [key, Number.isFinite(value) ? value : -1])));
+  probe.mark(
+    stage,
+    detail === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(detail).map(([key, value]) => [key, Number.isFinite(value) ? value : -1]),
+        ),
+  );
 };
 const round = (value, places = 1) => Math.round(value * 10 ** places) / 10 ** places;
 const until = async (find, ms, what) => {
@@ -110,7 +119,8 @@ const untilFrame = async (find, ms, what) => {
     await nextFrame();
   }
 };
-const nameOf = (element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim();
+const nameOf = (element) =>
+  (element.getAttribute('aria-label') ?? element.textContent ?? '').trim();
 const press = (element) => {
   if (element === undefined) {
     throw new Error('the element to press is not on screen');
@@ -118,8 +128,17 @@ const press = (element) => {
 
   element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
 };
-const treeitem = (name) => [...document.querySelectorAll('[role=tree] [role=treeitem]')].find((row) => new RegExp(`^${name}(?: |$)`).test((row.children[1]?.textContent ?? '').trim()));
-const regionOf = () => [...document.querySelectorAll('[role=region][tabindex="0"]')].find((region) => region.getAttribute('aria-label') === cfg.kind && region.clientWidth > 0 && region.querySelector('table[aria-rowcount]') !== null);
+const treeitem = (name) =>
+  [...document.querySelectorAll('[role=tree] [role=treeitem]')].find((row) =>
+    new RegExp(`^${name}(?: |$)`).test((row.children[1]?.textContent ?? '').trim()),
+  );
+const regionOf = () =>
+  [...document.querySelectorAll('[role=region][tabindex="0"]')].find(
+    (region) =>
+      region.getAttribute('aria-label') === cfg.kind &&
+      region.clientWidth > 0 &&
+      region.querySelector('table[aria-rowcount]') !== null,
+  );
 
 // The native window, through the Wails runtime the page already runs on: the same request `Window.SetSize` of @wailsio/runtime sends (object 6 is the window, method 33 SetSize, 37 Size).
 const windowCall = async (method, args) => {
@@ -129,7 +148,9 @@ const windowCall = async (method, args) => {
     body: JSON.stringify(args === undefined ? { object: 6, method } : { object: 6, method, args }),
   });
   if (!response.ok) {
-    throw new Error(`window call ${String(method)} failed: ${String(response.status)} ${await response.text()}`);
+    throw new Error(
+      `window call ${String(method)} failed: ${String(response.status)} ${await response.text()}`,
+    );
   }
 
   return response.json();
@@ -137,10 +158,18 @@ const windowCall = async (method, args) => {
 const setWidth = (width, height) => windowCall(33, { width, height });
 
 // The Columns chooser and the resize handles of the table's header, where the build has them. A press is the click a person's does; the box is a native checkbox, so `click()` toggles it.
-const columnsButton = () => [...document.querySelectorAll('button')].find((button) => nameOf(button) === 'Columns');
+const columnsButton = () =>
+  [...document.querySelectorAll('button')].find((button) => nameOf(button) === 'Columns');
 const choice = (id) => document.querySelector(`li[data-ov-column="${id}"] input[type=checkbox]`);
 const closeChooser = async (trigger) => {
-  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
   await pause(300);
   if (trigger.getAttribute('aria-expanded') === 'true') {
     press(trigger);
@@ -161,7 +190,12 @@ const revealColumns = async () => {
     const id = item.getAttribute('data-ov-column') ?? '';
     const box = item.querySelector('input[type=checkbox]');
     // A declared column is `movable` and has a plain id; the keys of labels and annotations the panel also offers are `labels:...` and `annotations:...`.
-    if (box !== null && !box.checked && item.getAttribute('data-ov-kind') === 'movable' && !id.includes(':')) {
+    if (
+      box !== null &&
+      !box.checked &&
+      item.getAttribute('data-ov-kind') === 'movable' &&
+      !id.includes(':')
+    ) {
       box.click();
       revealed += 1;
       await pause(200);
@@ -173,23 +207,42 @@ const revealColumns = async () => {
 };
 // A pointer event of the mouse (WebKit's pointer 1 is always an active pointer, so the handle's setPointerCapture is granted to the events of a script).
 const pointer = (target, type, x, y) => {
-  target.dispatchEvent(new PointerEvent(type, {
-    bubbles: true, cancelable: true, composed: true, view: window, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y,
-  }));
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      clientX: x,
+      clientY: y,
+    }),
+  );
 };
 // The macrotask after the frame that follows: where the table bench closes an action.
-const afterFrame = () => new Promise((resolve) => {
-  const channel = new MessageChannel();
-  channel.port1.onmessage = () => {
-    resolve();
-  };
-  channel.port2.postMessage(0);
-});
+const afterFrame = () =>
+  new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      resolve();
+    };
+    channel.port2.postMessage(0);
+  });
 
 // Statistics of the animation frames of one measured window. Nearest-rank percentiles, as the table bench takes them.
-const rank = (sorted, q) => (sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))]);
+const rank = (sorted, q) =>
+  sorted.length === 0
+    ? 0
+    : sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
 const summarize = (stamps, works) => {
-  const gaps = stamps.slice(1).map((stamp, index) => stamp - stamps[index]).sort((a, b) => a - b);
+  const gaps = stamps
+    .slice(1)
+    .map((stamp, index) => stamp - stamps[index])
+    .sort((a, b) => a - b);
   const sortedWorks = [...works].sort((a, b) => a - b);
   return {
     frames: stamps.length,
@@ -262,7 +315,10 @@ const fold = (position, max) => {
   const wrapped = position % (2 * max);
   return wrapped <= max ? wrapped : 2 * max - wrapped;
 };
-const extent = (region, axis) => (axis === 'x' ? region.scrollWidth - region.clientWidth : region.scrollHeight - region.clientHeight);
+const extent = (region, axis) =>
+  axis === 'x'
+    ? region.scrollWidth - region.clientWidth
+    : region.scrollHeight - region.clientHeight;
 // The driver writes the position and never reads one back in a frame (a read after a write would flush layout inside the callback); the one read is after the last frame.
 // A scrollTop write itself flushes layout when the last frame's commit left it dirty, so a scroll phase's `forced-layout` events are the driver's, not the table's.
 const scrollPhase = async (region, axis, speed, ms) => {
@@ -279,7 +335,9 @@ const scrollPhase = async (region, axis, speed, ms) => {
   }, ms);
   const stats = await run.done;
   if (Math.abs(region[property] - last) > 4) {
-    throw new Error(`the ${axis} scroll did not follow the script: asked for ${String(Math.round(last))}, at ${String(Math.round(region[property]))}`);
+    throw new Error(
+      `the ${axis} scroll did not follow the script: asked for ${String(Math.round(last))}, at ${String(Math.round(region[property]))}`,
+    );
   }
 
   return { ...stats, px: Math.round(travelled) };
@@ -296,7 +354,10 @@ const resizeDrag = async (cell, handle) => {
   const drawn = [];
   const observer = new ResizeObserver((entries) => {
     const entry = entries.at(-1);
-    drawn.push([performance.now(), entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width ?? 0]);
+    drawn.push([
+      performance.now(),
+      entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width ?? 0,
+    ]);
   });
   observer.observe(cell);
   const sampler = frames();
@@ -336,8 +397,24 @@ const resizeDrag = async (cell, handle) => {
   }
 
   lags.sort((a, b) => a - b);
-  mark('ntc.resize.follow', { lagP50: round(rank(lags, 0.5)), lagP95: round(rank(lags, 0.95)), missed, startW: round(startW), peakW: round(peak), endW: round(cell.getBoundingClientRect().width) });
-  return { moves, frames: stats.frames, p50: stats.p50, p95: stats.p95, max: stats.max, over20: stats.over20, workp95: stats.workp95, peak: Math.round(peak) };
+  mark('ntc.resize.follow', {
+    lagP50: round(rank(lags, 0.5)),
+    lagP95: round(rank(lags, 0.95)),
+    missed,
+    startW: round(startW),
+    peakW: round(peak),
+    endW: round(cell.getBoundingClientRect().width),
+  });
+  return {
+    moves,
+    frames: stats.frames,
+    p50: stats.p50,
+    p95: stats.p95,
+    max: stats.max,
+    over20: stats.over20,
+    workp95: stats.workp95,
+    peak: Math.round(peak),
+  };
 };
 
 // The chooser's panel open, one column shown and hidden over and over, a press at a time as the table bench's CV does it.
@@ -361,18 +438,51 @@ const chooserToggles = async (trigger) => {
   const stats = await sampler.done;
   await closeChooser(trigger);
   const sorted = pressMs.toSorted((a, b) => a - b);
-  return { presses: pressMs.length, pressP50: round(rank(sorted, 0.5)), pressP95: round(rank(sorted, 0.95)), pressMax: round(sorted.at(-1) ?? 0), frames: stats.frames, p95: stats.p95, max: stats.max, over20: stats.over20 };
+  return {
+    presses: pressMs.length,
+    pressP50: round(rank(sorted, 0.5)),
+    pressP95: round(rank(sorted, 0.95)),
+    pressMax: round(sorted.at(-1) ?? 0),
+    frames: stats.frames,
+    p95: stats.p95,
+    max: stats.max,
+    over20: stats.over20,
+  };
 };
 
-mark('ntc.start', { innerW: window.innerWidth, innerH: window.innerHeight, dpr: window.devicePixelRatio, screenW: screen.width, screenH: screen.height });
+mark('ntc.start', {
+  innerW: window.innerWidth,
+  innerH: window.innerHeight,
+  dpr: window.devicePixelRatio,
+  screenW: screen.width,
+  screenH: screen.height,
+});
 
 // Prelude: the plugin's row, its connection, the Workloads group, Pods.
 const opened = performance.now();
-const sidebarReady = () => [...document.querySelectorAll('[role=tree] [role=treeitem]')].find((row) => (row.children[1]?.textContent ?? '').trim() === 'Workloads');
+const sidebarReady = () =>
+  [...document.querySelectorAll('[role=tree] [role=treeitem]')].find(
+    (row) => (row.children[1]?.textContent ?? '').trim() === 'Workloads',
+  );
 if (!sidebarReady()) {
-  const connectionRow = () => [...document.querySelectorAll('button')].find((button) => nameOf(button) === cfg.connection || nameOf(button) === `${cfg.connection} Disconnected` || nameOf(button) === `${cfg.connection} Connected`);
+  const connectionRow = () =>
+    [...document.querySelectorAll('button')].find(
+      (button) =>
+        nameOf(button) === cfg.connection ||
+        nameOf(button) === `${cfg.connection} Disconnected` ||
+        nameOf(button) === `${cfg.connection} Connected`,
+    );
   if (connectionRow() === undefined) {
-    press(await until(() => [...document.querySelectorAll('button')].find((button) => /^Kubernetes/.test(nameOf(button))), 60000, 'the plugin row'));
+    press(
+      await until(
+        () =>
+          [...document.querySelectorAll('button')].find((button) =>
+            /^Kubernetes/.test(nameOf(button)),
+          ),
+        60000,
+        'the plugin row',
+      ),
+    );
   }
 
   press(await until(connectionRow, 60000, `the connection row ${cfg.connection}`));
@@ -391,10 +501,18 @@ await nextFrame();
 const pressed = performance.now();
 console.profile('ntc.open');
 press(podsItem);
-const region = await untilFrame(() => {
-  const candidate = regionOf();
-  return candidate !== undefined && Number(candidate.querySelector('table').getAttribute('aria-rowcount')) > 1 && candidate.querySelector('tbody tr[data-ov-index]') !== null ? candidate : undefined;
-}, 90000, `the first ${cfg.kind} rows`);
+const region = await untilFrame(
+  () => {
+    const candidate = regionOf();
+    return candidate !== undefined &&
+      Number(candidate.querySelector('table').getAttribute('aria-rowcount')) > 1 &&
+      candidate.querySelector('tbody tr[data-ov-index]') !== null
+      ? candidate
+      : undefined;
+  },
+  90000,
+  `the first ${cfg.kind} rows`,
+);
 console.profileEnd('ntc.open');
 mark('ntc.open.stats', {
   firstRowMs: Math.round(performance.now() - pressed),
@@ -404,15 +522,19 @@ mark('ntc.open.stats', {
 // Its rows have all arrived when the count stops changing.
 let count = -1;
 let stableSince = performance.now();
-await until(() => {
-  const rows = Number(region.querySelector('table')?.getAttribute('aria-rowcount') ?? '0');
-  if (rows !== count) {
-    count = rows;
-    stableSince = performance.now();
-  }
+await until(
+  () => {
+    const rows = Number(region.querySelector('table')?.getAttribute('aria-rowcount') ?? '0');
+    if (rows !== count) {
+      count = rows;
+      stableSince = performance.now();
+    }
 
-  return rows > 1 && performance.now() - stableSince > 1500;
-}, 90000, `the ${cfg.kind} rows to settle`);
+    return rows > 1 && performance.now() - stableSince > 1500;
+  },
+  90000,
+  `the ${cfg.kind} rows to settle`,
+);
 await pause(cfg.settleMs);
 const withChooser = columnsButton() !== undefined;
 let revealed = -1;
@@ -421,7 +543,11 @@ if (cfg.columns === 'all') {
   await pause(cfg.settleMs);
 }
 
-mark('ntc.columns', { headers: region.querySelectorAll('thead th').length, revealed, withChooser: withChooser ? 1 : 0 });
+mark('ntc.columns', {
+  headers: region.querySelectorAll('thead th').length,
+  revealed,
+  withChooser: withChooser ? 1 : 0,
+});
 // cfg.sheetsOff: the style sheets whose address holds one of these words are switched off, with the columns shown and before anything is measured (an experiment: which sheet a number in the Timeline comes from).
 if (Array.isArray(cfg.sheetsOff)) {
   let off = 0;
@@ -439,7 +565,8 @@ if (Array.isArray(cfg.sheetsOff)) {
 // cfg.inspect: what in the page makes a layer or an animation (an experiment, for the Timeline's paint records: the export names no layer): the running animations, and the elements the engine composites
 // or paints on its own (sticky, will-change, a transform, an opacity under 1, a filter, a containment, a scroller), counted by what they are.
 if (cfg.inspect === true) {
-  const signature = (element) => `${element.tagName.toLowerCase()}${element.id === '' ? '' : `#${element.id}`}${typeof element.className === 'string' && element.className !== '' ? `.${element.className.split(' ')[0]}` : ''}`;
+  const signature = (element) =>
+    `${element.tagName.toLowerCase()}${element.id === '' ? '' : `#${element.id}`}${typeof element.className === 'string' && element.className !== '' ? `.${element.className.split(' ')[0]}` : ''}`;
   const kinds = new Map();
   const note = (kind, element) => {
     const key = `${kind} ${signature(element)}`;
@@ -450,17 +577,27 @@ if (cfg.inspect === true) {
     const style = getComputedStyle(element);
     if (style.position === 'sticky') note('sticky', element);
     if (style.position === 'fixed') note('fixed', element);
-    if (style.position === 'relative' || style.position === 'absolute') note(style.position, element);
+    if (style.position === 'relative' || style.position === 'absolute')
+      note(style.position, element);
     if (style.zIndex !== 'auto') note(`z-index ${style.zIndex}`, element);
     if (style.isolation !== 'auto') note('isolation', element);
-    if (['hidden', 'clip'].includes(style.overflowX) || ['hidden', 'clip'].includes(style.overflowY)) note('overflow-clip', element);
+    if (
+      ['hidden', 'clip'].includes(style.overflowX) ||
+      ['hidden', 'clip'].includes(style.overflowY)
+    )
+      note('overflow-clip', element);
     if (style.willChange !== 'auto') note(`will-change ${style.willChange}`, element);
     if (style.transform !== 'none') note('transform', element);
     if (style.opacity !== '1') note(`opacity ${style.opacity}`, element);
     if (style.filter !== 'none' || style.backdropFilter !== 'none') note('filter', element);
     if (style.contain !== 'none') note(`contain ${style.contain}`, element);
-    if (style.contentVisibility !== 'visible') note(`content-visibility ${style.contentVisibility}`, element);
-    if (['auto', 'scroll'].includes(style.overflowX) || ['auto', 'scroll'].includes(style.overflowY)) note('scroller', element);
+    if (style.contentVisibility !== 'visible')
+      note(`content-visibility ${style.contentVisibility}`, element);
+    if (
+      ['auto', 'scroll'].includes(style.overflowX) ||
+      ['auto', 'scroll'].includes(style.overflowY)
+    )
+      note('scroller', element);
     if (style.touchAction !== 'auto') note(`touch-action ${style.touchAction}`, element);
     if (style.animationName !== 'none') note(`animation ${style.animationName}`, element);
     if (style.transitionDuration !== '0s') note('transition', element);
@@ -474,16 +611,23 @@ if (cfg.inspect === true) {
   }
 
   // The probe takes at most 8 keys an event, of letters, digits and `._-` only: the counts go out 8 a mark.
-  const detail = { elements: document.querySelectorAll('*').length, animations: document.getAnimations().length };
-  for (const [key, count] of [...running.entries(), ...[...kinds.entries()].toSorted((x, y) => y[1] - x[1]).slice(0, 56)]) {
+  const detail = {
+    elements: document.querySelectorAll('*').length,
+    animations: document.getAnimations().length,
+  };
+  for (const [key, count] of [
+    ...running.entries(),
+    ...[...kinds.entries()].toSorted((x, y) => y[1] - x[1]).slice(0, 56),
+  ]) {
     const safe = key.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
     detail[safe] = (detail[safe] ?? 0) + count;
   }
 
   for (const sheet of document.styleSheets) {
-    const name = sheet.href === null ? 'inline' : sheet.href.split('/').at(-1) ?? 'sheet';
+    const name = sheet.href === null ? 'inline' : (sheet.href.split('/').at(-1) ?? 'sheet');
     try {
-      detail[`sheet.${name.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 70)}`] = sheet.cssRules.length;
+      detail[`sheet.${name.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 70)}`] =
+        sheet.cssRules.length;
     } catch {
       detail[`sheet.${name.replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 70)}`] = -1;
     }
@@ -532,10 +676,14 @@ const overflow = extent(region, 'x');
 summary.extentX = overflow;
 if (overflow >= 50) {
   await scrollPhase(region, 'x', cfg.hspeed, cfg.hwarmMs);
-  summary.hscroll = await phase('hscroll', () => scrollPhase(region, 'x', cfg.hspeed, cfg.hscrollMs));
+  summary.hscroll = await phase('hscroll', () =>
+    scrollPhase(region, 'x', cfg.hspeed, cfg.hscrollMs),
+  );
   region.scrollLeft = 0;
 } else if (cfg.requireOverflow) {
-  throw new Error(`the ${cfg.kind} table does not scroll sideways at ${String(cfg.narrowWidth)} px (${String(region.scrollWidth)} px in a region of ${String(region.clientWidth)}): choose a narrower NTC.narrowWidth`);
+  throw new Error(
+    `the ${cfg.kind} table does not scroll sideways at ${String(cfg.narrowWidth)} px (${String(region.scrollWidth)} px in a region of ${String(region.clientWidth)}): choose a narrower NTC.narrowWidth`,
+  );
 } else {
   mark('ntc.hscroll.skipped', { present: 0 });
 }

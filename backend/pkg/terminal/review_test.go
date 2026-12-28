@@ -122,8 +122,8 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 			sink := newChunkSink()
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
-			info, err := m.Start(Options{Command: []string{path}}, nil)
+			m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
+			info, err := m.Start(Options{Command: []string{path}})
 			require.NoError(t, err)
 			pidFile := filepath.Join(t.TempDir(), "job")
 			send(t, m, info.ID, "sleep 60011 & echo $! > "+pidFile)
@@ -135,7 +135,7 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 			sink.waitFor(t, info.ID, "ready-42")
 			// With the integration, the shell is at its prompt once the prompt after that line has been drawn (its input-start mark;
 			// the first two are the first prompt and the one after the job's line): the host's quit is not signalled into the
-			// moment the hooks of bash run, which are a non-interactive shell for a hangup (T5-inject-bash.md, the known gap).
+			// moment the hooks of bash run, which are a non-interactive shell for a hangup.
 			if bytes.Contains(sink.output(info.ID), []byte("\x1b]133;A")) {
 				require.Eventually(t, func() bool { return bytes.Count(sink.output(info.ID), []byte("\x1b]133;B")) >= 3 },
 					20*time.Second, 5*time.Millisecond, "the prompt after the line was never drawn")
@@ -192,7 +192,7 @@ func killAtGrace(t *testing.T, path, profile string) {
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
 	clock := withFakeClock(m)
-	info, err := m.Start(Options{Command: []string{path}}, nil)
+	info, err := m.Start(Options{Command: []string{path}})
 	require.NoError(t, err)
 	t.Cleanup(func() { clock.Advance(HangupGrace) })
 	send(t, m, info.ID, "trap '' HUP TERM")
@@ -201,8 +201,9 @@ func killAtGrace(t *testing.T, path, profile string) {
 
 	s := m.session(t, info.ID)
 	closed := make(chan error, 1)
-	go func() { closed <- m.CloseSession(info.ID) }()
-	require.Eventually(t, func() bool { return clock.pending() == 2 }, 10*time.Second, time.Millisecond)
+	leases := clock.pending()
+	go func() { closed <- m.closeByID(info.ID) }()
+	require.Eventually(t, func() bool { return clock.pending() == leases+2 }, 10*time.Second, time.Millisecond)
 	// The terminate step runs synchronously after the hangup. Only the kill can see the new group.
 	clock.Advance(HangupTerm)
 	openGate(t, gate)
@@ -232,7 +233,7 @@ func killAtGrace(t *testing.T, path, profile string) {
 func busyAs(m *Manager, id, name string, within time.Duration) bool {
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		if busy, err := m.Busy(id); err == nil && busy.State == StateBusy && busy.Name == name {
+		if busy, err := m.busyByID(id); err == nil && busy.State == StateBusy && busy.Name == name {
 			return true
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -281,10 +282,10 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			sink := &countSink{}
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+			m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
 			// Keep the cap beyond a full idle timeout so ticking must sustain the drain.
 			m.drainCap = drainWait + 250*time.Millisecond
-			info, startErr := m.Start(Options{Command: []string{bash}}, nil)
+			info, startErr := m.Start(Options{Command: []string{bash}})
 			require.NoError(t, startErr)
 			done := m.session(t, info.ID).done
 			send(t, m, info.ID, job+" echo $! > "+pidFile)
@@ -308,7 +309,7 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			waitSessionDone(t, done)
 			_, listed := m.sessionOf(info.ID)
 			assert.False(t, listed, "the session is gone")
-			assert.Equal(t, 404, appErr(t, m.CloseSession(info.ID)).Status, "a session that ended is not found")
+			assert.Equal(t, 404, appErr(t, m.closeByID(info.ID)).Status, "a session that ended is not found")
 
 			_, _, late = sink.snapshot()
 			assert.Zero(t, late, "no output after the CLOSE, later either")
@@ -358,7 +359,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 
 	dump := func(base []string, label string) map[string]string {
 		m.base = func() ([]string, error) { return base, nil }
-		info, startErr := m.Start(Options{Command: []string{shell, "-c", "env"}}, nil)
+		info, startErr := m.Start(Options{Command: []string{shell, "-c", "env"}})
 		require.NoError(t, startErr, label)
 		require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason, label)
 		got := map[string]string{}

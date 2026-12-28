@@ -693,7 +693,7 @@ func TestAForwardOfAnObjectStartsAgainInTheNextProcess(t *testing.T) {
 			return resource.WithAdmittedReference(ctx, resource.AdmittedReference{
 				Reference: reference, System: resourcev2.NativeAuthorityHint{Scheme: "s", ID: "the system of " + authority, Continuity: ""},
 			}), nil
-		})
+		}, func(context.Context) error { return nil })
 		uid := "uid-1"
 		reference := resourcev2.ResourceReference{Incarnation: &uid, Address: resourcev2.ResourceAddress{Provider: "p", Authority: "first", Type: "pod", ID: "pod", Scope: []resourcev2.ScopeEntry{}}}
 		started, err := c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{
@@ -726,4 +726,25 @@ func TestAForwardOfAnObjectStartsAgainInTheNextProcess(t *testing.T) {
 		require.NoError(t, err)
 		pass()
 	})
+}
+
+// Between its admission and the call, the plugin can start again or its connection can go elsewhere.
+func TestAStartWhoseAdmissionIsOverIsNotSentToThePlugin(t *testing.T) {
+	c, plugin, _ := watched(t)
+	c.SetReferenceAdmitter(func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) (context.Context, error) {
+		return resource.WithAdmittedReference(ctx, resource.AdmittedReference{Reference: reference, System: resourcev2.NativeAuthorityHint{Scheme: "", ID: "", Continuity: ""}}), nil
+	}, func(ctx context.Context) error {
+		_, admitted := resource.AdmittedReferenceOf(ctx)
+		require.True(t, admitted, "it is asked with what was admitted")
+		return resourcev2.NewError("RESET_REQUIRED", "Source generation retired.")
+	})
+	_, err := c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{
+		ConnectionType: networker.PortForwardConnectionTypeResource,
+		Connection: networker.PortForwardResourceConnection{
+			Reference: &resourcev2.ResourceReference{Incarnation: nil, Address: resourcev2.ResourceAddress{Provider: "p", Authority: "a", Type: "pod", ID: "pod", Scope: []resourcev2.ScopeEntry{}}},
+			Route:     &resourcev2.AccessRoute{Connection: "c"},
+		},
+	})
+	require.Equal(t, "The connection is changing. Try again.", apperror.ForResource(err, "").Detail)
+	require.Empty(t, plugin.started)
 }

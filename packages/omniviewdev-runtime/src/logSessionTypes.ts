@@ -145,7 +145,9 @@ export interface LogSessionOpenRequest {
    * What each source is drawn as where it is a control of its own (a chip, a row of the picker; never a line): the keys of the window's visual store for it, made with the visual key helpers (a container is its Pod's
    * key with `['container', name]`). Called once for a source and again only when its labels change, so a source's object stays the same. Absent: sources carry no visual.
    */
-  readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
+  readonly sourceVisual?:
+    | ((source: LogSourceVisualInput) => LogSourceVisual | undefined)
+    | undefined;
 }
 
 /** What `sourceVisual` is told of a source. */
@@ -170,7 +172,16 @@ export interface LogSessionOpenOptions {
 }
 
 /** What a source is doing, as the host says it: `available` is in the catalog and not selected, `waiting` is selected and without a slot, `pending` is not openable yet; the rest is what a stream is doing. */
-export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+export type LogSessionSourceState =
+  | 'available'
+  | 'waiting'
+  | 'pending'
+  | 'connecting'
+  | 'streaming'
+  | 'reconnecting'
+  | 'ended'
+  | 'failed'
+  | 'removed';
 
 /** Why a source waits: the session's limit on the sources that stream at once, or a breaker that holds promotions back after failures of one class. A reason this runtime does not know is none. */
 export type LogSessionWaitingReason = 'limit' | 'breaker';
@@ -402,9 +413,18 @@ export interface LogSelectionResult {
  */
 export interface LogSessionCatalog {
   /** One page of the catalog: the sources that match the query, from the cursor the previous page gave (undefined for the first). The host holds the catalog; nothing of it is kept here. */
-  readonly list: (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePage>;
+  readonly list: (
+    query: LogSourceQuery,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogSourcePage>;
   /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
-  readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePage>;
+  readonly facetValues: (
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogFacetValuePage>;
   /** Replaces the selection, and the limit unless it is left out (or 0). It answers the revision it produced and never waits for output. */
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
 }

@@ -3,10 +3,16 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 // Keeps what a person reads where it is when a section comes or goes above it. Not every engine holds the scroll to what is read (WebKit does not).
 
 /** Where the sections that take most of the view stood, below the top of the region, and which sections there were. A section is held by its id: its element may be drawn anew when one comes above it. */
-type Held = { readonly sections: string; readonly places: ReadonlyArray<readonly [string | null, number]> };
+type Held = {
+  readonly sections: string;
+  readonly places: ReadonlyArray<readonly [string | null, number]>;
+};
 
 /** The sections that are drawn: one that is still waited for (lateSections.tsx) has a height in the page and shows nothing. */
-const sectionsOf = (root: Element) => [...root.querySelectorAll('[data-detail-section]')].filter((section) => section.closest('[data-waiting] [data-late]') === null);
+const sectionsOf = (root: Element) =>
+  [...root.querySelectorAll('[data-detail-section]')].filter(
+    (section) => section.closest('[data-waiting] [data-late]') === null,
+  );
 const idOf = (section: Element) => section.getAttribute('data-detail-section');
 
 /**
@@ -18,7 +24,11 @@ function placesOf(root: Element, region: Element): Held['places'] {
   return sectionsOf(root)
     .map((section) => {
       const box = section.getBoundingClientRect();
-      return { section, place: box.top - view.top, seen: Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top) };
+      return {
+        section,
+        place: box.top - view.top,
+        seen: Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top),
+      };
     })
     .filter(({ seen }) => seen > 0)
     .sort((a, b) => b.seen - a.seen)

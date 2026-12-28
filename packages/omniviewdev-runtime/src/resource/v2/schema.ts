@@ -4,9 +4,23 @@
 import type { Operation, SchemaTarget, Value } from './domain';
 
 export type PathSegmentKind = 'field' | 'mapValue' | 'item';
-export interface PathSegment { Kind: PathSegmentKind; Name?: string }
-export interface BranchCondition { Pointer: string; Branch: number; Combinator: 'anyOf' | 'oneOf' }
-export type SchemaFieldType = 'null' | 'boolean' | 'string' | 'integer' | 'number' | 'object' | 'array';
+export interface PathSegment {
+  Kind: PathSegmentKind;
+  Name?: string;
+}
+export interface BranchCondition {
+  Pointer: string;
+  Branch: number;
+  Combinator: 'anyOf' | 'oneOf';
+}
+export type SchemaFieldType =
+  | 'null'
+  | 'boolean'
+  | 'string'
+  | 'integer'
+  | 'number'
+  | 'object'
+  | 'array';
 export interface FieldInfo {
   Segment: PathSegment;
   /** Empty means any. */
@@ -24,7 +38,10 @@ export interface FieldInfo {
   /** Always "unsupported": a schema never grants native filtering. */
   NativeFilter: 'unsupported';
 }
-export interface SchemaConstraint { Pointer: string; Keyword: string }
+export interface SchemaConstraint {
+  Pointer: string;
+  Keyword: string;
+}
 export type HostEvaluation = 'schemaChecked' | 'dynamic' | 'unavailable' | 'unsupported';
 export interface TypeOverlay {
   Operations: readonly Operation[];
@@ -35,7 +52,13 @@ export interface TypeOverlay {
   Validation: 'full' | 'reduced' | 'none';
   Unvalidated: readonly SchemaConstraint[] | null;
 }
-export type EditorSchemaStatus = 'available' | 'absent' | 'unavailable' | 'unsupported' | 'invalid' | 'limit';
+export type EditorSchemaStatus =
+  | 'available'
+  | 'absent'
+  | 'unavailable'
+  | 'unsupported'
+  | 'invalid'
+  | 'limit';
 export interface EditorSchemaResult {
   type: string;
   target: SchemaTarget;
@@ -48,7 +71,10 @@ export interface EditorSchemaResult {
   document?: EditorSchemaDocument;
 }
 /** Host-rendered draft-07 editor document. */
-export interface EditorSchemaDocument { documentId: string; schema: unknown }
+export interface EditorSchemaDocument {
+  documentId: string;
+  schema: unknown;
+}
 
 /**
  * What the host tells of the schema that a `schema` binding names (`viewdata.SchemaPayload`). A binding with no path asks for the whole type: the answer carries `root` and `document`, the editor's draft-07 document rooted at
@@ -73,4 +99,3 @@ export interface SchemaAnswer {
   truncated?: boolean;
   truncationReason?: string;
 }
-

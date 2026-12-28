@@ -15,7 +15,7 @@ Written on 2026-11-24 at `origin/main` `0cfc6e46` for an engineer, and the agent
 | `../status/T-terminal-bar.md` | the feature bar: every IDE-terminal feature, what VS Code and JetBrains do, what we have, which slice closes it (T2 to T6), and what the backend must give | planning any feature |
 | `../status/T1-go.md` | **the contract** of the host's local terminal backend: calls, events, errors, the busy fact, ordered input, flow control, the shell and environment contract | touching `backend/pkg/terminal`, the exec wrapper or the page's wire |
 | `../status/T2-go.md` | **the contract** of detach, attach, lease and replay by offset, and what the page key does and does not guard (2.7) | reload, takeover, the channel |
-| `../status/T1.md`, `T2a.md`, `T2b.md`, `T2d.md` | the UI's status files: decisions, measurements, what was not verified, follow-ups | before changing the page's terminal code |
+| `../status/T1.md`, `../status/T2b.md` (rows T2a and T2d are in git history) | the UI's status files: decisions, measurements, what was not verified, follow-ups | before changing the page's terminal code |
 | `T-terminal-channel.md` | the design and the spike of the per-terminal stream and the capability (B-110, B-111) | the channel issue |
 | `prior-art.md` | what about 30 terminals do; **section 4** ranks twelve things to adopt, **section 5** names the five pitfalls most likely to bite, **section 6** is the parity matrix for pods | any feature |
 | `exec-lane.md` | the plan for the SDK's exec lane (interactive session and bounded run) and its steps X0 to X6, H*, K*, F1 | pod exec, agent tools, shell integration |
@@ -35,21 +35,21 @@ On `main` the new UI's bottom panel has a Terminal tool (`ui-next/shell/panel/te
 - **It starts as the shell the user means.** The login shell as the account has it, from the environment the host was launched with (so the user's PATH order survives: a macOS Dock launch behaves like Terminal.app), at the size the person sees (the pty opens at that size, no resize follows), in the home directory, with `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=Omniview`. No host variable (`WAILS_*`, `OMNIVIEW_*`, `PLUGIN_*`) reaches it. The tab is named after the shell the host resolved. A shell that cannot start shows the paths tried.
 - **It says what the host knows.** How the shell ended ("Exited with code 3", "Ended by SIGKILL", who closed it) in the host's typed words; whether something runs in it (the close question asks only when a program other than the shell holds the foreground, names it, and asks in general words when the host cannot tell); the shell's directory on request.
 - **Keys.** On macOS every Ctrl and Option chord goes to the shell and every Cmd chord goes to the app, except copy, paste, select all and clear; on Windows and Linux a Ctrl chord without Shift goes to the shell and Ctrl+Shift chords are the app's; the Mac editing sequences (Option and Cmd with the arrows and Backspace) are sent; Escape stays in the shell; F6 leaves the terminal (`keys.ts`).
-- **It survives a reload, byte for byte.** A terminal keeps running when its window reloads (5 minutes by default, 30 at most); the page comes back, finds its terminals by a key it keeps in the window's saved state, attaches by offset, replays into a fresh emulator with the emulator's replies muted and the screen's size and modes restored, and the live output follows with no gap and no duplicate. The input goes on from the host's own sequence number. The panel comes back as it was left (open or closed, tool, session, height).
-- **A second tab takes it, and can give it back.** Another tab that takes the terminal over tells the first ("Taken over by another tab"); when the taker has gone the first tab offers "Take it back". When the page's events connection drops and returns, each running terminal rejoins by offset. A terminal whose lease ran out, or that ended while the page was away, says so.
-- **It is paced and bounded.** The page acknowledges every byte its emulator parsed; the host stops reading the pty at 1 MiB unacknowledged and resumes at 256 KiB; a hidden terminal keeps parsing and acknowledging (a build in a background tab is never stalled) and draws nothing. Input is a numbered, ordered, bounded queue on the host (256 operations or 1 MiB).
+- **It survives a reload, byte for byte.** A terminal keeps running when its window reloads (5 minutes by default, 30 at most); the page comes back, finds its terminals by the capabilities it keeps in the tab's `sessionStorage`, attaches by offset, replays into a fresh emulator with the emulator's replies muted and the screen's size and modes restored, and the live output follows with no gap and no duplicate. The page sends again only the input that the host says it did not apply. The panel comes back as it was left (open or closed, tool, session, height).
+- **A second tab takes it, and can give it back.** Another tab that takes the terminal over tells the first ("Taken over by another tab"); when the taker has gone the first tab offers "Take it back". When a terminal's stream drops, the page opens it again from the offset it has. A terminal whose lease ran out, or that ended while the page was away, says so.
+- **It is paced and bounded.** The page acknowledges every byte its emulator parsed; the host holds at most 1 MiB sent and not acknowledged, and makes the shell wait for a page that is slow but alive; a hidden terminal keeps parsing and acknowledging (a build in a background tab is never stalled) and draws nothing. Input is applied in the order the stream carries it, and the host tells the page how much it applied.
 - **Closing is clean.** SIGHUP at once to every process of the terminal the host can find (the shell, its foreground program and jobs, what any of them started, even after a `setsid`, and, on Linux, a process of the user that holds the terminal's pts when it has no controlling terminal or has this one: a process whose controlling terminal is another's is that terminal's, whatever it holds; a process still qualifies through its session or its ancestry), SIGTERM at 0.5 s and SIGKILL at 1.5 s to what ignored it, on the manager's clock. A daemon that left the session and the process tree before the close and holds no descriptor of the terminal is not found, and on macOS (no pts scan) nor is one that holds only the pts; a platform that cannot list processes signals the shell and the foreground group only; exactly one CLOSE, after the last output; a host that quits hangs up every shell.
-- **Accessible.** A screen-reader mode (off by default, a palette command turns it on) puts the printed lines in the accessibility tree; every control is a Tab stop; Tab leaves an ended terminal's screen. A read only **accessible scrollback view** (#698 item 18; VS Code's accessible buffer is the reference) opens with Alt F2 in a terminal or with the palette command `Terminal: Open Accessible Scrollback`: a focusable text of the whole buffer (scrollback and screen, wrapped rows joined into logical lines, blank ends trimmed) with the cursor at its end, so that arrow keys and a screen reader's browse commands work on it; Escape returns the keyboard to the emulator. The text is taken again at each opening. The manual screen-reader switch stays (owner decision, #698). The input-method half of item 18 waits on item 16. Evidence: `status/T8-a11y.md`.
+- **Accessible.** A screen-reader mode (off by default, a palette command turns it on) puts the printed lines in the accessibility tree; every control is a Tab stop; Tab leaves an ended terminal's screen. A read only **accessible scrollback view** (#698 item 18; VS Code's accessible buffer is the reference) opens with Alt F2 in a terminal or with the palette command `Terminal: Open Accessible Scrollback`: a focusable text of the whole buffer (scrollback and screen, wrapped rows joined into logical lines, blank ends trimmed) with the cursor at its end, so that arrow keys and a screen reader's browse commands work on it; Escape returns the keyboard to the emulator. The text is taken again at each opening. The manual screen-reader switch stays (owner decision, #698). The input-method half of item 18 waits on item 16. Evidence: row T8-a11y.
 
 What it does not do yet is in section 6.
 
 ### 1.2 How the data flows
 
-- **Calls** are the host's Wails-bound methods on `ExecClient` (`@omniviewdev/runtime/api`; types generated by `task bindings` into `packages/omniviewdev-runtime/src/bindings/.../terminal/models.ts`): `CreateTerminal(opts, launch)`, `WriteTerminal(id, seq, data)`, `ResizeTerminal(id, seq, rows, cols)`, `AckTerminal(id, bytes)`, `IsBusy(id)`, `GetCwd(id)`, `CloseSession(id)`, `ListTerminals(pageKey)`, `AttachTerminal(id, {page_key, from_offset})`, `DetachTerminal(id, {page_key, lease_ms})`. **The page chooses the id and listens before it starts the shell**, so the first prompt cannot arrive before somebody listens.
-- **Events** go to every window by name: `core/exec/stream/output/<id>` as `{offset, data (base64)}` for a terminal with a page key (`.../stdout/<id>`, plain base64, without), `core/exec/signal/CLOSE/<id>` (a typed `End`, once, after the last output) and `core/exec/signal/DETACHED/<id>` (`{by, attachment}`). The calls and events carry the id and nothing else: that is B-111 (section 5).
-- **Output.** One pty read (at most 20,480 bytes) becomes one event; the host numbers it by byte offset and keeps the last 1.25 MiB in a ring cut at chunk boundaries where the escape-sequence scanner (`modes.go`) is in the ground state; the page holds the bytes exactly as they came and writes them into xterm in frames (512 KiB a frame shown, 256 KiB hidden, 64 KiB slices) and acknowledges from the write callback.
-- **Reattach.** `AttachTerminal` answers `{session, replay{start, end, data, start_size, start_modes, size, modes}, cwd, busy, attachment, next_input_seq, ended?}` atomically with respect to the events; the page drops any event whose bytes it has (`offset + length <= next`), always.
-- **Ownership today.** A window owns the terminals it started; a terminal with a page key is detached, not ended, when its window retires; the page key (a secret the page makes, kept in the window-state slot `terminal-page-key`) is how a reloaded page finds its terminals. It is an anti-hijack token for List, Attach and Detach only (`T2-go.md` 2.7).
+- **Calls** are the host's Wails-bound methods on `ExecClient` (`@omniviewdev/runtime/api`; types generated by `task bindings` into `packages/omniviewdev-runtime/src/bindings/.../terminal/models.ts`): `CreateTerminal(opts, launch)` answers the terminal's **capability** once, and every other call names the terminal by it: `CloseChannelTerminal`, `ChannelTerminalBusy`, `ChannelTerminalCwd`, `ChannelTerminalCommands`, `ListChannelTerminals`, `DismissChannelTerminal` and the two link calls. No call takes the id of a terminal.
+- **The stream.** Output, replay, input, resize, acknowledgements and the end travel on one stream for each terminal, which the page opens with the capability (`docs/ui-next/terminal-channel-protocol.md`). The host sends no event about a terminal.
+- **Output.** The host numbers what the shell wrote by byte offset and keeps the last 8 MiB in a ring cut at chunk boundaries where the escape-sequence scanner (`modes.go`) is in the ground state; the page writes the bytes into xterm in frames (512 KiB a frame shown, 256 KiB hidden, 64 KiB slices) and acknowledges from the write callback.
+- **Reattach.** The page opens a stream with the capability and the offset it has (`from_offset`); the host answers `ready` and then the output from exactly there.
+- **Ownership.** A terminal belongs to no window. The stream that holds its capability holds it; with no stream it runs on its lease. The page keeps the capability in its tab's `sessionStorage`, so a reloaded page finds its terminals.
 
 ### 1.3 What proves it
 
@@ -89,14 +89,14 @@ What it does not do yet is in section 6.
 |---|---|
 | `tool.ts`, `index.ts` | the tool: its id, glyph and what the shell exports |
 | `TerminalSessions.ts` | the registry of feeds beside the panel model (framework-free): `open(target)`, the feeds, the saved sessions |
-| `terminals.ts` | the registry's wiring: the close guard, reattach on load, rejoin on events reconnect, `pagehide` |
-| `execFeed.ts` | the one place the wire's rules live: ids chosen here, listeners first, numbered input, acknowledgements, resize settling, attach, replay, rejoin, take back |
-| `localShell.ts` | maps the feed's transport onto the host's bindings (`CreateTerminal`, `WriteTerminal`, ...) |
-| `pageKey.ts` | the page key, kept in the window's saved state, never in an address or a log |
+| `terminals.ts` | the registry's wiring: the close guard, reattach on load, `pagehide` |
+| `execFeed.ts` | the one place the wire's rules live: ids chosen here, input that is sent again when the host did not apply it, acknowledgements, resize settling, attach, replay, rejoin, take back |
+| `localShell.ts` | maps the feed's transport onto the terminal's stream and the host's calls (`CreateTerminal`, `CloseChannelTerminal`, ...) |
+| `terminalChannel.ts` | the stream of a terminal, and its capability: kept in the tab's `sessionStorage`, never in an address or a log |
 | `feed.ts`, `state.ts`, `card.ts` | the feed's interface; the words of every state (ended, taken over, lost, ...); the hover card |
 | `screen.ts` | the object between a feed and an emulator: frames, flow, the hidden terminal, replay, resize |
 | `engine.ts`, `xtermEngine.ts`, `loadEngine.ts` | what the tool needs of an emulator in its own words; the only import of `@xterm/*`; the lazy chunk |
-| `keys.ts`, `appearance.ts`, `bytes.ts`, `heldOutput.ts`, `screenReader.ts` | which keys the terminal keeps; theme to colours; base64 to bytes; held output; the screen-reader mode |
+| `keys.ts`, `appearance.ts`, `heldOutput.ts`, `screenReader.ts` | which keys the terminal keeps; theme to colours; held output; the screen-reader mode |
 | `TerminalBody.tsx`, `TerminalToolbar.tsx`, `ClosePrompt.tsx`, `closeGuard.ts` | the body, the toolbar (Clear, Copy selection), the close question |
 | `testing.ts` | the fake feed the tests use |
 
@@ -106,17 +106,17 @@ Beside it: the panel model `ui-next/shell/core/panel/` (pure TypeScript: tools, 
 
 | File | What |
 |---|---|
-| `manager.go` | the manager: start (`launch`, `:469`), the output pump (`read`, `:573`), write, resize, ack, `Busy`, `Cwd`, close, shutdown, signal forwarding |
+| `manager.go` | the manager: start, the output pump, write, resize, what holds the terminal, its directory, close, shutdown, signal forwarding |
 | `types.go`, `errors.go` | the wire types (`Session`, `End`, `Foreground`, `Directory`, `Launch`, `limits`) and the typed errors |
-| `ordered.go` | the ordered input queue (`seq`, 256 operations, 1 MiB, typed refusals) |
-| `flow.go` | the credit that paces a terminal; the legacy lane's stall watchdog |
+| `ordered.go` | the bounded queue that applies input and sizes to the pty in order |
+| `channel.go`, `channel_serve.go`, `channel_pace.go` | the capability and the calls that take it; the stream (the handshake, who holds the terminal, the frames); how the shell is paced by the page |
 | `pty.go`, `iutf8.go`, `termios_*.go` | the pollable pty master, `IUTF8` |
 | `env.go` | the launch environment, the stripped variables, `TERM`, `COLORTERM`, `TERM_PROGRAM` |
 | `foreground_*.go`, `cwd_*.go` | the foreground process name; the shell's directory (macOS `proc_info`, Linux `/proc`) |
-| `reattach.go`, `reattach_types.go` | detach, attach, lease, tombstone, `ReleaseOwned`, `List` |
+| `lease.go` | a terminal with no stream: its lease, and the end it leaves |
 | `replay.go`, `modes.go`, `clock.go` | the replay ring by offset; the escape-sequence scanner and the terminal modes; the fake clock |
 | `manager_windows.go` | the Windows stub: every call answers `UNSUPPORTED` |
-| `*_test.go` | the tests: `start_test.go` (the shell contract), `login_test.go` (the close ladder), `flow_test.go`, `ordered_test.go`, `reattach_*_test.go` (the T2-go matrix, the flood, the storm), `zombie_*_test.go` |
+| `*_test.go` | the tests: `start_test.go` (the shell contract), `ladder_test.go` and `close_ladder_linux_test.go` (the close ladder), `ordered_test.go`, `channel_*_test.go` (the stream), `zombie_*_test.go` |
 
 Also: `internal/shellenv/` (`shell.go`: the stated order of choosing a shell and the login arguments; `environment.go`: the launch environment and the probe of the login environment), `internal/settings/terminal.go` (the terminal settings the host declares), `internal/auditgate/policy.json` (the terminal methods are pinned denied for the remote audit gateway), `main.go:263` (`shellenv.RememberLaunchEnvironment`).
 
@@ -124,11 +124,10 @@ Also: `internal/shellenv/` (`shell.go`: the stated order of choosing a shell and
 
 | File | What |
 |---|---|
-| `service_wrapper.go` | the Wails-bound surface (`ServiceWrapper`): window admission, owner, release on a window's retirement |
-| `controller.go` | the controller: plugin sessions and local terminals, the session index (`sessionIndex`, `:92`) |
-| `terminal.go` | the local terminal's events: their names, the typed `End`, output with offsets |
-| `delivery.go`, `delivery_native.go`, `delivery_server.go` | credit by transport (the server build recognises the socket writer by the caller's stack) |
-| `ended_session.go` | a plugin session that ends with nobody attached keeps its output for the first attach |
+| `service_wrapper.go` | the Wails-bound surface (`ServiceWrapper`): who may call, and the shells inside resources that a closed window leaves |
+| `controller.go` | the controller: the plugins' providers and streams, the count of what runs, the end of a connection's shells |
+| `terminal.go`, `terminal_stream.go` | the terminals of this machine: their calls and their stream |
+| `resource_shell.go`, `resource_shell_read.go` | a shell inside a resource: admission, launch, and what its window reads |
 | `native_terminal.go` | the macOS external terminal for a resource shell (the `nativeApplication` setting); not the panel |
 | `adapter_v1.go`, `provider.go` | the protocol-1 (legacy) plugin provider |
 
@@ -140,15 +139,15 @@ The contracts are `../status/T1-go.md` and `../status/T2-go.md`; this is the dig
 
 | Rule | Where it is written |
 |---|---|
-| **Flow control is required.** A terminal UI turns it on with its first `AckTerminal` (zero bytes is fine) and acknowledges every byte it parses, dropped bytes included; the host pauses the pty at 1 MiB unacknowledged and resumes at 256 KiB. Never acknowledge a replay or a duplicate that was dropped by offset. | `T1-go.md` 2.8.6; `T2-go.md` 2.4 rules 5 and 6; `T2a.md` |
-| **Input is numbered.** Count 1, 2, 3 for writes and resizes together; the host applies them in `seq` order whatever order they arrive in; `INPUT_BACKLOG` (429) took no number, send it again; a reattached page continues from `Attached.next_input_seq`, never from the listed number and never from 1. | `T1-go.md` 2.4; `T2-go.md` 2.4 rule 9 |
-| **One CLOSE, last.** A typed `End` (`exited`, `signaled`, `closed` with `closed_by`, `failed`), exactly once, after the last output; `closed` wins over what the process died of. A process that holds the pty open does not keep the session alive: the drain is capped at 3 s (`drain_capped`). | `T1-go.md` 2.2 |
-| **The busy fact has three states.** `idle` (the shell holds the foreground), `busy{name,pgid}`, `unknown{reason}`: ask on `unknown`. It is a pull, no polling. | `T1-go.md` 2.3 |
-| **Release with the window.** A terminal without a page key ends with its window (`closed_by: window`); one with a key is detached and kept for its lease (5 minutes by default, 30 at most), then ended (`closed_by: detach-timeout`). An id is never reused while the host holds a record of it. | `T1-go.md` 2.6; `T2-go.md` 2.5 |
-| **Reattach protocol.** Listen first and hold the events; list by key; attach with `from_offset`; apply the answer (reset the emulator, size, a prologue of modes, replay with `onData` muted, resize); then the held events, dropping every one whose bytes the page has; acknowledge live bytes only. | `T2-go.md` 2.4 |
+| **Flow control is required.** A terminal UI turns it on with its first `ack` frame and acknowledges every byte of output it parses, never a gap; the host holds at most 1 MiB sent and not acknowledged. | `../terminal-channel-protocol.md` section 7 |
+| **Input is counted, not numbered.** The stream keeps the order of writes and resizes. The host counts the bytes it applied for each writer (`ready.input_applied`, then `applied`); after a new `ready` the page sends the bytes after that count again, once and in order. | `../terminal-channel-protocol.md` sections 5 and 11 |
+| **One end, last.** The `ended` frame carries a typed `End` (`exited`, `signaled`, `closed` with `closed_by`, `failed`), after the last output; `closed` wins over what the process died of. A process that holds the pty open does not keep the session alive: the drain is capped at 3 s (`drain_capped`). | `T1-go.md` 2.2; `../terminal-channel-protocol.md` section 9 |
+| **The busy fact has three states.** `idle` (the shell holds the foreground), `busy{name,pgid}`, `unknown{reason}`: ask on `unknown`. The page asks with `ChannelTerminalBusy` when a person closes; it does not poll. | `T1-go.md` 2.3 |
+| **A terminal belongs to no window.** With no stream it is kept for its lease (5 minutes by default, 30 at most), then ended (`closed_by: detach-timeout`). An id is never reused while the host holds a record of it. | `../terminal-channel-protocol.md` section 8 |
+| **Reattach protocol.** Open a stream with the capability and `from_offset`; take `ready` first (reset the emulator, size, modes, replay with `onData` muted, resize); then the output, which starts exactly there: there is no duplicate to drop. | `../terminal-channel-protocol.md` sections 5 and 11 |
 | **The shell contract.** The shell starts from the environment the host was launched with, as a login shell, once (`-i -l`); the host computes nothing the shell computes; `OMNIVIEW_*`, `PLUGIN_*`, `GOWORK`, `WAILS_*`, the launching terminal's identity variables and `TMUX*` are stripped; `PWD`, `IUTF8`; `TERM`, `COLORTERM`, `TERM_PROGRAM`; a shell that cannot start answers `SHELL_UNAVAILABLE` with `tried[]` as tokens (never parse the words). | `T1-go.md` 2.8 |
 | **Errors are read by `type` or `code`, never by text.** | `T1-go.md` 2.5 |
-| **The key is not a confidentiality boundary.** Every call and event takes a terminal by its id alone; the page key guards List, Attach and Detach only. | `T2-go.md` 2.7 |
+| **The capability is the only way to a terminal.** The id opens nothing. It is no boundary against plugin code in the same page (B-112). | `../terminal-channel-protocol.md` section 1 |
 | **Producer facts are optional and typed.** A producer that says nothing is the same code path as one that says everything. | `T1.md` section "The producer's side"; `HOW-WE-WORK.md` section 11 |
 
 ## 4. Decisions that bind
@@ -204,8 +203,6 @@ The full entries, word for word, with where each stands and who owns it, are in 
 
 | ID | What | Owner |
 |---|---|---|
-| B-111 | A plugin UI in the page, or another window, can read and type into the user's local shell: every call takes the id alone and the output events are broadcast. | #693 |
-| B-110 | Terminal output grows the host's memory without bound with a healthy reader that never acknowledges (9.5 GiB in 30 s on the real host); the cause is the windowing library's event queue. A fix for the window half is #691. | #693 |
 | B-79, B-87, B-114 | A server-mode page whose events socket reconnects is a new window: window-bound state is lost or refused. Not the terminal's, but it forbids any ownership by window identity. | #693 (for terminals) |
 | B-106 | `idle` means "the shell holds the foreground": a suspended vim, a stopped job and a builtin loop read `idle` and a close kills them without a question. | #698, #694 |
 | B-107, B-108 | A call with a client id and no events socket is served as the main window; window retirement ends shells one window at a time (12.3 s for 6). | #698 |
@@ -213,7 +210,7 @@ The full entries, word for word, with where each stands and who owns it, are in 
 | B-97 | About 40 sites on the exec, logs, metric and networker lanes carry a plugin's raw error text. | #700 |
 | (no B-number) | The CodeRabbit findings of #658 that were valid and not fixed (`startDirectory`, `Delivered`, `CloseSession` timeout, the input queue's gap timer); xterm.js 6.0.0's paste, IME and WebGL gaps; W3, W6 and W8 of the reload; tests decided by time. | #698 |
 
-Closed, so you do not look for them: B-98 and B-99 (SDK #84 and #86, in v0.22.0), B-104 (#658: no host variable reaches the shell), B-113 (#690).
+Closed, so you do not look for them: B-98 and B-99 (SDK #84 and #86, in v0.22.0), B-104 (#658: no host variable reaches the shell), B-113 (#690), B-110 and B-111 (#693: a terminal is reached by its capability and its stream alone, and the calls by a bare id and the output events are deleted). Plugin UI in the same page as the holder is not contained by that: B-112.
 
 ## 6. Done and left
 
@@ -224,12 +221,12 @@ Closed, so you do not look for them: B-98 and B-99 (SDK #84 and #86, in v0.22.0)
 | Flow control; a hidden terminal keeps parsing; ordered input | **done** | T2a |
 | Reload survival, takeover, take it back, rejoin, panel restore | **done** | T2-go, T2b, T2d; seam `r3` to `r5` |
 | Find in the scrollback, context menu | **in progress** (T3a) | worktree `ui-next-t3a-terminal-find-menu` |
-| Capability on every call, a per-terminal stream (B-110, B-111) | **in progress** (backend), page not started | #693 |
+| Capability on every call, a per-terminal stream (B-110, B-111) | **done** | #693; seam `r3` to `r7` |
 | Shell integration: command marks, exit-status gutter, jump, re-run, "command finished", cwd tracking | not started | #694 |
 | Shell or profile choice, directory and environment at create, "new terminal here", title from the program, rename, restart an ended terminal | not started | #695 |
 | Links: URLs, `file:line:col`, OSC 8, open in the IDE | not started | #696 |
 | Font, cursor, scrollback, Option as Meta, bell, GPU choice, copy on select, paste warning | not started | #697 |
-| Split panes | **in progress**: the model, the layout, the sash and Split terminal are in (`status/T6-panes-model.md`, `status/T6-panes-layout.md`); focus movement by key, the saved ratios and the reload probe are not | #697 |
+| Split panes | **in progress**: the model, the layout, the sash and Split terminal are in (row T6-panes-model, row T6-panes-layout); focus movement by key, the saved ratios and the reload probe are not | #697 |
 | Terminals in the editor area | not started (the editor area does not exist) | #697 |
 | Paste sanitising, `onBinary`, create-once WebGL, IME, accessible view | not started | #698 |
 | Agent `run` tool, "last command" | not started (SDK tag first) | #699 |
@@ -276,10 +273,10 @@ env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.ch
 
 ## 9. Traps
 
-- Terminal events go to every window by id; the page key is not a secret against code in the page (B-111). Do not build a feature that assumes either is a boundary until #693 lands, and even then only against other windows and callers that guess a session id: #693 does not hide anything from plugin code that runs in the same page (B-112).
+- A capability is a boundary against other windows and callers that do not hold it. It hides nothing from plugin code that runs in the same page (B-112): do not build a feature that assumes it does.
 - A server-mode reconnect of the page's events socket is a new window; a native reload keeps its window identity. Anything keyed on a window identity fails on a reconnect.
 - The host consumes only released SDK tags. `feature/exec-v2` is not tagged: nothing in the host may pin it.
-- xterm.js is the 6.1 beta line, pinned exact in the root `package.json` (`@xterm/xterm` `6.1.0-beta.340`, `@xterm/addon-webgl` `0.20.0-beta.333`, and the fit, search, unicode11 and web-links betas of the same set; owner decision, #698 item 16, `docs/ui-next/status/T8-xterm61.md`). It carries the paste sanitising (#5716), the IME fix (#6200) and the WebGL context release (#6069). The kitty keyboard protocol stays OFF (`vtExtensions.kittyKeyboard: false`, pinned by a test).
+- xterm.js is the 6.1 beta line, pinned exact in the root `package.json` (`@xterm/xterm` `6.1.0-beta.340`, `@xterm/addon-webgl` `0.20.0-beta.333`, and the fit, search, unicode11 and web-links betas of the same set; owner decision, #698 item 16). It carries the paste sanitising (#5716), the IME fix (#6200) and the WebGL context release (#6069). The kitty keyboard protocol stays OFF (`vtExtensions.kittyKeyboard: false`, pinned by a test).
 - `ui-next/shell/panel/terminal/xtermEngine.ts` is the only file that imports `@xterm/*`; the rest is written against `engine.ts` and tested with a fake. Keep it so.
 - Read `docs/ui-next/optimisations.md` section 4 before rewriting any part of the terminal (AGENTS 14).
 - A terminal does not survive restarting the app: after a restart every saved terminal tab comes back ended and the UI never offers Reattach (owner decision, section 4).

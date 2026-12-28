@@ -24,10 +24,21 @@ describe('dispatching a keydown', () => {
   });
 
   it('reads one more entry only where a chord says it is read by the letter a key made, and never more', () => {
-    const rows = [...thousandRows().slice(0, 999), { command: 'host.search', context: 'global' as const, chord: 'Mod+K', match: 'character' as const }];
+    const rows = [
+      ...thousandRows().slice(0, 999),
+      {
+        command: 'host.search',
+        context: 'global' as const,
+        chord: 'Mod+K',
+        match: 'character' as const,
+      },
+    ];
     const keymap = createKeymap({ platform: 'mac', nativeWindow: true, defaults: rows });
     const get = vi.spyOn(Map.prototype, 'get');
-    keymap.find({ code: 'KeyV', key: 'k', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, ['global']);
+    keymap.find(
+      { code: 'KeyV', key: 'k', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+      ['global'],
+    );
     expect(get).toHaveBeenCalledTimes(2);
   });
 });

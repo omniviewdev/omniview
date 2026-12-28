@@ -13,10 +13,16 @@ const encoder = new TextEncoder();
 
 /** A key of the store the host takes (a UTF-16 unit is at most three bytes of UTF-8, so only a long key is measured). */
 export function isVisualKey(value: unknown): value is string {
-  return typeof value === 'string' && (value.length * 3 <= VISUAL_KEY_LIMIT || encoder.encode(value).byteLength <= VISUAL_KEY_LIMIT) && KEY.test(value);
+  return (
+    typeof value === 'string' &&
+    (value.length * 3 <= VISUAL_KEY_LIMIT ||
+      encoder.encode(value).byteLength <= VISUAL_KEY_LIMIT) &&
+    KEY.test(value)
+  );
 }
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * A reference a plugin handed over, read member by member once and copied into a frozen object, or the problem with it: `visual` any key, `type` a type's key (`type:`), `fallback` a glyph the kit has, `marked` whether that glyph stays in the corner of a picture. `at` names it in the problem.

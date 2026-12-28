@@ -8,7 +8,13 @@ const SHORTCUTS = new WeakMap<Keymap, Array<Map<string, string | undefined> | un
  * What a row or a tip says of a command's chord in a keymap, or `undefined` while it has none. A keymap does not change, so it is asked, and the glyphs written, once for each command: the palette lists
  * about forty commands on every key a person types in its search.
  */
-export function shortcutText(keymap: Keymap, command: string, platform: Platform, native: boolean, menu = false): string | undefined {
+export function shortcutText(
+  keymap: Keymap,
+  command: string,
+  platform: Platform,
+  native: boolean,
+  menu = false,
+): string | undefined {
   let variants = SHORTCUTS.get(keymap);
   if (variants === undefined) {
     variants = [];

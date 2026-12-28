@@ -1,5 +1,8 @@
 import type { ChipTone, IconName } from '@omniviewdev/kit';
-import type { GraphHistoryConnectionClear, GraphHistoryRemovalFailure } from '@omniviewdev/runtime/models';
+import type {
+  GraphHistoryConnectionClear,
+  GraphHistoryRemovalFailure,
+} from '@omniviewdev/runtime/models';
 import { CLEAR } from './historyWords';
 import { whenText } from './olderDetailsView';
 
@@ -47,10 +50,31 @@ export function clearViewOf(entry: GraphHistoryConnectionClear): ClearView | und
       return {
         state: 'clearing',
         mark: entry.stopping
-          ? { icon: 'loader-circle', tone: 'info', spin: true, label: CLEAR.state.stopping, word: CLEAR.state.stopping, detail: CLEAR.stopping }
+          ? {
+              icon: 'loader-circle',
+              tone: 'info',
+              spin: true,
+              label: CLEAR.state.stopping,
+              word: CLEAR.state.stopping,
+              detail: CLEAR.stopping,
+            }
           : failure === undefined
-            ? { icon: 'loader-circle', tone: 'info', spin: true, label: CLEAR.state.clearing, word: CLEAR.state.clearing, detail: CLEAR.clearing }
-            : { icon: 'pause', tone: 'warning', spin: false, label: CLEAR.state.paused, word: CLEAR.state.paused, detail: CLEAR.paused(failure) },
+            ? {
+                icon: 'loader-circle',
+                tone: 'info',
+                spin: true,
+                label: CLEAR.state.clearing,
+                word: CLEAR.state.clearing,
+                detail: CLEAR.clearing,
+              }
+            : {
+                icon: 'pause',
+                tone: 'warning',
+                spin: false,
+                label: CLEAR.state.paused,
+                word: CLEAR.state.paused,
+                detail: CLEAR.paused(failure),
+              },
         deleted,
         time: undefined,
         // A stop that waits to be delivered is not progress, so no bar: the turning mark says it is under way.

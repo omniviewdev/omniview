@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomPageContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // A connection a person disconnected is held by the host: its pages, in this window or another, are not run, say Disconnected, and offer the person's Connect. The plugin is invented (Acme).
 
@@ -23,19 +23,42 @@ function Body({ context: { route } }: { readonly context: CustomPageContextV1 })
       running -= 1;
     };
   }, [route.connection]);
-  return <label>Draft<input value={draft} onChange={(event) => {
-    setDraft(event.target.value); 
-  }} /></label>;
+  return (
+    <label>
+      Draft
+      <input
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+        }}
+      />
+    </label>
+  );
 }
 
-const contribution = acme({ pages: { ...acme().pages, board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body } } });
-const entry: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution };
+const contribution = acme({
+  pages: {
+    ...acme().pages,
+    board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body },
+  },
+});
+const entry: PluginEntry = {
+  id: 'acme',
+  name: 'Acme',
+  phase: 'ready',
+  generation: 'first',
+  contribution,
+};
 const NONE: readonly never[] = [];
 const NO_SHELLS = { subscribe: () => () => undefined, getSnapshot: () => NONE };
 
 /** The host's list of one connection, as it says it, and the starts asked of the host. */
 function host(first: Partial<StateRecord>) {
-  let record: StateRecord = { connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED', ...first };
+  let record: StateRecord = {
+    connection: { id: 'north', name: 'North' },
+    readiness: 'CONNECTED',
+    ...first,
+  };
   const heard = new Set<() => void>();
   const say = (next: Partial<StateRecord>) => {
     record = { connection: record.connection, readiness: record.readiness, ...next };
@@ -76,19 +99,33 @@ function host(first: Partial<StateRecord>) {
     });
   };
 
-  return { api, start, hold, say: (next: Partial<StateRecord>) => {
-    act(() => {
-      say(next);
-    });
-  } };
+  return {
+    api,
+    start,
+    hold,
+    say: (next: Partial<StateRecord>) => {
+      act(() => {
+        say(next);
+      });
+    },
+  };
 }
 
 function mount(connections: ConnectionsApi) {
   const props: PluginHostProps = {
-    plugins: pluginSource([entry]), inventory: 'ready', link: { plugin: 'acme', page: 'board', connection: 'north', params: {} },
-    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: NO_SHELLS }, connections,
+    plugins: pluginSource([entry]),
+    inventory: 'ready',
+    link: { plugin: 'acme', page: 'board', connection: 'north', params: {} },
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    terminals: { shells: NO_SHELLS },
+    connections,
   };
-  render(<QueryClientProvider client={new QueryClient()}><PluginHost {...props} /></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginHost {...props} />
+    </QueryClientProvider>,
+  );
 }
 
 afterEach(() => {
@@ -112,7 +149,17 @@ describe('a page of a connection a person disconnected', () => {
   });
 
   it('says why the host holds the connection itself, where its plugin keeps stopping', async () => {
-    const { api, start } = host({ readiness: 'FAILED', readinessError: { type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, code: 'PROVIDER_ERROR', detail: 'Plugin keeps stopping' }, held: true });
+    const { api, start } = host({
+      readiness: 'FAILED',
+      readinessError: {
+        type: 'omniview:resource/provider',
+        title: 'Provider operation failed',
+        status: 502,
+        code: 'PROVIDER_ERROR',
+        detail: 'Plugin keeps stopping',
+      },
+      held: true,
+    });
     mount(api);
 
     expect(await screen.findByText('Plugin keeps stopping')).toBeTruthy();
@@ -172,4 +219,3 @@ describe('a page of a connection a person disconnected', () => {
     expect(running).toBe(0);
   });
 });
-

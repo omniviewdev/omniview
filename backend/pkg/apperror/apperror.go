@@ -161,11 +161,6 @@ func WrapWithDetail(err error, errType string, status int, title, detail string)
 
 // --- Status-based constructors ---
 
-// NotFound creates a 404 error.
-func NotFound(title, detail string) *AppError {
-	return New(TypeResourceNotFound, http.StatusNotFound, title, detail)
-}
-
 // Forbidden creates a 403 error.
 func Forbidden(title, detail string) *AppError {
 	return New(TypeResourceForbidden, http.StatusForbidden, title, detail)

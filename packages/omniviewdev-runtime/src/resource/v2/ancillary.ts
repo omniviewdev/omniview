@@ -1,4 +1,3 @@
-
 /** Ancillary transport traits; finite support comes only from the qualified catalog. */
 export type Feature =
   | 'connections'
@@ -17,4 +16,3 @@ export type Feature =
 export interface FeatureSet {
   traits: readonly Feature[];
 }
-

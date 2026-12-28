@@ -19,8 +19,18 @@ export type ProgressBarProps = {
  * @category Status & feedback
  * @icon hourglass
  */
-export function ProgressBar({ label, value, valueText, paused, indeterminateMotion = 'stripe', ...rest }: ProgressBarProps) {
-  const percent = value === 'indeterminate' || Number.isNaN(value) ? undefined : Math.min(100, Math.max(0, value));
+export function ProgressBar({
+  label,
+  value,
+  valueText,
+  paused,
+  indeterminateMotion = 'stripe',
+  ...rest
+}: ProgressBarProps) {
+  const percent =
+    value === 'indeterminate' || Number.isNaN(value)
+      ? undefined
+      : Math.min(100, Math.max(0, value));
   const indeterminate = percent === undefined;
 
   return (
@@ -38,7 +48,12 @@ export function ProgressBar({ label, value, valueText, paused, indeterminateMoti
       data-ov-motion={indeterminate ? indeterminateMotion : undefined}
       data-ov-paused={paused === true ? 'true' : undefined}
     >
-      <span className={styles.fill} aria-hidden="true" data-ov-part="fill" style={{ '--_percent': percent }} />
+      <span
+        className={styles.fill}
+        aria-hidden="true"
+        data-ov-part="fill"
+        style={{ '--_percent': percent }}
+      />
     </div>
   );
 }

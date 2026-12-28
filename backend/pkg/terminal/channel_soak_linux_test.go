@@ -15,7 +15,7 @@ import (
 // THE SOAK OF THE HIDDEN-PAGE POLICY, ON A REAL CLOCK AND A REAL MINUTE.
 //
 // It runs only where TERMINAL_CHANNEL_SOAK_SECONDS is set, and that is only ever inside a Docker container started with
-// `--cpus 2` (docs/ui-next/status/T3-channel.md has the command and the numbers): a flood that runs for a minute is a CPU burner,
+// `--cpus 2`: a flood that runs for a minute is a CPU burner,
 // and the host's CPU is shared. Linux only: the process's own memory is read from /proc.
 //
 // The page never reads: the first frame of output parks in its transport for good. The stall passes in real time, two seconds,
@@ -99,7 +99,9 @@ func soak(t *testing.T, script func(gate) string, verify func(t *testing.T, s *s
 		rssBefore, rssAfter, rssAfter-rssBefore, childBefore, childAfter, childAfter-childBefore, heapBefore, heapAfter, int64(heapAfter)-int64(heapBefore))
 
 	require.NoError(t, m.CloseChannel(info.Cap))
-	got := s.retained()
+	s.outMu.Lock()
+	got := s.ring.holds()
+	s.outMu.Unlock()
 	final := s.channelStats()
 	assert.Equal(t, final.end-uint64(len(got)), final.overwritten, "overwritten is the output less what the ring holds")
 	assert.Equal(t, final.end-uint64(len(got)), final.start)

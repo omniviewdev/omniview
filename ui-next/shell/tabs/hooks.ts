@@ -31,7 +31,9 @@ export function useMountedIds(store: TabsStore): readonly TabId[] {
 
 /** Where one tab is: its route. It changes when the route does, or on a reload, never for a title. */
 export function useLocation(store: TabsStore, id: TabId | null): Location | undefined {
-  return useTabsSelector(store, (state) => (id === null ? undefined : store.selectors.location(state, id)));
+  return useTabsSelector(store, (state) =>
+    id === null ? undefined : store.selectors.location(state, id),
+  );
 }
 
 /** The status bar's path: the tab on screen, root first. */
@@ -41,5 +43,7 @@ export function useBreadcrumb(store: TabsStore): Breadcrumb | undefined {
 
 /** Whether the tab on screen has an earlier (or later) page in its own history: the model's own answer, read again whenever the snapshot changes. */
 export function useCanGo(store: TabsStore, direction: 'back' | 'forward'): boolean {
-  return useTabsSelector(store, () => (direction === 'back' ? store.canBack() : store.canForward()));
+  return useTabsSelector(store, () =>
+    direction === 'back' ? store.canBack() : store.canForward(),
+  );
 }

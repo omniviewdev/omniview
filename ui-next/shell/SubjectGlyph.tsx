@@ -1,4 +1,10 @@
-import { Icon, ResourceGlyph, isIconName, type IconName, type KindTileTone } from '@omniviewdev/kit';
+import {
+  Icon,
+  ResourceGlyph,
+  isIconName,
+  type IconName,
+  type KindTileTone,
+} from '@omniviewdev/kit';
 import { useWatchedVisual } from '@omniviewdev/runtime/ui/v2';
 import { useMemo } from 'react';
 import type { VisualSubject } from './core/tabs';
@@ -10,13 +16,15 @@ import type { VisualSubject } from './core/tabs';
 /** What draws when a subject names no glyph of its own, or one the kit does not have: a name that is data from outside never throws in a strip. */
 const FALLBACK_GLYPH: IconName = 'box';
 
-const glyphOf = (name: string | undefined, instead: IconName): IconName => (name !== undefined && isIconName(name) ? name : instead);
+const glyphOf = (name: string | undefined, instead: IconName): IconName =>
+  name !== undefined && isIconName(name) ? name : instead;
 
 /**
  * The key a surface asks the host to keep up to date: a resource's own (`res:`), or that of something that is none yet (`like:`). The visuals of types, connections and folders reach every window without being asked for, so a row that shows one asks for nothing (a Watch for each
  * of them would cost a call, and a place in the window's budget of watched keys, for what the window has already).
  */
-const watchable = (key: string | undefined): string | undefined => (key?.startsWith('res:') === true || key?.startsWith('like:') === true ? key : undefined);
+const watchable = (key: string | undefined): string | undefined =>
+  key?.startsWith('res:') === true || key?.startsWith('like:') === true ? key : undefined;
 
 type SubjectGlyphProps = {
   /** What the surface draws when the subject has nothing of its own: the page's glyph, the kind's. */
@@ -29,7 +37,16 @@ type SubjectGlyphProps = {
 /** The resource itself: its own visual, else its type's, else its glyph. A page's tab and a row of the palette draw it, in the place their own glyph had. */
 export function SubjectGlyph({ icon, subject, tone, size = 16 }: SubjectGlyphProps) {
   useWatchedVisual(watchable(subject?.visual));
-  return <ResourceGlyph visual={subject?.visual} type={subject?.type} fallback={glyphOf(subject?.fallback, icon)} marked={subject?.marked} tone={tone} size={size} />;
+  return (
+    <ResourceGlyph
+      visual={subject?.visual}
+      type={subject?.type}
+      fallback={glyphOf(subject?.fallback, icon)}
+      marked={subject?.marked}
+      tone={tone}
+      size={size}
+    />
+  );
 }
 
 type SessionGlyphProps = {
@@ -44,6 +61,13 @@ export function SessionGlyph({ icon, subject }: SessionGlyphProps) {
   const visual = subject?.visual;
   const type = subject?.type;
   const fallback = subject === undefined ? undefined : glyphOf(subject.fallback, FALLBACK_GLYPH);
-  const badge = useMemo(() => (fallback === undefined ? undefined : { visual, type, fallback }), [visual, type, fallback]);
-  return badge === undefined ? <Icon name={icon} /> : <ResourceGlyph fallback={icon} size={16} badge={badge} />;
+  const badge = useMemo(
+    () => (fallback === undefined ? undefined : { visual, type, fallback }),
+    [visual, type, fallback],
+  );
+  return badge === undefined ? (
+    <Icon name={icon} />
+  ) : (
+    <ResourceGlyph fallback={icon} size={16} badge={badge} />
+  );
 }

@@ -10,13 +10,24 @@ export type Remembered = { readonly element: HTMLElement | null };
 /** What has the focus now, if it is an element the user can come back to: not the body, which is where the focus is when nothing has it. */
 export function rememberFocus(): Remembered {
   const { activeElement } = document;
-  return { element: activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement ? activeElement : null };
+  return {
+    element:
+      activeElement instanceof HTMLElement &&
+      activeElement !== document.body &&
+      activeElement !== document.documentElement
+        ? activeElement
+        : null,
+  };
 }
 
 /** Gives lost focus back to the remembered element, or to the page when that element cannot take focus. It leaves an intentional transfer to another element alone. */
 export function restoreFocus({ element }: Remembered): void {
   const { activeElement } = document;
-  if (activeElement !== null && activeElement !== document.body && activeElement !== document.documentElement) {
+  if (
+    activeElement !== null &&
+    activeElement !== document.body &&
+    activeElement !== document.documentElement
+  ) {
     return;
   }
 

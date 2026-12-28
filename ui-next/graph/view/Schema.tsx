@@ -1,4 +1,16 @@
-import { Badge, Chip, GraphCanvas, InspectorPanel, parseInstant, ResourceChip, Text, type GraphLegend, type IconName, type InspectorPanelProps, type InspectorPanelRow } from '@omniviewdev/kit';
+import {
+  Badge,
+  Chip,
+  GraphCanvas,
+  InspectorPanel,
+  parseInstant,
+  ResourceChip,
+  Text,
+  type GraphLegend,
+  type IconName,
+  type InspectorPanelProps,
+  type InspectorPanelRow,
+} from '@omniviewdev/kit';
 import type { GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { connectionVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -6,10 +18,27 @@ import { copyToClipboard } from '../../shell/panel/logs/clipboard';
 import { bytesText } from '../../shell/settings/view/compactionCost';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { connectionName, type Say } from '../core/present';
-import { factsOf, joinsOfKind, labelKeysOf, MORE_KINDS, ringLabelsOf, type KindJoin, type SchemaKind, type SchemaMap } from '../core/schema';
+import {
+  factsOf,
+  joinsOfKind,
+  labelKeysOf,
+  MORE_KINDS,
+  ringLabelsOf,
+  type KindJoin,
+  type SchemaKind,
+  type SchemaMap,
+} from '../core/schema';
 import { spanText } from '../core/time';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { ACCESS, CANVAS, CONNECTION, relationshipSense, relationshipTitle, SCHEMA, typeStateLabel } from '../words';
+import {
+  ACCESS,
+  CANVAS,
+  CONNECTION,
+  relationshipSense,
+  relationshipTitle,
+  SCHEMA,
+  typeStateLabel,
+} from '../words';
 import { Recording, RecordingStatus } from './Explorer';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
@@ -54,7 +83,14 @@ export function SchemaCanvas({ model, state }: Props) {
     case 'ready': {
       const { map } = view;
       if (map.nodes.length === 0) {
-        return <GraphCanvas state="empty" label={SCHEMA.label(0, 0)} icon={ACCESS.starting.icon} title={ACCESS.starting.title} />;
+        return (
+          <GraphCanvas
+            state="empty"
+            label={SCHEMA.label(0, 0)}
+            icon={ACCESS.starting.icon}
+            title={ACCESS.starting.title}
+          />
+        );
       }
 
       return (
@@ -94,17 +130,39 @@ function connectionRows(state: GraphSnapshot, say: Say): readonly InspectorPanel
     return [];
   }
 
-  const facts = factsOf({ recording: access.recording, historyStart: access.historyStart, map: schema.view.kind === 'ready' ? schema.view.map : undefined, usedBytes: schema.usedBytes, updates: schema.updates });
-  const counted = (held: { readonly count: number; readonly atLeast: boolean } | undefined): string | undefined => (held === undefined ? undefined : `${SCHEMA.count(held.count)}${held.atLeast ? '+' : ''}`);
+  const facts = factsOf({
+    recording: access.recording,
+    historyStart: access.historyStart,
+    map: schema.view.kind === 'ready' ? schema.view.map : undefined,
+    usedBytes: schema.usedBytes,
+    updates: schema.updates,
+  });
+  const counted = (
+    held: { readonly count: number; readonly atLeast: boolean } | undefined,
+  ): string | undefined =>
+    held === undefined ? undefined : `${SCHEMA.count(held.count)}${held.atLeast ? '+' : ''}`;
   const start = facts.since === undefined ? undefined : parseInstant(facts.since);
   const now = parseInstant(state.now);
   const rows: Array<readonly [string, string | undefined]> = [
-    [SCHEMA.connection.since, facts.since === undefined ? undefined : start === undefined || now === undefined || now < start ? say.moment(facts.since) : SCHEMA.connection.sinceValue(say.moment(facts.since), spanText(now - start))],
+    [
+      SCHEMA.connection.since,
+      facts.since === undefined
+        ? undefined
+        : start === undefined || now === undefined || now < start
+          ? say.moment(facts.since)
+          : SCHEMA.connection.sinceValue(say.moment(facts.since), spanText(now - start)),
+    ],
     [SCHEMA.connection.kinds, facts.kinds === undefined ? undefined : SCHEMA.count(facts.kinds)],
     [SCHEMA.connection.resources, counted(facts.resources)],
     [SCHEMA.connection.relationships, counted(facts.relationships)],
-    [SCHEMA.connection.disk, facts.usedBytes === undefined ? undefined : bytesText(facts.usedBytes)],
-    [SCHEMA.connection.updates, facts.updates === undefined ? undefined : SCHEMA.connection[facts.updates].label],
+    [
+      SCHEMA.connection.disk,
+      facts.usedBytes === undefined ? undefined : bytesText(facts.usedBytes),
+    ],
+    [
+      SCHEMA.connection.updates,
+      facts.updates === undefined ? undefined : SCHEMA.connection[facts.updates].label,
+    ],
   ];
   return rows.flatMap(([label, value]) => (value === undefined ? [] : [{ label, value }]));
 }
@@ -128,7 +186,18 @@ function Recent({ state }: { readonly state: GraphSnapshot }) {
               kind={state.kindName(address.type)}
               type={typeVisualKey(address.provider, address.type)}
               icon="box"
-              to={{ page: GRAPH_PAGE, params: paramsOf({ plugin: state.request.plugin, connection: state.request.connection, resource: address, at: undefined, depth: undefined, compare: undefined, view: 'explore' }) }}
+              to={{
+                page: GRAPH_PAGE,
+                params: paramsOf({
+                  plugin: state.request.plugin,
+                  connection: state.request.connection,
+                  resource: address,
+                  at: undefined,
+                  depth: undefined,
+                  compare: undefined,
+                  view: 'explore',
+                }),
+              }}
             >
               {address.id}
             </ResourceChip>
@@ -151,7 +220,14 @@ function ConnectionCard({ state, say }: { readonly state: GraphSnapshot; readonl
     <InspectorPanel
       title={connectionName(state)}
       icon="server"
-      {...(current === undefined ? {} : { visual: { visual: connectionVisualKey(current.plugin, current.key), fallback: 'server' as const } })}
+      {...(current === undefined
+        ? {}
+        : {
+            visual: {
+              visual: connectionVisualKey(current.plugin, current.key),
+              fallback: 'server' as const,
+            },
+          })}
       stateMark={<RecordingStatus state={state} />}
       rows={connectionRows(state, say)}
     >
@@ -163,7 +239,9 @@ function ConnectionCard({ state, say }: { readonly state: GraphSnapshot; readonl
 // ---- The card of a kind ----
 
 /** What a kind is doing, as the role of the status under its name: starting is progress, and the rest are as the rail's list of what is recorded draws them. A kind that is recorded has the dot, as the rail's connection has, and is not here. */
-const KIND_ROLES: Readonly<Record<Exclude<GraphHistoryTypeState, 'recording'>, 'progress' | 'attention' | 'stopped'>> = {
+const KIND_ROLES: Readonly<
+  Record<Exclude<GraphHistoryTypeState, 'recording'>, 'progress' | 'attention' | 'stopped'>
+> = {
   starting: 'progress',
   interrupted: 'attention',
   stopped: 'stopped',
@@ -173,44 +251,85 @@ const KIND_ROLES: Readonly<Record<Exclude<GraphHistoryTypeState, 'recording'>, '
   unsupportedScope: 'stopped',
 };
 
-const JOIN_GLYPHS: Readonly<Record<KindJoin['direction'], IconName>> = { out: 'arrow-right', in: 'arrow-left', none: 'minus' };
+const JOIN_GLYPHS: Readonly<Record<KindJoin['direction'], IconName>> = {
+  out: 'arrow-right',
+  in: 'arrow-left',
+  none: 'minus',
+};
 
 /** One way the kind is joined to another: which end of the relationship the kind is (a glyph with its name), the relationship in the words of that end, the other kind and how many there are. */
-function JoinRow({ join, state, map }: { readonly join: KindJoin; readonly state: GraphSnapshot; readonly map: SchemaMap }) {
+function JoinRow({
+  join,
+  state,
+  map,
+}: {
+  readonly join: KindJoin;
+  readonly state: GraphSnapshot;
+  readonly map: SchemaMap;
+}) {
   const other = map.byToken.get(join.other);
   const name = other?.name ?? state.kindName(join.other);
-  const word = join.direction === 'none' ? relationshipTitle(join.type) : relationshipSense(join.type, join.direction === 'out' ? 'out' : 'up');
+  const word =
+    join.direction === 'none'
+      ? relationshipTitle(join.type)
+      : relationshipSense(join.type, join.direction === 'out' ? 'out' : 'up');
   const { provider } = state.query;
   return (
     <li className={styles.relation}>
-      <Badge icon={JOIN_GLYPHS[join.direction]} label={SCHEMA.kind[join.direction]} focusable={false} />
+      <Badge
+        icon={JOIN_GLYPHS[join.direction]}
+        label={SCHEMA.kind[join.direction]}
+        focusable={false}
+      />
       <span className={styles.relationWord}>{word}</span>
-      <ResourceChip kind={SCHEMA.key.kind} {...(provider === '' ? {} : { type: typeVisualKey(provider, join.other) })} icon="box">
+      <ResourceChip
+        kind={SCHEMA.key.kind}
+        {...(provider === '' ? {} : { type: typeVisualKey(provider, join.other) })}
+        icon="box"
+      >
         {name}
       </ResourceChip>
-      <span className={styles.joinCount}>{`${SCHEMA.count(join.count)}${join.atLeast ? '+' : ''}`}</span>
+      <span
+        className={styles.joinCount}
+      >{`${SCHEMA.count(join.count)}${join.atLeast ? '+' : ''}`}</span>
     </li>
   );
 }
 
-function KindCard({ model, state, kind, map }: Props & { readonly kind: SchemaKind; readonly map: SchemaMap }) {
+function KindCard({
+  model,
+  state,
+  kind,
+  map,
+}: Props & { readonly kind: SchemaKind; readonly map: SchemaMap }) {
   const { schema } = state;
   const announce = useMaybeNotices()?.announcer.polite.announce;
   const joins = joinsOfKind(map.joins, kind.token);
   const keys = labelKeysOf(schema.labelKeys.carriers, kind.token);
   const { provider } = state.query;
-  const status: InspectorPanelProps['status'] = kind.referred || kind.state === undefined || kind.state === 'recording' ? undefined : { role: KIND_ROLES[kind.state], label: typeStateLabel(kind.state) };
+  const status: InspectorPanelProps['status'] =
+    kind.referred || kind.state === undefined || kind.state === 'recording'
+      ? undefined
+      : { role: KIND_ROLES[kind.state], label: typeStateLabel(kind.state) };
   // The dot is Recording, and the dotted ring a kind that a relationship only names, as on the map; every other state is a status.
-  const mark = kind.referred ? <Marks marks={[{ icon: 'circle-dashed', label: SCHEMA.referred }]} /> : kind.state === 'recording' ? <Recording>{CONNECTION.recording}</Recording> : undefined;
+  const mark = kind.referred ? (
+    <Marks marks={[{ icon: 'circle-dashed', label: SCHEMA.referred }]} />
+  ) : kind.state === 'recording' ? (
+    <Recording>{CONNECTION.recording}</Recording>
+  ) : undefined;
   const rows: InspectorPanelRow[] = [
     { label: SCHEMA.kind.token, value: kind.token, mono: true, copyLabel: SCHEMA.kind.copyToken },
-    ...(kind.referred || kind.state === 'starting' ? [] : [{ label: SCHEMA.kind.count, value: SCHEMA.count(kind.count) }]),
+    ...(kind.referred || kind.state === 'starting'
+      ? []
+      : [{ label: SCHEMA.kind.count, value: SCHEMA.count(kind.count) }]),
   ];
   return (
     <InspectorPanel
       title={kind.name}
       icon="box"
-      {...(provider === '' ? {} : { visual: { type: typeVisualKey(provider, kind.token), fallback: 'box' as const } })}
+      {...(provider === ''
+        ? {}
+        : { visual: { type: typeVisualKey(provider, kind.token), fallback: 'box' as const } })}
       status={status}
       stateMark={mark}
       rows={rows}
@@ -261,6 +380,13 @@ function KindCard({ model, state, kind, map }: Props & { readonly kind: SchemaKi
 export function SchemaCards({ model, state, say }: Props & { readonly say: Say }) {
   const { schema } = state;
   const map = schema.view.kind === 'ready' ? schema.view.map : undefined;
-  const kind = map === undefined || schema.selected === undefined ? undefined : map.byToken.get(schema.selected);
-  return map === undefined || kind === undefined ? <ConnectionCard state={state} say={say} /> : <KindCard model={model} state={state} kind={kind} map={map} />;
+  const kind =
+    map === undefined || schema.selected === undefined
+      ? undefined
+      : map.byToken.get(schema.selected);
+  return map === undefined || kind === undefined ? (
+    <ConnectionCard state={state} say={say} />
+  ) : (
+    <KindCard model={model} state={state} kind={kind} map={map} />
+  );
 }

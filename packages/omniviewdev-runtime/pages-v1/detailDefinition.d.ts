@@ -46,7 +46,11 @@ export type DetailPageDefinition = {
   /** The kind of object, spelled as the platform spells it ("Item"): the second part of the tab's title and the word of the page's states. */
   readonly kind: string;
   /** The tile of the kind, before the heading: it differs by kind (design 13 GL1). `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
-  readonly tile: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined };
+  readonly tile: {
+    readonly icon: IconName;
+    readonly tone?: KindTileTone | undefined;
+    readonly type?: string | undefined;
+  };
   readonly identity: DetailIdentity;
   /**
    * The list the object is read from: the crumb above it in the back path, and the sidebar entry that stays selected while the object is open. `page` is one of the
@@ -79,10 +83,20 @@ export type DetailPageDefinition = {
 export type DetailState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
+  | {
+      readonly kind: 'not-found';
+      readonly title?: string | undefined;
+      readonly message?: string | undefined;
+    }
   | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
   /** `retry` and `reread` are as those of a list (`ListSourceState`). */
-  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
+  | {
+      readonly kind: 'failed';
+      readonly traceId?: string;
+      readonly message?: string | undefined;
+      readonly retry?: (() => void) | undefined;
+      readonly reread?: (() => void) | undefined;
+    };
 
 /** Where a section sits: the object's own content in the main column, usage and metadata in the aside (design 13 OVW1). The aside stacks under the main column in a narrow page. */
 export type DetailPlacement = 'main' | 'aside';
@@ -101,7 +115,13 @@ export type DetailSectionBase = {
   /** A muted count after the heading ("3"). */
   readonly count?: number | undefined;
   /** One command at the end of the heading ("View all"). The plugin's callback hears of it. */
-  readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
+  readonly action?:
+    | {
+        readonly label: string;
+        readonly icon?: IconName | undefined;
+        readonly onSelect: () => void;
+      }
+    | undefined;
   /** The order in its column, lowest first; sections of one priority keep the order they were given in. Default 50. */
   readonly priority?: number | undefined;
   /** Ids of the checks whose findings of this object the section already says ("acme/widget.stopped"): the page's Findings section leaves them out while this section is on screen. Only checks of the page's own plugin count. */
@@ -345,7 +365,17 @@ export type DetailBarSection = DetailSectionBase & {
  * A section of the Overview. A table's rows are of one type the plugin knows and the page does not, so a section of any row type is held under the one erased type here, as a
  * contribution's pages are (`PageV1`): each section is typed with its rows where the plugin writes it (`satisfies DetailTableSection<Row>`).
  */
-export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
+export type DetailSection =
+  | DetailKvSection
+  | DetailTableSection<any>
+  | DetailTagsSection
+  | DetailListSection
+  | DetailStatsSection
+  | DetailMetersSection
+  | DetailBarSection
+  | DetailChartSection
+  | DetailBucketsSection
+  | DetailDonutSection;
 
 /**
  * Something that happened to the object, at a moment or over a span: a release, a container that ended, a maintenance window. Each chart of the Overview draws the ones in its time, as a dashed line or a band with its words under the plot, so a
@@ -365,7 +395,10 @@ export type DetailEvent = {
 };
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
-export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type DetailOutlet = {
+  readonly point: string;
+  readonly context: Readonly<Record<string, unknown>>;
+};
 
 /**
  * What a tab shows. The Overview is typed data the page lays out; any other tab is the plugin's own content, drawn as given. `kind: 'overview'` here is the typed content of a TAB, which any tab of a detail page or of an overview page may hold: it is neither the kind of an overview PAGE (`OverviewPageV1`) nor the id of a tab
@@ -373,24 +406,24 @@ export type DetailOutlet = { readonly point: string; readonly context: Readonly<
  */
 export type DetailTabContent =
   | {
-    readonly kind: 'overview';
-    /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
-    readonly sections: readonly DetailSection[];
-    /**
-     * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time, by when they ended, and says when it left some out. One with no id, no label or no valid time is left out, as is a
-     * second one of an id, and the others are drawn. The page reads the first 10,000. Give the list with the sections, since its labels take a line under each chart; keep it between renders while it is the same, and give a new one when it changes. A host that does not know the member draws the charts without them,
-     * so say nothing here alone.
-     */
-    readonly events?: readonly DetailEvent[] | undefined;
-    /** The host draws admitted sections after this Overview's owner sections, in its main column. */
-    readonly outlets?: readonly DetailOutlet[] | undefined;
-  }
+      readonly kind: 'overview';
+      /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
+      readonly sections: readonly DetailSection[];
+      /**
+       * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time, by when they ended, and says when it left some out. One with no id, no label or no valid time is left out, as is a
+       * second one of an id, and the others are drawn. The page reads the first 10,000. Give the list with the sections, since its labels take a line under each chart; keep it between renders while it is the same, and give a new one when it changes. A host that does not know the member draws the charts without them,
+       * so say nothing here alone.
+       */
+      readonly events?: readonly DetailEvent[] | undefined;
+      /** The host draws admitted sections after this Overview's owner sections, in its main column. */
+      readonly outlets?: readonly DetailOutlet[] | undefined;
+    }
   | {
-    readonly kind: 'custom';
-    readonly content: ReactNode;
-    /** Fill the remaining page height. The content owns its own scrolling. */
-    readonly fill?: boolean | undefined;
-  };
+      readonly kind: 'custom';
+      readonly content: ReactNode;
+      /** Fill the remaining page height. The content owns its own scrolling. */
+      readonly fill?: boolean | undefined;
+    };
 
 /** The object, as the page draws it: the header, the counts of the tabs, and what each tab shows. A function of the object alone. */
 export type DetailView = {

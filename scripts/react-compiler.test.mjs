@@ -14,12 +14,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const config = await resolveConfig({
-  configFile: path.join(root, 'vite.config.ts'),
-  configLoader: 'runner',
-  root,
-  server: { hmr: false },
-}, 'serve', 'test');
+const config = await resolveConfig(
+  {
+    configFile: path.join(root, 'vite.config.ts'),
+    configLoader: 'runner',
+    root,
+    server: { hmr: false },
+  },
+  'serve',
+  'test',
+);
 const compiler = config.plugins.find((plugin) => plugin.name === 'vite:react-babel');
 assert.ok(compiler?.transform, 'load the actual configured React transform');
 
@@ -46,9 +50,16 @@ export function BuiltPanel({ label }) {
 `;
 
 function transform(code, filename) {
-  return compiler.transform.handler.call({
-    error(error) { throw new Error(error.message, { cause: error.cause }); },
-  }, code, filename, { ssr: false });
+  return compiler.transform.handler.call(
+    {
+      error(error) {
+        throw new Error(error.message, { cause: error.cause });
+      },
+    },
+    code,
+    filename,
+    { ssr: false },
+  );
 }
 
 for (const filename of [
@@ -61,17 +72,25 @@ for (const filename of [
   test(`actual compiled source renders its supplied label: ${filename}`, async () => {
     const result = await transform(component, path.join(root, filename));
     assert.ok(result, 'source reaches the compiler');
-    const executable = await lowerJSX(result.code, { loader: 'tsx', jsx: 'automatic', format: 'cjs' });
+    const executable = await lowerJSX(result.code, {
+      loader: 'tsx',
+      jsx: 'automatic',
+      format: 'cjs',
+    });
     const module = { exports: {} };
     // Resolve both compiler-runtime and jsx-runtime through the same installed
     // React instance used by createElement and the real server renderer.
     new Function('module', 'exports', 'require', executable.code)(module, module.exports, require);
     assert.equal(
-      renderToStaticMarkup(createElement(module.exports.SourcePanel, { label: 'Source & runtime' })),
+      renderToStaticMarkup(
+        createElement(module.exports.SourcePanel, { label: 'Source & runtime' }),
+      ),
       '<span>Source &amp; runtime</span>',
     );
     assert.equal(
-      renderToStaticMarkup(createElement(module.exports.SourcePanel, { label: 'Different <label>' })),
+      renderToStaticMarkup(
+        createElement(module.exports.SourcePanel, { label: 'Different <label>' }),
+      ),
       '<span>Different &lt;label&gt;</span>',
     );
   });
@@ -98,7 +117,10 @@ test('the production compiler skips test fixtures but not adjacent components', 
 });
 
 test('actual compiler source admission does not match a sibling root prefix', async () => {
-  assert.equal(await transform(component, path.join(`${root}-other`, 'ui/SourcePanel.tsx')), undefined);
+  assert.equal(
+    await transform(component, path.join(`${root}-other`, 'ui/SourcePanel.tsx')),
+    undefined,
+  );
 });
 
 test('managed React transforms survive a Vite restart without freezing Refresh, maps or edits', async (t) => {
@@ -110,7 +132,9 @@ test('managed React transforms survive a Vite restart without freezing Refresh, 
   await writeFile(lock, 'first');
   let calls = 0;
   async function run(source, hmr = true) {
-    const plugins = react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } });
+    const plugins = react({
+      babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
+    });
     const hook = plugins.find((plugin) => plugin.name === 'vite:react-babel').transform;
     const compile = hook.handler;
     hook.handler = function (...args) {
@@ -118,15 +142,21 @@ test('managed React transforms survive a Vite restart without freezing Refresh, 
       return compile.apply(this, args);
     };
     const server = await createServer({
-      configFile, root: path.join(root, 'ui-next'),
+      configFile,
+      root: path.join(root, 'ui-next'),
       cacheDir: path.join(owned, 'node_modules', '.vite'),
       server: { middlewareMode: true, watch: null, ws: false, hmr, preTransformRequests: false },
       optimizeDeps: { noDiscovery: true, include: [] },
       plugins: [
         {
           name: 'fixture',
-          resolveId(id) { if (id === '/SourcePanel.tsx') return normalizePath(path.join(root, 'ui-next/SourcePanel.tsx')); },
-          load(id) { if (id.endsWith('/SourcePanel.tsx')) return source; },
+          resolveId(id) {
+            if (id === '/SourcePanel.tsx')
+              return normalizePath(path.join(root, 'ui-next/SourcePanel.tsx'));
+          },
+          load(id) {
+            if (id.endsWith('/SourcePanel.tsx')) return source;
+          },
         },
         ...cacheHostReact(plugins, owned),
       ],

@@ -40,12 +40,9 @@ const sheet = `@layer ov.tokens {
 // The generator type-checks every report: seconds on a loaded machine. The limit only stops a hang.
 describe('the CSS surface of the kit', { timeout: 120_000 }, () => {
   it('lists each declared token once, and the plugin layer, and nothing that is only used', () => {
-    expect([...cssItems(sheet, '@layer ov.base, ov.plugin, ov.components;').keys].sort()).toStrictEqual([
-      'layer:ov.plugin',
-      'token:--ov-gap',
-      'token:--ov-ink',
-      'token:--ov-wide',
-    ]);
+    expect(
+      [...cssItems(sheet, '@layer ov.base, ov.plugin, ov.components;').keys].sort(),
+    ).toStrictEqual(['layer:ov.plugin', 'token:--ov-gap', 'token:--ov-ink', 'token:--ov-wide']);
   });
 
   it.each([
@@ -58,21 +55,41 @@ describe('the CSS surface of the kit', { timeout: 120_000 }, () => {
 
   it('starts a surface with no history at revision 0, and gives a new token the next revision', () => {
     const path = 'backend/internal/contractindex/snapshots/host__css-tokens@1.json';
-    const read = (from: Repository): Snapshot => JSON.parse(generate(from).get(path) ?? '{}') as Snapshot;
-    const without: Repository = { ...repository, read: (name) => (name === path ? undefined : repository.read(name)) };
+    const read = (from: Repository): Snapshot =>
+      JSON.parse(generate(from).get(path) ?? '{}') as Snapshot;
+    const without: Repository = {
+      ...repository,
+      read: (name) => (name === path ? undefined : repository.read(name)),
+    };
     const first = read(without);
     expect(first.revision).toBe(0);
     expect(first.items.filter(({ since }) => since !== 0)).toStrictEqual([]);
 
-    const added = withFile(tokens, (text) => text.replace(/^\s*--ov-radius-mark:.*$/m, '$&\n    --ov-added: 1px;\n    --ov-plugin-added: 1px;\n    /* --ov-commented: 1px; */'));
-    const next = read({ ...added, read: (name) => (name === path ? JSON.stringify(first) : added.read(name)) });
+    const added = withFile(tokens, (text) =>
+      text.replace(
+        /^\s*--ov-radius-mark:.*$/m,
+        '$&\n    --ov-added: 1px;\n    --ov-plugin-added: 1px;\n    /* --ov-commented: 1px; */',
+      ),
+    );
+    const next = read({
+      ...added,
+      read: (name) => (name === path ? JSON.stringify(first) : added.read(name)),
+    });
     expect(next.revision).toBe(1);
-    expect(next.items.filter(({ since }) => since !== 0)).toStrictEqual([{ key: 'token:--ov-added', since: 1 }]);
+    expect(next.items.filter(({ since }) => since !== 0)).toStrictEqual([
+      { key: 'token:--ov-added', since: 1 },
+    ]);
     expect(next.items).toHaveLength(first.items.length + 1);
   });
 
   it('refuses the removal of a token, and of the plugin layer', () => {
-    expect(() => generate(withFile(tokens, (text) => text.replaceAll(/^\s*--ov-radius-mark:.*\n/gm, '')))).toThrow('token:--ov-radius-mark from host/css-tokens@1');
-    expect(() => generate(withFile(layers, (text) => text.replace('ov.plugin, ov.components', 'ov.components')))).toThrow('ov.plugin');
+    expect(() =>
+      generate(withFile(tokens, (text) => text.replaceAll(/^\s*--ov-radius-mark:.*\n/gm, ''))),
+    ).toThrow('token:--ov-radius-mark from host/css-tokens@1');
+    expect(() =>
+      generate(
+        withFile(layers, (text) => text.replace('ov.plugin, ov.components', 'ov.components')),
+      ),
+    ).toThrow('ov.plugin');
   });
 });

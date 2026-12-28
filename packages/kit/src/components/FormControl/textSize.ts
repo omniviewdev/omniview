@@ -18,7 +18,12 @@ export function textSize(text: string): TextSize {
       }
     } else if (code < 0x800) {
       bytes += 2;
-    } else if (code >= 0xd800 && code < 0xdc00 && index + 1 < text.length && (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00) {
+    } else if (
+      code >= 0xd800 &&
+      code < 0xdc00 &&
+      index + 1 < text.length &&
+      (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00
+    ) {
       bytes += 4;
       index += 1;
     } else {
@@ -30,7 +35,8 @@ export function textSize(text: string): TextSize {
 }
 
 /** A text as a textarea holds it: every line ending is one line feed. */
-export const normalised = (text: string): string => text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+export const normalised = (text: string): string =>
+  text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
 const count = (value: number) => value.toLocaleString('en-US');
 
@@ -49,12 +55,20 @@ export function describeSize({ lines, bytes }: TextSize, maxBytes: number | unde
  * text would be, and by how much it would pass. A paste that would is refused whole and never cut, because a key or a certificate that lost its end is worse than
  * none. `undefined` when it fits. Line endings count as the one line feed a textarea holds.
  */
-export function pasteRefusal(current: string, from: number, to: number, text: string, maxBytes: number | undefined): string | undefined {
+export function pasteRefusal(
+  current: string,
+  from: number,
+  to: number,
+  text: string,
+  maxBytes: number | undefined,
+): string | undefined {
   if (maxBytes === undefined) {
     return undefined;
   }
 
   const pasted = textSize(normalised(text)).bytes;
   const result = textSize(current).bytes - textSize(current.slice(from, to)).bytes + pasted;
-  return result > maxBytes ? `Paste refused: ${count(pasted)} ${pasted === 1 ? 'byte' : 'bytes'} would make ${count(result)} of ${count(maxBytes)} bytes, ${count(result - maxBytes)} over. Nothing was pasted.` : undefined;
+  return result > maxBytes
+    ? `Paste refused: ${count(pasted)} ${pasted === 1 ? 'byte' : 'bytes'} would make ${count(result)} of ${count(maxBytes)} bytes, ${count(result - maxBytes)} over. Nothing was pasted.`
+    : undefined;
 }

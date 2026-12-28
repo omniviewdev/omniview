@@ -48,7 +48,9 @@ export function valuesOf(ids: readonly unknown[], one: boolean): readonly string
 }
 
 function validIn(ids: readonly unknown[]): string[] {
-  return ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_VALUE_LENGTH);
+  return ids.filter(
+    (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_VALUE_LENGTH,
+  );
 }
 
 // Code units, not the locale: the order of what is stored must be the same in every window, for every person.
@@ -61,12 +63,21 @@ export type ScopeSelectionStore = {
    * What is chosen of each of `dimensions` (a plugin's declared ones) in a connection: one entry for each, in their order, `{ match: 'any' }` for one nothing was chosen of. The same array until one of its entries changes,
    * whichever array of dimensions asks; an entry is the same object until its choice changes. A dimension that takes one answers one value, whatever was saved for it.
    */
-  readonly get: (plugin: string, connection: string, dimensions: readonly ScopeDimensionV1[]) => readonly ScopeSelectionV1[];
+  readonly get: (
+    plugin: string,
+    connection: string,
+    dimensions: readonly ScopeDimensionV1[],
+  ) => readonly ScopeSelectionV1[];
   /**
    * Chooses `ids` of a dimension of a connection. `[]` is every value. A dimension that takes one keeps the last id. Answers whether the choice stands as it was asked: `true` for one made, for the one held and for one taken away, `false` for one that is refused (more than 256
    * different values, or a new choice when the window keeps 512): the choice held stays. The store's listeners are told of what changed and of nothing else, so the one who asked is the one who says a refusal.
    */
-  readonly set: (plugin: string, connection: string, dimension: ScopeDimensionV1, ids: readonly string[]) => boolean;
+  readonly set: (
+    plugin: string,
+    connection: string,
+    dimension: ScopeDimensionV1,
+    ids: readonly string[],
+  ) => boolean;
   /** Lets go of what is cached for a connection that is gone (the answers `get` gave). The choice itself stays: it is saved, and the connection may come back. */
   readonly forget: (plugin: string, connection: string) => void;
   /** Called after every change of a choice. Answers the function that stops it. */
@@ -77,9 +88,11 @@ export type ScopeSelectionStore = {
 
 type Held = SavedChoice & { readonly selection: ScopeSelectionV1 };
 
-const connectionKey = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
+const connectionKey = (plugin: string, connection: string): string =>
+  JSON.stringify([plugin, connection]);
 
-const keyOf = (plugin: string, connection: string, dimension: string): string => JSON.stringify([plugin, connection, dimension]);
+const keyOf = (plugin: string, connection: string, dimension: string): string =>
+  JSON.stringify([plugin, connection, dimension]);
 
 /** A store that starts from the choices that were saved (already believed: `restoreScopes`). */
 export function createScopeSelection(initial: readonly SavedChoice[] = []): ScopeSelectionStore {
@@ -93,7 +106,13 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
   for (const choice of initial) {
     const values = valuesOf(choice.values, false);
     if (values.length > 0) {
-      held.set(keyOf(choice.plugin, choice.connection, choice.dimension), { plugin: choice.plugin, connection: choice.connection, dimension: choice.dimension, values, selection: Object.freeze({ dimension: choice.dimension, match: 'oneOf', values }) });
+      held.set(keyOf(choice.plugin, choice.connection, choice.dimension), {
+        plugin: choice.plugin,
+        connection: choice.connection,
+        dimension: choice.dimension,
+        values,
+        selection: Object.freeze({ dimension: choice.dimension, match: 'oneOf', values }),
+      });
     }
   }
 
@@ -107,7 +126,11 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
     return entry;
   };
 
-  const entryOf = (plugin: string, connection: string, dimension: ScopeDimensionV1): ScopeSelectionV1 => {
+  const entryOf = (
+    plugin: string,
+    connection: string,
+    dimension: ScopeDimensionV1,
+  ): ScopeSelectionV1 => {
     const choice = held.get(keyOf(plugin, connection, dimension.dimension));
     if (choice === undefined) {
       return anyOf(dimension.dimension);
@@ -119,7 +142,11 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
 
     let one = narrowed.get(choice);
     if (one === undefined) {
-      one = Object.freeze({ dimension: dimension.dimension, match: 'oneOf', values: valuesOf(choice.values, true) });
+      one = Object.freeze({
+        dimension: dimension.dimension,
+        match: 'oneOf',
+        values: valuesOf(choice.values, true),
+      });
       narrowed.set(choice, one);
     }
 
@@ -130,10 +157,15 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
     get: (plugin, connection, dimensions) => {
       const entries = dimensions.map((dimension) => entryOf(plugin, connection, dimension));
       const asked = JSON.stringify(dimensions.map((dimension) => dimension.dimension));
-      const mine = answers.get(connectionKey(plugin, connection)) ?? new Map<string, readonly ScopeSelectionV1[]>();
+      const mine =
+        answers.get(connectionKey(plugin, connection)) ??
+        new Map<string, readonly ScopeSelectionV1[]>();
       answers.set(connectionKey(plugin, connection), mine);
       const before = mine.get(asked);
-      if (before?.length === entries.length && before.every((entry, index) => entry === entries[index])) {
+      if (
+        before?.length === entries.length &&
+        before.every((entry, index) => entry === entries[index])
+      ) {
         return before;
       }
 
@@ -160,7 +192,10 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
 
         held.delete(key);
       } else {
-        if (before?.values.length === values.length && before.values.every((value, index) => value === values[index])) {
+        if (
+          before?.values.length === values.length &&
+          before.values.every((value, index) => value === values[index])
+        ) {
           return true;
         }
 
@@ -170,7 +205,13 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
           return false;
         }
 
-        held.set(key, { plugin, connection, dimension: dimension.dimension, values, selection: Object.freeze({ dimension: dimension.dimension, match: 'oneOf', values }) });
+        held.set(key, {
+          plugin,
+          connection,
+          dimension: dimension.dimension,
+          values,
+          selection: Object.freeze({ dimension: dimension.dimension, match: 'oneOf', values }),
+        });
       }
 
       for (const listener of [...listeners]) {
@@ -189,7 +230,12 @@ export function createScopeSelection(initial: readonly SavedChoice[] = []): Scop
       version: SCOPES_VERSION,
       choices: [...held.entries()]
         .sort(([a], [b]) => rawOrder(a, b))
-        .map(([, { plugin, connection, dimension, values }]) => ({ plugin, connection, dimension, values: [...values] })),
+        .map(([, { plugin, connection, dimension, values }]) => ({
+          plugin,
+          connection,
+          dimension,
+          values: [...values],
+        })),
     }),
   };
 }

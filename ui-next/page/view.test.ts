@@ -24,7 +24,10 @@ const definition: ListPageDefinition<Item> = {
   searchText: (row) => `${row.name}\n${row.state}`.toLowerCase(),
 };
 
-const ready = (rows: readonly Item[] = ITEMS, over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+const ready = (
+  rows: readonly Item[] = ITEMS,
+  over: Partial<ListSource<Item>> = {},
+): ListSource<Item> => ({
   state: { kind: 'ready' },
   rows,
   complete: true,
@@ -61,7 +64,6 @@ describe('deriveListView: the rows', () => {
     const view = deriveListView(definition, ready(), 'failed');
     expect(view.rows.map((row) => row.key)).toEqual(['b']);
   });
-
 });
 
 describe('deriveListView: the state of the body', () => {
@@ -70,21 +72,34 @@ describe('deriveListView: the state of the body', () => {
   });
 
   it('is loading while the source loads and holds no rows', () => {
-    expect(deriveListView(definition, ready([], { state: { kind: 'loading' }, complete: false }), ALL).state).toEqual({ kind: 'loading' });
+    expect(
+      deriveListView(definition, ready([], { state: { kind: 'loading' }, complete: false }), ALL)
+        .state,
+    ).toEqual({ kind: 'loading' });
   });
 
   it('is loading while the first rows are on their way, even when the source says it is ready', () => {
-    expect(deriveListView(definition, ready([], { complete: false }), ALL).state).toEqual({ kind: 'loading' });
+    expect(deriveListView(definition, ready([], { complete: false }), ALL).state).toEqual({
+      kind: 'loading',
+    });
   });
 
   it('is an error with the message and the way to retry when a failure left no rows', () => {
     const retry = vi.fn();
-    const view = deriveListView(definition, ready([], { state: { kind: 'failed', message: 'Nobody answered.', retry }, complete: false }), ALL);
+    const view = deriveListView(
+      definition,
+      ready([], { state: { kind: 'failed', message: 'Nobody answered.', retry }, complete: false }),
+      ALL,
+    );
     expect(view.state).toEqual({ kind: 'error', message: 'Nobody answered.', onRetry: retry });
   });
 
   it('keeps the rows when a failure came after them: the failure is not the state of the list', () => {
-    const view = deriveListView(definition, ready(ITEMS, { state: { kind: 'failed', message: 'Late.' } }), ALL);
+    const view = deriveListView(
+      definition,
+      ready(ITEMS, { state: { kind: 'failed', message: 'Late.' } }),
+      ALL,
+    );
     expect(view.state).toEqual({ kind: 'ready' });
     expect(view.rows).toHaveLength(5);
   });
@@ -102,10 +117,16 @@ describe('deriveListView: the state of the body', () => {
   });
 });
 
-describe('deriveListView: the footer\'s count (the mock\'s H.count; decision A10)', () => {
+describe("deriveListView: the footer's count (the mock's H.count; decision A10)", () => {
   it('is exact when the whole set is here, and says how many of it are shown', () => {
-    expect(deriveListView(definition, ready(), ALL).footer).toEqual({ shown: 5, total: { kind: 'exact', value: 5 } });
-    expect(deriveListView(definition, ready(), 'beta').footer).toEqual({ shown: 2, total: { kind: 'exact', value: 5 } });
+    expect(deriveListView(definition, ready(), ALL).footer).toEqual({
+      shown: 5,
+      total: { kind: 'exact', value: 5 },
+    });
+    expect(deriveListView(definition, ready(), 'beta').footer).toEqual({
+      shown: 2,
+      total: { kind: 'exact', value: 5 },
+    });
   });
 
   it('is unknown with how many are loaded while the set is still arriving', () => {
@@ -119,11 +140,18 @@ describe('deriveListView: the footer\'s count (the mock\'s H.count; decision A10
   });
 
   it('reads zero loaded while the first load runs', () => {
-    const view = deriveListView(definition, ready([], { state: { kind: 'loading' }, complete: false }), ALL);
+    const view = deriveListView(
+      definition,
+      ready([], { state: { kind: 'loading' }, complete: false }),
+      ALL,
+    );
     expect(view.footer).toEqual({ shown: 0, total: { kind: 'unknown', loaded: 0 } });
   });
 
   it('reads 0 of N when a search hides everything', () => {
-    expect(deriveListView(definition, ready(), 'zzz').footer).toEqual({ shown: 0, total: { kind: 'exact', value: 5 } });
+    expect(deriveListView(definition, ready(), 'zzz').footer).toEqual({
+      shown: 0,
+      total: { kind: 'exact', value: 5 },
+    });
   });
 });

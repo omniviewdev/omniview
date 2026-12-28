@@ -64,21 +64,30 @@ type Track = {
 
 type Place = { readonly at: number; readonly crossings: number };
 
-const across = (axis: Axis): Axis => axis === 'x' ? 'y' : 'x';
+const across = (axis: Axis): Axis => (axis === 'x' ? 'y' : 'x');
 
 /** Lines with a common source, or a common target, may share a track: the picture says the same thing. */
 function alongside(a: Track, b: Track): boolean {
-  return a.low < b.high + END_GAP && b.low < a.high + END_GAP && a !== b
-    && (a.from === undefined || a.from !== b.from) && (a.to === undefined || a.to !== b.to);
+  return (
+    a.low < b.high + END_GAP &&
+    b.low < a.high + END_GAP &&
+    a !== b &&
+    (a.from === undefined || a.from !== b.from) &&
+    (a.to === undefined || a.to !== b.to)
+  );
 }
 
-const isFree = ({ leaves, reaches }: Track): boolean => leaves === undefined && reaches === undefined;
+const isFree = ({ leaves, reaches }: Track): boolean =>
+  leaves === undefined && reaches === undefined;
 
 /** Keep a leg at a port on the face of its card. */
 function meet(track: Track, card: PlacedNode): void {
   const { box, form } = card;
   const middle = card[track.axis];
-  const half = form === 'dot' ? DOT_REACH : Math.max(0, (track.axis === 'x' ? box.x1 - box.x0 : box.y1 - box.y0) / 2 - CORNER);
+  const half =
+    form === 'dot'
+      ? DOT_REACH
+      : Math.max(0, (track.axis === 'x' ? box.x1 - box.x0 : box.y1 - box.y0) / 2 - CORNER);
   track.least = Math.max(track.least, Math.min(track.at, middle - half));
   track.most = Math.min(track.most, Math.max(track.at, middle + half));
 }
@@ -88,7 +97,11 @@ function crossings(track: Track, at: number, other: Track, otherAt: number): num
   const turns = track.turns!;
   let count = 0;
   for (let i = 0; i < turns.length; i += 2) {
-    if (turns[i]! > other.low && turns[i]! < other.high && (turns[i + 1]! - otherAt) * (at - otherAt) < 0) {
+    if (
+      turns[i]! > other.low &&
+      turns[i]! < other.high &&
+      (turns[i + 1]! - otherAt) * (at - otherAt) < 0
+    ) {
       count += 1;
     }
   }
@@ -106,7 +119,11 @@ function crossings(track: Track, at: number, other: Track, otherAt: number): num
  *
  * The result depends only on the routed lines, the cards and the frames, so a partial update, which keeps the routed lines, ends in the same drawing as a full one.
  */
-export function separateTracks(wires: readonly Wire[], obstacles: () => RouteIndex, frames: readonly GraphSceneGroup[]): Cuts {
+export function separateTracks(
+  wires: readonly Wire[],
+  obstacles: () => RouteIndex,
+  frames: readonly GraphSceneGroup[],
+): Cuts {
   const tracks: Track[] = [];
   const trunks = new Map<string, Track[]>();
   const cells = { x: new Map<number, Track[]>(), y: new Map<number, Track[]>() };
@@ -166,7 +183,22 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
         }
 
         if (track === undefined) {
-          track = { axis, at, low, high, legs: [], from: from.id, to: to.id, least: -Infinity, most: Infinity, leaves: undefined, reaches: undefined, order: wire, waits: false, turns: undefined };
+          track = {
+            axis,
+            at,
+            low,
+            high,
+            legs: [],
+            from: from.id,
+            to: to.id,
+            least: -Infinity,
+            most: Infinity,
+            leaves: undefined,
+            reaches: undefined,
+            order: wire,
+            waits: false,
+            turns: undefined,
+          };
           tracks.push(track);
           peers.push(track);
           put(track);
@@ -211,7 +243,12 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
         // oxlint-disable-next-line typescript/prefer-for-of -- the most steps of any loop here: 150,000 in an update of 1,000 nodes
         for (let i = 0; i < cell.length; i += 1) {
           const other = cell[i]!;
-          if (other.at - at < reach && at - other.at < reach && !(placed && other.waits) && alongside(track, other)) {
+          if (
+            other.at - at < reach &&
+            at - other.at < reach &&
+            !(placed && other.waits) &&
+            alongside(track, other)
+          ) {
             found.push(other);
           }
         }
@@ -244,7 +281,12 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
   }
 
   /** The nearest place on either side that has room among the other tracks and is clear of the cards and of the borders and names of frames, whichever has fewer crossings. */
-  function place(track: Track, origin: number, rooms: readonly number[], reach: number): Place | undefined {
+  function place(
+    track: Track,
+    origin: number,
+    rooms: readonly number[],
+    reach: number,
+  ): Place | undefined {
     const { axis, low, high, turns } = track;
     const upright = axis === 'x';
     let least = Math.max(track.least, origin - reach);
@@ -261,7 +303,12 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
     // Pairs: the start and the end of each stretch that is taken.
     const taken: number[] = [];
     const cards: PlacedNode[] = [];
-    onLeg(obstacles(), upright ? { x: near, y: low } : { x: low, y: near }, upright ? { x: far, y: high } : { x: high, y: far }, cards);
+    onLeg(
+      obstacles(),
+      upright ? { x: near, y: low } : { x: low, y: near },
+      upright ? { x: far, y: high } : { x: high, y: far },
+      cards,
+    );
     for (const { id, box } of cards) {
       const before = (upright ? box.x0 : box.y0) - LEAST_ROOM;
       const after = (upright ? box.x1 : box.y1) + LEAST_ROOM;
@@ -293,7 +340,13 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
           }
         }
 
-        const name = Math.min(box.x1, labelAt.x + lengthOf(label) * BOLD_CHAR_WIDTH + (sublabel === undefined ? 0 : lengthOf(sublabel) * CHAR_WIDTH) + NAME_ROOM);
+        const name = Math.min(
+          box.x1,
+          labelAt.x +
+            lengthOf(label) * BOLD_CHAR_WIDTH +
+            (sublabel === undefined ? 0 : lengthOf(sublabel) * CHAR_WIDTH) +
+            NAME_ROOM,
+        );
         if (upright ? low < box.y0 + LABEL_ROW : low < name) {
           taken.push(upright ? box.x0 : box.y0, upright ? name : box.y0 + LABEL_ROW);
         }
@@ -323,7 +376,11 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
             count += crossings(track, at, other, other.at) + crossings(other, other.at, track, at);
           }
 
-          if (best === undefined || count < best.crossings || (count === best.crossings && Math.abs(at - origin) < Math.abs(best.at - origin))) {
+          if (
+            best === undefined ||
+            count < best.crossings ||
+            (count === best.crossings && Math.abs(at - origin) < Math.abs(best.at - origin))
+          ) {
             best = { at, crossings: count };
           }
         }
@@ -386,7 +443,14 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
     waiting = waiting.filter((track) => track.axis !== axis);
     batch.forEach(measure);
     // A leg at a port has only the face of its card to move on, so it chooses first. The trunks with the most branches come next: every branch would cross what is in their way.
-    batch.sort((a, b) => Number(isFree(a)) - Number(isFree(b)) || b.legs.length - a.legs.length || a.order - b.order || a.at - b.at || a.low - b.low);
+    batch.sort(
+      (a, b) =>
+        Number(isFree(a)) - Number(isFree(b)) ||
+        b.legs.length - a.legs.length ||
+        a.order - b.order ||
+        a.at - b.at ||
+        a.low - b.low,
+    );
     for (const track of batch) {
       const crowd = beside(track, track.at, LEAST_ROOM - EPS, false);
       let best: Place | undefined;
@@ -394,7 +458,8 @@ export function separateTracks(wires: readonly Wire[], obstacles: () => RouteInd
         best = place(track, track.at, [ROOM, LEAST_ROOM], REACH);
         // The other side of the card is as good as this one, if the lines cross less there.
         const mirror = best?.crossings === 0 ? undefined : mirrored(track);
-        const other = mirror === undefined ? undefined : place(track, mirror, [ROOM, LEAST_ROOM], REACH);
+        const other =
+          mirror === undefined ? undefined : place(track, mirror, [ROOM, LEAST_ROOM], REACH);
         if (other !== undefined && (best === undefined || other.crossings < best.crossings)) {
           best = other;
         }

@@ -88,7 +88,10 @@ test('manifest envelope round trip and key validation', () => {
   assert.throws(() => signEnvelope(payload, ['invalid']));
 });
 
-async function fixture(t, handler, version = '1.4.0', github = (_req, res) => res.writeHead(200).end('[]')) {
+// The one commit of the revision that the publisher is asked to release.
+const oneCommit = (_req, res) => res.writeHead(200).end(JSON.stringify([{ sha: 'a'.repeat(40), commit: { message: 'a change' }, parents: [] }]));
+
+async function fixture(t, handler, version = '1.4.0', github = oneCommit) {
   const dir = await mkdtemp(join(tmpdir(), 'updater-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   for (const suffix of ['darwin_universal.zip', 'darwin_universal.dmg', 'linux_amd64', 'windows_amd64.exe', 'windows_amd64_setup.exe']) {
@@ -150,14 +153,33 @@ test('feature channel accepts only its matching version', async (t) => {
   });
 });
 
-test('an unreadable changelog warns and does not block the release', async (t) => {
-  for (const [status, reply] of [[403, '{"message":"rate limited"}'], [200, 'not json'], [200, '{}']]) {
+const unreadable = [[403, '{"message":"rate limited"}'], [200, 'not json'], [200, '{}'], [200, '[]']];
+
+test('a stable release without a changelog stops before anything is created', async (t) => {
+  for (const [status, reply] of unreadable) {
+    let calls = 0;
     const { args, env } = await fixture(t, async (req, res) => {
+      calls++;
       await body(req);
       res.writeHead(409).end(JSON.stringify({ error: 'release exists', status: 'active' }));
     }, '1.4.0', (_req, res) => res.writeHead(status).end(reply));
     await assert.rejects(run(process.execPath, args, { env }), (error) => {
-      assert.match(error.stderr, /without a changelog/);
+      assert.match(error.stderr, /needs a changelog.*nothing was created/);
+      return true;
+    });
+    assert.equal(calls, 0);
+  }
+});
+
+test('a nightly release without a changelog warns and goes on', async (t) => {
+  for (const [status, reply] of unreadable.slice(0, 3)) {
+    const { args, env } = await fixture(t, async (req, res) => {
+      await body(req);
+      res.writeHead(409).end(JSON.stringify({ error: 'release exists', status: 'active' }));
+    }, '0.0.0-nightly.20261112.1.1', (_req, res) => res.writeHead(status).end(reply));
+    args[2] = 'nightly';
+    await assert.rejects(run(process.execPath, args, { env }), (error) => {
+      assert.match(error.stderr, /Could not read the changelog/);
       assert.match(error.stderr, /409.*active/);
       return true;
     });
@@ -198,6 +220,7 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
   const uploads = new Map();
   let created;
   let finalized = false;
+  let asked = 0;
   let base;
   let retried = false;
   const commit = (sha, message, ...parents) => ({ sha: sha.repeat(40), commit: { message }, parents: parents.map((p) => ({ sha: p.repeat(40) })) });
@@ -243,6 +266,11 @@ test('publishes streamed artifacts and signed envelope before finalize', async (
       res.writeHead(202).end('{}');
     } else {
       assert.ok(finalized);
+      // The first status request fails; the release goes on validating.
+      if (++asked === 1) {
+        res.writeHead(502).end('<html>bad gateway</html>');
+        return;
+      }
       res.writeHead(200).end(JSON.stringify({ status: 'active' }));
     }
   }, '1.4.0', github);

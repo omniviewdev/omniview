@@ -6,135 +6,6 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
- * AttachRequest is the second argument of AttachTerminal.
- */
-export class AttachRequest {
-    /**
-     * PageKey is the key the terminal was opened with. A window that opened the terminal itself and is still
-     * its owner (a native window that reloaded in place keeps its identity) needs no key.
-     */
-    "page_key"?: string;
-
-    /**
-     * FromOffset is the offset of the first byte the page does not have: the offset and length of the last
-     * event it took in. Absent, the page has nothing and gets all the host kept.
-     */
-    "from_offset"?: number | null;
-
-    /** Creates a new AttachRequest instance. */
-    constructor($$source: Partial<AttachRequest> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new AttachRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): AttachRequest {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new AttachRequest($$parsedSource as Partial<AttachRequest>);
-    }
-}
-
-/**
- * Attached is the answer of AttachTerminal.
- */
-export class Attached {
-    /**
-     * Session is what the host said when the terminal started, so that a page that lost it has it again. Its
-     * Cols and Rows are the size the terminal STARTED at; the size now is Replay.Size.
-     */
-    "session": Session;
-
-    /**
-     * Replay is the output to show and where the live output continues.
-     */
-    "replay": Replay;
-
-    /**
-     * Cwd and Busy are the directory the shell is in and what holds the terminal, as of the attach.
-     */
-    "cwd": Directory;
-    "busy": Foreground;
-
-    /**
-     * Ended is set when the shell had already ended while no page was attached: Replay is what it wrote, this
-     * is how it ended, and no live output follows. (The CLOSE event of such a terminal went to nobody.)
-     */
-    "ended"?: End | null;
-
-    /**
-     * Attachment is the number of this attachment: the window that opened the terminal held attachment 0, and
-     * every attach that took it, or took it back after a detach, is the next number. An event that says a page
-     * lost the terminal (Detachment) carries the number of the attachment that ended, so a page knows the event
-     * is its own when the number is the one it holds, and that it is not when it is the number before.
-     */
-    "attachment": number;
-
-    /**
-     * NextInputSeq is the sequence number the terminal takes next for WriteTerminal and ResizeTerminal, as of the
-     * attach: the lowest number not yet taken. The terminal's input queue is the terminal's and not the page's,
-     * and an attach does not reset it, so the page that attaches continues the sequence from here whatever number
-     * the page before it had reached (a number below it is refused SEQUENCE_STALE). It is at least 1, and 0 for a
-     * terminal that has ended, which takes no input. Calls with sequence 0 are applied in arrival order and do not
-     * move it.
-     */
-    "next_input_seq": number;
-
-    /** Creates a new Attached instance. */
-    constructor($$source: Partial<Attached> = {}) {
-        if (!("session" in $$source)) {
-            this["session"] = (new Session());
-        }
-        if (!("replay" in $$source)) {
-            this["replay"] = (new Replay());
-        }
-        if (!("cwd" in $$source)) {
-            this["cwd"] = (new Directory());
-        }
-        if (!("busy" in $$source)) {
-            this["busy"] = (new Foreground());
-        }
-        if (!("attachment" in $$source)) {
-            this["attachment"] = 0;
-        }
-        if (!("next_input_seq" in $$source)) {
-            this["next_input_seq"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Attached instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Attached {
-        const $$createField0_0 = $$createType0;
-        const $$createField1_0 = $$createType1;
-        const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType3;
-        const $$createField4_0 = $$createType5;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("session" in $$parsedSource) {
-            $$parsedSource["session"] = $$createField0_0($$parsedSource["session"]);
-        }
-        if ("replay" in $$parsedSource) {
-            $$parsedSource["replay"] = $$createField1_0($$parsedSource["replay"]);
-        }
-        if ("cwd" in $$parsedSource) {
-            $$parsedSource["cwd"] = $$createField2_0($$parsedSource["cwd"]);
-        }
-        if ("busy" in $$parsedSource) {
-            $$parsedSource["busy"] = $$createField3_0($$parsedSource["busy"]);
-        }
-        if ("ended" in $$parsedSource) {
-            $$parsedSource["ended"] = $$createField4_0($$parsedSource["ended"]);
-        }
-        return new Attached($$parsedSource as Partial<Attached>);
-    }
-}
-
-/**
  * BusyCause says why a terminal is busy, or that it is not: the producer states the fact and the page words it.
  */
 export enum BusyCause {
@@ -253,11 +124,11 @@ export class ChannelListed {
      * Creates a new ChannelListed instance from a string or object.
      */
     static createFrom($$source: any = {}): ChannelListed {
-        const $$createField3_0 = $$createType6;
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType7;
-        const $$createField6_0 = $$createType8;
-        const $$createField11_0 = $$createType5;
+        const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType1;
+        const $$createField5_0 = $$createType1;
+        const $$createField6_0 = $$createType2;
+        const $$createField11_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("shell" in $$parsedSource) {
             $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
@@ -291,11 +162,6 @@ export enum ClosedBy {
      * ClosedByRequest: a caller closed the session (the user pressed Close).
      */
     ClosedByRequest = "request",
-
-    /**
-     * ClosedByWindow: the window that owned the session went away.
-     */
-    ClosedByWindow = "window",
 
     /**
      * ClosedByShutdown: the host is shutting down.
@@ -388,7 +254,7 @@ export class Command {
 }
 
 /**
- * Commands is the record of a channel terminal: the newest commands the shell's integration told of, oldest first, at most 512.
+ * Commands is the record of a terminal: the newest commands the shell's integration told of, oldest first, at most 512.
  */
 export class Commands {
     /**
@@ -432,74 +298,12 @@ export class Commands {
      * Creates a new Commands instance from a string or object.
      */
     static createFrom($$source: any = {}): Commands {
-        const $$createField5_0 = $$createType10;
+        const $$createField5_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("commands" in $$parsedSource) {
             $$parsedSource["commands"] = $$createField5_0($$parsedSource["commands"]);
         }
         return new Commands($$parsedSource as Partial<Commands>);
-    }
-}
-
-/**
- * DetachRequest is the second argument of DetachTerminal.
- */
-export class DetachRequest {
-    /**
-     * PageKey is the key the terminal was opened with, or absent for the window that owns it.
-     */
-    "page_key"?: string;
-
-    /**
-     * LeaseMs is how long to keep the terminal, in milliseconds. Zero is the terminal's own lease (what it
-     * was opened with, or LeaseDefault); above LeaseMax is cut to it, and the answer says what applies.
-     */
-    "lease_ms"?: number;
-
-    /** Creates a new DetachRequest instance. */
-    constructor($$source: Partial<DetachRequest> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DetachRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DetachRequest {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new DetachRequest($$parsedSource as Partial<DetachRequest>);
-    }
-}
-
-/**
- * Detached is the answer of DetachTerminal.
- */
-export class Detached {
-    /**
-     * LeaseMs is the lease that applies, and LeaseExpiresUnixMs is when the terminal ends if no page attaches
-     * before: Unix milliseconds.
-     */
-    "lease_ms": number;
-    "lease_expires_unix_ms": number;
-
-    /** Creates a new Detached instance. */
-    constructor($$source: Partial<Detached> = {}) {
-        if (!("lease_ms" in $$source)) {
-            this["lease_ms"] = 0;
-        }
-        if (!("lease_expires_unix_ms" in $$source)) {
-            this["lease_expires_unix_ms"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Detached instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Detached {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new Detached($$parsedSource as Partial<Detached>);
     }
 }
 
@@ -571,7 +375,7 @@ export class End {
 
     /**
      * LastOffset is one past the last byte of output the session wrote: the length of its output, in the numbering
-     * that the events of a terminal with a page key and Replay.End use. A page that has taken in LastOffset bytes
+     * of the stream's frames. A page that has taken in LastOffset bytes
      * has it all.
      */
     "last_offset": number;
@@ -592,7 +396,7 @@ export class End {
      * Creates a new End instance from a string or object.
      */
     static createFrom($$source: any = {}): End {
-        const $$createField6_0 = $$createType12;
+        const $$createField6_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("failure" in $$parsedSource) {
             $$parsedSource["failure"] = $$createField6_0($$parsedSource["failure"]);
@@ -663,7 +467,7 @@ export class Environment {
      * Creates a new Environment instance from a string or object.
      */
     static createFrom($$source: any = {}): Environment {
-        const $$createField1_0 = $$createType13;
+        const $$createField1_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("probe" in $$parsedSource) {
             $$parsedSource["probe"] = $$createField1_0($$parsedSource["probe"]);
@@ -929,7 +733,7 @@ export enum IntegrationState {
 
 /**
  * Launch is the second argument of CreateTerminal: where the terminal starts, how big it is, and how
- * its output is paced. Every field is optional; zero is "not given".
+ * long it is kept. Every field is optional; zero is "not given".
  */
 export class Launch {
     /**
@@ -960,34 +764,10 @@ export class Launch {
     "env"?: { [_ in string]?: string };
 
     /**
-     * PageKey makes the terminal outlive the page that opened it, and is how a page that comes back finds it: the
-     * page makes one random key (a UUID in its sessionStorage serves), gives it here for every terminal it opens
-     * and gives it again to ListTerminals and AttachTerminal after a reload. A terminal with a key is not ended
-     * when its window goes away: it is detached and kept for LeaseMs (docs/ui-next/status/T2-go.md), its output
-     * carries an offset, and what the shell wrote while the page was away is replayed on attach. A terminal
-     * without one ends with its window, as before, and cannot be attached again. The key is the page's secret:
-     * whoever has it may attach, nothing lists it, and it is 16 to 128 printable ASCII characters (anything else
-     * is refused, naming the field).
-     */
-    "page_key"?: string;
-
-    /**
-     * LeaseMs is how long the terminal is kept for a page that comes back once its page is gone, in
-     * milliseconds. Zero is LeaseDefault; above LeaseMax is refused, naming the field. It means something
-     * only for a terminal that is kept: one with a PageKey (the events lane) or a Channel terminal (the
-     * channel lane), which exclude each other. A lease for a terminal that is neither is refused.
+     * LeaseMs is how long the terminal is kept, in milliseconds, once no stream holds it. Zero is LeaseDefault; above
+     * LeaseMax is refused, naming the field.
      */
     "lease_ms"?: number;
-
-    /**
-     * Channel makes the terminal a channel terminal: it is reached by the capability that the answer of CreateTerminal
-     * carries (Session.Cap, once) and by one stream for each terminal (docs/ui-next/terminal-channel-protocol.md), it
-     * has no window and no event, and it is invisible to every call that names a terminal by its id. The stream that
-     * holds it is its holder: when that stream ends the terminal is kept for LeaseMs, and a stream that shows the
-     * capability takes it over. The host never lets a page that sleeps block the shell (Limits.ChannelRingBytes).
-     * It excludes PageKey, which is the events lane's.
-     */
-    "channel"?: boolean;
 
     /** Creates a new Launch instance. */
     constructor($$source: Partial<Launch> = {}) {
@@ -999,7 +779,7 @@ export class Launch {
      * Creates a new Launch instance from a string or object.
      */
     static createFrom($$source: any = {}): Launch {
-        const $$createField3_0 = $$createType7;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("env" in $$parsedSource) {
             $$parsedSource["env"] = $$createField3_0($$parsedSource["env"]);
@@ -1018,32 +798,11 @@ export class Limits {
     "max_dimension": number;
 
     /**
-     * PendingOps and PendingBytes bound the input operations (writes and resizes) a session holds
-     * while it applies them one at a time. Past either bound a call is refused at once, typed
-     * `INPUT_BACKLOG`, and nothing is dropped.
+     * PendingOps and PendingBytes bound the input operations (writes and resizes) a session holds while it applies
+     * them one at a time. Past either bound the stream's next input waits for room, and nothing is dropped.
      */
     "pending_ops": number;
     "pending_bytes": number;
-
-    /**
-     * SeqAhead is how far ahead of the next expected sequence number a call may be.
-     */
-    "seq_ahead": number;
-
-    /**
-     * GapWaitMs is how long an operation waits for its predecessor, in milliseconds, before the
-     * host gives the missing number up.
-     */
-    "gap_wait_ms": number;
-
-    /**
-     * FlowHighBytes and FlowLowBytes are the marks of the credit that paces every terminal: the host
-     * stops reading the shell's output while FlowHighBytes of what it delivered have not been credited
-     * (so it holds at most that, plus one read of DefaultReadBufferSize, for a client that does not read)
-     * and reads again at FlowLowBytes.
-     */
-    "flow_high_bytes": number;
-    "flow_low_bytes": number;
 
     /**
      * HangupGraceMs is how long a closing session gets, in milliseconds, between the hangup it is sent
@@ -1058,26 +817,14 @@ export class Limits {
     "drain_cap_ms": number;
 
     /**
-     * FlowStallMs is how long a pause on the transport's credit waits, in milliseconds, before the watchdog
-     * gives a step of FlowStepBytes; FlowStallCeilingBytes is the most it gives in all until real credit
-     * comes again. A client that acknowledges is never stepped.
+     * LeaseDefaultMs and LeaseMaxMs are how long a terminal that no stream holds is kept (Launch.LeaseMs) and the most
+     * a caller may ask for.
      */
-    "flow_stall_ms": number;
-    "flow_step_bytes": number;
-    "flow_stall_ceiling_bytes": number;
-
-    /**
-     * ReplayBytes is how much of a terminal's output the host keeps to replay for a page that attaches again
-     * (whole chunks, so a little less than this at times): enough for the whole credit window of a client that
-     * acknowledges, so that its attach has no gap. LeaseDefaultMs and LeaseMaxMs are the lease of a detached
-     * terminal (Launch.LeaseMs) and the most a caller may ask for.
-     */
-    "replay_bytes": number;
     "lease_default_ms": number;
     "lease_max_ms": number;
 
     /**
-     * ChannelRingBytes is how much output a channel terminal keeps whatever its page does; ChannelHighBytes and
+     * ChannelRingBytes is how much output a terminal keeps whatever its page does; ChannelHighBytes and
      * ChannelLowBytes are the marks between which the shell is paced while its page is alive; ChannelStallMs is how long
      * a page may make no progress before the shell is let go; ChannelInflightBytes is the most a page that acknowledges
      * holds unacknowledged; ChannelFrameBytes is the largest output frame and ChannelMaxInputBytes the largest input
@@ -1102,35 +849,11 @@ export class Limits {
         if (!("pending_bytes" in $$source)) {
             this["pending_bytes"] = 0;
         }
-        if (!("seq_ahead" in $$source)) {
-            this["seq_ahead"] = 0;
-        }
-        if (!("gap_wait_ms" in $$source)) {
-            this["gap_wait_ms"] = 0;
-        }
-        if (!("flow_high_bytes" in $$source)) {
-            this["flow_high_bytes"] = 0;
-        }
-        if (!("flow_low_bytes" in $$source)) {
-            this["flow_low_bytes"] = 0;
-        }
         if (!("hangup_grace_ms" in $$source)) {
             this["hangup_grace_ms"] = 0;
         }
         if (!("drain_cap_ms" in $$source)) {
             this["drain_cap_ms"] = 0;
-        }
-        if (!("flow_stall_ms" in $$source)) {
-            this["flow_stall_ms"] = 0;
-        }
-        if (!("flow_step_bytes" in $$source)) {
-            this["flow_step_bytes"] = 0;
-        }
-        if (!("flow_stall_ceiling_bytes" in $$source)) {
-            this["flow_stall_ceiling_bytes"] = 0;
-        }
-        if (!("replay_bytes" in $$source)) {
-            this["replay_bytes"] = 0;
         }
         if (!("lease_default_ms" in $$source)) {
             this["lease_default_ms"] = 0;
@@ -1319,128 +1042,6 @@ export class LinkResolution {
 }
 
 /**
- * Listed is one terminal of ListTerminals: what a page that comes back needs to match it with a tab.
- */
-export class Listed {
-    "id": string;
-    "created_at": string;
-    "pid": number;
-    "shell": Shell;
-
-    /**
-     * Labels and Params are what the page attached when it opened the terminal.
-     */
-    "labels": { [_ in string]?: string };
-    "params": { [_ in string]?: string };
-
-    /**
-     * Size is the size now.
-     */
-    "size": Size;
-
-    /**
-     * Attached says a window has the terminal; false: it is detached and ends at LeaseExpiresUnixMs unless a
-     * page attaches before.
-     */
-    "attached": boolean;
-
-    /**
-     * NextOffset is the offset the next output will have and ReplayStart is the oldest offset the host keeps.
-     */
-    "next_offset": number;
-    "replay_start": number;
-
-    /**
-     * NextInputSeq is the sequence number the terminal takes next for WriteTerminal and ResizeTerminal, as of the
-     * list: 0 for a terminal that has ended, as for Attached. A page does not resume from it: the window that holds the
-     * terminal can write between the list and the attach, and the attach answers with the number to continue from
-     * (Attached.NextInputSeq); a page that sent the listed one would be refused SEQUENCE_STALE.
-     */
-    "next_input_seq": number;
-
-    /**
-     * LeaseExpiresUnixMs is when a detached terminal ends, in Unix milliseconds; zero when it is attached.
-     */
-    "lease_expires_unix_ms": number;
-
-    /**
-     * Ended is set for a terminal that ended while no page was attached: how it ended. Its output is still
-     * there to attach to, until its lease would have run out.
-     */
-    "ended"?: End | null;
-
-    /** Creates a new Listed instance. */
-    constructor($$source: Partial<Listed> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("created_at" in $$source)) {
-            this["created_at"] = "0001-01-01T00:00:00.000Z";
-        }
-        if (!("pid" in $$source)) {
-            this["pid"] = 0;
-        }
-        if (!("shell" in $$source)) {
-            this["shell"] = (new Shell());
-        }
-        if (!("labels" in $$source)) {
-            this["labels"] = {};
-        }
-        if (!("params" in $$source)) {
-            this["params"] = {};
-        }
-        if (!("size" in $$source)) {
-            this["size"] = (new Size());
-        }
-        if (!("attached" in $$source)) {
-            this["attached"] = false;
-        }
-        if (!("next_offset" in $$source)) {
-            this["next_offset"] = 0;
-        }
-        if (!("replay_start" in $$source)) {
-            this["replay_start"] = 0;
-        }
-        if (!("next_input_seq" in $$source)) {
-            this["next_input_seq"] = 0;
-        }
-        if (!("lease_expires_unix_ms" in $$source)) {
-            this["lease_expires_unix_ms"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Listed instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Listed {
-        const $$createField3_0 = $$createType6;
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType7;
-        const $$createField6_0 = $$createType8;
-        const $$createField12_0 = $$createType5;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("shell" in $$parsedSource) {
-            $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
-        }
-        if ("labels" in $$parsedSource) {
-            $$parsedSource["labels"] = $$createField4_0($$parsedSource["labels"]);
-        }
-        if ("params" in $$parsedSource) {
-            $$parsedSource["params"] = $$createField5_0($$parsedSource["params"]);
-        }
-        if ("size" in $$parsedSource) {
-            $$parsedSource["size"] = $$createField6_0($$parsedSource["size"]);
-        }
-        if ("ended" in $$parsedSource) {
-            $$parsedSource["ended"] = $$createField12_0($$parsedSource["ended"]);
-        }
-        return new Listed($$parsedSource as Partial<Listed>);
-    }
-}
-
-/**
  * Probe is how the host's resolution of the login environment went (shellenv.Probe).
  */
 export class Probe {
@@ -1466,100 +1067,6 @@ export class Probe {
     static createFrom($$source: any = {}): Probe {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Probe($$parsedSource as Partial<Probe>);
-    }
-}
-
-/**
- * Replay is the output a page needs to show a terminal again: the bytes from Start to End of the session's
- * one sequence of output, and the facts an emulator needs to show them as they were. It describes EXACTLY the
- * output the page does not have: the events that come after the attach continue at End, with no byte at or
- * above it lost, and an event that lies below End is already in Data. Such an event may still reach the page after
- * the answer (an event and a reply travel apart): the page drops EVERY event it has the bytes of, held or live.
- */
-export class Replay {
-    /**
-     * Start is the offset of the first byte of Data. It is the offset the page asked for (FromOffset) when the
-     * host still has it, and then the page's emulator goes on from where it was. Otherwise it is the oldest
-     * offset the host still has, which is above FromOffset (bytes were dropped between them, and the page
-     * starts its emulator afresh) or, with no FromOffset, the start of the ring, a position where the output
-     * is not inside an escape sequence or a UTF-8 sequence.
-     */
-    "start": number;
-
-    /**
-     * End is where the live output continues.
-     */
-    "end": number;
-
-    /**
-     * Data is the output from Start to End, untouched.
-     */
-    "data": string;
-
-    /**
-     * StartSize is the size the output at Start was written for and StartModes are the modes in force at
-     * Start: an emulator that starts at Start is set to them first. Size and Modes are the size and the modes
-     * now, after Data; the replay itself brings an emulator from StartModes to Modes, and Size is what it is
-     * resized to when the replay is in.
-     */
-    "start_size": Size;
-    "start_modes": TerminalModes;
-    "size": Size;
-    "modes": TerminalModes;
-
-    /** Creates a new Replay instance. */
-    constructor($$source: Partial<Replay> = {}) {
-        if (!("start" in $$source)) {
-            this["start"] = 0;
-        }
-        if (!("end" in $$source)) {
-            this["end"] = 0;
-        }
-        if (!("data" in $$source)) {
-            this["data"] = "";
-        }
-        if (!("start_size" in $$source)) {
-            this["start_size"] = (new Size());
-        }
-        if (!("start_modes" in $$source)) {
-            this["start_modes"] = (new TerminalModes());
-        }
-        if (!("size" in $$source)) {
-            this["size"] = (new Size());
-        }
-        if (!("modes" in $$source)) {
-            this["modes"] = (new TerminalModes());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Replay instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Replay {
-        const $$createField2_0 = $Create.ByteSlice;
-        const $$createField3_0 = $$createType8;
-        const $$createField4_0 = $$createType14;
-        const $$createField5_0 = $$createType8;
-        const $$createField6_0 = $$createType14;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("data" in $$parsedSource) {
-            $$parsedSource["data"] = $$createField2_0($$parsedSource["data"]);
-        }
-        if ("start_size" in $$parsedSource) {
-            $$parsedSource["start_size"] = $$createField3_0($$parsedSource["start_size"]);
-        }
-        if ("start_modes" in $$parsedSource) {
-            $$parsedSource["start_modes"] = $$createField4_0($$parsedSource["start_modes"]);
-        }
-        if ("size" in $$parsedSource) {
-            $$parsedSource["size"] = $$createField5_0($$parsedSource["size"]);
-        }
-        if ("modes" in $$parsedSource) {
-            $$parsedSource["modes"] = $$createField6_0($$parsedSource["modes"]);
-        }
-        return new Replay($$parsedSource as Partial<Replay>);
     }
 }
 
@@ -1658,7 +1165,7 @@ export class Session {
     "rows": number;
 
     /**
-     * The credit that paces the session is stated by Limits.
+     * Limits are the bounds that hold the session.
      */
     "limits": Limits;
 
@@ -1674,15 +1181,15 @@ export class Session {
     "integration": Integration;
 
     /**
-     * LeaseMs is how long the terminal is kept for its page once the page is gone, in milliseconds. Zero: it
-     * has no page key and ends with its window.
+     * LeaseMs is how long the terminal is kept for its page once no stream holds it, in
+     * milliseconds.
      */
     "lease_ms": number;
 
     /**
-     * Cap is the terminal's capability, set only in the answer of CreateTerminal for a channel terminal (Launch.Channel):
+     * Cap is the terminal's capability, set only in the answer of CreateTerminal:
      * 32 random bytes of the host's, base64url, one for the terminal. It is the only way to reach the terminal, it is
-     * answered once, and nothing lists it, logs it, puts it in an event, a URL or an error.
+     * answered once, and nothing lists it, logs it, puts it in a URL or an error.
      */
     "cap"?: string;
 
@@ -1729,10 +1236,10 @@ export class Session {
      * Creates a new Session instance from a string or object.
      */
     static createFrom($$source: any = {}): Session {
-        const $$createField3_0 = $$createType6;
-        const $$createField7_0 = $$createType15;
-        const $$createField8_0 = $$createType16;
-        const $$createField9_0 = $$createType17;
+        const $$createField3_0 = $$createType0;
+        const $$createField7_0 = $$createType10;
+        const $$createField8_0 = $$createType11;
+        const $$createField9_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("shell" in $$parsedSource) {
             $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
@@ -1848,87 +1355,6 @@ export enum State {
 };
 
 /**
- * TerminalModes are the input modes the programs of a terminal have switched on, read from its output by the
- * host (the program that set them is not asked): what an emulator that starts from a replay needs to be told
- * before the replay, because the bytes that set them may be older than the replay. The host reads the modes of
- * every terminal it runs, so Known is always true here.
- */
-export class TerminalModes {
-    "known": boolean;
-
-    /**
-     * AltScreen is the alternate screen (?47, ?1047, ?1049).
-     */
-    "alt_screen": boolean;
-
-    /**
-     * BracketedPaste is ?2004, ApplicationCursor is ?1 (cursor keys send SS3 sequences), FocusEvents is ?1004
-     * and CursorHidden is ?25 reset.
-     */
-    "bracketed_paste": boolean;
-    "application_cursor": boolean;
-    "focus_events": boolean;
-    "cursor_hidden": boolean;
-
-    /**
-     * MouseTracking is a set of the Mouse bits above and MouseEncoding is one of the encodings.
-     */
-    "mouse_tracking": number;
-    "mouse_encoding": number;
-
-    /**
-     * KittyKeyboard is the stack of the kitty keyboard protocol's flags of the screen that is showing, bottom
-     * first, at most 16 entries; empty when the protocol is not in use.
-     */
-    "kitty_keyboard": number[];
-
-    /** Creates a new TerminalModes instance. */
-    constructor($$source: Partial<TerminalModes> = {}) {
-        if (!("known" in $$source)) {
-            this["known"] = false;
-        }
-        if (!("alt_screen" in $$source)) {
-            this["alt_screen"] = false;
-        }
-        if (!("bracketed_paste" in $$source)) {
-            this["bracketed_paste"] = false;
-        }
-        if (!("application_cursor" in $$source)) {
-            this["application_cursor"] = false;
-        }
-        if (!("focus_events" in $$source)) {
-            this["focus_events"] = false;
-        }
-        if (!("cursor_hidden" in $$source)) {
-            this["cursor_hidden"] = false;
-        }
-        if (!("mouse_tracking" in $$source)) {
-            this["mouse_tracking"] = 0;
-        }
-        if (!("mouse_encoding" in $$source)) {
-            this["mouse_encoding"] = 0;
-        }
-        if (!("kitty_keyboard" in $$source)) {
-            this["kitty_keyboard"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new TerminalModes instance from a string or object.
-     */
-    static createFrom($$source: any = {}): TerminalModes {
-        const $$createField8_0 = $$createType18;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("kitty_keyboard" in $$parsedSource) {
-            $$parsedSource["kitty_keyboard"] = $$createField8_0($$parsedSource["kitty_keyboard"]);
-        }
-        return new TerminalModes($$parsedSource as Partial<TerminalModes>);
-    }
-}
-
-/**
  * UnknownReason says why a Foreground or a Directory is unknown.
  */
 export enum UnknownReason {
@@ -1961,22 +1387,16 @@ export enum UnknownReason {
 };
 
 // Private type creation functions
-const $$createType0 = Session.createFrom;
-const $$createType1 = Replay.createFrom;
-const $$createType2 = Directory.createFrom;
-const $$createType3 = Foreground.createFrom;
-const $$createType4 = End.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Shell.createFrom;
-const $$createType7 = $Create.Map($Create.Any, $Create.Any);
-const $$createType8 = Size.createFrom;
-const $$createType9 = Command.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Failure.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = Probe.createFrom;
-const $$createType14 = TerminalModes.createFrom;
-const $$createType15 = Limits.createFrom;
-const $$createType16 = Environment.createFrom;
-const $$createType17 = Integration.createFrom;
-const $$createType18 = $Create.Array($Create.Any);
+const $$createType0 = Shell.createFrom;
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = Size.createFrom;
+const $$createType3 = End.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = Command.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = Failure.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = Probe.createFrom;
+const $$createType10 = Limits.createFrom;
+const $$createType11 = Environment.createFrom;
+const $$createType12 = Integration.createFrom;

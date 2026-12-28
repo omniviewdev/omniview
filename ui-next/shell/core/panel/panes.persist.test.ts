@@ -14,16 +14,33 @@ function terminalWith(count: number): Harness {
   const h = boot({ hostTools: HOST_TOOLS });
   h.store.openSession(session('terminal', 'host', 'shell 1', { state: 'running' }));
   for (let i = 2; i <= count; i += 1) {
-    h.store.splitPane('terminal', { plugin: 'host', title: `shell ${String(i)}` }, { extent: EXTENT });
+    h.store.splitPane(
+      'terminal',
+      { plugin: 'host', title: `shell ${String(i)}` },
+      { extent: EXTENT },
+    );
   }
 
   return h;
 }
 
 const restore = (raw: unknown) => restorePanel(raw, { now: 9000 });
-const entry = (id: string, toolId = 'terminal') => ({ id, tool: toolId, plugin: 'host', title: id, scope: '' });
-const layoutOf = (sessions: readonly string[], ratios: readonly number[], extra: Record<string, unknown> = {}) => ({ version: 1, tools: { terminal: { axis: 'row', sessions, ratios, active: 0, ...extra } } });
-const withLayout = (layout: unknown, ids: readonly string[] = ['a', 'b', 'c']): Record<string, unknown> => ({
+const entry = (id: string, toolId = 'terminal') => ({
+  id,
+  tool: toolId,
+  plugin: 'host',
+  title: id,
+  scope: '',
+});
+const layoutOf = (
+  sessions: readonly string[],
+  ratios: readonly number[],
+  extra: Record<string, unknown> = {},
+) => ({ version: 1, tools: { terminal: { axis: 'row', sessions, ratios, active: 0, ...extra } } });
+const withLayout = (
+  layout: unknown,
+  ids: readonly string[] = ['a', 'b', 'c'],
+): Record<string, unknown> => ({
   version: 1,
   open: true,
   height: null,
@@ -37,7 +54,14 @@ describe('what the session saves of panes', () => {
   it('is nothing for a panel with no group: the document is what it was before panes, version 1, and has no layout at all', () => {
     const h = terminalWith(1);
     const document = h.store.serialise();
-    expect(Object.keys(document)).toEqual(['version', 'open', 'height', 'tool', 'active', 'sessions']);
+    expect(Object.keys(document)).toEqual([
+      'version',
+      'open',
+      'height',
+      'tool',
+      'active',
+      'sessions',
+    ]);
     expect(document.version).toBe(1);
     expect('layout' in document).toBe(false);
   });
@@ -49,7 +73,17 @@ describe('what the session saves of panes', () => {
     const document = h.store.serialise();
     expect(document.version).toBe(1);
     expect(Object.keys(document)[0]).toBe('version');
-    expect(document.layout).toEqual({ version: 1, tools: { terminal: { axis: 'row', sessions: ['s1', 's2', 's3'], ratios: h.snapshot().panes.terminal?.ratios, active: 1 } } });
+    expect(document.layout).toEqual({
+      version: 1,
+      tools: {
+        terminal: {
+          axis: 'row',
+          sessions: ['s1', 's2', 's3'],
+          ratios: h.snapshot().panes.terminal?.ratios,
+          active: 1,
+        },
+      },
+    });
     expect(JSON.parse(JSON.stringify(document))).toEqual(document);
     expect(JSON.stringify(document)).not.toContain('"p1"');
   });
@@ -85,7 +119,9 @@ describe('what the session saves of panes', () => {
     }
 
     const again = boot({ hostTools: HOST_TOOLS, initial: restored.state });
-    expect(again.store.splitPane('terminal', { plugin: 'host', title: 'shell 3' }, { extent: EXTENT })).toMatchObject({ status: 'done' });
+    expect(
+      again.store.splitPane('terminal', { plugin: 'host', title: 'shell 3' }, { extent: EXTENT }),
+    ).toMatchObject({ status: 'done' });
     expect(new Set(again.snapshot().panes.terminal?.panes.map((one) => one.id)).size).toBe(3);
     expect(checkInvariants(again.snapshot())).toEqual([]);
   });
@@ -123,20 +159,28 @@ describe('a window saved before panes', () => {
     }
 
     const h = boot({ hostTools: HOST_TOOLS, initial: restored.state });
-    expect(h.store.splitPane('terminal', { plugin: 'host', title: 'd' }, { extent: EXTENT })).toMatchObject({ status: 'done' });
-    expect(h.snapshot().panes.terminal?.panes.map((one) => one.session)).toEqual(['b', expect.any(String)]);
+    expect(
+      h.store.splitPane('terminal', { plugin: 'host', title: 'd' }, { extent: EXTENT }),
+    ).toMatchObject({ status: 'done' });
+    expect(h.snapshot().panes.terminal?.panes.map((one) => one.session)).toEqual([
+      'b',
+      expect.any(String),
+    ]);
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
 
   it('is not rejected for the missing layout: a document with no layout, an empty one, and a layout of no tools all read', () => {
     for (const layout of [undefined, { version: 1, tools: {} }]) {
-      expect(restore({ ...old, layout }), JSON.stringify(layout)).toMatchObject({ ok: true, repaired: false });
+      expect(restore({ ...old, layout }), JSON.stringify(layout)).toMatchObject({
+        ok: true,
+        repaired: false,
+      });
     }
   });
 });
 
 describe('a tool named like a member of every object, saved after the cap cut its chosen session', () => {
-  it('has its own entry in the document\'s active choices: the document is what a restore saves again', () => {
+  it("has its own entry in the document's active choices: the document is what a restore saves again", () => {
     const h = boot({ hostTools: [tool('__proto__', 'Proto', 10), tool('logs', 'Logs', 20)] });
     h.store.openSession(session('__proto__', 'host', 'one'), { reveal: false });
     h.store.splitPane('__proto__', { plugin: 'host', title: 'two' }, { extent: EXTENT });
@@ -159,7 +203,7 @@ describe('a tool named like a member of every object, saved after the cap cut it
   });
 });
 
-describe('the layout\'s own migrations', () => {
+describe("the layout's own migrations", () => {
   it('are a table of their own, empty at version 1', () => {
     expect(Object.keys(LAYOUT_MIGRATIONS)).toEqual([]);
   });
@@ -170,7 +214,10 @@ describe('the layout\'s own migrations', () => {
       expect(restored, String(version)).toMatchObject({ ok: true, repaired: true });
       if (restored.ok) {
         expect(restored.state.panes).toEqual({});
-        expect(restored.problems.some((one) => one.startsWith('the layout is dropped: ')), String(version)).toBe(true);
+        expect(
+          restored.problems.some((one) => one.startsWith('the layout is dropped: ')),
+          String(version),
+        ).toBe(true);
       }
     }
   });
@@ -178,19 +225,39 @@ describe('the layout\'s own migrations', () => {
 
 describe('a layout that cannot be read', () => {
   it('costs the layout and nothing else: a layout of a newer version, or no object, loads the panel with one session per tool and says so', () => {
-    for (const layout of [{ ...layoutOf(['a', 'b'], [0.5, 0.5]), version: 2 }, 'x', 5, [], { version: 1 }, { version: 1, tools: 'x' }]) {
+    for (const layout of [
+      { ...layoutOf(['a', 'b'], [0.5, 0.5]), version: 2 },
+      'x',
+      5,
+      [],
+      { version: 1 },
+      { version: 1, tools: 'x' },
+    ]) {
       const restored = restore(withLayout(layout));
       expect(restored, JSON.stringify(layout)).toMatchObject({ ok: true, repaired: true });
       if (restored.ok) {
         expect(restored.state.panes, JSON.stringify(layout)).toEqual({});
         expect(restored.state.order).toEqual(['a', 'b', 'c']);
-        expect(restored.problems.some((one) => one.startsWith('the layout')), JSON.stringify(layout)).toBe(true);
+        expect(
+          restored.problems.some((one) => one.startsWith('the layout')),
+          JSON.stringify(layout),
+        ).toBe(true);
       }
     }
   });
 
   it('with shares that do not sum to 1, or are not one per pane, or are not above zero, makes the shares equal', () => {
-    for (const ratios of [[0.5, 0.1], [0.9, 0.9], [0.5, 0.25, 0.25], [1], [1, 0], [1.5, -0.5], [Number.NaN, 1], ['a', 'b'], [0.5, null]]) {
+    for (const ratios of [
+      [0.5, 0.1],
+      [0.9, 0.9],
+      [0.5, 0.25, 0.25],
+      [1],
+      [1, 0],
+      [1.5, -0.5],
+      [Number.NaN, 1],
+      ['a', 'b'],
+      [0.5, null],
+    ]) {
       const restored = restore(withLayout(layoutOf(['a', 'b'], ratios as number[])));
       expect(restored, JSON.stringify(ratios)).toMatchObject({ ok: true, repaired: true });
       if (restored.ok) {
@@ -201,7 +268,13 @@ describe('a layout that cannot be read', () => {
   });
 
   it('drops a pane whose session is not saved, is of another tool, or is already in another pane, and shares its space in proportion', () => {
-    const restored = restore(withLayout(layoutOf(['a', 'gone', 'a', 'c', 'b'], [0.1, 0.2, 0.1, 0.3, 0.3]), ['a', 'b', 'c']));
+    const restored = restore(
+      withLayout(layoutOf(['a', 'gone', 'a', 'c', 'b'], [0.1, 0.2, 0.1, 0.3, 0.3]), [
+        'a',
+        'b',
+        'c',
+      ]),
+    );
     expect(restored).toMatchObject({ ok: true, repaired: true });
     if (restored.ok) {
       const group = restored.state.panes.terminal;
@@ -211,7 +284,10 @@ describe('a layout that cannot be read', () => {
       expect(checkInvariants(restored.state)).toEqual([]);
     }
 
-    const other = restore({ ...withLayout(layoutOf(['a', 'x'], [0.5, 0.5]), ['a']), sessions: [entry('a'), entry('x', 'logs')] });
+    const other = restore({
+      ...withLayout(layoutOf(['a', 'x'], [0.5, 0.5]), ['a']),
+      sessions: [entry('a'), entry('x', 'logs')],
+    });
     expect(other).toMatchObject({ ok: true, repaired: true });
     if (other.ok) {
       expect(other.state.panes).toEqual({});
@@ -220,7 +296,15 @@ describe('a layout that cannot be read', () => {
 
   it('with fewer than two panes left has no group, and a session is never in two groups', () => {
     for (const sessions of [[], ['a'], ['a', 'a'], ['zz', 'a']]) {
-      const restored = restore(withLayout(layoutOf(sessions, sessions.map(() => 1 / Math.max(sessions.length, 1))), ['a', 'b']));
+      const restored = restore(
+        withLayout(
+          layoutOf(
+            sessions,
+            sessions.map(() => 1 / Math.max(sessions.length, 1)),
+          ),
+          ['a', 'b'],
+        ),
+      );
       expect(restored, JSON.stringify(sessions)).toMatchObject({ ok: true });
       if (restored.ok) {
         expect(restored.state.panes, JSON.stringify(sessions)).toEqual({});
@@ -230,7 +314,9 @@ describe('a layout that cannot be read', () => {
   });
 
   it('reads an axis it does not know as row, and an active index that is not a pane as the last pane', () => {
-    const restored = restore(withLayout(layoutOf(['a', 'b', 'c'], [0.2, 0.3, 0.5], { axis: 'diagonal', active: 7 })));
+    const restored = restore(
+      withLayout(layoutOf(['a', 'b', 'c'], [0.2, 0.3, 0.5], { axis: 'diagonal', active: 7 })),
+    );
     expect(restored).toMatchObject({ ok: true, repaired: true });
     if (restored.ok) {
       const group = restored.state.panes.terminal;
@@ -241,21 +327,33 @@ describe('a layout that cannot be read', () => {
     }
   });
 
-  it('takes the tool\'s saved active session when it is one of the panes: the saved choices agree', () => {
-    const restored = restore({ ...withLayout(layoutOf(['a', 'b', 'c'], [0.2, 0.3, 0.5], { active: 0 })), active: { terminal: 'b' } });
+  it("takes the tool's saved active session when it is one of the panes: the saved choices agree", () => {
+    const restored = restore({
+      ...withLayout(layoutOf(['a', 'b', 'c'], [0.2, 0.3, 0.5], { active: 0 })),
+      active: { terminal: 'b' },
+    });
     if (!restored.ok) {
       throw new Error('not readable');
     }
 
     expect(restored.state.active.terminal).toBe('b');
-    expect(restored.state.panes.terminal?.panes.find((one) => one.id === restored.state.panes.terminal?.active)?.session).toBe('b');
+    expect(
+      restored.state.panes.terminal?.panes.find(
+        (one) => one.id === restored.state.panes.terminal?.active,
+      )?.session,
+    ).toBe('b');
     expect(checkInvariants(restored.state)).toEqual([]);
   });
 
   it('is read for a tool named like a member of every object, and for a tool the panel does not have', () => {
     // JSON, so that `__proto__` is a key of the document and not the prototype of an object literal.
-    const layout: unknown = JSON.parse('{"version":1,"tools":{"constructor":{"axis":"row","sessions":["a","b"],"ratios":[0.5,0.5],"active":0},"__proto__":{"axis":"row"},"nothing":{"axis":"row","sessions":["a"],"ratios":[1],"active":0}}}');
-    const restored = restore({ ...withLayout(layout, []), sessions: [entry('a', 'constructor'), entry('b', 'constructor')] });
+    const layout: unknown = JSON.parse(
+      '{"version":1,"tools":{"constructor":{"axis":"row","sessions":["a","b"],"ratios":[0.5,0.5],"active":0},"__proto__":{"axis":"row"},"nothing":{"axis":"row","sessions":["a"],"ratios":[1],"active":0}}}',
+    );
+    const restored = restore({
+      ...withLayout(layout, []),
+      sessions: [entry('a', 'constructor'), entry('b', 'constructor')],
+    });
     expect(restored).toMatchObject({ ok: true });
     if (restored.ok) {
       expect(Object.keys(restored.state.panes)).toEqual(['constructor']);

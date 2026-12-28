@@ -1,7 +1,7 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
-import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
+import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
+import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
 import { createExtensionsStore, type ExtensionsStoreDeps } from './store';
 
 // What the Extensions page holds (EX5b): that it listens to each of the four things it reads only while somebody listens to it, that what it builds follows them, and that a switch's answer is told as the host gave it while the switch shows what is live.

@@ -12,7 +12,15 @@ const pauseBriefly = () => new Promise((resolve) => setTimeout(resolve, 500));
  * never repeats. A new attempt takes a port from `freePort()`, except with `keepPort`, where the same port is used after a short `pause`: a host that is restarted must come back on the port its page's origin was made of.
  * Any other error is thrown at once, unchanged. After `attempts` attempts that all lost the port, the error says which ports were tried and has the last failure as its `cause`.
  */
-export async function startWithPortRetry({ port, freePort, start, attempts = 5, keepPort = false, log = console.error, pause = pauseBriefly }) {
+export async function startWithPortRetry({
+  port,
+  freePort,
+  start,
+  attempts = 5,
+  keepPort = false,
+  log = console.error,
+  pause = pauseBriefly,
+}) {
   const tried = [];
   let built;
   let current = port;
@@ -24,11 +32,16 @@ export async function startWithPortRetry({ port, freePort, start, attempts = 5, 
       if (!(error instanceof Error) || !PORT_LOST.test(error.message)) throw error;
       built = error.built ?? built;
       if (attempt >= attempts) {
-        throw new Error(`the host could not get a port in ${String(attempts)} tries (${tried.join(', ')}): ${error.message}`, { cause: error });
+        throw new Error(
+          `the host could not get a port in ${String(attempts)} tries (${tried.join(', ')}): ${error.message}`,
+          { cause: error },
+        );
       }
 
       const next = keepPort ? current : await freePort();
-      log(`seam: the host lost port ${String(current)} (address already in use), attempt ${String(attempt)} of ${String(attempts)}; trying ${keepPort ? 'it again' : String(next)}`);
+      log(
+        `seam: the host lost port ${String(current)} (address already in use), attempt ${String(attempt)} of ${String(attempts)}; trying ${keepPort ? 'it again' : String(next)}`,
+      );
       if (keepPort) await pause();
       current = next;
     }

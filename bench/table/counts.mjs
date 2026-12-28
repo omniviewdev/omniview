@@ -16,10 +16,31 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, SPARSE, buildPage, ensureCorpus, environment, here, openPage, pageIdentity, pointerOverTable, serve, sleep, wheel } from './lib.mjs';
+import {
+  ENGINES,
+  SPARSE,
+  buildPage,
+  ensureCorpus,
+  environment,
+  here,
+  openPage,
+  pageIdentity,
+  pointerOverTable,
+  serve,
+  sleep,
+  wheel,
+} from './lib.mjs';
 
 const { values: args } = parseArgs({
-  options: { engine: { type: 'string' }, layouts: { type: 'string', default: 's' }, tag: { type: 'string' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false }, rows: { type: 'string', default: 'rows' }, seconds: { type: 'string', default: '10' } },
+  options: {
+    engine: { type: 'string' },
+    layouts: { type: 'string', default: 's' },
+    tag: { type: 'string' },
+    dist: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+    rows: { type: 'string', default: 'rows' },
+    seconds: { type: 'string', default: '10' },
+  },
 });
 const engine = args.engine;
 if (!(engine in ENGINES)) {
@@ -38,8 +59,14 @@ const tag = args.tag ?? `counts-${engine}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 
-const snapshot = (page) => page.evaluate(() => ({ ...window.__bench.profile, cellCalls: window.__cellCalls ?? 0 }));
-const delta = (before, after) => ({ commits: after.commits - before.commits, mount: after.mount - before.mount, update: after.update - before.update, rowsRendered: after.cellCalls - before.cellCalls });
+const snapshot = (page) =>
+  page.evaluate(() => ({ ...window.__bench.profile, cellCalls: window.__cellCalls ?? 0 }));
+const delta = (before, after) => ({
+  commits: after.commits - before.commits,
+  mount: after.mount - before.mount,
+  update: after.update - before.update,
+  rowsRendered: after.cellCalls - before.cellCalls,
+});
 
 async function exercise(browser, variant, rows) {
   const url = `${server.url}?variant=${variant}&rows=${rows}&cells=real&count=1`;
@@ -73,7 +100,9 @@ async function exercise(browser, variant, rows) {
     result.parentRender = delta(before, await snapshot(page));
 
     before = await snapshot(page);
-    const region = page.locator('[data-bench-scroller] tbody tr[data-ov-index], [data-bench-scroller] tbody tr[data-index]');
+    const region = page.locator(
+      '[data-bench-scroller] tbody tr[data-ov-index], [data-bench-scroller] tbody tr[data-index]',
+    );
     for (const position of [2, 4, 6, 8, 10]) {
       const box = await region.nth(position).boundingBox();
       if (box !== null) {
@@ -113,7 +142,12 @@ async function exercise(browser, variant, rows) {
     const ledger = await page.evaluate(() => window.__bench.stopUpdates());
     await sleep(300);
     const live = delta(before, await snapshot(page));
-    result.live = { ...live, ledger, commitsPerUpdate: live.commits / ledger.events, rowsRenderedPerUpdate: live.rowsRendered / ledger.events };
+    result.live = {
+      ...live,
+      ledger,
+      commitsPerUpdate: live.commits / ledger.events,
+      rowsRenderedPerUpdate: live.rowsRendered / ledger.events,
+    };
     return result;
   } finally {
     await context.close();
@@ -128,10 +162,15 @@ for (const variant of layouts) {
   for (const rows of ['25', '1025', '5025']) {
     const result = await exercise(browser, variant, rows);
     results.push(result);
-    process.stdout.write(`${engine} ${variant} ${rows}: elements/row ${JSON.stringify(result.shape.elementsPerRow)}, document ${result.shape.elementsInDocument}, listeners ${result.afterInteractions.adds} (region ${result.afterInteractions.inRegionAdds}), patch in view ${JSON.stringify(result.patchInView)}, out of view ${JSON.stringify(result.patchOutOfView)}, parent ${JSON.stringify(result.parentRender)}, hover ${JSON.stringify(result.hover)}, select ${JSON.stringify(result.selectionClick)}, live ${JSON.stringify({ c: result.live.commitsPerUpdate, r: result.live.rowsRenderedPerUpdate })}, root writes ${result.rootWrites.length}\n`);
+    process.stdout.write(
+      `${engine} ${variant} ${rows}: elements/row ${JSON.stringify(result.shape.elementsPerRow)}, document ${result.shape.elementsInDocument}, listeners ${result.afterInteractions.adds} (region ${result.afterInteractions.inRegionAdds}), patch in view ${JSON.stringify(result.patchInView)}, out of view ${JSON.stringify(result.patchOutOfView)}, parent ${JSON.stringify(result.parentRender)}, hover ${JSON.stringify(result.hover)}, select ${JSON.stringify(result.selectionClick)}, live ${JSON.stringify({ c: result.live.commitsPerUpdate, r: result.live.rowsRenderedPerUpdate })}, root writes ${result.rootWrites.length}\n`,
+    );
   }
 }
 
 await browser.close();
 await server.close();
-writeFileSync(path.join(out, 'counts.json'), `${JSON.stringify({ engine, kit, environment: environment({ [engine]: browserVersion }), results }, null, 2)}\n`);
+writeFileSync(
+  path.join(out, 'counts.json'),
+  `${JSON.stringify({ engine, kit, environment: environment({ [engine]: browserVersion }), results }, null, 2)}\n`,
+);

@@ -4,7 +4,21 @@ import { serveBodyFocus } from './bodyFocus';
 import type { SessionId } from '../core/panel';
 import { useSuspendedModals } from '../tabs/modals';
 import { usePanel } from './context';
-import { useActiveSession, useActiveTool, useIsShown, useMounted, useOpen, usePaneActive, usePaneId, usePaneIndex, usePaneLayout, usePaneSeatOf, usePaneShare, useSession, useToolItem } from './hooks';
+import {
+  useActiveSession,
+  useActiveTool,
+  useIsShown,
+  useMounted,
+  useOpen,
+  usePaneActive,
+  usePaneId,
+  usePaneIndex,
+  usePaneLayout,
+  usePaneSeatOf,
+  usePaneShare,
+  useSession,
+  useToolItem,
+} from './hooks';
 import { PaneRoomProvider, PaneSeatProvider } from './panes/room';
 import { deckOrder } from './panes/order';
 import { PaneSash } from './panes/PaneSash';
@@ -60,19 +74,27 @@ function BodySlot({ id, prefix }: SlotProps) {
       onFocus={
         placed
           ? () => {
-            store.focusPane(session.tool, pane);
-          }
+              store.focusPane(session.tool, pane);
+            }
           : undefined
       }
       onPointerDownCapture={
         placed
           ? () => {
-            store.focusPane(session.tool, pane);
-          }
+              store.focusPane(session.tool, pane);
+            }
           : undefined
       }
     >
-      <PaneSeatProvider value={seat === '' ? null : { index: Number(seat.split('/')[0]) - 1, count: Number(seat.split('/')[1]) }}>{renderBody(session, shown)}</PaneSeatProvider>
+      <PaneSeatProvider
+        value={
+          seat === ''
+            ? null
+            : { index: Number(seat.split('/')[0]) - 1, count: Number(seat.split('/')[1]) }
+        }
+      >
+        {renderBody(session, shown)}
+      </PaneSeatProvider>
     </div>
   );
 }
@@ -102,7 +124,12 @@ export function PanelBody({ prefix, id }: PanelBodyProps) {
   const deck = useRef<HTMLDivElement>(null);
   const room = usePaneDeck(deck, tool, layout);
   const several = layout !== null && layout.panes.length > 1;
-  const labelledBy = active !== null ? sessionTabId(prefix, active) : tool !== null ? toolTabId(prefix, tool) : undefined;
+  const labelledBy =
+    active !== null
+      ? sessionTabId(prefix, active)
+      : tool !== null
+        ? toolTabId(prefix, tool)
+        : undefined;
   return (
     <div
       ref={deck}
@@ -115,17 +142,31 @@ export function PanelBody({ prefix, id }: PanelBodyProps) {
       data-ov-scroll-region=""
       data-shell-part="panelDeck"
     >
-      {tool === null ? <PanelEmpty icon="panel-bottom" title="No tools" hint="Tools appear here when a plugin brings one." /> : null}
+      {tool === null ? (
+        <PanelEmpty
+          icon="panel-bottom"
+          title="No tools"
+          hint="Tools appear here when a plugin brings one."
+        />
+      ) : null}
       {tool !== null && active === null && singleton === undefined ? (
         <PanelEmpty
           icon={item !== undefined && isIconName(item.icon) ? item.icon : 'box'}
           title={words?.title ?? 'No sessions'}
           hint={words?.hint ?? 'A session of this tool appears here when you start one.'}
-          action={add === undefined ? undefined : { label: add.label, icon: 'plus', onSelect: add.start }}
+          action={
+            add === undefined ? undefined : { label: add.label, icon: 'plus', onSelect: add.start }
+          }
         />
       ) : null}
       {tool === null || singleton === undefined ? null : (
-        <div key={tool} id={bodyId(prefix, tool)} className={styles.slot} data-shell-part="panelBody" data-tool-id={tool}>
+        <div
+          key={tool}
+          id={bodyId(prefix, tool)}
+          className={styles.slot}
+          data-shell-part="panelBody"
+          data-tool-id={tool}
+        >
           {singleton}
         </div>
       )}
@@ -134,7 +175,16 @@ export function PanelBody({ prefix, id }: PanelBodyProps) {
           item.kind === 'body' ? (
             <BodySlot key={item.session} id={item.session} prefix={prefix} />
           ) : tool === null || layout === null ? null : (
-            <PaneSash key={`sash-${item.session}`} deck={deck} tool={tool} axis={layout.axis} boundary={item.boundary} sessions={layout.panes.map((one) => one.session)} ratios={layout.ratios} prefix={prefix} />
+            <PaneSash
+              key={`sash-${item.session}`}
+              deck={deck}
+              tool={tool}
+              axis={layout.axis}
+              boundary={item.boundary}
+              sessions={layout.panes.map((one) => one.session)}
+              ratios={layout.ratios}
+              prefix={prefix}
+            />
           ),
         )}
       </PaneRoomProvider>

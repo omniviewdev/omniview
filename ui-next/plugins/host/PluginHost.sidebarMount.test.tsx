@@ -7,26 +7,26 @@ import { use, useContext, useMemo, useState, useSyncExternalStore } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATE_VERSION, type ExtensionViewRoute, type PersistedTab, type Route, type TabRoute, type TabsStore } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
-import { loadExtensionBody } from './extensionRoleLoader';
+import { loadExtensionBody } from './extensions/extensionRoleLoader';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContributionV1, CustomPageV1, DetailPageV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
-import type { ShellOrigin } from './resourceShells';
-import { ServesGate } from './ServesGate';
-import { connectionComing, useSidebarMount } from './sidebarMount';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
+import type { ShellOrigin } from './panel/resourceShells';
+import { ServesGate } from './extensions/ServesGate';
+import { connectionComing, useSidebarMount } from './pages/sidebarMount';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
 import '../../shell/tabs/AllTabs';
 import { TabCard } from '../../shell/tabs/TabCard';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE, parseRoute } from './route';
-import type { WindowService } from './windows';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE, parseRoute } from './pages/route';
+import type { WindowService } from './window/windows';
 import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 
@@ -126,7 +126,7 @@ const noShells = { getSnapshot: () => shells, subscribe: () => () => undefined }
 
 beforeAll(async () => {
   installDialog(); installPopover();
-  await import('./ServesFollowers');
+  await import('./extensions/ServesFollowers');
 });
 afterAll(() => {
   teardown();

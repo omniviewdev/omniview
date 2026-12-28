@@ -2,20 +2,40 @@ import type * as api from '@omniviewdev/runtime/api';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
-import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  CustomPageContextV1,
+  CustomPageV1,
+  DetailPageV1,
+  DetailSource,
+  OverviewPageV1,
+  ShellScopeFace,
+  SidebarContextV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { HostRoute } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { HostRoute } from './pages/route';
 
 // The settings of a plugin's connections (LH5) through the real host, with two plugins: the handle a page is given is bound to its own plugin, and only a detail page and a custom page have it, never an overview or the sidebar.
 
-const service = vi.hoisted(() => ({ GetConnectionSettings: vi.fn(), CommitConnectionSettings: vi.fn(), ResetConnectionSettings: vi.fn() }));
-vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({ ...(await importOriginal<typeof api>()), SettingsService: service }));
+const service = vi.hoisted(() => ({
+  GetConnectionSettings: vi.fn(),
+  CommitConnectionSettings: vi.fn(),
+  ResetConnectionSettings: vi.fn(),
+}));
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof api>()),
+  SettingsService: service,
+}));
 
-type Told = { readonly plugin: string; readonly page: string; readonly context: ContextV1 | CustomPageContextV1 };
+type Told = {
+  readonly plugin: string;
+  readonly page: string;
+  readonly context: ContextV1 | CustomPageContextV1;
+};
 const told: Told[] = [];
 const sidebars: SidebarContextV1[] = [];
 
@@ -26,14 +46,36 @@ afterEach(() => {
   sidebars.length = 0;
 });
 
-const connected = (id: string): StateRecord => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
-const connections: ConnectionsApi = { ...unusedVerbs, states: async () => Promise.resolve({ acme: [connected('north')], beta: [connected('east')] }), start: async () => Promise.resolve({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
-const loading = (): DetailSource => ({ refreshing: false, refresh: async () => undefined, state: { kind: 'loading' }, view: undefined });
-const lane = (context: ContextV1): readonly ShellScopeFace[] => [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }];
+const connected = (id: string): StateRecord => ({
+  connection: { id, name: id },
+  readiness: 'CONNECTED',
+});
+const connections: ConnectionsApi = {
+  ...unusedVerbs,
+  states: async () => Promise.resolve({ acme: [connected('north')], beta: [connected('east')] }),
+  start: async () => Promise.resolve({ status: 'CONNECTED' }),
+  onStatus: () => () => undefined,
+  onSync: () => () => undefined,
+};
+const loading = (): DetailSource => ({
+  refreshing: false,
+  refresh: async () => undefined,
+  state: { kind: 'loading' },
+  view: undefined,
+});
+const lane = (context: ContextV1): readonly ShellScopeFace[] => [
+  { label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' },
+];
 const detail = (plugin: string): DetailPageV1 => ({
   kind: 'detail',
   resourceType: 'type:acme/sprockets',
-  definition: { kind: 'Sprocket', tile: { icon: 'box' }, identity: { name: 'name', facets: [] }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    kind: 'Sprocket',
+    tile: { icon: 'box' },
+    identity: { name: 'name', facets: [] },
+    list: { page: 'widgets', label: 'Widgets' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: (context) => {
     told.push({ plugin, page: 'detail', context });
     return { scope: lane(context), source: loading() };
@@ -41,7 +83,11 @@ const detail = (plugin: string): DetailPageV1 => ({
 });
 const overview = (plugin: string): OverviewPageV1 => ({
   kind: 'overview',
-  definition: { title: 'Overview', tile: { icon: 'server' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    title: 'Overview',
+    tile: { icon: 'server' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: (context) => {
     told.push({ plugin, page: 'overview', context });
     return { scope: lane(context), source: loading() };
@@ -65,13 +111,34 @@ const entry = (id: string): PluginEntry => {
     return undefined;
   };
 
-  return { id, name: `${id} plugin`, phase: 'ready', contribution: acme({ pages: { ...base.pages, detail: detail(id), overview: overview(id), custom: custom(id) }, sidebar: { ...base.sidebar, useNodes } }) };
+  return {
+    id,
+    name: `${id} plugin`,
+    phase: 'ready',
+    contribution: acme({
+      pages: { ...base.pages, detail: detail(id), overview: overview(id), custom: custom(id) },
+      sidebar: { ...base.sidebar, useNodes },
+    }),
+  };
 };
 
 const entries: readonly PluginEntry[] = [entry('acme'), entry('beta')];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
-const at = (plugin: string, page: string, connection: string): HostRoute => ({ plugin, page, connection, params: page === 'detail' ? { name: 'x' } : {} });
-const props = (link: HostRoute) => ({ plugins, inventory: 'ready' as const, link, onRetry: () => undefined, onRetryInventory: () => undefined, panel: createPanelStore(), connections });
+const at = (plugin: string, page: string, connection: string): HostRoute => ({
+  plugin,
+  page,
+  connection,
+  params: page === 'detail' ? { name: 'x' } : {},
+});
+const props = (link: HostRoute) => ({
+  plugins,
+  inventory: 'ready' as const,
+  link,
+  onRetry: () => undefined,
+  onRetryInventory: () => undefined,
+  panel: createPanelStore(),
+  connections,
+});
 const seen = async (plugin: string, page: string) => {
   await act(async () => Promise.resolve());
   await vi.waitFor(() => {
@@ -81,9 +148,14 @@ const seen = async (plugin: string, page: string) => {
   return told.findLast((each) => each.plugin === plugin && each.page === page)?.context;
 };
 
-describe('the settings of a plugin\'s connections, through the host', () => {
-  it('gives a detail page a handle bound to its own plugin, which stays its plugin\'s when the window moves to the other', async () => {
-    service.GetConnectionSettings.mockResolvedValue({ settings: [], running: true, inSync: true, withheld: 0 });
+describe("the settings of a plugin's connections, through the host", () => {
+  it("gives a detail page a handle bound to its own plugin, which stays its plugin's when the window moves to the other", async () => {
+    service.GetConnectionSettings.mockResolvedValue({
+      settings: [],
+      running: true,
+      inSync: true,
+      withheld: 0,
+    });
     const view = render(<PluginHost {...props(at('acme', 'detail', 'north'))} />);
     const acmeHandle = (await seen('acme', 'detail'))?.settings?.connection;
 
@@ -104,7 +176,12 @@ describe('the settings of a plugin\'s connections, through the host', () => {
   });
 
   it('gives a custom page the handle beside `open`, bound to its own plugin', async () => {
-    service.GetConnectionSettings.mockResolvedValue({ settings: [], running: true, inSync: true, withheld: 0 });
+    service.GetConnectionSettings.mockResolvedValue({
+      settings: [],
+      running: true,
+      inSync: true,
+      withheld: 0,
+    });
     render(<PluginHost {...props(at('beta', 'custom', 'east'))} />);
     const settings = (await seen('beta', 'custom'))?.settings;
 

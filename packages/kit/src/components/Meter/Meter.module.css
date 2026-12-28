@@ -86,11 +86,16 @@
     background-color: var(--_fill);
     color: var(--_ink);
     /* A new amount moves to its length; the duration is 0 ms under reduced motion. A meter that is drawn for the first time does not move. */
-    transition: inline-size var(--ov-duration-short) var(--ov-easing-standard), inset-inline-start var(--ov-duration-short) var(--ov-easing-standard);
+    transition:
+      inline-size var(--ov-duration-short) var(--ov-easing-standard),
+      inset-inline-start var(--ov-duration-short) var(--ov-easing-standard);
   }
 
   /* In the high-contrast themes the track's colour is the strongest there is, and a filled empty track reads as a full bar: it is an outline there. */
-  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .root:not([data-ov-end='none']) > .track > .rail {
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light']))
+    .root:not([data-ov-end='none'])
+    > .track
+    > .rail {
     background-color: transparent;
     box-shadow: inset 0 0 0 1px var(--ov-progress-track);
   }
@@ -98,7 +103,11 @@
   /* No scale: the empty track is dashed, so that it is not read as an amount of zero or as one still to come. */
   .root[data-ov-end='none'] > .track > .rail {
     background-color: transparent;
-    background-image: repeating-linear-gradient(90deg, var(--ov-progress-track) 0 3px, transparent 3px 6px);
+    background-image: repeating-linear-gradient(
+      90deg,
+      var(--ov-progress-track) 0 3px,
+      transparent 3px 6px
+    );
   }
 
   /* The room past the track, 8 px: the same whether an end is drawn in it or not. */
@@ -115,7 +124,11 @@
   }
 
   .root[data-ov-cap='error'] > .track > .cap {
-    background-image: repeating-linear-gradient(135deg, var(--ov-error-fg) 0 2px, transparent 2px 3px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-error-fg) 0 2px,
+      transparent 2px 3px
+    );
     outline: 1px solid var(--ov-error-fg);
     outline-offset: -1px;
   }
@@ -220,10 +233,12 @@
 
   /* An untoned label uses the accent text pair, which is audited over the island, not the progress track. Paint that stack behind the word even when the accent or island is translucent. */
   .part:not([data-ov-tone]):not([data-ov-hatch='true']) > .text {
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the opaque stack the accent text pair is audited on (contrastPairs.ts); a translucent ground would void the audit */
+    /* stylelint-disable declaration-property-value-disallowed-list -- the opaque stack the accent text pair is audited on (contrastPairs.ts); a translucent ground would void the audit */
     background-color: var(--ov-bg-window);
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the same audited stack */
-    background-image: linear-gradient(var(--_fill), var(--_fill)), linear-gradient(var(--ov-bg-island), var(--ov-bg-island));
+    background-image:
+      linear-gradient(var(--_fill), var(--_fill)),
+      linear-gradient(var(--ov-bg-island), var(--ov-bg-island));
+    /* stylelint-enable declaration-property-value-disallowed-list */
   }
 
   @container (inline-size < 48px) {
@@ -360,5 +375,4 @@
   .root[data-ov-old] > .track {
     opacity: 0.5;
   }
-
 }

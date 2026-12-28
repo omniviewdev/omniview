@@ -74,7 +74,7 @@ executes two real SystemJS generations with changed child exports and checks tha
 another plugin's registry entries survive retirement.
 
 The asset handler also sends `Cache-Control: no-store` for every plugin asset,
-not only `entry.js`. `plugin_asset_handler_test.go` checks updated bytes and cache
+not only `entry.js`. `backend/pkg/plugin/plugin_asset_handler_test.go` checks updated bytes and cache
 policy for entry modules, child chunks, lazy chunks, and stylesheets.
 
 These are confirmed invalidation defects, not proof of the exact reported
@@ -83,4 +83,3 @@ failing profile. Do not recommend deleting a profile as routine recovery: retain
 a private copy first, record the host/plugin versions and stack, and compare
 installed asset hashes with the release archive. Do not upload kubeconfigs,
 credentials, or the full profile.
-

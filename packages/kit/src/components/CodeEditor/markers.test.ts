@@ -10,14 +10,44 @@ vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
 
 describe('the markers of a caller', () => {
   it('give the editor one marker for each, with the severity the editor knows, and an end where the caller gave none: the unit the marker starts at', () => {
-    expect(dataOf([
-      { startLineNumber: 2, startColumn: 5, severity: 'error', message: 'Unexpected character.' },
-      { startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 9, severity: 'warning', message: 'Too long.' },
-      { startLineNumber: 4, startColumn: 2, endColumn: 4, severity: 'info', message: 'Note.' },
-    ])).toEqual([
-      { severity: 8, message: 'Unexpected character.', startLineNumber: 2, startColumn: 5, endLineNumber: 2, endColumn: 6 },
-      { severity: 4, message: 'Too long.', startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 9 },
-      { severity: 2, message: 'Note.', startLineNumber: 4, startColumn: 2, endLineNumber: 4, endColumn: 4 },
+    expect(
+      dataOf([
+        { startLineNumber: 2, startColumn: 5, severity: 'error', message: 'Unexpected character.' },
+        {
+          startLineNumber: 1,
+          startColumn: 1,
+          endLineNumber: 3,
+          endColumn: 9,
+          severity: 'warning',
+          message: 'Too long.',
+        },
+        { startLineNumber: 4, startColumn: 2, endColumn: 4, severity: 'info', message: 'Note.' },
+      ]),
+    ).toEqual([
+      {
+        severity: 8,
+        message: 'Unexpected character.',
+        startLineNumber: 2,
+        startColumn: 5,
+        endLineNumber: 2,
+        endColumn: 6,
+      },
+      {
+        severity: 4,
+        message: 'Too long.',
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 3,
+        endColumn: 9,
+      },
+      {
+        severity: 2,
+        message: 'Note.',
+        startLineNumber: 4,
+        startColumn: 2,
+        endLineNumber: 4,
+        endColumn: 4,
+      },
     ]);
   });
 
@@ -26,7 +56,9 @@ describe('the markers of a caller', () => {
     drawMarkers(model, [{ startLineNumber: 1, startColumn: 1, severity: 'error', message: 'No.' }]);
     drawMarkers(model, undefined);
 
-    expect(vendor.setModelMarkers).toHaveBeenNthCalledWith(1, model, 'ov-caller-markers', [expect.objectContaining({ message: 'No.' })]);
+    expect(vendor.setModelMarkers).toHaveBeenNthCalledWith(1, model, 'ov-caller-markers', [
+      expect.objectContaining({ message: 'No.' }),
+    ]);
     expect(vendor.setModelMarkers).toHaveBeenNthCalledWith(2, model, 'ov-caller-markers', []);
   });
 

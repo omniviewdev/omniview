@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chipTexts, diffNames, FIXTURE_PODS, fixtureGaps, isAgreement, parseKubectlPods, parseKubectlTable, quickFilterCounts, quickFilterOf } from './oracle.mjs';
+import {
+  chipTexts,
+  diffNames,
+  FIXTURE_PODS,
+  fixtureGaps,
+  isAgreement,
+  parseKubectlPods,
+  parseKubectlTable,
+  quickFilterCounts,
+  quickFilterOf,
+} from './oracle.mjs';
 
 const KUBE_SYSTEM = ['kube-system/coredns-1', 'kube-system/etcd-n', 'kube-system/kube-apiserver-n'];
 
@@ -78,11 +88,17 @@ const TABLE = [
   'kube-system coredns-1     1/1   Running             0                 51m',
 ].join('\n');
 
-test('parseKubectlTable reads name, ready and the printer\'s STATUS word, whatever the RESTARTS column says', () => {
+test("parseKubectlTable reads name, ready and the printer's STATUS word, whatever the RESTARTS column says", () => {
   const rows = parseKubectlTable(TABLE);
   assert.equal(rows.length, 8);
-  assert.deepEqual(rows.find((row) => row.name === 'checkout/crashloop'), { name: 'checkout/crashloop', ready: '0/1', status: 'CrashLoopBackOff' });
-  assert.deepEqual(rows.map((row) => row.name), [...rows.map((row) => row.name)].sort());
+  assert.deepEqual(
+    rows.find((row) => row.name === 'checkout/crashloop'),
+    { name: 'checkout/crashloop', ready: '0/1', status: 'CrashLoopBackOff' },
+  );
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    [...rows.map((row) => row.name)].sort(),
+  );
 });
 
 test('parseKubectlTable rejects a line that is not a table row', () => {
@@ -92,9 +108,29 @@ test('parseKubectlTable rejects a line that is not a table row', () => {
 
 test('quickFilterOf files each word as the plan says: Running is the word, Pending and Failed are roles, Completed is two words', () => {
   assert.equal(quickFilterOf('Running'), 'running');
-  for (const word of ['Pending', 'ContainerCreating', 'PodInitializing', 'Terminating', 'Init:0/1', 'Init:2/3']) assert.equal(quickFilterOf(word), 'pending', word);
-  for (const word of ['CrashLoopBackOff', 'Error', 'Failed', 'ImagePullBackOff', 'ErrImagePull', 'OOMKilled', 'Evicted', 'Init:Error', 'Init:CrashLoopBackOff']) assert.equal(quickFilterOf(word), 'failed', word);
-  for (const word of ['Completed', 'Succeeded']) assert.equal(quickFilterOf(word), 'completed', word);
+  for (const word of [
+    'Pending',
+    'ContainerCreating',
+    'PodInitializing',
+    'Terminating',
+    'Init:0/1',
+    'Init:2/3',
+  ])
+    assert.equal(quickFilterOf(word), 'pending', word);
+  for (const word of [
+    'CrashLoopBackOff',
+    'Error',
+    'Failed',
+    'ImagePullBackOff',
+    'ErrImagePull',
+    'OOMKilled',
+    'Evicted',
+    'Init:Error',
+    'Init:CrashLoopBackOff',
+  ])
+    assert.equal(quickFilterOf(word), 'failed', word);
+  for (const word of ['Completed', 'Succeeded'])
+    assert.equal(quickFilterOf(word), 'completed', word);
   for (const word of ['Unknown', 'Terminated']) assert.equal(quickFilterOf(word), 'other', word);
 });
 
@@ -105,9 +141,21 @@ test('quickFilterOf refuses a STATUS word it cannot classify', () => {
 });
 
 test('quickFilterCounts counts All and each filter over the table', () => {
-  assert.deepEqual(quickFilterCounts(parseKubectlTable(TABLE)), { all: 8, running: 2, pending: 2, failed: 3, completed: 1 });
+  assert.deepEqual(quickFilterCounts(parseKubectlTable(TABLE)), {
+    all: 8,
+    running: 2,
+    pending: 2,
+    failed: 3,
+    completed: 1,
+  });
 });
 
 test('chipTexts words the counts as the strip prints them, in its order', () => {
-  assert.deepEqual(chipTexts({ all: 25, running: 18, pending: 1, failed: 3, completed: 3 }), ['All 25', 'Running 18', 'Pending 1', 'Failed 3', 'Completed 3']);
+  assert.deepEqual(chipTexts({ all: 25, running: 18, pending: 1, failed: 3, completed: 3 }), [
+    'All 25',
+    'Running 18',
+    'Pending 1',
+    'Failed 3',
+    'Completed 3',
+  ]);
 });

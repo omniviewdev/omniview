@@ -19,7 +19,10 @@ export function terminalCardOf(record: TerminalSessionRecord | undefined): Panel
   if (program !== '') {
     // A shell inside a resource says the program behind its name when that is another one: `sh (busybox)`, `sh (dash)`.
     const behind = snapshot?.shellChoice?.target ?? '';
-    facts.push(['Shell', behind === '' || behind === program.split('/').at(-1) ? program : `${program} (${behind})`]);
+    facts.push([
+      'Shell',
+      behind === '' || behind === program.split('/').at(-1) ? program : `${program} (${behind})`,
+    ]);
   }
 
   const missing = snapshot?.shellChoice?.missing ?? [];
@@ -35,7 +38,15 @@ export function terminalCardOf(record: TerminalSessionRecord | undefined): Panel
   return {
     kind: 'Shell',
     icon: TERMINAL_ICON,
-    resource: resource === undefined ? undefined : { label: resource.label, kind: resource.kind, icon: resource.icon, route: resource.route === undefined ? undefined : normaliseRoute(resource.route) },
+    resource:
+      resource === undefined
+        ? undefined
+        : {
+            label: resource.label,
+            kind: resource.kind,
+            icon: resource.icon,
+            route: resource.route === undefined ? undefined : normaliseRoute(resource.route),
+          },
     facts,
     state: { label: stateWords(snapshot) },
   };

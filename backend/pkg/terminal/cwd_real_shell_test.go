@@ -12,11 +12,11 @@ import (
 )
 
 // THE TRACKED DIRECTORY AGAINST REAL SHELLS (issue #694 step 6, review). A real pty, a real bash or zsh with the host's integration, real directories:
-// what the shell proved is the answer only where the system agrees the shell is, in the shell's own spelling. `GetCwd` of the events lane is asked.
+// what the shell proved is the answer only where the system agrees the shell is, in the shell's own spelling.
 
 func cwdIs(t *testing.T, f *integrationFixture, id string) Directory {
 	t.Helper()
-	got, err := f.m.Cwd(id)
+	got, err := f.m.cwdByID(id)
 	require.NoError(t, err)
 	return got
 }

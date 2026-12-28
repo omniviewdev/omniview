@@ -1,6 +1,6 @@
 // The tab and open model of the shell: its data, and the seam it calls through. Plain data only: no React, no DOM, nothing a plugin owns.
 // A tab is a route plus restorable state, never DOM (ch16 S16): the shell stores the record and a plugin draws the page from it.
-// Every rule cites the design chapter (docs/ui-next/status/S1a.md lists the decisions the design leaves open).
+// Every rule cites the design chapter.
 
 /** Plain JSON: what a route, a reveal request and a page's saved state may hold. */
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
@@ -92,7 +92,7 @@ export type ContextResource = { readonly kind: string; readonly name: string };
 
 /**
  * Where a tab belongs: ONE descriptor for every tab of the window, a page of the top strip or a session of the bottom panel alike, supplied by the host's registration (the plugin host makes it from what the plugin says and what the host's
- * own lists hold: `plugins/host/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
+ * own lists hold: `plugins/host/pages/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
  * read by whatever groups, colours, lists or describes tabs (`connectionGroup`). Every member is optional: a page of the host's own belongs to no plugin, a page of a plugin read in no connection has no connection, and a tab about
  * no one resource has none.
  *

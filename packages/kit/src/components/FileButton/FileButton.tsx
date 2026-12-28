@@ -27,7 +27,16 @@ export type FileButtonProps = {
  * @category Actions
  * @icon hard-drive
  */
-export function FileButton({ children, accept, multiple, icon, busy, disabledReason, onFiles, ...rest }: FileButtonProps) {
+export function FileButton({
+  children,
+  accept,
+  multiple,
+  icon,
+  busy,
+  disabledReason,
+  onFiles,
+  ...rest
+}: FileButtonProps) {
   const input = useRef<HTMLInputElement | null>(null);
 
   const onChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -54,7 +63,15 @@ export function FileButton({ children, accept, multiple, icon, busy, disabledRea
       >
         {children}
       </Button>
-      <input ref={input} type="file" hidden tabIndex={-1} accept={accept?.join(',')} multiple={multiple} onChange={onChange} />
+      <input
+        ref={input}
+        type="file"
+        hidden
+        tabIndex={-1}
+        accept={accept?.join(',')}
+        multiple={multiple}
+        onChange={onChange}
+      />
     </>
   );
 }

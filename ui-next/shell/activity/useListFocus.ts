@@ -5,17 +5,29 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'r
 const FRAMES = 20;
 
 /** Puts the focus on a run; where the list has it no more on its first one, else on the search. A run that is only scrolled away leaves it on the list. */
-function focusRun(view: HTMLElement | null, id: string | undefined, listed: ReadonlySet<string>): void {
-  const own = id === undefined ? null : view?.querySelector<HTMLElement>(`[data-run="${CSS.escape(id)}"]`);
-  const to = own ?? view?.querySelector<HTMLElement>(id !== undefined && listed.has(id) ? '[data-ov-scroll-region]' : '[data-run]') ?? view?.querySelector<HTMLElement>('input[type="search"], input');
+function focusRun(
+  view: HTMLElement | null,
+  id: string | undefined,
+  listed: ReadonlySet<string>,
+): void {
+  const own =
+    id === undefined ? null : view?.querySelector<HTMLElement>(`[data-run="${CSS.escape(id)}"]`);
+  const to =
+    own ??
+    view?.querySelector<HTMLElement>(
+      id !== undefined && listed.has(id) ? '[data-ov-scroll-region]' : '[data-run]',
+    ) ??
+    view?.querySelector<HTMLElement>('input[type="search"], input');
   to?.focus({ preventScroll: own === null });
 }
 
 /** A question over the view: React tells the view of its events, and the focus in it is not the person's place in the view, which waits for them. */
-const inQuestion = (target: EventTarget | null): boolean => target instanceof Element && target.closest('dialog') !== null;
+const inQuestion = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('dialog') !== null;
 
 /** The run of the row that a control is in. */
-const runAt = (target: Element): string | undefined => target.closest('tr')?.querySelector<HTMLElement>('[data-run]')?.dataset.run;
+const runAt = (target: Element): string | undefined =>
+  target.closest('tr')?.querySelector<HTMLElement>('[data-run]')?.dataset.run;
 
 export type ListFocus = {
   /** A person is in the list: with the pointer, or with the focus from the keys. A press of the pointer leaves the focus there too, which holds nothing once the pointer has gone. */
@@ -27,8 +39,16 @@ export type ListFocus = {
   readonly focusRun: (id: string | undefined) => void;
   /** To the first or the last run, which may have to be scrolled to and drawn first. */
   readonly focusEnd: (id: string, end: 'first' | 'last') => void;
-  readonly view: { readonly onFocus: (event: FocusEvent<HTMLElement>) => void; readonly onBlur: (event: FocusEvent<HTMLElement>) => void };
-  readonly list: { readonly onPointerMove: () => void; readonly onPointerLeave: () => void; readonly onFocus: (event: FocusEvent<HTMLElement>) => void; readonly onBlur: (event: FocusEvent<HTMLElement>) => void };
+  readonly view: {
+    readonly onFocus: (event: FocusEvent<HTMLElement>) => void;
+    readonly onBlur: (event: FocusEvent<HTMLElement>) => void;
+  };
+  readonly list: {
+    readonly onPointerMove: () => void;
+    readonly onPointerLeave: () => void;
+    readonly onFocus: (event: FocusEvent<HTMLElement>) => void;
+    readonly onBlur: (event: FocusEvent<HTMLElement>) => void;
+  };
 };
 
 /** Where a person is in the list of runs. `listed` are the runs it has: when what had the focus goes, the focus goes to one of them. */
@@ -38,7 +58,9 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
   const [on, setOn] = useState<string | null>(null);
   const byPointer = useRef(false);
   /** The control of the view that has the focus and its run, if it is one of a run; `null` once the person has moved the focus. */
-  const had = useRef<{ readonly element: HTMLElement; readonly run: string | undefined } | null>(null);
+  const had = useRef<{ readonly element: HTMLElement; readonly run: string | undefined } | null>(
+    null,
+  );
   useEffect(() => {
     const press = ({ target }: PointerEvent) => {
       if (inQuestion(target)) {
@@ -123,7 +145,10 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
           return;
         }
 
-        had.current = { element: target, run: runAt(target) ?? target.closest<HTMLElement>('[data-run-shown]')?.dataset.runShown };
+        had.current = {
+          element: target,
+          run: runAt(target) ?? target.closest<HTMLElement>('[data-run-shown]')?.dataset.runShown,
+        };
       },
       onBlur: ({ relatedTarget }) => {
         // Nothing takes the focus when what had it is removed: then it is still the view's to give. What takes it says so itself, and a draw may come between the two.
@@ -146,14 +171,21 @@ export function useListFocus(view: HTMLElement | null, listed: ReadonlySet<strin
       },
       onBlur: ({ currentTarget, relatedTarget }) => {
         // The way to put the list right is outside it: on it, the list still waits.
-        if (!(relatedTarget instanceof Element && (currentTarget.contains(relatedTarget) || relatedTarget.closest('[data-fresh]') !== null))) {
+        if (!(
+          relatedTarget instanceof Element &&
+          (currentTarget.contains(relatedTarget) || relatedTarget.closest('[data-fresh]') !== null)
+        )) {
           const letGo = () => {
             setKeyed(false);
           };
 
           // A row that has left the list is drawn only while the keys are on the list.
           if (relatedTarget === null) {
-            closeAfterBlur({ holdsFocus: () => currentTarget.contains(document.activeElement), isOpen: () => currentTarget.isConnected, close: letGo });
+            closeAfterBlur({
+              holdsFocus: () => currentTarget.contains(document.activeElement),
+              isOpen: () => currentTarget.isConnected,
+              close: letGo,
+            });
           } else {
             letGo();
           }

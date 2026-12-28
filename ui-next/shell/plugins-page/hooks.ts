@@ -14,7 +14,7 @@ const nothingToHear = () => () => undefined;
 export function useWaitedOn(model: PluginsModel, id: string | undefined): RowView | undefined {
   return useSyncExternalStore(
     id === undefined ? nothingToHear : (listener) => model.subscribeRow(id, listener),
-    () => id === undefined ? undefined : model.row(id),
+    () => (id === undefined ? undefined : model.row(id)),
   );
 }
 

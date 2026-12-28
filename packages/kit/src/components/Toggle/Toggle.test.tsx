@@ -8,7 +8,9 @@ import { Field } from '../Field';
 import { Toggle, type ToggleProps } from './Toggle';
 import * as examples from './Toggle.examples';
 
-const toggle = (props: Partial<ToggleProps> = {}) => <Toggle label="Folding" checked={false} onCheckedChange={() => undefined} {...props} />;
+const toggle = (props: Partial<ToggleProps> = {}) => (
+  <Toggle label="Folding" checked={false} onCheckedChange={() => undefined} {...props} />
+);
 const control = () => screen.getByRole('switch');
 
 /** What describes `element`, as assistive technology reads it: the text of every element its `aria-describedby` names, in order. */
@@ -46,7 +48,7 @@ describe('Toggle', () => {
       expect(screen.getByRole('switch', { name: 'Folding' })).toBeTruthy();
     });
 
-    it('asks for the other state when it is pressed, and changes nothing itself: the value is the caller\'s', () => {
+    it("asks for the other state when it is pressed, and changes nothing itself: the value is the caller's", () => {
       const onCheckedChange = vi.fn();
       const { rerender } = render(toggle({ checked: false, onCheckedChange }));
       fireEvent.click(control());
@@ -116,7 +118,10 @@ describe('Toggle', () => {
 
     it('is described by the lane of its field', () => {
       render(
-        <Field label="Format on type" message={{ kind: 'info', text: 'Restart required to apply.' }}>
+        <Field
+          label="Format on type"
+          message={{ kind: 'info', text: 'Restart required to apply.' }}
+        >
           <Toggle checked onCheckedChange={() => undefined} />
         </Field>,
       );
@@ -171,7 +176,11 @@ describe('Toggle', () => {
 
     it('is told by its field, whose lane says why', () => {
       render(
-        <Field label="Folding" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+        <Field
+          label="Folding"
+          readOnly
+          message={{ kind: 'info', text: 'Not supported in this version.' }}
+        >
           <Toggle checked onCheckedChange={() => undefined} />
         </Field>,
       );
@@ -185,7 +194,16 @@ describe('the examples of Toggle', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for every state of a field: off, on, a change that is being checked, could not be checked, unavailable for a reason, and read-only and not supported', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Idle', 'On', 'Validating', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(
+      [
+        'Idle',
+        'On',
+        'Validating',
+        'CouldNotCheck',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+      ].sort(),
+    );
   });
 
   for (const [name, Example] of entries) {
@@ -215,7 +233,7 @@ describe('the Toggle stylesheet', () => {
     }
   });
 
-  it('is the mock\'s switch button: 34 by 24 px, a transparent 4 px target around the track', () => {
+  it("is the mock's switch button: 34 by 24 px, a transparent 4 px target around the track", () => {
     const root = rule('.root');
     expect(root.width).toBe('34px');
     expect(root['min-width']).toBe('34px');
@@ -229,38 +247,46 @@ describe('the Toggle stylesheet', () => {
     expect(root['flex-shrink']).toBe('0');
   });
 
-  it('is the mock\'s track: 26 by 16 px, a pill, the control border when off and the accent when on', () => {
+  it("is the mock's track: 26 by 16 px, a pill, the control border when off and the accent when on", () => {
     const track = rule('.track');
     expect(track.width).toBe('26px');
     expect(track.height).toBe('16px');
     expect(track['border-radius']).toBe('var(--ov-radius-popup)');
     expect(track['background-color']).toBe('var(--ov-border-control)');
-    expect(rule('.root[aria-checked=\'true\'] .track')['background-color']).toBe('var(--ov-accent)');
+    expect(rule(".root[aria-checked='true'] .track")['background-color']).toBe('var(--ov-accent)');
   });
 
-  it('is the mock\'s knob: 12 px, 2 px in, the icon role when off and the text over the accent when on, moved by a transform and not by layout', () => {
+  it("is the mock's knob: 12 px, 2 px in, the icon role when off and the text over the accent when on, moved by a transform and not by layout", () => {
     const knob = rule('.track::after');
     expect(knob.width).toBe('12px');
     expect(knob.height).toBe('12px');
     expect(knob['border-radius']).toBe('50%');
     expect(knob['background-color']).toBe('var(--ov-icon)');
-    expect(rule('.root[aria-checked=\'true\'] .track::after').transform).toBe('translateX(10px)');
-    expect(rule('.root[aria-checked=\'true\'] .track::after')['background-color']).toBe('var(--ov-fg-over-accent)');
+    expect(rule(".root[aria-checked='true'] .track::after").transform).toBe('translateX(10px)');
+    expect(rule(".root[aria-checked='true'] .track::after")['background-color']).toBe(
+      'var(--ov-fg-over-accent)',
+    );
     for (const entry of cssRules(css)) {
       expect(Object.keys(entry.declarations), entry.selector).not.toContain('transition');
     }
   });
 
-  it('paints hover on the target, a ring inside it when it has the keyboard\'s focus, and nothing for an unavailable switch', () => {
-    expect(rule('.root:not([aria-disabled=\'true\']):hover')['background-color']).toBe('var(--ov-hover-toolbar)');
+  it("paints hover on the target, a ring inside it when it has the keyboard's focus, and nothing for an unavailable switch", () => {
+    expect(rule(".root:not([aria-disabled='true']):hover")['background-color']).toBe(
+      'var(--ov-hover-toolbar)',
+    );
     expect(rule('.root:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
     expect(rule('.root:focus-visible')['outline-offset']).toBe('-2px');
-    expect(rule('.root[aria-disabled=\'true\']').cursor).toBe('default');
+    expect(rule(".root[aria-disabled='true']").cursor).toBe('default');
   });
 
   it('paints an unavailable switch with the disabled roles, off or on', () => {
-    expect(rule('.root[aria-disabled=\'true\'] .track')['background-color']).toBe('var(--ov-border-disabled)');
-    expect(rule('.root[aria-disabled=\'true\'] .track::after')['background-color']).toBe('var(--ov-icon-disabled)');
+    expect(rule(".root[aria-disabled='true'] .track")['background-color']).toBe(
+      'var(--ov-border-disabled)',
+    );
+    expect(rule(".root[aria-disabled='true'] .track::after")['background-color']).toBe(
+      'var(--ov-icon-disabled)',
+    );
   });
 
   it('has no look of its own for a read-only switch: it is painted as an unavailable one, as the mock does (a switch that looks pressable and does nothing is a dead control)', () => {

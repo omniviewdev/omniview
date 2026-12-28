@@ -8,10 +8,7 @@ import { ThemeCatalog, type ThemeCatalogOwnerInput } from './ThemeCatalog';
 import { themeVariantOwner } from './themeOwner';
 import { compileDefinition } from './variants';
 
-export type FirstThemePaint = {
-  readonly backdrop: string;
-  readonly dispose: () => void;
-};
+export type FirstThemePaint = { readonly backdrop: string; readonly dispose: () => void };
 
 export type FirstThemePaintInput = {
   readonly id: string;
@@ -23,7 +20,8 @@ export type FirstThemePaintInput = {
   readonly cache?: unknown;
 };
 
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function cachedPaint(input: FirstThemePaintInput) {
   const cache = input.cache;
@@ -34,15 +32,26 @@ function cachedPaint(input: FirstThemePaintInput) {
   const { themeId, contract, colors, scheme, contrast, material, shape, syntaxStyle } = cache;
   // The focused source, not a receipt, decides whether another same-family
   // variant can supersede the configured ID.
-  if (themeId !== input.id || !themeVariantOwner(input.id) || contract !== THEME_FAMILY_CONTRACT || !record(colors)) {
+  if (
+    themeId !== input.id ||
+    !themeVariantOwner(input.id) ||
+    contract !== THEME_FAMILY_CONTRACT ||
+    !record(colors)
+  ) {
     return undefined;
   }
 
-  if ((scheme !== 'dark' && scheme !== 'light') || (input.scheme !== undefined && input.scheme !== scheme)) {
+  if (
+    (scheme !== 'dark' && scheme !== 'light') ||
+    (input.scheme !== undefined && input.scheme !== scheme)
+  ) {
     return undefined;
   }
 
-  if ((contrast !== 'normal' && contrast !== 'high') || (input.highContrast && contrast !== 'high')) {
+  if (
+    (contrast !== 'normal' && contrast !== 'high') ||
+    (input.highContrast && contrast !== 'high')
+  ) {
     return undefined;
   }
 
@@ -83,8 +92,15 @@ function cachedPaint(input: FirstThemePaintInput) {
 
   // Recheck admission under this build's policy, not just its color grammar.
   const paint = compileDefinition({
-    schemaVersion: contract, id: themeId, colors: palette as CompiledThemeDefinition['colors'], pluginColors,
-    scheme, contrast, material, presets: { shape }, syntaxStyle: syntaxStyle ?? {},
+    schemaVersion: contract,
+    id: themeId,
+    colors: palette as CompiledThemeDefinition['colors'],
+    pluginColors,
+    scheme,
+    contrast,
+    material,
+    presets: { shape },
+    syntaxStyle: syntaxStyle ?? {},
   });
   return paint.ok ? { id: themeId, scheme, backdrop: bg.slice(0, 7), css: paint.css } : undefined;
 }
@@ -111,9 +127,15 @@ function originalPaint(target: Document, input: FirstThemePaintInput) {
   }
 
   const { id, scheme, owner } = catalog.resolve(input.id, input.scheme, input.highContrast);
-  const palette = (owner === undefined ? undefined : catalog.getDefinition(id)) ?? THEME_PALETTES.find(theme => theme.id === id) ?? THEME_PALETTES[0];
+  const palette =
+    (owner === undefined ? undefined : catalog.getDefinition(id)) ??
+    THEME_PALETTES.find((theme) => theme.id === id) ??
+    THEME_PALETTES[0];
   return {
-    id, scheme, backdrop: palette.colors['bg-window'].slice(0, 7), css: '',
+    id,
+    scheme,
+    backdrop: palette.colors['bg-window'].slice(0, 7),
+    css: '',
     dispose: () => {
       if (personal) {
         catalog.replace(user, []);
@@ -129,10 +151,14 @@ function originalPaint(target: Document, input: FirstThemePaintInput) {
 }
 
 /** Paint a trusted window backdrop while its ordinary theme provider starts. */
-export function applyFirstThemePaint(target: Document, input: FirstThemePaintInput = { id: DEFAULT_THEME_ID }): FirstThemePaint {
+export function applyFirstThemePaint(
+  target: Document,
+  input: FirstThemePaintInput = { id: DEFAULT_THEME_ID },
+): FirstThemePaint {
   const root = target.documentElement;
   const Sheet = target.defaultView?.CSSStyleSheet;
-  const canAdopt = target.adoptedStyleSheets !== undefined && typeof Sheet?.prototype?.replaceSync === 'function';
+  const canAdopt =
+    target.adoptedStyleSheets !== undefined && typeof Sheet?.prototype?.replaceSync === 'function';
   const cache = canAdopt ? cachedPaint(input) : undefined;
   const paint = cache ?? originalPaint(target, input);
   root.setAttribute('data-ov-theme', paint.id);
@@ -140,7 +166,9 @@ export function applyFirstThemePaint(target: Document, input: FirstThemePaintInp
   if (canAdopt) {
     sheet = new Sheet();
     // The short-lived backdrop must win even before the kit stylesheet has loaded.
-    sheet.replaceSync(`${paint.css}\n:root[data-ov-boot-pending] { background-color: ${paint.backdrop}; color-scheme: ${paint.scheme}; }`);
+    sheet.replaceSync(
+      `${paint.css}\n:root[data-ov-boot-pending] { background-color: ${paint.backdrop}; color-scheme: ${paint.scheme}; }`,
+    );
     target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet];
   }
 

@@ -10,4 +10,3 @@ export type ThemeDefinition = {
   readonly scheme: ThemeScheme;
   readonly colors: Readonly<Record<ColorRole, string>>;
 };
-

@@ -12,11 +12,28 @@ const SERVICES: readonly RichSelectOption[] = [
 ];
 
 /** A select written the way a consumer writes it: in a field, the caller holding the choice. */
-function Chosen({ initial, options = SERVICES, placeholder = 'Choose a service', label = 'Service', required = true }: { readonly initial: string; readonly options?: readonly RichSelectOption[]; readonly placeholder?: string; readonly label?: string; readonly required?: boolean }) {
+function Chosen({
+  initial,
+  options = SERVICES,
+  placeholder = 'Choose a service',
+  label = 'Service',
+  required = true,
+}: {
+  readonly initial: string;
+  readonly options?: readonly RichSelectOption[];
+  readonly placeholder?: string;
+  readonly label?: string;
+  readonly required?: boolean;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <Field label={label} layout="stacked" required={required}>
-      <RichSelect value={value} onValueChange={setValue} options={options} placeholder={placeholder} />
+      <RichSelect
+        value={value}
+        onValueChange={setValue}
+        options={options}
+        placeholder={placeholder}
+      />
     </Field>
   );
 }
@@ -36,7 +53,11 @@ export const Kinds = () => (
     options={[
       { value: 'key', label: 'Access key', visual: { icon: 'key-round', tone: 'blue' } },
       { value: 'login', label: 'Username and password', visual: { icon: 'lock', tone: 'purple' } },
-      { value: 'certificate', label: 'Certificate', visual: { icon: 'shield-check', tone: 'green' } },
+      {
+        value: 'certificate',
+        label: 'Certificate',
+        visual: { icon: 'shield-check', tone: 'green' },
+      },
       { value: 'shell', label: 'Shell key', visual: { icon: 'square-terminal', tone: 'orange' } },
     ]}
   />
@@ -49,8 +70,18 @@ export const WithSecondLine = () => (
     placeholder="Choose a kind"
     initial=""
     options={[
-      { value: 'key', label: 'Access key', description: 'Key ID, secret', visual: { icon: 'key-round', tone: 'blue' } },
-      { value: 'login', label: 'Username and password', description: 'Username, password', visual: { icon: 'lock', tone: 'purple' } },
+      {
+        value: 'key',
+        label: 'Access key',
+        description: 'Key ID, secret',
+        visual: { icon: 'key-round', tone: 'blue' },
+      },
+      {
+        value: 'login',
+        label: 'Username and password',
+        description: 'Username, password',
+        visual: { icon: 'lock', tone: 'purple' },
+      },
     ]}
   />
 );
@@ -59,7 +90,9 @@ export const WithSecondLine = () => (
 export const OptionUnavailable = () => (
   <Chosen
     initial=""
-    options={SERVICES.map((option) => (option.value === 'cirrus' ? { ...option, disabledReason: 'Not running.' } : option))}
+    options={SERVICES.map((option) =>
+      option.value === 'cirrus' ? { ...option, disabledReason: 'Not running.' } : option,
+    )}
   />
 );
 
@@ -72,7 +105,18 @@ export const Locked = () => (
 
 /** A field that says what is wrong: the select takes the error edge, and the lane says it. */
 export const Invalid = () => (
-  <Field label="Service" layout="stacked" required message={{ kind: 'error', text: 'Choose a service.' }}>
-    <RichSelect value="" onValueChange={() => undefined} options={SERVICES} placeholder="Choose a service" invalid />
+  <Field
+    label="Service"
+    layout="stacked"
+    required
+    message={{ kind: 'error', text: 'Choose a service.' }}
+  >
+    <RichSelect
+      value=""
+      onValueChange={() => undefined}
+      options={SERVICES}
+      placeholder="Choose a service"
+      invalid
+    />
   </Field>
 );

@@ -1,7 +1,23 @@
 import { formatUnit, isStatusRole } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
-import { graphVisuals, pgoGraph, pgoKindName, pgoRead, pgoReadWith, pgoVisuals } from './hints.fixtures';
-import { graphHintAttributes, graphLensChoices, graphLenses, sceneOf, type GraphLens, type ReadNode, type Scene, type SceneOptions } from './index';
+import {
+  graphVisuals,
+  pgoGraph,
+  pgoKindName,
+  pgoRead,
+  pgoReadWith,
+  pgoVisuals,
+} from './hints.fixtures';
+import {
+  graphHintAttributes,
+  graphLensChoices,
+  graphLenses,
+  sceneOf,
+  type GraphLens,
+  type ReadNode,
+  type Scene,
+  type SceneOptions,
+} from './index';
 
 const options: SceneOptions = {
   hiddenKinds: new Set(),
@@ -56,7 +72,9 @@ describe('the operator neighbourhood in the public graph scene', () => {
     expect(edgeIn(plain, replicates.type)).toMatchObject({ role: 'reference' });
     expect(plain.groups).toEqual([]);
 
-    expect(sceneOf(pgoRead, { ...options, graphVisuals: pgoVisuals() })).toEqual(sceneOf(pgoRead, options));
+    expect(sceneOf(pgoRead, { ...options, graphVisuals: pgoVisuals() })).toEqual(
+      sceneOf(pgoRead, options),
+    );
   });
 
   it('places the matched Pods and backup Jobs without influencing the unrelated Pod', () => {
@@ -68,7 +86,9 @@ describe('the operator neighbourhood in the public graph scene', () => {
     const unrelated = nodeIn(scene, 'orders-2');
     const backups = ['orders-backup-1', 'orders-backup-2'].map((name) => nodeIn(scene, name));
 
-    expect([nodeIn(scene, 'orders'), primary, replica, ...backups].map(({ tier }) => tier)).toEqual([0, 2, 2, 3, 3]);
+    expect([nodeIn(scene, 'orders'), primary, replica, ...backups].map(({ tier }) => tier)).toEqual(
+      [0, 2, 2, 3, 3],
+    );
     expect(backups.map(({ fold }) => fold?.stackAt)).toEqual([2, 2]);
     expect(groupOf(scene, primary.label)).toBe('primary');
     expect(groupOf(scene, replica.label)).toBe('replica');
@@ -89,24 +109,41 @@ describe('the operator neighbourhood in the public graph scene', () => {
   it.each([
     { first: 'source', from: 'orders-0', to: 'orders-1' },
     { first: 'target', from: 'orders-1', to: 'orders-0' },
-  ] as const)('draws replication with $first first but preserves the original inspector edge', ({ first, from, to }) => {
-    const scene = sceneOf(pgoRead, { ...flow, graphVisuals: pgoVisuals([{ ...replicates, first }]) });
-    const edge = edgeIn(scene, replicates.type);
+  ] as const)(
+    'draws replication with $first first but preserves the original inspector edge',
+    ({ first, from, to }) => {
+      const scene = sceneOf(pgoRead, {
+        ...flow,
+        graphVisuals: pgoVisuals([{ ...replicates, first }]),
+      });
+      const edge = edgeIn(scene, replicates.type);
 
-    expect(edge).toMatchObject({ role: 'flow', from: nodeIn(scene, from).id, to: nodeIn(scene, to).id });
-    expect(edge.id).toBe(edgeIn(sceneOf(pgoRead, flow), replicates.type).id);
-    expect(scene.edgeById.get(edge.id)).toMatchObject({
-      source: nodeIn(scene, 'orders-0').id,
-      target: nodeIn(scene, 'orders-1').id,
-      edge: replication,
-    });
-  });
+      expect(edge).toMatchObject({
+        role: 'flow',
+        from: nodeIn(scene, from).id,
+        to: nodeIn(scene, to).id,
+      });
+      expect(edge.id).toBe(edgeIn(sceneOf(pgoRead, flow), replicates.type).id);
+      expect(scene.edgeById.get(edge.id)).toMatchObject({
+        source: nodeIn(scene, 'orders-0').id,
+        target: nodeIn(scene, 'orders-1').id,
+        edge: replication,
+      });
+    },
+  );
 
   it('refuses to change a core relationship role or direction', () => {
-    const scene = sceneOf(pgoRead, { ...flow, graphVisuals: pgoVisuals([{ type: 'owns', role: 'flow', first: 'target' }, replicates]) });
+    const scene = sceneOf(pgoRead, {
+      ...flow,
+      graphVisuals: pgoVisuals([{ type: 'owns', role: 'flow', first: 'target' }, replicates]),
+    });
     const ownership = scene.edges.filter(({ label }) => label === 'owns');
 
-    expect(ownership.map(({ to }) => to).sort()).toEqual(['orders-0', 'orders-1', 'orders-backup-1', 'orders-backup-2'].map((name) => nodeIn(scene, name).id).sort());
+    expect(ownership.map(({ to }) => to).sort()).toEqual(
+      ['orders-0', 'orders-1', 'orders-backup-1', 'orders-backup-2']
+        .map((name) => nodeIn(scene, name).id)
+        .sort(),
+    );
     for (const edge of ownership) {
       expect(edge).toMatchObject({ role: 'hierarchy', from: scene.centreId });
     }
@@ -141,15 +178,33 @@ describe('the operator neighbourhood in the public graph scene', () => {
     const markedPod = recordOf('orders-0');
     const read = {
       ...pgoRead,
-      nodes: pgoRead.nodes.map((node) => node === markedPod
-        ? { ...node, attributes: { ...node.attributes, 'pgo.settings': { role }, 'pgo.modes': modes } }
-        : node),
+      nodes: pgoRead.nodes.map((node) =>
+        node === markedPod
+          ? {
+              ...node,
+              attributes: { ...node.attributes, 'pgo.settings': { role }, 'pgo.modes': modes },
+            }
+          : node,
+      ),
     };
-    const graph = graphVisuals([[pod.target, { types: [{
-      ...pod,
-      when: [...pod.when, { field: 'pgo.settings', key: 'role', op: 'eq', value: 'writer' }, { field: 'pgo.modes', op: 'in', values: ['stream'] }],
-      form: 'dot',
-    }] }]]);
+    const graph = graphVisuals([
+      [
+        pod.target,
+        {
+          types: [
+            {
+              ...pod,
+              when: [
+                ...pod.when,
+                { field: 'pgo.settings', key: 'role', op: 'eq', value: 'writer' },
+                { field: 'pgo.modes', op: 'in', values: ['stream'] },
+              ],
+              form: 'dot',
+            },
+          ],
+        },
+      ],
+    ]);
     const scene = sceneOf(read, { ...flow, graphVisuals: graph });
 
     expect(nodeIn(scene, 'orders-0').form === 'dot').toBe(match);
@@ -177,7 +232,11 @@ describe('the operator neighbourhood in the public graph scene', () => {
     expect(nodeIn(scene, 'orders-backup-1').fold).toMatchObject({ dock: false, stackAt: 5 });
     expect(scene.edges.some(({ label }) => label === replicates.type)).toBe(false);
 
-    const personal = sceneOf(pgoRead, { ...visualOptions, groupBy: [], fold: { dock: true, stackAt: 6 } });
+    const personal = sceneOf(pgoRead, {
+      ...visualOptions,
+      groupBy: [],
+      fold: { dock: true, stackAt: 6 },
+    });
     expect(personal.groups).toEqual([]);
     expect(nodeIn(personal, 'orders-backup-1').fold).toMatchObject({ dock: true, stackAt: 6 });
   });
@@ -187,7 +246,11 @@ describe('the operator neighbourhood in the public graph scene', () => {
       [cluster.target, { types: [{ ...cluster, tier: 4 }] }],
       [pod.target, { types: [{ ...pod, tier: 1 }] }],
     ]);
-    const scene = sceneOf(pgoRead, { ...flow, lens: { ...graphLenses.ownership, lanes: true }, graphVisuals: graph });
+    const scene = sceneOf(pgoRead, {
+      ...flow,
+      lens: { ...graphLenses.ownership, lanes: true },
+      graphVisuals: graph,
+    });
 
     expect(nodeIn(scene, 'orders').tier).toBe(4);
     expect(nodeIn(scene, 'orders-0').tier).toBeGreaterThanOrEqual(4);
@@ -197,24 +260,39 @@ describe('the operator neighbourhood in the public graph scene', () => {
     const replica = recordOf('orders-1');
     const read = {
       ...pgoRead,
-      nodes: pgoRead.nodes.map((node) => node === replica ? { ...node, depth: 2 } : node),
-      edges: pgoRead.edges.filter(({ type, target }) => type !== 'owns' || pgoRead.nodes[target] !== replica),
+      nodes: pgoRead.nodes.map((node) => (node === replica ? { ...node, depth: 2 } : node)),
+      edges: pgoRead.edges.filter(
+        ({ type, target }) => type !== 'owns' || pgoRead.nodes[target] !== replica,
+      ),
     };
-    const laneOptions: SceneOptions = { ...flow, lens: { ...graphLenses.traffic, relations: 'all' } };
+    const laneOptions: SceneOptions = {
+      ...flow,
+      lens: { ...graphLenses.traffic, relations: 'all' },
+    };
     const plain = sceneOf(read, laneOptions);
     expect([nodeIn(plain, 'orders-0').tier, nodeIn(plain, 'orders-1').tier]).toEqual([1, 2]);
 
-    const graph = graphVisuals([[cluster.target, { relations: [{ ...replicates, first: 'target' }] }]]);
+    const graph = graphVisuals([
+      [cluster.target, { relations: [{ ...replicates, first: 'target' }] }],
+    ]);
     const scene = sceneOf(read, { ...laneOptions, graphVisuals: graph });
     const drawnFirst = nodeIn(scene, 'orders-1');
     const drawnSecond = nodeIn(scene, 'orders-0');
 
-    expect(edgeIn(scene, replicates.type)).toMatchObject({ from: drawnFirst.id, to: drawnSecond.id, role: 'flow' });
+    expect(edgeIn(scene, replicates.type)).toMatchObject({
+      from: drawnFirst.id,
+      to: drawnSecond.id,
+      role: 'flow',
+    });
     expect(drawnSecond.tier).toBeGreaterThanOrEqual(drawnFirst.tier ?? Infinity);
   });
 
   it('offers a pack lens only when its owner supplies the centre type', () => {
-    const lens: GraphLens = { ...graphLenses.dependencies, id: 'pgo.replication', label: 'Replication' };
+    const lens: GraphLens = {
+      ...graphLenses.dependencies,
+      id: 'pgo.replication',
+      label: 'Replication',
+    };
     const visuals = pgoVisuals(pgoGraph.relations, [lens]);
     const foreign = { ...pgoRead, nodes: [recordOf('orders-0')], edges: [] };
 
@@ -236,31 +314,76 @@ describe('facts requested for the graph scene', () => {
     const requested = graphHintAttributes(undefined, true, firstRead, visuals);
     expect(requested).toEqual(['status', 'statusRole', 'pgo.cluster', 'pgo.role', 'pgo.lagMs']);
     expect(graphHintAttributes(undefined, true, firstRead)).toEqual(initial);
-    const partial = sceneOf(pgoReadWith(requested.filter((fact) => fact !== 'pgo.lagMs')), optionsWithVisuals);
+    const partial = sceneOf(
+      pgoReadWith(requested.filter((fact) => fact !== 'pgo.lagMs')),
+      optionsWithVisuals,
+    );
     expect(nodeIn(partial, 'orders-1').chips?.map(({ text }) => text)).toEqual(['replica']);
     const complete = sceneOf(pgoReadWith(requested), optionsWithVisuals);
-    expect(nodeIn(complete, 'orders-1').chips?.map(({ text }) => text)).toEqual(['replica', '1.3 s']);
-    expect(nodeIn(complete, 'orders-1').status).toEqual({ label: recordOf('orders-1').attributes?.['status'], role: 'healthy' });
+    expect(nodeIn(complete, 'orders-1').chips?.map(({ text }) => text)).toEqual([
+      'replica',
+      '1.3 s',
+    ]);
+    expect(nodeIn(complete, 'orders-1').status).toEqual({
+      label: recordOf('orders-1').attributes?.['status'],
+      role: 'healthy',
+    });
   });
 
   it('deduplicates requested facts and keeps their priority and declaration order at the 16-fact limit', () => {
     const lens: GraphLens = {
       ...graphLenses.ownership,
       groupBy: [{ by: 'fact', name: 'environment' }],
-      boundaries: [{ by: 'fact', name: 'account' }, { by: 'fact', name: 'environment' }],
+      boundaries: [
+        { by: 'fact', name: 'account' },
+        { by: 'fact', name: 'environment' },
+      ],
     };
     const chips = (...facts: string[]) => facts.map((fact) => ({ fact }));
     const visuals = graphVisuals([
-      [cluster.target, { types: [{ ...cluster, chips: chips('pgo.settingZ', 'pgo.settingA', 'pgo.settingB', 'pgo.settingC') }] }],
-      [pod.target, { types: [{ ...pod, chips: [...pod.chips, ...chips('pgo.podZ', 'pgo.podA')] }] }],
-      [job.target, { types: [{ ...job, chips: chips('pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC') }] }],
+      [
+        cluster.target,
+        {
+          types: [
+            {
+              ...cluster,
+              chips: chips('pgo.settingZ', 'pgo.settingA', 'pgo.settingB', 'pgo.settingC'),
+            },
+          ],
+        },
+      ],
+      [
+        pod.target,
+        { types: [{ ...pod, chips: [...pod.chips, ...chips('pgo.podZ', 'pgo.podA')] }] },
+      ],
+      [
+        job.target,
+        {
+          types: [
+            { ...job, chips: chips('pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC') },
+          ],
+        },
+      ],
     ]);
 
     // The lens's frames replace the types' own grouping, so the fact a type groups by (`pgo.role`) is no longer asked for as a grouping: only as the chip it also is.
     expect(graphHintAttributes(lens, true, pgoRead, visuals)).toEqual([
-      'status', 'statusRole', 'environment', 'account', 'pgo.cluster',
-      'pgo.backupZ', 'pgo.backupA', 'pgo.backupB', 'pgo.backupC', 'pgo.role', 'pgo.lagMs', 'pgo.podZ', 'pgo.podA',
-      'pgo.settingZ', 'pgo.settingA', 'pgo.settingB',
+      'status',
+      'statusRole',
+      'environment',
+      'account',
+      'pgo.cluster',
+      'pgo.backupZ',
+      'pgo.backupA',
+      'pgo.backupB',
+      'pgo.backupC',
+      'pgo.role',
+      'pgo.lagMs',
+      'pgo.podZ',
+      'pgo.podA',
+      'pgo.settingZ',
+      'pgo.settingA',
+      'pgo.settingB',
     ]);
   });
 });

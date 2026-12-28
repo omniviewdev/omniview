@@ -54,8 +54,22 @@ export type ValuePickerProps = {
  * @category Pickers
  * @icon select-all
  */
-export function ValuePicker({ label, options, value, onValueChange, allOption, searchable = true, disabledReason, ...rest }: ValuePickerProps) {
-  const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason });
+export function ValuePicker({
+  label,
+  options,
+  value,
+  onValueChange,
+  allOption,
+  searchable = true,
+  disabledReason,
+  ...rest
+}: ValuePickerProps) {
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly: undefined,
+    disabledReason,
+  });
   const { trigger, anchor, open, setOpen, close } = usePicker(control.locked);
   const listId = useId();
   const summaryId = useId();
@@ -100,7 +114,14 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
         }}
         onKeyDown={(event) => {
           // The arrows open it, as they open a select; Enter and Space are the button's own click.
-          if (!control.locked && !open && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          if (
+            !control.locked &&
+            !open &&
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
             event.preventDefault();
             setOpen(true);
           }

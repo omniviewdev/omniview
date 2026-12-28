@@ -12,13 +12,22 @@ export async function scrollTable(region, speed = 'fast') {
   const body = table?.tBodies[0];
   const count = Number(table?.getAttribute('aria-rowcount')) - 1;
   const limit = region.scrollHeight - region.clientHeight;
-  if (!body || table.hasAttribute('data-ov-loading') || !(count > 0) || region.clientHeight <= 0 || limit < Math.max(...steps)) {
+  if (
+    !body ||
+    table.hasAttribute('data-ov-loading') ||
+    !(count > 0) ||
+    region.clientHeight <= 0 ||
+    limit < Math.max(...steps)
+  ) {
     throw new Error('Need a visible, settled DataTable with at least one full stride of travel');
   }
-  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   const start = region.scrollTop;
   const intervals = [];
-  let early = 0, late = 0, peak = 0, distance = 0;
+  let early = 0,
+    late = 0,
+    peak = 0,
+    distance = 0;
   try {
     region.scrollTop = 0;
     await frame();
@@ -32,7 +41,12 @@ export async function scrollTable(region, speed = 'fast') {
       const rows = body.querySelectorAll(':scope > tr[data-ov-index]');
       peak = Math.max(peak, rows.length);
       const first = Number(rows[0]?.dataset.ovIndex);
-      if (!(first >= 0) || first * height > top || (first + rows.length) * height < top + viewport - 0.5) return false;
+      if (
+        !(first >= 0) ||
+        first * height > top ||
+        (first + rows.length) * height < top + viewport - 0.5
+      )
+        return false;
       for (let i = 0; i < rows.length; i++) {
         if (Number(rows[i].dataset.ovIndex) !== first + i) return false;
       }
@@ -53,15 +67,33 @@ export async function scrollTable(region, speed = 'fast') {
       const now = await frame();
       intervals.push(now - previous);
       previous = now;
-      if (!region.isConnected || region.scrollTop !== top || region.scrollHeight - region.clientHeight !== limit ||
-          Number(table.getAttribute('aria-rowcount')) !== count + 1) throw new Error('Table changed during replay');
+      if (
+        !region.isConnected ||
+        region.scrollTop !== top ||
+        region.scrollHeight - region.clientHeight !== limit ||
+        Number(table.getAttribute('aria-rowcount')) !== count + 1
+      )
+        throw new Error('Table changed during replay');
       if (!covered(top)) late++;
     }
     if (!distance) throw new Error('Scroll did not move');
     intervals.sort((a, b) => a - b);
-    const q = p => intervals[Math.ceil(intervals.length * p) - 1];
-    return { speed, count, height, viewport, distance, samples: intervals.length, early, late, peak,
-      p50: q(.5), p95: q(.95), p99: q(.99), over25: intervals.filter(ms => ms > 25).length };
+    const q = (p) => intervals[Math.ceil(intervals.length * p) - 1];
+    return {
+      speed,
+      count,
+      height,
+      viewport,
+      distance,
+      samples: intervals.length,
+      early,
+      late,
+      peak,
+      p50: q(0.5),
+      p95: q(0.95),
+      p99: q(0.99),
+      over25: intervals.filter((ms) => ms > 25).length,
+    };
   } finally {
     region.scrollTop = start;
   }

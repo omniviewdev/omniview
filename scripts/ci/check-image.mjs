@@ -50,12 +50,33 @@ export const MAX_AGE_DAYS = 21;
 const WORKFLOWS = '.github/workflows';
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const TAG = /^ubuntu24-\d{8}-[0-9a-f]{7,40}$/;
-const TOOLS = ['node', 'pnpm', 'playwright', 'go', 'task', 'goimports', 'golangci-lint', 'kind', 'kubectl'];
+const TOOLS = [
+  'node',
+  'pnpm',
+  'playwright',
+  'go',
+  'task',
+  'goimports',
+  'golangci-lint',
+  'kind',
+  'kubectl',
+];
 const BROWSERS = ['chromium', 'chromium-headless-shell', 'webkit'];
 /** The problems a rebuild of the image cures. The others (a split of the pins, a pin that is not the lock's, a mirror) are cured in the repository. */
-const REBUILD = new Set(['lock-missing', 'lock-invalid', 'inputs-behind', 'playwright-mismatch', 'node-mismatch', 'pnpm-mismatch', 'go-mismatch', 'manifest-incomplete', 'image-behind']);
+const REBUILD = new Set([
+  'lock-missing',
+  'lock-invalid',
+  'inputs-behind',
+  'playwright-mismatch',
+  'node-mismatch',
+  'pnpm-mismatch',
+  'go-mismatch',
+  'manifest-incomplete',
+  'image-behind',
+]);
 /** The value of `KEY: value` in a workflow's env. */
-const workflowKey = (name) => (text) => new RegExp(`^\\s*${name}:\\s*["']?([^"'\\s#]+)`, 'm').exec(text)?.[1] ?? null;
+const workflowKey = (name) => (text) =>
+  new RegExp(`^\\s*${name}:\\s*["']?([^"'\\s#]+)`, 'm').exec(text)?.[1] ?? null;
 
 /** The `version:` in the `with` of the step that uses `action`: the step ends at the next line that is not indented under it. */
 const actionVersion = (action) => (text) => {
@@ -83,10 +104,21 @@ const actionVersion = (action) => (text) => {
 
 /** Pins that the Dockerfile and a workflow both state, while the workflow does: [Dockerfile ARG, the workflow file, what it pins, how to read it]. */
 const MIRRORS = [
-  ...['KIND_VERSION', 'KIND_SHA256', 'KUBECTL_VERSION', 'KUBECTL_SHA256'].map((name) => ({ arg: name, file: `${WORKFLOWS}/ui-next-pods.yml`, what: name, find: workflowKey(name) })),
-  { arg: 'GOLANGCI_LINT_VERSION', file: `${WORKFLOWS}/pr-checks.yml`, what: 'golangci-lint (the version of golangci-lint-action)', find: actionVersion('golangci/golangci-lint-action') },
+  ...['KIND_VERSION', 'KIND_SHA256', 'KUBECTL_VERSION', 'KUBECTL_SHA256'].map((name) => ({
+    arg: name,
+    file: `${WORKFLOWS}/ui-next-pods.yml`,
+    what: name,
+    find: workflowKey(name),
+  })),
+  {
+    arg: 'GOLANGCI_LINT_VERSION',
+    file: `${WORKFLOWS}/pr-checks.yml`,
+    what: 'golangci-lint (the version of golangci-lint-action)',
+    find: actionVersion('golangci/golangci-lint-action'),
+  },
 ];
-const REBUILD_HINT = 'rebuild with `gh workflow run ci-image.yml --ref <your branch> -f publish=true`, then apply the `image-lock.patch` artifact of that run (the lock and the digest pins) and commit it';
+const REBUILD_HINT =
+  'rebuild with `gh workflow run ci-image.yml --ref <your branch> -f publish=true`, then apply the `image-lock.patch` artifact of that run (the lock and the digest pins) and commit it';
 
 const problem = (code, message) => ({ code, message });
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -123,11 +155,29 @@ export function playwrightFromLockfile(text) {
   }
   const versions = [...new Set([...byPackage.values()].flat())];
   if (versions.length === 0) {
-    return { version: null, versions, problems: [problem('playwright-missing', 'pnpm-lock.yaml resolves no playwright, playwright-core or @playwright/test: the image cannot know which browsers to hold')] };
+    return {
+      version: null,
+      versions,
+      problems: [
+        problem(
+          'playwright-missing',
+          'pnpm-lock.yaml resolves no playwright, playwright-core or @playwright/test: the image cannot know which browsers to hold',
+        ),
+      ],
+    };
   }
   if (versions.length > 1) {
     const detail = [...byPackage].map(([name, list]) => `${name} ${list.join(', ')}`).join('; ');
-    return { version: null, versions, problems: [problem('playwright-ambiguous', `pnpm-lock.yaml resolves Playwright to ${versions.length} versions (${detail}); the image holds the browsers of one: align them`)] };
+    return {
+      version: null,
+      versions,
+      problems: [
+        problem(
+          'playwright-ambiguous',
+          `pnpm-lock.yaml resolves Playwright to ${versions.length} versions (${detail}); the image holds the browsers of one: align them`,
+        ),
+      ],
+    };
   }
   return { version: versions[0], versions, problems: [] };
 }
@@ -152,7 +202,10 @@ export function pnpmFromPackageJson(text) {
   }
 }
 
-const parts = (version) => bare(version).split('.').map((part) => Number.parseInt(part, 10));
+const parts = (version) =>
+  bare(version)
+    .split('.')
+    .map((part) => Number.parseInt(part, 10));
 const compare = (a, b) => {
   const [x, y] = [parts(a), parts(b)];
   for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
@@ -193,7 +246,9 @@ export function versionMatches(actual, spec) {
 /** Go `actual` can stand for a go.mod that asks for `floor`: the same series, and a patch at or above it. */
 export function satisfiesGoFloor(actual, floor) {
   const [a, f] = [parts(actual), parts(floor)];
-  return a.length >= 2 && f.length >= 2 && a[0] === f[0] && a[1] === f[1] && (a[2] ?? 0) >= (f[2] ?? 0);
+  return (
+    a.length >= 2 && f.length >= 2 && a[0] === f[0] && a[1] === f[1] && (a[2] ?? 0) >= (f[2] ?? 0)
+  );
 }
 
 // ---- the inputs of the image -------------------------------------------------------------------------------------------------------------------------------------------------
@@ -213,55 +268,122 @@ export function resolveInputs(root) {
 
   const toolVersions = read(root, '.tool-versions');
   const node = toolVersions === null ? null : (parseToolVersions(toolVersions).nodejs ?? null);
-  if (node === null) problems.push(problem('node-missing', 'Node is pinned by the `nodejs` line of .tool-versions and it is not there: the image cannot know which Node to hold'));
+  if (node === null)
+    problems.push(
+      problem(
+        'node-missing',
+        'Node is pinned by the `nodejs` line of .tool-versions and it is not there: the image cannot know which Node to hold',
+      ),
+    );
 
   const packageJson = read(root, 'package.json');
   const pnpm = packageJson === null ? null : pnpmFromPackageJson(packageJson);
-  if (pnpm === null) problems.push(problem('pnpm-missing', 'pnpm is pinned by `packageManager` in package.json (`pnpm@<version>`) and it is not there: the image cannot know which pnpm to hold'));
+  if (pnpm === null)
+    problems.push(
+      problem(
+        'pnpm-missing',
+        'pnpm is pinned by `packageManager` in package.json (`pnpm@<version>`) and it is not there: the image cannot know which pnpm to hold',
+      ),
+    );
 
   const lockfile = read(root, 'pnpm-lock.yaml');
-  const playwright = lockfile === null ? { version: null, problems: [problem('playwright-missing', 'pnpm-lock.yaml is missing: the image cannot know which Playwright to hold')] } : playwrightFromLockfile(lockfile);
+  const playwright =
+    lockfile === null
+      ? {
+          version: null,
+          problems: [
+            problem(
+              'playwright-missing',
+              'pnpm-lock.yaml is missing: the image cannot know which Playwright to hold',
+            ),
+          ],
+        }
+      : playwrightFromLockfile(lockfile);
   problems.push(...playwright.problems);
 
   const goMod = read(root, 'go.mod');
   const floor = goMod === null ? null : goFloor(goMod);
-  if (floor === null) problems.push(problem('go-missing', 'Go is pinned by the `go` directive of go.mod and it is not there: the image cannot know which Go to hold'));
+  if (floor === null)
+    problems.push(
+      problem(
+        'go-missing',
+        'Go is pinned by the `go` directive of go.mod and it is not there: the image cannot know which Go to hold',
+      ),
+    );
 
   return {
-    inputs: { schema: 1, dockerfile_sha256: dockerfile === null ? null : sha256(dockerfile), node, pnpm, playwright: playwright.version, go_floor: floor },
+    inputs: {
+      schema: 1,
+      dockerfile_sha256: dockerfile === null ? null : sha256(dockerfile),
+      node,
+      pnpm,
+      playwright: playwright.version,
+      go_floor: floor,
+    },
     problems,
   };
 }
 
 /** The hash an image is built from: the definition is fixed here, and restated by the test. */
 export function inputsHash(inputs) {
-  const { schema, dockerfile_sha256: dockerfile, node, pnpm, playwright, go_floor: goFloorVersion } = inputs;
-  return sha256(JSON.stringify({ schema, dockerfile_sha256: dockerfile, node, pnpm, playwright, go_floor: goFloorVersion }));
+  const {
+    schema,
+    dockerfile_sha256: dockerfile,
+    node,
+    pnpm,
+    playwright,
+    go_floor: goFloorVersion,
+  } = inputs;
+  return sha256(
+    JSON.stringify({
+      schema,
+      dockerfile_sha256: dockerfile,
+      node,
+      pnpm,
+      playwright,
+      go_floor: goFloorVersion,
+    }),
+  );
 }
 
-const INPUT_NAMES = { dockerfile_sha256: 'the Dockerfile', node: 'Node', pnpm: 'pnpm', playwright: 'Playwright', go_floor: 'the Go floor of go.mod' };
+const INPUT_NAMES = {
+  dockerfile_sha256: 'the Dockerfile',
+  node: 'Node',
+  pnpm: 'pnpm',
+  playwright: 'Playwright',
+  go_floor: 'the Go floor of go.mod',
+};
 
 function whatChanged(locked, now) {
   const changes = [];
   for (const [field, name] of Object.entries(INPUT_NAMES)) {
     if (locked[field] === now[field]) continue;
-    changes.push(field === 'dockerfile_sha256' ? `${name} changed` : `${name} ${locked[field]} -> ${now[field]}`);
+    changes.push(
+      field === 'dockerfile_sha256'
+        ? `${name} changed`
+        : `${name} ${locked[field]} -> ${now[field]}`,
+    );
   }
-  return changes.length > 0 ? changes.join(', ') : 'its recorded hash is not the hash of its own inputs';
+  return changes.length > 0
+    ? changes.join(', ')
+    : 'its recorded hash is not the hash of its own inputs';
 }
 
 // ---- the pins in the workflows -------------------------------------------------------------------------------------------------------------------------------------------------
 
 function workflowFiles(root) {
   try {
-    return readdirSync(path.join(root, WORKFLOWS)).filter((name) => /\.ya?ml$/.test(name)).sort();
+    return readdirSync(path.join(root, WORKFLOWS))
+      .filter((name) => /\.ya?ml$/.test(name))
+      .sort();
   } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
 }
 
-const REFERENCE = /ghcr\.io\/omniviewdev\/omniview-ci(?![A-Za-z0-9_-])(?::([A-Za-z0-9_][A-Za-z0-9_.-]*))?(?:@(sha256:[0-9a-f]{64}))?/g;
+const REFERENCE =
+  /ghcr\.io\/omniviewdev\/omniview-ci(?![A-Za-z0-9_-])(?::([A-Za-z0-9_][A-Za-z0-9_.-]*))?(?:@(sha256:[0-9a-f]{64}))?/g;
 
 /** Every reference to the image in a workflow that names a tag or a digest. A bare name, and anything after a `#`, is not a pin. */
 export function scanPins(root) {
@@ -271,7 +393,12 @@ export function scanPins(root) {
     (read(root, file) ?? '').split(/\r?\n/).forEach((text, index) => {
       for (const match of text.replace(/(^|\s)#.*$/, '').matchAll(REFERENCE)) {
         if (match[1] === undefined && match[2] === undefined) continue;
-        pins.push({ file, line: index + 1, ...(match[1] === undefined ? {} : { tag: match[1] }), ...(match[2] === undefined ? {} : { digest: match[2] }) });
+        pins.push({
+          file,
+          line: index + 1,
+          ...(match[1] === undefined ? {} : { tag: match[1] }),
+          ...(match[2] === undefined ? {} : { digest: match[2] }),
+        });
       }
     });
   }
@@ -284,7 +411,10 @@ function rewriteDigestPins(root, digest) {
   for (const name of workflowFiles(root)) {
     const file = `${WORKFLOWS}/${name}`;
     const text = read(root, file) ?? '';
-    const next = text.replace(/(ghcr\.io\/omniviewdev\/omniview-ci(?![A-Za-z0-9_-])(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?@)sha256:[0-9a-f]{64}/g, `$1${digest}`);
+    const next = text.replace(
+      /(ghcr\.io\/omniviewdev\/omniview-ci(?![A-Za-z0-9_-])(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?@)sha256:[0-9a-f]{64}/g,
+      `$1${digest}`,
+    );
     if (next !== text) {
       writeFileSync(path.join(root, file), next);
       changed.push(file);
@@ -299,25 +429,50 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
 
 function readLock(root) {
   const text = read(root, LOCK);
-  if (text === null) return { lock: null, problems: [problem('lock-missing', `${LOCK} is missing, so there is no image to pin: ${REBUILD_HINT}`)] };
+  if (text === null)
+    return {
+      lock: null,
+      problems: [
+        problem('lock-missing', `${LOCK} is missing, so there is no image to pin: ${REBUILD_HINT}`),
+      ],
+    };
   let lock;
   try {
     lock = JSON.parse(text);
   } catch (error) {
-    return { lock: null, problems: [problem('lock-invalid', `${LOCK} is not JSON (${error.message}): ${REBUILD_HINT}`)] };
+    return {
+      lock: null,
+      problems: [
+        problem('lock-invalid', `${LOCK} is not JSON (${error.message}): ${REBUILD_HINT}`),
+      ],
+    };
   }
   const faults = [];
   if (!isObject(lock)) faults.push('it is not an object');
   else {
     if (lock.schema !== 1) faults.push(`schema is ${JSON.stringify(lock.schema)}, not 1`);
     if (lock.image !== IMAGE) faults.push(`image is ${JSON.stringify(lock.image)}, not ${IMAGE}`);
-    if (!TAG.test(lock.tag ?? '')) faults.push(`tag ${JSON.stringify(lock.tag)} is not an immutable tag (ubuntu24-<yyyymmdd>-<git sha>)`);
-    if (!DIGEST.test(lock.digest ?? '')) faults.push(`digest ${JSON.stringify(lock.digest)} is not a sha256 digest`);
-    if (!isObject(lock.inputs) || typeof lock.inputs.sha256 !== 'string') faults.push('inputs.sha256 is missing');
-    if (!isObject(lock.manifest) || !isObject(lock.manifest.tools)) faults.push('manifest.tools is missing');
-    else if (isObject(lock.inputs) && lock.manifest.inputs_sha256 !== lock.inputs.sha256) faults.push('the manifest was not built from the inputs the lock records');
+    if (!TAG.test(lock.tag ?? ''))
+      faults.push(
+        `tag ${JSON.stringify(lock.tag)} is not an immutable tag (ubuntu24-<yyyymmdd>-<git sha>)`,
+      );
+    if (!DIGEST.test(lock.digest ?? ''))
+      faults.push(`digest ${JSON.stringify(lock.digest)} is not a sha256 digest`);
+    if (!isObject(lock.inputs) || typeof lock.inputs.sha256 !== 'string')
+      faults.push('inputs.sha256 is missing');
+    if (!isObject(lock.manifest) || !isObject(lock.manifest.tools))
+      faults.push('manifest.tools is missing');
+    else if (isObject(lock.inputs) && lock.manifest.inputs_sha256 !== lock.inputs.sha256)
+      faults.push('the manifest was not built from the inputs the lock records');
   }
-  return faults.length > 0 ? { lock: null, problems: [problem('lock-invalid', `${LOCK} is not a lock: ${faults.join('; ')}. ${REBUILD_HINT}`)] } : { lock, problems: [] };
+  return faults.length > 0
+    ? {
+        lock: null,
+        problems: [
+          problem('lock-invalid', `${LOCK} is not a lock: ${faults.join('; ')}. ${REBUILD_HINT}`),
+        ],
+      }
+    : { lock, problems: [] };
 }
 
 /** What the tools and browsers a manifest lists say about the repository's pins. `source` names the manifest in the messages. */
@@ -326,21 +481,59 @@ function compareManifest(manifest, inputs, source) {
   const tools = isObject(manifest.tools) ? manifest.tools : {};
   const browsers = isObject(manifest.browsers) ? manifest.browsers : {};
   const lacking = [
-    ...TOOLS.filter((name) => typeof tools[name] !== 'string' || tools[name] === '').map((name) => `tool ${name}`),
-    ...BROWSERS.filter((name) => !isObject(browsers[name]) || !browsers[name].revision).map((name) => `browser ${name}`),
+    ...TOOLS.filter((name) => typeof tools[name] !== 'string' || tools[name] === '').map(
+      (name) => `tool ${name}`,
+    ),
+    ...BROWSERS.filter((name) => !isObject(browsers[name]) || !browsers[name].revision).map(
+      (name) => `browser ${name}`,
+    ),
   ];
-  if (lacking.length > 0) problems.push(problem('manifest-incomplete', `${source} does not list ${lacking.join(', ')}: every consumer relies on them, so this image cannot serve them. ${REBUILD_HINT}`));
-  if (typeof tools.playwright === 'string' && inputs.playwright && tools.playwright !== inputs.playwright) {
-    problems.push(problem('playwright-mismatch', `${source} holds Playwright ${tools.playwright}, pnpm-lock.yaml resolves ${inputs.playwright}: the browsers of the image are not the ones the repository's Playwright launches`));
+  if (lacking.length > 0)
+    problems.push(
+      problem(
+        'manifest-incomplete',
+        `${source} does not list ${lacking.join(', ')}: every consumer relies on them, so this image cannot serve them. ${REBUILD_HINT}`,
+      ),
+    );
+  if (
+    typeof tools.playwright === 'string' &&
+    inputs.playwright &&
+    tools.playwright !== inputs.playwright
+  ) {
+    problems.push(
+      problem(
+        'playwright-mismatch',
+        `${source} holds Playwright ${tools.playwright}, pnpm-lock.yaml resolves ${inputs.playwright}: the browsers of the image are not the ones the repository's Playwright launches`,
+      ),
+    );
   }
   if (typeof tools.node === 'string' && inputs.node && tools.node !== inputs.node) {
-    problems.push(problem('node-mismatch', `${source} holds Node ${tools.node}, .tool-versions pins ${inputs.node}`));
+    problems.push(
+      problem(
+        'node-mismatch',
+        `${source} holds Node ${tools.node}, .tool-versions pins ${inputs.node}`,
+      ),
+    );
   }
   if (typeof tools.pnpm === 'string' && inputs.pnpm && tools.pnpm !== inputs.pnpm) {
-    problems.push(problem('pnpm-mismatch', `${source} holds pnpm ${tools.pnpm}, package.json pins ${inputs.pnpm}`));
+    problems.push(
+      problem(
+        'pnpm-mismatch',
+        `${source} holds pnpm ${tools.pnpm}, package.json pins ${inputs.pnpm}`,
+      ),
+    );
   }
-  if (typeof tools.go === 'string' && inputs.go_floor && !satisfiesGoFloor(tools.go, inputs.go_floor)) {
-    problems.push(problem('go-mismatch', `${source} holds Go ${tools.go}, go.mod asks for ${inputs.go_floor}: the image must hold the same series (${inputs.go_floor.split('.').slice(0, 2).join('.')}) at that patch or above`));
+  if (
+    typeof tools.go === 'string' &&
+    inputs.go_floor &&
+    !satisfiesGoFloor(tools.go, inputs.go_floor)
+  ) {
+    problems.push(
+      problem(
+        'go-mismatch',
+        `${source} holds Go ${tools.go}, go.mod asks for ${inputs.go_floor}: the image must hold the same series (${inputs.go_floor.split('.').slice(0, 2).join('.')}) at that patch or above`,
+      ),
+    );
   }
   return problems;
 }
@@ -349,7 +542,14 @@ function age(builtAt, now, code, what) {
   const built = Date.parse(builtAt ?? '');
   if (Number.isNaN(built)) return [];
   const days = (now.getTime() - built) / 86_400_000;
-  return days > MAX_AGE_DAYS ? [problem(code, `${what} was built ${Math.ceil(days)} days ago (more than ${MAX_AGE_DAYS}): the weekly rebuild did not reach main. ${REBUILD_HINT}`)] : [];
+  return days > MAX_AGE_DAYS
+    ? [
+        problem(
+          code,
+          `${what} was built ${Math.ceil(days)} days ago (more than ${MAX_AGE_DAYS}): the weekly rebuild did not reach main. ${REBUILD_HINT}`,
+        ),
+      ]
+    : [];
 }
 
 // ---- the checks --------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -367,11 +567,30 @@ export function checkRepo(root, { now = new Date(), requireDigestPins = false } 
   const digestPins = pins.filter((pin) => pin.digest !== undefined);
   const distinct = [...new Set(digestPins.map((pin) => pin.digest))];
   if (distinct.length > 1) {
-    problems.push(problem('digest-split', `the workflows pin ${distinct.length} different digests of the CI image: ${distinct.map((digest) => `${digest} (${digestPins.filter((pin) => pin.digest === digest).map((pin) => `${pin.file}:${pin.line}`).join(', ')})`).join('; ')}`));
+    problems.push(
+      problem(
+        'digest-split',
+        `the workflows pin ${distinct.length} different digests of the CI image: ${distinct
+          .map(
+            (digest) =>
+              `${digest} (${digestPins
+                .filter((pin) => pin.digest === digest)
+                .map((pin) => `${pin.file}:${pin.line}`)
+                .join(', ')})`,
+          )
+          .join('; ')}`,
+      ),
+    );
   }
   if (lock) {
     for (const pin of digestPins) {
-      if (pin.digest !== lock.digest) problems.push(problem('digest-mismatch', `${pin.file}:${pin.line} pins ${pin.digest} and ${LOCK} says ${lock.digest} (${lock.tag}): pin the lock's digest`));
+      if (pin.digest !== lock.digest)
+        problems.push(
+          problem(
+            'digest-mismatch',
+            `${pin.file}:${pin.line} pins ${pin.digest} and ${LOCK} says ${lock.digest} (${lock.tag}): pin the lock's digest`,
+          ),
+        );
     }
   }
   for (const pin of pins.filter((candidate) => candidate.digest === undefined)) {
@@ -381,7 +600,12 @@ export function checkRepo(root, { now = new Date(), requireDigestPins = false } 
 
   if (lock) {
     if (inputProblems.length === 0 && lock.inputs.sha256 !== inputsHash(inputs)) {
-      problems.push(problem('inputs-behind', `CI image is stale: ${LOCK} was built from other inputs than this checkout's (${whatChanged(lock.inputs, inputs)}): ${REBUILD_HINT}`));
+      problems.push(
+        problem(
+          'inputs-behind',
+          `CI image is stale: ${LOCK} was built from other inputs than this checkout's (${whatChanged(lock.inputs, inputs)}): ${REBUILD_HINT}`,
+        ),
+      );
     }
     problems.push(...compareManifest(lock.manifest, inputs, `the locked image ${lock.tag}`));
     warnings.push(...age(lock.manifest.built_at, now, 'lock-old', `the locked image ${lock.tag}`));
@@ -392,16 +616,28 @@ export function checkRepo(root, { now = new Date(), requireDigestPins = false } 
   for (const { arg, file, what, find } of MIRRORS) {
     const theirs = find(read(root, file) ?? '');
     if (theirs !== null && theirs !== args[arg]) {
-      problems.push(problem('tool-mirror-mismatch', `${file} pins ${what} ${theirs} and the Dockerfile's ARG ${arg} is ${args[arg] ?? 'not set'}: change both (and rebuild the image), or drop the workflow's pin once the job takes the tool from the image`));
+      problems.push(
+        problem(
+          'tool-mirror-mismatch',
+          `${file} pins ${what} ${theirs} and the Dockerfile's ARG ${arg} is ${args[arg] ?? 'not set'}: change both (and rebuild the image), or drop the workflow's pin once the job takes the tool from the image`,
+        ),
+      );
     }
   }
   if (args.GO_VERSION) {
     for (const name of workflowFiles(root)) {
       const file = `${WORKFLOWS}/${name}`;
       (read(root, file) ?? '').split(/\r?\n/).forEach((text, index) => {
-        const exact = /(?:go-version|GO_VERSION):\s*["']?(\d+\.\d+\.\d+)["']?\s*(?:#.*)?$/.exec(text);
+        const exact = /(?:go-version|GO_VERSION):\s*["']?(\d+\.\d+\.\d+)["']?\s*(?:#.*)?$/.exec(
+          text,
+        );
         if (exact && exact[1] !== args.GO_VERSION) {
-          warnings.push(problem('go-pin-differs', `${file}:${index + 1} pins Go ${exact[1]} and the image holds ${args.GO_VERSION}: one Go for every job is the aim (the image's is ARG GO_VERSION)`));
+          warnings.push(
+            problem(
+              'go-pin-differs',
+              `${file}:${index + 1} pins Go ${exact[1]} and the image holds ${args.GO_VERSION}: one Go for every job is the aim (the image's is ARG GO_VERSION)`,
+            ),
+          );
         }
       });
     }
@@ -412,17 +648,35 @@ export function checkRepo(root, { now = new Date(), requireDigestPins = false } 
 /** The manifest of a running image (what `cat /opt/ci/manifest.json` prints in the container) against this checkout, and against the pins `expect` gives (`{ tool: version }`). */
 export function checkManifest(manifest, root, { now = new Date(), expect = {} } = {}) {
   if (!isObject(manifest) || manifest.schema !== 1 || !isObject(manifest.tools)) {
-    return { problems: [problem('manifest-invalid', 'the image manifest is not a schema 1 manifest with a `tools` table: the image was not built by .github/ci/Dockerfile')], warnings: [] };
+    return {
+      problems: [
+        problem(
+          'manifest-invalid',
+          'the image manifest is not a schema 1 manifest with a `tools` table: the image was not built by .github/ci/Dockerfile',
+        ),
+      ],
+      warnings: [],
+    };
   }
   const { inputs, problems: inputProblems } = resolveInputs(root);
   const problems = [...inputProblems, ...compareManifest(manifest, inputs, 'the image')];
   if (inputProblems.length === 0 && manifest.inputs_sha256 !== inputsHash(inputs)) {
-    problems.push(problem('image-behind', `CI image is stale: it was built from other inputs than this checkout's (hash ${String(manifest.inputs_sha256).slice(0, 12)}, this checkout ${inputsHash(inputs).slice(0, 12)}): ${REBUILD_HINT}`));
+    problems.push(
+      problem(
+        'image-behind',
+        `CI image is stale: it was built from other inputs than this checkout's (hash ${String(manifest.inputs_sha256).slice(0, 12)}, this checkout ${inputsHash(inputs).slice(0, 12)}): ${REBUILD_HINT}`,
+      ),
+    );
   }
   for (const [tool, spec] of Object.entries(expect)) {
     const actual = manifest.tools[tool];
     if (typeof actual !== 'string' || !versionMatches(actual, spec)) {
-      problems.push(problem('expectation-mismatch', `this job expects ${tool} ${spec} and the image holds ${typeof actual === 'string' ? actual : 'no such tool'}`));
+      problems.push(
+        problem(
+          'expectation-mismatch',
+          `this job expects ${tool} ${spec} and the image holds ${typeof actual === 'string' ? actual : 'no such tool'}`,
+        ),
+      );
     }
   }
   return { problems, warnings: age(manifest.built_at, now, 'image-old', 'the image') };
@@ -432,12 +686,28 @@ export function checkManifest(manifest, root, { now = new Date(), expect = {} } 
  * The lock for a published image, and the digest pins that follow it. The image's manifest must match the repository, or nothing is written. Returns the lock and the files changed.
  */
 export function writeLock(root, { digest, tag, manifest, now = new Date() }) {
-  if (!DIGEST.test(digest ?? '')) throw new Error(`the digest ${JSON.stringify(digest)} is not a sha256 digest (sha256:<64 hex>)`);
-  if (!TAG.test(tag ?? '')) throw new Error(`the tag ${JSON.stringify(tag)} is not an immutable tag (ubuntu24-<yyyymmdd>-<git sha>)`);
+  if (!DIGEST.test(digest ?? ''))
+    throw new Error(
+      `the digest ${JSON.stringify(digest)} is not a sha256 digest (sha256:<64 hex>)`,
+    );
+  if (!TAG.test(tag ?? ''))
+    throw new Error(
+      `the tag ${JSON.stringify(tag)} is not an immutable tag (ubuntu24-<yyyymmdd>-<git sha>)`,
+    );
   const { problems } = checkManifest(manifest, root, { now });
-  if (problems.length > 0) throw new Error(`the image does not match this checkout, no lock written:\n${problems.map((entry) => `[${entry.code}] ${entry.message}`).join('\n')}`);
+  if (problems.length > 0)
+    throw new Error(
+      `the image does not match this checkout, no lock written:\n${problems.map((entry) => `[${entry.code}] ${entry.message}`).join('\n')}`,
+    );
   const { inputs } = resolveInputs(root);
-  const lock = { schema: 1, image: IMAGE, tag, digest, inputs: { ...inputs, sha256: inputsHash(inputs) }, manifest };
+  const lock = {
+    schema: 1,
+    image: IMAGE,
+    tag,
+    digest,
+    inputs: { ...inputs, sha256: inputsHash(inputs) },
+    manifest,
+  };
   writeFileSync(path.join(root, LOCK), `${JSON.stringify(lock, null, 2)}\n`);
   return { lock, changed: [LOCK, ...rewriteDigestPins(root, digest)] };
 }
@@ -449,8 +719,14 @@ const USAGE = `usage: node scripts/ci/check-image.mjs [check] [--root <repositor
        node scripts/ci/check-image.mjs write-lock --digest sha256:<digest> --tag <tag> --manifest <file> [--root <repository>]`;
 
 function report({ problems, warnings }, github) {
-  const escape = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  const lines = (list, level) => list.map(({ code, message }) => (github ? `::${level} title=CI image (${code})::${escape(message)}` : `check-image: ${level === 'error' ? '' : 'warning '}[${code}] ${message}`));
+  const escape = (text) =>
+    text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  const lines = (list, level) =>
+    list.map(({ code, message }) =>
+      github
+        ? `::${level} title=CI image (${code})::${escape(message)}`
+        : `check-image: ${level === 'error' ? '' : 'warning '}[${code}] ${message}`,
+    );
   for (const line of lines(warnings, 'warning')) console.error(line);
   for (const line of lines(problems, 'error')) console.error(line);
 }
@@ -483,7 +759,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.error(`check-image: unknown command ${command}\n${USAGE}`);
     return 2;
   }
-  const root = path.resolve(values.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
+  const root = path.resolve(
+    values.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
+  );
   const now = values.now === undefined ? new Date() : new Date(values.now);
   const github = env.GITHUB_ACTIONS === 'true';
 
@@ -495,21 +773,32 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     for (const entry of values.expect ?? []) {
       const [tool, ...version] = entry.split('=');
       if (!tool || version.length === 0) {
-        console.error(`check-image: --expect wants <tool>=<version>, not ${JSON.stringify(entry)}\n${USAGE}`);
+        console.error(
+          `check-image: --expect wants <tool>=<version>, not ${JSON.stringify(entry)}\n${USAGE}`,
+        );
         return 2;
       }
       expect[tool] = version.join('=');
     }
-    if (values.manifest !== undefined) return checkRunningImage(root, values.manifest, { now, expect, github });
+    if (values.manifest !== undefined)
+      return checkRunningImage(root, values.manifest, { now, expect, github });
 
-    const result = checkRepo(root, { now, requireDigestPins: values['require-digest-pins'] === true });
+    const result = checkRepo(root, {
+      now,
+      requireDigestPins: values['require-digest-pins'] === true,
+    });
     report(result, github);
     if (values['github-output'] !== undefined) {
-      appendFileSync(values['github-output'], `rebuild=${result.problems.some((entry) => REBUILD.has(entry.code))}\nproblems=${result.problems.length}\n`);
+      appendFileSync(
+        values['github-output'],
+        `rebuild=${result.problems.some((entry) => REBUILD.has(entry.code))}\nproblems=${result.problems.length}\n`,
+      );
     }
     if (result.problems.length > 0) return 1;
     const { lock, inputs } = result;
-    console.log(`check-image: ok: ${lock.tag} (${lock.digest}) was built from this checkout's inputs: Playwright ${inputs.playwright}, Node ${inputs.node}, pnpm ${inputs.pnpm}, Go ${lock.manifest.tools.go} for go.mod ${inputs.go_floor}; built ${lock.manifest.built_at}`);
+    console.log(
+      `check-image: ok: ${lock.tag} (${lock.digest}) was built from this checkout's inputs: Playwright ${inputs.playwright}, Node ${inputs.node}, pnpm ${inputs.pnpm}, Go ${lock.manifest.tools.go} for go.mod ${inputs.go_floor}; built ${lock.manifest.built_at}`,
+    );
     return 0;
   } catch (error) {
     console.error(`check-image: ${error.message}`);
@@ -532,7 +821,13 @@ function printInputs(root, format, github) {
     console.log(JSON.stringify({ ...inputs, sha256: hash }, null, 2));
     return 0;
   }
-  const args = { NODE_VERSION: inputs.node, PNPM_VERSION: inputs.pnpm, PLAYWRIGHT_VERSION: inputs.playwright, DOCKERFILE_SHA256: inputs.dockerfile_sha256, INPUTS_SHA256: hash };
+  const args = {
+    NODE_VERSION: inputs.node,
+    PNPM_VERSION: inputs.pnpm,
+    PLAYWRIGHT_VERSION: inputs.playwright,
+    DOCKERFILE_SHA256: inputs.dockerfile_sha256,
+    INPUTS_SHA256: hash,
+  };
   for (const [name, value] of Object.entries(args)) console.log(`--build-arg=${name}=${value}`);
   return 0;
 }
@@ -542,7 +837,12 @@ function runWriteLock(root, values, now) {
     console.error(`check-image: write-lock needs --digest, --tag and --manifest\n${USAGE}`);
     return 2;
   }
-  const { changed } = writeLock(root, { digest: values.digest, tag: values.tag, manifest: JSON.parse(readFileSync(values.manifest, 'utf8')), now });
+  const { changed } = writeLock(root, {
+    digest: values.digest,
+    tag: values.tag,
+    manifest: JSON.parse(readFileSync(values.manifest, 'utf8')),
+    now,
+  });
   for (const file of changed) console.log(file);
   return 0;
 }
@@ -552,14 +852,29 @@ function checkRunningImage(root, file, { now, expect, github }) {
   try {
     manifest = JSON.parse(readFileSync(file, 'utf8'));
   } catch (error) {
-    report({ problems: [problem('manifest-invalid', `cannot read the image manifest ${file}: ${error.message}. Is this job running in the CI image?`)], warnings: [] }, github);
+    report(
+      {
+        problems: [
+          problem(
+            'manifest-invalid',
+            `cannot read the image manifest ${file}: ${error.message}. Is this job running in the CI image?`,
+          ),
+        ],
+        warnings: [],
+      },
+      github,
+    );
     return 1;
   }
   const result = checkManifest(manifest, root, { now, expect });
   report(result, github);
   if (result.problems.length > 0) return 1;
-  const tools = Object.entries(manifest.tools).map(([name, version]) => `${name} ${version}`).join(', ');
-  console.log(`check-image: ok: the image built ${manifest.built_at} matches this checkout: ${tools}`);
+  const tools = Object.entries(manifest.tools)
+    .map(([name, version]) => `${name} ${version}`)
+    .join(', ');
+  console.log(
+    `check-image: ok: the image built ${manifest.built_at} matches this checkout: ${tools}`,
+  );
   return 0;
 }
 

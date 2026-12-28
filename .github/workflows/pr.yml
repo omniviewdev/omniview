@@ -5,7 +5,7 @@ name: Nightly validation
 # the Windows tests of the connection profiles, the release packaging contracts and the action performance gate. The full set runs on schedule and by default on dispatch.
 on:
   schedule:
-    - cron: "47 2 * * *"
+    - cron: '47 2 * * *'
   workflow_dispatch:
     inputs:
       action_benchmarks_only:
@@ -23,9 +23,9 @@ permissions:
   packages: read
 
 env:
-  NODE_OPTIONS: "--max-old-space-size=4096"
-  GO_VERSION: "1.27"
-  NODE_VERSION: "26.13.0"
+  NODE_OPTIONS: '--max-old-space-size=4096'
+  GO_VERSION: '1.27'
+  NODE_VERSION: '26.13.0'
 
 jobs:
   windows-connection-profiles:
@@ -42,32 +42,32 @@ jobs:
       - name: Test released-SDK connection profiles and private credentials
         run: go test ./backend/pkg/plugin/resource -count=1
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test plugin archive and startup validation on Windows
         if: ${{ !cancelled() }}
         run: go test ./backend/pkg/plugin -run '^(TestCheckTarball|TestValidateHasBinary|TestValidateForStart|TestValidateForPhase)'
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test native output ownership and handle observations
         if: ${{ !cancelled() }}
         run: go test ./internal/devoutputs -count=1
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test exclusive private directory creation
         if: ${{ !cancelled() }}
         run: go test ./internal/devsession -run '^TestCreatePrivateDirectoryAt' -count=1
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test Windows channel profile deletion
         if: ${{ !cancelled() }}
-        run: go test . -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
+        run: go test ./backend/pkg/update -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       # CI5 (docs/ui-next/status/CI5.md): packages whose behaviour differs on Windows. A test that cannot pass there is skipped in the test with its reason (`WINDOWS DEFECT <id>` for a
       # product defect, a plain reason when the test is Unix-only by nature); the step after them lists every skip with its reason in the job summary, so a skip is never silent.
       - name: Test cached plugin roots, the settings file and plugin settings on Windows
@@ -75,8 +75,8 @@ jobs:
         shell: bash
         run: go test -v -count=1 ./internal/appstate ./internal/settings/store ./backend/pkg/plugin/settings 2>&1 | tee "$RUNNER_TEMP/windows-packages.log"
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test plugin uninstall, reinstall and update, and the channel mTLS tests, on Windows
         if: ${{ !cancelled() }}
         shell: bash
@@ -85,15 +85,15 @@ jobs:
             -run 'TestPluginFixture|Uninstall|Reinstall|TestInstallPluginFromPath_ConcurrentStateLookups|TestFailedFirstInstall|TestFailedUpdate|TestSuccessfulUpdate|TestHostChannelSyncInstallsSignedFeatureArchive|TestChannelInstallsAndHostSyncSerialize|TestCreateBackend|TestChannel|TestInstalledNative|TestAProcessThat|TestPinnedSDKLoader' \
             2>&1 | tee "$RUNNER_TEMP/windows-plugin-lifecycle.log"
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
       - name: Test the key custody in Windows Credential Manager
         if: ${{ !cancelled() }}
         run: go test ./internal/keycustody -run '^(TestWindows|TestTheCredentialManager|TestForProduction)' -count=1 -v
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
-          OMNIVIEW_TEST_CREDENTIAL_MANAGER: "1"
+          GOWORK: 'off'
+          GOFLAGS: ''
+          OMNIVIEW_TEST_CREDENTIAL_MANAGER: '1'
       - name: List the tests Windows skipped, with their reasons
         if: ${{ !cancelled() }}
         shell: bash
@@ -136,7 +136,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Test the plugin packager
@@ -151,8 +151,8 @@ jobs:
     if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-24.04
     env:
-      GOWORK: "off"
-      GOFLAGS: ""
+      GOWORK: 'off'
+      GOFLAGS: ''
     timeout-minutes: 30
     container:
       image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
@@ -179,7 +179,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - uses: ./.github/actions/host-go
@@ -233,7 +233,7 @@ jobs:
       - name: Test the Secret Service custody on a bus and a keyring of the test's own
         if: ${{ !cancelled() }}
         env:
-          OMNIVIEW_TEST_SECRET_SERVICE: "1"
+          OMNIVIEW_TEST_SECRET_SERVICE: '1'
         run: |
           apt-get update -qq && apt-get install -y -qq --no-install-recommends gnome-keyring >/dev/null
           modfile="$(task --silent host:prepare)"
@@ -262,7 +262,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install Task
@@ -285,18 +285,6 @@ jobs:
       - name: Install dependencies
         run: task check:ui-install
 
-      # PRs can restore default-branch caches, but cannot share caches with one another.
-      - uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/ui-lint
-          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
-      - name: Prime file-local lint checks
-        run: |
-          node scripts/lint-compat.mjs
-          pnpm lint:css
-
   # ─────────────────────────────────────────────────────────────────────────────
   # Build Artifacts: compile gate, one build per OS. Nothing downloads or
   # consumes the built binaries (N24 M1), so nothing is uploaded.
@@ -317,7 +305,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 30
     env:
-      GOWORK: "off"
+      GOWORK: 'off'
     steps:
       # Container Git must own the mount after checkout's temporary HOME expires.
       - name: Match checkout directory ownership to container user
@@ -338,7 +326,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install dependencies
@@ -373,7 +361,7 @@ jobs:
       - name: Build Omniview
         shell: bash
         env:
-          CGO_ENABLED: "1"
+          CGO_ENABLED: '1'
         run: |
           HOST_MODFILE="$(task --silent host:prepare)"
           go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production" -trimpath -buildvcs=false \
@@ -394,11 +382,11 @@ jobs:
       run:
         shell: bash
     env:
-      CGO_ENABLED: "1"
-      GOWORK: "off"
+      CGO_ENABLED: '1'
+      GOWORK: 'off'
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
-      GIT_TERMINAL_PROMPT: "0"
+      GIT_TERMINAL_PROMPT: '0'
     steps:
       - name: Record the selected snapshots and runner
         run: |
@@ -433,7 +421,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.3"
+          go-version: '1.27.3'
           cache: true
           cache-dependency-path: |
             action-sources/baseline/host/go.sum
@@ -447,7 +435,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Get pnpm store directory
@@ -565,8 +553,8 @@ jobs:
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         working-directory: action-sources/candidate/host
         env:
-          OMNIVIEW_ACTION_BASELINE: "1"
-          NO_COLOR: "1"
+          OMNIVIEW_ACTION_BASELINE: '1'
+          NO_COLOR: '1'
         run: |
           task packages
           uptime > "$ACTION_RESULTS/ui-load.txt"

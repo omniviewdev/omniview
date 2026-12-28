@@ -89,9 +89,22 @@ export function ProblemList({ label, problems, ...rest }: ProblemListProps) {
   }
 
   return (
-    <ul {...dataAttributes(rest)} className={styles.root} role="list" aria-label={label} data-ov-part="problem-list" data-ov-long={problems.length > LONG ? 'true' : undefined}>
+    <ul
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="list"
+      aria-label={label}
+      data-ov-part="problem-list"
+      data-ov-long={problems.length > LONG ? 'true' : undefined}
+    >
       {problems.map((problem) => (
-        <Row key={problem.id} severity={problem.severity} message={problem.message} location={problem.location} source={problem.source} />
+        <Row
+          key={problem.id}
+          severity={problem.severity}
+          message={problem.message}
+          location={problem.location}
+          source={problem.source}
+        />
       ))}
     </ul>
   );

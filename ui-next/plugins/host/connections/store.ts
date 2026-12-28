@@ -1,6 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { isSilent, silentSentence } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { nameText } from '../connectionName';
+import { nameText } from './connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
@@ -95,6 +95,14 @@ export type ConnectionsStoreOptions = {
 
 /** How long a burst of events is gathered before the one read it asks for. */
 const COALESCE_MS = 100;
+/** How long after each refusal a read of the list is asked again, before the list is said to have failed. */
+const ASK_AGAIN_MS = [250, 1000, 3000];
+
+/** The one refusal that waits: the host refuses the WHOLE list while one connection's configuration is changing, which passes, and no event need follow. Every other failure is said at once. */
+const isChanging = (error: unknown): boolean => {
+  const { code, detail } = parseAppError(error);
+  return code === 'UNAVAILABLE' && detail === 'Connection configuration is changing.';
+};
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
 
@@ -207,6 +215,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   let newest = 0;
   let version = 0;
   let shared: Read | undefined;
+  /** The reads that wait to ask again (`states`), each with the number of its last ask and what ends the wait with nothing more to ask. */
+  const waits = new Set<{ readonly number: number; readonly end: () => void }>();
 
   let attached = 0;
   let session: Session | undefined;
@@ -262,10 +272,57 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     publish();
   };
 
+  /** Waits `ms` before the read whose last ask is `number` asks again. False where the wait was ended: a later ask's list has landed, or the window left. */
+  const pause = async (ms: number, number: number): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      let cancel: (() => void) | undefined;
+      const wait = {
+        number,
+        end: () => {
+          waits.delete(wait);
+          cancel?.();
+          resolve(false);
+        },
+      };
+      waits.add(wait);
+      cancel = schedule(() => {
+        waits.delete(wait);
+        resolve(true);
+      }, ms);
+    });
+
+  const endWaitsBefore = (number: number): void => {
+    for (const wait of waits) {
+      if (wait.number < number) {
+        wait.end();
+      }
+    }
+  };
+
+  /** The host's list, asked again while a connection is changing. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
+  const states = async (read: { number: number }) => {
+    for (const ms of ASK_AGAIN_MS) {
+      try {
+        return await api.states();
+      } catch (error) {
+        // A list asked for later may have landed while this ask was out.
+        if (!isChanging(error) || read.number <= newest || !(await pause(ms, read.number))) {
+          throw error;
+        }
+
+        started += 1;
+        read.number = started;
+      }
+    }
+
+    return api.states();
+  };
+
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
+    const read = { number: generation };
     try {
-      let listed = flatten(await api.states());
+      let listed = flatten(await states(read));
       // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
       // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
       if (!moves && listed.some((entry) => entry.latest)) {
@@ -286,9 +343,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       answer = undefined;
     }
 
-    if (generation > newest) {
-      newest = generation;
+    if (read.number > newest) {
+      newest = read.number;
       apply(answer);
+      // A read that only failed ends no wait: the one that waits may still get the list.
+      if (answer !== undefined) {
+        endWaitsBefore(read.number);
+      }
     }
 
     // The plugins may have changed since the list was last read: follow the ones that are there now. A window that was detached meanwhile follows nothing.
@@ -420,6 +481,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
         // Every read begun so far is over: its answer is not taken, and a call that comes next does not share it.
         newest = started;
         shared = undefined;
+        endWaitsBefore(Number.POSITIVE_INFINITY);
       }
     };
   };
@@ -457,6 +519,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
 
+  /**
+   * Connected is connected, whatever became of the start's own answer: it can be lost on the way, and another start can have got through. Not while a login is open, which is what a start over was to end, and not for a person who took the start
+   * back: nothing is opened for them.
+   */
+  const settled = (outcome: ConnectOutcome, row: HostConnection | undefined): ConnectOutcome =>
+    (row?.state === 'connected' && row.loggingIn !== true && !(outcome.status === 'failed' && outcome.cancelled === true) ? CONNECTED : outcome);
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string, how: How, prior: ReturnType<typeof rowOf>): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
@@ -489,7 +558,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const row = lists > before ? rowOf(plugin, key) : undefined;
     // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
     const isOld = outcome.status === 'failed' && outcome.cancelled === true && row?.state === prior?.state && row?.reason === prior?.reason;
-    return row?.reason === undefined || isOld ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
+    return row?.reason === undefined || isOld ? settled(outcome, row) : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');

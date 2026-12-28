@@ -391,7 +391,7 @@ func TestTheFilesOfAFrameworksUserAreByteIdenticalAfterASession(t *testing.T) {
 		before := digests(t, f.files)
 		info := f.started()
 		f.runThree(info.ID, c)
-		require.NoError(t, f.m.CloseSession(info.ID))
+		require.NoError(t, f.m.closeByID(info.ID))
 		assert.Equal(t, before, digests(t, f.files), "no file of the user's changed (sha256)")
 	})
 }
@@ -470,7 +470,7 @@ func TestADirectoryWhoseNameHoldsAnEscapeByteNeitherEndsTheCwdMarkEarlyNorGivesA
 			assert.True(t, cwd == want || cwd == "", "the tracked directory is %q: right or unknown", cwd)
 			// The system's answer (GetCwd, which prefers the shell's proof only where it is the very directory the process is in)
 			// is the real path, whatever the mark said.
-			answer, err := f.m.Cwd(info.ID)
+			answer, err := f.m.cwdByID(info.ID)
 			require.NoError(t, err)
 			// The temporary directory lies behind a link on macOS, and the system answers with what the link leads to.
 			resolved, err := filepath.EvalSymlinks(want)
@@ -586,7 +586,7 @@ func TestAUsersCommandNamedLikeBashPreexecsIsStillRecorded(t *testing.T) {
 
 // testFishes are the fish binaries under test, chosen explicitly: OMNIVIEW_TEST_FISHES is a colon-separated list of fish paths (the
 // CI image has 3.7, which prints no marks of its own; 4.x prints C and D itself). One fish per run: each needs its own share directory
-// visible (an overlay mount, see T5-frameworks.md). With none, the fish on PATH.
+// visible (an overlay mount). With none, the fish on PATH.
 func testFishes(t *testing.T) []string {
 	t.Helper()
 	if list := os.Getenv("OMNIVIEW_TEST_FISHES"); list != "" {

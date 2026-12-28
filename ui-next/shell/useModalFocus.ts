@@ -4,13 +4,19 @@ import { rememberFocus, restoreFocus, type Remembered } from './palette/focus';
 /** A mounted native dialog owns focus until removal. Capture the original opener once, including
  * Strict Mode's effect replay. A caller can snapshot its outcome on close and choose the return target
  * after removal, when the document is no longer inert. */
-export function useModalFocus(initial: string, leaving?: (dialog: HTMLDialogElement, opener: Remembered) => () => void) {
+export function useModalFocus(
+  initial: string,
+  leaving?: (dialog: HTMLDialogElement, opener: Remembered) => () => void,
+) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<Remembered | null>(null);
-  const onLeave = useEffectEvent((element: HTMLDialogElement, remembered: Remembered) =>
-    leaving?.(element, remembered) ?? (() => {
-      restoreFocus(remembered);
-    }));
+  const onLeave = useEffectEvent(
+    (element: HTMLDialogElement, remembered: Remembered) =>
+      leaving?.(element, remembered) ??
+      (() => {
+        restoreFocus(remembered);
+      }),
+  );
 
   useLayoutEffect(() => {
     const element = dialog.current;

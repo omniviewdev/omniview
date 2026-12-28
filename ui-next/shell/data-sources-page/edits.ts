@@ -19,7 +19,11 @@ export function changed(source: Source, edit: Edit): Datasource {
 }
 
 export const differs = (saved: Datasource, now: Datasource): boolean =>
-  saved.name !== now.name || saved.credentialSlot !== now.credentialSlot || saved.settings.length !== now.settings.length || now.settings.some((setting) => settingOf(saved, setting.name) !== setting.value);
+  saved.name !== now.name ||
+  saved.credentialSlot !== now.credentialSlot ||
+  saved.settings.length !== now.settings.length ||
+  now.settings.some((setting) => settingOf(saved, setting.name) !== setting.value);
 
 /** There is a change of the source that is not saved. */
-export const unsaved = (source: Source, edit: Edit | undefined): boolean => edit !== undefined && differs(source.datasource, changed(source, edit));
+export const unsaved = (source: Source, edit: Edit | undefined): boolean =>
+  edit !== undefined && differs(source.datasource, changed(source, edit));

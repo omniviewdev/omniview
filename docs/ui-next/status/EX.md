@@ -18,26 +18,26 @@ SHAs are merge commits on `main`; "limits" are open-item numbers below. A stage'
 |---|---|---|---|
 | EX0 | A28 and A29 recorded in `decisions.md`; the A28 exception in AGENTS rule 9; the extension docs say what is on `main`. Docs only. | #844 · `a7c30bf12` | |
 | EX1 | Consent removed: `backend/extensionpolicy`, its Wails service, event, bindings and audit entries deleted; the authority joins every compatible installed edge. Its note is deleted: the exit test is below, the rest is in git history (`5558b962b`). | #845 · `5558b962b` | 33 |
-| [EX2](EX2.md) | Every installed plugin is a source; the fence is a per-load generation, not pins. The install receipt, archive observer, Go JS parser, extra manifest decoders, read fingerprints and pinned page route deleted. | #848 · `a16ea0c85` | 3, 25 |
-| [EX2b](EX2b.md) | A plugin served by its Vite dev server loads in the new UI and is a source; an edit mints a new generation. | #859 · `2d17b9ab7` | 21, 23 |
-| [EX2c](EX2c.md) | One command, `OMNIVIEW_UI=next task dev SERVER=true`, with the kit in the build graph and the link evidence derived by `up`. | #864 · `c5a465f90` | 5, 8, 24 |
-| [EX2d](EX2d.md) | The workspace composes a plugin that vendors its packages as tarballs (two layers: a strict archive reader and a post-install lock oracle). | #867 · `41e4e2424` | 24 |
-| [EX3](EX3.md) | Conformance pair `fixture-x-owner` and `fixture-y-peer` and the `extensions` seam phase (scenario x). | #850 · `cf711dd02` | 28 |
-| [EX4](EX4.md) | Failures and refusals attributed to `<plugin>/<offer>`, one catalogue, timings, Problems; per-contributor limits at a point. | #853 · `90e6c5190` | 11, 14 |
-| [EX5a](EX5a.md) | Recovery switches in host settings (`extensions`: `enabled`, `disabled`), applied with no reload. | #857 · `858b666fa` | 16, 21, 36 |
-| [EX5b](EX5b.md) | Extensions page, slot overlay (`Mod+Shift+E`), Plugins-page card. | #865 · `01c4922d6` | 9, 10, 15 |
-| [EX6](EX6.md) | Facts may be lists; every binding may test a fact (`equals`, `includes`); the sidebar's three-state facts. | #854 · `c83304b54` | 17 |
-| [EX7a](EX7a.md) | Header menus on detail and overview pages; overview outlets; one menu helper. | #852 · `cf7471bb8` | 29 |
-| [EX7b](EX7b.md) | List-row and custom-page menus (`rowOutlet`, `extensions.menu`). | #858 · `e5f9b26a6` | 19 |
-| [EX7c](EX7c.md) | A contributed tab on a list row (`rowDetail`, `tabPoints`). | #862 · `e7edb56ca` | 18 |
-| [EX8](EX8.md) | The `command` menu action, asked first in the host's dialog, started once and then independent of its page. | #863 · `19fc3c621` | 2, 12, 13 |
-| [EX9](EX9.md) | A contribution reads its own plugin's backend through a runtime copy bound to its plugin ID. | #860 · `fba66b251` | 22 |
-| [EX10](EX10.md) | The kit can be published to npm beside the runtime and the Vite plugin, gated until licensing is settled. | #861 · `80190051d` | 26 |
-| [EX11](EX11.md) | Docs consolidation: the author guide, the host reference, this index, the open items. | #871 · `c594aabcd` | |
-| [EX11 tests](EX11-tests.md) | The seam's controls audited, the unit tests held to their mutants, the dead code and the fixed waits (#872 · `f20cab13c`); then the units: tests of the menus, commands and toasts consolidated, and three small code items (`warmOnPage` removed, the `CommandContextV1` comment, five stale citations): this PR. The one change of behaviour: a section point that carries `warmOnPage`, accepted before with its value ignored, is now refused by the types, the packager and the decoder; no release had the option. | #872 · `f20cab13c`; #873 | |
-| [EX12](EX12.md) | A related read verifies every neighbour it cites: 129 Gets, 8 in flight per connection, a 5 s memo. | #866 · `e919d65e7` | 27 |
-| [EX13](EX13.md) | Confirmations name the object; over-limit offers say so; overview sections may leave facts out; the packager's sentence. | #868 · `e15d03418` | 11, 29, 32 |
-| [EX14](EX14.md) | A header menu that closed by itself, a notice that "vanished", an information notice with no subject, CI teardown noise. | #869 · `a2c4f4297` | 1, 4, 20 |
+| EX2 | Every installed plugin is a source; the fence is a per-load generation, not pins. The install receipt, archive observer, Go JS parser, extra manifest decoders, read fingerprints and pinned page route deleted. | #848 · `a16ea0c85` | 3, 25 |
+| EX2b | A plugin served by its Vite dev server loads in the new UI and is a source; an edit mints a new generation. | #859 · `2d17b9ab7` | 21, 23 |
+| EX2c | One command, `OMNIVIEW_UI=next task dev SERVER=true`, with the kit in the build graph and the link evidence derived by `up`. | #864 · `c5a465f90` | 5, 8, 24 |
+| EX2d | The workspace composes a plugin that vendors its packages as tarballs (two layers: a strict archive reader and a post-install lock oracle). | #867 · `41e4e2424` | 24 |
+| EX3 | Conformance pair `fixture-x-owner` and `fixture-y-peer` and the `extensions` seam phase (scenario x). | #850 · `cf711dd02` | 28 |
+| EX4 | Failures and refusals attributed to `<plugin>/<offer>`, one catalogue, timings, Problems; per-contributor limits at a point. | #853 · `90e6c5190` | 11, 14 |
+| EX5a | Recovery switches in host settings (`extensions`: `enabled`, `disabled`), applied with no reload. | #857 · `858b666fa` | 16, 21, 36 |
+| EX5b | Extensions page, slot overlay (`Mod+Shift+E`), Plugins-page card. | #865 · `01c4922d6` | 9, 10, 15 |
+| EX6 | Facts may be lists; every binding may test a fact (`equals`, `includes`); the sidebar's three-state facts. | #854 · `c83304b54` | 17 |
+| EX7a | Header menus on detail and overview pages; overview outlets; one menu helper. | #852 · `cf7471bb8` | 29 |
+| EX7b | List-row and custom-page menus (`rowOutlet`, `extensions.menu`). | #858 · `e5f9b26a6` | 19 |
+| EX7c | A contributed tab on a list row (`rowDetail`, `tabPoints`). | #862 · `e7edb56ca` | 18 |
+| EX8 | The `command` menu action, asked first in the host's dialog, started once and then independent of its page. | #863 · `19fc3c621` | 2, 12, 13 |
+| EX9 | A contribution reads its own plugin's backend through a runtime copy bound to its plugin ID. | #860 · `fba66b251` | 22 |
+| EX10 | The kit can be published to npm beside the runtime and the Vite plugin, gated until licensing is settled. | #861 · `80190051d` | 26 |
+| EX11 | Docs consolidation: the author guide, the host reference, this index, the open items. | #871 · `c594aabcd` | |
+| EX11 tests | The seam's controls audited, the unit tests held to their mutants, the dead code and the fixed waits (#872 · `f20cab13c`); then the units: tests of the menus, commands and toasts consolidated, and three small code items (`warmOnPage` removed, the `CommandContextV1` comment, five stale citations): this PR. The one change of behaviour: a section point that carries `warmOnPage`, accepted before with its value ignored, is now refused by the types, the packager and the decoder; no release had the option. | #872 · `f20cab13c`; #873 | |
+| EX12 | A related read verifies every neighbour it cites: 129 Gets, 8 in flight per connection, a 5 s memo. | #866 · `e919d65e7` | 27 |
+| EX13 | Confirmations name the object; over-limit offers say so; overview sections may leave facts out; the packager's sentence. | #868 · `e15d03418` | 11, 29, 32 |
+| EX14 | A header menu that closed by itself, a notice that "vanished", an information notice with no subject, CI teardown noise. | #869 · `a2c4f4297` | 1, 4, 20 |
 | K-pin | The host's Pods cluster check pins the Kubernetes plugin's `feature/ui-next` head: `KUBERNETES_PLUGIN_REF` moves from `2ae3524f` to `d4fbb9b8`, the head after K2b-2 (it also holds the plugin's SDK v0.24.0 upgrade, #294, and compact lists, #295). The check now also lets a cancelled `ResolveTarget` through (`CANCELLABLE_READS` in `scripts/ui-next-pods/unavailable.mjs`: `Enumerate` and `ResolveTarget`, still status 422 and code CANCELLED): the page's own abort of a query, which EX12 had not covered when it narrowed the allowance to `Enumerate`. | #870 · `f91573a8a` | |
 | K-pin 2 | `KUBERNETES_PLUGIN_REF` moves from `d4fbb9b8` to `3153eb7cc3c9c315243dc8d9815f85e6dca87ca1` (#321, the head of `feature/ui-next`: the landing's connection management LK1 to LK17, #300 to #319, and the re-vendor of host `8e4416abc`, #320); `pin.mjs` against it: "pin ok" (`ui/vendor/HOST_COMMIT` is `8e4416abc`, the host's main). The first full local run since #885 removed `CANCELLABLE_READS`: kind v0.30.0, Chromium, all six steps exit 0, no refused request in the unavailable-group check. No line of the check changed. | #890 · `cf8f1548f` | |
 | K-pin 3 | `KUBERNETES_PLUGIN_REF` moves from `3153eb7c` to `e98f6113c07fce61f404e8ca06f353bc825d4df8` (#324, the head of `feature/ui-next`: the import of folders, tags, notes, colours and recents from the previous version, #322 and #323, and the landing's copy pass); `pin.mjs`: "pin ok" (`ui/vendor/HOST_COMMIT` is `8e4416abc`). Local run: kind v0.30.0, Chromium, all six steps exit 0. No line of the check changed. | #894 · `1520534b1` | |
@@ -88,7 +88,7 @@ The first real owner adopted the points in the plugin repository `omniview-plugi
 
 ## Open items
 
-Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for now), **decision** (chosen, or waiting for the owner). Items 6, 7 and 34, found by EX11, were closed by its tests half ([`EX11-tests.md`](EX11-tests.md), step 6); numbers are not reused, so the table has gaps at 6, 7 and 34 and 33 items are open. Item 36 was added in the review of the PR.
+Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for now), **decision** (chosen, or waiting for the owner). Items 6, 7 and 34, found by EX11, were closed by its tests half; numbers are not reused, so the table has gaps at 6, 7 and 34 and 33 items are open. Item 36 was added in the review of the PR.
 
 | # | Item | Where | Kind | Stage |
 |---|---|---|---|---|
@@ -113,7 +113,7 @@ Each once. Kind: **defect** (wrong and fixable), **limit** (known, accepted for 
 | 21 | A mounted contributed view that an edit or an update replaced needs Retry; turning an offer back on does not remount its view. | `ui-next/plugins/host/ExtensionView.tsx:132-142` | decision | EX2b, EX5a |
 | 22 | The runtime copy: a frozen hook result would throw on a wrapped member (none of the six hooks returns one); a hook's `error` or `phase` is not counted as failed; a log stream cannot be aborted per demand; `ListConnections` takes no signal. | `ui-next/plugins/host/extensionRuntime.ts:68-95` | limit | EX9 |
 | 23 | Dev mode: no Fast Refresh; a killed dev server says nothing until the plugin's next load; a link whose dev server never answers is not offered; a dev server that is not the preset's is polled every 750 ms for ever. | `backend/pkg/plugin/extension_dev.go:29-36`, `packages/omniviewdev-vite-plugin/src/extensions/dev.ts` | limit | EX2b |
-| 24 | Dev workspace: `workspace link` and `refresh` do not derive the link evidence; the cause of a failed `up` is unreachable once the host is gone (an `omniview-dev` issue); a flavour switch keeps the plan; the vendoring refusals and residual risks (`EX2d.md`). | `cmd/omniview-dev/workspace_commands.go:419`, `internal/devcompose/vendored.go:804` | limit | EX2c, EX2d |
+| 24 | Dev workspace: `workspace link` and `refresh` do not derive the link evidence; the cause of a failed `up` is unreachable once the host is gone (an `omniview-dev` issue); a flavour switch keeps the plan; the vendoring refusals and residual risks. | `cmd/omniview-dev/workspace_commands.go:419`, `internal/devcompose/vendored.go:804` | limit | EX2c, EX2d |
 | 25 | Under A28 an in-place edit of a page file within a generation, and a hard link between two plugins' assets, are not detected (no digest). | `backend/pkg/plugin/extension_inventory.go:281` | decision | EX2 |
 | 26 | Kit npm publication is gated on licences (N16): A9 says the runtime and the Vite plugin are Apache-2.0 and their `package.json` files say AGPL-3.0-only; npm's trusted publisher must allow `npm publish` and the first publish may need a token (E404 risk); kit `dist` carries the examples' CSS and TS2834 declarations. | `.github/workflows/npm-publish.yml` (`NPM_PUBLISH_KIT`), [`LICENSING.md`](../../../LICENSING.md) | decision | EX10 |
 | 27 | The plugin SDK's `Getter` takes one reference per call, so verifying N cited objects costs N Gets; `UNAUTHORIZED` makes coverage partial (expired credentials look partial, not hidden). Backend catalog, TANGENTIAL. | `backend/pkg/plugin/resource/extension_read_lookup.go` (`fetch`) | limit | EX12 |

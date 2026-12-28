@@ -9,8 +9,9 @@ import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
 
 // Form entry excludes actions, toggles, locked controls and the editor's internal textareas.
-const SETTABLE = ':is(textarea, select, [role="combobox"], [role="switch"], [role="radio"], input[type="checkbox"], input:not([type]), input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="search"])'
-  + ':not([readonly], [aria-readonly="true"], [aria-disabled="true"], [tabindex="-1"], [data-ov-editor-input] *)';
+const SETTABLE =
+  ':is(textarea, select, [role="combobox"], [role="switch"], [role="radio"], input[type="checkbox"], input:not([type]), input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="search"])' +
+  ':not([readonly], [aria-readonly="true"], [aria-disabled="true"], [tabindex="-1"], [data-ov-editor-input] *)';
 
 /** Who the sheet that is closing gives the focus back to, until it has: a sheet that opens in its place inherits it. */
 const owed = new WeakMap<Document, HTMLElement>();
@@ -60,7 +61,20 @@ export type SheetProps = {
  * first control in order that a person sets: a field, a switch, a checkbox or the chosen one of a set. Explicit `autoFocus` still wins; otherwise Close is the fallback. Props are closed: no `className`, no `style`; `data-*` passes through to the dialog.
  * @category Overlays
  */
-export function Sheet({ title, onClose, closeDisabledReason, children, size = 'standard', icon, meta, actions, footer, describedBy, holdTop = false, ...rest }: SheetProps) {
+export function Sheet({
+  title,
+  onClose,
+  closeDisabledReason,
+  children,
+  size = 'standard',
+  icon,
+  meta,
+  actions,
+  footer,
+  describedBy,
+  holdTop = false,
+  ...rest
+}: SheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
@@ -80,7 +94,9 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     const doc = element.ownerDocument;
     // A sheet that takes another's place in one commit opens while nothing holds the focus, or while a field of its own does: it is owed to who the one that left owed it to.
     const found = opener(doc);
-    const kept = memory.current ?? { element: found !== null && !element.contains(found) ? found : (owed.get(doc) ?? null) };
+    const kept = memory.current ?? {
+      element: found !== null && !element.contains(found) ? found : (owed.get(doc) ?? null),
+    };
     memory.current = kept;
     const { element: remembered } = kept;
     if (!element.open) {
@@ -146,8 +162,16 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
     const doc = element.ownerDocument;
     const active = doc.activeElement;
     // What the engine or the sheet itself focused on open, Close or another control of the head, is not a move a person made.
-    const initialHead = provisionalClose.current && element.querySelector('[data-ov-part="header"]')?.contains(active) === true;
-    if (active && active !== doc.body && active !== element && active !== memory.current?.element && !initialHead) {
+    const initialHead =
+      provisionalClose.current &&
+      element.querySelector('[data-ov-part="header"]')?.contains(active) === true;
+    if (
+      active &&
+      active !== doc.body &&
+      active !== element &&
+      active !== memory.current?.element &&
+      !initialHead
+    ) {
       return undefined;
     }
 
@@ -190,7 +214,13 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       onKeyDown={(event) => {
         // The browser makes the rest of the window inert, but an engine may still let Tab go to its own chrome or to the document: the ends wrap. Option+Tab is the Mac's Tab through every control. A chord (Control or
         // Command with Tab) is not a move of the focus, a Tab that a control handled is that control's, and one that is part of a composition is the input method's.
-        if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) {
+        if (
+          event.key !== 'Tab' ||
+          event.defaultPrevented ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.nativeEvent.isComposing
+        ) {
           return;
         }
 
@@ -201,7 +231,17 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
         }
       }}
     >
-      <SheetFrame titleId={titleId} title={title} size={size} icon={icon} meta={meta} actions={actions} footer={footer} onClose={onClose} closeDisabledReason={closeDisabledReason}>
+      <SheetFrame
+        titleId={titleId}
+        title={title}
+        size={size}
+        icon={icon}
+        meta={meta}
+        actions={actions}
+        footer={footer}
+        onClose={onClose}
+        closeDisabledReason={closeDisabledReason}
+      >
         {children}
       </SheetFrame>
     </dialog>

@@ -13,7 +13,12 @@ it('gives engines each status override, even when two roles share their default 
     info: { ink: '#773377', tint: '#775577' },
   };
   const element = document.createElement('div');
-  element.style.cssText = Object.entries(status).map(([role, { ink, tint }]) => `${TOKEN_PREFIX}status-${role}: ${ink}; ${TOKEN_PREFIX}status-${role}-tint: ${tint};`).join('\n');
+  element.style.cssText = Object.entries(status)
+    .map(
+      ([role, { ink, tint }]) =>
+        `${TOKEN_PREFIX}status-${role}: ${ink}; ${TOKEN_PREFIX}status-${role}-tint: ${tint};`,
+    )
+    .join('\n');
 
   document.body.append(element);
   try {

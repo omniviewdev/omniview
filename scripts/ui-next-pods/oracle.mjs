@@ -42,7 +42,13 @@ export function parseKubectlTable(output) {
     .filter((line) => line !== '')
     .map((line) => {
       const [namespace, name, ready, status] = line.split(/\s+/);
-      if (namespace === undefined || name === undefined || ready === undefined || status === undefined || !/^\d+\/\d+$/.test(ready)) {
+      if (
+        namespace === undefined ||
+        name === undefined ||
+        ready === undefined ||
+        status === undefined ||
+        !/^\d+\/\d+$/.test(ready)
+      ) {
         throw new Error(`unexpected kubectl line: ${JSON.stringify(line)}`);
       }
       return { name: `${namespace}/${name}`, ready, status };
@@ -58,8 +64,21 @@ const FILTER_WORDS = {
   completed: ['Completed', 'Succeeded'],
   pending: ['Pending', 'ContainerCreating', 'PodInitializing', 'Terminating'],
   failed: [
-    'CrashLoopBackOff', 'Error', 'Failed', 'ImagePullBackOff', 'ErrImagePull', 'ErrImageNeverPull', 'OOMKilled', 'Evicted', 'NotReady',
-    'CreateContainerConfigError', 'CreateContainerError', 'RunContainerError', 'InvalidImageName', 'ContainerCannotRun', 'DeadlineExceeded',
+    'CrashLoopBackOff',
+    'Error',
+    'Failed',
+    'ImagePullBackOff',
+    'ErrImagePull',
+    'ErrImageNeverPull',
+    'OOMKilled',
+    'Evicted',
+    'NotReady',
+    'CreateContainerConfigError',
+    'CreateContainerError',
+    'RunContainerError',
+    'InvalidImageName',
+    'ContainerCannotRun',
+    'DeadlineExceeded',
   ],
   other: ['Unknown', 'Terminated'],
 };
@@ -86,7 +105,9 @@ export function quickFilterOf(status) {
     // An init container's failure takes the role of what follows `Init:`, and one the table has no word for is an error.
     return classify(status.slice('Init:'.length)) ?? 'failed';
   }
-  throw new Error(`cannot classify the STATUS word ${JSON.stringify(status)}: read what the page's status table says and add it here`);
+  throw new Error(
+    `cannot classify the STATUS word ${JSON.stringify(status)}: read what the page's status table says and add it here`,
+  );
 }
 
 export function quickFilterCounts(rows) {
@@ -102,7 +123,13 @@ export function quickFilterCounts(rows) {
 
 // The strip's chips as the page prints them, in its order: the label and the count.
 export function chipTexts(counts) {
-  return [`All ${String(counts.all)}`, `Running ${String(counts.running)}`, `Pending ${String(counts.pending)}`, `Failed ${String(counts.failed)}`, `Completed ${String(counts.completed)}`];
+  return [
+    `All ${String(counts.all)}`,
+    `Running ${String(counts.running)}`,
+    `Pending ${String(counts.pending)}`,
+    `Failed ${String(counts.failed)}`,
+    `Completed ${String(counts.completed)}`,
+  ];
 }
 
 // The fixture entries the Pod names do not satisfy, as readable lines; empty when the fixture is fully present.
@@ -115,9 +142,13 @@ export function fixtureGaps(names) {
       }
       continue;
     }
-    const found = names.filter((name) => name.startsWith(`${wanted.namespace}/${wanted.prefix}`)).length;
+    const found = names.filter((name) =>
+      name.startsWith(`${wanted.namespace}/${wanted.prefix}`),
+    ).length;
     if (found !== wanted.count) {
-      gaps.push(`${wanted.namespace}/${wanted.prefix}*: want ${String(wanted.count)}, found ${String(found)}`);
+      gaps.push(
+        `${wanted.namespace}/${wanted.prefix}*: want ${String(wanted.count)}, found ${String(found)}`,
+      );
     }
   }
   return gaps;

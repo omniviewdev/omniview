@@ -33,8 +33,18 @@ export type FindingV1 = {
 export type FindingsV1 =
   | { readonly state: 'loading' }
   | { readonly state: 'unavailable' }
-  | { readonly state: 'ready'; readonly checked: true; readonly couldNotJudge: number; readonly findings: readonly FindingV1[] }
-  | { readonly state: 'ready'; readonly checked: false; readonly why: string; readonly findings: readonly FindingV1[] };
+  | {
+      readonly state: 'ready';
+      readonly checked: true;
+      readonly couldNotJudge: number;
+      readonly findings: readonly FindingV1[];
+    }
+  | {
+      readonly state: 'ready';
+      readonly checked: false;
+      readonly why: string;
+      readonly findings: readonly FindingV1[];
+    };
 
 /** What the host gives a page to read findings through (`ContextV1.findings`), one for each plugin. It answers for the plugin's own resources alone, named as `ctx.graph` is asked about one. A page reads it with `useFindings`. */
 export type FindingsHostV1 = {
@@ -100,8 +110,24 @@ export type NotCheckedV1 = { readonly type: string; readonly why: string };
 export type ConnectionFindingsV1 =
   | { readonly state: 'loading' }
   | { readonly state: 'unavailable' }
-  | { readonly state: 'ready'; readonly checked: true; readonly total: number; readonly muted: number; readonly mutedTargets?: readonly MutedTargetV1[] | undefined; readonly findings: readonly ConnectionFindingV1[] }
-  | { readonly state: 'ready'; readonly checked: false; readonly why?: string | undefined; readonly notChecked: readonly NotCheckedV1[]; readonly total: number; readonly muted: number; readonly mutedTargets?: readonly MutedTargetV1[] | undefined; readonly findings: readonly ConnectionFindingV1[] };
+  | {
+      readonly state: 'ready';
+      readonly checked: true;
+      readonly total: number;
+      readonly muted: number;
+      readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+      readonly findings: readonly ConnectionFindingV1[];
+    }
+  | {
+      readonly state: 'ready';
+      readonly checked: false;
+      readonly why?: string | undefined;
+      readonly notChecked: readonly NotCheckedV1[];
+      readonly total: number;
+      readonly muted: number;
+      readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+      readonly findings: readonly ConnectionFindingV1[];
+    };
 
 /** An object with muted findings, and how many it has. Nothing else is said of them: not what they say, nor which checks made them. */
 export type MutedTargetV1 = { readonly target: GraphResourceTarget; readonly count: number };
@@ -114,23 +140,43 @@ const nothing = (): void => undefined;
  * The findings of the plugin's checks on one of its own resources, followed while the component is mounted. `host` is `context.findings`, absent on a host that predates it, which is `unavailable`. `target` names the resource; `undefined`, while the
  * page has not read it, is `loading`.
  */
-export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1 {
+export function useFindings(
+  host: FindingsHostV1 | undefined,
+  target: GraphResourceTarget | undefined,
+): FindingsV1 {
   'use no memo';
 
   // By its text: a page may write its target anew at each render, which is no other resource.
   const named = JSON.stringify(target) as string | undefined;
-  const held = useMemo(() => named && JSON.parse(named) as GraphResourceTarget, [named]) as GraphResourceTarget | undefined;
-  const subscribe = useCallback((listener: () => void) => (host && held ? host.subscribe(held, listener) : nothing), [host, held]);
-  return useSyncExternalStore(subscribe, () => (!host ? UNAVAILABLE : (held && host.getSnapshot(held)) ?? LOADING));
+  const held = useMemo(() => named && (JSON.parse(named) as GraphResourceTarget), [named]) as
+    | GraphResourceTarget
+    | undefined;
+  const subscribe = useCallback(
+    (listener: () => void) => (host && held ? host.subscribe(held, listener) : nothing),
+    [host, held],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    !host ? UNAVAILABLE : ((held && host.getSnapshot(held)) ?? LOADING),
+  );
 }
 
 /** `useFindings` for a whole connection, or a part of it. A host that predates it is `unavailable`. `of` is `undefined` while the page does not know yet what to ask, which is `loading`. */
-export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1 {
+export function useConnectionFindings(
+  host: FindingsHostV1 | undefined,
+  of: ConnectionFindingsOfV1 | undefined,
+): ConnectionFindingsV1 {
   'use no memo';
 
   const read = host?.connection;
   const named = JSON.stringify(of) as string | undefined;
-  const held = useMemo(() => named && JSON.parse(named) as ConnectionFindingsOfV1, [named]) as ConnectionFindingsOfV1 | undefined;
-  const subscribe = useCallback((listener: () => void) => (read && held ? read.subscribe(held, listener) : nothing), [read, held]);
-  return useSyncExternalStore(subscribe, () => (!read ? UNAVAILABLE : (held && read.getSnapshot(held)) ?? LOADING));
+  const held = useMemo(() => named && (JSON.parse(named) as ConnectionFindingsOfV1), [named]) as
+    | ConnectionFindingsOfV1
+    | undefined;
+  const subscribe = useCallback(
+    (listener: () => void) => (read && held ? read.subscribe(held, listener) : nothing),
+    [read, held],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    !read ? UNAVAILABLE : ((held && read.getSnapshot(held)) ?? LOADING),
+  );
 }

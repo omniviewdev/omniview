@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, dateFromInstant, instantFromDate, instantFromMillis, instantOf, justBefore, MICROS, parseInstant, roundTo } from './instant';
+import {
+  clamp,
+  dateFromInstant,
+  instantFromDate,
+  instantFromMillis,
+  instantOf,
+  justBefore,
+  MICROS,
+  parseInstant,
+  roundTo,
+} from './instant';
 import { instantAt, pointerQuantum, xOf, type TimeScale } from './scale';
 
 const TWO_53 = 2n ** 53n;
@@ -10,7 +20,20 @@ describe('parseInstant', () => {
     expect(parseInstant('0')).toBe(0n);
     expect(parseInstant('1764931338000000')).toBe(1764931338000000n);
     expect(parseInstant(INT64_MAX.toString())).toBe(INT64_MAX);
-    for (const bad of ['', ' 12', '12 ', '-5', '+5', '1.5', '1e6', '007', '0x10', 'abc', (INT64_MAX + 1n).toString(), '99999999999999999999']) {
+    for (const bad of [
+      '',
+      ' 12',
+      '12 ',
+      '-5',
+      '+5',
+      '1.5',
+      '1e6',
+      '007',
+      '0x10',
+      'abc',
+      (INT64_MAX + 1n).toString(),
+      '99999999999999999999',
+    ]) {
       expect(parseInstant(bad), bad).toBeUndefined();
     }
   });
@@ -117,7 +140,9 @@ describe('instantFromMillis', () => {
     expect(instantFromMillis(1_764_931_338_123)).toBe('1764931338123000');
     expect(instantFromMillis(1_764_931_338_123.9)).toBe('1764931338123000');
     expect(instantFromMillis(0)).toBe('0');
-    expect(parseInstant(instantFromMillis(Date.UTC(2026, 11, 7, 17, 42, 18)))).toBe(1_796_665_338_000_000n);
+    expect(parseInstant(instantFromMillis(Date.UTC(2026, 11, 7, 17, 42, 18)))).toBe(
+      1_796_665_338_000_000n,
+    );
   });
 
   it('reads a reading before the epoch as the epoch, and refuses one that is not a number, as instantFromDate refuses an invalid date', () => {

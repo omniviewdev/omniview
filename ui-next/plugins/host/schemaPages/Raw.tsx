@@ -14,10 +14,20 @@ export type RawProps = {
 };
 
 export function Raw({ plugin, connection, address, body }: RawProps) {
-  const help = useVouchedSchema(plugin, connection, address.type).document as EditorSchema | undefined;
+  const help = useVouchedSchema(plugin, connection, address.type).document as
+    | EditorSchema
+    | undefined;
   const text = useMemo(() => yamlTextOf(body), [body]);
   const uri = `file:///omniview-schema-object/${encodeURIComponent(JSON.stringify([plugin, connection, address]))}.yaml`;
   return (
-    <CodeEditor uri={uri} language="yaml" value={text} readOnly accessibleLabel="Raw object" diagnostics={false} schema={help} />
+    <CodeEditor
+      uri={uri}
+      language="yaml"
+      value={text}
+      readOnly
+      accessibleLabel="Raw object"
+      diagnostics={false}
+      schema={help}
+    />
   );
 }

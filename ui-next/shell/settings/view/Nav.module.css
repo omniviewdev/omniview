@@ -27,7 +27,8 @@
 
   .heading {
     margin: 0;
-    padding: var(--ov-spacing-12) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
+    padding: var(--ov-spacing-12) var(--ov-row-inset) var(--ov-spacing-4)
+      calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
@@ -69,7 +70,8 @@
 
   .empty {
     margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-row-inset) var(--ov-spacing-4) calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
+    padding: var(--ov-spacing-4) var(--ov-row-inset) var(--ov-spacing-4)
+      calc(var(--ov-row-inset) + var(--ov-disclosure-size) + var(--ov-indent-gap));
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     overflow-wrap: anywhere;

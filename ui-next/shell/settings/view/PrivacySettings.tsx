@@ -1,4 +1,13 @@
-import { Button, ErrorBody, Line, LoadingBody, Markdown, Notice, Sheet, Stack } from '@omniviewdev/kit';
+import {
+  Button,
+  ErrorBody,
+  Line,
+  LoadingBody,
+  Markdown,
+  Notice,
+  Sheet,
+  Stack,
+} from '@omniviewdev/kit';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormStore } from '../../core/fields';
 import { PrivacyActionsContext } from './privacyActions';
@@ -22,26 +31,46 @@ function levelLabel(form: FormStore, level: string): string {
 }
 
 /** The note over the choice, when something other than the person's choice decides the level in effect; nothing when the choice is the level. */
-function levelNote(state: EffectiveLevel | undefined, form: FormStore): { readonly title: string; readonly text: string } | undefined {
+function levelNote(
+  state: EffectiveLevel | undefined,
+  form: FormStore,
+): { readonly title: string; readonly text: string } | undefined {
   if (state === undefined || state.source === 'settings') {
     return undefined;
   }
 
   const label = levelLabel(form, state.level);
   if (state.source === 'remote') {
-    return { title: 'Paused by Omniview', text: `Omniview limits what it shares to ${label} for now.` };
+    return {
+      title: 'Paused by Omniview',
+      text: `Omniview limits what it shares to ${label} for now.`,
+    };
   }
 
   if (state.source === 'env') {
-    return { title: 'Set for this session', text: `An environment variable sets what Omniview shares to ${label} until Omniview restarts.` };
+    return {
+      title: 'Set for this session',
+      text: `An environment variable sets what Omniview shares to ${label} until Omniview restarts.`,
+    };
   }
 
   return state.locked
-    ? { title: POLICY_LOCK, text: `Your organization's policy sets what Omniview shares to ${label}.` }
-    : { title: 'Limited by your organization', text: `Your organization's policy allows no more than ${label}, so Omniview shares that for now.` };
+    ? {
+        title: POLICY_LOCK,
+        text: `Your organization's policy sets what Omniview shares to ${label}.`,
+      }
+    : {
+        title: 'Limited by your organization',
+        text: `Your organization's policy allows no more than ${label}, so Omniview shares that for now.`,
+      };
 }
 
-type LevelStore = { state: EffectiveLevel | undefined; readonly listeners: Set<() => void>; stop: (() => void) | undefined; /** Counts the lifetimes of the subscription: a read belongs to the one it began in, and is dropped when the last listener left or another began since. */ lifetime: number };
+type LevelStore = {
+  state: EffectiveLevel | undefined;
+  readonly listeners: Set<() => void>;
+  stop: (() => void) | undefined;
+  /** Counts the lifetimes of the subscription: a read belongs to the one it began in, and is dropped when the last listener left or another began since. */ lifetime: number;
+};
 
 const stores = new WeakMap<LevelReader, LevelStore>();
 
@@ -96,7 +125,10 @@ function follow(reader: LevelReader, store: LevelStore, listener: () => void): (
 function useEffectiveLevel(): EffectiveLevel | undefined {
   const reader = useContext(LevelReaderContext);
   const store = storeOf(reader);
-  return useSyncExternalStore((listener) => follow(reader, store, listener), () => store.state);
+  return useSyncExternalStore(
+    (listener) => follow(reader, store, listener),
+    () => store.state,
+  );
 }
 
 /** The catalogue, read when the sheet opens: what Omniview may record and what each level uploads, as the host's binary carries it. */
@@ -104,18 +136,24 @@ export function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
   const actions = useContext(PrivacyActionsContext);
   // Each read is an attempt; an answer that belongs to an earlier attempt, or comes after the sheet closed, is dropped.
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ readonly attempt: number; readonly text: string | undefined }>();
+  const [answer, setAnswer] = useState<{
+    readonly attempt: number;
+    readonly text: string | undefined;
+  }>();
   useEffect(() => {
     let live = true;
-    actions.catalog().then((text) => {
-      if (live) {
-        setAnswer({ attempt, text });
-      }
-    }, () => {
-      if (live) {
-        setAnswer({ attempt, text: undefined });
-      }
-    });
+    actions.catalog().then(
+      (text) => {
+        if (live) {
+          setAnswer({ attempt, text });
+        }
+      },
+      () => {
+        if (live) {
+          setAnswer({ attempt, text: undefined });
+        }
+      },
+    );
     return () => {
       live = false;
     };
@@ -123,12 +161,26 @@ export function CatalogSheet({ onClose }: { readonly onClose: () => void }) {
 
   const current = answer?.attempt === attempt ? answer : undefined;
   return (
-    <Sheet title="What’s collected" meta="Everything Omniview may record, and what each level shares." size="wide" icon="file-text" onClose={onClose} data-settings-part="catalog">
-      {current === undefined ? <LoadingBody label="the telemetry catalogue" columns={1} /> : current.text === undefined ? (
-        <ErrorBody title="Couldn’t load the telemetry catalogue" onRetry={() => {
-          setAttempt((count) => count + 1);
-        }} />
-      ) : <Markdown source={current.text} label="Telemetry catalogue" />}
+    <Sheet
+      title="What’s collected"
+      meta="Everything Omniview may record, and what each level shares."
+      size="wide"
+      icon="file-text"
+      onClose={onClose}
+      data-settings-part="catalog"
+    >
+      {current === undefined ? (
+        <LoadingBody label="the telemetry catalogue" columns={1} />
+      ) : current.text === undefined ? (
+        <ErrorBody
+          title="Couldn’t load the telemetry catalogue"
+          onRetry={() => {
+            setAttempt((count) => count + 1);
+          }}
+        />
+      ) : (
+        <Markdown source={current.text} label="Telemetry catalogue" />
+      )}
     </Sheet>
   );
 }
@@ -153,32 +205,57 @@ function PrivacyButtons() {
     active.current = true;
     setOpening(true);
     setFailed(false);
-    void actions.openDiagnosticsFolder().catch(() => {
-      setFailed(true);
-    }).finally(() => {
-      active.current = false;
-      setOpening(false);
-    });
+    void actions
+      .openDiagnosticsFolder()
+      .catch(() => {
+        setFailed(true);
+      })
+      .finally(() => {
+        active.current = false;
+        setOpening(false);
+      });
   };
 
   return (
     <Stack gap={8} data-settings-part="privacy-actions">
       <Line gap={8}>
-        <Button onClick={() => {
-          setCatalog(true);
-        }}>What’s collected</Button>
-        <Button onClick={() => {
-          setLedger(true);
-        }}>What’s been sent</Button>
-        <Button busy={opening} disabledReason={opening ? OPENING : undefined} onClick={openFolder}>Open diagnostics folder</Button>
+        <Button
+          onClick={() => {
+            setCatalog(true);
+          }}
+        >
+          What’s collected
+        </Button>
+        <Button
+          onClick={() => {
+            setLedger(true);
+          }}
+        >
+          What’s been sent
+        </Button>
+        <Button busy={opening} disabledReason={opening ? OPENING : undefined} onClick={openFolder}>
+          Open diagnostics folder
+        </Button>
       </Line>
-      {failed ? <Notice tone="error" live="alert">{FOLDER_FAILED}</Notice> : null}
-      {ledger ? <SentSheet onClose={() => {
-        setLedger(false);
-      }} /> : null}
-      {catalog ? <CatalogSheet onClose={() => {
-        setCatalog(false);
-      }} /> : null}
+      {failed ? (
+        <Notice tone="error" live="alert">
+          {FOLDER_FAILED}
+        </Notice>
+      ) : null}
+      {ledger ? (
+        <SentSheet
+          onClose={() => {
+            setLedger(false);
+          }}
+        />
+      ) : null}
+      {catalog ? (
+        <CatalogSheet
+          onClose={() => {
+            setCatalog(false);
+          }}
+        />
+      ) : null}
     </Stack>
   );
 }
@@ -196,7 +273,11 @@ export function PrivacySummary({ form }: { readonly form: FormStore }) {
   return (
     <Stack gap={12}>
       {state?.policyWarning === undefined ? null : (
-        <Notice tone="warning" title="Your organization's policy file is not used" data-settings-part="policy-warning">
+        <Notice
+          tone="warning"
+          title="Your organization's policy file is not used"
+          data-settings-part="policy-warning"
+        >
           {state.policyWarning}
         </Notice>
       )}

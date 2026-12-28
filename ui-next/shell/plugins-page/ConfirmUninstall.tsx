@@ -59,7 +59,14 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
               {version}
             </p>
           </div>
-          <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onCancel} data-pl-part="confirm-close" />
+          <IconButton
+            icon="close"
+            label="Close"
+            variant="ghost"
+            size="row"
+            onClick={onCancel}
+            data-pl-part="confirm-close"
+          />
         </div>
         <div className={styles.body}>
           <div id={introId} data-pl-part="confirm-body">
@@ -78,7 +85,12 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
           <Button onClick={onCancel} data-pl-part="confirm-cancel">
             Cancel
           </Button>
-          <Button variant="primary" tone="danger" onClick={onConfirm} data-pl-part="confirm-confirm">
+          <Button
+            variant="primary"
+            tone="danger"
+            onClick={onConfirm}
+            data-pl-part="confirm-confirm"
+          >
             {words.confirm}
           </Button>
         </div>

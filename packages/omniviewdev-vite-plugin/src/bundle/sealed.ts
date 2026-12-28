@@ -8,7 +8,16 @@ import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 /** Compiled into the bundle, not shared: what a plugin declares its extensions with. */
 const COMPILED = '@omniviewdev/runtime/ui/extensions/v2';
 /** What the host serves one instance of, or keeps to itself: a plugin's bundle never holds a copy. */
-const NEVER_BUNDLED = ['react', 'react-dom', '@omniviewdev/kit', '@omniviewdev/runtime', '@wailsio/runtime', '@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors'];
+const NEVER_BUNDLED = [
+  'react',
+  'react-dom',
+  '@omniviewdev/kit',
+  '@omniviewdev/runtime',
+  '@wailsio/runtime',
+  '@omniviewdev/base-ui',
+  '@omniviewdev/ai-ui',
+  '@omniviewdev/editors',
+];
 
 const shared: ReadonlySet<string> = new Set(SHARED_SPECIFIERS_V1);
 
@@ -23,12 +32,17 @@ function instead(name: string): string {
     : 'The host shares no name for it: remove the import.';
 }
 
-const packageName = (source: string): string => source.split('/', source.startsWith('@') ? 2 : 1).join('/');
+const packageName = (source: string): string =>
+  source.split('/', source.startsWith('@') ? 2 : 1).join('/');
 const fileOf = (id: string): string => id.split('?', 1)[0] ?? id;
 
 /** The package a file is part of, by the nearest package.json above it that has a name, and the file's path in it. */
 function owner(file: string): { readonly name: string; readonly file: string } | undefined {
-  for (let directory = path.dirname(file); directory !== path.dirname(directory); directory = path.dirname(directory)) {
+  for (
+    let directory = path.dirname(file);
+    directory !== path.dirname(directory);
+    directory = path.dirname(directory)
+  ) {
     const manifest = path.join(directory, 'package.json');
     if (existsSync(manifest)) {
       const { name } = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown };
@@ -46,7 +60,9 @@ function owner(file: string): { readonly name: string; readonly file: string } |
 export function sealedImports(bundle: readonly string[]): Plugin {
   for (const entry of bundle) {
     if (NEVER_BUNDLED.includes(packageName(entry))) {
-      throw new Error(`[omniview] bundle may not name "${entry}": the host serves or withholds it, and a plugin's bundle holds no copy. Remove it from \`bundle\`.`);
+      throw new Error(
+        `[omniview] bundle may not name "${entry}": the host serves or withholds it, and a plugin's bundle holds no copy. Remove it from \`bundle\`.`,
+      );
     }
   }
 
@@ -80,7 +96,9 @@ export function sealedImports(bundle: readonly string[]): Plugin {
 
         if (resolved.external) {
           if (!shared.has(resolved.id)) {
-            this.error(`"${source}" in ${shown(from)} is "${resolved.id}", which the host does not share.`);
+            this.error(
+              `"${source}" in ${shown(from)} is "${resolved.id}", which the host does not share.`,
+            );
           }
 
           return null;
@@ -89,14 +107,24 @@ export function sealedImports(bundle: readonly string[]): Plugin {
         const target = real(fileOf(resolved.id));
         const found = ownFile(target) ? undefined : owner(target);
         // The extension contract is compiled in by this name too.
-        if (found?.name === '@omniviewdev/runtime' && (await this.resolve(COMPILED, importer))?.id === resolved.id) {
+        if (
+          found?.name === '@omniviewdev/runtime' &&
+          (await this.resolve(COMPILED, importer))?.id === resolved.id
+        ) {
           contract.add(resolved.id);
           return resolved;
         }
 
         // What no bundle may hold is refused with every other module of it, in `buildEnd`.
-        if (found && !NEVER_BUNDLED.includes(found.name) && !bundled.has(found.name) && found.name !== owner(from)?.name) {
-          this.error(`"${source}" in ${shown(from)} is a file of "${found.name}". Name that package in \`bundle\` to compile it into the plugin, or remove the import.`);
+        if (
+          found &&
+          !NEVER_BUNDLED.includes(found.name) &&
+          !bundled.has(found.name) &&
+          found.name !== owner(from)?.name
+        ) {
+          this.error(
+            `"${source}" in ${shown(from)} is a file of "${found.name}". Name that package in \`bundle\` to compile it into the plugin, or remove the import.`,
+          );
         }
 
         return null;
@@ -112,7 +140,9 @@ export function sealedImports(bundle: readonly string[]): Plugin {
           const target = real(fileOf(resolved.id));
           // An installed package may lie outside the project: what is held in is the author's own files.
           if (!inside(root, target) && !inNodeModules(target)) {
-            this.error(`"${source}" in ${shown(from)} leaves the project. Move the file under the project, or install it as a package and name it in \`bundle\`.`);
+            this.error(
+              `"${source}" in ${shown(from)} leaves the project. Move the file under the project, or install it as a package and name it in \`bundle\`.`,
+            );
           }
         }
 
@@ -130,9 +160,11 @@ export function sealedImports(bundle: readonly string[]): Plugin {
 
       if (!shared.has(source) && !bundled.has(source) && !bundled.has(packageName(source))) {
         const name = packageName(source);
-        this.error(NEVER_BUNDLED.includes(name)
-          ? `"${source}" (imported by ${shown(from)}) cannot be compiled into a plugin: the host serves or withholds ${name}. ${instead(name)}`
-          : `"${source}" (imported by ${shown(from)}) is not a name the host shares. Name its package in \`bundle\` to compile it into the plugin, or remove the import.`);
+        this.error(
+          NEVER_BUNDLED.includes(name)
+            ? `"${source}" (imported by ${shown(from)}) cannot be compiled into a plugin: the host serves or withholds ${name}. ${instead(name)}`
+            : `"${source}" (imported by ${shown(from)}) is not a name the host shares. Name its package in \`bundle\` to compile it into the plugin, or remove the import.`,
+        );
       }
 
       return null;
@@ -155,8 +187,14 @@ export function sealedImports(bundle: readonly string[]): Plugin {
         }
 
         const found = owner(real(fileOf(id)));
-        if (found && NEVER_BUNDLED.includes(found.name) && !(found.name === '@omniviewdev/runtime' && contract.has(id))) {
-          this.error(`${found.name}/${found.file} is the host's own: a plugin's page holds no copy of ${found.name}. ${instead(found.name)}`);
+        if (
+          found &&
+          NEVER_BUNDLED.includes(found.name) &&
+          !(found.name === '@omniviewdev/runtime' && contract.has(id))
+        ) {
+          this.error(
+            `${found.name}/${found.file} is the host's own: a plugin's page holds no copy of ${found.name}. ${instead(found.name)}`,
+          );
         }
       }
     },

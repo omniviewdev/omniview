@@ -9,7 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/terminal/linkresolve"
 )
 
-// ChannelResolveLink says what a candidate link of a channel terminal's output names on this machine (issue #696 step 3). The terminal is named by its
+// ChannelResolveLink says what a candidate link of a terminal's output names on this machine (issue #696 step 3). The terminal is named by its
 // capability. The text is what a program printed; rowDirectory is the directory of the command that printed the row, or empty.
 //
 // Where it looks: the row's directory when the shell proved the terminal was there (a directory of its record that came with the nonce, or the one it
@@ -120,7 +120,7 @@ func askDirectory(slots chan struct{}, budget time.Duration, ask func() (string,
 	}
 }
 
-// ChannelRevealPath checks, for a channel terminal that the capability names, that a path is one the host resolves for it now: it is the real path that a resolution of it
+// ChannelRevealPath checks, for a terminal that the capability names, that a path is one the host resolves for it now: it is the real path that a resolution of it
 // answers, a file or a directory inside the directory of the row (vouched, as in ChannelResolveLink) and the roots. It answers the path to show, or the reason it is refused.
 // Nothing the page says is believed: the path is resolved again, here, as a candidate link.
 func (m *Manager) ChannelRevealPath(presented, rowDirectory, path string) (string, RevealReason, error) {

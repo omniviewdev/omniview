@@ -74,11 +74,24 @@ type BatchTarget = {
 const MAX_DEPENDENT_TYPES = 16;
 // The bounds of the host (`backend/pkg/access`). The host counts bytes, and a text is never longer here than it was there.
 const MAX_LINKED = 8;
-const LINKED_BOUNDS = { relationship: 64, plugin: 128, type: 128, connection: 128, name: 256 } as const;
+const LINKED_BOUNDS = {
+  relationship: 64,
+  plugin: 128,
+  type: 128,
+  connection: 128,
+  name: 256,
+} as const;
 
 export type NativeDetails =
   | { readonly kind: 'batch'; readonly targets: readonly BatchTarget[]; readonly inputJSON: string }
-  | { readonly kind: 'command'; readonly point: string; readonly label: string; readonly verb: string; readonly targetLabel?: string; readonly inputJSON: string };
+  | {
+      readonly kind: 'command';
+      readonly point: string;
+      readonly label: string;
+      readonly verb: string;
+      readonly targetLabel?: string;
+      readonly inputJSON: string;
+    };
 
 type TargetBinding = {
   readonly Provider: string;
@@ -102,7 +115,7 @@ function optionalText(value: unknown): value is string | undefined {
 }
 
 function onlyFields(value: JsonObject, fields: readonly string[]): boolean {
-  return Object.keys(value).every(key => fields.includes(key));
+  return Object.keys(value).every((key) => fields.includes(key));
 }
 
 // JSON.parse validates the grammar but discards repeated properties and rounds
@@ -158,8 +171,14 @@ function scanJSON(raw: string): { readonly input: string | undefined } | undefin
 }
 
 function readNumber(value: unknown): DependentNumber | undefined {
-  if (!isObject(value) || !onlyFields(value, ['n', 'atLeast']) || typeof value.n !== 'number' || !Number.isSafeInteger(value.n) || value.n < 0
-    || (value.atLeast !== undefined && typeof value.atLeast !== 'boolean')) {
+  if (
+    !isObject(value) ||
+    !onlyFields(value, ['n', 'atLeast']) ||
+    typeof value.n !== 'number' ||
+    !Number.isSafeInteger(value.n) ||
+    value.n < 0 ||
+    (value.atLeast !== undefined && typeof value.atLeast !== 'boolean')
+  ) {
     return undefined;
   }
 
@@ -171,23 +190,38 @@ function readNumber(value: unknown): DependentNumber | undefined {
  * not a count the page can show: every other answer is `undefined`.
  */
 export function readDependentCounts(value: unknown): DependentCounts | undefined {
-  if (!isObject(value) || !onlyFields(value, ['total', 'byType', 'omittedTypes', 'partial', 'reason'])) {
+  if (
+    !isObject(value) ||
+    !onlyFields(value, ['total', 'byType', 'omittedTypes', 'partial', 'reason'])
+  ) {
     return undefined;
   }
 
   const { total, byType, omittedTypes, partial, reason } = value;
-  if ((total === undefined) === (reason === undefined) || (reason !== undefined && reason !== 'notCounted')
-    || (omittedTypes !== undefined && (typeof omittedTypes !== 'number' || !Number.isSafeInteger(omittedTypes) || omittedTypes < 1))
-    || (partial !== undefined && typeof partial !== 'boolean')) {
+  if (
+    (total === undefined) === (reason === undefined) ||
+    (reason !== undefined && reason !== 'notCounted') ||
+    (omittedTypes !== undefined &&
+      (typeof omittedTypes !== 'number' ||
+        !Number.isSafeInteger(omittedTypes) ||
+        omittedTypes < 1)) ||
+    (partial !== undefined && typeof partial !== 'boolean')
+  ) {
     return undefined;
   }
 
   if (total === undefined) {
-    return byType === undefined && omittedTypes === undefined && partial === undefined ? { reason } : undefined;
+    return byType === undefined && omittedTypes === undefined && partial === undefined
+      ? { reason }
+      : undefined;
   }
 
   const counted = readNumber(total);
-  if (counted === undefined || (byType !== undefined && (!Array.isArray(byType) || byType.length === 0 || byType.length > MAX_DEPENDENT_TYPES))) {
+  if (
+    counted === undefined ||
+    (byType !== undefined &&
+      (!Array.isArray(byType) || byType.length === 0 || byType.length > MAX_DEPENDENT_TYPES))
+  ) {
     return undefined;
   }
 
@@ -195,9 +229,19 @@ export function readDependentCounts(value: unknown): DependentCounts | undefined
   const seen = new Set<string>();
   let sum = 0;
   for (const row of (byType ?? []) as unknown[]) {
-    const number = isObject(row) && onlyFields(row, ['type', 'n', 'atLeast']) ? readNumber({ n: row.n, atLeast: row.atLeast }) : undefined;
+    const number =
+      isObject(row) && onlyFields(row, ['type', 'n', 'atLeast'])
+        ? readNumber({ n: row.n, atLeast: row.atLeast })
+        : undefined;
     // A type is listed once, has a count, and is not bounded under a total that is exact.
-    if (number === undefined || !isObject(row) || !text(row.type) || number.n === 0 || seen.has(row.type) || (number.atLeast === true && counted.atLeast !== true)) {
+    if (
+      number === undefined ||
+      !isObject(row) ||
+      !text(row.type) ||
+      number.n === 0 ||
+      seen.has(row.type) ||
+      (number.atLeast === true && counted.atLeast !== true)
+    ) {
       return undefined;
     }
 
@@ -211,23 +255,49 @@ export function readDependentCounts(value: unknown): DependentCounts | undefined
     return undefined;
   }
 
-  return { total: counted, byType: byType === undefined ? undefined : types, omittedTypes, partial };
+  return {
+    total: counted,
+    byType: byType === undefined ? undefined : types,
+    omittedTypes,
+    partial,
+  };
 }
 
 function readLinkedResource(value: unknown): LinkedResource | undefined {
-  if (!isObject(value) || !onlyFields(value, ['direction', 'relationship', 'plugin', 'type', 'connection', 'name', 'hidden'])) {
+  if (
+    !isObject(value) ||
+    !onlyFields(value, [
+      'direction',
+      'relationship',
+      'plugin',
+      'type',
+      'connection',
+      'name',
+      'hidden',
+    ])
+  ) {
     return undefined;
   }
 
   const { direction, relationship, plugin, type, connection, name, hidden } = value;
-  const within = (given: unknown, limit: number): given is string => text(given) && given.length <= limit;
-  if ((direction !== undefined && direction !== 'from' && direction !== 'to' && direction !== 'same')
-    || !within(relationship, LINKED_BOUNDS.relationship) || !within(plugin, LINKED_BOUNDS.plugin) || !within(type, LINKED_BOUNDS.type)
-    || (connection !== undefined && !within(connection, LINKED_BOUNDS.connection))
-    || (name !== undefined && !within(name, LINKED_BOUNDS.name))
-    || (hidden !== undefined && typeof hidden !== 'boolean')
+  const within = (given: unknown, limit: number): given is string =>
+    text(given) && given.length <= limit;
+  if (
+    (direction !== undefined &&
+      direction !== 'from' &&
+      direction !== 'to' &&
+      direction !== 'same') ||
+    !within(relationship, LINKED_BOUNDS.relationship) ||
+    !within(plugin, LINKED_BOUNDS.plugin) ||
+    !within(type, LINKED_BOUNDS.type) ||
+    (connection !== undefined && !within(connection, LINKED_BOUNDS.connection)) ||
+    (name !== undefined && !within(name, LINKED_BOUNDS.name)) ||
+    (hidden !== undefined && typeof hidden !== 'boolean') ||
     // A resource has a direction and a name, or it is hidden and says neither, nor its connection.
-    || (hidden === true ? direction !== undefined || name !== undefined || connection !== undefined : direction === undefined || name === undefined)) {
+    (hidden === true
+      ? direction !== undefined || name !== undefined || connection !== undefined
+      : direction === undefined || name === undefined)
+  ) {
     return undefined;
   }
 
@@ -244,13 +314,22 @@ export function readLinkedEvidence(value: unknown): LinkedEvidence | undefined {
 
   const { items, omitted, partial, reason } = value;
   if (reason !== undefined) {
-    return reason === 'notChecked' && items === undefined && omitted === undefined && partial === undefined ? { reason } : undefined;
+    return reason === 'notChecked' &&
+      items === undefined &&
+      omitted === undefined &&
+      partial === undefined
+      ? { reason }
+      : undefined;
   }
 
-  if ((omitted !== undefined && (typeof omitted !== 'number' || !Number.isSafeInteger(omitted) || omitted < 1))
-    || (partial !== undefined && typeof partial !== 'boolean')
-    || (items !== undefined && (!Array.isArray(items) || items.length === 0 || items.length > MAX_LINKED))
-    || (items === undefined && omitted === undefined && partial !== true)) {
+  if (
+    (omitted !== undefined &&
+      (typeof omitted !== 'number' || !Number.isSafeInteger(omitted) || omitted < 1)) ||
+    (partial !== undefined && typeof partial !== 'boolean') ||
+    (items !== undefined &&
+      (!Array.isArray(items) || items.length === 0 || items.length > MAX_LINKED)) ||
+    (items === undefined && omitted === undefined && partial !== true)
+  ) {
     return undefined;
   }
 
@@ -268,8 +347,12 @@ export function readLinkedEvidence(value: unknown): LinkedEvidence | undefined {
 }
 
 function isScopeEntry(value: unknown): value is Scope[number] {
-  return isObject(value) && onlyFields(value, ['dimension', 'value'])
-    && text(value.dimension) && typeof value.value === 'string';
+  return (
+    isObject(value) &&
+    onlyFields(value, ['dimension', 'value']) &&
+    text(value.dimension) &&
+    typeof value.value === 'string'
+  );
 }
 
 export function isScope(value: unknown): value is Scope {
@@ -290,42 +373,76 @@ export function isScope(value: unknown): value is Scope {
 }
 
 function isAddress(value: unknown): value is Address {
-  return isObject(value) && onlyFields(value, ['provider', 'authority', 'type', 'scope', 'id'])
-    && text(value.provider) && text(value.authority) && text(value.type) && text(value.id)
-    && isScope(value.scope);
+  return (
+    isObject(value) &&
+    onlyFields(value, ['provider', 'authority', 'type', 'scope', 'id']) &&
+    text(value.provider) &&
+    text(value.authority) &&
+    text(value.type) &&
+    text(value.id) &&
+    isScope(value.scope)
+  );
 }
 
 function isReference(value: unknown): value is Reference {
-  return isObject(value) && onlyFields(value, ['address', 'incarnation'])
-    && isAddress(value.address) && optionalText(value.incarnation);
+  return (
+    isObject(value) &&
+    onlyFields(value, ['address', 'incarnation']) &&
+    isAddress(value.address) &&
+    optionalText(value.incarnation)
+  );
 }
 
 function isEvidence(value: unknown): value is DeleteEvidence {
-  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings', 'dependentCounts', 'linkedEvidence'])
-    && optionalText(value.propagation)
-    && (value.linkedEvidence === undefined || readLinkedEvidence(value.linkedEvidence) !== undefined)
-    && (value.dependentCounts === undefined || readDependentCounts(value.dependentCounts) !== undefined)
-    && (value.finalizers === undefined || (Array.isArray(value.finalizers) && value.finalizers.every(text)))
-    && (value.dependents === undefined || (Array.isArray(value.dependents) && value.dependents.every(isReference)))
-    && (value.warnings === undefined || (Array.isArray(value.warnings) && value.warnings.every(text)));
+  return (
+    isObject(value) &&
+    onlyFields(value, [
+      'propagation',
+      'finalizers',
+      'dependents',
+      'warnings',
+      'dependentCounts',
+      'linkedEvidence',
+    ]) &&
+    optionalText(value.propagation) &&
+    (value.linkedEvidence === undefined ||
+      readLinkedEvidence(value.linkedEvidence) !== undefined) &&
+    (value.dependentCounts === undefined ||
+      readDependentCounts(value.dependentCounts) !== undefined) &&
+    (value.finalizers === undefined ||
+      (Array.isArray(value.finalizers) && value.finalizers.every(text))) &&
+    (value.dependents === undefined ||
+      (Array.isArray(value.dependents) && value.dependents.every(isReference))) &&
+    (value.warnings === undefined || (Array.isArray(value.warnings) && value.warnings.every(text)))
+  );
 }
 
-function isBatchTarget(value: unknown, deleting: boolean, destructive: boolean): value is BatchTarget {
+function isBatchTarget(
+  value: unknown,
+  deleting: boolean,
+  destructive: boolean,
+): value is BatchTarget {
   if (!isObject(value) || !isReference(value.reference)) {
     return false;
   }
 
   // Neither lane binds a version of the object. The native delete lane requires its incarnation.
   if (deleting) {
-    return onlyFields(value, ['reference', 'evidence'])
-      && text(value.reference.incarnation)
-      && (value.evidence === undefined || isEvidence(value.evidence));
+    return (
+      onlyFields(value, ['reference', 'evidence']) &&
+      text(value.reference.incarnation) &&
+      (value.evidence === undefined || isEvidence(value.evidence))
+    );
   }
 
   // The host counts what depends on a target only for a destructive action. A batch that is not one has no member to show it in.
-  return onlyFields(value, ['reference', 'dependentCounts', 'linkedEvidence'])
-    && (value.dependentCounts === undefined || (destructive && readDependentCounts(value.dependentCounts) !== undefined))
-    && (value.linkedEvidence === undefined || (destructive && readLinkedEvidence(value.linkedEvidence) !== undefined));
+  return (
+    onlyFields(value, ['reference', 'dependentCounts', 'linkedEvidence']) &&
+    (value.dependentCounts === undefined ||
+      (destructive && readDependentCounts(value.dependentCounts) !== undefined)) &&
+    (value.linkedEvidence === undefined ||
+      (destructive && readLinkedEvidence(value.linkedEvidence) !== undefined))
+  );
 }
 
 function isActionInput(value: unknown): value is JsonObject & { readonly kind: string } {
@@ -336,16 +453,23 @@ function isActionInput(value: unknown): value is JsonObject & { readonly kind: s
   // SDK Value supplies the semantic validation. Check its outer tag before
   // presenting the untouched JSON, including all nested values, for approval.
   switch (value.kind) {
-    case 'null': return !Object.hasOwn(value, 'value');
-    case 'bool': return typeof value.value === 'boolean';
+    case 'null':
+      return !Object.hasOwn(value, 'value');
+    case 'bool':
+      return typeof value.value === 'boolean';
     case 'string':
     case 'int64':
     case 'uint64':
-    case 'timestamp': return typeof value.value === 'string';
-    case 'double': return typeof value.value === 'number' && Number.isFinite(value.value);
-    case 'list': return Array.isArray(value.value);
-    case 'map': return isObject(value.value);
-    default: return false;
+    case 'timestamp':
+      return typeof value.value === 'string';
+    case 'double':
+      return typeof value.value === 'number' && Number.isFinite(value.value);
+    case 'list':
+      return Array.isArray(value.value);
+    case 'map':
+      return isObject(value.value);
+    default:
+      return false;
   }
 }
 
@@ -371,14 +495,23 @@ function readQueryScope(value: unknown): readonly ScopePart[] | undefined {
 
   const parts = new Map<string, ScopePart>();
   for (const entry of value as unknown[]) {
-    if (!isObject(entry) || !onlyFields(entry, ['dimension', 'match', 'values']) || !text(entry.dimension) || parts.has(entry.dimension)) {
+    if (
+      !isObject(entry) ||
+      !onlyFields(entry, ['dimension', 'match', 'values']) ||
+      !text(entry.dimension) ||
+      parts.has(entry.dimension)
+    ) {
       return undefined;
     }
 
     const { dimension, match, values } = entry;
     if (match === 'any' && values === undefined) {
       parts.set(dimension, { dimension, values: 'all' });
-    } else if (match === 'oneOf' && Array.isArray(values) && values.every((item): item is string => typeof item === 'string')) {
+    } else if (
+      match === 'oneOf' &&
+      Array.isArray(values) &&
+      values.every((item): item is string => typeof item === 'string')
+    ) {
       parts.set(dimension, { dimension, values });
     } else {
       return undefined;
@@ -393,7 +526,9 @@ export function scopeOfTarget(scope: TargetBinding['Scope']): readonly ScopePart
   const resource = scope?.['resource-scope'];
   if (resource !== undefined) {
     const value = readScopeText(resource);
-    return isScope(value) ? value.map(entry => ({ dimension: entry.dimension, values: [entry.value] })) : undefined;
+    return isScope(value)
+      ? value.map((entry) => ({ dimension: entry.dimension, values: [entry.value] }))
+      : undefined;
   }
 
   const query = scope?.['query-scope'];
@@ -401,11 +536,16 @@ export function scopeOfTarget(scope: TargetBinding['Scope']): readonly ScopePart
 }
 
 function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): boolean {
-  if (scope === null || !onlyFields(scope, ['authority', 'resource-scope']) || scope.authority !== address.authority) {
+  if (
+    scope === null ||
+    !onlyFields(scope, ['authority', 'resource-scope']) ||
+    scope.authority !== address.authority
+  ) {
     return false;
   }
 
-  const mirrored = scope['resource-scope'] === undefined ? undefined : readScopeText(scope['resource-scope']);
+  const mirrored =
+    scope['resource-scope'] === undefined ? undefined : readScopeText(scope['resource-scope']);
   if (!isScope(mirrored) || mirrored.length !== address.scope.length) {
     return false;
   }
@@ -418,21 +558,42 @@ function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): bo
   return mirrored.every(({ dimension, value }) => values.get(dimension) === value);
 }
 
-function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, target: TargetBinding, incarnation: string, destructive: boolean): NativeDetails | undefined {
+function readBatch(
+  stage: NativeStage,
+  body: JsonObject,
+  inputJSON: string,
+  target: TargetBinding,
+  incarnation: string,
+  destructive: boolean,
+): NativeDetails | undefined {
   const { route, input, targets } = body;
   const deleting = stage === 'resource-delete';
-  if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
-    || !text(route.connection) || route.connection !== target.Connection
-    || !isActionInput(input) || (deleting && (target.Action !== 'omniview/resource.delete.v1' || input.kind !== 'null'))
-    || !Array.isArray(targets) || targets.length === 0 || targets.length > 50
-    || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting, destructive))) {
+  if (
+    !onlyFields(body, ['route', 'input', 'targets']) ||
+    !isObject(route) ||
+    !onlyFields(route, ['connection']) ||
+    !text(route.connection) ||
+    route.connection !== target.Connection ||
+    !isActionInput(input) ||
+    (deleting && (target.Action !== 'omniview/resource.delete.v1' || input.kind !== 'null')) ||
+    !Array.isArray(targets) ||
+    targets.length === 0 ||
+    targets.length > 50 ||
+    !targets.every((candidate): candidate is BatchTarget =>
+      isBatchTarget(candidate, deleting, destructive),
+    )
+  ) {
     return undefined;
   }
 
   const firstReference = targets[0].reference;
   const first = firstReference.address;
   if (deleting && targets.length === 1) {
-    if (target.Object !== first.id || incarnation !== firstReference.incarnation || !matchesDeleteScope(target.Scope, first)) {
+    if (
+      target.Object !== first.id ||
+      incarnation !== firstReference.incarnation ||
+      !matchesDeleteScope(target.Scope, first)
+    ) {
       return undefined;
     }
   } else if (target.Object !== '' || target.Scope !== null || incarnation !== '') {
@@ -440,8 +601,14 @@ function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, targ
   }
 
   const identities = new Set<string>();
-  for (const { reference: { address } } of targets) {
-    if (address.type !== target.ResourceType || address.provider !== first.provider || address.authority !== first.authority) {
+  for (const {
+    reference: { address },
+  } of targets) {
+    if (
+      address.type !== target.ResourceType ||
+      address.provider !== first.provider ||
+      address.authority !== first.authority
+    ) {
       return undefined;
     }
 
@@ -459,16 +626,34 @@ function readBatch(stage: NativeStage, body: JsonObject, inputJSON: string, targ
 }
 
 /** The resource a command of a resource's menu names: whose it is and its address key, and nothing else. */
-const isCommandResource = (value: unknown): boolean => isObject(value) && onlyFields(value, ['plugin', 'key']) && text(value.plugin) && text(value.key);
+const isCommandResource = (value: unknown): boolean =>
+  isObject(value) && onlyFields(value, ['plugin', 'key']) && text(value.plugin) && text(value.key);
 
-function readCommand(body: JsonObject, inputJSON: string, target: TargetBinding, verb: unknown): NativeDetails | undefined {
+function readCommand(
+  body: JsonObject,
+  inputJSON: string,
+  target: TargetBinding,
+  verb: unknown,
+): NativeDetails | undefined {
   const { point, offer, label, target: context, input } = body;
-  if (!onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) || !text(point)
-    || offer !== target.Action || !text(label) || !text(verb) || !isObject(context) || !isObject(input)
-    || !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label', 'resource'])
-    || !text(context.subject) || !text(context.scopeKey) || !(context.resource === undefined || isCommandResource(context.resource))
-    || !optionalText(context.connection) || (context.connection ?? '') !== target.Connection
-    || !optionalText(context.label) || target.Object !== '' || target.Scope !== null) {
+  if (
+    !onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) ||
+    !text(point) ||
+    offer !== target.Action ||
+    !text(label) ||
+    !text(verb) ||
+    !isObject(context) ||
+    !isObject(input) ||
+    !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label', 'resource']) ||
+    !text(context.subject) ||
+    !text(context.scopeKey) ||
+    !(context.resource === undefined || isCommandResource(context.resource)) ||
+    !optionalText(context.connection) ||
+    (context.connection ?? '') !== target.Connection ||
+    !optionalText(context.label) ||
+    target.Object !== '' ||
+    target.Scope !== null
+  ) {
     return undefined;
   }
 
@@ -476,15 +661,22 @@ function readCommand(body: JsonObject, inputJSON: string, target: TargetBinding,
   return { kind: 'command', point, label, verb, targetLabel: context.label, inputJSON };
 }
 
-export function readNativeDetails(stage: NativeStage, {
-  argumentsJSON: raw, incarnation, label, target, effect,
-}: {
-  readonly argumentsJSON: string;
-  readonly incarnation: string;
-  readonly label?: unknown;
-  readonly target: TargetBinding;
-  readonly effect: string;
-}): NativeDetails | undefined {
+export function readNativeDetails(
+  stage: NativeStage,
+  {
+    argumentsJSON: raw,
+    incarnation,
+    label,
+    target,
+    effect,
+  }: {
+    readonly argumentsJSON: string;
+    readonly incarnation: string;
+    readonly label?: unknown;
+    readonly target: TargetBinding;
+    readonly effect: string;
+  },
+): NativeDetails | undefined {
   let body: unknown;
   try {
     body = JSON.parse(raw);

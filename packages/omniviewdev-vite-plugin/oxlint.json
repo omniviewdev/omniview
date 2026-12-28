@@ -1,10 +1,130 @@
 {
+  "plugins": ["typescript", "react"],
+  "jsPlugins": ["./oxlint/plugin.mjs"],
+  "options": {
+    "typeAware": true,
+    "respectEslintDisableDirectives": false,
+    "reportUnusedDisableDirectives": "error"
+  },
   "rules": {
     "no-debugger": "error",
     "no-dupe-keys": "error",
     "no-unsafe-finally": "error",
     "no-duplicate-case": "error",
     "no-cond-assign": "error",
-    "no-constant-binary-expression": "error"
-  }
+    "no-constant-binary-expression": "error",
+    "plugin-view/no-background-fetch-content-reset": "error",
+    "plugin-view/no-native-select-in-plugin-views": "error",
+    "no-dupe-class-members": "error",
+    "no-loop-func": "error",
+    "no-loss-of-precision": "error",
+    "no-redeclare": "error",
+    "no-constant-condition": "error",
+    "no-unused-expressions": "error",
+    "typescript/await-thenable": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": "allow-with-description",
+        "ts-ignore": true,
+        "minimumDescriptionLength": 4
+      }
+    ],
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/no-base-to-string": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-duplicate-enum-values": "error",
+    "typescript/no-duplicate-type-constituents": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-floating-promises": ["error", { "ignoreVoid": true, "ignoreIIFE": true }],
+    "typescript/no-for-in-array": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-misused-promises": [
+      "error",
+      { "checksConditionals": true, "checksVoidReturn": false }
+    ],
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/only-throw-error": [
+      "error",
+      { "allowThrowingUnknown": true, "allowThrowingAny": false }
+    ],
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/restrict-plus-operands": ["error", { "allowAny": false }],
+    "typescript/restrict-template-expressions": ["error", { "allowNumber": true }],
+    "typescript/return-await": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/static-components": "error",
+    "react/use-memo": "error",
+    "react/void-use-memo": "error",
+    "react/preserve-manual-memoization": "error",
+    "react/incompatible-library": "warn",
+    "react/immutability": "error",
+    "react/globals": "error",
+    "react/refs": "error",
+    "react/set-state-in-effect": "error",
+    "react/error-boundaries": "error",
+    "react/purity": "error",
+    "react/set-state-in-render": "error",
+    "react/unsupported-syntax": "warn",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "@omniviewdev/base-ui",
+              "@omniviewdev/base-ui/**",
+              "@omniviewdev/ai-ui",
+              "@omniviewdev/ai-ui/**",
+              "@omniviewdev/editors",
+              "@omniviewdev/editors/**",
+              "@omniviewdev/ui",
+              "@omniviewdev/ui/**"
+            ],
+            "message": "These libraries are retired and no longer work with Omniview. Use @omniviewdev/kit."
+          },
+          {
+            "group": ["@omniviewdev/kit/src/**", "@omniviewdev/kit/dist/**", "**/packages/kit/**"],
+            "message": "Import the kit by a public entry: the window shares it, and a deep path compiles a second copy into the plugin."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    { "files": ["**/*.test-d.ts"], "rules": { "typescript/no-unsafe-call": "off" } },
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/test-setup.*",
+        "**/__tests__/**"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off",
+        "react/static-components": "off",
+        "react/use-memo": "off",
+        "react/void-use-memo": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/incompatible-library": "off",
+        "react/immutability": "off",
+        "react/globals": "off",
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/error-boundaries": "off",
+        "react/purity": "off",
+        "react/set-state-in-render": "off",
+        "react/unsupported-syntax": "off",
+        "plugin-view/no-background-fetch-content-reset": "off",
+        "plugin-view/no-native-select-in-plugin-views": "off"
+      }
+    }
+  ]
 }

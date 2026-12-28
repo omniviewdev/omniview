@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/opener"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/ownservers"
+	"github.com/omniviewdev/omniview/internal/version"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 )
 
@@ -45,7 +46,7 @@ func TestTheApplicationServerIsWhereWailsBindsIt(t *testing.T) {
 
 	t.Setenv("WAILS_SERVER_HOST", "")
 	t.Setenv("WAILS_SERVER_PORT", "34215")
-	if serverBuild {
+	if version.ServerBuild {
 		service := NewAppService(devcontract.InstanceDescriptor{})
 		service.setOwnServers(func() []string { return hostServers() })
 		got, err := service.OpenExternalURL("http://127.0.0.1:34215/")
@@ -58,7 +59,7 @@ func TestTheApplicationServerIsWhereWailsBindsIt(t *testing.T) {
 func TestTheApplicationServerIsAnOwnServerInTheServerBuildOnly(t *testing.T) {
 	t.Setenv("WAILS_SERVER_HOST", "")
 	t.Setenv("WAILS_SERVER_PORT", "")
-	if serverBuild {
+	if version.ServerBuild {
 		assert.Contains(t, hostServers(), "localhost:34115")
 		return
 	}
@@ -126,7 +127,7 @@ func TestWailsMCPServerIsAnOwnServerInTheBuildsThatHaveIt(t *testing.T) {
 	_, ok = wailsMCPAddress()
 	assert.False(t, ok, "a free port is not known")
 	t.Setenv("WAILS_MCP_PORT", "")
-	if mcpBuild {
+	if version.MCPBuild {
 		assert.Contains(t, hostServers(), "127.0.0.1:9099")
 		return
 	}

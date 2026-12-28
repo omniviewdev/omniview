@@ -1,21 +1,39 @@
-vi.mock('../bindings/github.com/omniviewdev/omniview/appservice', () => ({ OpenExternalURL: vi.fn() }));
+vi.mock('../bindings/github.com/omniviewdev/omniview/appservice', () => ({
+  OpenExternalURL: vi.fn(),
+}));
 
 import { parseAppError } from './parseAppError';
 
 const forbidden = {
-  type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation is not permitted.',
-  code: 'FORBIDDEN', requestId: 'request-1',
+  type: 'omniview:resource/forbidden',
+  title: 'Access denied',
+  status: 403,
+  detail: 'The operation is not permitted.',
+  code: 'FORBIDDEN',
+  requestId: 'request-1',
 };
 
 describe('providerAccess on an AppError', () => {
   it('carries the plugin’s sentence and the host’s counts beside the host’s own words', () => {
-    const error = parseAppError(JSON.stringify({ ...forbidden, providerAccess: { reason: 'Your role cannot restart widgets.', denied: 2, targets: 5 } }));
+    const error = parseAppError(
+      JSON.stringify({
+        ...forbidden,
+        providerAccess: { reason: 'Your role cannot restart widgets.', denied: 2, targets: 5 },
+      }),
+    );
     expect(error.detail).toBe('The operation is not permitted.');
-    expect(error.providerAccess).toEqual({ reason: 'Your role cannot restart widgets.', denied: 2, targets: 5 });
+    expect(error.providerAccess).toEqual({
+      reason: 'Your role cannot restart widgets.',
+      denied: 2,
+      targets: 5,
+    });
   });
 
   it('keeps a denial with no sentence', () => {
-    expect(parseAppError(JSON.stringify({ ...forbidden, providerAccess: { denied: 1, targets: 1 } })).providerAccess).toEqual({ denied: 1, targets: 1 });
+    expect(
+      parseAppError(JSON.stringify({ ...forbidden, providerAccess: { denied: 1, targets: 1 } }))
+        .providerAccess,
+    ).toEqual({ denied: 1, targets: 1 });
   });
 
   it.each([

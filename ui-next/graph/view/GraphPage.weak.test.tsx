@@ -6,19 +6,37 @@ import { MenuHost } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/contributions';
-import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { Published } from '../../plugins/host/published';
+import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
+import {
+  HOST_PLUGIN,
+  registerHostPage,
+  type HostPageDefinition,
+} from '../../plugins/host/hostPages';
+import { Published } from '../../plugins/host/context/published';
 import { createGraphDouble } from '../../testing/graphDouble';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { CHOSE_RINGS, fakeConnections, fakeKinds, fakeRecorded, farNode, info, keyEdge, neighbourhood, node, REQUEST, settle } from '../testing';
+import {
+  CHOSE_RINGS,
+  fakeConnections,
+  fakeKinds,
+  fakeRecorded,
+  farNode,
+  info,
+  keyEdge,
+  neighbourhood,
+  node,
+  REQUEST,
+  settle,
+} from '../testing';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
 
 // The page over the runtime's own graph client, against a double of the host's graph arm: what the page draws is what that client keeps of the events the arm tells of its neighbourhood.
 const host = vi.hoisted(() => ({
   reads: new Map<string, string>(),
-  graph: undefined as undefined | { readonly viewId: string; readonly emit: (event: unknown) => void },
+  graph: undefined as
+    | undefined
+    | { readonly viewId: string; readonly emit: (event: unknown) => void },
   bound: undefined as undefined | (() => void),
 }));
 
@@ -27,7 +45,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/client', () => ({
   Open: async (request: { readonly binding: string }) => {
     const viewId = `v${String(host.reads.size + 1)}`;
     const binding: unknown = JSON.parse(request.binding);
-    host.reads.set(viewId, typeof binding === 'object' && binding !== null && 'read' in binding ? String(binding.read) : '');
+    host.reads.set(
+      viewId,
+      typeof binding === 'object' && binding !== null && 'read' in binding
+        ? String(binding.read)
+        : '',
+    );
     return { viewId, pullCursor: 'c0' };
   },
   Sync: async () => undefined,
@@ -47,17 +70,34 @@ vi.mock('../../../packages/omniviewdev-runtime/src/viewdata/store', async (impor
   },
   closeHostView: async () => undefined,
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({ onEventsReconnect: () => () => undefined, observeEventsLink: () => () => undefined }));
+vi.mock('../../../packages/omniviewdev-runtime/src/eventsReconnect', () => ({
+  onEventsReconnect: () => () => undefined,
+  observeEventsLink: () => () => undefined,
+}));
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
 const QUIET = neighbourhood([CENTRE]);
-const LINKED = neighbourhood([CENTRE, farNode('orbit', 'east', 'balancers', 'lb-1', 1)], [keyEdge(0, 1, 'weak')]);
-const READY = { phase: 'ready', freshness: 'live', coverage: 'complete', source: { owner: 'graph', key: 'k' } };
+const LINKED = neighbourhood(
+  [CENTRE, farNode('orbit', 'east', 'balancers', 'lb-1', 1)],
+  [keyEdge(0, 1, 'weak')],
+);
+const READY = {
+  phase: 'ready',
+  freshness: 'live',
+  coverage: 'complete',
+  source: { owner: 'graph', key: 'k' },
+};
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 900 });
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 900,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 600,
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -91,13 +131,30 @@ async function followed() {
   const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-  const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
-  tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf(REQUEST) } }, { how: 'new' });
+  const tabs: TabsStore = createTabsStore({
+    contributions: createContributions({ plugins, frames: new Published() }),
+  });
+  tabs.open(
+    { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: paramsOf(REQUEST) } },
+    { how: 'new' },
+  );
   const tabId = tabs.getSnapshot().order[0] ?? '';
   tabs.setPageState(tabId, { ...CHOSE_RINGS, links: 'all' });
   const { promise: bound, resolve } = Promise.withResolvers<void>();
   host.bound = resolve;
-  render(<MenuHost>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: fakeConnections().source } as unknown as HostConnections, openSettings: vi.fn() })}</MenuHost>);
+  render(
+    <MenuHost>
+      {createElement(page.Page, {
+        tabs,
+        tabId,
+        plugins,
+        onRetry: vi.fn(),
+        openPlugin: vi.fn(),
+        connections: { store: fakeConnections().source } as unknown as HostConnections,
+        openSettings: vi.fn(),
+      })}
+    </MenuHost>,
+  );
 
   await act(async () => {
     history.calls.info[0]?.resolve(info());

@@ -5,9 +5,22 @@ import { assertActivityProposals } from '../../activity/proposals.ts';
 import type { ActivityPresentation } from '../../activity/types';
 
 type Position =
-  | 'request' | 'actionEnvelope' | 'actionRequests' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count' | 'literal'
-  | 'resourceRequest' | 'resourceReference' | 'resourceAddress' | 'resourceTypeTarget'
-  | 'resourceType' | 'resourceRoute' | 'resourceConnection';
+  | 'request'
+  | 'actionEnvelope'
+  | 'actionRequests'
+  | 'descriptor'
+  | 'schema'
+  | 'properties'
+  | 'number'
+  | 'count'
+  | 'literal'
+  | 'resourceRequest'
+  | 'resourceReference'
+  | 'resourceAddress'
+  | 'resourceTypeTarget'
+  | 'resourceType'
+  | 'resourceRoute'
+  | 'resourceConnection';
 
 export class ResourceActionTargetError extends Error {
   constructor() {
@@ -35,7 +48,13 @@ function childPosition(position: Position, key: string): Position | undefined {
     case 'resourceAddress':
     case 'resourceTypeTarget':
       if (key === 'type') return 'resourceType';
-      if (key === 'authority' || key === 'provider' || key === 'scope' || (position === 'resourceAddress' && key === 'id')) return;
+      if (
+        key === 'authority' ||
+        key === 'provider' ||
+        key === 'scope' ||
+        (position === 'resourceAddress' && key === 'id')
+      )
+        return;
       throw new ResourceActionTargetError();
     case 'actionEnvelope':
       if (key === 'request') return 'request';
@@ -45,7 +64,8 @@ function childPosition(position: Position, key: string): Position | undefined {
       if (key === 'expectedDescriptor') return 'descriptor';
       break;
     case 'descriptor':
-      if (key === 'paramsSchema' || key === 'outputSchema' || key === 'progressSchema') return 'schema';
+      if (key === 'paramsSchema' || key === 'outputSchema' || key === 'progressSchema')
+        return 'schema';
       break;
     case 'schema':
       if (key === 'items') return 'schema';
@@ -64,12 +84,18 @@ export function encodeRequestJSON(input: unknown, routing: readonly string[] = [
   return encodeJSON(input, routing);
 }
 
-export function encodeActionRequestJSON(input: HostActionRequest, routing: readonly string[] = []): string {
+export function encodeActionRequestJSON(
+  input: HostActionRequest,
+  routing: readonly string[] = [],
+): string {
   return encodeJSON(input, routing, 'request');
 }
 
 /** Prove the curated caller's resource scope from the members actually emitted. */
-export function encodeResourceActionRequestJSON(input: HostActionRequest, routing: readonly string[]) {
+export function encodeResourceActionRequestJSON(
+  input: HostActionRequest,
+  routing: readonly string[],
+) {
   const result = { encoded: '', resourceType: '', hasConnection: false };
   result.encoded = encodeJSON(input, routing, 'resourceRequest', result);
   if (!result.hasConnection || result.resourceType === '') throw new ResourceActionTargetError();
@@ -86,34 +112,51 @@ export function encodeActionEnvelopeJSON(
 }
 
 export function encodeActivityRequestJSON(
-  input: { presentation?: ActivityPresentation }, routing: readonly string[] = [],
+  input: { presentation?: ActivityPresentation },
+  routing: readonly string[] = [],
 ): string {
   assertActivityProposals(input.presentation);
   return encodeJSON(input, routing, 'actionEnvelope');
 }
 
 /** Check the complete host lane request without retaining a second encoded payload. */
-export function assertHostActionRequestBudget(pluginID: string, input: HostActionBudgetRequest): void {
+export function assertHostActionRequestBudget(
+  pluginID: string,
+  input: HostActionBudgetRequest,
+): void {
   const { lane, request } = input;
   if (input.lane === 'tracked') assertActivityProposals(input.request.presentation);
-  visitRequestJSON(request, [pluginID, lane], lane === 'unary' || lane === 'stream' ? 'request' : 'actionEnvelope');
+  visitRequestJSON(
+    request,
+    [pluginID, lane],
+    lane === 'unary' || lane === 'stream' ? 'request' : 'actionEnvelope',
+  );
 }
 
-function encodeJSON(input: unknown, routing: readonly string[], position?: Position, target?: TargetEvidence): string {
+function encodeJSON(
+  input: unknown,
+  routing: readonly string[],
+  position?: Position,
+  target?: TargetEvidence,
+): string {
   const chunks: string[] = [];
   visitRequestJSON(input, routing, position, chunks, target);
   return chunks.join('');
 }
 
 function visitRequestJSON(
-  input: unknown, routing: readonly string[], position?: Position, chunks?: string[], target?: TargetEvidence,
+  input: unknown,
+  routing: readonly string[],
+  position?: Position,
+  chunks?: string[],
+  target?: TargetEvidence,
 ): void {
   const maxBytes = 32 << 20;
   const maxOuterBytes = (64 << 20) - (64 << 10);
   // Reserve 64 KiB for Wails method/envelope fields and routing arguments.
   let routingBytes = 0;
   for (const part of routing) {
-    if (part.length > (64 << 10)) throw new RangeError('Request routing byte limit');
+    if (part.length > 64 << 10) throw new RangeError('Request routing byte limit');
     routingBytes += new TextEncoder().encode(JSON.stringify(part)).length + 1;
   }
   if (routingBytes > (64 << 10) - 8192) throw new RangeError('Request routing byte limit');
@@ -132,7 +175,8 @@ function visitRequestJSON(
       } else if (unit >= 0xdc00 && unit <= 0xdfff) throw new TypeError('Invalid Unicode');
       bytes += size;
       outerBytes += unit === 34 || unit === 92 ? 2 : size;
-      if (bytes > maxBytes || outerBytes > maxOuterBytes) throw new RangeError('Request JSON byte limit');
+      if (bytes > maxBytes || outerBytes > maxOuterBytes)
+        throw new RangeError('Request JSON byte limit');
     }
     chunks?.push(text);
   };
@@ -148,7 +192,12 @@ function visitRequestJSON(
     }
     append(JSON.stringify(value));
   };
-  const visit = (value: unknown, depth: number, at?: Position, entries?: [string, unknown][]): void => {
+  const visit = (
+    value: unknown,
+    depth: number,
+    at?: Position,
+    entries?: [string, unknown][],
+  ): void => {
     if (++nodes > 262144 || depth > 64) throw new RangeError('Request JSON structural limit');
     if (at === 'literal') {
       // The JSON text of a default (`catalogJSON.ts`), written back as it came.
@@ -162,7 +211,10 @@ function visitRequestJSON(
       append(actionNumberToken(value, at === 'count'));
       return;
     }
-    if (value === null) { append('null'); return; }
+    if (value === null) {
+      append('null');
+      return;
+    }
     if (typeof value === 'string') {
       string(value);
       if (target && value !== '') {
@@ -171,7 +223,10 @@ function visitRequestJSON(
       }
       return;
     }
-    if (typeof value === 'boolean') { append(value ? 'true' : 'false'); return; }
+    if (typeof value === 'boolean') {
+      append(value ? 'true' : 'false');
+      return;
+    }
     if (typeof value === 'number') {
       if (!Number.isFinite(value)) throw new TypeError('Request numbers must be finite');
       append(Object.is(value, -0) ? '-0' : JSON.stringify(value));
@@ -193,8 +248,13 @@ function visitRequestJSON(
       for (const [key, item] of entries ?? Object.entries(value)) {
         if (item === undefined) continue; // Optional DTO fields are absent on the wire.
         let route: [string, unknown][] | undefined;
-        if ((at === 'request' || at === 'resourceRequest') && key === 'route' &&
-            item !== null && typeof item === 'object' && !Array.isArray(item)) {
+        if (
+          (at === 'request' || at === 'resourceRequest') &&
+          key === 'route' &&
+          item !== null &&
+          typeof item === 'object' &&
+          !Array.isArray(item)
+        ) {
           route = Object.entries(item);
           // The SDK represents plugin scope with an absent route, not an empty AccessRoute.
           if (route.length === 1 && route[0]?.[0] === 'connection' && route[0][1] === '') continue;
@@ -202,7 +262,9 @@ function visitRequestJSON(
         if (++fields > 1048576) throw new RangeError('Request JSON field limit');
         if (!first) append(',');
         first = false;
-        string(key); append(':'); visit(item, depth + 1, at && childPosition(at, key), route);
+        string(key);
+        append(':');
+        visit(item, depth + 1, at && childPosition(at, key), route);
       }
       append('}');
       return;

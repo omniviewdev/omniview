@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -223,6 +224,33 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 	}
 }
 
+// The plugin service answers a local caller where nothing was wired to decide (localAccess in backend/pkg/plugin), so main has to say who may
+// install a plugin and reach a private registry.
+func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	require.NoError(t, err)
+	var wired []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Recv != nil || function.Name.Name != "main" {
+			continue
+		}
+		for _, statement := range function.Body.List {
+			assignment, assigns := statement.(*ast.AssignStmt)
+			if !assigns {
+				continue
+			}
+			if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
+				wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
+		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
+	}, wired)
+}
+
 // TestDangerousMethodsStayDenied pins the methods whose exposure would give a
 // remote browser the OS user's authority. Flipping one of them to allow must
 // fail here and be a deliberate, reviewed change to this list.
@@ -236,21 +264,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	sentinels := []string{
 		// A local PTY shell and its input, as the OS user.
 		plugin + "/exec.ServiceWrapper.CreateTerminal",
-		plugin + "/exec.ServiceWrapper.CreateSession",
-		plugin + "/exec.ServiceWrapper.WriteSession",
-		plugin + "/exec.ServiceWrapper.WriteTerminal",
-		plugin + "/exec.ServiceWrapper.ResizeTerminal",
-		plugin + "/exec.ServiceWrapper.IsBusy",
-		plugin + "/exec.ServiceWrapper.GetCwd",
-		plugin + "/exec.ServiceWrapper.AckTerminal",
-		plugin + "/exec.ServiceWrapper.AttachSession",
 		plugin + "/exec.ServiceWrapper.OpenNativeSession",
-		// Taking over, listing and detaching the terminals of a page that went away: any window that holds a
-		// terminal's id and key reads its history and types into it.
-		plugin + "/exec.ServiceWrapper.AttachTerminal",
-		plugin + "/exec.ServiceWrapper.DetachTerminal",
-		plugin + "/exec.ServiceWrapper.ListTerminals",
-		plugin + "/exec.ServiceWrapper.DetachSession",
 		// The channel terminal's calls: whoever holds a capability reads the history of the terminal, types into it and ends it
 		// (its stream is /wails/stream/ws, which the gateway denies as a path; the five calls that name it are denied here).
 		plugin + "/exec.ServiceWrapper.CloseChannelTerminal",
@@ -261,6 +275,11 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/exec.ServiceWrapper.ChannelTerminalRevealFile",
 		plugin + "/exec.ServiceWrapper.ListChannelTerminals",
 		plugin + "/exec.ServiceWrapper.DismissChannelTerminal",
+		// Deleting a channel's data, and replacing the app that runs.
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.DeleteChannelData",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Restart",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.SwitchChannel",
+		"github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download",
 		// Arbitrary file write and native dialogs on the host.
 		"main.AppService.WriteFileContent",
 		"main.AppService.OpenExternalURL",
@@ -629,7 +648,6 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 		}, true},
 		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
 		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
-		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
 		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
 		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},

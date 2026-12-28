@@ -26,25 +26,47 @@ const hooks = (): FixtureLogHooks => {
 
 beforeEach(() => {
   Reflect.deleteProperty(window, '__fixtureLogs');
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('the fixture\'s Logs sessions', () => {
-  it('are eleven targets of one item: an id of their own, the item\'s group as the scope but for the twin, and the item as the resource a card links to', () => {
+describe("the fixture's Logs sessions", () => {
+  it("are eleven targets of one item: an id of their own, the item's group as the scope but for the twin, and the item as the resource a card links to", () => {
     const targets = logTargetsOf(ITEM);
-    expect(targets.map((target) => target.title)).toEqual(['orders-api/app', 'orders-api/migrate', 'orders-api/sync', 'orders-api/audit', 'orders-api/pair', 'orders-api/late', 'orders-api/app', 'orders-api/quiet', 'orders-api/many', 'orders-api/few', 'orders-api/reads']);
+    expect(targets.map((target) => target.title)).toEqual([
+      'orders-api/app',
+      'orders-api/migrate',
+      'orders-api/sync',
+      'orders-api/audit',
+      'orders-api/pair',
+      'orders-api/late',
+      'orders-api/app',
+      'orders-api/quiet',
+      'orders-api/many',
+      'orders-api/few',
+      'orders-api/reads',
+    ]);
     expect(new Set(targets.map((target) => target.id)).size).toBe(11);
-    expect(targets.map((target) => target.scope)).toEqual([...Array<string>(6).fill('north-yard'), 'south-yard', ...Array<string>(4).fill('north-yard')]);
+    expect(targets.map((target) => target.scope)).toEqual([
+      ...Array<string>(6).fill('north-yard'),
+      'south-yard',
+      ...Array<string>(4).fill('north-yard'),
+    ]);
     for (const target of targets) {
-      expect(target.resource).toMatchObject({ label: 'Item orders-api', kind: 'Item', route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } } });
+      expect(target.resource).toMatchObject({
+        label: 'Item orders-api',
+        kind: 'Item',
+        route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } },
+      });
     }
   });
 
-  it('has a third set of sources that is read again: a command whose label is not the first session\'s (the seam presses that one by name), and hooks that do not show in the counters', () => {
+  it("has a third set of sources that is read again: a command whose label is not the first session's (the seam presses that one by name), and hooks that do not show in the counters", () => {
     const commands = logCommandsOf(ITEM, undefined);
     expect(commands).toHaveLength(11);
     expect(commands.at(-1)).toMatchObject({ id: 'logs-reads' });
@@ -65,10 +87,20 @@ describe('the fixture\'s Logs sessions', () => {
     void target?.open()?.close();
     hooks().failNextStart('The pod is not ready');
     const failing = target?.open({ previous: true });
-    expect(failing?.getSnapshot()).toMatchObject({ state: 'starting', sources: [], options: { since: { label: expect.any(String) as string }, previous: { label: expect.any(String) as string } } });
+    expect(failing?.getSnapshot()).toMatchObject({
+      state: 'starting',
+      sources: [],
+      options: {
+        since: { label: expect.any(String) as string },
+        previous: { label: expect.any(String) as string },
+      },
+    });
     expect(failing?.getSnapshot().cause).toBeUndefined();
     vi.advanceTimersByTime(1_000);
-    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    expect(failing?.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { message: 'The pod is not ready' },
+    });
     expect(failing?.read(100).lines).toEqual([]);
     expect(hooks().opens).toEqual([{}, { previous: true }]);
     // Once: the open after it is a feed that streams.
@@ -91,7 +123,10 @@ describe('the fixture\'s Logs sessions', () => {
     vi.advanceTimersByTime(10_000);
     expect(failing?.getSnapshot().state).toBe('starting');
     hooks().endHeld();
-    expect(failing?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The pod is not ready' } });
+    expect(failing?.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { message: 'The pod is not ready' },
+    });
     void failing?.close();
   });
 
@@ -122,18 +157,23 @@ describe('the fixture\'s Logs sessions', () => {
   it('has one session that follows two sources: it lists them with their labels and its lines take them in turn; the others follow one and list none', () => {
     const targets = logTargetsOf(ITEM);
     const pair = targets[4]?.open();
-    expect(pair?.getSnapshot().sources).toEqual([{ id: 'pair/app', label: 'app' }, { id: 'pair/worker', label: 'worker' }]);
+    expect(pair?.getSnapshot().sources).toEqual([
+      { id: 'pair/app', label: 'app' },
+      { id: 'pair/worker', label: 'worker' },
+    ]);
     vi.advanceTimersByTime(500);
     const lines = pair?.read(100).lines ?? [];
     expect(lines.length).toBeGreaterThan(4);
-    expect(lines.map((line) => line.source)).toEqual(lines.map((line) => (line.seq % 2 === 1 ? 'pair/app' : 'pair/worker')));
+    expect(lines.map((line) => line.source)).toEqual(
+      lines.map((line) => (line.seq % 2 === 1 ? 'pair/app' : 'pair/worker')),
+    );
     const single = targets[0]?.open();
     expect(single?.getSnapshot().sources).toBeUndefined();
     void pair?.close();
     void single?.close();
   });
 
-  it('has one session whose second source speaks later (the log\'s Source column appears while it is open): one source is listed at first, and `speak()` lists a second and writes its first line, once', () => {
+  it("has one session whose second source speaks later (the log's Source column appears while it is open): one source is listed at first, and `speak()` lists a second and writes its first line, once", () => {
     const second = 'late/orders-7d8c6f49b-f8q4m/init-migrations';
     const late = logTargetsOf(ITEM)[5]?.open();
     expect(late?.getSnapshot().sources).toEqual([{ id: 'late/app' }]);
@@ -150,7 +190,9 @@ describe('the fixture\'s Logs sessions', () => {
     const listed = late?.getSnapshot();
     hooks().speak();
     expect(late?.getSnapshot()).toBe(listed);
-    expect((late?.read(1_000).lines ?? []).filter((line) => line.source === second)).toHaveLength(0);
+    expect((late?.read(1_000).lines ?? []).filter((line) => line.source === second)).toHaveLength(
+      0,
+    );
     void late?.close();
   });
 
@@ -209,11 +251,14 @@ describe('the fixture\'s Logs sessions', () => {
     vi.advanceTimersByTime(1_000);
     expect(feed?.getSnapshot().state).toBe('streaming');
     vi.advanceTimersByTime(1_000);
-    expect(feed?.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'source', message: 'The source did not answer' } });
+    expect(feed?.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { stage: 'source', message: 'The source did not answer' },
+    });
     expect(feed?.stats().received).toBeGreaterThan(10);
   });
 
-  it('have one that makes no line at all, and stays connected: the toolbar\'s Clear and Copy have nothing to act on there, and say why', () => {
+  it("have one that makes no line at all, and stays connected: the toolbar's Clear and Copy have nothing to act on there, and say why", () => {
     const quiet = logTargetsOf(ITEM)[7];
     expect(quiet).toMatchObject({ id: 'item/orders-api/quiet', title: 'orders-api/quiet' });
     const feed = quiet?.open();
@@ -244,7 +289,7 @@ describe('the fixture\'s Logs sessions', () => {
     expect(counters()).toMatchObject({ opened: 11, closed: 11 });
   });
 
-  it('drop what they held when they are closed, as the runtime\'s stream does: a stream the host keeps after closing it (A21) holds no line', () => {
+  it("drop what they held when they are closed, as the runtime's stream does: a stream the host keeps after closing it (A21) holds no line", () => {
     const feed = logTargetsOf(ITEM)[3]?.open();
     vi.advanceTimersByTime(1_000);
     expect(feed?.stats().held).toBeGreaterThan(0);
@@ -285,7 +330,10 @@ describe('the fixture\'s Logs sessions', () => {
     void over?.close();
     void broken?.close();
     expect(over?.getSnapshot().state).toBe('ended');
-    expect(broken?.getSnapshot()).toMatchObject({ state: 'failed', cause: { message: 'The source did not answer' } });
+    expect(broken?.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { message: 'The source did not answer' },
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -297,14 +345,18 @@ describe('what a check reads of the sources, apart from the three counters', () 
     const { emitted, held, dropped } = hooks().stats();
     expect(emitted).toBeGreaterThanOrEqual(9_500);
     expect(emitted).toBeLessThanOrEqual(10_500);
-    expect({ emitted, held, dropped }).toEqual({ emitted: feed?.stats().received, held: feed?.stats().held, dropped: 0 });
+    expect({ emitted, held, dropped }).toEqual({
+      emitted: feed?.stats().received,
+      held: feed?.stats().held,
+      dropped: 0,
+    });
     expect(held).toBe(emitted);
     expect(Object.keys(counters())).toEqual(['opened', 'closed', 'listeners']);
     expect({ ...counters() }).toEqual({ opened: 1, closed: 0, listeners: 0 });
     void feed?.close();
   });
 
-  it('keeps what nobody reads up to the stream\'s bound and counts the rest as dropped: every line emitted is held, dropped or read', () => {
+  it("keeps what nobody reads up to the stream's bound and counts the rest as dropped: every line emitted is held, dropped or read", () => {
     const feed = logTargetsOf(ITEM)[3]?.open();
     vi.advanceTimersByTime(12_000);
     const full = hooks().stats();
@@ -368,7 +420,10 @@ describe('the streams a check holds live (`hold`, `endHeld`)', () => {
     expect(held?.getSnapshot().state).toBe('streaming');
     hooks().endHeld();
     expect(held?.getSnapshot()).toMatchObject({ state: 'ended', cause: undefined });
-    expect(heldFails?.getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'source', message: 'The source did not answer' } });
+    expect(heldFails?.getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { stage: 'source', message: 'The source did not answer' },
+    });
     // Nothing is held any more: another call ends nothing, and the hooks are no counters.
     hooks().endHeld();
     expect({ ...counters() }).toEqual({ opened: 4, closed: 0, listeners: 0 });

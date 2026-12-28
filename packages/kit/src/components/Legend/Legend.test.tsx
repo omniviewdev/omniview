@@ -13,7 +13,14 @@ const items = () => screen.getAllByRole('listitem');
 
 describe('Legend content', () => {
   it('is a list of items, each a mark and its words, named by its label when it has one', () => {
-    const { rerender } = render(<Legend items={[{ label: 'Ingress', tone: 'blue' }, { label: 'Egress', tone: 'green' }]} />);
+    const { rerender } = render(
+      <Legend
+        items={[
+          { label: 'Ingress', tone: 'blue' },
+          { label: 'Egress', tone: 'green' },
+        ]}
+      />,
+    );
     expect(screen.getByRole('list').hasAttribute('aria-label')).toBe(false);
     expect(items().map((item) => item.textContent)).toEqual(['Ingress', 'Egress']);
     rerender(<Legend label="Traffic" items={[{ label: 'Ingress', tone: 'blue' }]} />);
@@ -21,20 +28,38 @@ describe('Legend content', () => {
   });
 
   it('prints a figure after the words: a number grouped by thousands, a text as given, nothing when there is none', () => {
-    render(<Legend items={[{ label: 'Requests', value: 12345 }, { label: 'Fargate', value: '62 tasks' }, { label: 'Zero', value: 0 }, { label: 'Bare' }, { label: 'Blank', value: '' }]} />);
-    const figures = items().map((item) => item.querySelector('[data-ov-part="value"]')?.textContent ?? null);
+    render(
+      <Legend
+        items={[
+          { label: 'Requests', value: 12345 },
+          { label: 'Fargate', value: '62 tasks' },
+          { label: 'Zero', value: 0 },
+          { label: 'Bare' },
+          { label: 'Blank', value: '' },
+        ]}
+      />,
+    );
+    const figures = items().map(
+      (item) => item.querySelector('[data-ov-part="value"]')?.textContent ?? null,
+    );
     expect(figures).toEqual(['12,345', '62 tasks', '0', null, null]);
   });
 
-  it('hides the marks from assistive technology, so an item is read as its words; the tone and the shape are the mark\'s, square and neutral by default', () => {
-    render(<Legend items={[{ label: 'Plain' }, { label: 'Forecast', tone: 'amber', mark: 'dashed' }]} />);
-    const [plain, forecast] = items().map((item) => item.querySelector<HTMLElement>('[data-ov-part="mark"]'));
+  it("hides the marks from assistive technology, so an item is read as its words; the tone and the shape are the mark's, square and neutral by default", () => {
+    render(
+      <Legend items={[{ label: 'Plain' }, { label: 'Forecast', tone: 'amber', mark: 'dashed' }]} />,
+    );
+    const [plain, forecast] = items().map((item) =>
+      item.querySelector<HTMLElement>('[data-ov-part="mark"]'),
+    );
     expect(plain?.getAttribute('aria-hidden')).toBe('true');
     expect(plain?.getAttribute('data-ov-mark')).toBe('square');
     expect(plain?.getAttribute('data-ov-tone')).toBe('neutral');
     expect(forecast?.getAttribute('data-ov-mark')).toBe('dashed');
     expect(forecast?.getAttribute('data-ov-tone')).toBe('amber');
-    expect(items().map((item) => item.querySelector('[data-ov-part="label"]')?.textContent)).toEqual(['Plain', 'Forecast']);
+    expect(
+      items().map((item) => item.querySelector('[data-ov-part="label"]')?.textContent),
+    ).toEqual(['Plain', 'Forecast']);
   });
 
   it('lays its items in a row by default, or in a column', () => {
@@ -53,7 +78,17 @@ describe('Legend content', () => {
 describe('Legend props', () => {
   it('pass data attributes through but own the role, the part name and the styling', () => {
     const Loose = Legend as unknown as (props: Record<string, unknown>) => ReactElement;
-    render(<Loose items={[{ label: 'A' }]} data-testid="probe" data-ov-part="overridden" role="menu" className="restyled" style={{ width: 1 }} tabIndex={0} />);
+    render(
+      <Loose
+        items={[{ label: 'A' }]}
+        data-testid="probe"
+        data-ov-part="overridden"
+        role="menu"
+        className="restyled"
+        style={{ width: 1 }}
+        tabIndex={0}
+      />,
+    );
     const root = screen.getByTestId('probe');
     expect(root.tagName).toBe('UL');
     expect(root.getAttribute('role')).toBe('list');
@@ -81,15 +116,26 @@ describe('the Legend examples', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
       expect(screen.getAllByRole('listitem').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+        name,
+      ).toEqual([]);
       unmount();
     }
   });
 });
 
 const css = await readFile(path.join(import.meta.dirname, 'Legend.module.css'), 'utf8');
-const meterCss = await readFile(path.join(import.meta.dirname, '../Meter/Meter.module.css'), 'utf8');
+const meterCss = await readFile(
+  path.join(import.meta.dirname, '../Meter/Meter.module.css'),
+  'utf8',
+);
 
 describe('the Legend stylesheet', () => {
   it('writes only into the component layer', () => {
@@ -97,18 +143,46 @@ describe('the Legend stylesheet', () => {
   });
 
   it('is muted 12/16 on lines that wrap, 12 px between items and 8 px between lines; a column is 4 px apart with each figure at the end of its row', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap', gap: 'var(--ov-spacing-8) var(--ov-spacing-12)', color: 'var(--ov-fg-muted)', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)' });
-    expect(declarationsOf(css, '.root[data-ov-layout=\'column\']')).toMatchObject({ 'flex-direction': 'column', gap: 'var(--ov-spacing-4)' });
-    expect(declarationsOf(css, '.root[data-ov-layout=\'column\'] .value')['margin-inline-start']).toBe('auto');
-    expect(declarationsOf(css, '.value')).toMatchObject({ color: 'var(--ov-fg)', 'font-variant-numeric': 'tabular-nums' });
+    expect(declarationsOf(css, '.root')).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'wrap',
+      gap: 'var(--ov-spacing-8) var(--ov-spacing-12)',
+      color: 'var(--ov-fg-muted)',
+      'font-size': 'var(--ov-fs-12)',
+      'line-height': 'var(--ov-lh-16)',
+    });
+    expect(declarationsOf(css, ".root[data-ov-layout='column']")).toMatchObject({
+      'flex-direction': 'column',
+      gap: 'var(--ov-spacing-4)',
+    });
+    expect(
+      declarationsOf(css, ".root[data-ov-layout='column'] .value")['margin-inline-start'],
+    ).toBe('auto');
+    expect(declarationsOf(css, '.value')).toMatchObject({
+      color: 'var(--ov-fg)',
+      'font-variant-numeric': 'tabular-nums',
+    });
   });
 
   it('draws a mark of 8 px with the corners of a mark, a dot, a 16 x 2 line, the same line in dashes and a hollow ring', () => {
-    expect(declarationsOf(css, '.mark')).toMatchObject({ 'inline-size': '8px', 'block-size': '8px', 'border-radius': 'var(--ov-radius-mark)', 'background-color': 'var(--_tone)' });
-    expect(declarationsOf(css, '.mark[data-ov-mark=\'circle\']')['border-radius']).toBe('50%');
-    expect(declarationsOf(css, '.mark[data-ov-mark=\'line\']')).toMatchObject({ 'inline-size': '16px', 'block-size': '2px' });
-    expect(declarationsOf(css, '.mark[data-ov-mark=\'dashed\']')['background-image']).toMatch(/^repeating-linear-gradient\(90deg, var\(--_tone\)/u);
-    expect(declarationsOf(css, '.mark[data-ov-mark=\'ring\']')).toMatchObject({ border: '1px solid var(--_tone)', 'background-color': 'transparent' });
+    expect(declarationsOf(css, '.mark')).toMatchObject({
+      'inline-size': '8px',
+      'block-size': '8px',
+      'border-radius': 'var(--ov-radius-mark)',
+      'background-color': 'var(--_tone)',
+    });
+    expect(declarationsOf(css, ".mark[data-ov-mark='circle']")['border-radius']).toBe('50%');
+    expect(declarationsOf(css, ".mark[data-ov-mark='line']")).toMatchObject({
+      'inline-size': '16px',
+      'block-size': '2px',
+    });
+    expect(declarationsOf(css, ".mark[data-ov-mark='dashed']")['background-image']).toMatch(
+      /^repeating-linear-gradient\(90deg, var\(--_tone\)/u,
+    );
+    expect(declarationsOf(css, ".mark[data-ov-mark='ring']")).toMatchObject({
+      border: '1px solid var(--_tone)',
+      'background-color': 'transparent',
+    });
   });
 
   it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
@@ -117,8 +191,18 @@ describe('the Legend stylesheet', () => {
 
   // A key and its chart are read together: the mark of a tone has to be the colour a Meter (a StackBar's track) fills that tone with.
   it('paints each tone as a Meter part of that tone is filled', () => {
-    for (const tone of ['success', 'warning', 'error', 'info', 'muted', 'neutral', ...DATA_COLORS]) {
-      expect(declarationsOf(css, `.mark[data-ov-tone='${tone}']`)['--_tone'], tone).toBe(declarationsOf(meterCss, `.part[data-ov-tone='${tone}']`)['--_fill']);
+    for (const tone of [
+      'success',
+      'warning',
+      'error',
+      'info',
+      'muted',
+      'neutral',
+      ...DATA_COLORS,
+    ]) {
+      expect(declarationsOf(css, `.mark[data-ov-tone='${tone}']`)['--_tone'], tone).toBe(
+        declarationsOf(meterCss, `.part[data-ov-tone='${tone}']`)['--_fill'],
+      );
     }
   });
 });

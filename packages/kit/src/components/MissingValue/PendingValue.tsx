@@ -17,7 +17,13 @@ export type PendingValueProps = {
 export function PendingValue({ name, ...rest }: PendingValueProps) {
   return (
     // A copy of the row says that the value is not known: left out, it would read as "there is none".
-    <span {...dataAttributes(rest)} className={`${styles.pending} ${reveal.reveal}`} role="img" aria-label={name === undefined || name.trim() === '' ? 'Loading' : name} data-ov-words="Not known">
+    <span
+      {...dataAttributes(rest)}
+      className={`${styles.pending} ${reveal.reveal}`}
+      role="img"
+      aria-label={name === undefined || name.trim() === '' ? 'Loading' : name}
+      data-ov-words="Not known"
+    >
       <span className={bars.bar} data-ov-bar="" />
     </span>
   );

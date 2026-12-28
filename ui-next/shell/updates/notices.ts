@@ -3,6 +3,7 @@ import type { NoticeInput, NoticesState } from '../core/notices/types';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
 import { waitedFor } from './waited';
+import { channelName, restartLabel } from './words';
 
 // What the window's notices say of updates: one for each version and phase, and one for each set of plugin updates. A phase the person watches in the open dialog, and one a restored record already said, raises none.
 
@@ -10,7 +11,8 @@ type Notices = Pick<NoticesStore, 'notify' | 'remove' | 'getSnapshot'>;
 
 const titles = {
   available: (version: string) => `Omniview ${version} is available`,
-  ready: (version: string) => `Omniview ${version} is ready to install`,
+  ready: (version: string, switchTarget: string) =>
+    `Omniview ${version}${switchTarget === '' ? '' : ` (${channelName(switchTarget)})`} is ready to install`,
 };
 
 const VIEW_UPDATES = 'View updates';
@@ -19,10 +21,16 @@ const HELD_MS = 2 * 60 * 60 * 1000;
 type Posted = NoticesState['recent'][number];
 
 // The records this feature posts, by what it writes on them: the app's titles, and for plugins a title of availability over its own action.
-const isAppRecord = (record: Posted): boolean => /^Omniview \S+ is (available|ready to install)$/u.test(record.name);
-const isPluginRecord = (record: Posted): boolean => /(is|are) available$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
-const isHeldRecord = (record: Posted): boolean => record.name.endsWith(' is waiting') && record.actions.some((action) => action.label === 'Update');
-const isAppliedRecord = (record: Posted): boolean => /plugins? (was|were) updated$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
+const isAppRecord = (record: Posted): boolean =>
+  /^Omniview \S+( \(\S+\))? is (available|ready to install)$/u.test(record.name);
+const isPluginRecord = (record: Posted): boolean =>
+  /(is|are) available$/u.test(record.name) &&
+  record.actions.some((action) => action.label === VIEW_UPDATES);
+const isHeldRecord = (record: Posted): boolean =>
+  record.name.endsWith(' is waiting') && record.actions.some((action) => action.label === 'Update');
+const isAppliedRecord = (record: Posted): boolean =>
+  /plugins? (was|were) updated$/u.test(record.name) &&
+  record.actions.some((action) => action.label === VIEW_UPDATES);
 
 /** Watches `updates` and posts to `notices`; answers what ends the watch. */
 export function watchUpdateNotices(updates: Updates, notices: Notices): () => void {
@@ -42,7 +50,11 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     }
   };
 
-  const post = (title: string, actions: NonNullable<NoticeInput['actions']>, detail?: string): void => {
+  const post = (
+    title: string,
+    actions: NonNullable<NoticeInput['actions']>,
+    detail?: string,
+  ): void => {
     mine.add(notices.notify({ title, detail, severity: 'info', initiator: 'system', actions }).id);
   };
 
@@ -52,7 +64,14 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     }
 
     swept = true;
-    remove((record) => !mine.has(record.id) && (isAppRecord(record) || isPluginRecord(record) || isAppliedRecord(record) || isHeldRecord(record)));
+    remove(
+      (record) =>
+        !mine.has(record.id) &&
+        (isAppRecord(record) ||
+          isPluginRecord(record) ||
+          isAppliedRecord(record) ||
+          isHeldRecord(record)),
+    );
   };
 
   const app = (): void => {
@@ -63,10 +82,18 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     }
 
     const version = status.availableVersion;
-    const phase = version === '' ? undefined
-      : status.state === 'ready' ? 'ready'
-        : status.state === 'available' && (status.installProblem !== '' || status.mode === 'check_only' || status.mode === 'manual') ? 'available' : undefined;
-    const title = phase === undefined ? undefined : titles[phase](version);
+    const phase =
+      version === ''
+        ? undefined
+        : status.state === 'ready'
+          ? 'ready'
+          : status.state === 'available' &&
+              (status.installProblem !== '' ||
+                status.mode === 'check_only' ||
+                status.mode === 'manual')
+            ? 'available'
+            : undefined;
+    const title = phase === undefined ? undefined : titles[phase](version, status.switchTarget);
     // What was said of another version or phase no longer holds, and its buttons would do something else.
     remove((record) => isAppRecord(record) && record.name !== title);
     if (title === undefined || told.has(title)) {
@@ -79,26 +106,60 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       return;
     }
 
-    post(title, phase === 'available'
-      ? [{ id: 'view', label: 'View update', primary: true, run: () => {
-        updates.request();
-      } }]
-      : [{ id: 'restart', label: 'Restart to update', primary: true, run: () => {
-        updates.request({ restart: true });
-      } }, { id: 'new', label: 'See what’s new', run: () => {
-        updates.request();
-      } }]);
+    post(
+      title,
+      phase === 'available'
+        ? [
+            {
+              id: 'view',
+              label: 'View update',
+              primary: true,
+              run: () => {
+                updates.request();
+              },
+            },
+          ]
+        : [
+            {
+              id: 'restart',
+              label: restartLabel(status),
+              primary: true,
+              run: () => {
+                updates.request({ restart: true });
+              },
+            },
+            {
+              id: 'new',
+              label: 'See what’s new',
+              run: () => {
+                updates.request();
+              },
+            },
+          ],
+    );
   };
 
-  const view = [{ id: 'view', label: VIEW_UPDATES, primary: true, run: () => {
-    updates.request();
-  } }];
+  const view = [
+    {
+      id: 'view',
+      label: VIEW_UPDATES,
+      primary: true,
+      run: () => {
+        updates.request();
+      },
+    },
+  ];
 
   // The automatic updates that are held, by plugin and version: what the window will say of one, and the timer until it does.
-  const holds = new Map<string, { readonly said: string; readonly timer: ReturnType<typeof setTimeout> }>();
+  const holds = new Map<
+    string,
+    { readonly said: string; readonly timer: ReturnType<typeof setTimeout> }
+  >();
   const keyOf = (item: PluginUpdate): string => `${item.pluginID}@${item.version}`;
   const held = (available: readonly PluginUpdate[]): void => {
-    const waiting = new Map(available.filter((item) => waitedFor(item) !== '').map((item) => [keyOf(item), item]));
+    const waiting = new Map(
+      available.filter((item) => waitedFor(item) !== '').map((item) => [keyOf(item), item]),
+    );
     for (const [key, { said, timer }] of holds) {
       if (!waiting.has(key)) {
         clearTimeout(timer);
@@ -113,19 +174,36 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       }
 
       const said = `${item.name} ${item.version} is waiting`;
-      holds.set(key, { said, timer: setTimeout(() => {
-        const now = updates.getSnapshot().plugins.available.find((one) => keyOf(one) === key);
-        if (now !== undefined) {
-          post(said, [{ id: 'update', label: 'Update', primary: true, run: () => {
-            updates.request();
-          } }], `For ${waitedFor(now)}.`);
-        }
-      }, HELD_MS) });
+      holds.set(key, {
+        said,
+        timer: setTimeout(() => {
+          const now = updates.getSnapshot().plugins.available.find((one) => keyOf(one) === key);
+          if (now !== undefined) {
+            post(
+              said,
+              [
+                {
+                  id: 'update',
+                  label: 'Update',
+                  primary: true,
+                  run: () => {
+                    updates.request();
+                  },
+                },
+              ],
+              `For ${waitedFor(now)}.`,
+            );
+          }
+        }, HELD_MS),
+      });
     }
   };
 
   const plugins = (): void => {
-    const { plugins: { available, applied }, open } = updates.getSnapshot();
+    const {
+      plugins: { available, applied },
+      open,
+    } = updates.getSnapshot();
     held(available);
     if (available.length === 0) {
       remove(isPluginRecord);
@@ -138,7 +216,10 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       }
 
       const [first] = available;
-      const title = available.length === 1 && first !== undefined ? `${first.name} ${first.version} is available` : `${available.length} plugin updates are available`;
+      const title =
+        available.length === 1 && first !== undefined
+          ? `${first.name} ${first.version} is available`
+          : `${available.length} plugin updates are available`;
       if (!open) {
         remove(isPluginRecord);
         post(title, view);
@@ -147,7 +228,8 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
 
     if (!toldApplied && applied.length > 0) {
       toldApplied = true;
-      const title = applied.length === 1 ? '1 plugin was updated' : `${applied.length} plugins were updated`;
+      const title =
+        applied.length === 1 ? '1 plugin was updated' : `${applied.length} plugins were updated`;
       if (!open) {
         post(title, view);
       }
@@ -164,7 +246,8 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
   evaluate();
   const unwatch = updates.subscribe(() => {
     const now = updates.getSnapshot();
-    const changed = now.status !== seen.status || now.plugins !== seen.plugins || now.open !== seen.open;
+    const changed =
+      now.status !== seen.status || now.plugins !== seen.plugins || now.open !== seen.open;
     seen = now;
     if (changed) {
       evaluate();

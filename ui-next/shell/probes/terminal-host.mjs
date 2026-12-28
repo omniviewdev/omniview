@@ -4,7 +4,7 @@
 // is `host.call` (`CreateTerminal`, `CloseChannelTerminal`, `ChannelTerminalBusy`, `ChannelTerminalCwd`, `ListChannelTerminals`, `DismissChannelTerminal`, and the window's `GetState` and `SaveState`), and `openStream` opens a stream of `host.openStream`.
 //
 // What it models of the host, each as the document states it:
-//   - a terminal is made with `launch.channel` and answers the capability once (43 characters of base64url) in the answer of `CreateTerminal`; every call that takes a capability answers ONE error, `omniview:session/not-found`, whatever the reason it opens
+//   - a terminal answers the capability once (43 characters of base64url) in the answer of `CreateTerminal`; every call that takes a capability answers ONE error, `omniview:session/not-found`, whatever the reason it opens
 //     nothing; a terminal is on its lease from the moment it is made and the first stream that shows the capability ends it (section 2);
 //   - the frames of section 4, one binary message each: `attach` first and only once (at most 1,024 bytes), `ready` first from the host, `output` by offset (at most 64 KiB, and at most the credit that is left), `gap`, `ended`, `taken-over`, `not-found`, and of version 2 `applied`, `released`, `unsupported`, `close-refused`; `input`, `resize`,
 //     `ack`, `close` and `detach` from the page. A frame that is too short or too long for its type, an unknown type, one of the host's types or a second `attach` closes the stream with no answer (section 8);
@@ -52,13 +52,44 @@ const PROMPT = '\u001b[32muser@synthetic\u001b[0m:\u001b[34m~\u001b[0m$ ';
 const BANNER = `\u001b[90mSynthetic shell: hello, size, colors, flood N [W], sleep N, exit [code], kill, quit, fail\u001b[0m\r\n${PROMPT}`;
 
 /** What `known` prints, a line each: words that a find has to count (other cases, a word inside another, a word between marks, a word that a pattern also takes). The probe reads the same lines from `window.__known`, so the text is in one place. */
-export const KNOWN = Object.freeze(['alpha Alpha ALPHA alphabet', 'beta alpha_beta alpha-beta betalpha', 'gamma 123 alpha 456 alpha.', 'delta Delta DELTA delta delta', 'epsilon alpha, epsilon; alpha', 'zeta eta theta iota kappa']);
+export const KNOWN = Object.freeze([
+  'alpha Alpha ALPHA alphabet',
+  'beta alpha_beta alpha-beta betalpha',
+  'gamma 123 alpha 456 alpha.',
+  'delta Delta DELTA delta delta',
+  'epsilon alpha, epsilon; alpha',
+  'zeta eta theta iota kappa',
+]);
 /** What `urls` prints, a line each: an address that is a link, a script and another scheme that no link opens, and a name that is only text. `window.__urls`. */
-export const URLS = Object.freeze(['docs: https://example.com/docs/alpha for the docs', 'script: javascript:alert(1) in a line', 'ftp: ftp://example.com/file in a line', 'name: example.com in a line']);
+export const URLS = Object.freeze([
+  'docs: https://example.com/docs/alpha for the docs',
+  'script: javascript:alert(1) in a line',
+  'ftp: ftp://example.com/file in a line',
+  'name: example.com in a line',
+]);
 const CAPABILITY = /^[A-Za-z0-9_-]{43}$/;
 
 /** The types of the frames (protocol section 4): below 0x80 the page's, from 0x80 the host's. Version 2 added `applied`, `released` and `unsupported`; the marks frame (0x8b) is additive inside version 2, sent only to a page that asks for it in its attach (`marks: 1`, section 4a). */
-export const FRAME = Object.freeze({ attach: 0x01, input: 0x02, resize: 0x03, ack: 0x04, detach: 0x05, close: 0x06, ready: 0x81, output: 0x82, gap: 0x83, ended: 0x84, takenOver: 0x85, notFound: 0x86, applied: 0x87, released: 0x88, unsupported: 0x89, closeRefused: 0x8a, marks: 0x8b, title: 0x8c });
+export const FRAME = Object.freeze({
+  attach: 0x01,
+  input: 0x02,
+  resize: 0x03,
+  ack: 0x04,
+  detach: 0x05,
+  close: 0x06,
+  ready: 0x81,
+  output: 0x82,
+  gap: 0x83,
+  ended: 0x84,
+  takenOver: 0x85,
+  notFound: 0x86,
+  applied: 0x87,
+  released: 0x88,
+  unsupported: 0x89,
+  closeRefused: 0x8a,
+  marks: 0x8b,
+  title: 0x8c,
+});
 
 // ---- the frames --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -100,8 +131,21 @@ const gapFrame = (from, to) => {
 
 /** The frames a page sends, as a test or a probe makes them. */
 export const pageFrames = {
-  attach: (cap, fromOffset, version = VERSION, writer = undefined, marks = undefined) => withType(FRAME.attach, encoder.encode(JSON.stringify({ v: version, cap, ...(marks === undefined ? {} : { marks }), ...(fromOffset === undefined ? {} : { from_offset: fromOffset }), ...(writer === undefined ? {} : { writer }) }))),
-  input: (bytes) => withType(FRAME.input, typeof bytes === 'string' ? encoder.encode(bytes) : bytes),
+  attach: (cap, fromOffset, version = VERSION, writer = undefined, marks = undefined) =>
+    withType(
+      FRAME.attach,
+      encoder.encode(
+        JSON.stringify({
+          v: version,
+          cap,
+          ...(marks === undefined ? {} : { marks }),
+          ...(fromOffset === undefined ? {} : { from_offset: fromOffset }),
+          ...(writer === undefined ? {} : { writer }),
+        }),
+      ),
+    ),
+  input: (bytes) =>
+    withType(FRAME.input, typeof bytes === 'string' ? encoder.encode(bytes) : bytes),
   resize: (cols, rows) => {
     const payload = new Uint8Array(4);
     new DataView(payload.buffer).setUint16(0, cols);
@@ -150,7 +194,8 @@ export function readFrame(frame) {
 
 export const toBase64 = (bytes) => {
   let text = '';
-  for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192));
+  for (let at = 0; at < bytes.length; at += 8192)
+    text += String.fromCharCode(...bytes.subarray(at, at + 8192));
   return btoa(text);
 };
 
@@ -174,14 +219,39 @@ const concat = (parts) => {
 };
 
 /** What an error of the host is, as the page receives it: an error whose message is the JSON of the host's envelope. */
-const refusal = (type, title, status, code, detail) => new Error(JSON.stringify({ type, title, status, detail, code }));
+const refusal = (type, title, status, code, detail) =>
+  new Error(JSON.stringify({ type, title, status, detail, code }));
 /** Every call that names a terminal by its capability answers this, whatever the reason it opens nothing; its words hold nothing the caller sent. */
-const gone = () => refusal('omniview:session/not-found', 'Session not found', 404, 'NOT_FOUND', 'No terminal is held by that capability.');
-const invalid = (name, why) => refusal('omniview:resource/invalid-request', 'Invalid request', 400, 'INVALID_REQUEST', `${name}: ${why}`);
+const gone = () =>
+  refusal(
+    'omniview:session/not-found',
+    'Session not found',
+    404,
+    'NOT_FOUND',
+    'No terminal is held by that capability.',
+  );
+const invalid = (name, why) =>
+  refusal(
+    'omniview:resource/invalid-request',
+    'Invalid request',
+    400,
+    'INVALID_REQUEST',
+    `${name}: ${why}`,
+  );
 
 // ---- the modes a scanner reads from the output ------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-const noModes = () => ({ known: true, alt_screen: false, bracketed_paste: false, application_cursor: false, focus_events: false, cursor_hidden: false, mouse_tracking: 0, mouse_encoding: 0, kitty_keyboard: [] });
+const noModes = () => ({
+  known: true,
+  alt_screen: false,
+  bracketed_paste: false,
+  application_cursor: false,
+  focus_events: false,
+  cursor_hidden: false,
+  mouse_tracking: 0,
+  mouse_encoding: 0,
+  kitty_keyboard: [],
+});
 
 /**
  * Reads the modes the program has set from its output, a byte at a time, so that it is exact however the output is cut: alt screen (47, 1047, 1049), the mouse (9 and 1000 click, 1002 drag, 1003 any motion; 1005, 1006,
@@ -200,7 +270,13 @@ export class Scanner {
   clone() {
     const copy = new Scanner();
     copy.modes = { ...this.modes, kitty_keyboard: [...this.modes.kitty_keyboard] };
-    Object.assign(copy, { state: this.state, params: this.params, private: this.private, bang: this.bang, utf8: this.utf8 });
+    Object.assign(copy, {
+      state: this.state,
+      params: this.params,
+      private: this.private,
+      bang: this.bang,
+      utf8: this.utf8,
+    });
     return copy;
   }
 
@@ -220,8 +296,10 @@ export class Scanner {
         else if (byte >= 0x80 && this.utf8 > 0) this.utf8 -= 1;
         break;
       case 'esc':
-        if (byte === 0x5b) Object.assign(this, { state: 'csi', params: '', private: false, bang: false });
-        else if (byte === 0x5d || byte === 0x50 || byte === 0x5f || byte === 0x5e || byte === 0x58) this.state = 'string';
+        if (byte === 0x5b)
+          Object.assign(this, { state: 'csi', params: '', private: false, bang: false });
+        else if (byte === 0x5d || byte === 0x50 || byte === 0x5f || byte === 0x5e || byte === 0x58)
+          this.state = 'string';
         else if (byte === 0x63) {
           this.modes = noModes();
           this.state = 'ground';
@@ -260,12 +338,19 @@ export class Scanner {
     for (const text of this.params.split(';')) {
       const mode = Number(text);
       if (mode === 47 || mode === 1047 || mode === 1049) modes.alt_screen = on;
-      else if (mode === 9 || mode === 1000) modes.mouse_tracking = on ? modes.mouse_tracking | 1 : modes.mouse_tracking & ~1;
-      else if (mode === 1002) modes.mouse_tracking = on ? modes.mouse_tracking | 2 : modes.mouse_tracking & ~2;
-      else if (mode === 1003) modes.mouse_tracking = on ? modes.mouse_tracking | 4 : modes.mouse_tracking & ~4;
+      else if (mode === 9 || mode === 1000)
+        modes.mouse_tracking = on ? modes.mouse_tracking | 1 : modes.mouse_tracking & ~1;
+      else if (mode === 1002)
+        modes.mouse_tracking = on ? modes.mouse_tracking | 2 : modes.mouse_tracking & ~2;
+      else if (mode === 1003)
+        modes.mouse_tracking = on ? modes.mouse_tracking | 4 : modes.mouse_tracking & ~4;
       else if (mode === 1005 || mode === 1006 || mode === 1015) {
         const encoding = mode === 1005 ? 1 : mode === 1006 ? 2 : 3;
-        modes.mouse_encoding = on ? encoding : modes.mouse_encoding === encoding ? 0 : modes.mouse_encoding;
+        modes.mouse_encoding = on
+          ? encoding
+          : modes.mouse_encoding === encoding
+            ? 0
+            : modes.mouse_encoding;
       } else if (mode === 2004) modes.bracketed_paste = on;
       else if (mode === 1) modes.application_cursor = on;
       else if (mode === 1004) modes.focus_events = on;
@@ -273,7 +358,6 @@ export class Scanner {
     }
   }
 }
-
 
 // ---- the marks a scanner reads from the output --------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -291,7 +375,10 @@ const newNonce = () => {
 };
 
 /** VS Code's escaping of a value: `\\` and `\xHH`. */
-const unescapeMark = (text) => text.replace(/\\(\\|x[0-9a-fA-F]{2})/g, (_, code) => (code === '\\' ? '\\' : String.fromCharCode(Number.parseInt(code.slice(1), 16))));
+const unescapeMark = (text) =>
+  text.replace(/\\(\\|x[0-9a-fA-F]{2})/g, (_, code) =>
+    code === '\\' ? '\\' : String.fromCharCode(Number.parseInt(code.slice(1), 16)),
+  );
 
 /**
  * The marks of OSC 133 (prompt start A, input start B, command start C, command end D), 633;E (the command line) and 633;P;Cwd (the directory) and OSC 7, read from the output a byte at a time, so that a sequence cut across two reads reads the same.
@@ -374,7 +461,8 @@ export class MarkScanner {
   afterEscape(byte) {
     if (byte === 0x5b) this.state = 'csi';
     else if (byte === 0x5d) Object.assign(this, { state: 'osc', body: [], over: false });
-    else if (byte === 0x50 || byte === 0x58 || byte === 0x5e || byte === 0x5f) this.state = 'string';
+    else if (byte === 0x50 || byte === 0x58 || byte === 0x5e || byte === 0x5f)
+      this.state = 'string';
     else if (byte >= 0x20 && byte <= 0x2f) this.state = 'esc';
     else this.state = 'ground';
   }
@@ -409,10 +497,27 @@ export class MarkScanner {
     if (letter === 'A') {
       // The prompt of a shell that replaced the one that ran the command: that command ends, with no exit code.
       const running = this.open();
-      if (proven && running?.state === 'running') Object.assign(running, { state: 'ended', endedMs: Date.now(), outputEnd: at });
+      if (proven && running?.state === 'running')
+        Object.assign(running, { state: 'ended', endedMs: Date.now(), outputEnd: at });
       const newest = this.open();
-      if (newest === undefined || newest.state === 'ended') this.keep({ kind: 'prompt-start', at, end, id: this.begin('prompt', at).id, trust: 'unverified', redraw: false });
-      else this.keep({ kind: 'prompt-start', at, end, id: newest.id, trust: 'unverified', redraw: newest.state !== 'running' });
+      if (newest === undefined || newest.state === 'ended')
+        this.keep({
+          kind: 'prompt-start',
+          at,
+          end,
+          id: this.begin('prompt', at).id,
+          trust: 'unverified',
+          redraw: false,
+        });
+      else
+        this.keep({
+          kind: 'prompt-start',
+          at,
+          end,
+          id: newest.id,
+          trust: 'unverified',
+          redraw: newest.state !== 'running',
+        });
     } else if (letter === 'B') {
       let record = this.open();
       if (record === undefined || record.state === 'ended') record = this.begin('input', at);
@@ -423,20 +528,56 @@ export class MarkScanner {
       if (record === undefined || record.state === 'ended') record = this.begin('prompt', at);
       const started = record.state !== 'running';
       const now = Date.now();
-      if (started) Object.assign(record, { state: 'running', ran: true, startedMs: now, outputStart: end, ...this.currentCwd() });
-      this.keep({ kind: 'command-start', at, end, id: record.id, trust: started ? record.lineTrust : 'unverified', ...(started && record.line !== '' ? { command: record.line } : {}), timeMs: now });
+      if (started)
+        Object.assign(record, {
+          state: 'running',
+          ran: true,
+          startedMs: now,
+          outputStart: end,
+          ...this.currentCwd(),
+        });
+      this.keep({
+        kind: 'command-start',
+        at,
+        end,
+        id: record.id,
+        trust: started ? record.lineTrust : 'unverified',
+        ...(started && record.line !== '' ? { command: record.line } : {}),
+        timeMs: now,
+      });
     } else if (letter === 'D') {
       const record = this.open();
       const code = /^;(-?\d+)/.exec(rest)?.[1];
       const now = Date.now();
       if (record === undefined || record.state === 'ended') {
-        this.keep({ kind: 'command-end', at, end, id: '', trust: 'unverified', ...(code === undefined ? {} : { exit: Number(code) }), timeMs: now });
+        this.keep({
+          kind: 'command-end',
+          at,
+          end,
+          id: '',
+          trust: 'unverified',
+          ...(code === undefined ? {} : { exit: Number(code) }),
+          timeMs: now,
+        });
         return;
       }
 
-      Object.assign(record, { state: 'ended', exit: code === undefined ? undefined : Number(code), endedMs: now });
+      Object.assign(record, {
+        state: 'ended',
+        exit: code === undefined ? undefined : Number(code),
+        endedMs: now,
+      });
       if (record.ran) record.outputEnd = at;
-      this.keep({ kind: 'command-end', at, end, id: record.id, trust: 'unverified', ...(code === undefined ? {} : { exit: Number(code) }), durationMs: record.ran ? Math.max(0, now - record.startedMs) : 0, timeMs: now });
+      this.keep({
+        kind: 'command-end',
+        at,
+        end,
+        id: record.id,
+        trust: 'unverified',
+        ...(code === undefined ? {} : { exit: Number(code) }),
+        durationMs: record.ran ? Math.max(0, now - record.startedMs) : 0,
+        timeMs: now,
+      });
     } else if (letter === 'E') {
       const field = rest.slice(1);
       const cut = field.lastIndexOf(';');
@@ -458,7 +599,10 @@ export class MarkScanner {
         return;
       }
 
-      const dir = unescapeMark(field.slice('Cwd='.length, cut)).replace(/[\u0000-\u001f\u007f]/g, '');
+      const dir = unescapeMark(field.slice('Cwd='.length, cut)).replace(
+        /[\u0000-\u001f\u007f]/g,
+        '',
+      );
       if (dir === '' || dir.length > 4096) return;
       this.trustedCwd = dir;
       this.ourPrompt = true;
@@ -467,7 +611,9 @@ export class MarkScanner {
   }
 
   currentCwd() {
-    return this.trustedCwd !== '' ? { cwd: this.trustedCwd, cwdTrust: 'nonce' } : { cwd: '', cwdTrust: 'unverified' };
+    return this.trustedCwd !== ''
+      ? { cwd: this.trustedCwd, cwdTrust: 'nonce' }
+      : { cwd: '', cwdTrust: 'unverified' };
   }
 
   /** The newest command, when it has not ended. */
@@ -478,7 +624,20 @@ export class MarkScanner {
 
   begin(state, at) {
     this.seq += 1;
-    const record = { id: `c${String(this.seq)}`, state, ran: false, line: this.pending, lineTrust: this.pending === '' ? 'unverified' : 'nonce', ...this.currentCwd(), exit: undefined, startedMs: 0, endedMs: 0, promptOffset: at, outputStart: 0, outputEnd: 0 };
+    const record = {
+      id: `c${String(this.seq)}`,
+      state,
+      ran: false,
+      line: this.pending,
+      lineTrust: this.pending === '' ? 'unverified' : 'nonce',
+      ...this.currentCwd(),
+      exit: undefined,
+      startedMs: 0,
+      endedMs: 0,
+      promptOffset: at,
+      outputStart: 0,
+      outputEnd: 0,
+    };
     this.pending = '';
     this.commands.push(record);
     if (this.commands.length > COMMANDS_KEPT) this.commands.shift();
@@ -493,7 +652,9 @@ export class MarkScanner {
   /** The command that the shell said it started and has not ended, with the nonce's proof of its line: what "a command is running" means. */
   running() {
     const newest = this.commands.at(-1);
-    return newest !== undefined && newest.state === 'running' && newest.lineTrust === 'nonce' ? newest : undefined;
+    return newest !== undefined && newest.state === 'running' && newest.lineTrust === 'nonce'
+      ? newest
+      : undefined;
   }
 
   /** The first mark that ends at or after `from`, as an index: the marks that end at or before `pos` are due, and the first after it says where the output is cut. */
@@ -532,12 +693,14 @@ const planMarks = (scanner, from, pos) => {
   if (next === undefined) return { due: [], cut: Infinity };
   if (next.end > pos) return { due: [], cut: next.end - pos };
   let last = first;
-  while (last < scanner.marks.length && last - first < 64 && scanner.marks[last].end <= pos) last += 1;
+  while (last < scanner.marks.length && last - first < 64 && scanner.marks[last].end <= pos)
+    last += 1;
   return { due: scanner.marks.slice(first, last), cut: Infinity };
 };
 
 /** The marks frame: a type byte and the JSON of version 1 of the frame. */
-const marksFrame = (marks) => withType(FRAME.marks, encoder.encode(JSON.stringify({ v: 1, marks: marks.map(markJson) })));
+const marksFrame = (marks) =>
+  withType(FRAME.marks, encoder.encode(JSON.stringify({ v: 1, marks: marks.map(markJson) })));
 
 // ---- the ring ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -578,7 +741,13 @@ export class Ring {
     }
 
     if (chunk === undefined || (chunk.length >= CHUNK && this.scanner.boundary)) {
-      chunk = { start: this.end, parts: [], length: 0, modes: this.scanner.clone(), flat: undefined };
+      chunk = {
+        start: this.end,
+        parts: [],
+        length: 0,
+        modes: this.scanner.clone(),
+        flat: undefined,
+      };
       this.chunks.push(chunk);
     }
 
@@ -589,7 +758,8 @@ export class Ring {
     this.markScanner?.feed(bytes, this.end);
     this.end += bytes.length;
     this.scanner.feed(bytes);
-    while (this.chunks.length > 1 && this.held > this.limit) this.held -= this.chunks.shift().length;
+    while (this.chunks.length > 1 && this.held > this.limit)
+      this.held -= this.chunks.shift().length;
   }
 
   resize(cols, rows) {
@@ -622,8 +792,12 @@ export class Ring {
 
   /** The modes in force at `offset`: the scanner's state at the start of its chunk, read on to the offset. */
   modesAt(offset) {
-    if (offset >= this.end) return { ...this.scanner.modes, kitty_keyboard: [...this.scanner.modes.kitty_keyboard] };
-    const chunk = this.chunks.find((candidate) => offset >= candidate.start && offset < candidate.start + candidate.length) ?? this.chunks[0];
+    if (offset >= this.end)
+      return { ...this.scanner.modes, kitty_keyboard: [...this.scanner.modes.kitty_keyboard] };
+    const chunk =
+      this.chunks.find(
+        (candidate) => offset >= candidate.start && offset < candidate.start + candidate.length,
+      ) ?? this.chunks[0];
     const scanner = chunk.modes.clone();
     scanner.feed(this.read(chunk.start, offset));
     return scanner.modes;
@@ -634,7 +808,8 @@ export class Ring {
    * which is the caller's to make sure of by writing past `from` first. Answers where the ring starts now.
    */
   trim(from) {
-    while (this.chunks.length > 1 && this.chunks[0].start <= from) this.held -= this.chunks.shift().length;
+    while (this.chunks.length > 1 && this.chunks[0].start <= from)
+      this.held -= this.chunks.shift().length;
     return this.start;
   }
 }
@@ -674,7 +849,16 @@ const defaultDefer = (task) => {
  *   typed 422, `start` its plain start failure); `busy` is what `ChannelTerminalBusy` answers while the shell runs (`unknown`, or no answer at all); `defer` is how a flood yields between two batches.
  */
 export function createHost(options = {}) {
-  const { stallMs = LIMITS.channel_stall_ms, leaseMs: defaultLease = LIMITS.lease_default_ms, ringBytes = LIMITS.channel_ring_bytes, shell = 'zsh', integration = false, fail, busy: busyMode, defer = defaultDefer } = options;
+  const {
+    stallMs = LIMITS.channel_stall_ms,
+    leaseMs: defaultLease = LIMITS.lease_default_ms,
+    ringBytes = LIMITS.channel_ring_bytes,
+    shell = 'zsh',
+    integration = false,
+    fail,
+    busy: busyMode,
+    defer = defaultDefer,
+  } = options;
   const faults = { ...options.faults };
   const limits = { ...LIMITS, channel_ring_bytes: ringBytes };
   const ptys = new Map();
@@ -728,7 +912,8 @@ export function createHost(options = {}) {
   let order = 0;
 
   const now = () => Date.now();
-  const find = (cap) => (typeof cap === 'string' && CAPABILITY.test(cap) ? ptys.get(byCap.get(cap) ?? '') : undefined);
+  const find = (cap) =>
+    typeof cap === 'string' && CAPABILITY.test(cap) ? ptys.get(byCap.get(cap) ?? '') : undefined;
 
   // ---- the shell ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -895,7 +1080,18 @@ export function createHost(options = {}) {
   }
 
   function keep(pty) {
-    const entry = { id: pty.id, info: pty.info(), end: pty.ended, ring: pty.ring, createdAt: pty.createdAt, pid: pty.pid, size: { cols: pty.cols, rows: pty.rows }, leaseMs: pty.leaseMs, expires: now() + pty.leaseMs, timer: undefined };
+    const entry = {
+      id: pty.id,
+      info: pty.info(),
+      end: pty.ended,
+      ring: pty.ring,
+      createdAt: pty.createdAt,
+      pid: pty.pid,
+      size: { cols: pty.cols, rows: pty.rows },
+      leaseMs: pty.leaseMs,
+      expires: now() + pty.leaseMs,
+      timer: undefined,
+    };
     entry.timer = setTimeout(() => forgetEnd(pty.cap), pty.leaseMs);
     entry.timer.unref?.();
     kept.set(pty.cap, entry);
@@ -910,7 +1106,8 @@ export function createHost(options = {}) {
     kept.delete(cap);
   }
 
-  const exit = (pty, code) => finish(pty, { reason: 'exited', ...(faults.exitCodeLost ? {} : { exit_code: code }) });
+  const exit = (pty, code) =>
+    finish(pty, { reason: 'exited', ...(faults.exitCodeLost ? {} : { exit_code: code }) });
 
   const flood = (pty, lines, width) => {
     const perEvent = Math.max(1, Math.floor(1000 / (width + 2)));
@@ -922,7 +1119,8 @@ export function createHost(options = {}) {
       for (let batch = 0; batch < 40 && next < lines && pty.waiting < PTY_ROOM; batch += 1) {
         const count = Math.min(perEvent, lines - next);
         let text = '';
-        for (let at = 0; at < count; at += 1) text += `${String(next + at).padStart(7, '0')} ${'x'.repeat(Math.max(0, width - 8))}\r\n`;
+        for (let at = 0; at < count; at += 1)
+          text += `${String(next + at).padStart(7, '0')} ${'x'.repeat(Math.max(0, width - 8))}\r\n`;
         bytes += text.length;
         next += count;
         out(pty, text);
@@ -950,7 +1148,11 @@ export function createHost(options = {}) {
   /** `events` numbered events of 1,000 bytes written in one task (a build that prints a great deal in a session that is not shown): the host reads what is under its mark in that task and the rest waits in the pty. */
   const burst = (pty, events) => {
     const before = log.delivered;
-    for (let k = 0; k < events; k += 1) out(pty, `${String(k).padStart(7, '0')} ${'x'.repeat(70)}\r\n${`${'x'.repeat(78)}\r\n`.repeat(11)}${'y'.repeat(38)}\r\n`);
+    for (let k = 0; k < events; k += 1)
+      out(
+        pty,
+        `${String(k).padStart(7, '0')} ${'x'.repeat(70)}\r\n${`${'x'.repeat(78)}\r\n`.repeat(11)}${'y'.repeat(38)}\r\n`,
+      );
     pump(pty);
     return { delivered: log.delivered - before, paused: pty.paused, waiting: pty.waiting };
   };
@@ -960,12 +1162,15 @@ export function createHost(options = {}) {
     const { rows, cols } = pty;
     let text = '\u001b[2J';
     text += `\u001b[1;1HFULLSCREEN frame ${String(pty.program.frame)} size ${String(rows)}x${String(cols)}`;
-    for (let row = 2; row <= Math.min(rows, 6); row += 1) text += `\u001b[${String(row)};1Hrow ${String(row)} of the full-screen program`;
+    for (let row = 2; row <= Math.min(rows, 6); row += 1)
+      text += `\u001b[${String(row)};1Hrow ${String(row)} of the full-screen program`;
     out(pty, text);
   };
 
-  const FULLSCREEN_ON = '\u001b[?1049h\u001b[?1000h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?1004h\u001b[?25l';
-  const FULLSCREEN_OFF = '\u001b[?25h\u001b[?1004l\u001b[?1l\u001b[?2004l\u001b[?1006l\u001b[?1000l\u001b[?1049l';
+  const FULLSCREEN_ON =
+    '\u001b[?1049h\u001b[?1000h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?1004h\u001b[?25l';
+  const FULLSCREEN_OFF =
+    '\u001b[?25h\u001b[?1004l\u001b[?1l\u001b[?2004l\u001b[?1006l\u001b[?1000l\u001b[?1049l';
 
   const run = (pty, command) => {
     const [word = '', ...args] = command.trim().split(/\s+/);
@@ -996,8 +1201,15 @@ export function createHost(options = {}) {
         break;
       case 'colors': {
         const names = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
-        for (const base of [30, 90]) out(pty, `${names.map((name, index) => `\u001b[${String(base + index)}m${name.padEnd(8)}\u001b[0m`).join(' ')}\r\n`);
-        out(pty, '\u001b[1mbold\u001b[0m \u001b[2mdim\u001b[0m \u001b[3mitalic\u001b[0m \u001b[4munderline\u001b[0m \u001b[7minverse\u001b[0m\r\n');
+        for (const base of [30, 90])
+          out(
+            pty,
+            `${names.map((name, index) => `\u001b[${String(base + index)}m${name.padEnd(8)}\u001b[0m`).join(' ')}\r\n`,
+          );
+        out(
+          pty,
+          '\u001b[1mbold\u001b[0m \u001b[2mdim\u001b[0m \u001b[3mitalic\u001b[0m \u001b[4munderline\u001b[0m \u001b[7minverse\u001b[0m\r\n',
+        );
         break;
       }
 
@@ -1020,7 +1232,13 @@ export function createHost(options = {}) {
         // N lines (5,200 by default) of K occurrences (6) of one word each, more matches than the highest count a find shows; `faults.capShort` writes a thousand lines, which is fewer.
         const count = faults.capShort ? 1000 : Number(args[0] ?? 5200);
         const each = Number(args[1] ?? 6);
-        out(pty, Array.from({ length: count }, (_, line) => `${String(line).padStart(5, '0')} ${'needle '.repeat(each).trimEnd()}\r\n`).join(''));
+        out(
+          pty,
+          Array.from(
+            { length: count },
+            (_, line) => `${String(line).padStart(5, '0')} ${'needle '.repeat(each).trimEnd()}\r\n`,
+          ).join(''),
+        );
         break;
       }
 
@@ -1032,7 +1250,10 @@ export function createHost(options = {}) {
         // (`hyperlinks <the address of the page's own server>`), once as a hyperlink and once printed.
         const own = args[0] ?? 'http://localhost:1/api';
         const link = (uri, text) => `\u001b]8;;${uri}\u001b\\${text}\u001b]8;;\u001b\\`;
-        out(pty, `${[`shown: ${link('https://b.example/login', 'https://a.example')} end script: ${link('javascript:alert(1)', 'script link')} end file: ${link('file:///etc/passwd', 'file link')} end`, `dev: ${link('http://localhost:3000/', 'dev server link')} end own: ${link(own, 'own server link')} end userinfo: ${link('https://accounts.google.com%2Fsignin@evil.example/login', 'userinfo link')} end idn: ${link('https://\u0430pple.com/x', 'idn link')} end`, `printed: ${own}/printed end`].join('\r\n')}\r\n`);
+        out(
+          pty,
+          `${[`shown: ${link('https://b.example/login', 'https://a.example')} end script: ${link('javascript:alert(1)', 'script link')} end file: ${link('file:///etc/passwd', 'file link')} end`, `dev: ${link('http://localhost:3000/', 'dev server link')} end own: ${link(own, 'own server link')} end userinfo: ${link('https://accounts.google.com%2Fsignin@evil.example/login', 'userinfo link')} end idn: ${link('https://\u0430pple.com/x', 'idn link')} end`, `printed: ${own}/printed end`].join('\r\n')}\r\n`,
+        );
         break;
       }
       case 'mouse-on':
@@ -1065,11 +1286,15 @@ export function createHost(options = {}) {
 
       case 'cd':
         // The shell moves: the next prompt says where it is, with the nonce.
-        if (args[0] !== undefined && args[0].startsWith('/')) pty.cwd = args[0].replace(/\/+$/, '') || '/';
+        if (args[0] !== undefined && args[0].startsWith('/'))
+          pty.cwd = args[0].replace(/\/+$/, '') || '/';
         break;
       case 'files':
         // What a compiler prints: a path that is in the fixture tree of the directory the shell is in, one that is not, and one in another directory (#696 step 4).
-        out(pty, `${['build: src/a.go:12:3: error: undefined: x', 'miss: src/missing.go:7:1: warning', 'twin: src/b.go:4', 'quoted: "src/a.go", line 9', 'url: https://example.com/src/a.go:12 end'].join('\r\n')}\r\n`);
+        out(
+          pty,
+          `${['build: src/a.go:12:3: error: undefined: x', 'miss: src/missing.go:7:1: warning', 'twin: src/b.go:4', 'quoted: "src/a.go", line 9', 'url: https://example.com/src/a.go:12 end'].join('\r\n')}\r\n`,
+        );
         break;
       case 'short':
         // Two paths, one in each directory of the fixture tree: a small output, so that two commands fit the panel's nine rows.
@@ -1077,8 +1302,14 @@ export function createHost(options = {}) {
         break;
       case 'many': {
         // Thirty candidates on one line (more than the ten a line is asked about) and three lines of one candidate each (the panel shows about nine rows): only the line the pointer is on may be asked about.
-        out(pty, `${Array.from({ length: 30 }, (_, index) => `f${String(index)}.go:1`).join(' ')}\r\n`);
-        out(pty, `${Array.from({ length: 3 }, (_, index) => `g${String(index)}.go:${String(index + 1)}`).join('\r\n')}\r\n`);
+        out(
+          pty,
+          `${Array.from({ length: 30 }, (_, index) => `f${String(index)}.go:1`).join(' ')}\r\n`,
+        );
+        out(
+          pty,
+          `${Array.from({ length: 3 }, (_, index) => `g${String(index)}.go:${String(index + 1)}`).join('\r\n')}\r\n`,
+        );
         break;
       }
 
@@ -1095,10 +1326,13 @@ export function createHost(options = {}) {
         out(pty, 'remote: src/a.go:12:3 held\r\n');
         pty.job = {
           name: 'ssh',
-          timer: setTimeout(() => {
-            pty.job = undefined;
-            out(pty, PROMPT);
-          }, Number(args[0] ?? 60) * 1000),
+          timer: setTimeout(
+            () => {
+              pty.job = undefined;
+              out(pty, PROMPT);
+            },
+            Number(args[0] ?? 60) * 1000,
+          ),
         };
         return;
       }
@@ -1110,7 +1344,10 @@ export function createHost(options = {}) {
       case 'forge': {
         // A program that prints marks it made up: a command line, a directory and a start with a nonce that is not the session's, OSC 7, and a start of a command with no line.
         const wrong = 'f'.repeat(32);
-        out(pty, `\u001b]633;E;rm\\x20-rf\\x20/;${wrong}\u0007\u001b]633;P;Cwd=/etc/forged;${wrong}\u0007\u001b]7;file://host/etc/osc7\u0007\u001b]133;C\u0007forged\r\n`);
+        out(
+          pty,
+          `\u001b]633;E;rm\\x20-rf\\x20/;${wrong}\u0007\u001b]633;P;Cwd=/etc/forged;${wrong}\u0007\u001b]7;file://host/etc/osc7\u0007\u001b]133;C\u0007forged\r\n`,
+        );
         break;
       }
 
@@ -1127,20 +1364,34 @@ export function createHost(options = {}) {
         exit(pty, Number(args[0] ?? 0));
         return;
       case 'kill':
-        finish(pty, { reason: 'signaled', ...(faults.signalLost ? {} : { signal: 'SIGKILL', signal_number: 9 }) });
+        finish(pty, {
+          reason: 'signaled',
+          ...(faults.signalLost ? {} : { signal: 'SIGKILL', signal_number: 9 }),
+        });
         return;
       case 'segv':
-        finish(pty, { reason: 'signaled', ...(faults.signalLost ? {} : { signal: 'SIGSEGV', signal_number: 11, core_dumped: true }) });
+        finish(pty, {
+          reason: 'signaled',
+          ...(faults.signalLost ? {} : { signal: 'SIGSEGV', signal_number: 11, core_dumped: true }),
+        });
         return;
       case 'quit':
         finish(pty, { reason: 'closed', ...(faults.closedLost ? {} : { closed_by: 'shutdown' }) });
         return;
       case 'orphan':
         out(pty, 'logout\r\n');
-        finish(pty, { reason: 'exited', ...(faults.exitCodeLost ? {} : { exit_code: 0 }), drain_capped: true, dropped_bytes: 4096 });
+        finish(pty, {
+          reason: 'exited',
+          ...(faults.exitCodeLost ? {} : { exit_code: 0 }),
+          drain_capped: true,
+          dropped_bytes: 4096,
+        });
         return;
       case 'fail':
-        finish(pty, { reason: 'failed', failure: { stage: 'read', message: 'The shell stopped answering' } });
+        finish(pty, {
+          reason: 'failed',
+          failure: { stage: 'read', message: 'The shell stopped answering' },
+        });
         return;
       default:
         out(pty, `synthetic: command not found: ${word}\r\n`);
@@ -1160,7 +1411,10 @@ export function createHost(options = {}) {
       return;
     }
 
-    for (const ch of data.replace(/\u001b\[[0-9;?<>]*[A-Za-z~]/g, '').replace(/\u001bO[A-Z]/g, '').replace(/\u001b/g, '')) {
+    for (const ch of data
+      .replace(/\u001b\[[0-9;?<>]*[A-Za-z~]/g, '')
+      .replace(/\u001bO[A-Z]/g, '')
+      .replace(/\u001b/g, '')) {
       if (pty.ended !== null || pty.finishing || pty.gone) return;
       if (ch === '\u0003') {
         pty.line = '';
@@ -1176,7 +1430,10 @@ export function createHost(options = {}) {
         if (pty.nonce !== '' && line.trim() !== '') {
           // The shell with the integration says what it is about to run, with the nonce, and that the output starts.
           pty.ranCommand = true;
-          out(pty, `\u001b]633;E;${line.replace(/[\\;\u0000-\u0020\u007f]/g, (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`)};${pty.nonce}\u0007\u001b]133;C\u0007`);
+          out(
+            pty,
+            `\u001b]633;E;${line.replace(/[\\;\u0000-\u0020\u007f]/g, (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`)};${pty.nonce}\u0007\u001b]133;C\u0007`,
+          );
         }
 
         run(pty, line);
@@ -1205,7 +1462,8 @@ export function createHost(options = {}) {
     if (conn.over) return;
     conn.over = true;
     conns.delete(conn);
-    if (conn.watched !== null) conn.watched.watchers = conn.watched.watchers.filter((other) => other !== conn);
+    if (conn.watched !== null)
+      conn.watched.watchers = conn.watched.watchers.filter((other) => other !== conn);
     conn.watched = null;
     if (conn.pty !== null && conn.pty.holder === conn) release(conn.pty);
     conn.onClosed();
@@ -1294,7 +1552,15 @@ export function createHost(options = {}) {
    */
   function sendOutput(conn, flush = false) {
     const pty = conn.pty;
-    if (pty === null || conn.over || conn.displaced || pty.holder !== conn || conn.held || conn.sending) return;
+    if (
+      pty === null ||
+      conn.over ||
+      conn.displaced ||
+      pty.holder !== conn ||
+      conn.held ||
+      conn.sending
+    )
+      return;
     conn.sending = true;
     try {
       const ring = pty.ring;
@@ -1326,7 +1592,9 @@ export function createHost(options = {}) {
         let n = Math.min(limits.channel_frame_bytes, ring.end - conn.cursor, cut);
         if (conn.cursor < conn.replayEnd) n = Math.min(n, conn.replayEnd - conn.cursor);
         if (conn.explicit && !flush) {
-          const credit = limits.channel_inflight_bytes - Math.min(conn.begun - conn.acked, limits.channel_inflight_bytes);
+          const credit =
+            limits.channel_inflight_bytes -
+            Math.min(conn.begun - conn.acked, limits.channel_inflight_bytes);
           if (credit <= 0) break;
           n = Math.min(n, credit);
         }
@@ -1347,7 +1615,13 @@ export function createHost(options = {}) {
     }
 
     // The shell ended by itself and the stream that holds it has been handed every byte: the end is told.
-    if (pty.finishing !== undefined && !pty.closing && !pty.gone && queued(pty) === 0 && conn.cursor >= pty.ring.end) {
+    if (
+      pty.finishing !== undefined &&
+      !pty.closing &&
+      !pty.gone &&
+      queued(pty) === 0 &&
+      conn.cursor >= pty.ring.end
+    ) {
       conclude(pty);
       return;
     }
@@ -1363,22 +1637,50 @@ export function createHost(options = {}) {
 
   /** The one answer of a stream that opens nothing, byte for byte the same whatever the reason. */
   function refuse(conn, why) {
-    log.attaches.push({ stream: conn.id, id: null, from_offset: null, outcome: 'not-found', why, at: now() });
+    log.attaches.push({
+      stream: conn.id,
+      id: null,
+      from_offset: null,
+      outcome: 'not-found',
+      why,
+      at: now(),
+    });
     deliver(conn, new Uint8Array([FRAME.notFound]));
     shut(conn);
   }
 
   function parseAttach(bytes) {
-    if (bytes.length < 2 || bytes.length > MAX_ATTACH || bytes[0] !== FRAME.attach) return undefined;
+    if (bytes.length < 2 || bytes.length > MAX_ATTACH || bytes[0] !== FRAME.attach)
+      return undefined;
     try {
       const request = JSON.parse(decoder.decode(bytes.subarray(1)));
       // A request that states no version (or 0) is malformed; another version is well formed and is answered `unsupported`, decided before any capability is looked at.
-      if (typeof request !== 'object' || request === null || !Number.isSafeInteger(request.v) || request.v === 0 || typeof request.cap !== 'string' || request.cap === '') return undefined;
+      if (
+        typeof request !== 'object' ||
+        request === null ||
+        !Number.isSafeInteger(request.v) ||
+        request.v === 0 ||
+        typeof request.cap !== 'string' ||
+        request.cap === ''
+      )
+        return undefined;
       const from = request.from_offset;
-      if (from !== undefined && from !== null && (!Number.isSafeInteger(from) || from < 0)) return undefined;
+      if (from !== undefined && from !== null && (!Number.isSafeInteger(from) || from < 0))
+        return undefined;
       // A writer that is present and is not 32 lowercase hex digits makes the attach malformed.
-      if (request.writer !== undefined && (typeof request.writer !== 'string' || !/^[0-9a-f]{32}$/.test(request.writer))) return undefined;
-      return { cap: request.cap, from: from ?? undefined, v: request.v, writer: request.writer, marks: request.marks, title: request.title };
+      if (
+        request.writer !== undefined &&
+        (typeof request.writer !== 'string' || !/^[0-9a-f]{32}$/.test(request.writer))
+      )
+        return undefined;
+      return {
+        cap: request.cap,
+        from: from ?? undefined,
+        v: request.v,
+        writer: request.writer,
+        marks: request.marks,
+        title: request.title,
+      };
     } catch {
       return undefined;
     }
@@ -1395,7 +1697,14 @@ export function createHost(options = {}) {
     }
 
     if (request.v !== VERSION) {
-      log.attaches.push({ stream: conn.id, id: null, from_offset: request.from ?? null, outcome: 'unsupported', v: request.v, at: now() });
+      log.attaches.push({
+        stream: conn.id,
+        id: null,
+        from_offset: request.from ?? null,
+        outcome: 'unsupported',
+        v: request.v,
+        at: now(),
+      });
       deliver(conn, jsonFrame(FRAME.unsupported, { v: VERSION }));
       shut(conn);
       return;
@@ -1416,7 +1725,13 @@ export function createHost(options = {}) {
       // The shell is ending by itself while this stream attaches: the attach waits for the end to be decided, and then is served the kept end, or told nothing is there when a close won.
       pty.deferred.push(() => dispatchAttach(conn, request));
     } else if (faults.goneTransient) {
-      log.attaches.push({ stream: conn.id, id: null, from_offset: request.from ?? null, outcome: 'closed-silent', at: now() });
+      log.attaches.push({
+        stream: conn.id,
+        id: null,
+        from_offset: request.from ?? null,
+        outcome: 'closed-silent',
+        at: now(),
+      });
       shut(conn);
     } else {
       refuse(conn, 'unknown');
@@ -1431,7 +1746,8 @@ export function createHost(options = {}) {
     const ring = pty.ring;
     const asked = from !== undefined;
     // `faults.gapHidden`: the ring no longer reaches back to where the page is, and the host says its replay starts there.
-    const start = asked && from >= ring.start ? from : faults.gapHidden && asked ? from : ring.start;
+    const start =
+      asked && from >= ring.start ? from : faults.gapHidden && asked ? from : ring.start;
     const lost = asked && from < ring.start && !faults.gapHidden ? ring.start - from : 0;
     return {
       v: VERSION,
@@ -1482,7 +1798,13 @@ export function createHost(options = {}) {
 
   function claim(conn, pty, from, writer, asked, titleAsked) {
     if (from !== undefined && from > pty.ring.end) {
-      log.attaches.push({ stream: conn.id, id: pty.id, from_offset: from, outcome: 'bad-offset', at: now() });
+      log.attaches.push({
+        stream: conn.id,
+        id: pty.id,
+        from_offset: from,
+        outcome: 'bad-offset',
+        at: now(),
+      });
       shut(conn);
       return;
     }
@@ -1509,7 +1831,11 @@ export function createHost(options = {}) {
 
     // The marks frame goes only to a page that asked for version 1 of it and to a terminal that has an integration: any other page is sent none.
     // `faults.marksNever`: no marks frame at all; `faults.marksAfterFirst`: none to a page that attaches after the first attach (a host whose replay brings no marks).
-    conn.marks = asked === 1 && pty.ring.markScanner !== undefined && !faults.marksNever && !(faults.marksAfterFirst && log.attaches.length > 0);
+    conn.marks =
+      asked === 1 &&
+      pty.ring.markScanner !== undefined &&
+      !faults.marksNever &&
+      !(faults.marksAfterFirst && log.attaches.length > 0);
     clearTimeout(pty.lease);
     pty.lease = undefined;
     pty.holder = conn;
@@ -1527,7 +1853,21 @@ export function createHost(options = {}) {
     conn.acked = 0;
     conn.explicit = false;
     conn.told = ready.input_applied;
-    const entry = { stream: conn.id, id: pty.id, from_offset: from ?? null, outcome: 'ready', start: ready.start, end: ready.end, lost: ready.lost, bytes: ready.end - ready.start, firstLine: firstNumbered(pty.ring.read(ready.start, Math.min(ready.end, ready.start + 800))), at: now(), writesAt: log.writes.length, framesAt: log.frames.length, order: (order += 1) };
+    const entry = {
+      stream: conn.id,
+      id: pty.id,
+      from_offset: from ?? null,
+      outcome: 'ready',
+      start: ready.start,
+      end: ready.end,
+      lost: ready.lost,
+      bytes: ready.end - ready.start,
+      firstLine: firstNumbered(pty.ring.read(ready.start, Math.min(ready.end, ready.start + 800))),
+      at: now(),
+      writesAt: log.writes.length,
+      framesAt: log.frames.length,
+      order: (order += 1),
+    };
     log.attaches.push(entry);
     const hold = holds.findIndex((candidate) => candidate.id === pty.id);
     const go = () => {
@@ -1536,7 +1876,8 @@ export function createHost(options = {}) {
       if (faults.replayGap) conn.cursor = Math.max(conn.cursor, ready.end - 1000);
       deliver(conn, jsonFrame(FRAME.ready, ready));
       if (conn.title && pty.title !== undefined) deliver(conn, jsonFrame(FRAME.title, pty.title));
-      if (faults.unmutedReply) log.writes.push({ stream: conn.id, id: pty.id, data: '\u001b[1;1R', at: now() });
+      if (faults.unmutedReply)
+        log.writes.push({ stream: conn.id, id: pty.id, data: '\u001b[1;1R', at: now() });
       conn.held = false;
       sendOutput(conn);
     };
@@ -1561,20 +1902,55 @@ export function createHost(options = {}) {
   function serveEnded(conn, entry, from, marksVersion) {
     const ring = entry.ring;
     if (from !== undefined && from > ring.end) {
-      log.attaches.push({ stream: conn.id, id: entry.id, from_offset: from, outcome: 'bad-offset', at: now() });
+      log.attaches.push({
+        stream: conn.id,
+        id: entry.id,
+        from_offset: from,
+        outcome: 'bad-offset',
+        at: now(),
+      });
       shut(conn);
       return;
     }
 
     const asked = from !== undefined;
     const start = asked && from >= ring.start ? from : ring.start;
-    const ready = { v: VERSION, start, end: ring.end, lost: asked && from < ring.start ? ring.start - from : 0, input_applied: 0, writer_known: false, size: entry.size, start_size: ring.sizeAt(start), modes: ring.modesAt(ring.end), start_modes: ring.modesAt(Math.max(start, ring.start)), cwd: { reason: 'ended' }, busy: { state: 'unknown', reason: 'ended' }, session: entry.info, lease_ms: 0, ended: entry.end };
-    log.attaches.push({ stream: conn.id, id: entry.id, from_offset: from ?? null, outcome: 'ended', start, end: ring.end, lost: ready.lost, bytes: ring.end - start, at: now(), writesAt: log.writes.length, framesAt: log.frames.length, order: (order += 1) });
+    const ready = {
+      v: VERSION,
+      start,
+      end: ring.end,
+      lost: asked && from < ring.start ? ring.start - from : 0,
+      input_applied: 0,
+      writer_known: false,
+      size: entry.size,
+      start_size: ring.sizeAt(start),
+      modes: ring.modesAt(ring.end),
+      start_modes: ring.modesAt(Math.max(start, ring.start)),
+      cwd: { reason: 'ended' },
+      busy: { state: 'unknown', reason: 'ended' },
+      session: entry.info,
+      lease_ms: 0,
+      ended: entry.end,
+    };
+    log.attaches.push({
+      stream: conn.id,
+      id: entry.id,
+      from_offset: from ?? null,
+      outcome: 'ended',
+      start,
+      end: ring.end,
+      lost: ready.lost,
+      bytes: ring.end - start,
+      at: now(),
+      writesAt: log.writes.length,
+      framesAt: log.frames.length,
+      order: (order += 1),
+    });
     const wantMarks = marksVersion === 1 && ring.markScanner !== undefined;
     if (wantMarks) ready.marks = 1;
     deliver(conn, jsonFrame(FRAME.ready, ready));
     let markNext = markStart(from, start);
-    for (let at = start; ; ) {
+    for (let at = start; ;) {
       let cut = Infinity;
       while (wantMarks) {
         const plan = planMarks(ring.markScanner, markNext, at);
@@ -1600,7 +1976,14 @@ export function createHost(options = {}) {
   /** The stream that holds the terminal is told how much input the host has applied, when that is more than it was told (its `ready` included): never a number that goes down or repeats, and a watcher is told nothing. */
   function tellApplied(pty) {
     const holder = pty.holder;
-    if (holder === null || holder.over || holder.displaced || holder.held || holder.w.applied <= holder.told) return;
+    if (
+      holder === null ||
+      holder.over ||
+      holder.displaced ||
+      holder.held ||
+      holder.w.applied <= holder.told
+    )
+      return;
     holder.told = holder.w.applied;
     deliver(holder, appliedFrame(holder.w.applied));
   }
@@ -1609,13 +1992,23 @@ export function createHost(options = {}) {
   function frameOf(conn, bytes) {
     const pty = conn.pty;
     const type = bytes[0];
-    const entry = { stream: conn.id, id: conn.terminal ?? null, kind: undefined, bytes: bytes.length - 1, at: now(), appliedAt: null, application: null, outcome: 'received' };
+    const entry = {
+      stream: conn.id,
+      id: conn.terminal ?? null,
+      kind: undefined,
+      bytes: bytes.length - 1,
+      at: now(),
+      appliedAt: null,
+      application: null,
+      outcome: 'received',
+    };
     log.frames.push(entry);
     const typing = pty !== null && pty.holder === conn && !conn.displaced;
     switch (type) {
       case FRAME.input: {
         entry.kind = 'write';
-        if (bytes.length - 1 > limits.channel_max_input_bytes) return protocolError(conn, 'input too long');
+        if (bytes.length - 1 > limits.channel_max_input_bytes)
+          return protocolError(conn, 'input too long');
         if (bytes.length === 1) {
           entry.outcome = 'applied';
           return undefined;
@@ -1649,24 +2042,30 @@ export function createHost(options = {}) {
         const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const cols = view.getUint16(1);
         const rows = view.getUint16(3);
-        if (cols < 1 || rows < 1 || cols > limits.max_dimension || rows > limits.max_dimension) return protocolError(conn, 'resize range');
+        if (cols < 1 || rows < 1 || cols > limits.max_dimension || rows > limits.max_dimension)
+          return protocolError(conn, 'resize range');
         if (!typing) {
           entry.outcome = 'refused';
           return undefined;
         }
 
-        applyFrame(entry, () => {
-          log.resizes.push({ stream: conn.id, id: pty.id, rows, cols, at: performance.now() });
-          // `faults.resizeIgnored`: the host takes the frame and the pty keeps its size.
-          if (faults.resizeIgnored) return 'ignored';
-          // A program that is given the size it has draws nothing (vim does not): only a change makes it draw again.
-          const changed = pty.rows !== rows || pty.cols !== cols;
-          pty.rows = rows;
-          pty.cols = cols;
-          pty.ptyCols = faults.sizeOff ? cols + 1 : cols;
-          pty.ring.resize(cols, rows);
-          if (changed && pty.program !== undefined) frame(pty);
-        }, () => pty.holder === conn && !conn.displaced, conn);
+        applyFrame(
+          entry,
+          () => {
+            log.resizes.push({ stream: conn.id, id: pty.id, rows, cols, at: performance.now() });
+            // `faults.resizeIgnored`: the host takes the frame and the pty keeps its size.
+            if (faults.resizeIgnored) return 'ignored';
+            // A program that is given the size it has draws nothing (vim does not): only a change makes it draw again.
+            const changed = pty.rows !== rows || pty.cols !== cols;
+            pty.rows = rows;
+            pty.cols = cols;
+            pty.ptyCols = faults.sizeOff ? cols + 1 : cols;
+            pty.ring.resize(cols, rows);
+            if (changed && pty.program !== undefined) frame(pty);
+          },
+          () => pty.holder === conn && !conn.displaced,
+          conn,
+        );
         return undefined;
       }
 
@@ -1675,9 +2074,19 @@ export function createHost(options = {}) {
         if (bytes.length !== 5) return protocolError(conn, 'ack size');
         const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1);
         entry.n = n;
-        log.acks.push({ stream: conn.id, id: conn.terminal ?? null, bytes: n, attachesAt: log.attaches.length, at: now() });
+        log.acks.push({
+          stream: conn.id,
+          id: conn.terminal ?? null,
+          bytes: n,
+          attachesAt: log.attaches.length,
+          at: now(),
+        });
         // An acknowledgement of a stream that does not hold the terminal counts for nothing (`faults.acksStale`: the host credits it to whoever holds the terminal now).
-        const target = typing ? conn : faults.acksStale && conn.terminal !== undefined ? ptys.get(conn.terminal)?.holder : undefined;
+        const target = typing
+          ? conn
+          : faults.acksStale && conn.terminal !== undefined
+            ? ptys.get(conn.terminal)?.holder
+            : undefined;
         if (target === undefined || target === null || target.pty === null) {
           entry.outcome = 'refused';
           return undefined;
@@ -1770,7 +2179,7 @@ export function createHost(options = {}) {
 
       const result = apply();
       entry.appliedAt = performance.now();
-      entry.application = (order += 1);
+      entry.application = order += 1;
       entry.outcome = result ?? 'applied';
     };
 
@@ -1806,7 +2215,14 @@ export function createHost(options = {}) {
   }
 
   /** The host is slow to apply the next `next` frames of any stream, for `ms` milliseconds: the frames behind them wait, in the order they came. */
-  const lag = { conns: new Set(), next: 0, ms: 0, queue: undefined, release: undefined, timer: undefined };
+  const lag = {
+    conns: new Set(),
+    next: 0,
+    ms: 0,
+    queue: undefined,
+    release: undefined,
+    timer: undefined,
+  };
 
   /**
    * Opens a stream. `deliver` takes each frame the host sends, in order; `onClosed` is called once, when the stream is over however it ended. Answers `{ id, send(frame), close() }`: `send` is a frame of the page, in order, and `close` is the page
@@ -1814,7 +2230,28 @@ export function createHost(options = {}) {
    */
   function openStream(deliver_, onClosed = () => undefined) {
     streamSerial += 1;
-    const conn = { progressAt: 0, id: streamSerial, deliver: deliver_, onClosed, over: false, pty: null, terminal: undefined, cursor: 0, replayEnd: 0, begun: 0, acked: 0, explicit: false, displaced: false, held: false, sending: false, attached: false, watched: null, told: 0, known: false, w: { admitted: 0, applied: 0 } };
+    const conn = {
+      progressAt: 0,
+      id: streamSerial,
+      deliver: deliver_,
+      onClosed,
+      over: false,
+      pty: null,
+      terminal: undefined,
+      cursor: 0,
+      replayEnd: 0,
+      begun: 0,
+      acked: 0,
+      explicit: false,
+      displaced: false,
+      held: false,
+      sending: false,
+      attached: false,
+      watched: null,
+      told: 0,
+      known: false,
+      w: { admitted: 0, applied: 0 },
+    };
     conns.add(conn);
     log.streams.push({ id: conn.id, at: now() });
     return {
@@ -1822,7 +2259,8 @@ export function createHost(options = {}) {
       send: (frame) => {
         // `faults.acksStale`: an acknowledgement that was in flight when its stream was replaced still reaches the host, which credits it to whoever holds the terminal now.
         if (conn.over) {
-          if (faults.acksStale && frame[0] === FRAME.ack) frameOf(conn, frame instanceof Uint8Array ? frame : new Uint8Array(frame));
+          if (faults.acksStale && frame[0] === FRAME.ack)
+            frameOf(conn, frame instanceof Uint8Array ? frame : new Uint8Array(frame));
           return;
         }
 
@@ -1868,21 +2306,41 @@ export function createHost(options = {}) {
   const create = (options_, launch = {}) => {
     if (fail === 'shell-unavailable') {
       log.refused.push(options_.id);
-      throw refusal('omniview:terminal/shell-unavailable', 'Shell not found', 422, faults.codeLess ? undefined : 'SHELL_UNAVAILABLE', 'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none/zsh": not found; /bin/bash: not found; /bin/sh: not found');
+      throw refusal(
+        'omniview:terminal/shell-unavailable',
+        'Shell not found',
+        422,
+        faults.codeLess ? undefined : 'SHELL_UNAVAILABLE',
+        'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none/zsh": not found; /bin/bash: not found; /bin/sh: not found',
+      );
     }
 
     if (fail === 'start') {
       log.refused.push(options_.id);
-      throw refusal('omniview:terminal/start-failed', 'Terminal failed to start', 500, faults.startTyped ? 'SHELL_UNAVAILABLE' : 'START_FAILED', 'failed to start the terminal: the pty could not be opened');
+      throw refusal(
+        'omniview:terminal/start-failed',
+        'Terminal failed to start',
+        500,
+        faults.startTyped ? 'SHELL_UNAVAILABLE' : 'START_FAILED',
+        'failed to start the terminal: the pty could not be opened',
+      );
     }
 
-    if (launch.channel !== true) throw invalid('channel', 'a terminal of this host is made with launch.channel');
-    if (ptys.has(options_.id)) throw refusal('omniview:resource/conflict', 'Already exists', 409, 'ALREADY_EXISTS', `A terminal session with id "${options_.id}" exists.`);
+    if (ptys.has(options_.id))
+      throw refusal(
+        'omniview:resource/conflict',
+        'Already exists',
+        409,
+        'ALREADY_EXISTS',
+        `A terminal session with id "${options_.id}" exists.`,
+      );
     const lease = launch.lease_ms ?? 0;
-    if (typeof lease !== 'number' || lease < 0 || lease > LIMITS.lease_max_ms) throw invalid('lease_ms', 'a lease is 0 to 1,800,000 ms');
+    if (typeof lease !== 'number' || lease < 0 || lease > LIMITS.lease_max_ms)
+      throw invalid('lease_ms', 'a lease is 0 to 1,800,000 ms');
     const cols = launch.cols ?? 80;
     const rows = launch.rows ?? 24;
-    if (!(cols >= 1 && cols <= 1000 && rows >= 1 && rows <= 1000)) throw invalid('cols', 'a size is 1 to 1,000 cells');
+    if (!(cols >= 1 && cols <= 1000 && rows >= 1 && rows <= 1000))
+      throw invalid('cols', 'a size is 1 to 1,000 cells');
     serial += 1;
     const cap = newCapability();
     // The session's secret: made for a terminal whose shell has the integration, which prints it inside its own marks. It is in nothing the host says.
@@ -1946,26 +2404,51 @@ export function createHost(options = {}) {
   const resolveLink = (pty, rowDirectory, text) => {
     log.resolves.push({ rowDirectory, text });
     if (pty === undefined) throw gone();
-    const known = new Set([pty.cwd, ...(pty.ring.markScanner?.commands ?? []).filter((record) => record.cwdTrust === 'nonce' && record.cwd !== '').map((record) => record.cwd)]);
-    if (rowDirectory !== '' && !known.has(rowDirectory) && !faults.rowDirectoryIgnored) return { kind: 'unknown', reason: 'unvouched' };
+    const known = new Set([
+      pty.cwd,
+      ...(pty.ring.markScanner?.commands ?? [])
+        .filter((record) => record.cwdTrust === 'nonce' && record.cwd !== '')
+        .map((record) => record.cwd),
+    ]);
+    if (rowDirectory !== '' && !known.has(rowDirectory) && !faults.rowDirectoryIgnored)
+      return { kind: 'unknown', reason: 'unvouched' };
     const dir = rowDirectory === '' || faults.rowDirectoryIgnored ? pty.cwd : rowDirectory;
     const shape = /^"?(.*?)"?(?:,? line (\d+)|:(\d+)(?::(\d+))?)?$/.exec(text);
     const path = shape?.[1] ?? text;
     const line = shape?.[2] ?? shape?.[3];
     const col = shape?.[4];
-    if (text.includes('://') || (!faults.resolveAny && !(options.tree?.[dir] ?? []).includes(path))) return { kind: 'unknown', reason: 'not-found' };
-    return { kind: 'file', path: `${dir}/${path}`, ...(line === undefined ? {} : { line: Number(line) }), ...(col === undefined ? {} : { col: Number(col) }) };
+    if (text.includes('://') || (!faults.resolveAny && !(options.tree?.[dir] ?? []).includes(path)))
+      return { kind: 'unknown', reason: 'not-found' };
+    return {
+      kind: 'file',
+      path: `${dir}/${path}`,
+      ...(line === undefined ? {} : { line: Number(line) }),
+      ...(col === undefined ? {} : { col: Number(col) }),
+    };
   };
 
   const busyOf = (pty) => {
     if (faults.busyIdle) return { state: 'idle', cause: 'idle' };
-    if (busyMode === 'unknown') return faults.unknownIdle ? { state: 'idle', cause: 'idle' } : { state: 'unknown', reason: 'query-failed' };
+    if (busyMode === 'unknown')
+      return faults.unknownIdle
+        ? { state: 'idle', cause: 'idle' }
+        : { state: 'unknown', reason: 'query-failed' };
     // The shell holds the foreground and has jobs below it (`?busy=stopped`: vim after `:stop`; `?busy=jobs`: two in the background; `?busy=mixed`: three, one of them stopped): the host counts them and says so.
-    if (busyMode === 'stopped') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', name: 'vim', jobs: 1, stopped: 1 };
-    if (busyMode === 'jobs') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', jobs: 2, stopped: 0 };
-    if (busyMode === 'mixed') return faults.childrenIdle ? { state: 'idle', cause: 'idle' } : { state: 'busy', cause: 'children', jobs: 3, stopped: 1 };
+    if (busyMode === 'stopped')
+      return faults.childrenIdle
+        ? { state: 'idle', cause: 'idle' }
+        : { state: 'busy', cause: 'children', name: 'vim', jobs: 1, stopped: 1 };
+    if (busyMode === 'jobs')
+      return faults.childrenIdle
+        ? { state: 'idle', cause: 'idle' }
+        : { state: 'busy', cause: 'children', jobs: 2, stopped: 0 };
+    if (busyMode === 'mixed')
+      return faults.childrenIdle
+        ? { state: 'idle', cause: 'idle' }
+        : { state: 'busy', cause: 'children', jobs: 3, stopped: 1 };
     if (faults.busyAlways) return { state: 'busy', cause: 'foreground', pgid: 4242, name: 'sleep' };
-    if (pty.program !== undefined) return { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.program.name };
+    if (pty.program !== undefined)
+      return { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.program.name };
     if (pty.job === undefined) {
       // The shell holds the foreground: a command that it said it started and has not ended is running all the same (a builtin loop), on the shell's word and only with the nonce's proof of its line.
       const running = pty.ring.markScanner?.running();
@@ -1974,7 +2457,9 @@ export function createHost(options = {}) {
       return { state: 'busy', cause: 'command' };
     }
 
-    return faults.busyNameless ? { state: 'busy', cause: 'foreground', pgid: 4242 } : { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.job.name };
+    return faults.busyNameless
+      ? { state: 'busy', cause: 'foreground', pgid: 4242 }
+      : { state: 'busy', cause: 'foreground', pgid: 4242, name: pty.job.name };
   };
 
   /** The record of the commands the shell's integration told of (`terminal.Commands`): newest 512, oldest first, with the offsets of their output. A terminal with no integration has none. */
@@ -1995,7 +2480,9 @@ export function createHost(options = {}) {
         command_trust: record.lineTrust,
         ...(record.cwdTrust === 'nonce' && record.cwd !== '' ? { cwd: record.cwd } : {}),
         cwd_trust: record.cwdTrust,
-        ...(record.state === 'ended' && record.exit !== undefined ? { exit_code: record.exit } : {}),
+        ...(record.state === 'ended' && record.exit !== undefined
+          ? { exit_code: record.exit }
+          : {}),
         ...(record.startedMs === 0 ? {} : { started_unix_ms: record.startedMs }),
         ...(record.endedMs === 0 ? {} : { ended_unix_ms: record.endedMs }),
         prompt_offset: record.promptOffset,
@@ -2024,14 +2511,28 @@ export function createHost(options = {}) {
   const ghosts = new Map();
 
   const list = (caps) => {
-    if (!Array.isArray(caps) || caps.length > 1024) throw invalid('capabilities', 'at most 1,024 capabilities');
+    if (!Array.isArray(caps) || caps.length > 1024)
+      throw invalid('capabilities', 'at most 1,024 capabilities');
     const answer = [];
     for (const cap of caps) {
       const pty = find(cap);
       const end = kept.get(cap);
       if (pty !== undefined) answer.push(listed(pty));
       else if (end !== undefined) {
-        answer.push({ id: end.id, created_at: end.createdAt, pid: end.pid, shell: { path: `/bin/${shell}`, name: shell }, labels: {}, params: {}, size: end.size, attached: false, next_offset: end.ring.end, replay_start: end.ring.start, lease_expires_unix_ms: end.expires, ...(faults.tombstoneUnmarked ? {} : { ended: end.end }) });
+        answer.push({
+          id: end.id,
+          created_at: end.createdAt,
+          pid: end.pid,
+          shell: { path: `/bin/${shell}`, name: shell },
+          labels: {},
+          params: {},
+          size: end.size,
+          attached: false,
+          next_offset: end.ring.end,
+          replay_start: end.ring.start,
+          lease_expires_unix_ms: end.expires,
+          ...(faults.tombstoneUnmarked ? {} : { ended: end.end }),
+        });
       } else if (faults.listGhost && ghosts.has(cap)) answer.push(ghosts.get(cap));
     }
 
@@ -2101,7 +2602,14 @@ export function createHost(options = {}) {
 
       case 'ListChannelTerminals': {
         const answer = list(args[0]);
-        log.lists.push({ asked: args[0].length, listed: answer.map((item) => ({ id: item.id, attached: item.attached, ended: item.ended !== undefined })) });
+        log.lists.push({
+          asked: args[0].length,
+          listed: answer.map((item) => ({
+            id: item.id,
+            attached: item.attached,
+            ended: item.ended !== undefined,
+          })),
+        });
         return answer;
       }
 
@@ -2112,7 +2620,13 @@ export function createHost(options = {}) {
         slots.set(args[0], { ...slots.get(args[0]), [args[1]]: args[2] });
         return undefined;
       default:
-        throw refusal('omniview:resource/invalid-request', 'Unknown call', 400, 'INVALID_REQUEST', `${method} is not a call of the fixture's host`);
+        throw refusal(
+          'omniview:resource/invalid-request',
+          'Unknown call',
+          400,
+          'INVALID_REQUEST',
+          `${method} is not a call of the fixture's host`,
+        );
     }
   };
 
@@ -2143,7 +2657,12 @@ export function createHost(options = {}) {
     call,
     openStream,
     /** The streams that are open now, and which terminal each holds. */
-    streams: () => [...conns].map((conn) => ({ id: conn.id, terminal: conn.pty?.id ?? null, holder: conn.pty !== null && conn.pty.holder === conn })),
+    streams: () =>
+      [...conns].map((conn) => ({
+        id: conn.id,
+        terminal: conn.pty?.id ?? null,
+        holder: conn.pty !== null && conn.pty.holder === conn,
+      })),
     /**
      * The `ready` of the NEXT attach to the terminal `id` is held until `release` is called: the host takes the terminal over at once, as it does, and the page that attached goes on waiting for its answer (it is reattaching). `held()` says
      * whether the attach has arrived and its answer is being held. The hold is for one attach.
@@ -2245,7 +2764,8 @@ export function createHost(options = {}) {
     /** The capability of a terminal, for a probe that checks where it was put: the host itself never says it again. */
     capabilityOf: (id) => ptyOf(id).cap,
     /** The ends the host keeps, by terminal. */
-    keptEnds: () => [...kept.values()].map((entry) => ({ id: entry.id, end: entry.end, expires: entry.expires })),
+    keptEnds: () =>
+      [...kept.values()].map((entry) => ({ id: entry.id, end: entry.end, expires: entry.expires })),
     state: (id) => {
       const pty = ptys.get(id);
       if (pty === undefined) return undefined;

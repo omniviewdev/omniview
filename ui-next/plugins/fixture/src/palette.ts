@@ -1,5 +1,11 @@
 import type { IconName } from '@omniviewdev/kit';
-import type { PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PaletteProviderV1,
+  PaletteRowV1,
+  PaletteSearchProviderV1,
+  PaletteV1,
+  RouteV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { ITEMS } from './items';
 
 // The fixture's palette contribution (C1c): the providers a plugin brings to the command palette, as small as they can be and still be the real thing. One `match` provider offers the plugin's own pages and its one
@@ -36,7 +42,8 @@ type Control = Partial<Record<'quick' | 'slow' | 'big', Partial<Costs>>> & {
   commands: unknown[];
 };
 
-const isControl = (value: unknown): value is Control => typeof value === 'object' && value !== null && 'stats' in value && 'commands' in value;
+const isControl = (value: unknown): value is Control =>
+  typeof value === 'object' && value !== null && 'stats' in value && 'commands' in value;
 
 /** The control a check made, or `undefined` while none did. */
 const controlOf = (): Control | undefined => {
@@ -44,7 +51,8 @@ const controlOf = (): Control | undefined => {
   return isControl(found) ? found : undefined;
 };
 
-const statOf = (control: Control, key: string): Stat => (control.stats[key] ??= { calls: 0, aborted: 0, answered: 0, active: 0 });
+const statOf = (control: Control, key: string): Stat =>
+  (control.stats[key] ??= { calls: 0, aborted: 0, answered: 0, active: 0 });
 
 /** Waits `ms`, and, when `signal` is given, stops waiting (rejecting) the moment it aborts: a provider that hears its signal. */
 async function wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
@@ -81,25 +89,45 @@ const DEFAULTS: Readonly<Record<Named, Costs>> = {
   big: { delay: 0, size: 0, fail: '', spin: false, listen: true },
 };
 
-const SECTIONS: Readonly<Record<Named, string>> = { quick: 'Items', slow: 'Slow items', big: 'Bulk items' };
+const SECTIONS: Readonly<Record<Named, string>> = {
+  quick: 'Items',
+  slow: 'Slow items',
+  big: 'Bulk items',
+};
 
 /** The rows of the items whose name holds `query`, as resources of the plugin: the detail page of each. */
 function itemRows(query: string, size: number, route: (name: string) => RouteV1): PaletteRowV1[] {
   const wanted = query.trim().toLowerCase();
   return ITEMS.filter((item) => item.name.includes(wanted))
     .slice(0, size)
-    .map((item) => ({ id: `item:${item.name}`, label: item.name, secondary: `Item · ${item.group}`, icon: 'box', route: route(item.name) }));
+    .map((item) => ({
+      id: `item:${item.name}`,
+      label: item.name,
+      secondary: `Item · ${item.group}`,
+      icon: 'box',
+      route: route(item.name),
+    }));
 }
 
 /** `size` rows that are all answers to `query`: the answer of a provider that has far more than the palette will show. */
 function bulkRows(query: string, size: number, route: (name: string) => RouteV1): PaletteRowV1[] {
   return Array.from({ length: size }, (_, index) => {
     const number = String(index).padStart(4, '0');
-    return { id: `bulk:${number}`, label: `${query.trim()} ${number}`, secondary: 'Bulk', icon: 'box', route: route(`bulk-${number}`) };
+    return {
+      id: `bulk:${number}`,
+      label: `${query.trim()} ${number}`,
+      secondary: 'Bulk',
+      icon: 'box',
+      route: route(`bulk-${number}`),
+    };
   });
 }
 
-function searchOf(owner: string, name: Named, route: (name: string) => RouteV1): PaletteSearchProviderV1 {
+function searchOf(
+  owner: string,
+  name: Named,
+  route: (name: string) => RouteV1,
+): PaletteSearchProviderV1 {
   return {
     kind: 'search',
     section: SECTIONS[name],
@@ -146,11 +174,17 @@ function searchOf(owner: string, name: Named, route: (name: string) => RouteV1):
           return 7 as never;
         }
 
-        const rows = name === 'big' ? bulkRows(query, costs.size, route) : itemRows(query, costs.size, route);
+        const rows =
+          name === 'big' ? bulkRows(query, costs.size, route) : itemRows(query, costs.size, route);
         stat.answered += 1;
         // A row the host must leave out, with a problem for this provider: a glyph the kit does not have.
         const notAGlyph: IconName = 'no-such-glyph' as IconName;
-        return costs.fail === 'rows' ? [...rows, { id: 'bad', label: 'Not valid', icon: notAGlyph, route: route('orders-api') }] : rows;
+        return costs.fail === 'rows'
+          ? [
+              ...rows,
+              { id: 'bad', label: 'Not valid', icon: notAGlyph, route: route('orders-api') },
+            ]
+          : rows;
       } finally {
         finished = true;
         stat.active -= 1;
@@ -164,15 +198,33 @@ function searchOf(owner: string, name: Named, route: (name: string) => RouteV1):
  * The fixture's `palette` member, for the plugin called `owner` in the stats (two plugins are built from one source, so they are told apart by their rail label). `detail` is the route of an item's page and `list` the route of the
  * plugin's list page: the host's own probe fixture has pages of its own, and names them here.
  */
-export function createFixturePalette(owner: string, detail: (name: string) => RouteV1, list: RouteV1): PaletteV1 {
+export function createFixturePalette(
+  owner: string,
+  detail: (name: string) => RouteV1,
+  list: RouteV1,
+): PaletteV1 {
   const providers: Record<string, PaletteProviderV1> = {
     pages: {
       kind: 'match',
       section: 'Fixture pages',
       supports: () => controlOf() !== undefined,
       match: () => [
-        { id: 'list', label: 'Fixture list', secondary: 'Everything in one place', keywords: 'catalogue', icon: 'layers', route: list },
-        { id: 'reset', label: 'Reset fixture counters', secondary: 'Command', keywords: 'clear', icon: 'refresh', command: { id: 'reset', arg: { owner } } },
+        {
+          id: 'list',
+          label: 'Fixture list',
+          secondary: 'Everything in one place',
+          keywords: 'catalogue',
+          icon: 'layers',
+          route: list,
+        },
+        {
+          id: 'reset',
+          label: 'Reset fixture counters',
+          secondary: 'Command',
+          keywords: 'clear',
+          icon: 'refresh',
+          command: { id: 'reset', arg: { owner } },
+        },
       ],
     },
     quick: searchOf(owner, 'quick', detail),
@@ -184,7 +236,11 @@ export function createFixturePalette(owner: string, detail: (name: string) => Ro
     commands: {
       reset: {
         run: (arg, context) => {
-          controlOf()?.commands.push({ arg, plugin: context.plugin, panel: context.panel !== undefined });
+          controlOf()?.commands.push({
+            arg,
+            plugin: context.plugin,
+            panel: context.panel !== undefined,
+          });
         },
       },
     },

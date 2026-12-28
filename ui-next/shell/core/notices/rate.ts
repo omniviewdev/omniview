@@ -20,7 +20,9 @@ export type Rate = {
   readonly size: () => number;
 };
 
-export function createRate(limits: { readonly perSecond: number; readonly perMinute: number } = LIMITS): Rate {
+export function createRate(
+  limits: { readonly perSecond: number; readonly perMinute: number } = LIMITS,
+): Rate {
   const sources = new Map<string, Slots>();
 
   return {
@@ -29,7 +31,10 @@ export function createRate(limits: { readonly perSecond: number; readonly perMin
       const slot = second % SLOTS;
       let slots = sources.get(source);
       if (slots === undefined) {
-        slots = { seconds: Array.from({ length: SLOTS }, () => Number.NEGATIVE_INFINITY), counts: Array.from({ length: SLOTS }, () => 0) };
+        slots = {
+          seconds: Array.from({ length: SLOTS }, () => Number.NEGATIVE_INFINITY),
+          counts: Array.from({ length: SLOTS }, () => 0),
+        };
         sources.set(source, slots);
       }
 

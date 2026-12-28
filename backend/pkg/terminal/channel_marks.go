@@ -157,7 +157,7 @@ func commandOf(rec marks.Record) Command {
 	return c
 }
 
-// ChannelCommands reads the record of a channel terminal: the commands the shell's integration told of, with their offsets.
+// ChannelCommands reads the record of a terminal: the commands the shell's integration told of, with their offsets.
 func (m *Manager) ChannelCommands(presented string) (Commands, error) {
 	s, err := m.liveByCapability(presented)
 	if err != nil {

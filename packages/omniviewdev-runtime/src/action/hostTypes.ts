@@ -3,16 +3,18 @@ import type { AppError } from '../errors/types';
 import type { AccessRoute, ActionRequest, ResourceReference, Value } from '../resource/v2/domain';
 
 /** With no resource target, a nonempty route selects connection scope and an empty one selects plugin scope. */
-export type HostActionRequest = ActionRequest | (
-  Omit<ActionRequest, 'reference' | 'typeTarget'> & { reference?: never; typeTarget?: never }
-);
+export type HostActionRequest =
+  | ActionRequest
+  | (Omit<ActionRequest, 'reference' | 'typeTarget'> & { reference?: never; typeTarget?: never });
 
 type CatalogTracked = {
   /** Identifies the window's catalog observation, never authorizes the action. */
   readonly catalogToken?: string;
 };
 
-export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest } & CatalogTracked;
+export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & {
+  request: HostActionRequest;
+} & CatalogTracked;
 
 export interface BulkActionRequest extends CatalogTracked {
   readonly requests: readonly ActionRequest[];
@@ -85,7 +87,12 @@ export type ActionQuestion = {
   /** The host asks in a window of its own: this one draws nothing, and sends the question's id back at once. */
   readonly apart?: boolean;
   /** What the action is given that the title does not say: values the person did not enter. */
-  readonly given?: readonly { readonly name: string; readonly value: string; readonly label?: string; readonly default?: boolean }[];
+  readonly given?: readonly {
+    readonly name: string;
+    readonly value: string;
+    readonly label?: string;
+    readonly default?: boolean;
+  }[];
 };
 
 /** The person's yes to a run: `ask` puts the host's question to them, and `reviewed` says that the press that made the call was it already (the button of a form or of a review sheet). */

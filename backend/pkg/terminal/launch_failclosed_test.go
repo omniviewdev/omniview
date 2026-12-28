@@ -70,8 +70,8 @@ func TestLaunchHelperProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := newChunkSink()
-	m := NewManager(ctx, logging.NewNop(), sink)
-	info, err := m.Start(Options{Command: []string{sh(t), "-c", "env"}}, nil)
+	m := watchWith(NewManager(ctx, logging.NewNop()), sink)
+	info, err := m.Start(Options{Command: []string{sh(t), "-c", "env"}})
 	if err != nil {
 		outcome.StartError = err.Error()
 		var app *apperror.AppError
@@ -138,7 +138,7 @@ func TestNoShellStartsWhenTheLaunchEnvironmentWasNeverRecorded(t *testing.T) {
 func TestTheUnrecordedLaunchEnvironmentRefusalIsATypedProblemAndStartsNothing(t *testing.T) {
 	m, rec := newTestManager(t)
 	m.base = func() ([]string, error) { return nil, shellenv.ErrLaunchEnvironmentUnrecorded }
-	_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 30"}}, nil)
+	_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 30"}})
 	require.ErrorIs(t, err, shellenv.ErrLaunchEnvironmentUnrecorded)
 	app := appErr(t, err)
 	assert.Equal(t, "LAUNCH_ENVIRONMENT_UNRECORDED", app.Code)

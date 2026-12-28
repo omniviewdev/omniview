@@ -40,7 +40,13 @@ describe('Text', () => {
   it('passes data-* attributes through and nothing else', () => {
     // A cast stands for plain JavaScript, which types cannot stop.
     const Loose = Text as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, onClick: () => undefined, id: 'x' };
+    const loose: Record<string, unknown> = {
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      onClick: () => undefined,
+      id: 'x',
+    };
     render(<Loose {...loose}>Closed</Loose>);
     const element = screen.getByTestId('probe');
     expect(element.getAttribute('class')).not.toContain('restyled');

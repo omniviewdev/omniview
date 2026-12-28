@@ -1,8 +1,19 @@
-import { ChipRow, LinkProvider, ResourceChip, type ChipRowItem, type IconName, type LinkHandler, type LinkTarget, type PageLinkTarget } from '@omniviewdev/kit';
+import {
+  ChipRow,
+  LinkProvider,
+  ResourceChip,
+  type ChipRowItem,
+  type IconName,
+  type LinkHandler,
+  type LinkTarget,
+  type PageLinkTarget,
+} from '@omniviewdev/kit';
 import styles from './ChipRow.examples.module.css';
 
 const hrefOf = (target: PageLinkTarget) => {
-  const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
+  const params = Object.entries<string>(target.params ?? {}).map(
+    ([key, value]) => `${key}=${value}`,
+  );
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };
 
@@ -23,7 +34,11 @@ const chip = (kind: string, name: string, icon: IconName, to?: LinkTarget): Chip
 const OWNERS: readonly ChipRowItem[] = [
   chip('Process', 'indexer', 'activity', { page: 'processes', params: { name: 'indexer' } }),
   chip('Library', 'libcrypto', 'blocks', { page: 'libraries', params: { name: 'libcrypto' } }),
-  { key: 'memory', label: 'Shared memory', node: <span className={styles.fact}>Shared memory</span> },
+  {
+    key: 'memory',
+    label: 'Shared memory',
+    node: <span className={styles.fact}>Shared memory</span>,
+  },
   chip('Account', 'Token', 'shield-check', { page: 'accounts', params: { name: 'root' } }),
 ];
 
@@ -49,7 +64,14 @@ export const Overflowing = () => (
 export const OneLongChip = () => (
   <div className={styles.tight}>
     <LinkProvider handler={QUIET}>
-      <ChipRow items={[chip('Process', 'quarterly-report-for-the-reconciliation-team-7x5nx', 'activity', { page: 'processes', params: { name: 'quarterly-report' } })]} />
+      <ChipRow
+        items={[
+          chip('Process', 'quarterly-report-for-the-reconciliation-team-7x5nx', 'activity', {
+            page: 'processes',
+            params: { name: 'quarterly-report' },
+          }),
+        ]}
+      />
     </LinkProvider>
   </div>
 );

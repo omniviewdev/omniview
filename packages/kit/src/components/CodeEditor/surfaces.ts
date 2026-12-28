@@ -16,7 +16,8 @@ export type Surface = Pick<CodeEditorProps, 'hover' | 'signature'> & {
 /** Editors in one workspace may lease the same model. The last attachment
  * answers until it leaves, then the previous live editor takes over. */
 const surfaces = new WeakMap<editor.ITextModel, Surface[]>();
-export const surfaceOf = (model: editor.ITextModel): Surface | undefined => surfaces.get(model)?.at(-1);
+export const surfaceOf = (model: editor.ITextModel): Surface | undefined =>
+  surfaces.get(model)?.at(-1);
 
 /** Lets the language providers ask the editor holding `model` for its caller's current help. Answers how to let go. */
 export function attachSurface(model: editor.ITextModel, surface: Surface): () => void {
@@ -32,12 +33,16 @@ export function attachSurface(model: editor.ITextModel, surface: Surface): () =>
 }
 
 /** The YAML service writes the default of a schema after a name. This is its provider for an editor that writes only what was chosen, and the service's own for the others. */
-export function choosing(provider: languages.CompletionItemProvider): languages.CompletionItemProvider {
+export function choosing(
+  provider: languages.CompletionItemProvider,
+): languages.CompletionItemProvider {
   return {
     ...provider,
     async provideCompletionItems(model, position, context, token) {
       const list = await provider.provideCompletionItems(model, position, context, token);
-      return list && surfaceOf(model)?.chosen?.() ? { ...list, suggestions: list.suggestions.flatMap((item) => nameOnly(item) ?? []) } : list;
+      return list && surfaceOf(model)?.chosen?.()
+        ? { ...list, suggestions: list.suggestions.flatMap((item) => nameOnly(item) ?? []) }
+        : list;
     },
   };
 }

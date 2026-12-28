@@ -4,7 +4,7 @@
 // The window the host runs in decides the route (plugins/host/PluginHost.tsx). The browser (server mode) saves a file as a download: the parts become one Blob (each part is encoded into it as it comes, so the strings are not kept), an object
 // address is followed by an anchor that carries the file's name, and the address is let go a while later. The native window's web view handles no download by itself (Wails 3.1.0 sets no download delegate on macOS), so its route asks the host's
 // save dialog (`AppService.SaveFileDialog`) for a path and writes the file with the host's one write (`AppService.WriteFileContent`), which takes the whole text of a file in one call and replaces the file: the parts are joined, and that is why the
-// route refuses, before it shows the dialog, a file over a bound (`NATIVE_SAVE_MAX_CHARS`). A write that takes a file a part at a time (open, append, close) behind the save dialog belongs to the backend catalog of docs/ui-next/status/LOGS-MS.md;
+// route refuses, before it shows the dialog, a file over a bound (`NATIVE_SAVE_MAX_CHARS`). A write that takes a file a part at a time (open, append, close) behind the save dialog is still missing from the host;
 // until the host has it, this is the native route.
 
 /** The file being written: each part in order, then the end, or the word that the write failed. */
@@ -21,7 +21,11 @@ export type FileSink = {
  * Makes the sink of a file with this name and this type. `size` says about how many characters the file will have: a route that must know before it begins (a dialog that comes first, a write that takes the file whole) asks it, and it reads
  * every row, so a route that has no use for it does not. The person closing the dialog is no failure: the route answers no sink, and nothing is said of it. A route that cannot save the file rejects, with the reason as one sentence for the note.
  */
-export type SaveRoute = (name: string, type: string, size: () => number) => Promise<FileSink | undefined>;
+export type SaveRoute = (
+  name: string,
+  type: string,
+  size: () => number,
+) => Promise<FileSink | undefined>;
 
 /** How long the object address of a download lives after the click, in ms: a browser may start the download after the click that asked for it. */
 const REVOKE_AFTER_MS = 30_000;
@@ -91,21 +95,30 @@ function filtersOf(name: string): SaveDialog['filters'] {
   }
 
   const extension = name.slice(dot + 1);
-  return [{ displayName: `${extension.toUpperCase()} files (*.${extension})`, pattern: `*.${extension}` }];
+  return [
+    { displayName: `${extension.toUpperCase()} files (*.${extension})`, pattern: `*.${extension}` },
+  ];
 }
 
 /** The name a path ends in, whichever separator the host's platform uses. */
-const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+const baseName = (path: string): string =>
+  path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
 /** The native window's route: the host's save dialog, then the host's one write of the joined parts (see the header). `limit` is the most characters it takes. */
 export function nativeSave(host: NativeSaveHost, limit = NATIVE_SAVE_MAX_CHARS): SaveRoute {
   return async (name, _type, size) => {
     const chars = size();
     if (chars > limit) {
-      throw new Error(`it has about ${chars.toLocaleString('en-US')} characters, and this window can save at most ${limit.toLocaleString('en-US')} in one write`);
+      throw new Error(
+        `it has about ${chars.toLocaleString('en-US')} characters, and this window can save at most ${limit.toLocaleString('en-US')} in one write`,
+      );
     }
 
-    const path = await host.dialog({ title: SAVE_TITLE, defaultFilename: name, filters: filtersOf(name) });
+    const path = await host.dialog({
+      title: SAVE_TITLE,
+      defaultFilename: name,
+      filters: filtersOf(name),
+    });
     if (path === '') {
       return undefined;
     }

@@ -183,7 +183,7 @@ func TestWailsApplicationsKeepPrivateDataOutOfLogs(t *testing.T) {
 			require.Empty(t, handedOptionsFaults(fset, files, path, call), "%s", path)
 		}
 	}
-	require.Equal(t, 4, handedOn, "the host, its hand-over of a second start, the native profile cleanup helper and the isolated consent child each construct one Wails app")
+	require.Equal(t, 5, handedOn, "the host, its question about a failed profile copy, its hand-over of a second start, the native profile cleanup helper and the isolated consent child each construct one Wails app")
 	require.Equal(t, 1, consentCalls, "only the isolated consent child must supply the discard logger")
 }
 

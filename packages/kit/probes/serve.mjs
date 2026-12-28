@@ -21,19 +21,30 @@ export const repo = path.resolve(here, '../../..');
 export function buildUiNext() {
   if (process.env.DIST) return process.env.DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'kit-probe-'));
-  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
+  execFileSync('pnpm', ['exec', 'vite', 'build'], {
+    cwd: repo,
+    env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out },
+    stdio: 'pipe',
+  });
   return out;
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
 
 /**
  * FONT_DELAY_MS=40 holds every font file back by that many milliseconds before it is answered, in every engine: a runner serves a font tens of
  * milliseconds after the request, which a local server hides (a face that is asked for late arrives after the first frame, and what was measured
- * in the fallback face swaps: docs/ui-next/status/1a.4d.md). Every probe that serves the page through this module takes it; unset, files go at once.
+ * in the fallback face swaps). Every probe that serves the page through this module takes it; unset, files go at once.
  * Known: WebKit in the Linux image (mcr.microsoft.com/playwright:v1.64.1-noble, arm64) marks the three faces `error` at the first frame from about
  * 40 ms (5 and 15 ms are fine, macOS WebKit and Chromium everywhere are fine at 40), so `fonts-probe` fails there under this knob; `main`'s own page
- * fails the same way (docs/ui-next/status/1a.3c.md), and CI does not set it.
+ * fails the same way, and CI does not set it.
  */
 const FONT_DELAY_MS = Number(process.env.FONT_DELAY_MS ?? 0);
 
@@ -48,7 +59,8 @@ export function serve(dist) {
     try {
       if (!file.startsWith(root + path.sep)) throw new Error('outside');
       const body = readFileSync(file);
-      if (FONT_DELAY_MS > 0 && file.endsWith('.woff2')) await new Promise((resolve) => setTimeout(resolve, FONT_DELAY_MS));
+      if (FONT_DELAY_MS > 0 && file.endsWith('.woff2'))
+        await new Promise((resolve) => setTimeout(resolve, FONT_DELAY_MS));
       response.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
       response.end(body);
     } catch {

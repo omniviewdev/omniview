@@ -20,16 +20,19 @@ export type ChipRowItem = {
   readonly chrome?: number | undefined;
 };
 
-export type ChipRowProps = {
-  readonly items: readonly ChipRowItem[];
-} & DataAttributes;
+export type ChipRowProps = { readonly items: readonly ChipRowItem[] } & DataAttributes;
 
 /**
  * The run a table column measures for a row of chips: the labels, and the room the chips take beyond them and the gaps between them. A column of `ChipRow`s is as wide as its widest row needs, not as wide as a guess of the
  * chips' edges: `text: (row) => [chipRowRun(items)]`.
  */
 export function chipRowRun(items: ReadonlyArray<Pick<ChipRowItem, 'label' | 'chrome'>>): TextRun {
-  return { text: items.map((item) => item.label).join(''), extra: items.reduce((sum, item) => sum + (item.chrome ?? 0), 0) + GAP * Math.max(0, items.length - 1) };
+  return {
+    text: items.map((item) => item.label).join(''),
+    extra:
+      items.reduce((sum, item) => sum + (item.chrome ?? 0), 0) +
+      GAP * Math.max(0, items.length - 1),
+  };
 }
 
 /**
@@ -45,10 +48,18 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
   const [stale, setStale] = useState(0);
   // The last chip can shrink, and the first never goes into overflow. A lone chip needs no layout read.
   const needsFit = items.length > 1;
-  const measure = needsFit ? `${String(stale)}:${items.map((item) => `${item.key}\u0001${item.label}`).join('\u0000')}` : '';
+  const measure = needsFit
+    ? `${String(stale)}:${items.map((item) => `${item.key}\u0001${item.label}`).join('\u0000')}`
+    : '';
   const box = useRef<HTMLDivElement>(null);
-  const measured = useRef<{ readonly measure: string; readonly widths: readonly number[] }>({ measure: '', widths: [] });
-  const [fit, setFit] = useState<{ readonly measure: string; readonly shown: number }>({ measure: '', shown: 0 });
+  const measured = useRef<{ readonly measure: string; readonly widths: readonly number[] }>({
+    measure: '',
+    widths: [],
+  });
+  const [fit, setFit] = useState<{ readonly measure: string; readonly shown: number }>({
+    measure: '',
+    shown: 0,
+  });
   // A previous group can return after a font change while no observer was attached.
   if (!needsFit && fit.measure !== '') {
     setFit({ measure: '', shown: 0 });
@@ -74,7 +85,11 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
 
     const settle = () => {
       const next = shownOf(measured.current.widths, element.clientWidth);
-      setFit((previous) => (previous.measure === measure && previous.shown === next ? previous : { measure, shown: next }));
+      setFit((previous) =>
+        previous.measure === measure && previous.shown === next
+          ? previous
+          : { measure, shown: next },
+      );
     };
 
     settle();
@@ -121,7 +136,12 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
         const target = entry.target as HTMLElement;
         const known = measured.current.widths[drawn.indexOf(target)];
         const now = target.offsetWidth;
-        if (known !== undefined && (target.getAttribute('data-ov-shrink') === 'true' ? now > known + 1 : Math.abs(now - known) > 1)) {
+        if (
+          known !== undefined &&
+          (target.getAttribute('data-ov-shrink') === 'true'
+            ? now > known + 1
+            : Math.abs(now - known) > 1)
+        ) {
           setStale((count) => count + 1);
           return;
         }
@@ -165,7 +185,12 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
   return (
     <div {...dataAttributes(rest)} ref={box} className={styles.root} data-ov-part="chip-row">
       {items.slice(0, shown).map((item, index) => (
-        <span key={item.key} className={styles.item} data-ov-item="" data-ov-shrink={!measuring && index === shown - 1 ? 'true' : undefined}>
+        <span
+          key={item.key}
+          className={styles.item}
+          data-ov-item=""
+          data-ov-shrink={!measuring && index === shown - 1 ? 'true' : undefined}
+        >
           {item.node}
         </span>
       ))}
@@ -176,7 +201,11 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
           className={styles.more}
           aria-label={`${hidden.length} more: ${labels.join(', ')}`}
           {...dataAttributes(attributes)}
-          {...dataAttributes('data-ov-card-binding' in attributes ? { 'data-ov-card-arrow': 'down', 'data-ov-card-enter': '' } : tip(labels.join('\n')))}
+          {...dataAttributes(
+            'data-ov-card-binding' in attributes
+              ? { 'data-ov-card-arrow': 'down', 'data-ov-card-enter': '' }
+              : tip(labels.join('\n')),
+          )}
         >
           <Chip size="small" tone="neutral">{`+${hidden.length}`}</Chip>
         </button>

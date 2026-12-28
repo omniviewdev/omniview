@@ -30,6 +30,30 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.37.1)
+
+**What broke.** `@omniviewdev/vite-plugin/eslint`, its `viewGuards()` and the `@omniviewdev/vite-plugin/oxlint` export are gone.
+
+**Why.** The guards are part of the package's Oxlint config, which a plugin extends by file path; no second linter is needed. `oxlint.json` holds the rules that find bugs, and `oxlint-strict.json` beside it the host's house style, which a plugin may add.
+
+**Before.**
+
+    // eslint.config.mjs
+    import { viewGuards } from '@omniviewdev/vite-plugin/eslint';
+    export default [/* parser */, viewGuards({ files: ['src/**/*.{jsx,tsx}'] })];
+
+**After.**
+
+    // .oxlintrc.json
+    {
+      "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"],
+      "categories": { "correctness": "error" }
+    }
+
+**Plugin changes.** Take `@omniviewdev/vite-plugin` 0.37.1 or later, the first version with the full config. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later. Add the config above (`extends` takes a file path and does not merge `categories` or `ignorePatterns`) and run `oxlint src`. The config also holds type-aware TypeScript, React and import rules, so expect new findings: turn a rule off under `rules` until the code follows it. A rule named there replaces the published options, also as `warn` or `error`. Tests and stories are exempt from the React rules and the view guards, whatever `rules` says: turn one on for them under `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`; the React Compiler does not read it, so a component or hook that must not be compiled says `'use no memo'`. Remove `viewGuards` and any ESLint script that only ran it. To narrow the guards, turn `plugin-view/*` off under `rules` and on under `overrides`. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: review `oxlint-disable` comments that name a guard.
+
+**First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published. `omniview-plugin-github-actions` only holds a copy of a host workflow as test data.
+
 ### `host/ui-contribution@1`: a connection that waits for a login, and a start that is cancelled (host v0.37.1, in place)
 
 **What broke.** While a start waits for a login, `ConnectionV1.busy` is not set. When a person takes a start back, `ConnectionsHostV1.connect` and `open` answer with `cancelled: true`.

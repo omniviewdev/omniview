@@ -13,10 +13,15 @@ export type PageLayout = NonNullable<ShellRegistration['layout']>;
 export type PageKey = ((tab: PageTab) => string) | undefined;
 
 /** The key a tab's page is drawn under: the host's key for it (by default the tab's place) and the tab's generation, so a reload is another page. */
-export const keyOfPage = (pageKey: PageKey, tab: PageTab): string => `${pageKey?.(tab) ?? tab.location.key}|${String(tab.location.generation)}`;
+export const keyOfPage = (pageKey: PageKey, tab: PageTab): string =>
+  `${pageKey?.(tab) ?? tab.location.key}|${String(tab.location.generation)}`;
 
 /** The page a tab keeps on screen while the one it moved to loads: where it was, the key it was drawn under, and the layout it was drawn in, which it keeps while it is held. */
-export type Held = { readonly key: string; readonly location: Location; readonly layout: PageLayout };
+export type Held = {
+  readonly key: string;
+  readonly location: Location;
+  readonly layout: PageLayout;
+};
 
 /** The page on screen as a render sees it. */
 type Shown = PageTab & { readonly key: string; readonly layout: PageLayout };
@@ -33,7 +38,13 @@ function follow(track: Track, now: Shown): Track {
   const same = track.id === now.id;
   const ordinary = now.location.route.kind !== 'extension-view';
   let held = same && ordinary ? track.held : null;
-  if (same && ordinary && track.key !== now.key && track.location.route !== now.location.route && track.location.route.kind !== 'extension-view') {
+  if (
+    same &&
+    ordinary &&
+    track.key !== now.key &&
+    track.location.route !== now.location.route &&
+    track.location.route.kind !== 'extension-view'
+  ) {
     held ??= { key: track.key, location: track.location, layout: track.layout };
   }
 
@@ -41,7 +52,13 @@ function follow(track: Track, now: Shown): Track {
     held = null;
   }
 
-  return same && held === track.held && track.key === now.key && track.location === now.location && track.layout === now.layout ? track : { ...now, held };
+  return same &&
+    held === track.held &&
+    track.key === now.key &&
+    track.location === now.location &&
+    track.layout === now.layout
+    ? track
+    : { ...now, held };
 }
 
 export type PageHold = {
@@ -58,11 +75,19 @@ export type PageHold = {
  */
 export function usePageHold(store: TabsStore, layout: PageLayout, pageKey: PageKey): PageHold {
   const id = useActiveId(store);
-  const location = useTabsSelector(store, (state) => (id === null ? undefined : store.selectors.location(state, id)));
-  const now = id === null || location === undefined ? null : { id, location, key: keyOfPage(pageKey, { id, location }), layout };
-  const [track, setTrack] = useState<Track | null>(() => (now === null ? null : { ...now, held: null }));
+  const location = useTabsSelector(store, (state) =>
+    id === null ? undefined : store.selectors.location(state, id),
+  );
+  const now =
+    id === null || location === undefined
+      ? null
+      : { id, location, key: keyOfPage(pageKey, { id, location }), layout };
+  const [track, setTrack] = useState<Track | null>(() =>
+    now === null ? null : { ...now, held: null },
+  );
   // The window says what it draws in the render that moves the tab, so the old page is never taken off in a commit of its own: the new page is drawn beside it in the same one (state from a render, `useState`'s own pattern).
-  const tracked = now === null ? null : track === null ? { ...now, held: null } : follow(track, now);
+  const tracked =
+    now === null ? null : track === null ? { ...now, held: null } : follow(track, now);
   if (tracked !== track) {
     setTrack(tracked);
   }
@@ -72,7 +97,7 @@ export function usePageHold(store: TabsStore, layout: PageLayout, pageKey: PageK
     setTrack((before) => (before?.held ? { ...before, held: null } : before));
   }, []);
   // The key of the page that waits. Each has a deadline of its own, from the move to it, which is when its skeleton is due: a page the tab moves to meanwhile replaces the one that waits, and the page that is held stays for `PAGE_HOLD_MS` more.
-  const waiting = held === null ? null : now?.key ?? null;
+  const waiting = held === null ? null : (now?.key ?? null);
   // The profiling build marks the hold on its timeline: `page.hold.start`, and `page.hold.end` with how long it held and whether the deadline ended it (`deadline: 1`) rather than the page settling, the tab hiding or going back.
   useEffect(() => {
     if (waiting === null) {

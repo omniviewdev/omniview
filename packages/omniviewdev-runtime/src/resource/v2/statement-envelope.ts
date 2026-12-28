@@ -12,7 +12,11 @@ export const ENVELOPE_VERSION = 3;
  * A time of a state that the history noticed only after a gap in what it observed: the state began (or ended) some time after `after`, the start of the gap, and no later than `by`, the instant the history noticed it. Both are microseconds
  * since the epoch.
  */
-export type Bound = { readonly end: 'began' | 'ended'; readonly after: string; readonly by: string };
+export type Bound = {
+  readonly end: 'began' | 'ended';
+  readonly after: string;
+  readonly by: string;
+};
 
 /**
  * A resource of the statement's graph. `resource` is what the host names it with: open it, link to it and act on it by that, as for the resource of any other read. `unresolved`: the history holds no state of it at the instant of the statement, and a
@@ -60,7 +64,12 @@ export type Cell =
   | { readonly tag: 'map'; readonly entries: ReadonlyArray<readonly [string, Cell]> }
   | { readonly tag: 'node'; readonly node: EnvelopeNode }
   | { readonly tag: 'edge'; readonly edge: EnvelopeEdge }
-  | { readonly tag: 'path'; readonly nodes: readonly EnvelopeNode[]; readonly edges: readonly EnvelopeEdge[]; readonly hops: number }
+  | {
+      readonly tag: 'path';
+      readonly nodes: readonly EnvelopeNode[];
+      readonly edges: readonly EnvelopeEdge[];
+      readonly hops: number;
+    }
   /** A cell of a tag this version does not know: it is said so, not drawn as empty. */
   | { readonly tag: 'unknown' };
 
@@ -68,7 +77,11 @@ export type Cell =
 export type Column = { readonly name: string; readonly type: string };
 
 /** A population that was not observed: the connection that observes it, its type, and its scope. */
-export type EnvelopePopulation = { readonly connection: string; readonly type: string; readonly scope: string };
+export type EnvelopePopulation = {
+  readonly connection: string;
+  readonly type: string;
+  readonly scope: string;
+};
 
 /** What the meta says of how far to trust the answer, and when it is as of. */
 export type Meta = {
@@ -101,9 +114,11 @@ export type Envelope = {
   readonly boundedRows: number;
 };
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 const TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/u;
 
@@ -111,7 +126,11 @@ const TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/u;
 export function instantOfWire(text: string): string | undefined {
   const match = TIME.exec(text);
   const millis = match?.[1] === undefined ? Number.NaN : Date.parse(`${match[1]}Z`);
-  if (match === null || Number.isNaN(millis) || new Date(millis).toISOString().slice(0, 19) !== match[1]) {
+  if (
+    match === null ||
+    Number.isNaN(millis) ||
+    new Date(millis).toISOString().slice(0, 19) !== match[1]
+  ) {
     return undefined;
   }
 
@@ -121,9 +140,14 @@ export function instantOfWire(text: string): string | undefined {
 const INSTANT = /^[1-9]\d{0,18}$/u;
 
 /** An instant of the hub: microseconds since the epoch in text, or empty for none. `undefined` for anything else. */
-const instantOf = (value: unknown): string | undefined => (typeof value === 'string' && (value === '' || (INSTANT.test(value) && BigInt(value) <= 9223372036854775807n)) ? value : undefined);
+const instantOf = (value: unknown): string | undefined =>
+  typeof value === 'string' &&
+  (value === '' || (INSTANT.test(value) && BigInt(value) <= 9223372036854775807n))
+    ? value
+    : undefined;
 
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 function metaOf(held: unknown): Meta | undefined {
   if (!isRecord(held)) {
@@ -131,16 +155,47 @@ function metaOf(held: unknown): Meta | undefined {
   }
 
   const asOf = instantOf(held.asOf);
-  const populations = allOf(held.unobserved, (one) => (isRecord(one) && typeof one.connection === 'string' && one.connection !== '' && typeof one.type === 'string' && one.type !== '' && typeof one.scope === 'string' ? { connection: one.connection, type: one.type, scope: one.scope } : undefined));
-  if (asOf === undefined || populations === undefined || !isStrings(held.truncated) || !isCount(held.unobservedTotal) || held.unobservedTotal < populations.length || !isCount(held.maxRows)) {
+  const populations = allOf(held.unobserved, (one) =>
+    isRecord(one) &&
+    typeof one.connection === 'string' &&
+    one.connection !== '' &&
+    typeof one.type === 'string' &&
+    one.type !== '' &&
+    typeof one.scope === 'string'
+      ? { connection: one.connection, type: one.type, scope: one.scope }
+      : undefined,
+  );
+  if (
+    asOf === undefined ||
+    populations === undefined ||
+    !isStrings(held.truncated) ||
+    !isCount(held.unobservedTotal) ||
+    held.unobservedTotal < populations.length ||
+    !isCount(held.maxRows)
+  ) {
     return undefined;
   }
 
-  if (typeof held.partial !== 'boolean' || typeof held.live !== 'boolean' || typeof held.complete !== 'boolean' || typeof held.limitReached !== 'boolean' || typeof held.boundedInstants !== 'boolean') {
+  if (
+    typeof held.partial !== 'boolean' ||
+    typeof held.live !== 'boolean' ||
+    typeof held.complete !== 'boolean' ||
+    typeof held.limitReached !== 'boolean' ||
+    typeof held.boundedInstants !== 'boolean'
+  ) {
     return undefined;
   }
 
-  if (!Array.isArray(held.cuts) || !held.cuts.every((cut) => isRecord(cut) && typeof cut.op === 'string' && isStrings(cut.causes) && (cut.effect === 'bound' || cut.effect === 'incomplete'))) {
+  if (
+    !Array.isArray(held.cuts) ||
+    !held.cuts.every(
+      (cut) =>
+        isRecord(cut) &&
+        typeof cut.op === 'string' &&
+        isStrings(cut.causes) &&
+        (cut.effect === 'bound' || cut.effect === 'incomplete'),
+    )
+  ) {
     return undefined;
   }
 
@@ -149,7 +204,12 @@ function metaOf(held: unknown): Meta | undefined {
     asOf,
     live: held.live,
     // Never more than what the other members say: an answer that names a cut or an unobserved population is not complete, whatever `complete` says.
-    complete: held.complete && held.truncated.length === 0 && held.cuts.length === 0 && !partial && held.unobservedTotal === 0,
+    complete:
+      held.complete &&
+      held.truncated.length === 0 &&
+      held.cuts.length === 0 &&
+      !partial &&
+      held.unobservedTotal === 0,
     truncated: held.truncated,
     limitReached: held.limitReached,
     partial,
@@ -166,10 +226,17 @@ function metaOf(held: unknown): Meta | undefined {
  */
 function boundsOf(held: Readonly<Record<string, unknown>>): Bound[] | undefined {
   const bounds: Bound[] = [];
-  for (const [end, at, gap] of [['began', 'from', 'fromGap'], ['ended', 'to', 'toGap']] as const) {
+  for (const [end, at, gap] of [
+    ['began', 'from', 'fromGap'],
+    ['ended', 'to', 'toGap'],
+  ] as const) {
     const after = instantOf(held[gap]);
     const by = instantOf(held[at]);
-    if (after === undefined || by === undefined || (after !== '' && (by === '' || BigInt(after) > BigInt(by)))) {
+    if (
+      after === undefined ||
+      by === undefined ||
+      (after !== '' && (by === '' || BigInt(after) > BigInt(by)))
+    ) {
       return undefined;
     }
 
@@ -183,17 +250,44 @@ function boundsOf(held: Readonly<Record<string, unknown>>): Bound[] | undefined 
 
 /** The resource the host names, as the hub writes it: the plugin, the route, the reference of the resource (its address and, when the history recorded one, its incarnation) and the key of the address. */
 function resourceOf(held: unknown): GraphResource | undefined {
-  if (!isRecord(held) || typeof held.pluginID !== 'string' || typeof held.addressKey !== 'string' || !isRecord(held.route) || typeof held.route.connection !== 'string' || !isRecord(held.reference) || !isRecord(held.reference.address)) {
+  if (
+    !isRecord(held) ||
+    typeof held.pluginID !== 'string' ||
+    typeof held.addressKey !== 'string' ||
+    !isRecord(held.route) ||
+    typeof held.route.connection !== 'string' ||
+    !isRecord(held.reference) ||
+    !isRecord(held.reference.address)
+  ) {
     return undefined;
   }
 
-  if (held.pluginID === '' || held.route.connection === '' || held.addressKey === '' || (held.reference.incarnation !== undefined && typeof held.reference.incarnation !== 'string')) {
+  if (
+    held.pluginID === '' ||
+    held.route.connection === '' ||
+    held.addressKey === '' ||
+    (held.reference.incarnation !== undefined && typeof held.reference.incarnation !== 'string')
+  ) {
     return undefined;
   }
 
   const { address } = held.reference;
-  const scope = allOf(address.scope, (entry) => (isRecord(entry) && typeof entry.dimension === 'string' && typeof entry.value === 'string' ? { dimension: entry.dimension, value: entry.value } : undefined));
-  if (typeof address.provider !== 'string' || address.provider === '' || typeof address.authority !== 'string' || address.authority === '' || typeof address.type !== 'string' || address.type === '' || typeof address.id !== 'string' || address.id === '' || scope === undefined) {
+  const scope = allOf(address.scope, (entry) =>
+    isRecord(entry) && typeof entry.dimension === 'string' && typeof entry.value === 'string'
+      ? { dimension: entry.dimension, value: entry.value }
+      : undefined,
+  );
+  if (
+    typeof address.provider !== 'string' ||
+    address.provider === '' ||
+    typeof address.authority !== 'string' ||
+    address.authority === '' ||
+    typeof address.type !== 'string' ||
+    address.type === '' ||
+    typeof address.id !== 'string' ||
+    address.id === '' ||
+    scope === undefined
+  ) {
     return undefined;
   }
 
@@ -201,7 +295,16 @@ function resourceOf(held: unknown): GraphResource | undefined {
   return {
     pluginID: held.pluginID,
     route: { connection: held.route.connection },
-    reference: { address: { provider: address.provider, authority: address.authority, type: address.type, scope, id: address.id }, ...(typeof incarnation === 'string' ? { incarnation } : {}) },
+    reference: {
+      address: {
+        provider: address.provider,
+        authority: address.authority,
+        type: address.type,
+        scope,
+        id: address.id,
+      },
+      ...(typeof incarnation === 'string' ? { incarnation } : {}),
+    },
     addressKey: held.addressKey,
   };
 }
@@ -211,14 +314,25 @@ function nodeOf(held: unknown): EnvelopeNode | undefined {
     return undefined;
   }
 
-  if (!isRecord(held.labels) || !Object.values(held.labels).every((value) => typeof value === 'string') || !isStrings(held.withheldLabels) || (held.attributes !== null && !isRecord(held.attributes))) {
+  if (
+    !isRecord(held.labels) ||
+    !Object.values(held.labels).every((value) => typeof value === 'string') ||
+    !isStrings(held.withheldLabels) ||
+    (held.attributes !== null && !isRecord(held.attributes))
+  ) {
     return undefined;
   }
 
   const resource = resourceOf(held.resource);
   const bounds = boundsOf(held);
   const [from, to] = [instantOf(held.from), instantOf(held.to)];
-  if (resource === undefined || bounds === undefined || from === undefined || to === undefined || typeof held.unresolved !== 'boolean') {
+  if (
+    resource === undefined ||
+    bounds === undefined ||
+    from === undefined ||
+    to === undefined ||
+    typeof held.unresolved !== 'boolean'
+  ) {
     return undefined;
   }
 
@@ -228,11 +342,22 @@ function nodeOf(held: unknown): EnvelopeNode | undefined {
 const SENSES: readonly GraphSense[] = ['forward', 'inverse', 'symmetric'];
 
 function edgeOf(held: unknown, nodes: readonly EnvelopeNode[]): EnvelopeEdge | undefined {
-  if (!isRecord(held) || typeof held.type !== 'string' || held.type === '' || typeof held.label !== 'string' || !isCount(held.source) || !isCount(held.target)) {
+  if (
+    !isRecord(held) ||
+    typeof held.type !== 'string' ||
+    held.type === '' ||
+    typeof held.label !== 'string' ||
+    !isCount(held.source) ||
+    !isCount(held.target)
+  ) {
     return undefined;
   }
 
-  if (held.origin === 'keys' ? !isRecord(held.via) : held.origin !== 'stored' || held.via !== undefined) {
+  if (
+    held.origin === 'keys'
+      ? !isRecord(held.via)
+      : held.origin !== 'stored' || held.via !== undefined
+  ) {
     return undefined;
   }
 
@@ -240,7 +365,14 @@ function edgeOf(held: unknown, nodes: readonly EnvelopeNode[]): EnvelopeEdge | u
   const [from, to] = [instantOf(held.from), instantOf(held.to)];
   const bounds = boundsOf(held);
   const sense = SENSES.find((one) => one === held.sense);
-  if (source === undefined || target === undefined || from === undefined || to === undefined || bounds === undefined || sense === undefined) {
+  if (
+    source === undefined ||
+    target === undefined ||
+    from === undefined ||
+    to === undefined ||
+    bounds === undefined ||
+    sense === undefined
+  ) {
     return undefined;
   }
 
@@ -248,7 +380,10 @@ function edgeOf(held: unknown, nodes: readonly EnvelopeNode[]): EnvelopeEdge | u
 }
 
 /** The members of a list that all read, or `undefined` when one does not. */
-function allOf<Item>(held: unknown, read: (member: unknown) => Item | undefined): Item[] | undefined {
+function allOf<Item>(
+  held: unknown,
+  read: (member: unknown) => Item | undefined,
+): Item[] | undefined {
   if (!Array.isArray(held)) {
     return undefined;
   }
@@ -271,7 +406,12 @@ const WITHHELD: Cell = Object.freeze({ tag: 'withheld' });
 const UNKNOWN: Cell = Object.freeze({ tag: 'unknown' });
 
 /** The whole-number text of an `int`: a number that is whole, or the decimal text of one that is above 2^53-1. */
-const intText = (value: unknown): string | undefined => (typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : typeof value === 'string' && /^-?(?:0|[1-9]\d*)$/u.test(value) ? value : undefined);
+const intText = (value: unknown): string | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value)
+    ? String(value)
+    : typeof value === 'string' && /^-?(?:0|[1-9]\d*)$/u.test(value)
+      ? value
+      : undefined;
 
 const FLOAT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/u;
 
@@ -279,7 +419,11 @@ const FLOAT = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/u;
  * One cell: null, or an object with one member whose name says the type. A position in the nodes or the edges of the graph that the graph does not have, a value that is not of the type its tag says, or a cell that is not one member make the cell
  * unreadable (`undefined`); a tag this version does not know is `unknown`, which the window says.
  */
-function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly EnvelopeEdge[]): Cell | undefined {
+function cellOf(
+  held: unknown,
+  nodes: readonly EnvelopeNode[],
+  edges: readonly EnvelopeEdge[],
+): Cell | undefined {
   if (held === null) {
     return NULL;
   }
@@ -303,11 +447,15 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
     }
 
     case 'float':
-      return (typeof value === 'number' || (typeof value === 'string' && FLOAT.test(value))) && Number.isFinite(Number(value)) ? { tag, text: String(value) } : undefined;
+      return (typeof value === 'number' || (typeof value === 'string' && FLOAT.test(value))) &&
+        Number.isFinite(Number(value))
+        ? { tag, text: String(value) }
+        : undefined;
     case 'bool':
       return typeof value === 'boolean' ? { tag, value } : undefined;
     case 'time': {
-      const instant = typeof value === 'string' && /\.\d{6}Z$/u.test(value) ? instantOfWire(value) : undefined;
+      const instant =
+        typeof value === 'string' && /\.\d{6}Z$/u.test(value) ? instantOfWire(value) : undefined;
       return instant === undefined || BigInt(instant) <= 0n ? undefined : { tag, instant };
     }
 
@@ -391,7 +539,10 @@ export function boundsIn(cell: Cell): number {
     case 'edge':
       return cell.edge.bounds.length > 0 ? 1 : 0;
     case 'path':
-      return cell.nodes.reduce((sum, node) => sum + Number(node.bounds.length > 0), 0) + cell.edges.reduce((sum, edge) => sum + Number(edge.bounds.length > 0), 0);
+      return (
+        cell.nodes.reduce((sum, node) => sum + Number(node.bounds.length > 0), 0) +
+        cell.edges.reduce((sum, edge) => sum + Number(edge.bounds.length > 0), 0)
+      );
     case 'list':
       return cell.items.reduce((sum, item) => sum + boundsIn(item), 0);
     case 'map':
@@ -415,14 +566,32 @@ export function readEnvelope(held: unknown): Envelope | undefined {
     return undefined;
   }
 
-  const columns = allOf(held.columns, (column) => (isRecord(column) && typeof column.name === 'string' && typeof column.type === 'string' ? { name: column.name, type: column.type } : undefined));
+  const columns = allOf(held.columns, (column) =>
+    isRecord(column) && typeof column.name === 'string' && typeof column.type === 'string'
+      ? { name: column.name, type: column.type }
+      : undefined,
+  );
   const nodes = allOf(held.graph.nodes, nodeOf);
-  const edges = nodes === undefined ? undefined : allOf(held.graph.edges, (edge) => edgeOf(edge, nodes));
+  const edges =
+    nodes === undefined ? undefined : allOf(held.graph.edges, (edge) => edgeOf(edge, nodes));
   const meta = metaOf(held.meta);
   if (columns === undefined || nodes === undefined || edges === undefined || meta === undefined) {
     return undefined;
   }
 
-  const rows = allOf(held.rows, (row) => (Array.isArray(row) && row.length === columns.length ? allOf(row, (cell) => cellOf(cell, nodes, edges)) : undefined));
-  return rows === undefined ? undefined : { columns, rows, nodes, edges, meta, boundedRows: rows.filter((row) => row.some((cell) => boundsIn(cell) > 0)).length };
+  const rows = allOf(held.rows, (row) =>
+    Array.isArray(row) && row.length === columns.length
+      ? allOf(row, (cell) => cellOf(cell, nodes, edges))
+      : undefined,
+  );
+  return rows === undefined
+    ? undefined
+    : {
+        columns,
+        rows,
+        nodes,
+        edges,
+        meta,
+        boundedRows: rows.filter((row) => row.some((cell) => boundsIn(cell) > 0)).length,
+      };
 }

@@ -1,11 +1,59 @@
 @layer ov.components {
-  [data-ov-part="list-filter-bar"] > .activeLane {
-    --_slot: clamp(14em, 24cqi, 20em);
+  /* Closed: one line while its parts fit at their least; then the view's controls, and after them the filters, take a line of their own.
+     Open, it stays the bar's one line whatever is ticked: the inspector beside it names every filter. */
+  .lane[data-ov-part='list-filter-bar']:not([data-ov-open]) {
+    flex-wrap: wrap;
+    block-size: auto;
+    min-block-size: var(--ov-control-height);
+  }
+
+  /* The search gives way before anything wraps: from 10em it takes what is free, up to its width in the bar. */
+  .lane > [data-ov-search-lane] {
+    flex: 1000 1 10em;
+    max-inline-size: clamp(12em, 32%, 17em);
+  }
+
+  .lane > [data-ov-end] {
+    margin-inline-start: auto;
+  }
+
+  /* A chip reads whole from `--_read` wide; it gives up to `--_least` before a filter is folded into "+n". */
+  .lane > .activeLane {
+    --_least: 14em;
+    --_read: 15em;
+    --_slot: clamp(var(--_read), 24cqi, 20em);
+  }
+
+  /* Closed, one filter is always named: the lane asks for a chip that reads, and beside it the "+n" of the others. */
+  .lane > .activeLane[data-ov-floor='chip'] {
+    flex-basis: var(--_read);
+  }
+
+  .lane > .activeLane[data-ov-floor='more'] {
+    flex-basis: calc(var(--_read) + 3em);
+  }
+
+  .activeLane > .least {
+    inline-size: calc(var(--_least) + var(--ov-spacing-4));
+  }
+
+  .activeLane > .more {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .activeLane > .more::before {
+    content: attr(data-count);
   }
 
   .count {
     margin-inline-start: var(--ov-spacing-4);
     font-variant-numeric: tabular-nums;
+  }
+
+  .count[data-ov-none] {
+    visibility: hidden;
   }
 
   .inspector {

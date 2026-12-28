@@ -3,9 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../../shell';
-import { createContributions } from '../../plugins/host/contributions';
+import { createContributions } from '../../plugins/host/context/contributions';
 import { registerHostPage } from '../../plugins/host/hostPages';
-import { Published } from '../../plugins/host/published';
+import { Published } from '../../plugins/host/context/published';
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
@@ -21,19 +21,33 @@ vi.mock('./ConfirmUninstall', () => {
 
 async function mount(plugins: readonly InventoryEntry[]) {
   const h = harness(plugins);
-  const definition = createPluginsPage({ read: h.read, actions: h.actions, registry: registryFixture(), events: h.events.source });
+  const definition = createPluginsPage({
+    read: h.read,
+    actions: h.actions,
+    registry: registryFixture(),
+    events: h.events.source,
+  });
   registerHostPage(definition);
-  const tabs = createTabsStore({ contributions: createContributions({ plugins: h.entries, frames: new Published() }), newId: () => 't1' });
+  const tabs = createTabsStore({
+    contributions: createContributions({ plugins: h.entries, frames: new Published() }),
+    newId: () => 't1',
+  });
   const opened = tabs.open({ route: PLUGINS_ROUTE }, { how: 'new' });
   if (opened.status !== 'done') {
-    throw new Error('the page\'s tab did not open');
+    throw new Error("the page's tab did not open");
   }
 
   const notices = makeNotices({}, manualClock());
   render(
     <QueryClientProvider client={new QueryClient()}>
       <NoticesProvider notices={{ store: notices.store, announcer: createNoticesAnnouncer() }}>
-        <definition.Page tabs={tabs} tabId={opened.id} plugins={h.entries} onRetry={() => undefined} openPlugin={() => undefined} />
+        <definition.Page
+          tabs={tabs}
+          tabId={opened.id}
+          plugins={h.entries}
+          onRetry={() => undefined}
+          openPlugin={() => undefined}
+        />
       </NoticesProvider>
     </QueryClientProvider>,
     { wrapper: MenuHost },
@@ -41,7 +55,10 @@ async function mount(plugins: readonly InventoryEntry[]) {
   await act(async () => {
     await settle();
   });
-  return { h, titles: () => notices.store.getSnapshot().toasts.items.map((toast) => toast.record?.title) };
+  return {
+    h,
+    titles: () => notices.store.getSnapshot().toasts.items.map((toast) => toast.record?.title),
+  };
 }
 
 const NOT_LOADED = 'Part of the Plugins page didn’t load';
@@ -60,7 +77,9 @@ describe('a part of the page that does not load', () => {
   });
 
   it('is said where the actions of a plugin that is held back would be', async () => {
-    const { titles } = await mount([inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })]);
+    const { titles } = await mount([
+      inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' }),
+    ]);
 
     await waitFor(() => {
       expect(titles()).toContain(NOT_LOADED);

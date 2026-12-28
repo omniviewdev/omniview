@@ -1,6 +1,13 @@
 import { ConfirmDialog, Sheet } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Activity, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Activity,
+  use,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
@@ -17,8 +24,15 @@ beforeEach(() => {
   part = true;
   closed.mockReset();
   const { querySelectorAll } = Element.prototype;
-  vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(this: Element, selector: string) {
-    return selector === 'dialog:modal' ? [...querySelectorAll.call(this, 'dialog')].filter((dialog) => top.includes(dialog as HTMLDialogElement)) as never : querySelectorAll.call(this, selector);
+  vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(
+    this: Element,
+    selector: string,
+  ) {
+    return selector === 'dialog:modal'
+      ? ([...querySelectorAll.call(this, 'dialog')].filter((dialog) =>
+          top.includes(dialog as HTMLDialogElement),
+        ) as never)
+      : querySelectorAll.call(this, selector);
   });
   Object.assign(HTMLDialogElement.prototype, {
     showModal(this: HTMLDialogElement) {
@@ -46,7 +60,11 @@ function Own() {
       ref.current.showModal();
     }
   }, []);
-  return <dialog ref={ref} aria-label="Own" onClose={closed}><input aria-label="Own field" /></dialog>;
+  return (
+    <dialog ref={ref} aria-label="Own" onClose={closed}>
+      <input aria-label="Own field" />
+    </dialog>
+  );
 }
 
 /** A page whose content is hidden while its tab stays on screen, as that of a connection that is held. */
@@ -74,11 +92,19 @@ function Held({ children }: { readonly children: ReactNode }) {
 
 function Page({ name }: { readonly name: string }) {
   useReportSettled(true);
-  return name !== 'alpha' ? <p>{name}</p> : (
+  return name !== 'alpha' ? (
+    <p>{name}</p>
+  ) : (
     <Held>
       <Sheet title="Outer" onClose={closed}>
         <input aria-label="Draft" />
-        <ConfirmDialog title="Inner" message="" confirmLabel="Yes" onConfirm={closed} onCancel={closed} />
+        <ConfirmDialog
+          title="Inner"
+          message=""
+          confirmLabel="Yes"
+          onConfirm={closed}
+          onCancel={closed}
+        />
       </Sheet>
       <Own />
     </Held>
@@ -90,9 +116,17 @@ let part = true;
 function Above({ name }: { readonly name: string }) {
   useReportSettled(true);
   const drawn = useSyncExternalStore(subscribe, () => part);
-  return name !== 'alpha' ? <p>{name}</p> : (
+  return name !== 'alpha' ? (
+    <p>{name}</p>
+  ) : (
     <>
-      {drawn ? <Held><p>Content</p></Held> : <p>No plugin</p>}
+      {drawn ? (
+        <Held>
+          <p>Content</p>
+        </Held>
+      ) : (
+        <p>No plugin</p>
+      )}
       <Own />
     </>
   );
@@ -108,14 +142,20 @@ function open(Drawn = Page) {
     <Shell
       registration={{ plugin: { name: 'Cloud' } }}
       tabs={h.store}
-      renderPage={({ location: { route } }) => <Drawn name={route.kind === 'extension-view' ? '' : route.contribution} />}
+      renderPage={({ location: { route } }) => (
+        <Drawn name={route.kind === 'extension-view' ? '' : route.contribution} />
+      )}
       empty={null}
     />,
   );
   return { h, alpha, beta };
 }
 
-const names = () => top.map((dialog) => dialog.getAttribute('aria-label') ?? dialog.querySelector('h1, h2, h3')?.textContent);
+const names = () =>
+  top.map(
+    (dialog) =>
+      dialog.getAttribute('aria-label') ?? dialog.querySelector('h1, h2, h3')?.textContent,
+  );
 
 it('takes the dialogs of a tab that is left out of the way of the window, and has them back in their order with what was entered', () => {
   const { h, alpha, beta } = open();
@@ -207,21 +247,24 @@ const disconnect = () => {
 it.each([
   ['held, then the tab left', [disconnect, away, back]],
   ['the tab left, then held', [away, disconnect, back]],
-] as const)('has a dialog beside the hidden content back only when nobody holds the page: %s', (_, steps) => {
-  const opened = open(Above);
-  const field = screen.getByLabelText('Own field');
-  fireEvent.change(field, { target: { value: 'half a word' } });
-  expect(names()).toEqual(['Own']);
-  for (const step of steps) {
-    step(opened);
-  }
+] as const)(
+  'has a dialog beside the hidden content back only when nobody holds the page: %s',
+  (_, steps) => {
+    const opened = open(Above);
+    const field = screen.getByLabelText('Own field');
+    fireEvent.change(field, { target: { value: 'half a word' } });
+    expect(names()).toEqual(['Own']);
+    for (const step of steps) {
+      step(opened);
+    }
 
-  expect(names()).toEqual([]);
-  hold(false);
-  expect(names()).toEqual(['Own']);
-  expect(field).toHaveValue('half a word');
-  expect(closed).not.toHaveBeenCalled();
-});
+    expect(names()).toEqual([]);
+    hold(false);
+    expect(names()).toEqual(['Own']);
+    expect(field).toHaveValue('half a word');
+    expect(closed).not.toHaveBeenCalled();
+  },
+);
 
 it.each([false, true])('has it back when the part that hides is gone (held: %s)', async (value) => {
   open(Above);
@@ -248,14 +291,20 @@ it('keeps a dialog that opens beside the content of a held page waiting', async 
 it('stops watching a surface when the last part that used it is gone', () => {
   const live = new Set<MutationObserver>();
   const { observe, disconnect } = MutationObserver.prototype;
-  vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function seen(this: MutationObserver, target, options) {
+  vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function seen(
+    this: MutationObserver,
+    target,
+    options,
+  ) {
     if (options?.attributeFilter?.[0] === 'open') {
       live.add(this);
     }
 
     observe.call(this, target, options);
   });
-  vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function gone(this: MutationObserver) {
+  vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function gone(
+    this: MutationObserver,
+  ) {
     live.delete(this);
     disconnect.call(this);
   });
@@ -267,7 +316,11 @@ it('stops watching a surface when the last part that used it is gone', () => {
   function Surface({ inner }: { readonly inner: boolean }) {
     const ref = useRef<HTMLDivElement>(null);
     useSuspendedModals(ref, true);
-    return <div ref={ref}><PageSurfaceContext value={ref}>{inner ? <Part /> : null}</PageSurfaceContext></div>;
+    return (
+      <div ref={ref}>
+        <PageSurfaceContext value={ref}>{inner ? <Part /> : null}</PageSurfaceContext>
+      </div>
+    );
   }
 
   const drawn = render(<Surface inner />);

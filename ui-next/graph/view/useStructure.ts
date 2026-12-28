@@ -1,4 +1,9 @@
-import type { GraphCanvasReady, GraphFlowDirection, GraphStructureControls, GraphView } from '@omniviewdev/kit';
+import type {
+  GraphCanvasReady,
+  GraphFlowDirection,
+  GraphStructureControls,
+  GraphView,
+} from '@omniviewdev/kit';
 import { graphLenses, type GraphLens, type GraphProjection } from '@omniviewdev/runtime/api';
 import { createContext, useContext, useMemo, useState } from 'react';
 import type { GraphModel, GraphSnapshot } from '../core/model';
@@ -8,11 +13,12 @@ type Projection = GraphSnapshot['queryProjection'];
 type Drawing = Pick<GraphProjection, 'groups' | 'boundaries' | 'lanes' | 'direction' | 'spine'>;
 type Closed = { readonly drawing: string; readonly ids: ReadonlySet<string> };
 
-type CanvasStructure = Partial<Drawing> & Pick<GraphCanvasReady, 'onCollapse'> & {
-  readonly layout: Projection['layout'];
-  readonly viewToggle: 'external';
-  readonly onDirectionChange?: (direction: GraphFlowDirection) => void;
-};
+type CanvasStructure = Partial<Drawing> &
+  Pick<GraphCanvasReady, 'onCollapse'> & {
+    readonly layout: Projection['layout'];
+    readonly viewToggle: 'external';
+    readonly onDirectionChange?: (direction: GraphFlowDirection) => void;
+  };
 
 export type StructureBinding = {
   /** The layout, lens and grouping the toolbar offers, for `GraphViewToggle`. */
@@ -37,9 +43,16 @@ export type StructureBinding = {
 export const STRUCTURE_ROOM = 700;
 
 /** The two pages of a tab have separate choices. A result drawn outside a tab keeps its own. */
-export const StructureContext = createContext<{ readonly model: GraphModel; readonly state: GraphSnapshot } | undefined>(undefined);
+export const StructureContext = createContext<
+  { readonly model: GraphModel; readonly state: GraphSnapshot } | undefined
+>(undefined);
 
-const STRUCTURE: Projection = { layout: 'flow', lens: undefined, groupBy: undefined, direction: undefined };
+const STRUCTURE: Projection = {
+  layout: 'flow',
+  lens: undefined,
+  groupBy: undefined,
+  direction: undefined,
+};
 const PRESETS = Object.values(graphLenses);
 const AUTOMATIC = { value: '', label: TOOLBAR.automatic };
 const GROUP_OPTIONS = Object.entries(TOOLBAR.group).map(([value, label]) => ({ value, label }));
@@ -73,12 +86,21 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
   const chosen = explore?.state.projection ?? query;
   const { layout, lens, groupBy, direction } = chosen;
   const choices = explore?.state.graphLensChoices ?? PRESETS;
-  const options = useMemo(() => [AUTOMATIC, ...choices.map(({ id, label }) => ({ value: id, label }))], [choices]);
+  const options = useMemo(
+    () => [AUTOMATIC, ...choices.map(({ id, label }) => ({ value: id, label }))],
+    [choices],
+  );
   const group = groupBy === undefined ? 'auto' : (groupBy[0]?.by ?? 'none');
   const project = (next: Projection) => {
     if (explore) {
       // Showing the status is not a structure choice: this changes the drawing and leaves it as it is.
-      explore.model.setProjection(next.lens, explore.state.projection.status, next.layout, next.groupBy, next.direction);
+      explore.model.setProjection(
+        next.lens,
+        explore.state.projection.status,
+        next.layout,
+        next.groupBy,
+        next.direction,
+      );
     } else if (tab) {
       tab.model.setQueryProjection(next);
     } else {
@@ -99,14 +121,19 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
         project({ ...chosen, lens: choices.find(({ id }) => id === value), direction: undefined });
       },
     },
-    groupBy: { value: group, options: GROUP_OPTIONS, onValueChange: (value) => {
-      project({ ...chosen, groupBy: grouping(value) });
-    } },
+    groupBy: {
+      value: group,
+      options: GROUP_OPTIONS,
+      onValueChange: (value) => {
+        project({ ...chosen, groupBy: grouping(value) });
+      },
+    },
   };
 
   // Live batches, list selections and opening a frame do not start a new drawing. A new answer does.
   const origin = explore ? explore.state.scene?.centreId : tab?.state.query.resultId;
-  const fit = layout === 'flow' ? JSON.stringify([origin, explore?.state.depth, lens?.id, group]) : undefined;
+  const fit =
+    layout === 'flow' ? JSON.stringify([origin, explore?.state.depth, lens?.id, group]) : undefined;
   const canvasChoices: StructureBinding['canvasChoices'] = {
     layout,
     direction,
@@ -119,9 +146,11 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
 
   const projection = useMemo(() => ({ layout, lens, groupBy }), [layout, lens, groupBy]);
   const view = explore?.state.ui.display ?? query.display ?? 'graph';
-  const onViewChange = explore?.model.setDisplay ?? ((display: GraphView) => {
-    project({ ...query, display });
-  });
+  const onViewChange =
+    explore?.model.setDisplay ??
+    ((display: GraphView) => {
+      project({ ...query, display });
+    });
   return { structure, projection, view, onViewChange, fit, canvasChoices };
 }
 
@@ -129,11 +158,20 @@ export function useStructure(surface: 'explore' | 'query'): StructureBinding {
  * What the canvas is given for a drawing that has structure: spread it first, then the nodes and lines. Rings get the layout alone. It is a hook, called on every render of the canvas whatever its state, with the drawing the projection made: that drawing cannot be an
  * argument of `useStructure`, which makes the projection. The frames closed by the person are one list for as long as the drawing and the closed frames stay the same, so that the canvas has no reason to derive its frames, rows and layout again.
  */
-export function useStructureCanvas({ fit, canvasChoices }: StructureBinding, drawing: Drawing | undefined): CanvasStructure {
+export function useStructureCanvas(
+  { fit, canvasChoices }: StructureBinding,
+  drawing: Drawing | undefined,
+): CanvasStructure {
   const { layout, direction, closed, onClosedChange, onDirectionChange } = canvasChoices;
   const ids = fit !== undefined && closed?.drawing === fit ? closed.ids : undefined;
   const source = drawing?.groups;
-  const groups = useMemo(() => (ids === undefined || source === undefined ? source : source.map((frame) => (ids.has(frame.id) ? { ...frame, collapsed: true } : frame))), [source, ids]);
+  const groups = useMemo(
+    () =>
+      ids === undefined || source === undefined
+        ? source
+        : source.map((frame) => (ids.has(frame.id) ? { ...frame, collapsed: true } : frame)),
+    [source, ids],
+  );
   const base = { layout, viewToggle: 'external' } as const;
   if (fit === undefined || drawing === undefined) {
     return base;

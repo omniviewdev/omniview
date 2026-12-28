@@ -8,9 +8,6 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as main$0 from "../../../../omniviewdev/omniview/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -30,6 +27,9 @@ import * as resource$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as settings$0 from "../../../../omniviewdev/omniview/backend/pkg/settings/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as update$0 from "../../../../omniviewdev/omniview/backend/pkg/update/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as viewdata$0 from "../../../../omniviewdev/omniview/backend/pkg/viewdata/models.js";
@@ -162,8 +162,8 @@ const $$createType37 = window$0.SettingsState.createFrom;
 const $$createType38 = resource$0.HostSourceStateEvent.createFrom;
 const $$createType39 = telemetry$0.LevelState.createFrom;
 const $$createType40 = telemetry$0.Ping.createFrom;
-const $$createType41 = main$0.UpdateOpenRequest.createFrom;
-const $$createType42 = main$0.UpdateStatus.createFrom;
+const $$createType41 = update$0.UpdateOpenRequest.createFrom;
+const $$createType42 = update$0.UpdateStatus.createFrom;
 const $$createType43 = viewdata$0.Batch.createFrom;
 const $$createType44 = telemetry$0.WebviewNotice.createFrom;
 const $$createType45 = window$0.WindowsChangedEvent.createFrom;

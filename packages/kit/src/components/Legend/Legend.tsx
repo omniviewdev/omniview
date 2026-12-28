@@ -42,10 +42,23 @@ export function Legend({ items, label, layout = 'row', ...rest }: LegendProps) {
   }
 
   return (
-    <ul {...dataAttributes(rest)} className={styles.root} role="list" aria-label={label} data-ov-part="legend" data-ov-layout={layout}>
+    <ul
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="list"
+      aria-label={label}
+      data-ov-part="legend"
+      data-ov-layout={layout}
+    >
       {items.map((item, index) => (
         <li key={index} className={styles.item} data-ov-part="legend-item">
-          <span className={styles.mark} aria-hidden="true" data-ov-part="mark" data-ov-mark={item.mark ?? 'square'} data-ov-tone={item.tone ?? 'neutral'} />
+          <span
+            className={styles.mark}
+            aria-hidden="true"
+            data-ov-part="mark"
+            data-ov-mark={item.mark ?? 'square'}
+            data-ov-tone={item.tone ?? 'neutral'}
+          />
           <span className={styles.label} data-ov-part="label">
             {item.label}
           </span>

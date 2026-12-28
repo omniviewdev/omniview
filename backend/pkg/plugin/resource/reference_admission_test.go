@@ -353,3 +353,29 @@ func TestAReferenceIsTakenAnewForTheNextProcessOfItsPlugin(t *testing.T) {
 		})
 	}
 }
+
+// The words of a move belong to the notice that a person answers. A connection that is not started has none.
+func TestAnotherSystemIsSaidOnlyWithTheNoticeOfTheMove(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := canonicalTestCatalog("p1", "pods")
+		catalog.Types[0].NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "cluster", ID: "two", Continuity: resourcev2.ContinuityConnectionLocal}
+		return catalog, nil
+	})
+	input := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
+	was := AdmittedReference{Reference: input.Reference, System: resourcev2.NativeAuthorityHint{Scheme: "cluster", ID: "one", Continuity: resourcev2.ContinuityConnectionLocal}}
+	for _, started := range []bool{false, true} {
+		if started {
+			ctrl.plugins["p1"].borrowableStarts = map[string]uint64{"conn-1": ctrl.plugins["p1"].sourceEpoch["conn-1"]}
+		}
+		_, err := ctrl.AdmitReference(RenewReference(testInvocationContext(), was), "networker.StartResourcePortForwardingSession", "p1", input.Route, input.Reference)
+		require.Equal(t, started, ctrl.targetMoved("p1", "conn-1"))
+		want := "RESET_REQUIRED"
+		if started {
+			want = "CONFLICT"
+		}
+		require.Equal(t, want, requireAppError(t, err).Code)
+	}
+}

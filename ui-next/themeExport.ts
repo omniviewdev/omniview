@@ -19,7 +19,10 @@ type PortableThemeFamily = Extract<ThemeFamilyInput, { contract: typeof THEME_FA
 export class ThemeExportError extends Error {}
 
 function describeExportError(variant: string, issue: ThemeCompileError): string {
-  const pair = issue.code === 'contrast_failed' ? ` (${issue.finding.foreground} / ${issue.finding.background})` : '';
+  const pair =
+    issue.code === 'contrast_failed'
+      ? ` (${issue.finding.foreground} / ${issue.finding.background})`
+      : '';
   return `${variant}${pair}: ${issue.message}`;
 }
 
@@ -50,7 +53,7 @@ function splitPluginColors(colors: CompiledThemeDefinition['pluginColors']) {
   const owners = Object.create(null) as Record<string, Record<string, Hex>>;
   for (const [key, value] of Object.entries(colors)) {
     const dot = key.indexOf('.');
-    const roles = owners[key.slice(0, dot)] ??= {};
+    const roles = (owners[key.slice(0, dot)] ??= {});
     roles[key.slice(dot + 1)] = value as Hex;
   }
 
@@ -58,7 +61,10 @@ function splitPluginColors(colors: CompiledThemeDefinition['pluginColors']) {
 }
 
 /** Freeze every effective palette, including inherited and derived values, into a dependency-free family. */
-export function portableThemeFamily(family: CompileThemeFamily, resolveParent: ParentLookup): PortableThemeFamily {
+export function portableThemeFamily(
+  family: CompileThemeFamily,
+  resolveParent: ParentLookup,
+): PortableThemeFamily {
   const variants: Array<PortableThemeFamily['variants'][number]> = [];
   compileForExport(family, { owner: { kind: 'user' }, resolveParent }, (id, definition) => {
     variants.push({
@@ -87,6 +93,10 @@ export function portableThemeFamily(family: CompileThemeFamily, resolveParent: P
   return portable;
 }
 
-export async function exportUserTheme(family: CompileThemeFamily, sourceRevision: string, resolveParent: ParentLookup): Promise<string> {
+export async function exportUserTheme(
+  family: CompileThemeFamily,
+  sourceRevision: string,
+  resolveParent: ParentLookup,
+): Promise<string> {
   return ExportUserTheme(family.id, sourceRevision, portableThemeFamily(family, resolveParent));
 }

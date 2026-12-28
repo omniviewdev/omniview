@@ -1,4 +1,11 @@
-import { exactAt, type ActionAvailability, type ActionScalar, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import {
+  exactAt,
+  type ActionAvailability,
+  type ActionScalar,
+  type ResourceReference,
+  type Value,
+} from '@omniviewdev/runtime/ui/v2';
+import { isWithin, pointerOf } from './pointer';
 import type { ActionTargetV1 } from './types';
 
 const EVIDENCE_UNAVAILABLE = 'The resource data needed for this action is unavailable.';
@@ -15,7 +22,11 @@ const MAX_REASON_CHARACTERS = 200;
  */
 export type ProviderAccessState =
   | { readonly kind: 'pending' }
-  | { readonly kind: 'answered'; readonly state: 'allowed' | 'denied' | 'unknown'; readonly reason?: string };
+  | {
+      readonly kind: 'answered';
+      readonly state: 'allowed' | 'denied' | 'unknown';
+      readonly reason?: string;
+    };
 
 /**
  * A sentence a plugin wrote, as a person reads it: attributed to the plugin and quoted, never as the host's own prose. A quotation mark
@@ -25,8 +36,11 @@ export type ProviderAccessState =
 export function pluginSays(plugin: string, text: string): string {
   // Control (Cc) and format (Cf, bidi controls included) characters go, white space is one space, quotation marks cannot end the quote,
   // and the cut is by code point, never inside a surrogate pair. The host cleans a provider's answer the same way in Go.
-  const clean = text.replaceAll(/[\p{Cc}\p{Cf}]/gu, (character) => /\s/u.test(character) ? ' ' : '')
-    .replaceAll(/\s+/gu, ' ').trim().replaceAll(/[“”]/gu, '"');
+  const clean = text
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, (character) => (/\s/u.test(character) ? ' ' : ''))
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+    .replaceAll(/[“”]/gu, '"');
   return `${plugin} says: “${[...clean].slice(0, MAX_REASON_CHARACTERS).join('')}”`;
 }
 
@@ -35,7 +49,11 @@ export function pluginSays(plugin: string, text: string): string {
  * each disable it with a sentence of the host's. A denial shows the plugin's text, attributed to it and quoted, never as the host's
  * own prose; when the plugin gave none, the reason the descriptor declared stands in.
  */
-function providerDisabledReason(availability: ActionAvailability, plugin: string, access: ProviderAccessState | undefined): string | undefined {
+function providerDisabledReason(
+  availability: ActionAvailability,
+  plugin: string,
+  access: ProviderAccessState | undefined,
+): string | undefined {
   if (access === undefined) {
     return ACCESS_NOT_CHECKED;
   }
@@ -45,10 +63,15 @@ function providerDisabledReason(availability: ActionAvailability, plugin: string
   }
 
   switch (access.state) {
-    case 'allowed': return undefined;
-    case 'unknown': return ACCESS_UNKNOWN;
+    case 'allowed':
+      return undefined;
+    case 'unknown':
+      return ACCESS_UNKNOWN;
     case 'denied': {
-      return pluginSays(plugin, (access.reason ?? '').trim() === '' ? availability.reason : access.reason ?? '');
+      return pluginSays(
+        plugin,
+        (access.reason ?? '').trim() === '' ? availability.reason : (access.reason ?? ''),
+      );
     }
   }
 }
@@ -58,21 +81,32 @@ function providerDisabledReason(availability: ActionAvailability, plugin: string
  * confirmation, and the hub's answer is the one that counts; the command is not held back for want of a menu's answer. It enables nothing the hub
  * would refuse, and the conditions arm is still evaluated on each selected record.
  */
-export const DEFERRED_TO_BATCH_CHECK: ProviderAccessState = Object.freeze({ kind: 'answered', state: 'allowed' });
+export const DEFERRED_TO_BATCH_CHECK: ProviderAccessState = Object.freeze({
+  kind: 'answered',
+  state: 'allowed',
+});
 
 export function sameReference(a: ResourceReference, b: ResourceReference): boolean {
   if (a === b) {
     return true;
   }
 
-  const left = a.address, right = b.address;
-  return a.incarnation === b.incarnation && left.provider === right.provider && left.authority === right.authority &&
-    left.type === right.type && left.id === right.id && left.scope.length === right.scope.length &&
+  const left = a.address,
+    right = b.address;
+  return (
+    a.incarnation === b.incarnation &&
+    left.provider === right.provider &&
+    left.authority === right.authority &&
+    left.type === right.type &&
+    left.id === right.id &&
+    left.scope.length === right.scope.length &&
     left.scope.every(({ dimension, value }, index) => {
       const corresponding = right.scope[index];
-      return corresponding.dimension === dimension ? corresponding.value === value :
-        right.scope.some((entry) => entry.dimension === dimension && entry.value === value);
-    });
+      return corresponding.dimension === dimension
+        ? corresponding.value === value
+        : right.scope.some((entry) => entry.dimension === dimension && entry.value === value);
+    })
+  );
 }
 
 /**
@@ -81,10 +115,16 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
  * address. The caller says that plugin and connection are the same. What is written, deleted or approved is held to the exact reference (`sameReference`).
  */
 export function sameObject(a: ResourceReference, b: ResourceReference): boolean {
-  return sameReference(a, b.incarnation === undefined ? b : { ...b, address: { ...b.address, authority: a.address.authority } });
+  return sameReference(
+    a,
+    b.incarnation === undefined
+      ? b
+      : { ...b, address: { ...b.address, authority: a.address.authority } },
+  );
 }
 
-const isMap = (body: unknown): boolean => typeof body === 'object' && body !== null && !Array.isArray(body);
+const isMap = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && !Array.isArray(body);
 
 function equals(value: Value | undefined, expected: ActionScalar): boolean {
   if (value?.kind !== expected.kind) {
@@ -104,14 +144,21 @@ function equals(value: Value | undefined, expected: ActionScalar): boolean {
  * says so, and enabled only if neither does.
  */
 export function actionDisabledReason(
-  availability: ActionAvailability | undefined, target: ActionTargetV1, access?: ProviderAccessState,
+  availability: ActionAvailability | undefined,
+  target: ActionTargetV1,
+  access?: ProviderAccessState,
 ): string | undefined {
   if (!availability) {
     return undefined;
   }
 
-  const armOnly = availability.provider !== undefined && availability.representation === undefined && (availability.when ?? []).length === 0;
-  const conditions = armOnly ? undefined : conditionReason(availability, target, pluginSays(target.pluginID, availability.reason));
+  const armOnly =
+    availability.provider !== undefined &&
+    availability.representation === undefined &&
+    (availability.when ?? []).length === 0;
+  const conditions = armOnly
+    ? undefined
+    : conditionReason(availability, target, pluginSays(target.pluginID, availability.reason));
   if (conditions !== undefined || availability.provider === undefined) {
     return conditions;
   }
@@ -131,18 +178,27 @@ export function judgedTarget(target: ActionTargetV1): ActionTargetV1 {
 }
 
 /** `declared` is the plugin's own reason, already attributed: the sentence a failed condition shows. */
-function conditionReason(availability: ActionAvailability, target: ActionTargetV1, declared: string): string | undefined {
+function conditionReason(
+  availability: ActionAvailability,
+  target: ActionTargetV1,
+  declared: string,
+): string | undefined {
   if (judged.has(target)) {
     return undefined;
   }
 
   const { reference, record } = target;
-  if (!reference || !record || record.representation.id !== availability.representation ||
-      !isMap(record.body) || !sameReference(reference, record.reference)) {
+  if (
+    !reference ||
+    !record ||
+    record.representation.id !== availability.representation ||
+    !isMap(record.body) ||
+    !sameReference(reference, record.reference)
+  ) {
     return EVIDENCE_UNAVAILABLE;
   }
 
-  const { kind, paths, projectedFrom } = record.coverage;
+  const { kind, paths, projectedFrom, fields = [] } = record.coverage;
   const acquisition = projectedFrom ?? kind;
   if (acquisition !== 'complete' && paths.length === 0) {
     return EVIDENCE_UNAVAILABLE;
@@ -151,17 +207,21 @@ function conditionReason(availability: ActionAvailability, target: ActionTargetV
   let incomplete = false;
   for (const condition of availability.when ?? []) {
     const value = exactAt(record, condition.field);
-    // The host retains only selected fields. A missing field may have been cut, but an explicit null was delivered.
-    if (projectedFrom && value === undefined) {
+    const pointer = pointerOf(condition.field);
+    // A field that is not in a cut record is one that the object lacks only if the reader named it. Otherwise it may have been cut.
+    if (projectedFrom && value === undefined && !fields.some((field) => isWithin(pointer, field))) {
       incomplete = true;
       continue;
     }
 
     if (acquisition !== 'complete') {
       // Coverage paths name limited subtrees, not the fields that were acquired.
-      const pointer = '/' + condition.field.map((key) => key.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
-      if (paths.some((path) => path === pointer || pointer.startsWith(path + '/') ||
-          (value === undefined && path.startsWith(pointer + '/')))) {
+      if (
+        paths.some(
+          (path) =>
+            isWithin(pointer, path) || (value === undefined && path.startsWith(pointer + '/')),
+        )
+      ) {
         incomplete = true;
         continue;
       }
@@ -169,24 +229,28 @@ function conditionReason(availability: ActionAvailability, target: ActionTargetV
 
     const present = value !== undefined && value.kind !== 'null';
     switch (condition.op) {
-      case 'equals': if (!equals(value, condition.value)) {
-        return declared;
-      }
+      case 'equals':
+        if (!equals(value, condition.value)) {
+          return declared;
+        }
 
         break;
-      case 'notEquals': if (equals(value, condition.value)) {
-        return declared;
-      }
+      case 'notEquals':
+        if (equals(value, condition.value)) {
+          return declared;
+        }
 
         break;
-      case 'present': if (!present) {
-        return declared;
-      }
+      case 'present':
+        if (!present) {
+          return declared;
+        }
 
         break;
-      case 'absent': if (present) {
-        return declared;
-      }
+      case 'absent':
+        if (present) {
+          return declared;
+        }
 
         break;
     }

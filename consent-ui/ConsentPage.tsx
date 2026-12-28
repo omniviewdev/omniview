@@ -2,7 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import styles from './ConsentPage.module.css';
-import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
+import {
+  isScope,
+  readDependentCounts,
+  readLinkedEvidence,
+  readNativeDetails,
+  type DependentCounts,
+  type LinkedEvidence,
+  type NativeDetails,
+  type NativeStage,
+  type Scope,
+} from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
@@ -14,13 +24,45 @@ const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
 
 const requestFields = [
-  'id', 'title', 'message', 'effect', 'sessionID', 'credentialID', 'mcpName',
-  'pluginName', 'connectionName', 'argumentsJSON', 'incarnation',
+  'id',
+  'title',
+  'message',
+  'effect',
+  'sessionID',
+  'credentialID',
+  'mcpName',
+  'pluginName',
+  'connectionName',
+  'argumentsJSON',
+  'incarnation',
 ] as const;
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
-const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings', 'suggestedBy'] as const;
+const originFields = [
+  'kind',
+  'checkID',
+  'checkVersion',
+  'findingID',
+  'fixID',
+  'evidenceHash',
+  'ofRun',
+] as const;
+const contextFields = [
+  'checkID',
+  'checkTitle',
+  'message',
+  'evidence',
+  'verification',
+  'changes',
+  'omittedChanges',
+  'previewedAt',
+  'unchecked',
+  'serverChanges',
+  'omittedServerChanges',
+  'notes',
+  'warnings',
+  'suggestedBy',
+] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 5;
@@ -33,28 +75,60 @@ const changeFields = ['path', 'name', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
-type Target = Readonly<Record<typeof targetFields[number], string>> & {
+type Target = Readonly<Record<(typeof targetFields)[number], string>> & {
   readonly Scope: Readonly<Record<string, string>> | null;
 };
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
-export type Given = { readonly name: string; readonly value: string; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
+export type Given = {
+  readonly name: string;
+  readonly value: string;
+  readonly default?: true;
+  readonly label?: string;
+  /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true;
+};
 
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
-export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
+export type Fact = {
+  readonly label: string;
+  readonly values: ReadonlyArray<{
+    readonly text: string;
+    readonly was?: string;
+    readonly note?: string;
+    readonly help?: string;
+    readonly warn?: string;
+    readonly address?: true;
+  }>;
+};
 
 function isFactValue(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) && isText(value.text) && isOptionalText(value.was) && isOptionalText(value.note) && isOptionalText(value.help) && isOptionalText(value.warn)
-    && (value.address === undefined || value.address === true);
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, ['text', 'was', 'note', 'help', 'warn', 'address']) &&
+    isText(value.text) &&
+    isOptionalText(value.was) &&
+    isOptionalText(value.note) &&
+    isOptionalText(value.help) &&
+    isOptionalText(value.warn) &&
+    (value.address === undefined || value.address === true)
+  );
 }
 
 function isFact(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['label', 'values']) && isText(value.label) && value.label !== '' && Array.isArray(value.values) && value.values.length > 0 && value.values.every(isFactValue);
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, ['label', 'values']) &&
+    isText(value.label) &&
+    value.label !== '' &&
+    Array.isArray(value.values) &&
+    value.values.length > 0 &&
+    value.values.every(isFactValue)
+  );
 }
 
 /** What the host says the question is about, for display. Only `target` carries authority. */
-export type Subject = Readonly<Record<typeof subjectFields[number], string>> & {
+export type Subject = Readonly<Record<(typeof subjectFields)[number], string>> & {
   /** Where the target is, where the question's target does not say it. */
   readonly scope?: Scope;
   /** The target has a scope that the host could not carry. */
@@ -72,12 +146,12 @@ export type Origin = {
   readonly ofRun?: string;
 };
 
-export type EvidenceRow = Readonly<Record<typeof evidenceFields[number], string>>;
+export type EvidenceRow = Readonly<Record<(typeof evidenceFields)[number], string>>;
 
 /** One change of a preview. A value is the JSON text of what it was or will be, and is absent where the op has none or the host withheld it. */
 export type Change = {
   readonly path: string;
-  readonly op: typeof changeOps[number];
+  readonly op: (typeof changeOps)[number];
   /** The host's reading of `path`, on the lines of a plan. */
   readonly name?: string;
   readonly before?: string;
@@ -113,7 +187,7 @@ export type RunContext = {
 /** A note in the host's words, or in a check's, which are quoted. */
 export type Note = { readonly text: string; readonly source: 'host' | 'check' };
 
-type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
+type BaseConfirmation = Readonly<Record<(typeof requestFields)[number], string>> & {
   readonly kind: 'window' | 'agent';
   readonly providerDeclared: boolean;
   /** The confirm command's own wording, from the action's declared confirmation. Absent from older hosts. */
@@ -126,7 +200,11 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   /** The title in its parts, where it has a value: `value` marks one, and `name` is the parameter it is of. `title` is the same as one text. */
   readonly titleParts?: readonly TitlePart[];
   /** The type that an action on a type is about, where the target names no object: its name for a person, and the dimension of its scope that selects objects by their id. */
-  readonly typeTarget?: { readonly name: string; readonly id?: string; readonly idDimension?: string };
+  readonly typeTarget?: {
+    readonly name: string;
+    readonly id?: string;
+    readonly idDimension?: string;
+  };
   readonly origin?: Origin;
   /** The name of the connection does not say which one it is: its id is drawn beside it. */
   readonly showConnectionID?: true;
@@ -144,7 +222,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly facts?: readonly Fact[];
   readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
-  readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
+  readonly borrowed?: Readonly<Record<(typeof borrowedFields)[number], string>> & {
     /** Everything the action was given, one entry for each parameter. */
     readonly given?: readonly Given[];
     /** The types the grant lets the action change on that connection, or read where it only reads, each by the owner's name or its key. Absent: not known. */
@@ -160,9 +238,22 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 };
 
 /** One object of a plan, as the host read it. `changes` is empty where it already holds what would be written. */
-export type PlannedTarget = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly chosen: boolean; readonly changes?: readonly Change[]; readonly parameters?: readonly Given[]; readonly notes?: readonly string[] };
+export type PlannedTarget = {
+  readonly kind: string;
+  readonly id: string;
+  readonly scope?: readonly string[];
+  readonly chosen: boolean;
+  readonly changes?: readonly Change[];
+  readonly parameters?: readonly Given[];
+  readonly notes?: readonly string[];
+};
 /** A chosen object that is not changed. No reason: the plugin said nothing of it. */
-export type PlannedLeft = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly reason?: string };
+export type PlannedLeft = {
+  readonly kind: string;
+  readonly id: string;
+  readonly scope?: readonly string[];
+  readonly reason?: string;
+};
 /** What a run on chosen objects would write on a borrowed connection: access.Planned. The warnings and the reasons are the plugin's words, the rest the host's. */
 export type Planned = {
   readonly targets: readonly PlannedTarget[];
@@ -179,16 +270,29 @@ export type Planned = {
   readonly ofHost?: boolean;
 };
 
-type Confirmation = BaseConfirmation & (
-  | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
-  | { readonly stage: 'action-plan'; readonly planned: Planned }
-  | { readonly stage: NativeStage; readonly details: NativeDetails }
-  /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
-  | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
-);
+type Confirmation = BaseConfirmation &
+  (
+    | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
+    | { readonly stage: 'action-plan'; readonly planned: Planned }
+    | { readonly stage: NativeStage; readonly details: NativeDetails }
+    /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
+    | {
+        readonly stage: 'end-operations';
+        readonly operations: readonly EndedOperation[];
+        readonly stopping: boolean;
+        /** What else ends, in the host's words. */ readonly alsoEnds: string;
+        /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean;
+        /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[];
+      }
+  );
 
 /** The title is a plugin's text, the state the host's word; `plugin` and `where` name the plugin that runs it, from the host's records, and the connection. */
-export type EndedOperation = { readonly title: string; readonly state: string; readonly plugin: string; readonly where?: string };
+export type EndedOperation = {
+  readonly title: string;
+  readonly state: string;
+  readonly plugin: string;
+  readonly where?: string;
+};
 
 export type TitlePart = { readonly text: string; readonly value?: true; readonly name?: string };
 
@@ -215,21 +319,32 @@ function isTarget(target: unknown): target is Target {
   }
 
   const { Scope: scope } = target;
-  return targetFields.every(field => typeof (target as Partial<Target>)[field] === 'string')
-    && (scope === null || (typeof scope === 'object' && !Array.isArray(scope) && Object.values(scope).every(item => typeof item === 'string')));
+  return (
+    targetFields.every((field) => typeof (target as Partial<Target>)[field] === 'string') &&
+    (scope === null ||
+      (typeof scope === 'object' &&
+        !Array.isArray(scope) &&
+        Object.values(scope).every((item) => typeof item === 'string')))
+  );
 }
 
-const isJsonObject = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isJsonObject = (value: unknown): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string';
-const isOptionalText = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string';
+const isOptionalText = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === 'string';
 // The members of an object and no others: a member the page does not know is one it would not show.
-const hasOnly = (value: JsonObject, fields: readonly string[]) => Object.keys(value).every(key => fields.includes(key));
+const hasOnly = (value: JsonObject, fields: readonly string[]) =>
+  Object.keys(value).every((key) => fields.includes(key));
 
 // The host writes an instant as RFC 3339 with up to nine digits of fraction. Dates take three, and every engine reads those the same way.
 const instant = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
 function readInstant(text: string): number | undefined {
   const parts = instant.exec(text);
-  const at = parts === null ? Number.NaN : Date.parse(`${parts[1]}.${(parts[2] ?? '').padEnd(3, '0').slice(0, 3)}${parts[3]}`);
+  const at =
+    parts === null
+      ? Number.NaN
+      : Date.parse(`${parts[1]}.${(parts[2] ?? '').padEnd(3, '0').slice(0, 3)}${parts[3]}`);
   return Number.isNaN(at) ? undefined : at;
 }
 
@@ -239,21 +354,46 @@ function decodeSubject(value: unknown): Subject | undefined {
   }
 
   const { name, kind, meta, scope, scopeUnknown } = value;
-  if (!isText(name) || name === '' || !isText(kind) || !isText(meta) || (scope !== undefined && !isScope(scope))
-    || (scopeUnknown !== undefined && (scopeUnknown !== true || scope !== undefined))) {
+  if (
+    !isText(name) ||
+    name === '' ||
+    !isText(kind) ||
+    !isText(meta) ||
+    (scope !== undefined && !isScope(scope)) ||
+    (scopeUnknown !== undefined && (scopeUnknown !== true || scope !== undefined))
+  ) {
     return undefined;
   }
 
   return { name, kind, meta, scope, scopeUnknown };
 }
 
-const isTitlePart = (part: unknown) => isJsonObject(part) && hasOnly(part, ['text', 'value', 'name']) && isText(part.text) && part.text !== ''
-  && (part.value === undefined || part.value === true) && isOptionalText(part.name);
+const isTitlePart = (part: unknown) =>
+  isJsonObject(part) &&
+  hasOnly(part, ['text', 'value', 'name']) &&
+  isText(part.text) &&
+  part.text !== '' &&
+  (part.value === undefined || part.value === true) &&
+  isOptionalText(part.name);
 
-const isEndedOperation = (value: unknown): value is EndedOperation => isJsonObject(value) && hasOnly(value, ['title', 'state', 'plugin', 'where']) && isText(value.title) && isText(value.state) && value.state !== '' && isText(value.plugin) && value.plugin !== '' && isOptionalText(value.where);
-const areEndedOperations = (value: unknown): value is readonly EndedOperation[] => Array.isArray(value) && value.every(isEndedOperation);
+const isEndedOperation = (value: unknown): value is EndedOperation =>
+  isJsonObject(value) &&
+  hasOnly(value, ['title', 'state', 'plugin', 'where']) &&
+  isText(value.title) &&
+  isText(value.state) &&
+  value.state !== '' &&
+  isText(value.plugin) &&
+  value.plugin !== '' &&
+  isOptionalText(value.where);
+const areEndedOperations = (value: unknown): value is readonly EndedOperation[] =>
+  Array.isArray(value) && value.every(isEndedOperation);
 
-const isTypeTarget = (value: unknown) => isJsonObject(value) && hasOnly(value, ['name', 'id', 'idDimension']) && isText(value.name) && isOptionalText(value.id) && isOptionalText(value.idDimension);
+const isTypeTarget = (value: unknown) =>
+  isJsonObject(value) &&
+  hasOnly(value, ['name', 'id', 'idDimension']) &&
+  isText(value.name) &&
+  isOptionalText(value.id) &&
+  isOptionalText(value.idDimension);
 
 function decodeOrigin(value: unknown): Origin | undefined {
   if (!isJsonObject(value) || !hasOnly(value, originFields)) {
@@ -261,9 +401,15 @@ function decodeOrigin(value: unknown): Origin | undefined {
   }
 
   const { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } = value;
-  return (kind === 'fix' || kind === 'rollback') && isText(checkID) && isText(checkVersion) && isText(findingID) && isText(fixID)
-    && isOptionalText(evidenceHash) && isOptionalText(ofRun)
-    ? { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun } : undefined;
+  return (kind === 'fix' || kind === 'rollback') &&
+    isText(checkID) &&
+    isText(checkVersion) &&
+    isText(findingID) &&
+    isText(fixID) &&
+    isOptionalText(evidenceHash) &&
+    isOptionalText(ofRun)
+    ? { kind, checkID, checkVersion, findingID, fixID, evidenceHash, ofRun }
+    : undefined;
 }
 
 function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
@@ -273,7 +419,12 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 
   const rows: EvidenceRow[] = [];
   for (const row of value as unknown[]) {
-    if (!isJsonObject(row) || !hasOnly(row, evidenceFields) || !isText(row.label) || !isText(row.value)) {
+    if (
+      !isJsonObject(row) ||
+      !hasOnly(row, evidenceFields) ||
+      !isText(row.label) ||
+      !isText(row.value)
+    ) {
       return undefined;
     }
 
@@ -284,35 +435,84 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
-    && [value.default, value.unset].every(mark => mark === undefined || mark === true);
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, ['name', 'value', 'default', 'label', 'unset']) &&
+    isText(value.name) &&
+    isText(value.value) &&
+    isOptionalText(value.label) &&
+    [value.default, value.unset].every((mark) => mark === undefined || mark === true)
+  );
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
-    && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
-    && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, [...borrowedFields, 'given', 'reach']) &&
+    borrowedFields.every((field) => isText(value[field])) &&
+    value.asksID !== '' &&
+    value.ownerID !== '' &&
+    (value.reach === undefined ||
+      (Array.isArray(value.reach) && value.reach.every((name) => isText(name) && name !== ''))) &&
+    (value.given === undefined || (Array.isArray(value.given) && value.given.every(isGiven)))
+  );
 }
 
 function decodeObject(value: unknown, more: readonly string[]): value is JsonObject {
-  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope', ...more]) && isText(value.kind) && isText(value.id) && value.id !== ''
-    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, ['kind', 'id', 'scope', ...more]) &&
+    isText(value.kind) &&
+    isText(value.id) &&
+    value.id !== '' &&
+    (value.scope === undefined || (Array.isArray(value.scope) && value.scope.every(isText)))
+  );
 }
 
 /** A plan that cannot be drawn whole is no question: nothing of it is left out. */
 function decodePlanned(value: unknown): Planned | undefined {
-  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess', 'again', 'ofHost']) || !Array.isArray(value.targets) || value.targets.length === 0
-    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true) || (value.again !== undefined && value.again !== true) || (value.ofHost !== undefined && value.ofHost !== true)
-    || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
-    || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
+  if (
+    !isJsonObject(value) ||
+    !hasOnly(value, [
+      'targets',
+      'left',
+      'dangers',
+      'stops',
+      'warnings',
+      'ownAccess',
+      'again',
+      'ofHost',
+    ]) ||
+    !Array.isArray(value.targets) ||
+    value.targets.length === 0 ||
+    (value.stops !== undefined && value.stops !== true) ||
+    (value.ownAccess !== undefined && value.ownAccess !== true) ||
+    (value.again !== undefined && value.again !== true) ||
+    (value.ofHost !== undefined && value.ofHost !== true) ||
+    ![value.dangers, value.warnings].every(
+      (lines) => lines === undefined || (Array.isArray(lines) && lines.every(isText)),
+    ) ||
+    (value.left !== undefined &&
+      !(
+        Array.isArray(value.left) &&
+        value.left.every(
+          (left) =>
+            decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)),
+        )
+      ))
+  ) {
     return undefined;
   }
 
   const targets: PlannedTarget[] = [];
   for (const target of value.targets as unknown[]) {
-    if (!decodeObject(target, ['chosen', 'changes', 'parameters', 'notes']) || typeof target.chosen !== 'boolean'
-      || (target.parameters !== undefined && !(Array.isArray(target.parameters) && target.parameters.every(isGiven)))
-      || (target.notes !== undefined && !(Array.isArray(target.notes) && target.notes.every(isText)))) {
+    if (
+      !decodeObject(target, ['chosen', 'changes', 'parameters', 'notes']) ||
+      typeof target.chosen !== 'boolean' ||
+      (target.parameters !== undefined &&
+        !(Array.isArray(target.parameters) && target.parameters.every(isGiven))) ||
+      (target.notes !== undefined && !(Array.isArray(target.notes) && target.notes.every(isText)))
+    ) {
       return undefined;
     }
 
@@ -334,7 +534,14 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
 
   const changes: Change[] = [];
   for (const change of value as unknown[]) {
-    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.name) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
+    if (
+      !isJsonObject(change) ||
+      !hasOnly(change, changeFields) ||
+      !isText(change.path) ||
+      !isOptionalText(change.name) ||
+      !isOptionalText(change.before) ||
+      !isOptionalText(change.after)
+    ) {
       return undefined;
     }
 
@@ -350,15 +557,30 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
 }
 
 // A byte bound of the host holds in code units too: a text is never longer here than it was there.
-const isShortText = (value: unknown): value is string => isText(value) && value.length <= MAX_NOTE_LENGTH;
+const isShortText = (value: unknown): value is string =>
+  isText(value) && value.length <= MAX_NOTE_LENGTH;
 
 function isNotes(value: unknown): value is readonly Note[] {
-  return Array.isArray(value) && value.length <= MAX_NOTES && value.every((note) =>
-    isJsonObject(note) && hasOnly(note, noteFields) && isShortText(note.text) && (note.source === 'host' || note.source === 'check'));
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_NOTES &&
+    value.every(
+      (note) =>
+        isJsonObject(note) &&
+        hasOnly(note, noteFields) &&
+        isShortText(note.text) &&
+        (note.source === 'host' || note.source === 'check'),
+    )
+  );
 }
 
 function isSuggester(value: unknown): value is NonNullable<RunContext['suggestedBy']> {
-  return isJsonObject(value) && hasOnly(value, ['id', 'name']) && isShortText(value.id) && isShortText(value.name);
+  return (
+    isJsonObject(value) &&
+    hasOnly(value, ['id', 'name']) &&
+    isShortText(value.id) &&
+    isShortText(value.name)
+  );
 }
 
 function isWarnings(value: unknown): value is readonly string[] {
@@ -366,7 +588,9 @@ function isWarnings(value: unknown): value is readonly string[] {
 }
 
 function isOptionalCount(value: unknown): value is number | undefined {
-  return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+  return (
+    value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+  );
 }
 
 function decodeContext(value: unknown): RunContext | undefined {
@@ -374,23 +598,45 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings, suggestedBy } = value;
+  const {
+    checkID,
+    checkTitle,
+    message,
+    verification,
+    evidence,
+    changes,
+    omittedChanges,
+    unchecked,
+    serverChanges,
+    omittedServerChanges,
+    notes,
+    warnings,
+    suggestedBy,
+  } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
   const previewedAt = isText(value.previewedAt) ? readInstant(value.previewedAt) : undefined;
-  if (!isText(checkID) || !isOptionalText(checkTitle) || !isOptionalText(message) || !isOptionalText(verification)
-    || !isOptionalCount(omittedChanges) || !isOptionalCount(omittedServerChanges)
-    || (evidence !== undefined && rows === undefined) || (changes !== undefined && listed === undefined)
-    || (value.previewedAt !== undefined && previewedAt === undefined)
-    || (notes !== undefined && !isNotes(notes))
-    || (warnings !== undefined && !isWarnings(warnings))
-    || (suggestedBy !== undefined && !isSuggester(suggestedBy))
+  if (
+    !isText(checkID) ||
+    !isOptionalText(checkTitle) ||
+    !isOptionalText(message) ||
+    !isOptionalText(verification) ||
+    !isOptionalCount(omittedChanges) ||
+    !isOptionalCount(omittedServerChanges) ||
+    (evidence !== undefined && rows === undefined) ||
+    (changes !== undefined && listed === undefined) ||
+    (value.previewedAt !== undefined && previewedAt === undefined) ||
+    (notes !== undefined && !isNotes(notes)) ||
+    (warnings !== undefined && !isWarnings(warnings)) ||
+    (suggestedBy !== undefined && !isSuggester(suggestedBy)) ||
     // The host sends the mark only when it is true, and only with the time it computed the changes.
-    || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
+    (unchecked !== undefined && (unchecked !== true || previewedAt === undefined)) ||
     // What the server would store is known only from its dry run.
-    || (serverChanges !== undefined && stored === undefined)
-    || ((serverChanges !== undefined || omittedServerChanges !== undefined) && (previewedAt === undefined || unchecked === true))) {
+    (serverChanges !== undefined && stored === undefined) ||
+    ((serverChanges !== undefined || omittedServerChanges !== undefined) &&
+      (previewedAt === undefined || unchecked === true))
+  ) {
     return undefined;
   }
 
@@ -399,25 +645,64 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings, suggestedBy };
+  return {
+    checkID,
+    checkTitle,
+    message,
+    verification,
+    evidence: rows,
+    changes: listed,
+    omittedChanges,
+    previewedAt,
+    unchecked: unchecked === true ? true : undefined,
+    serverChanges: stored,
+    omittedServerChanges,
+    notes,
+    warnings,
+    suggestedBy,
+  };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {
-  if (typeof value !== 'object' || value === null || !('challenge' in value)
-    || typeof value.challenge !== 'string' || !value.challenge || !('request' in value)
-    || typeof value.request !== 'object' || value.request === null) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('challenge' in value) ||
+    typeof value.challenge !== 'string' ||
+    !value.challenge ||
+    !('request' in value) ||
+    typeof value.request !== 'object' ||
+    value.request === null
+  ) {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown; readonly planned?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & {
+    readonly stage?: unknown;
+    readonly pluginID?: unknown;
+    readonly operations?: unknown;
+    readonly stopping?: unknown;
+    readonly alsoEnds?: unknown;
+    readonly unsaved?: unknown;
+    readonly discards?: unknown;
+    readonly planned?: unknown;
+  };
   const { stage } = data;
-  if ((data.kind !== 'window' && data.kind !== 'agent')
-    || typeof data.providerDeclared !== 'boolean'
-    || (data.label !== undefined && typeof data.label !== 'string')
-    || (data.typedName !== undefined && (typeof data.typedName !== 'string' || data.typedName === '' || stage !== 'resource-delete' && stage !== 'exact' && stage !== 'action-batch'))
-    || !requestFields.every(field => typeof data[field] === 'string')
-    || !data.id || !data.sessionID || !data.effect
-    || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {
+  if (
+    (data.kind !== 'window' && data.kind !== 'agent') ||
+    typeof data.providerDeclared !== 'boolean' ||
+    (data.label !== undefined && typeof data.label !== 'string') ||
+    (data.typedName !== undefined &&
+      (typeof data.typedName !== 'string' ||
+        data.typedName === '' ||
+        (stage !== 'resource-delete' && stage !== 'exact' && stage !== 'action-batch'))) ||
+    !requestFields.every((field) => typeof data[field] === 'string') ||
+    !data.id ||
+    !data.sessionID ||
+    !data.effect ||
+    !isTarget(data.target) ||
+    (stage !== 'group' && data.target.Action === '')
+  ) {
     return undefined;
   }
 
@@ -425,63 +710,125 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const subject = data.subject === undefined ? undefined : decodeSubject(data.subject);
   const origin = data.origin === undefined ? undefined : decodeOrigin(data.origin);
   const context = data.context === undefined ? undefined : decodeContext(data.context);
-  const dependentCounts = data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
-  const linkedEvidence = data.linkedEvidence === undefined ? undefined : readLinkedEvidence(data.linkedEvidence);
+  const dependentCounts =
+    data.dependentCounts === undefined ? undefined : readDependentCounts(data.dependentCounts);
+  const linkedEvidence =
+    data.linkedEvidence === undefined ? undefined : readLinkedEvidence(data.linkedEvidence);
   const marksID: unknown = data.showConnectionID;
   // The host says what depends on a target, and what keys link to it, for the one question of a destructive action that a window started, and for no other.
   const destroys = stage === 'exact' && data.kind === 'window' && data.effect === 'destructive';
-  if ((data.subject !== undefined && subject === undefined) || (data.origin !== undefined && origin === undefined)
-    || (data.context !== undefined && context === undefined)
-    || (marksID !== undefined && marksID !== true)
-    || (data.titleParts !== undefined && !(Array.isArray(data.titleParts) && data.titleParts.length > 0 && data.titleParts.every(isTitlePart)))
-    || (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget))
+  if (
+    (data.subject !== undefined && subject === undefined) ||
+    (data.origin !== undefined && origin === undefined) ||
+    (data.context !== undefined && context === undefined) ||
+    (marksID !== undefined && marksID !== true) ||
+    (data.titleParts !== undefined &&
+      !(
+        Array.isArray(data.titleParts) &&
+        data.titleParts.length > 0 &&
+        data.titleParts.every(isTitlePart)
+      )) ||
+    (data.typeTarget !== undefined && !isTypeTarget(data.typeTarget)) ||
     // A page asks only through a window, and its plugin is named.
-    || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
-    || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
+    (data.pageOf !== undefined &&
+      (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window')) ||
+    (data.pageName !== undefined &&
+      (typeof data.pageName !== 'string' || data.pageOf === undefined)) ||
     // The rows are the host's, also beside a plugin's words (what a yes to a read stands for); the lines are of its own questions alone.
-    || (data.facts !== undefined && (!Array.isArray(data.facts) || !data.facts.every(isFact)))
-    || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
+    (data.facts !== undefined && (!Array.isArray(data.facts) || !data.facts.every(isFact))) ||
+    (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string')) ||
     // So is a borrowed connection: a window's question, with both plugins named.
-    || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
-    || (data.createdAt !== undefined && (typeof data.createdAt !== 'string' || Number.isNaN(Date.parse(data.createdAt)) || data.kind !== 'agent' || !data.incarnation))
-    || (data.requestedAt !== undefined && (typeof data.requestedAt !== 'string' || Number.isNaN(Date.parse(data.requestedAt))))
-    || (data.stoppedAt !== undefined && (typeof data.stoppedAt !== 'string' || Number.isNaN(Date.parse(data.stoppedAt)) || data.kind !== 'agent' || stage !== 'exact'))
-    || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
-    || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
-    || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
+    (data.borrowed !== undefined &&
+      (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined)) ||
+    (data.createdAt !== undefined &&
+      (typeof data.createdAt !== 'string' ||
+        Number.isNaN(Date.parse(data.createdAt)) ||
+        data.kind !== 'agent' ||
+        !data.incarnation)) ||
+    (data.requestedAt !== undefined &&
+      (typeof data.requestedAt !== 'string' || Number.isNaN(Date.parse(data.requestedAt)))) ||
+    (data.stoppedAt !== undefined &&
+      (typeof data.stoppedAt !== 'string' ||
+        Number.isNaN(Date.parse(data.stoppedAt)) ||
+        data.kind !== 'agent' ||
+        stage !== 'exact')) ||
+    (data.parameters !== undefined &&
+      !(Array.isArray(data.parameters) && data.parameters.every(isGiven))) ||
+    (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys)) ||
+    (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))
+  ) {
     return undefined;
   }
 
-  const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
+  const request: BaseConfirmation = {
+    ...(data as BaseConfirmation),
+    subject,
+    origin,
+    context,
+    dependentCounts,
+    linkedEvidence,
+  };
   const { challenge } = value;
   if (stage === 'action-plan') {
     const planned = decodePlanned(data.planned);
     // A window's question about another plugin's connection, or about a fix of several findings, with what would be written.
-    return planned !== undefined && request.kind === 'window' && (planned.ofHost === true ? request.context !== undefined : request.borrowed !== undefined) && (request.effect === 'write' || request.effect === 'destructive')
-      ? { challenge, request: { ...request, stage, planned } } : undefined;
+    return planned !== undefined &&
+      request.kind === 'window' &&
+      (planned.ofHost === true ? request.context !== undefined : request.borrowed !== undefined) &&
+      (request.effect === 'write' || request.effect === 'destructive')
+      ? { challenge, request: { ...request, stage, planned } }
+      : undefined;
   }
 
   if (data.planned !== undefined) {
     return undefined;
   }
 
-  if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
+  if (
+    stage === 'group' ||
+    stage === 'exact' ||
+    stage === 'settings' ||
+    stage === 'credential' ||
+    stage === 'plugin-install'
+  ) {
     return { challenge, request: { ...request, stage } };
   }
 
   if (stage === 'end-operations') {
     const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
     // A question about unsaved changes, or about what else ends, may have no operation: every other has one.
-    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true || alsoEnds !== '') && (stopping === undefined || stopping === true)
-      && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
-      ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
+    return request.kind === 'window' &&
+      areEndedOperations(operations) &&
+      (operations.length > 0 || unsaved === true || alsoEnds !== '') &&
+      (stopping === undefined || stopping === true) &&
+      (unsaved === undefined || unsaved === true) &&
+      isText(alsoEnds) &&
+      Array.isArray(discards) &&
+      discards.every(isText)
+      ? {
+          challenge,
+          request: {
+            ...request,
+            stage,
+            operations,
+            stopping: stopping === true,
+            alsoEnds,
+            unsaved: unsaved === true,
+            discards,
+          },
+        }
+      : undefined;
   }
 
-  if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
-    || request.kind !== 'window' || !request.target.Provider || data.pluginID !== request.target.Provider
-    || (request.effect !== 'write' && request.effect !== 'destructive')
-    || request.providerDeclared !== (stage !== 'resource-delete')
-    || (stage === 'resource-delete' && request.effect !== 'destructive')) {
+  if (
+    (stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command') ||
+    request.kind !== 'window' ||
+    !request.target.Provider ||
+    data.pluginID !== request.target.Provider ||
+    (request.effect !== 'write' && request.effect !== 'destructive') ||
+    request.providerDeclared !== (stage !== 'resource-delete') ||
+    (stage === 'resource-delete' && request.effect !== 'destructive')
+  ) {
     return undefined;
   }
 
@@ -507,7 +854,13 @@ async function getPrompt(signal: AbortSignal, onTheme: OnTheme | undefined): Pro
 }
 
 /** Says that the question of an end is on the page, again on every answer, and hears what changed of it. The host holds each answer back for a while. */
-async function live(signal: AbortSignal, onChange: (change: { readonly title: string; readonly operations: readonly EndedOperation[] }) => void): Promise<void> {
+async function live(
+  signal: AbortSignal,
+  onChange: (change: {
+    readonly title: string;
+    readonly operations: readonly EndedOperation[];
+  }) => void,
+): Promise<void> {
   while (!signal.aborted) {
     const response = await fetch(ALIVE_PATH, { ...privateFetch, signal, method: 'POST' });
     if (response.status !== 200 && response.status !== 204) {
@@ -553,7 +906,10 @@ function windowSignals() {
     sent = sent.then(async () => {
       try {
         await fetch(path, {
-          ...privateFetch, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ height: value }),
+          ...privateFetch,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ height: value }),
         });
       } catch {
         // Ignored: the host sizes and shows the window without it.
@@ -582,7 +938,7 @@ function windowSignals() {
     // The host answered `rendered` once the window had the size the page asked for. The frame after the next one is drawn has been painted at that size. A window
     // that is not on the screen draws no frames and the page says nothing, which the host then does not wait for.
     async painted(lifetime: AbortSignal) {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (!lifetime.aborted) {
         send(PAINTED_PATH, undefined);
         await sent;
@@ -602,7 +958,13 @@ const statusText = {
   unacknowledged: 'Could not verify delivery of the decision. Close this window.',
 } as const;
 
-export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentType<ActionConfirmProps>; readonly onTheme?: OnTheme }) {
+export function ConsentPage({
+  Confirm,
+  onTheme,
+}: {
+  readonly Confirm: ComponentType<ActionConfirmProps>;
+  readonly onTheme?: OnTheme;
+}) {
   const [state, setState] = useState<PageState>({ phase: 'loading' });
   const [signals] = useState(windowSignals);
   const answered = useRef(false);
@@ -611,7 +973,7 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   useEffect(() => {
     const lifetime = new AbortController();
     void getPrompt(lifetime.signal, onTheme).then(
-      prompt => {
+      (prompt) => {
         if (!lifetime.signal.aborted) {
           // The window is hidden and stays so until the page says it drew the question. WebKit is slow with the timers of a page that nobody sees, so the
           // question is drawn, measured and reported in this turn, and nothing of it is left to a later one.
@@ -644,9 +1006,20 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
     void drawn.then(async () => signals.painted(lifetime.signal)).catch(() => undefined);
     if (isEnd) {
       // A page that lost its question stops here, and the host then asks in another way.
-      void drawn.then(async () => live(lifetime.signal, change => {
-        setState(now => now.phase === 'confirm' && now.prompt.request.stage === 'end-operations' ? { ...now, prompt: { ...now.prompt, request: { ...now.prompt.request, ...change } } } : now);
-      })).catch(() => undefined);
+      void drawn
+        .then(async () =>
+          live(lifetime.signal, (change) => {
+            setState((now) =>
+              now.phase === 'confirm' && now.prompt.request.stage === 'end-operations'
+                ? {
+                    ...now,
+                    prompt: { ...now.prompt, request: { ...now.prompt.request, ...change } },
+                  }
+                : now,
+            );
+          }),
+        )
+        .catch(() => undefined);
     }
 
     return () => {
@@ -656,32 +1029,43 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
-    return <p className={styles.waiting} role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
+    return (
+      <p className={styles.waiting} role={hasError ? 'alert' : 'status'}>
+        {statusText[state.phase]}
+      </p>
+    );
   }
 
-  return <Confirm request={state.prompt.request} refusedNos={refusedNos} onContentHeight={signals.height} onDecision={isApproved => {
-    // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
-    if (answered.current) {
-      return;
-    }
-
-    answered.current = true;
-    void sendDecision(state.prompt.challenge, isApproved).then(
-      isTaken => {
-        if (isTaken) {
-          setState({ phase: 'sent' });
-        } else {
-          answered.current = false;
-          if (!isApproved) {
-            setRefusedNos(count => count + 1);
-          }
+  return (
+    <Confirm
+      request={state.prompt.request}
+      refusedNos={refusedNos}
+      onContentHeight={signals.height}
+      onDecision={(isApproved) => {
+        // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
+        if (answered.current) {
+          return;
         }
-      },
-      () => {
-        setState({ phase: 'unacknowledged' }); 
-      },
-    );
-  }} />;
+
+        answered.current = true;
+        void sendDecision(state.prompt.challenge, isApproved).then(
+          (isTaken) => {
+            if (isTaken) {
+              setState({ phase: 'sent' });
+            } else {
+              answered.current = false;
+              if (!isApproved) {
+                setRefusedNos((count) => count + 1);
+              }
+            }
+          },
+          () => {
+            setState({ phase: 'unacknowledged' });
+          },
+        );
+      }}
+    />
+  );
 }
 
 export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme?: OnTheme) {
@@ -693,13 +1077,17 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme
   // The native window may be shown as soon as the GET arrives. Block
   // navigation via file drop and the browser context menu before requesting it.
   for (const event of ['dragenter', 'dragover', 'drop', 'contextmenu']) {
-    window.addEventListener(event, interaction => {
-      interaction.preventDefault(); 
-    }, true);
+    window.addEventListener(
+      event,
+      (interaction) => {
+        interaction.preventDefault();
+      },
+      true,
+    );
   }
 
   // The faces are fetched with the document, which is loaded before there is a question: the first height is then the last.
-  document.fonts?.forEach(face => {
+  document.fonts?.forEach((face) => {
     void face.load().catch(() => undefined);
   });
 

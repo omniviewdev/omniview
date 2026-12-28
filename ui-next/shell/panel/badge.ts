@@ -5,7 +5,13 @@ import type { ToolId } from '../core/panel';
 
 /** A count, or a dot: both with the words that name them, because the tab's accessible name is its words and the badge's ("Problems 7 problems, worst: error"), never a bare number. The words say the tone too. */
 export type ToolBadge =
-  | { readonly kind: 'count'; readonly count: number; readonly tone?: 'error' | 'warning' | undefined; readonly quiet?: boolean | undefined; readonly label: string }
+  | {
+      readonly kind: 'count';
+      readonly count: number;
+      readonly tone?: 'error' | 'warning' | undefined;
+      readonly quiet?: boolean | undefined;
+      readonly label: string;
+    }
   | { readonly kind: 'dot'; readonly tone: 'error' | 'warning' | 'quiet'; readonly label: string };
 
 /** What the tip of a tab says whose badge says, with a quiet dot, that what it counts is not all there is. */

@@ -1,7 +1,8 @@
 /** An unescaped plugin ID, or an explicit personal theme owner. */
 export type ThemeOwner = string | { readonly kind: 'user' };
 
-const idPattern = /^(?:plugin:((?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)\/|(user:))[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9-]{0,63}$/;
+const idPattern =
+  /^(?:plugin:((?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)\/|(user:))[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9-]{0,63}$/;
 
 /** Encode a plugin ID exactly as the host does for its owner-qualified theme IDs. */
 function encodeOwner(owner: string): string | undefined {
@@ -11,7 +12,10 @@ function encodeOwner(owner: string): string | undefined {
 
   // Go query escaping, except spaces are %20 rather than '+'.
   try {
-    return encodeURIComponent(owner).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    return encodeURIComponent(owner).replace(
+      /[!'()*]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
   } catch (error) {
     if (!(error instanceof URIError)) {
       throw error;

@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { EmptyState } from './EmptyState';
 import { CompactWithAction, NoAction } from './EmptyState.examples';
 
-const words = { icon: 'bell-off', title: 'No notifications', hint: 'Messages from plugins appear here.' } as const;
+const words = {
+  icon: 'bell-off',
+  title: 'No notifications',
+  hint: 'Messages from plugins appear here.',
+} as const;
 
 describe('EmptyState', () => {
   it('shows a decorative glyph and both lines of copy without a button or an announcement', () => {
@@ -28,7 +32,12 @@ describe('EmptyState', () => {
     const onSubmit = vi.fn();
     render(
       <form onSubmit={onSubmit}>
-        <EmptyState {...words} compact action={{ label: 'Clear filters', icon: 'close', onSelect }} data-testid="empty" />
+        <EmptyState
+          {...words}
+          compact
+          action={{ label: 'Clear filters', icon: 'close', onSelect }}
+          data-testid="empty"
+        />
       </form>,
     );
     expect(screen.getByTestId('empty').hasAttribute('data-ov-compact')).toBe(true);

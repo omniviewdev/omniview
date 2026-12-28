@@ -15,32 +15,65 @@ const onImageError = vi.fn();
 
 function card(id: string, word = 'Starting'): GraphSceneNode {
   return {
-    id, x: 90, y: 32, radius: 0, box, form: 'card', centre: false, label: id, sublabel: undefined, labelSide: 'below', labelled: true,
-    hue: 'blue', state: 'present', mark: undefined, dimmed: false, hiddenConnections: 0,
-    status: { role: 'progress', label: word }, icon: { glyph: 'box', src: undefined, mode: undefined, tone: undefined },
+    id,
+    x: 90,
+    y: 32,
+    radius: 0,
+    box,
+    form: 'card',
+    centre: false,
+    label: id,
+    sublabel: undefined,
+    labelSide: 'below',
+    labelled: true,
+    hue: 'blue',
+    state: 'present',
+    mark: undefined,
+    dimmed: false,
+    hiddenConnections: 0,
+    status: { role: 'progress', label: word },
+    icon: { glyph: 'box', src: undefined, mode: undefined, tone: undefined },
   };
 }
 
-function Cards({ nodes, zoom = 'full', animate = true, playing = false }: {
+function Cards({
+  nodes,
+  zoom = 'full',
+  animate = true,
+  playing = false,
+}: {
   readonly nodes: readonly GraphSceneNode[];
   readonly zoom?: GraphZoom;
   readonly animate?: boolean;
   readonly playing?: boolean;
 }) {
-  const scene: GraphScene = { nodes, edges: [], rings: [], slots: [], centreId: undefined, bounds: box, content: box };
+  const scene: GraphScene = {
+    nodes,
+    edges: [],
+    rings: [],
+    slots: [],
+    centreId: undefined,
+    bounds: box,
+    content: box,
+  };
   const allowed = useGraphMotionAllowed(animate);
   const progress = useProgressMotion(scene, allowed, animate);
   useLayoutEffect(() => {
-    progress?.setPlaying(playing); 
+    progress?.setPlaying(playing);
   }, [playing, progress]);
   return (
     <ProgressMotionContext.Provider value={progress}>
-      {nodes.map(node => <FlowCard key={node.id} node={node} zoom={zoom} onImageError={onImageError} />)}
+      {nodes.map((node) => (
+        <FlowCard key={node.id} node={node} zoom={zoom} onImageError={onImageError} />
+      ))}
     </ProgressMotionContext.Provider>
   );
 }
 
-type Visibility = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting' | 'intersectionRatio'>;
+type Visibility = Pick<
+  IntersectionObserverEntry,
+  'target' | 'isIntersecting' | 'intersectionRatio'
+>;
 
 function browser() {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -61,31 +94,45 @@ function browser() {
     }
 
     observe(target: Element) {
-      this.targets.add(target); 
+      this.targets.add(target);
     }
 
     unobserve(target: Element) {
-      this.targets.delete(target); 
+      this.targets.delete(target);
     }
 
     disconnect() {
-      this.targets.clear(); watchers.delete(this); 
+      this.targets.clear();
+      watchers.delete(this);
     }
   }
 
   vi.stubGlobal('IntersectionObserver', Viewport);
   const running = new Set<Element>();
-  const play = vi.fn(function (this: Element, _frames: Keyframe[], timing: KeyframeAnimationOptions) {
+  const play = vi.fn(function (
+    this: Element,
+    _frames: Keyframe[],
+    timing: KeyframeAnimationOptions,
+  ) {
     running.add(this);
-    return { timing, cancel: () => {
-      running.delete(this); 
-    } };
+    return {
+      timing,
+      cancel: () => {
+        running.delete(this);
+      },
+    };
   });
   Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: play });
 
   function show(ratio = 1) {
     for (const watcher of watchers) {
-      watcher.notify([...watcher.targets].map(target => ({ target, isIntersecting: ratio > 0, intersectionRatio: ratio })));
+      watcher.notify(
+        [...watcher.targets].map((target) => ({
+          target,
+          isIntersecting: ratio > 0,
+          intersectionRatio: ratio,
+        })),
+      );
     }
   }
 
@@ -138,7 +185,9 @@ describe('visible graph progress', () => {
     expect(play).toHaveBeenCalledTimes(2);
     rerender(<Cards nodes={[card('a', 'Finishing'), card('b')]} />);
     vi.advanceTimersByTime(18_000);
-    expect([...running]).toEqual([container.querySelector('[data-ov-id="a"] [data-ov-status-glyph]')]);
+    expect([...running]).toEqual([
+      container.querySelector('[data-ov-id="a"] [data-ov-status-glyph]'),
+    ]);
     vi.advanceTimersByTime(12_000);
     expect(running.size).toBe(0);
     expect(watchers.size).toBe(0);
@@ -174,14 +223,20 @@ describe('visible graph progress', () => {
 
   it('keeps past observations static and cancels when a verdict changes or disappears', () => {
     const { running, watchers, show } = browser();
-    const { container, rerender } = render(<Cards nodes={[
-      { ...card('old'), state: 'last-seen', activity: 'progress' },
-      { ...card('current'), status: { role: 'running', label: 'Active' } },
-      { ...card('work'), status: { label: 'Working' }, activity: 'progress' },
-      { ...card('both'), activity: 'progress' },
-    ]} />);
+    const { container, rerender } = render(
+      <Cards
+        nodes={[
+          { ...card('old'), state: 'last-seen', activity: 'progress' },
+          { ...card('current'), status: { role: 'running', label: 'Active' } },
+          { ...card('work'), status: { label: 'Working' }, activity: 'progress' },
+          { ...card('both'), activity: 'progress' },
+        ]}
+      />,
+    );
     show();
-    expect([...running].map(glyph => glyph.closest('[data-ov-id]')?.getAttribute('data-ov-id')).sort()).toEqual(['both', 'work']);
+    expect(
+      [...running].map((glyph) => glyph.closest('[data-ov-id]')?.getAttribute('data-ov-id')).sort(),
+    ).toEqual(['both', 'work']);
     expect(container.querySelector('[data-ov-icon-motion="spin"]')).toBeNull();
     rerender(<Cards nodes={[{ ...card('both'), status: { role: 'healthy', label: 'Done' } }]} />);
     expect(running.size).toBe(0);
@@ -191,7 +246,9 @@ describe('visible graph progress', () => {
 
   it('gives batch motion the whole budget, then resumes only the unexpired visible glyphs in id order', () => {
     const { running, watchers, show } = browser();
-    const nodes = Array.from({ length: 61 }, (_, index) => card(String(60 - index).padStart(2, '0')));
+    const nodes = Array.from({ length: 61 }, (_, index) =>
+      card(String(60 - index).padStart(2, '0')),
+    );
     const { container, rerender } = render(<Cards nodes={nodes} />);
     show();
     expect(watchers.size).toBe(1);
@@ -212,17 +269,31 @@ describe('visible graph progress', () => {
   it('ages docked leaves even when their glyphs are hidden by the zoom level', () => {
     const { running, show } = browser();
     const parent = card('owner');
-    const nodes: GraphSceneNode[] = [{
-      ...parent, status: { role: 'healthy', label: 'Ready' },
-      docked: [{ id: 'leaf', kind: 'item', label: 'Leaf', step: 1, state: 'present', status: { role: 'progress', label: 'Preparing' } }],
-      dockedBoxes: [box],
-      dockedVisuals: [{ icon: parent.icon, hue: parent.hue, kindLabel: 'Item' }],
-    }];
+    const nodes: GraphSceneNode[] = [
+      {
+        ...parent,
+        status: { role: 'healthy', label: 'Ready' },
+        docked: [
+          {
+            id: 'leaf',
+            kind: 'item',
+            label: 'Leaf',
+            step: 1,
+            state: 'present',
+            status: { role: 'progress', label: 'Preparing' },
+          },
+        ],
+        dockedBoxes: [box],
+        dockedVisuals: [{ icon: parent.icon, hue: parent.hue, kindLabel: 'Item' }],
+      },
+    ];
     const { container, rerender } = render(<Cards nodes={nodes} zoom="compact" />);
     vi.advanceTimersByTime(29_500);
     rerender(<Cards nodes={nodes} />);
     show();
-    expect([...running]).toEqual([container.querySelector('[data-ov-docked] [data-ov-status-glyph]')]);
+    expect([...running]).toEqual([
+      container.querySelector('[data-ov-docked] [data-ov-status-glyph]'),
+    ]);
     vi.advanceTimersByTime(500);
     expect(running.size).toBe(0);
   });
@@ -231,7 +302,10 @@ describe('visible graph progress', () => {
     const { running, show } = browser();
     const member = card('member');
     const folded: GraphSceneNode = {
-      ...card('summary'), form: 'summary', state: 'group', rollup: { role: 'progress', observed: 1, total: 1, affected: 1 },
+      ...card('summary'),
+      form: 'summary',
+      state: 'group',
+      rollup: { role: 'progress', observed: 1, total: 1, affected: 1 },
       members: [{ ...member, kind: 'item', step: 1 }],
     };
     const { rerender } = render(<Cards nodes={[folded]} />);
@@ -243,7 +317,7 @@ describe('visible graph progress', () => {
     expect(running.size).toBe(0);
   });
 
-  it('stops under either gate, lets the window\'s normal override the system, and counts time while reduced', async () => {
+  it("stops under either gate, lets the window's normal override the system, and counts time while reduced", async () => {
     const { running, watchers, reduce, show } = browser();
     document.documentElement.dataset.ovMotion = 'normal';
     const { unmount } = render(<Cards nodes={[card('a')]} />);
@@ -254,7 +328,8 @@ describe('visible graph progress', () => {
     expect(running.size).toBe(1);
     // The window says reduced: that stops it, whatever the system says.
     await act(async () => {
-      document.documentElement.dataset.ovMotion = 'reduced'; await Promise.resolve(); 
+      document.documentElement.dataset.ovMotion = 'reduced';
+      await Promise.resolve();
     });
     expect(running.size).toBe(0);
     expect(watchers.size).toBe(0);
@@ -263,7 +338,8 @@ describe('visible graph progress', () => {
     expect(running.size).toBe(0);
     // With neither saying anything the system decides.
     await act(async () => {
-      delete document.documentElement.dataset.ovMotion; await Promise.resolve(); 
+      delete document.documentElement.dataset.ovMotion;
+      await Promise.resolve();
     });
     show();
     expect(running.size).toBe(1);
@@ -275,12 +351,14 @@ describe('visible graph progress', () => {
     expect(running.size).toBe(1);
     // The deadline is the clock's, not the gate's: time that passes while reduced is spent.
     await act(async () => {
-      document.documentElement.dataset.ovMotion = 'reduced'; await Promise.resolve(); 
+      document.documentElement.dataset.ovMotion = 'reduced';
+      await Promise.resolve();
     });
     expect(running.size).toBe(0);
     vi.advanceTimersByTime(30_000);
     await act(async () => {
-      document.documentElement.dataset.ovMotion = 'normal'; await Promise.resolve(); 
+      document.documentElement.dataset.ovMotion = 'normal';
+      await Promise.resolve();
     });
     show();
     expect(running.size).toBe(0);
@@ -303,12 +381,12 @@ describe('visible graph progress', () => {
     show();
     expect(running.size).toBe(1);
     act(() => {
-      window.dispatchEvent(new Event('pagehide')); 
+      window.dispatchEvent(new Event('pagehide'));
     });
     expect(running.size).toBe(0);
     expect(watchers.size).toBe(0);
     act(() => {
-      window.dispatchEvent(new Event('pageshow')); 
+      window.dispatchEvent(new Event('pageshow'));
     });
     show();
     expect(running.size).toBe(1);
@@ -320,7 +398,9 @@ describe('visible graph progress', () => {
 
   it('does not subscribe or animate when graph motion is off', () => {
     const { matchMedia, watchers, play } = browser();
-    const { container } = render(<Cards nodes={[{ ...card('a'), activity: 'progress' }]} animate={false} />);
+    const { container } = render(
+      <Cards nodes={[{ ...card('a'), activity: 'progress' }]} animate={false} />,
+    );
     expect(container.querySelector('[data-ov-status-glyph]')).not.toBeNull();
     expect(container.querySelector('[data-ov-icon-motion="spin"]')).toBeNull();
     expect(matchMedia).not.toHaveBeenCalled();
@@ -329,19 +409,25 @@ describe('visible graph progress', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['IntersectionObserver', 'animate'])('keeps the progress glyph static without %s', api => {
-    const { watchers, play, show } = browser();
-    if (api === 'animate') {
-      Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: undefined });
-    } else {
-      vi.stubGlobal(api, undefined);
-    }
+  it.each(['IntersectionObserver', 'animate'])(
+    'keeps the progress glyph static without %s',
+    (api) => {
+      const { watchers, play, show } = browser();
+      if (api === 'animate') {
+        Object.defineProperty(Element.prototype, 'animate', {
+          configurable: true,
+          value: undefined,
+        });
+      } else {
+        vi.stubGlobal(api, undefined);
+      }
 
-    const { container } = render(<Cards nodes={[card('a')]} />);
-    show();
-    expect(container.querySelector('[data-ov-status-glyph]')).not.toBeNull();
-    expect(watchers.size).toBe(0);
-    expect(play).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
+      const { container } = render(<Cards nodes={[card('a')]} />);
+      show();
+      expect(container.querySelector('[data-ov-status-glyph]')).not.toBeNull();
+      expect(watchers.size).toBe(0);
+      expect(play).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 });

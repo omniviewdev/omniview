@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { planTicks } from './ticks';
 
-const utc = (year: number, month: number, day: number, hour = 0, minute = 0) => Date.UTC(year, month - 1, day, hour, minute);
+const utc = (year: number, month: number, day: number, hour = 0, minute = 0) =>
+  Date.UTC(year, month - 1, day, hour, minute);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const plan = (fromMillis: number, toMillis: number, width: number, timeZone: string, compact = false) => planTicks({ fromMillis, toMillis, width, timeZone, compact });
+const plan = (
+  fromMillis: number,
+  toMillis: number,
+  width: number,
+  timeZone: string,
+  compact = false,
+) => planTicks({ fromMillis, toMillis, width, timeZone, compact });
 
 describe('planTicks: days', () => {
   // Nov 20 21:13 to Dec 7 17:42 UTC: a fortnight and a half, on a strip 1,316 px wide.

@@ -117,7 +117,7 @@ func TestMetricSessionsAreReleasedWhenAServerModePageCloses(t *testing.T) {
 		window := openMetricPage(t, wrapper, pages, id)
 		pages.set(window.client, nil)
 		// retireWindow frees the slot first, then cancels the lifetime and tells the controller after the lock is released:
-		// the slot being free does not yet mean the page's observations are retired, so wait for both effects (docs/ui-next/status/INV3.md).
+		// the slot being free does not yet mean the page's observations are retired, so wait for both effects.
 		require.Eventually(t, func() bool { return sessionCount(wrapper) == 0 && ctrl.count() == int(id) }, 10*time.Second, time.Millisecond,
 			"the metric session of page %d outlived its page, or its observations were not retired with it", id)
 	}

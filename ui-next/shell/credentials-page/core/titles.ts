@@ -1,15 +1,57 @@
 import { entryOf, TYPE_WORDS } from './words';
 
-// What a person calls a credential's type and the fields of a type. The SDK's declaration carries an id for a type (`core.aws-credentials/v1`) and a name for a field (`access_key_id`), and neither a title nor a label (a gap recorded in
-// `CUV2.md`, studied apart), so the page derives them, in this one place. The host's own types have a word in `TYPE_WORDS` (the single table, until a catalog says them); every other id, and every field name, is read as words: split at the
+// What a person calls a credential's type and the fields of a type. The SDK's declaration carries an id for a type (`core.aws-credentials/v1`) and a name for a field (`access_key_id`), and neither a title nor a label (a gap,
+// studied apart), so the page derives them, in this one place. The host's own types have a word in `TYPE_WORDS` (the single table, until a catalog says them); every other id, and every field name, is read as words: split at the
 // separators and at the changes of case, in sentence case, with the words that are always written in capitals (an id, a URL, AWS). The id is never lost (a type's tip says it) and nothing here is sent to the host, which is asked by ids and
 // names only.
 
 /** The words that are written in capitals, or in their own case, by their lower-case spelling. A whole word only: `identity` and `cache` are not in it. */
 const ACRONYMS: Readonly<Record<string, string>> = {
-  id: 'ID', ids: 'IDs', uid: 'UID', uuid: 'UUID', url: 'URL', uri: 'URI', urn: 'URN', api: 'API', aws: 'AWS', gcp: 'GCP', iam: 'IAM', sso: 'SSO', ssh: 'SSH', ssl: 'SSL', tls: 'TLS', pem: 'PEM', jwt: 'JWT', oidc: 'OIDC', oauth: 'OAuth',
-  saml: 'SAML', ldap: 'LDAP', mfa: 'MFA', otp: 'OTP', totp: 'TOTP', hmac: 'HMAC', ca: 'CA', csr: 'CSR', dns: 'DNS', ip: 'IP', tcp: 'TCP', udp: 'UDP', http: 'HTTP', https: 'HTTPS', sql: 'SQL', db: 'DB', cli: 'CLI', sdk: 'SDK', kms: 'KMS',
-  pat: 'PAT', pgp: 'PGP', gpg: 'GPG', rsa: 'RSA', ecdsa: 'ECDSA', ed25519: 'Ed25519', x509: 'X.509',
+  id: 'ID',
+  ids: 'IDs',
+  uid: 'UID',
+  uuid: 'UUID',
+  url: 'URL',
+  uri: 'URI',
+  urn: 'URN',
+  api: 'API',
+  aws: 'AWS',
+  gcp: 'GCP',
+  iam: 'IAM',
+  sso: 'SSO',
+  ssh: 'SSH',
+  ssl: 'SSL',
+  tls: 'TLS',
+  pem: 'PEM',
+  jwt: 'JWT',
+  oidc: 'OIDC',
+  oauth: 'OAuth',
+  saml: 'SAML',
+  ldap: 'LDAP',
+  mfa: 'MFA',
+  otp: 'OTP',
+  totp: 'TOTP',
+  hmac: 'HMAC',
+  ca: 'CA',
+  csr: 'CSR',
+  dns: 'DNS',
+  ip: 'IP',
+  tcp: 'TCP',
+  udp: 'UDP',
+  http: 'HTTP',
+  https: 'HTTPS',
+  sql: 'SQL',
+  db: 'DB',
+  cli: 'CLI',
+  sdk: 'SDK',
+  kms: 'KMS',
+  pat: 'PAT',
+  pgp: 'PGP',
+  gpg: 'GPG',
+  rsa: 'RSA',
+  ecdsa: 'ECDSA',
+  ed25519: 'Ed25519',
+  x509: 'X.509',
 };
 
 /** A name as its words: split at separators and at a change of case (`accessKeyId`, `HTTPServer`), without a lookbehind, which an older WebKit does not have. */
@@ -69,5 +111,7 @@ export function fieldLabel(name: string): string {
 /** A label inside a sentence: its first letter in lower case, unless it begins an acronym or is one ("Access key ID" is "access key ID"; "AWS region" and "ID token" stay). */
 export function inSentence(label: string): string {
   const [first = '', second = '', ...rest] = Array.from(label);
-  return /\p{Ll}/u.test(second) && first !== first.toLowerCase() ? `${first.toLowerCase()}${second}${rest.join('')}` : label;
+  return /\p{Ll}/u.test(second) && first !== first.toLowerCase()
+    ? `${first.toLowerCase()}${second}${rest.join('')}`
+    : label;
 }

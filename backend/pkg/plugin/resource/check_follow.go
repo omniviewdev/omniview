@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -170,6 +171,10 @@ func checkCoverageOf(err error) CheckCoverageReason {
 // the moment, before that costs every type of the connection.
 const checkCatalogTries = 2
 
+// checkBusyReads is how often in a row a read may be refused for want of room, each time after a longer wait, before the
+// type is no longer told as current.
+const checkBusyReads = 3
+
 // askAgain says the read is to be made again, and counts it: only one that failed for the moment is.
 func (e *checkCatalogError) askAgain(made *int) bool {
 	if e.reason != CheckCoverageUnavailable || e.denied || *made == checkCatalogTries {
@@ -319,6 +324,10 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 	changed := interest.changes()
 	ctx := invocation.HostContext(f.ctx)
 	var since sourceReadWatermark
+	// room is set while a read that was refused for want of room waits to be made again, and busy counts the refusals in
+	// a row, one for each wait.
+	var room <-chan time.Time
+	busy := 0
 	for {
 		// A schema of a newer catalog is asked for before anything more is staged.
 		select {
@@ -337,10 +346,23 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 			f.discard(pass)
 			since = sourceReadWatermark{epoch: "", revision: 0}
 			f.lost(CheckCoverageUnavailable)
+		case apperror.IsBusy(err):
+			// The host has no room for a read at the moment. The session is kept, and it is read again after a while. A
+			// read that a change asks for meanwhile is made, and its refusal neither counts nor makes the wait longer.
+			f.discard(pass)
+			if room == nil {
+				room = f.conn.host.clock.After(*backoff)
+				*backoff = min(*backoff+*backoff, graphIngestBackoffCeiling)
+				// A short refusal leaves what was read as it is. After a few, it is not current any more.
+				if busy++; busy == checkBusyReads {
+					f.lost(CheckCoverageOverLimit)
+				}
+			}
 		case err != nil:
 			f.discard(pass)
 			return err
 		default:
+			room, busy = nil, 0
 			since = pass.watermark
 			f.publish(pass)
 			if pass.complete || pass.part {
@@ -350,6 +372,8 @@ func (f *checkFollower) read(interest *sourceInterest, backoff *time.Duration) e
 		select {
 		case <-f.ctx.Done():
 			return f.ctx.Err()
+		case <-room:
+			room = nil
 		case ask := <-f.asks:
 			f.replaceSchema(ask)
 		case schema := <-f.schemas:

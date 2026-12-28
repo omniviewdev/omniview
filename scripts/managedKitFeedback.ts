@@ -34,10 +34,16 @@ export function managedKitFeedback(dist: string): Plugin {
     apply: 'serve',
     enforce: 'pre',
     config() {
-      return { server: { watch: { ignored: (file: string) => {
-        const name = normalizePath(file);
-        return name === root || name.startsWith(`${root}/`);
-      } } } };
+      return {
+        server: {
+          watch: {
+            ignored: (file: string) => {
+              const name = normalizePath(file);
+              return name === root || name.startsWith(`${root}/`);
+            },
+          },
+        },
+      };
     },
     configureServer(server) {
       const graph = server.environments.client.moduleGraph;
@@ -46,18 +52,33 @@ export function managedKitFeedback(dist: string): Plugin {
       let pending: EnvironmentModuleNode | undefined;
       let interrupted = false;
       attachManagedViteFeedback(server, process.env.OMNIVIEW_VITE_FEEDBACK, {
-        onReady(read) { isHeld = read; },
-        onHold() { pending = undefined; interrupted = false; },
-        onNavigation() { interrupted = true; },
+        onReady(read) {
+          isHeld = read;
+        },
+        onHold() {
+          pending = undefined;
+          interrupted = false;
+        },
+        onNavigation() {
+          interrupted = true;
+        },
         onRelease() {
           // Mixed JS/CSS needs one coherent document: the kit barrel exports
           // contexts, registries and functions, not just React components.
           const css = pending;
           pending = undefined;
           if (!css || interrupted || !css.isSelfAccepting) return false;
-          server.ws.send({ type: 'update', updates: [{
-            type: 'js-update', path: css.url, acceptedPath: css.url, timestamp: css.lastHMRTimestamp,
-          }] });
+          server.ws.send({
+            type: 'update',
+            updates: [
+              {
+                type: 'js-update',
+                path: css.url,
+                acceptedPath: css.url,
+                timestamp: css.lastHMRTimestamp,
+              },
+            ],
+          });
           return true;
         },
       });
@@ -67,9 +88,11 @@ export function managedKitFeedback(dist: string): Plugin {
         if (request.method !== 'GET' || !isHeld()) return response.writeHead(409).end();
         try {
           const published = assets(dist);
-          if (!published.has(`${root}/index.js`) || !published.has(stylesheet)) return response.writeHead(409).end();
+          if (!published.has(`${root}/index.js`) || !published.has(stylesheet))
+            return response.writeHead(409).end();
           const changed = new Set<string>();
-          for (const [file, digest] of published) if (current.get(file) !== digest) changed.add(file);
+          for (const [file, digest] of published)
+            if (current.get(file) !== digest) changed.add(file);
           for (const file of current.keys()) if (!published.has(file)) changed.add(file);
           const invalidated = new Set<EnvironmentModuleNode>();
           const timestamp = Date.now();
@@ -79,7 +102,13 @@ export function managedKitFeedback(dist: string): Plugin {
             if (!modules) continue;
             for (const mod of modules) {
               graph.invalidateModule(mod, invalidated, timestamp, true);
-              if (changed.size === 1 && file === stylesheet && modules.size === 1 && mod.type === 'js') pending = mod;
+              if (
+                changed.size === 1 &&
+                file === stylesheet &&
+                modules.size === 1 &&
+                mod.type === 'js'
+              )
+                pending = mod;
             }
           }
           current = published;

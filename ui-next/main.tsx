@@ -5,7 +5,13 @@ import '@omniviewdev/kit/styles.css';
 import './global.css';
 // Before every module that may call a binding: the binding tracer and the recorder, at `off` until the host gives the level.
 import { windowTelemetry } from './telemetry/start';
-import { ErrorBody, MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
+import {
+  ErrorBody,
+  MenuHost,
+  ThemeProvider,
+  TooltipHost,
+  VisualSourceProvider,
+} from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { visualSource } from '@omniviewdev/runtime/ui/v2';
@@ -29,7 +35,13 @@ import { provideSlotFailureReporter } from './shell/settings/plugins/hostPluginV
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
-import { hostKnowsPage, isNativeWindow, resolveWindowKind, WindowKindScreen, WindowSettledContext } from './shell';
+import {
+  hostKnowsPage,
+  isNativeWindow,
+  resolveWindowKind,
+  WindowKindScreen,
+  WindowSettledContext,
+} from './shell';
 import { RootBoundary } from './telemetry/RootBoundary';
 import { StartupCommit } from './telemetry/StartupCommit';
 import { watchRegistryCache } from './shell/plugins-page/registry';
@@ -61,7 +73,8 @@ const SettingsWindow = lazy(async () => import('./shell/settings/window'));
 const ReportWindow = lazy(async () => import('./shell/report/window'));
 // The parts page (`?screen=parts`) is a chunk of its own: it holds every kit example, and only a developer opens it.
 const App = lazy(async () => import('./App').then(({ App: Frame }) => ({ default: Frame })));
-const windowKind = async () => resolveWindowKind({ name: async () => Window.Name(), list: async () => WindowClient.List() });
+const windowKind = async () =>
+  resolveWindowKind({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
 // The host owns the one QueryClient; no screen builds its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
 const queryClient = createQueryClient({
@@ -84,7 +97,9 @@ function MainWindowConsent() {
 }
 
 // A plugin's page records under its own name, and only what its manifest declares (plugins/loader/pageTelemetry.ts).
-const stopPageTelemetry = providePageTelemetry((pluginId, manifest) => windowTelemetry.telemetry.forPlugin(pluginId, manifest));
+const stopPageTelemetry = providePageTelemetry((pluginId, manifest) =>
+  windowTelemetry.telemetry.forPlugin(pluginId, manifest),
+);
 import.meta.hot?.dispose(stopPageTelemetry);
 
 // A view of a plugin in Settings that threw is a placement error of that plugin (the host's own record of whose view it was); a view that is only missing or slow is no error and is not reported.
@@ -111,10 +126,13 @@ function Screen() {
   }
 
   if (screen === 'tooltip-stress') {
-    // The tooltip's stress page (docs/ui-next/status/1a.4d.md): `n` triggers, with a tip each unless `mode=plain`.
+    // The tooltip's stress page: `n` triggers, with a tip each unless `mode=plain`.
     return (
       <ThemeProvider>
-        <TooltipStress count={Number(params.get('n') ?? '1000')} withTips={params.get('mode') !== 'plain'} />
+        <TooltipStress
+          count={Number(params.get('n') ?? '1000')}
+          withTips={params.get('mode') !== 'plain'}
+        />
         <CommitStandalonePaint />
       </ThemeProvider>
     );
@@ -136,8 +154,18 @@ function Screen() {
       <WindowKindScreen
         native={isNativeWindow()}
         resolve={windowKind}
-        settings={<><SettingsWindow /><MountedDocument role="settings" /></>}
-        report={<><ReportWindow /><MountedDocument role="report" /></>}
+        settings={
+          <>
+            <SettingsWindow />
+            <MountedDocument role="settings" />
+          </>
+        }
+        report={
+          <>
+            <ReportWindow />
+            <MountedDocument role="report" />
+          </>
+        }
       >
         <ChromeItemsProvider>
           {profilingItem}
@@ -169,7 +197,11 @@ const reload = (): void => {
 // The window stays hidden until its first paint is handed off, so the fallback hands it off too.
 const rootFallback = (
   <>
-    <ErrorBody title="This window failed to display." message="Reload the window to try again." action={{ label: 'Reload', onSelect: reload }} />
+    <ErrorBody
+      title="This window failed to display."
+      message="Reload the window to try again."
+      action={{ label: 'Reload', onSelect: reload }}
+    />
     <CommitStandalonePaint />
   </>
 );
@@ -210,8 +242,9 @@ if (isNativeWindow()) {
 
     awaiting.clear();
   });
-  const nextOpening = async () => new Promise<void>((resolve) => {
-    awaiting.add(resolve);
-  });
+  const nextOpening = async () =>
+    new Promise<void>((resolve) => {
+      awaiting.add(resolve);
+    });
   void hostKnowsPage(async () => WindowClient.List(), nextOpening).then(mount);
 }

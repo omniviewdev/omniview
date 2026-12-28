@@ -11,14 +11,18 @@ const open = () => boot({ hostTools: [tool('logs', 'Logs', 20)], plugins: { acme
 describe('a session with a subject', () => {
   it('keeps it, normalised, and says it on its tab', () => {
     const h = open();
-    h.store.openSession(session('logs', 'acme', 'worker', { subject: { ...SUBJECT, fallback: ' box ' } }));
+    h.store.openSession(
+      session('logs', 'acme', 'worker', { subject: { ...SUBJECT, fallback: ' box ' } }),
+    );
     expect(h.snapshot().sessions.s1?.subject).toEqual(SUBJECT);
     expect(createSelectors().sessionItem(h.snapshot(), 's1')?.subject).toEqual(SUBJECT);
   });
 
   it('opens without the badge when the subject is not valid, and is a session all the same', () => {
     const h = open();
-    const opened = h.store.openSession(session('logs', 'acme', 'worker', { subject: { visual: 'a\nb' } }));
+    const opened = h.store.openSession(
+      session('logs', 'acme', 'worker', { subject: { visual: 'a\nb' } }),
+    );
     expect(opened.status).toBe('done');
     expect(h.snapshot().sessions.s1).not.toHaveProperty('subject');
   });
@@ -33,7 +37,23 @@ describe('a session with a subject', () => {
   });
 
   it('is dropped alone when a saved one is damaged: the session is kept, and the repair is told', () => {
-    const doc = { version: 1, open: false, height: null, tool: null, active: {}, sessions: [{ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker', scope: '', subject: { visual: 42, type: 'x\u0000y' } }] };
+    const doc = {
+      version: 1,
+      open: false,
+      height: null,
+      tool: null,
+      active: {},
+      sessions: [
+        {
+          id: 's1',
+          tool: 'logs',
+          plugin: 'acme',
+          title: 'worker',
+          scope: '',
+          subject: { visual: 42, type: 'x\u0000y' },
+        },
+      ],
+    };
     const restored = restorePanel(doc, { now: 5_000_000 });
     expect(restored.ok).toBe(true);
     if (restored.ok) {
@@ -43,7 +63,7 @@ describe('a session with a subject', () => {
     }
   });
 
-  it('keeps a tab\'s item, and the subject in it, while nothing the tab draws changed: another session changing does not render this one', () => {
+  it("keeps a tab's item, and the subject in it, while nothing the tab draws changed: another session changing does not render this one", () => {
     const h = open();
     h.store.openSession(session('logs', 'acme', 'worker', { subject: SUBJECT }));
     h.store.openSession(session('logs', 'acme', 'other'));

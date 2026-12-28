@@ -11,7 +11,10 @@ export const INSPECTOR_MIN_WINDOW = 1029;
 /** Whether the window is wide enough to draw the right region now: the rule `useInspectorRoom` applies, which a page can ask before it shows anything. */
 export const inspectorRoom = (): boolean => window.innerWidth >= INSPECTOR_MIN_WINDOW;
 
-type Width = { readonly subscribe: (notify: () => void) => () => void; readonly room: () => boolean };
+type Width = {
+  readonly subscribe: (notify: () => void) => () => void;
+  readonly room: () => boolean;
+};
 
 /** The window's width, read and listened to only while a registration has a region: a window without one holds no listener and reads nothing. */
 const watched: Width = {

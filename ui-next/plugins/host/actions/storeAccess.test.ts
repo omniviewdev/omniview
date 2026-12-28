@@ -6,7 +6,10 @@ import type { ActionTargetV1 } from './types';
 const target: ActionTargetV1 = {
   pluginID: 'example',
   route: { connection: 'a' },
-  reference: { address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' }, incarnation: 'first' },
+  reference: {
+    address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' },
+    incarnation: 'first',
+  },
 };
 
 const record: ResourceRecord = {
@@ -17,14 +20,28 @@ const record: ResourceRecord = {
 };
 
 function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor {
-  return { id, label: id, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write', ...patch };
+  return {
+    id,
+    label: id,
+    description: '',
+    icon: '',
+    scope: 'instance',
+    streaming: false,
+    effect: 'write',
+    ...patch,
+  };
 }
 
-const armed = (id: string) => descriptor(id, { availability: { reason: 'Declared reason.', provider: { operations: ['widgets:update'] } } });
+const armed = (id: string) =>
+  descriptor(id, {
+    availability: { reason: 'Declared reason.', provider: { operations: ['widgets:update'] } },
+  });
 
 /** A menu of `total` items, the first `arms` of which declare the provider arm. */
 function catalog(total: number, arms: number): readonly ActionDescriptor[] {
-  return Array.from({ length: total }, (_, index) => index < arms ? armed(`item-${index}`) : descriptor(`item-${index}`));
+  return Array.from({ length: total }, (_, index) =>
+    index < arms ? armed(`item-${index}`) : descriptor(`item-${index}`),
+  );
 }
 
 async function openStore(list: readonly ActionDescriptor[], ask?: AskAccess): Promise<ActionStore> {
@@ -43,7 +60,7 @@ function deferredAnswer() {
 }
 
 const reasonOf = (store: ActionStore, id: string) =>
-  store.items(target).find(item => item.ref.action === id)?.disabledReason;
+  store.items(target).find((item) => item.ref.action === id)?.disabledReason;
 
 describe('the provider arm in the action store', () => {
   it('makes no call for a menu of 20 items when none declares the arm', async () => {
@@ -51,7 +68,7 @@ describe('the provider arm in the action store', () => {
     const store = await openStore(catalog(20, 0), ask);
     const release = store.requestAccess(target);
     expect(ask).not.toHaveBeenCalled();
-    expect(store.items(target).every(item => item.disabledReason === undefined)).toBe(true);
+    expect(store.items(target).every((item) => item.disabledReason === undefined)).toBe(true);
     release();
   });
 
@@ -68,7 +85,8 @@ describe('the provider arm in the action store', () => {
     expect(reasonOf(store, 'item-0')).toMatch(/checking/i);
     expect(reasonOf(store, 'item-3')).toBeUndefined();
     resolve([
-      { action: 'item-0', state: 'allowed' }, { action: 'item-1', state: 'denied', reason: 'Your role cannot update widgets.' },
+      { action: 'item-0', state: 'allowed' },
+      { action: 'item-1', state: 'denied', reason: 'Your role cannot update widgets.' },
       { action: 'item-2', state: 'unknown' },
     ]);
     await vi.waitFor(() => {
@@ -94,7 +112,10 @@ describe('the provider arm in the action store', () => {
     const partial = deferredAnswer();
     const other = await openStore(catalog(2, 2), partial.ask);
     other.requestAccess(target);
-    partial.resolve([{ action: 'item-0', state: 'allowed' }, { action: 'not-asked', state: 'allowed' }]);
+    partial.resolve([
+      { action: 'item-0', state: 'allowed' },
+      { action: 'not-asked', state: 'allowed' },
+    ]);
     await vi.waitFor(() => {
       expect(reasonOf(other, 'item-0')).toBeUndefined();
     });
@@ -198,7 +219,7 @@ describe('the provider arm in the action store', () => {
         throw new Error('the provider is down');
       }
 
-      return ids.map(action => ({ action, state: 'allowed' as const }));
+      return ids.map((action) => ({ action, state: 'allowed' as const }));
     });
     const store = await openStore(catalog(70, 70), ask);
     store.requestAccess(target);
@@ -206,7 +227,9 @@ describe('the provider arm in the action store', () => {
       expect(reasonOf(store, 'item-0')).toBeUndefined();
     });
     expect(ask.mock.calls.map(([, ids]) => ids.length)).toEqual([32, 32, 6]);
-    expect(ask.mock.calls.flatMap(([, ids]) => ids)).toEqual(Array.from({ length: 70 }, (_, index) => `item-${index}`));
+    expect(ask.mock.calls.flatMap(([, ids]) => ids)).toEqual(
+      Array.from({ length: 70 }, (_, index) => `item-${index}`),
+    );
     expect(reasonOf(store, 'item-31')).toBeUndefined();
     expect(reasonOf(store, 'item-32')).toMatch(/could not be confirmed/i);
     expect(reasonOf(store, 'item-40')).toMatch(/could not be confirmed/i);
@@ -216,7 +239,8 @@ describe('the provider arm in the action store', () => {
   });
 
   it('queues its requests within the host’s bound of four calls: a menu of 129 armed ids is answered in full', async () => {
-    let inFlight = 0, peak = 0;
+    let inFlight = 0,
+      peak = 0;
     const gates: Array<() => void> = [];
     const ask = vi.fn<AskAccess>(async (_target, ids) => {
       peak = Math.max(peak, ++inFlight);
@@ -224,7 +248,7 @@ describe('the provider arm in the action store', () => {
       gates.push(gate.resolve);
       await gate.promise;
       inFlight--;
-      return ids.map(action => ({ action, state: 'allowed' as const }));
+      return ids.map((action) => ({ action, state: 'allowed' as const }));
     });
     const store = await openStore(catalog(129, 129), ask);
     store.requestAccess(target);
@@ -243,9 +267,11 @@ describe('the provider arm in the action store', () => {
       expect(reasonOf(store, 'item-128')).toBeUndefined();
     });
     expect(ask).toHaveBeenCalledTimes(5);
-    expect(ask.mock.calls.map(([, ids]) => ids.length).sort((a, b) => a - b)).toEqual([1, 32, 32, 32, 32]);
+    expect(ask.mock.calls.map(([, ids]) => ids.length).sort((a, b) => a - b)).toEqual([
+      1, 32, 32, 32, 32,
+    ]);
     expect(peak).toBe(4);
-    expect(store.items(target).every(item => item.disabledReason === undefined)).toBe(true);
+    expect(store.items(target).every((item) => item.disabledReason === undefined)).toBe(true);
   });
 
   it('does not start a queued request once the menu is gone', async () => {

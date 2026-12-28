@@ -17,17 +17,45 @@ afterEach(() => {
 
 type ReadyCanvas = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
 const LABEL = 'Live graph';
-const node = (id: string, over: Partial<CanvasNode> = {}): CanvasNode => ({ id, label: id, kind: 'application', step: 1, state: 'present', form: 'card', ...over });
-const link = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, role: 'flow', state: 'present' });
-const chain = (...ids: readonly string[]) => ({ nodes: ids.map((id) => node(id)), edges: ids.slice(1).map((id, i) => link(ids.at(i)!, id)) });
-const props = (input: Pick<ReadyCanvas, 'nodes' | 'edges'>, over: Partial<ReadyCanvas> = {}): ReadyCanvas => ({
-  state: 'ready', label: LABEL, layout: 'flow', kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, onSelect: vi.fn(), ...input, ...over,
+const node = (id: string, over: Partial<CanvasNode> = {}): CanvasNode => ({
+  id,
+  label: id,
+  kind: 'application',
+  step: 1,
+  state: 'present',
+  form: 'card',
+  ...over,
+});
+const link = (from: string, to: string): CanvasEdge => ({
+  id: `${from}>${to}`,
+  from,
+  to,
+  role: 'flow',
+  state: 'present',
+});
+const chain = (...ids: readonly string[]) => ({
+  nodes: ids.map((id) => node(id)),
+  edges: ids.slice(1).map((id, i) => link(ids.at(i)!, id)),
+});
+const props = (
+  input: Pick<ReadyCanvas, 'nodes' | 'edges'>,
+  over: Partial<ReadyCanvas> = {},
+): ReadyCanvas => ({
+  state: 'ready',
+  label: LABEL,
+  layout: 'flow',
+  kinds: SAMPLE_KINDS,
+  nouns: SAMPLE_NOUNS,
+  onSelect: vi.fn(),
+  ...input,
+  ...over,
 });
 
 const canvas = () => screen.getByRole('group', { name: LABEL });
 const camera = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-ov-camera]')!;
 const pose = (root: HTMLElement) => camera(root).style.transform;
-const card = (root: HTMLElement, id: string) => camera(root).querySelector<HTMLElement>(`[data-ov-form][data-ov-id="${id}"]`)!;
+const card = (root: HTMLElement, id: string) =>
+  camera(root).querySelector<HTMLElement>(`[data-ov-form][data-ov-id="${id}"]`)!;
 
 // jsdom has no layout. The HTML card exposes the painted box in graph units.
 function boxOf(element: HTMLElement) {
@@ -35,10 +63,13 @@ function boxOf(element: HTMLElement) {
   return { x: px('--_x'), y: px('--_y'), width: px('--_width'), height: px('--_height') };
 }
 
-const boxes = (root: HTMLElement) => Object.fromEntries(Array.from(
-  camera(root).querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]'),
-  (element) => [element.dataset.ovId!, boxOf(element)] as const,
-));
+const boxes = (root: HTMLElement) =>
+  Object.fromEntries(
+    Array.from(
+      camera(root).querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]'),
+      (element) => [element.dataset.ovId!, boxOf(element)] as const,
+    ),
+  );
 const tidy = () => screen.getByRole('button', { name: 'Tidy' });
 
 function countGeometry() {
@@ -62,12 +93,16 @@ describe('GraphCanvas: live flow', () => {
   it('keeps the camera, surviving boxes and keyboard focus through a delta, then recovers to the deleted node’s parent', () => {
     const onSelect = vi.fn();
     const onViewportChange = vi.fn();
-    const input = props(chain('source', 'review', 'finish'), { centreId: 'source', onSelect, onViewportChange });
+    const input = props(chain('source', 'review', 'finish'), {
+      centreId: 'source',
+      onSelect,
+      onViewportChange,
+    });
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const graph = canvas();
     const fitted = pose(container);
     act(() => {
-      graph.focus(); 
+      graph.focus();
     });
     fireEvent.keyDown(graph, { key: 'ArrowRight' });
     fireEvent.keyDown(graph, { key: 'ArrowRight' });
@@ -90,8 +125,18 @@ describe('GraphCanvas: live flow', () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('finish');
     onSelect.mockClear();
 
-    rerender(<GraphCanvas {...input} nodes={grown.nodes.filter(({ id }) => id !== 'finish')} edges={grown.edges.filter(({ from, to }) => from !== 'finish' && to !== 'finish')} />);
-    expect(boxes(container)).toEqual({ source: after.source, review: after.review, archive: after.archive });
+    rerender(
+      <GraphCanvas
+        {...input}
+        nodes={grown.nodes.filter(({ id }) => id !== 'finish')}
+        edges={grown.edges.filter(({ from, to }) => from !== 'finish' && to !== 'finish')}
+      />,
+    );
+    expect(boxes(container)).toEqual({
+      source: after.source,
+      review: after.review,
+      archive: after.archive,
+    });
     expect(pose(container)).toBe(moved);
     expect(onViewportChange).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(graph);
@@ -103,14 +148,21 @@ describe('GraphCanvas: live flow', () => {
     const group = { id: 'batch', label: 'Batch', arrange: 'aligned' } as const;
     const onCollapse = vi.fn();
     const onSelect = vi.fn();
-    const input = props({
-      nodes: [node('source'), node('review', { groupId: group.id }), node('finish', { groupId: group.id })],
-      edges: [link('source', 'review'), link('review', 'finish')],
-    }, { centreId: 'source', groups: [group], onCollapse, onSelect });
+    const input = props(
+      {
+        nodes: [
+          node('source'),
+          node('review', { groupId: group.id }),
+          node('finish', { groupId: group.id }),
+        ],
+        edges: [link('source', 'review'), link('review', 'finish')],
+      },
+      { centreId: 'source', groups: [group], onCollapse, onSelect },
+    );
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const graph = canvas();
     act(() => {
-      graph.focus(); 
+      graph.focus();
     });
     fireEvent.keyDown(graph, { key: 'ArrowRight' });
     fireEvent.keyDown(graph, { key: 'ArrowRight' });
@@ -148,14 +200,19 @@ describe('GraphCanvas: live flow', () => {
   it('offers Tidy above the score threshold and compacts holes without taking the camera or focus', () => {
     const onSelect = vi.fn();
     const siblings = ['alpha', 'beta', 'gamma'];
-    const input = props({
-      nodes: ['hub', ...siblings, 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id)),
-      edges: siblings.map((id) => link('hub', id)),
-    }, { centreId: 'hub', onSelect });
+    const input = props(
+      {
+        nodes: ['hub', ...siblings, 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) =>
+          node(id),
+        ),
+        edges: siblings.map((id) => link('hub', id)),
+      },
+      { centreId: 'hub', onSelect },
+    );
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const graph = canvas();
     act(() => {
-      graph.focus(); 
+      graph.focus();
     });
     fireEvent.keyDown(graph, { key: 'p' });
     expect(card(container, 'gamma').dataset.ovFocused).toBe('true');
@@ -167,7 +224,9 @@ describe('GraphCanvas: live flow', () => {
     const reduced = input.nodes.filter(({ id }) => id !== 'beta');
     rerender(<GraphCanvas {...input} nodes={reduced} edges={edges} />);
     expect(tidy().dataset.ovOffered).toBeUndefined(); // 1 hole / 7 drawn
-    rerender(<GraphCanvas {...input} nodes={reduced.filter(({ id }) => id !== 'audit-d')} edges={edges} />);
+    rerender(
+      <GraphCanvas {...input} nodes={reduced.filter(({ id }) => id !== 'audit-d')} edges={edges} />,
+    );
     expect(tidy().dataset.ovOffered).toBe('true'); // 2 holes / 6 drawn
     const withHoles = boxes(container);
     expect(withHoles.alpha).toEqual(initial.alpha);
@@ -197,11 +256,21 @@ describe('GraphCanvas: live flow', () => {
 
   it('counts a blocked arrival, lists it beside every original, and places it on request', () => {
     // The aligned frames block growth on both sides of the middle frame after its spare slot is used.
-    const groups = ['a', 'b', 'c'].map((id) => ({ id, label: `Frame ${id}`, arrange: 'aligned' as const }));
-    const input = props({
-      nodes: groups.flatMap(({ id }) => [node(`${id}-source`, { groupId: id }), node(`${id}-ready`, { groupId: id })]),
-      edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
-    }, { groups });
+    const groups = ['a', 'b', 'c'].map((id) => ({
+      id,
+      label: `Frame ${id}`,
+      arrange: 'aligned' as const,
+    }));
+    const input = props(
+      {
+        nodes: groups.flatMap(({ id }) => [
+          node(`${id}-source`, { groupId: id }),
+          node(`${id}-ready`, { groupId: id }),
+        ]),
+        edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
+      },
+      { groups },
+    );
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const fitted = pose(container);
     const before = boxes(container);
@@ -212,7 +281,9 @@ describe('GraphCanvas: live flow', () => {
 
     const waitingName = '+1 waiting for b-source. Tidy to make room';
     expect(screen.getByRole('button', { name: waitingName }).textContent).toContain('+1 waiting');
-    expect(screen.getAllByRole('status').some((status) => status.textContent?.includes('1 waiting'))).toBe(true);
+    expect(
+      screen.getAllByRole('status').some((status) => status.textContent?.includes('1 waiting')),
+    ).toBe(true);
     expect(boxes(container)).toMatchObject(before);
     expect(boxes(container)).not.toHaveProperty('arrival-b');
     expect(pose(container)).toBe(fitted);
@@ -235,7 +306,13 @@ describe('GraphCanvas: live flow', () => {
     const fitted = pose(container);
     expect(screen.queryByRole('button', { name: /Show selection:/ })).toBeNull();
 
-    rerender(<GraphCanvas {...input} {...chain('source', 'review', 'finish', 'archive', 'deliver')} selectedId="deliver" />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        {...chain('source', 'review', 'finish', 'archive', 'deliver')}
+        selectedId="deliver"
+      />,
+    );
     expect(pose(container)).toBe(fitted);
     fireEvent.click(screen.getByRole('button', { name: 'Show selection: deliver' }));
     expect(pose(container)).not.toBe(fitted);
@@ -250,15 +327,26 @@ describe('GraphCanvas: live flow', () => {
     const member = node('member', { groupId: 'closed' });
     const line = link(source.id, target.id);
     const memberLine = link(source.id, member.id);
-    const input = props({ nodes: [source, target, member], edges: [line, memberLine] }, {
-      centreId: source.id, groups: [{ id: 'closed', label: 'Closed', collapsed: true }], onSelectEdge: vi.fn(),
-    });
+    const input = props(
+      { nodes: [source, target, member], edges: [line, memberLine] },
+      {
+        centreId: source.id,
+        groups: [{ id: 'closed', label: 'Closed', collapsed: true }],
+        onSelectEdge: vi.fn(),
+      },
+    );
     const show = (updated: CanvasNode, edge: CanvasEdge, over: Partial<ReadyCanvas> = {}) => (
-      <GraphCanvas {...input} {...over} nodes={[source, updated, member]} edges={[edge, memberLine]} />
+      <GraphCanvas
+        {...input}
+        {...over}
+        nodes={[source, updated, member]}
+        edges={[edge, memberLine]}
+      />
     );
     const { container, rerender } = render(show(target, line));
     const targetCard = () => card(container, target.id);
-    const edgeShape = () => camera(container).querySelector<SVGGElement>(`g[data-ov-id="${line.id}"]`)!;
+    const edgeShape = () =>
+      camera(container).querySelector<SVGGElement>(`g[data-ov-id="${line.id}"]`)!;
     const before = boxes(container);
     const fitted = pose(container);
     const path = edgeShape().querySelector('path')!.getAttribute('d');
@@ -286,7 +374,13 @@ describe('GraphCanvas: live flow', () => {
     rerender(show(recorded, recordedLine, { selectedEdgeId: line.id }));
     expect(edgeShape().dataset.ovPicked).toBe('true');
 
-    rerender(show({ ...recorded, dimmed: true }, { ...recordedLine, dimmed: true }, { selectedEdgeId: line.id }));
+    rerender(
+      show(
+        { ...recorded, dimmed: true },
+        { ...recordedLine, dimmed: true },
+        { selectedEdgeId: line.id },
+      ),
+    );
     expect(targetCard().dataset.ovDimmed).toBe('true');
     expect(edgeShape().dataset.ovDimmed).toBe('true');
     expect(edgeShape().querySelector('path')!.getAttribute('d')).toBe(path);
@@ -298,10 +392,14 @@ describe('GraphCanvas: live flow', () => {
   it('shows 50 status changes without moving a box or routing a line', () => {
     const geometry = countGeometry();
     const nodes = Array.from({ length: 50 }, (_, index) => node(`task-${index}`));
-    const edges = nodes.flatMap(({ id }, index) => index % 5 === 0 ? [] : [link(nodes.at(index - 1)!.id, id)]);
+    const edges = nodes.flatMap(({ id }, index) =>
+      index % 5 === 0 ? [] : [link(nodes.at(index - 1)!.id, id)],
+    );
     const input = props({ nodes, edges });
     // Past the first slice the cards mount after later frames.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
     const { container, rerender } = render(<GraphCanvas {...input} />);
     act(() => {
       vi.runAllTimers();
@@ -311,8 +409,19 @@ describe('GraphCanvas: live flow', () => {
     expect(Object.keys(before)).toHaveLength(50);
     geometry.start();
 
-    rerender(<GraphCanvas {...input} nodes={nodes.map((current): CanvasNode => ({ ...current, activity: 'healthy', stateLabel: 'Verified' }))} />);
-    expect(camera(container).querySelectorAll('[data-ov-form="card"][data-ov-activity="healthy"]')).toHaveLength(50);
+    rerender(
+      <GraphCanvas
+        {...input}
+        nodes={nodes.map((current): CanvasNode => ({
+          ...current,
+          activity: 'healthy',
+          stateLabel: 'Verified',
+        }))}
+      />,
+    );
+    expect(
+      camera(container).querySelectorAll('[data-ov-form="card"][data-ov-activity="healthy"]'),
+    ).toHaveLength(50);
     expect(boxes(container)).toEqual(before);
     geometry.expectIdle();
   });
@@ -322,7 +431,13 @@ describe('GraphCanvas: live flow', () => {
     const onLayoutChange = vi.fn();
     const onViewportChange = vi.fn();
     const input = props(chain('source', 'review', 'finish'), {
-      centreId: 'source', fit: 'before', direction: 'right', viewport: { x: 70, y: 80, k: 0.75 }, onDirectionChange, onLayoutChange, onViewportChange,
+      centreId: 'source',
+      fit: 'before',
+      direction: 'right',
+      viewport: { x: 70, y: 80, k: 0.75 },
+      onDirectionChange,
+      onLayoutChange,
+      onViewportChange,
     });
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const controlled = pose(container);
@@ -381,11 +496,21 @@ describe('GraphCanvas: live flow', () => {
 
 describe('GraphCanvas: live announcements', () => {
   // The aligned frames block growth on both sides of the middle frame once its spare slot is used.
-  const groups = ['a', 'b', 'c'].map((id) => ({ id, label: `Frame ${id}`, arrange: 'aligned' as const }));
-  const base = props({
-    nodes: groups.flatMap(({ id }) => [node(`${id}-source`, { groupId: id }), node(`${id}-ready`, { groupId: id })]),
-    edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
-  }, { groups, status: 'Read at 12:00' });
+  const groups = ['a', 'b', 'c'].map((id) => ({
+    id,
+    label: `Frame ${id}`,
+    arrange: 'aligned' as const,
+  }));
+  const base = props(
+    {
+      nodes: groups.flatMap(({ id }) => [
+        node(`${id}-source`, { groupId: id }),
+        node(`${id}-ready`, { groupId: id }),
+      ]),
+      edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
+    },
+    { groups, status: 'Read at 12:00' },
+  );
 
   // What a screen reader is told is a change to the text of a live region: one record for each.
   function spoken(action: () => void): string[] {
@@ -409,35 +534,60 @@ describe('GraphCanvas: live announcements', () => {
     expect(screen.getByText('Read at 12:00')).toBeDefined();
     const arrivals = ['arrival-a', 'arrival-b'];
     const nodes = [
-      ...base.nodes.filter(({ id }) => id !== 'c-ready').map((current): CanvasNode => ({ ...current, activity: 'healthy', stateLabel: 'Verified' })),
+      ...base.nodes
+        .filter(({ id }) => id !== 'c-ready')
+        .map((current): CanvasNode => ({
+          ...current,
+          activity: 'healthy',
+          stateLabel: 'Verified',
+        })),
       ...arrivals.map((id) => node(id, { groupId: 'b' })),
     ];
-    const edges = [...base.edges.filter(({ to }) => to !== 'c-ready'), ...arrivals.map((id) => link('b-source', id))];
+    const edges = [
+      ...base.edges.filter(({ to }) => to !== 'c-ready'),
+      ...arrivals.map((id) => link('b-source', id)),
+    ];
 
-    expect(spoken(() => {
-      rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
-    })).toEqual(['status: Read at 12:01 · 1 waiting']);
-    expect(camera(container).querySelectorAll('[data-ov-activity="healthy"]').length).toBeGreaterThan(1);
+    expect(
+      spoken(() => {
+        rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
+      }),
+    ).toEqual(['status: Read at 12:01 · 1 waiting']);
+    expect(
+      camera(container).querySelectorAll('[data-ov-activity="healthy"]').length,
+    ).toBeGreaterThan(1);
   });
 
   it('speaks the connections that loop back after what waits, in the one line of a batch that closes a cycle', () => {
     const { rerender } = render(<GraphCanvas {...base} />);
     const arrivals = ['arrival-a', 'arrival-b'];
     const nodes = [...base.nodes, ...arrivals.map((id) => node(id, { groupId: 'b' }))];
-    const edges = [...base.edges, link('a-ready', 'a-source'), ...arrivals.map((id) => link('b-source', id))];
+    const edges = [
+      ...base.edges,
+      link('a-ready', 'a-source'),
+      ...arrivals.map((id) => link('b-source', id)),
+    ];
 
-    expect(spoken(() => {
-      rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
-    })).toEqual(['status: Read at 12:01 · 1 waiting · 1 connection loops back']);
+    expect(
+      spoken(() => {
+        rerender(<GraphCanvas {...base} nodes={nodes} edges={edges} status="Read at 12:01" />);
+      }),
+    ).toEqual(['status: Read at 12:01 · 1 waiting · 1 connection loops back']);
   });
 
   it('speaks nothing for a batch that changes no more than what the cards show', () => {
     const { rerender } = render(<GraphCanvas {...base} />);
-    const nodes = base.nodes.map((current): CanvasNode => ({ ...current, activity: 'progress', mark: 'changed' }));
+    const nodes = base.nodes.map((current): CanvasNode => ({
+      ...current,
+      activity: 'progress',
+      mark: 'changed',
+    }));
 
-    expect(spoken(() => {
-      rerender(<GraphCanvas {...base} nodes={nodes} />);
-    })).toEqual([]);
+    expect(
+      spoken(() => {
+        rerender(<GraphCanvas {...base} nodes={nodes} />);
+      }),
+    ).toEqual([]);
   });
 
   it('speaks once more when the arrival that waited is placed', () => {
@@ -447,27 +597,46 @@ describe('GraphCanvas: live announcements', () => {
       canvas().focus();
     });
     const arrivals = ['arrival-a', 'arrival-b'];
-    rerender(<GraphCanvas {...base} nodes={[...base.nodes, ...arrivals.map((id) => node(id, { groupId: 'b' }))]} edges={[...base.edges, ...arrivals.map((id) => link('b-source', id))]} />);
+    rerender(
+      <GraphCanvas
+        {...base}
+        nodes={[...base.nodes, ...arrivals.map((id) => node(id, { groupId: 'b' }))]}
+        edges={[...base.edges, ...arrivals.map((id) => link('b-source', id))]}
+      />,
+    );
     expect(screen.getByText('Read at 12:00 · 1 waiting')).toBeDefined();
 
-    expect(spoken(() => {
-      fireEvent.click(screen.getByRole('button', { name: /waiting for b-source/ }));
-    })).toEqual(['status: Read at 12:00']);
+    expect(
+      spoken(() => {
+        fireEvent.click(screen.getByRole('button', { name: /waiting for b-source/ }));
+      }),
+    ).toEqual(['status: Read at 12:00']);
   });
 });
 
 describe('GraphCanvas: waiting count', () => {
-  const groups = ['a', 'b', 'c'].map((id) => ({ id, label: `Frame ${id}`, arrange: 'aligned' as const }));
-  const base = props({
-    nodes: groups.flatMap(({ id }) => [node(`${id}-source`, { groupId: id }), node(`${id}-ready`, { groupId: id })]),
-    edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
-  }, { groups });
+  const groups = ['a', 'b', 'c'].map((id) => ({
+    id,
+    label: `Frame ${id}`,
+    arrange: 'aligned' as const,
+  }));
+  const base = props(
+    {
+      nodes: groups.flatMap(({ id }) => [
+        node(`${id}-source`, { groupId: id }),
+        node(`${id}-ready`, { groupId: id }),
+      ]),
+      edges: groups.map(({ id }) => link(`${id}-source`, `${id}-ready`)),
+    },
+    { groups },
+  );
   // The spare slot of frame b takes the first arrival; the second waits.
   const arrive = (...ids: readonly string[]) => ({
     nodes: [...base.nodes, ...ids.map((id) => node(id, { groupId: 'b' }))],
     edges: [...base.edges, ...ids.map((id) => link('b-source', id))],
   });
-  const waitingRow = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`tbody tr[data-ov-id="${id}"]`)!;
+  const waitingRow = (root: HTMLElement, id: string) =>
+    root.querySelector<HTMLElement>(`tbody tr[data-ov-id="${id}"]`)!;
 
   it('opens the list on the original that waits when its count is chosen, and selects nothing', () => {
     const onSelect = vi.fn();
@@ -484,13 +653,21 @@ describe('GraphCanvas: waiting count', () => {
   });
 
   it('opens a long list on the page of the original that waits', () => {
-    const fillers = Array.from({ length: 60 }, (_, index) => node(`filler-${String(index).padStart(2, '0')}`, { groupId: 'a' }));
+    const fillers = Array.from({ length: 60 }, (_, index) =>
+      node(`filler-${String(index).padStart(2, '0')}`, { groupId: 'a' }),
+    );
     const long = { ...base, nodes: [...base.nodes, ...fillers] };
     const { container, rerender } = render(<GraphCanvas {...long} />);
     act(() => {
       canvas().focus();
     });
-    rerender(<GraphCanvas {...long} nodes={[...long.nodes, ...arrive('arrival-a', 'arrival-b').nodes.slice(base.nodes.length)]} edges={arrive('arrival-a', 'arrival-b').edges} />);
+    rerender(
+      <GraphCanvas
+        {...long}
+        nodes={[...long.nodes, ...arrive('arrival-a', 'arrival-b').nodes.slice(base.nodes.length)]}
+        edges={arrive('arrival-a', 'arrival-b').edges}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '1 waiting' }));
 
     expect(screen.getByText(/^Page 2 of 2$/)).toBeDefined();
@@ -500,18 +677,37 @@ describe('GraphCanvas: waiting count', () => {
 
   it('keeps the original that was asked for when the host answers after another one has started to wait', () => {
     const onViewChange = vi.fn();
-    const { container, rerender } = render(<GraphCanvas {...base} onViewChange={onViewChange} view="graph" />);
+    const { container, rerender } = render(
+      <GraphCanvas {...base} onViewChange={onViewChange} view="graph" />,
+    );
     act(() => {
       canvas().focus();
     });
-    rerender(<GraphCanvas {...base} {...arrive('arrival-a', 'arrival-b')} onViewChange={onViewChange} view="graph" />);
+    rerender(
+      <GraphCanvas
+        {...base}
+        {...arrive('arrival-a', 'arrival-b')}
+        onViewChange={onViewChange}
+        view="graph"
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '1 waiting' }));
     expect(onViewChange).toHaveBeenCalledExactlyOnceWith('list');
 
     // A failing original now waits as well, and would come first: the list still opens on the one that was counted.
     const later = arrive('arrival-a', 'arrival-b', 'arrival-c');
-    const nodes = later.nodes.map((current) => current.id === 'arrival-c' ? { ...current, activity: 'error' as const } : current);
-    rerender(<GraphCanvas {...base} nodes={nodes} edges={later.edges} onViewChange={onViewChange} view="list" />);
+    const nodes = later.nodes.map((current) =>
+      current.id === 'arrival-c' ? { ...current, activity: 'error' as const } : current,
+    );
+    rerender(
+      <GraphCanvas
+        {...base}
+        nodes={nodes}
+        edges={later.edges}
+        onViewChange={onViewChange}
+        view="list"
+      />,
+    );
     expect(waitingRow(container, 'arrival-b').contains(document.activeElement)).toBe(true);
   });
 });
@@ -519,16 +715,31 @@ describe('GraphCanvas: waiting count', () => {
 describe('GraphCanvas: live focus', () => {
   const frame = { id: 'batch', label: 'Batch', arrange: 'aligned' } as const;
   const hub = [
-    ...['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) => node(id)),
+    ...['hub', 'alpha', 'beta', 'gamma', 'audit-a', 'audit-b', 'audit-c', 'audit-d'].map((id) =>
+      node(id),
+    ),
     node('mine-1', { groupId: frame.id }),
     node('mine-2', { groupId: frame.id }),
   ];
-  const wires = [link('hub', 'alpha'), link('hub', 'beta'), link('hub', 'gamma'), link('alpha', 'mine-1'), link('alpha', 'mine-2')];
-  const focused = (root: HTMLElement) => Array.from(camera(root).querySelectorAll<HTMLElement>('[data-ov-focused="true"]'), (element) => element.dataset.ovId);
+  const wires = [
+    link('hub', 'alpha'),
+    link('hub', 'beta'),
+    link('hub', 'gamma'),
+    link('alpha', 'mine-1'),
+    link('alpha', 'mine-2'),
+  ];
+  const focused = (root: HTMLElement) =>
+    Array.from(
+      camera(root).querySelectorAll<HTMLElement>('[data-ov-focused="true"]'),
+      (element) => element.dataset.ovId,
+    );
 
   it('keeps the keyboard on one original through a live update, a fold elsewhere, Tidy and the removal of its card', () => {
     const onSelect = vi.fn();
-    const input = props({ nodes: hub, edges: wires }, { centreId: 'hub', groups: [frame], onCollapse: vi.fn(), onSelect });
+    const input = props(
+      { nodes: hub, edges: wires },
+      { centreId: 'hub', groups: [frame], onCollapse: vi.fn(), onSelect },
+    );
     const { container, rerender } = render(<GraphCanvas {...input} />);
     const graph = canvas();
     act(() => {
@@ -543,7 +754,13 @@ describe('GraphCanvas: live focus', () => {
     };
 
     // A live update that adds and changes other cards.
-    const grown = [...hub.map((current) => current.id === 'alpha' ? { ...current, activity: 'progress' as const } : current), node('beta-1'), node('beta-2')];
+    const grown = [
+      ...hub.map((current) =>
+        current.id === 'alpha' ? { ...current, activity: 'progress' as const } : current,
+      ),
+      node('beta-1'),
+      node('beta-2'),
+    ];
     const grownWires = [...wires, link('beta', 'beta-1'), link('beta', 'beta-2')];
     rerender(<GraphCanvas {...input} nodes={grown} edges={grownWires} />);
     expect(focused(container)).toEqual(['gamma']);
@@ -551,7 +768,14 @@ describe('GraphCanvas: live focus', () => {
     expect(enter()).toEqual(['gamma']);
 
     // A fold of a frame it is not in.
-    rerender(<GraphCanvas {...input} nodes={grown} edges={grownWires} groups={[{ ...frame, collapsed: true }]} />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        nodes={grown}
+        edges={grownWires}
+        groups={[{ ...frame, collapsed: true }]}
+      />,
+    );
     expect(camera(container).querySelector('[data-ov-form="summary"]')).not.toBeNull();
     expect(focused(container)).toEqual(['gamma']);
     expect(document.activeElement).toBe(graph);
@@ -560,8 +784,17 @@ describe('GraphCanvas: live focus', () => {
     // Tidy closes the holes that two departures leave, and its card moves.
     const holes = ['beta', 'beta-1', 'beta-2', 'audit-d'];
     const kept = grown.filter(({ id }) => !holes.includes(id));
-    const keptWires = grownWires.filter(({ from, to }) => !holes.includes(from) && !holes.includes(to));
-    rerender(<GraphCanvas {...input} nodes={kept} edges={keptWires} groups={[{ ...frame, collapsed: true }]} />);
+    const keptWires = grownWires.filter(
+      ({ from, to }) => !holes.includes(from) && !holes.includes(to),
+    );
+    rerender(
+      <GraphCanvas
+        {...input}
+        nodes={kept}
+        edges={keptWires}
+        groups={[{ ...frame, collapsed: true }]}
+      />,
+    );
     const before = boxOf(card(container, 'gamma'));
     expect(tidy().dataset.ovOffered).toBe('true');
     fireEvent.click(tidy());
@@ -571,7 +804,14 @@ describe('GraphCanvas: live focus', () => {
     expect(enter()).toEqual(['gamma']);
 
     // Its card leaves. The keyboard goes to what it hung from, and stays in the canvas.
-    rerender(<GraphCanvas {...input} nodes={kept.filter(({ id }) => id !== 'gamma')} edges={keptWires.filter(({ to }) => to !== 'gamma')} groups={[{ ...frame, collapsed: true }]} />);
+    rerender(
+      <GraphCanvas
+        {...input}
+        nodes={kept.filter(({ id }) => id !== 'gamma')}
+        edges={keptWires.filter(({ to }) => to !== 'gamma')}
+        groups={[{ ...frame, collapsed: true }]}
+      />,
+    );
     expect(focused(container)).toEqual(['hub']);
     expect(document.activeElement).toBe(graph);
     expect(enter()).toEqual(['hub']);

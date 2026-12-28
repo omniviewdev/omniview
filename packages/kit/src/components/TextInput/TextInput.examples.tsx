@@ -38,7 +38,11 @@ export const Dirty = () => {
 export const Validating = () => {
   const [value, setValue] = useState('https://api.example.test');
   return (
-    <Field label="API URL" layout="stacked" message={{ kind: 'checking', text: 'Contacting the server…' }}>
+    <Field
+      label="API URL"
+      layout="stacked"
+      message={{ kind: 'checking', text: 'Contacting the server…' }}
+    >
       <TextInput value={value} onValueChange={setValue} />
     </Field>
   );
@@ -48,7 +52,11 @@ export const Validating = () => {
 export const Invalid = () => {
   const [value, setValue] = useState('bad name');
   return (
-    <Field label="Name" layout="stacked" message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}>
+    <Field
+      label="Name"
+      layout="stacked"
+      message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}
+    >
       <TextInput value={value} onValueChange={setValue} />
     </Field>
   );
@@ -62,7 +70,11 @@ export const CouldNotCheck = () => {
     <Field
       label="API URL"
       layout="stacked"
-      message={asked ? { kind: 'checking', text: 'Contacting the server…' } : { kind: 'retry', text: '', retry: true }}
+      message={
+        asked
+          ? { kind: 'checking', text: 'Contacting the server…' }
+          : { kind: 'retry', text: '', retry: true }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -74,14 +86,23 @@ export const CouldNotCheck = () => {
 
 /** A field that cannot change: it stays focusable and selectable, its text is dimmed, and its reason is in the lane and its description. */
 export const DisabledWithReason = () => (
-  <Field label="Auth header" layout="stacked" disabledReason="Turn on Send telemetry to change this.">
+  <Field
+    label="Auth header"
+    layout="stacked"
+    disabledReason="Turn on Send telemetry to change this."
+  >
     <TextInput value="Authorization" mono onValueChange={() => undefined} />
   </Field>
 );
 
 /** A field of a kind this version does not know: read-only, not dimmed, and never submitted. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Schedule" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Schedule"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <TextInput value="" onValueChange={() => undefined} />
   </Field>
 );
@@ -100,7 +121,11 @@ export const Mono = () => {
 export const Filtered = () => {
   const [value, setValue] = useState('127.0.0.1:4318');
   return (
-    <Field label="Host and port" layout="stacked" message={{ kind: 'hint', text: 'Digits, dots and colons.' }}>
+    <Field
+      label="Host and port"
+      layout="stacked"
+      message={{ kind: 'hint', text: 'Digits, dots and colons.' }}
+    >
       <TextInput
         value={value}
         mono

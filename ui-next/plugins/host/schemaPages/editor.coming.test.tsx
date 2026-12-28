@@ -11,16 +11,27 @@ afterEach(cleanup);
 
 function Edit() {
   const editor = useObjectEditor();
-  const target = { name: 'pump', base: { record: { reference: { incarnation: '1' } } } } as unknown as EditTarget;
+  const target = {
+    name: 'pump',
+    base: { record: { reference: { incarnation: '1' } } },
+  } as unknown as EditTarget;
   const open = () => {
     editor.open(target);
   };
 
-  return <button type="button" tabIndex={0} onClick={open}>Edit</button>;
+  return (
+    <button type="button" tabIndex={0} onClick={open}>
+      Edit
+    </button>
+  );
 }
 
 it('shows that the editor is coming, and can be called off before it is there', async () => {
-  render(<ObjectEditorHold><Edit /></ObjectEditorHold>);
+  render(
+    <ObjectEditorHold>
+      <Edit />
+    </ObjectEditorHold>,
+  );
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   });

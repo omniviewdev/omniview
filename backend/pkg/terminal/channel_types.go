@@ -7,11 +7,11 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
-// A channel terminal (Launch.Channel) is reached by a capability, and its output, input, size and acknowledgements
+// A terminal is reached by a capability, and its output, input, size and acknowledgements
 // travel on one stream for each terminal, which is its holder (docs/ui-next/terminal-channel-protocol.md). These are
 // the shapes the manager and its callers share; the manager's side of it is in channel.go.
 
-// Channel is one connection between the host and the page that holds a channel terminal. The host's transport is
+// Channel is one connection between the host and the page that holds a terminal. The host's transport is
 // Wails' GoStream (backend/pkg/plugin/exec/terminal_stream.go), and a test's is a pair of pipes. It is one ordered
 // connection: the frames the page sent are received in the order it sent them, and the frames the host sent are
 // delivered in the order it sent them.
@@ -54,7 +54,7 @@ type ChannelListed struct {
 	Ended *End `json:"ended,omitempty"`
 }
 
-// ChannelNotFound is what every call that names a channel terminal by its capability answers when it opens nothing,
+// ChannelNotFound is what every call that names a terminal by its capability answers when it opens nothing,
 // whatever the reason: no such capability, a wrong one, a terminal that ended and was dismissed, one that is closing.
 // It is the typed error of an id that never was, and its words hold nothing the caller sent, so that no answer says
 // more than another and none repeats the capability.

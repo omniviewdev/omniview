@@ -34,6 +34,13 @@ type credentialStoreManager interface {
 	SetCredentialRecords(records *plugin.CredentialRecords)
 }
 
+// developmentInstance says whether the instance has the development custody of keys, which is also what lets it answer a grant itself
+// (signalshost.CredentialApprover).
+func developmentInstance(descriptor devcontract.InstanceDescriptor) bool {
+	_, err := keycustody.DevelopmentFrom(descriptor)
+	return err == nil
+}
+
 // credentialCustody selects the key custody of an instance from the descriptor that instance.Resolve made for it, and
 // from nothing else: not the build, its version or the environment. A development instance gets the custody that
 // keeps its key in a private file in the instance's state root (keycustody.DevelopmentFile). The marker that its

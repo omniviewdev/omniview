@@ -15,12 +15,23 @@ export function useCopy(): { copy: (text: string) => void; toast: ReactNode } {
   }, [state]);
 
   const copy = useCallback((text: string) => {
-    navigator.clipboard.writeText(text).then(() => setState({ text, ok: true }), () => setState({ text, ok: false }));
+    navigator.clipboard.writeText(text).then(
+      () => setState({ text, ok: true }),
+      () => setState({ text, ok: false }),
+    );
   }, []);
 
   const toast = (
     <div className="copy-toast" role="status" data-open={state ? '' : undefined}>
-      {state && <><Icon name={state.ok ? 'check' : 'octagon-x'} size={12} /> <span>{state.ok ? 'Copied' : 'The clipboard is unavailable'} <code>{state.ok ? state.text : ''}</code></span></>}
+      {state && (
+        <>
+          <Icon name={state.ok ? 'check' : 'octagon-x'} size={12} />{' '}
+          <span>
+            {state.ok ? 'Copied' : 'The clipboard is unavailable'}{' '}
+            <code>{state.ok ? state.text : ''}</code>
+          </span>
+        </>
+      )}
     </div>
   );
   return { copy, toast };

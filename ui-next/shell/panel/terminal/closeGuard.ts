@@ -41,7 +41,9 @@ export type CloseGuardOptions = {
    * The question closing this session asks, or nothing. A promise is a question that has to be asked of the producer first: it answers with the question, or nothing when nothing runs, and it never rejects (a
    * producer that cannot say is the general question, which is the caller's to give).
    */
-  readonly questionOf: (session: SessionId) => CloseQuestion | undefined | Promise<CloseQuestion | undefined>;
+  readonly questionOf: (
+    session: SessionId,
+  ) => CloseQuestion | undefined | Promise<CloseQuestion | undefined>;
   /** What the session is called, as its tab says. */
   readonly nameOf: (session: SessionId) => string;
   /**
@@ -53,7 +55,8 @@ export type CloseGuardOptions = {
   readonly closedLater?: ((result: CloseResult, focused: boolean) => void) | undefined;
 };
 
-const isPromise = (value: unknown): value is Promise<unknown> => typeof value === 'object' && value !== null && typeof Reflect.get(value, 'then') === 'function';
+const isPromise = (value: unknown): value is Promise<unknown> =>
+  typeof value === 'object' && value !== null && typeof Reflect.get(value, 'then') === 'function';
 
 export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   const listeners = new Set<() => void>();
@@ -74,7 +77,11 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   const nextPrompt = (): ClosePrompt | null => {
     for (let entry = waiting.shift(); entry !== undefined; entry = waiting.shift()) {
       if (store?.getSnapshot().sessions[entry.session] !== undefined) {
-        return { session: entry.session, name: options.nameOf(entry.session), question: entry.question };
+        return {
+          session: entry.session,
+          name: options.nameOf(entry.session),
+          question: entry.question,
+        };
       }
     }
 
@@ -82,7 +89,8 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   };
 
   /** Whether a question about the session is on screen or waits for its turn. */
-  const questioned = (id: SessionId): boolean => prompt?.session === id || waiting.some((entry) => entry.session === id);
+  const questioned = (id: SessionId): boolean =>
+    prompt?.session === id || waiting.some((entry) => entry.session === id);
 
   /** A question for the person: on screen at once when none is, otherwise it waits its turn. The same session asked again is the same question: what is on screen, or waits, stands. */
   const ask = (id: SessionId, question: CloseQuestion) => {
@@ -127,11 +135,20 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
         closeSession: (id) => {
           // A session whose question is on screen, or waits for the one that is, has been asked about: it is not asked again, of the producer (a call to the host) or of the person.
           if (questioned(id)) {
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the question is on screen, or waits for the one that is.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message:
+                'Closing this terminal asks first: the question is on screen, or waits for the one that is.',
+            };
           }
 
           if (asking.has(id)) {
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the host is being asked what runs in it.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message: 'Closing this terminal asks first: the host is being asked what runs in it.',
+            };
           }
 
           const question = options.questionOf(id);
@@ -150,13 +167,22 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
                 asking.delete(id);
               },
             );
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the host is being asked what runs in it.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message: 'Closing this terminal asks first: the host is being asked what runs in it.',
+            };
           }
 
           // The person is asked, or the question waits behind the one on screen.
           ask(id, question);
 
-          return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the question is on screen, or waits for the one that is.' };
+          return {
+            status: 'refused',
+            reason: 'invalid',
+            message:
+              'Closing this terminal asks first: the question is on screen, or waits for the one that is.',
+          };
         },
       };
     },

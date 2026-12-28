@@ -30,7 +30,11 @@ describe('the name of a node below its body', () => {
   });
 
   it('is where it was beside the node, whatever its pill', () => {
-    expect(labelRect(0, 0, false, 'right', 'Widget', undefined, 5)).toEqual(labelRect(0, 0, false, 'right', 'Widget', undefined));
-    expect(labelRect(0, 0, false, 'above', 'Widget', undefined, 5)).toEqual(labelRect(0, 0, false, 'above', 'Widget', undefined));
+    expect(labelRect(0, 0, false, 'right', 'Widget', undefined, 5)).toEqual(
+      labelRect(0, 0, false, 'right', 'Widget', undefined),
+    );
+    expect(labelRect(0, 0, false, 'above', 'Widget', undefined, 5)).toEqual(
+      labelRect(0, 0, false, 'above', 'Widget', undefined),
+    );
   });
 });

@@ -4,7 +4,13 @@ import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_READ_MS, SAVE_DELAY_MS, createColumnLayoutStore } from './store';
 import { fakeBackend } from './testing';
-import { layoutScope, useColumnLayout, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutState } from './useColumnLayout';
+import {
+  layoutScope,
+  useColumnLayout,
+  useColumnLayoutWait,
+  type ColumnLayoutBinding,
+  type ColumnLayoutState,
+} from './useColumnLayout';
 
 const DOC = {
   version: 1,
@@ -16,15 +22,29 @@ const DOC = {
 
 function setup(stored: unknown = DOC) {
   const backend = fakeBackend(stored);
-  const store = createColumnLayoutStore({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  const store = createColumnLayoutStore({
+    backend,
+    lifecycle: { onHide: () => () => undefined },
+    report: vi.fn(),
+  });
   return { backend, store };
 }
 
 /** A list that reads its layout, and says what it read each time it is drawn. */
-function List({ binding, seen }: { readonly binding: ColumnLayoutBinding | undefined; readonly seen: ColumnLayoutState[] }) {
+function List({
+  binding,
+  seen,
+}: {
+  readonly binding: ColumnLayoutBinding | undefined;
+  readonly seen: ColumnLayoutState[];
+}) {
   const state = useColumnLayout(binding);
   seen.push(state);
-  return <span data-testid={binding?.scope ?? 'none'}>{state.layout?.order?.join(',') ?? 'defaults'}</span>;
+  return (
+    <span data-testid={binding?.scope ?? 'none'}>
+      {state.layout?.order?.join(',') ?? 'defaults'}
+    </span>
+  );
 }
 
 function Waiting({ binding }: { readonly binding: ColumnLayoutBinding | undefined }) {
@@ -48,7 +68,7 @@ describe('useColumnLayout', () => {
     expect(seen.at(-1)).toEqual({ layout: undefined, onLayoutChange: undefined });
   });
 
-  it('draws the defaults with no way to change them until the host has answered, then the person\'s layout, writable', () => {
+  it("draws the defaults with no way to change them until the host has answered, then the person's layout, writable", () => {
     const { backend, store } = setup();
     store.activate();
     const seen: ColumnLayoutState[] = [];
@@ -63,7 +83,7 @@ describe('useColumnLayout', () => {
     expect(seen.at(-1)?.onLayoutChange).toBeTypeOf('function');
   });
 
-  it('draws a list again only when its own scope changes: not for another list\'s change, and not for an echo of the same content', () => {
+  it("draws a list again only when its own scope changes: not for another list's change, and not for an echo of the same content", () => {
     const { backend, store } = setup();
     store.activate();
     backend.answer();
@@ -76,7 +96,10 @@ describe('useColumnLayout', () => {
       </>,
     );
     const mounted = [first.length, second.length];
-    const otherList = { ...DOC, lists: { ...DOC.lists, b: { columns: [{ id: 'y' }, { id: 'x' }] } } };
+    const otherList = {
+      ...DOC,
+      lists: { ...DOC.lists, b: { columns: [{ id: 'y' }, { id: 'x' }] } },
+    };
     act(() => {
       backend.remote(otherList);
     });
@@ -86,7 +109,10 @@ describe('useColumnLayout', () => {
     });
     expect([first.length, second.length]).toEqual([mounted[0], (mounted[1] ?? 0) + 1]);
     act(() => {
-      backend.remote({ ...otherList, lists: { ...otherList.lists, a: { columns: [{ id: 'age' }, { id: 'name' }] } } });
+      backend.remote({
+        ...otherList,
+        lists: { ...otherList.lists, a: { columns: [{ id: 'age' }, { id: 'name' }] } },
+      });
     });
     expect([first.length, second.length]).toEqual([(mounted[0] ?? 0) + 1, (mounted[1] ?? 0) + 1]);
   });
@@ -102,7 +128,11 @@ describe('useColumnLayout', () => {
         <List binding={{ store, scope: 'a' }} seen={seen} />
       </Profiler>,
     );
-    const mine: DataTableLayout = { order: ['age', 'name'], hidden: ['age'], widths: { name: 210 } };
+    const mine: DataTableLayout = {
+      order: ['age', 'name'],
+      hidden: ['age'],
+      widths: { name: 210 },
+    };
     commits.length = 0;
     act(() => {
       seen.at(-1)?.onLayoutChange?.(mine);
@@ -116,7 +146,7 @@ describe('useColumnLayout', () => {
     expect(commits).toEqual(['update']);
   });
 
-  it('gives the table the same function and the same layout for as long as the scope\'s content is the same', () => {
+  it("gives the table the same function and the same layout for as long as the scope's content is the same", () => {
     const { backend, store } = setup();
     store.activate();
     backend.answer();
@@ -131,7 +161,7 @@ describe('useColumnLayout', () => {
     expect(new Set(seen.map((state) => state.onLayoutChange)).size).toBe(1);
   });
 
-  it('takes the way to change the layout away again when the host\'s document is another build\'s', () => {
+  it("takes the way to change the layout away again when the host's document is another build's", () => {
     const { backend, store } = setup();
     store.activate();
     backend.answer();
@@ -146,7 +176,7 @@ describe('useColumnLayout', () => {
 });
 
 describe('useColumnLayoutWait', () => {
-  it('is true while the owner\'s first read is out and within its time, and false after: when it answers, and when the time runs out', async () => {
+  it("is true while the owner's first read is out and within its time, and false after: when it answers, and when the time runs out", async () => {
     const { backend, store } = setup();
     const { getByText, unmount } = render(<Waiting binding={{ store, scope: 'a' }} />);
     expect(getByText('done')).toBeTruthy();

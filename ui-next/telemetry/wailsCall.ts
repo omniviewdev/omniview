@@ -19,14 +19,21 @@ function tracedById(methodID: number, ...args: unknown[]): unknown {
 }
 
 /** The runtime's `Call` object, `ByID` excepted. A binding's `$Call.ByID(…)` result keeps its type (a CancellablePromise). */
-// eslint-disable-next-line @typescript-eslint/naming-convention -- `ByID` is Wails' name, which the generated bindings call
-export const Call: typeof RuntimeCall = Object.freeze({ ...RuntimeCall, ByID: tracedById as typeof RuntimeCall.ByID });
+/* oxlint-disable conventions/naming-convention -- `ByID` is Wails' name, which the generated bindings call */
+export const Call: typeof RuntimeCall = Object.freeze({
+  ...RuntimeCall,
+  ByID: tracedById as typeof RuntimeCall.ByID,
+});
+/* oxlint-enable conventions/naming-convention */
 
 /**
  * Installs the tracer once: `wrap` gets the runtime's own `ByID` and returns the traced one. A second install while one stands
  * is refused (false), so two telemetry installs cannot stack two tracers on one call. The returned function uninstalls.
  */
-export function installCallTracer(wrap: (byID: CallById) => CallById): { installed: boolean; uninstall: () => void } {
+export function installCallTracer(wrap: (byID: CallById) => CallById): {
+  installed: boolean;
+  uninstall: () => void;
+} {
   if (traced) {
     return { installed: false, uninstall: () => undefined };
   }

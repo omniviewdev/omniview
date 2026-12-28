@@ -116,7 +116,7 @@ func TestTheStreamAdapterPassesFramesBothWaysAndEndsWithTheConnection(t *testing
 // not-found and closed. This is the code path of a real connection with the transport put aside.
 func TestAStreamServedThroughTheAdapterSpeaksTheProtocol(t *testing.T) {
 	fx := newTerminalFixture(t)
-	info := fx.openChannel(nil, `stty -echo; printf 'up\n'; cat`)
+	info := fx.open(`stty -echo; printf 'up\n'; cat`)
 
 	conn := newFakeStreamConn()
 	served := make(chan struct{})

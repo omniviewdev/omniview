@@ -13,12 +13,18 @@ import { failures, render, renderSkips } from './go-test-failures.mjs';
 const script = fileURLToPath(new URL('./go-test-failures.mjs', import.meta.url));
 const PKG = 'github.com/omniviewdev/omniview/internal/example';
 
-const event = (Action, extra = {}) => JSON.stringify({ Time: '2026-11-19T21:43:08Z', Action, Package: PKG, ...extra });
+const event = (Action, extra = {}) =>
+  JSON.stringify({ Time: '2026-11-19T21:43:08Z', Action, Package: PKG, ...extra });
 const out = (Test, Output) => event('output', { Test, Output: `${Output}\n` });
 const stream = (...events) => events.join('\n');
 
 test('a stream with no failure says nothing', () => {
-  const text = stream(event('run', { Test: 'TestA' }), out('TestA', '=== RUN   TestA'), event('pass', { Test: 'TestA' }), event('pass'));
+  const text = stream(
+    event('run', { Test: 'TestA' }),
+    out('TestA', '=== RUN   TestA'),
+    event('pass', { Test: 'TestA' }),
+    event('pass'),
+  );
   assert.equal(render(failures(text)), '');
 });
 
@@ -51,7 +57,10 @@ test('a parent test is not listed beside its failed subtest', () => {
     event('fail'),
   );
   const { failed } = failures(text);
-  assert.deepEqual(failed.map((test) => test.test), ['TestTable/bad']);
+  assert.deepEqual(
+    failed.map((test) => test.test),
+    ['TestTable/bad'],
+  );
 });
 
 test('a panic that killed the binary names the test that printed it, not the tests that were only waiting', () => {
@@ -70,13 +79,21 @@ test('a panic that killed the binary names the test that printed it, not the tes
 });
 
 test('a package that died with no panic text lists the tests that never finished', () => {
-  const text = stream(event('run', { Test: 'TestStuck' }), out('TestStuck', '=== RUN   TestStuck'), event('fail'));
+  const text = stream(
+    event('run', { Test: 'TestStuck' }),
+    out('TestStuck', '=== RUN   TestStuck'),
+    event('fail'),
+  );
   assert.match(render(failures(text)), /\*\*TestStuck\*\* \(the test binary died while it ran\)/);
 });
 
 test('a package that did not build is named with the compiler output', () => {
   const text = stream(
-    JSON.stringify({ ImportPath: `${PKG} [${PKG}.test]`, Action: 'build-output', Output: 'example_test.go:3:2: undefined: nope\n' }),
+    JSON.stringify({
+      ImportPath: `${PKG} [${PKG}.test]`,
+      Action: 'build-output',
+      Output: 'example_test.go:3:2: undefined: nope\n',
+    }),
     JSON.stringify({ ImportPath: `${PKG} [${PKG}.test]`, Action: 'build-fail' }),
     event('fail', { FailedBuild: `${PKG} [${PKG}.test]` }),
   );
@@ -86,8 +103,15 @@ test('a package that did not build is named with the compiler output', () => {
 });
 
 test('lines that are not JSON are ignored and long output is bounded', () => {
-  const rows = Array.from({ length: 40 }, (_, i) => out('TestLong', `    line ${i} ${'x'.repeat(400)}`));
-  const text = stream('plain text from the task runner', ...rows, event('fail', { Test: 'TestLong' }), event('fail'));
+  const rows = Array.from({ length: 40 }, (_, i) =>
+    out('TestLong', `    line ${i} ${'x'.repeat(400)}`),
+  );
+  const text = stream(
+    'plain text from the task runner',
+    ...rows,
+    event('fail', { Test: 'TestLong' }),
+    event('fail'),
+  );
   const markdown = render(failures(text));
   assert.match(markdown, /line 0 /);
   assert.doesNotMatch(markdown, /line 11 /);
@@ -125,21 +149,34 @@ test('a panic is named even when another test of the package already failed', ()
   assert.match(markdown, /panic: runtime error: index out of range/);
 });
 
-test('a package that failed to build because of a dependency is named with the dependency\'s compiler output', () => {
+test("a package that failed to build because of a dependency is named with the dependency's compiler output", () => {
   const dependency = 'github.com/omniviewdev/omniview/internal/dep';
   const text = stream(
-    JSON.stringify({ ImportPath: dependency, Action: 'build-output', Output: 'dep.go:3:2: undefined: nope\n' }),
+    JSON.stringify({
+      ImportPath: dependency,
+      Action: 'build-output',
+      Output: 'dep.go:3:2: undefined: nope\n',
+    }),
     JSON.stringify({ ImportPath: dependency, Action: 'build-fail' }),
     event('fail', { FailedBuild: dependency }),
   );
   const markdown = render(failures(text));
-  assert.match(markdown, /`internal\/example` failed without a failed test \(`internal\/dep` did not build\)/);
+  assert.match(
+    markdown,
+    /`internal\/example` failed without a failed test \(`internal\/dep` did not build\)/,
+  );
   assert.match(markdown, /dep\.go:3:2: undefined: nope/);
 });
 
 test('the panic row stays in the excerpt however long the stack after it is', () => {
   const stack = Array.from({ length: 30 }, (_, i) => out('TestBoom', `main.frame${i}()`));
-  const text = stream(event('run', { Test: 'TestBoom' }), out('TestBoom', 'a log line before the crash'), out('TestBoom', 'panic: boom'), ...stack, event('fail'));
+  const text = stream(
+    event('run', { Test: 'TestBoom' }),
+    out('TestBoom', 'a log line before the crash'),
+    out('TestBoom', 'panic: boom'),
+    ...stack,
+    event('fail'),
+  );
   const markdown = render(failures(text));
   assert.match(markdown, /panic: boom/);
   assert.match(markdown, /main\.frame0\(\)/);
@@ -152,14 +189,20 @@ after(() => {
 });
 
 function run(...args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_RUN_ATTEMPT: '2' } });
+  return spawnSync(process.execPath, [script, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_RUN_ATTEMPT: '2' },
+  });
 }
 
 test('the command prints the summary of a file, and nothing for a clean stream or a missing file', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'go-test-failures-'));
   roots.push(root);
   const failing = path.join(root, 'failing.jsonl');
-  writeFileSync(failing, stream(out('TestA', '    a_test.go:1: nope'), event('fail', { Test: 'TestA' }), event('fail')));
+  writeFileSync(
+    failing,
+    stream(out('TestA', '    a_test.go:1: nope'), event('fail', { Test: 'TestA' }), event('fail')),
+  );
   const clean = path.join(root, 'clean.jsonl');
   writeFileSync(clean, stream(event('pass', { Test: 'TestA' }), event('pass')));
 
@@ -169,7 +212,14 @@ test('the command prints the summary of a file, and nothing for a clean stream o
   assert.match(named.stdout, /\*\*TestA\*\*/);
   assert.equal(run(clean).stdout, '');
   const skipped = path.join(root, 'skipped.jsonl');
-  writeFileSync(skipped, stream(out('TestA', '    a_test.go:1: slow: many shells'), event('skip', { Test: 'TestA' }), event('pass')));
+  writeFileSync(
+    skipped,
+    stream(
+      out('TestA', '    a_test.go:1: slow: many shells'),
+      event('skip', { Test: 'TestA' }),
+      event('pass'),
+    ),
+  );
   assert.match(run(skipped).stdout, /### Go tests skipped[\s\S]*\| slow \| 1 \|/);
   const missing = run(path.join(root, 'absent.jsonl'));
   assert.equal(missing.status, 0);
@@ -180,25 +230,44 @@ test('timings rank package and top-level elapsed times separately without counti
   const root = mkdtempSync(path.join(tmpdir(), 'go-test-times-'));
   roots.push(root);
   const file = path.join(root, 'timings.jsonl');
-  writeFileSync(file, stream(
-    event('pass', { Test: 'TestQuick', Elapsed: 0.12 }),
-    event('pass', { Test: 'TestSlow/sub', Elapsed: 3 }),
-    event('pass', { Test: 'TestSlow', Elapsed: 4 }),
-    event('pass', { Elapsed: 4.3 }),
-  ));
+  writeFileSync(
+    file,
+    stream(
+      event('pass', { Test: 'TestQuick', Elapsed: 0.12 }),
+      event('pass', { Test: 'TestSlow/sub', Elapsed: 3 }),
+      event('pass', { Test: 'TestSlow', Elapsed: 4 }),
+      event('pass', { Elapsed: 4.3 }),
+    ),
+  );
   const result = run(file);
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /`internal\/example` \| 4\.300[^]*TestSlow` \| 4\.000[^]*TestQuick` \| 0\.120/);
+  assert.match(
+    result.stdout,
+    /`internal\/example` \| 4\.300[^]*TestSlow` \| 4\.000[^]*TestQuick` \| 0\.120/,
+  );
   assert.doesNotMatch(result.stdout, /TestSlow\/sub/);
 });
 
 test('skipped tests are counted by the reason they gave, and none skipped says nothing', () => {
-  const skipped = (name, message) => [out(name, `    a_test.go:9: ${message}`), out(name, `--- SKIP: ${name} (0.00s)`), event('skip', { Test: name })];
-  const text = stream(...skipped('TestA', 'slow: dev workspace, real git worktrees'), ...skipped('TestB', 'slow: two hundred real shells'), ...skipped('TestC', 'no bash on this machine'), event('pass', { Test: 'TestD' }), event('pass'));
+  const skipped = (name, message) => [
+    out(name, `    a_test.go:9: ${message}`),
+    out(name, `--- SKIP: ${name} (0.00s)`),
+    event('skip', { Test: name }),
+  ];
+  const text = stream(
+    ...skipped('TestA', 'slow: dev workspace, real git worktrees'),
+    ...skipped('TestB', 'slow: two hundred real shells'),
+    ...skipped('TestC', 'no bash on this machine'),
+    event('pass', { Test: 'TestD' }),
+    event('pass'),
+  );
   const markdown = renderSkips(failures(text).skipped);
   assert.match(markdown, /^### Go tests skipped/);
   assert.match(markdown, /\| slow \| 2 \|/);
   assert.match(markdown, /\| no bash on this machine \| 1 \|/);
-  assert.equal(renderSkips(failures(stream(event('pass', { Test: 'TestD' }), event('pass'))).skipped), '');
+  assert.equal(
+    renderSkips(failures(stream(event('pass', { Test: 'TestD' }), event('pass'))).skipped),
+    '',
+  );
   assert.equal(render(failures(text)), '');
 });

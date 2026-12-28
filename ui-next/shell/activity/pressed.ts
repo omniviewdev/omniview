@@ -7,16 +7,22 @@ export type PressedRuns = {
 };
 
 /** Opens what a person pressed: also what was pressed before this window was there. */
-export function followPresses({ take, subscribe }: PressedRuns, open: (run: string | undefined) => void): () => void {
+export function followPresses(
+  { take, subscribe }: PressedRuns,
+  open: (run: string | undefined) => void,
+): () => void {
   const ask = () => {
-    take().then((pressed) => {
-      // Also after the end: the host does not say it again.
-      if (pressed.open) {
-        open(pressed.run === '' ? undefined : pressed.run);
-      }
-    }, (error: unknown) => {
-      console.warn('The host did not say which run was pressed', error);
-    });
+    take().then(
+      (pressed) => {
+        // Also after the end: the host does not say it again.
+        if (pressed.open) {
+          open(pressed.run === '' ? undefined : pressed.run);
+        }
+      },
+      (error: unknown) => {
+        console.warn('The host did not say which run was pressed', error);
+      },
+    );
   };
 
   const stop = subscribe(ask);

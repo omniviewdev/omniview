@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PREVIEW_COLUMNS, PREVIEW_LINES, isMultiLine, needsWarning, oneLineOf, previewOf } from './pastePolicy';
+import {
+  PREVIEW_COLUMNS,
+  PREVIEW_LINES,
+  isMultiLine,
+  needsWarning,
+  oneLineOf,
+  previewOf,
+} from './pastePolicy';
 
 // When a paste is asked about (#697 step 5, the setting `multiLinePasteWarning`): `never` never asks, `always` asks for a paste of more than one line, and `auto` asks for one only when the program has NOT asked for bracketed
 // paste (a program that did tells a paste from typing and decides for itself, so the warning would be a second question about what it already guards). One trailing newline does not make a paste of one line a paste of two:
@@ -52,7 +59,11 @@ describe('what the dialog shows of a paste', () => {
     expect(PREVIEW_LINES).toBe(3);
     expect(PREVIEW_COLUMNS).toBe(30);
     const long = 'x'.repeat(45);
-    expect(previewOf(`a\nb\n${long}\nd\ne\n`)).toEqual({ lines: ['a', 'b', `${'x'.repeat(30)}…`], more: 2, total: 5 });
+    expect(previewOf(`a\nb\n${long}\nd\ne\n`)).toEqual({
+      lines: ['a', 'b', `${'x'.repeat(30)}…`],
+      more: 2,
+      total: 5,
+    });
     expect(previewOf('a\r\nb\r\nc\r\nd')).toEqual({ lines: ['a', 'b', 'c'], more: 1, total: 4 });
     expect(previewOf('a\rb')).toEqual({ lines: ['a', 'b'], more: 0, total: 2 });
   });
@@ -77,7 +88,10 @@ describe('what the dialog shows of a paste', () => {
   });
 
   it('is bounded for a paste of a megabyte and 20,000 lines: it counts the lines and keeps three of 30 characters', () => {
-    const text = Array.from({ length: 20_000 }, (_, index) => `${String(index)} ${'z'.repeat(40)}`).join('\n');
+    const text = Array.from(
+      { length: 20_000 },
+      (_, index) => `${String(index)} ${'z'.repeat(40)}`,
+    ).join('\n');
     expect(text.length).toBeGreaterThan(800_000);
     const shown = previewOf(text);
     expect(shown.total).toBe(20_000);

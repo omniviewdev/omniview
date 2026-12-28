@@ -146,7 +146,13 @@ export default function SettingsWindow({ client, windows }: SettingsWindowProps)
 
   return session === undefined ? null : (
     <FindMoreThemesContext value={source.findMoreThemes}>
-      <WindowSurface session={session} page={page} onClose={close} request={request} visible={visible} />
+      <WindowSurface
+        session={session}
+        page={page}
+        onClose={close}
+        request={request}
+        visible={visible}
+      />
     </FindMoreThemesContext>
   );
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
@@ -576,6 +577,34 @@ func TestNoDevelopmentActionEndsAPluginBeforeThePersonAllowsIt(t *testing.T) {
 		require.ErrorIs(t, err, kept, verb)
 		require.Equal(t, []string{verb + " p"}, asked)
 		require.Empty(t, host.calls, verb)
+	}
+}
+
+// What the window asks for, a person pressed; what a tool of the relay asks for, none did. The question about what ends is told which.
+func TestTheDeveloperToolsSayWhoAsks(t *testing.T) {
+	for _, tt := range []struct {
+		action Action
+		press  func(*ServiceWrapper, context.Context, string) (Plugin, error)
+	}{
+		{ActionStop, (*ServiceWrapper).Stop}, {ActionRestart, (*ServiceWrapper).Restart},
+		{ActionRebuild, (*ServiceWrapper).Rebuild}, {ActionReload, (*ServiceWrapper).Reload},
+	} {
+		host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
+		host.states["p"] = ready("p", "g1")
+		service, _ := newService(t, host)
+		var person []bool
+		service.PrepareEnd = func(ctx context.Context, _, _, _ string) (func(), error) {
+			person = append(person, invocation.IsByPerson(ctx))
+			return nil, apperror.ForResource(apperror.ConfirmationUnavailableOver("1 terminal"), "request")
+		}
+
+		_, err := tt.press(&ServiceWrapper{Service: service}, t.Context(), "p")
+		require.Error(t, err)
+		answer, err := service.MCPTools().action(tt.action)(t.Context(), []byte(`{"plugin_id":"p"}`))
+		require.NoError(t, err, "a tool answers a refusal")
+		require.Contains(t, answer.Reply.Content[0].Text, "it would have ended 1 terminal", "the agent is told why")
+
+		require.Equal(t, []bool{true, false}, person, tt.action)
 	}
 }
 

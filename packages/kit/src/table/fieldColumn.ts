@@ -35,14 +35,19 @@ type FlexFit = { readonly fit?: 'flex' | undefined; readonly width?: undefined }
 /** A fixed column is `width` px wide, its padding included, and the table does not measure it. */
 type FixedFit = { readonly fit: 'fixed'; readonly width: number };
 
-export type FieldColumnOptions<TRow extends WeakKey> = FieldColumnBase & (TextField<TRow> | NumberField<TRow>) & (FlexFit | FixedFit);
+export type FieldColumnOptions<TRow extends WeakKey> = FieldColumnBase &
+  (TextField<TRow> | NumberField<TRow>) &
+  (FlexFit | FixedFit);
 
 // What the three kinds of cell that are not text draw. Each is one element, made once for the module: a cell that returns the same element as it did before
 // costs React no work to compare, and no row allocates one. The mark of presence is one span (a glyph and a name, as the dash of `MissingValue` is), not an icon, which is an
 // svg and a path: a row has at most 40 elements (docs/ui-next/optimisations.md MNR-T1).
 const PRESENT = createElement('span', { role: 'img', 'aria-label': 'Present' }, '\u2713');
 const ABSENT = createElement(MissingValue, { name: 'No value' });
-const UNKNOWN = createElement(MissingValue, { name: 'Not available', reason: 'It was not read for this row' });
+const UNKNOWN = createElement(MissingValue, {
+  name: 'Not available',
+  reason: 'It was not read for this row',
+});
 
 /** What was answered for a row that has no value: `undefined` is kept as this, so that a row read once and found to have none is not read again. */
 const NONE = Symbol('no value');
@@ -58,7 +63,9 @@ type Held = string | number | true | null | typeof NONE;
  * The column keeps its identity as a column does: build it once, outside the component, or memoize it, and give the table the same object each time. A row is an object
  * (what the answers are remembered by).
  */
-export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TRow>): DataTableColumn<TRow> {
+export function fieldColumn<TRow extends WeakKey>(
+  options: FieldColumnOptions<TRow>,
+): DataTableColumn<TRow> {
   const { id, header, defaultHidden } = options;
   const read: (row: TRow) => FieldColumnValue = options.read;
   const held = new WeakMap<TRow, Held>();
@@ -68,7 +75,10 @@ export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TR
     if (value === undefined) {
       const answer = read(row);
       // A number that is not a number has no digits to draw and no place in an order: it is no value.
-      value = answer === undefined || (typeof answer === 'number' && !Number.isFinite(answer)) ? NONE : answer;
+      value =
+        answer === undefined || (typeof answer === 'number' && !Number.isFinite(answer))
+          ? NONE
+          : answer;
       held.set(row, value);
     }
 
@@ -97,13 +107,17 @@ export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TR
   // field come before the ones that have not.
   const sortKey = numbers
     ? (row: TRow): number | undefined => {
-      const value = valueOf(row);
-      return typeof value === 'number' ? value : undefined;
-    }
+        const value = valueOf(row);
+        return typeof value === 'number' ? value : undefined;
+      }
     : (row: TRow): string | number | undefined => {
-      const value = valueOf(row);
-      return typeof value === 'string' || typeof value === 'number' ? value : value === true ? '' : undefined;
-    };
+        const value = valueOf(row);
+        return typeof value === 'string' || typeof value === 'number'
+          ? value
+          : value === true
+            ? ''
+            : undefined;
+      };
 
   const fixed = options.fit === 'fixed';
   return {
@@ -116,10 +130,12 @@ export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TR
     sortKey,
     sortKind: numbers ? 'number' : undefined,
     // The text of a fixed column is never measured: its width is declared.
-    text: fixed ? undefined : (row: TRow): string => {
-      const value = valueOf(row);
-      return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
-    },
+    text: fixed
+      ? undefined
+      : (row: TRow): string => {
+          const value = valueOf(row);
+          return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
+        },
     cell,
   };
 }

@@ -6,7 +6,8 @@ import { tablistKey } from './tablist';
 // the same strip (the lead's rule for P1a: reuse, do not fork).
 
 describe('the keys of a strip of tabs', () => {
-  const key = (name: string, at = 1, count = 4, rtl = false, closable = true) => tablistKey(name, at, count, rtl, closable);
+  const key = (name: string, at = 1, count = 4, rtl = false, closable = true) =>
+    tablistKey(name, at, count, rtl, closable);
 
   it('arrows move to the next and the previous tab, and wrap at both ends', () => {
     expect(key('ArrowRight')).toEqual({ to: 2 });
@@ -32,7 +33,7 @@ describe('the keys of a strip of tabs', () => {
     expect(key('Backspace', 1, 4, false, false)).toBeUndefined();
   });
 
-  it('leaves Enter, Space (the button\'s own click), the vertical arrows and every other key alone', () => {
+  it("leaves Enter, Space (the button's own click), the vertical arrows and every other key alone", () => {
     for (const other of ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'Tab', 'a', 'Escape', 'PageUp']) {
       expect(key(other), other).toBeUndefined();
     }
@@ -51,7 +52,8 @@ describe('the keys of a strip of tabs', () => {
 });
 
 describe('the keys that move a tab (Alt and Shift with a key)', () => {
-  const move = (name: string, at = 1, count = 4, rtl = false) => tablistKey(name, at, count, rtl, true, true);
+  const move = (name: string, at = 1, count = 4, rtl = false) =>
+    tablistKey(name, at, count, rtl, true, true);
 
   it('arrows ask for the next and the previous place, Home and End for the ends', () => {
     expect(move('ArrowRight')).toEqual({ move: 2 });

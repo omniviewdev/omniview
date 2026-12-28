@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -32,7 +33,7 @@ func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, verb, do stri
 	if s.PrepareEnd == nil {
 		return func() {}, nil
 	}
-	return s.PrepareEnd(ctx, pluginID, verb, do)
+	return s.PrepareEnd(invocation.ByPerson(ctx), pluginID, verb, do)
 }
 
 func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {

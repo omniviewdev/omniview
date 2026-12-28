@@ -110,7 +110,7 @@ control "menu shows the address as written" $terminal/menu/terminalMenu.ts 's/la
 control "emulator keeps a phantom hyperlink" $terminal/xtermEngine.ts 's/    if (semicolon === -1) {/    if (false) {/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "view list not capped" $terminal/xtermEngine.ts 's/.slice(0, VIEW_LINKS)//' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "hyperlinks not capped" $terminal/xtermEngine.ts 's/hyperlinked.length > HYPERLINKS/false/' vt $terminal/xtermEngine.test.ts -t "the links in view"
-control "alternate screen filter gone" $terminal/xtermEngine.ts 's/hyperlinked.filter((one) => one.alternate === (active.type === .alternate.))/hyperlinked/' vt $terminal/xtermEngine.test.ts -t "the links in view"
+control "alternate screen filter gone" $terminal/xtermEngine.ts 's/one\.alternate === (active\.type === .alternate.),$/true,/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "cells counted as characters" $terminal/xtermEngine.ts 's/place(where.row, where.column)/place(where.row, index % cols)/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "hover target not capped" $terminal/xtermEngine.ts 's/      if (uri.length <= MAX_TARGET) {\n        linking?.handler.hover/XX/;s/if (uri.length <= MAX_TARGET) {/if (true) {/' vt $terminal/xtermEngine.test.ts -t "the links of a real emulator"
 control "menu names a link by anything but its target" $terminal/menu/terminalMenu.ts 's/label: linkLabel(target),/label: "link",/' vt $terminal/menu

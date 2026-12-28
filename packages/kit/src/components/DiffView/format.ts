@@ -1,6 +1,14 @@
 // What a comparison says in words: how a value is written, the sentence that names a row for a screen reader, the heading's counts, and the plain text a
 // copy carries. Pure functions of the data, so that a test pins each. The caller's words (a key, a reason, a note) are never rewritten.
-import type { DiffCell, DiffCounts, DiffGroup, DiffRow, DiffRows, DiffUnchanged, DiffValue } from './types';
+import type {
+  DiffCell,
+  DiffCounts,
+  DiffGroup,
+  DiffRow,
+  DiffRows,
+  DiffUnchanged,
+  DiffValue,
+} from './types';
 
 export const SIGNS = { added: '+', removed: '\u2212', changed: '\u2260', same: '=' } as const;
 export const WORDS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
@@ -48,7 +56,9 @@ export function textOf(value: DiffValue): string {
 
 /** A text cut to `MAX_TEXT` characters, and how many it left out. */
 export function clip(text: string): { readonly shown: string; readonly rest: number } {
-  return text.length <= MAX_TEXT ? { shown: text, rest: 0 } : { shown: text.slice(0, MAX_TEXT), rest: text.length - MAX_TEXT };
+  return text.length <= MAX_TEXT
+    ? { shown: text, rest: 0 }
+    : { shown: text.slice(0, MAX_TEXT), rest: text.length - MAX_TEXT };
 }
 
 /** One side of a row in words, for a screen reader and for a copy. */
@@ -79,7 +89,9 @@ export function countRows(rows: readonly DiffRow[]): DiffCounts {
 
 /** `1 added · 1 removed · 1 changed`, a count of zero left out; `No differences` when there is nothing to count. */
 export function countsText(counts: DiffCounts, omitted: number): string {
-  const parts = (['added', 'removed', 'changed'] as const).flatMap((status) => (counts[status] === 0 ? [] : [`${String(counts[status])} ${status}`]));
+  const parts = (['added', 'removed', 'changed'] as const).flatMap((status) =>
+    counts[status] === 0 ? [] : [`${String(counts[status])} ${status}`],
+  );
   return parts.length === 0 && omitted === 0 ? 'No differences' : parts.join(' \u00b7 ');
 }
 
@@ -97,7 +109,9 @@ export function unchangedText({ count, items }: DiffUnchanged): string {
 /** The counts of a nested value, for the sentence that names its row: `1 changed, 2 added`. */
 function nestedSummary(nested: DiffRows): string {
   const counts = countRows(nested.rows);
-  const parts = (['changed', 'added', 'removed'] as const).flatMap((status) => (counts[status] === 0 ? [] : [`${String(counts[status])} ${status}`]));
+  const parts = (['changed', 'added', 'removed'] as const).flatMap((status) =>
+    counts[status] === 0 ? [] : [`${String(counts[status])} ${status}`],
+  );
   if ((nested.omitted ?? 0) > 0) {
     parts.push(`${String(nested.omitted)} more not shown`);
   }

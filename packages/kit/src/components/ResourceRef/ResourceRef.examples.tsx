@@ -1,4 +1,13 @@
-import { LinkProvider, ResourceRef, Stack, VisualSourceProvider, type LinkHandler, type LinkedResource, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import {
+  LinkProvider,
+  ResourceRef,
+  Stack,
+  VisualSourceProvider,
+  type LinkHandler,
+  type LinkedResource,
+  type TileVisual,
+  type VisualSource,
+} from '@omniviewdev/kit';
 
 // A fixed source in place of the host's store: the mark of two kinds of thing, as the host would resolve them for their plugin.
 const VISUALS: Readonly<Record<string, TileVisual>> = {
@@ -10,17 +19,28 @@ const source: VisualSource = { get: (key) => VISUALS[key], subscribe: () => () =
 const GADGET: LinkedResource = {
   plugin: 'acme',
   connection: 'north',
-  reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'bolt-7x5nx' } },
+  reference: {
+    address: {
+      provider: 'acme',
+      type: 'gadgets',
+      scope: [{ dimension: 'bay', value: 'east' }],
+      id: 'bolt-7x5nx',
+    },
+  },
 };
 
-const withName = (resource: LinkedResource, type: string, id: string): LinkedResource => ({ ...resource, reference: { address: { ...resource.reference.address, type, id } } });
+const withName = (resource: LinkedResource, type: string, id: string): LinkedResource => ({
+  ...resource,
+  reference: { address: { ...resource.reference.address, type, id } },
+});
 
 /** A host that has a page for a gadget and none for anything else: a resource is a link only where the host says where it goes. */
 const HANDLER: LinkHandler = {
   hrefOf: (target) => `#/${target.page}`,
   onOpen: () => undefined,
   resources: {
-    hrefOf: ({ plugin, reference: { address } }) => (address.type === 'gadgets' ? `#/${plugin}/gadget?name=${address.id}` : undefined),
+    hrefOf: ({ plugin, reference: { address } }) =>
+      address.type === 'gadgets' ? `#/${plugin}/gadget?name=${address.id}` : undefined,
     onOpen: () => undefined,
   },
 };
@@ -29,7 +49,12 @@ const HANDLER: LinkHandler = {
 export const Linked = () => (
   <VisualSourceProvider source={source}>
     <LinkProvider handler={HANDLER}>
-      <ResourceRef kind="Gadget" type="type:gadgets" name="bolt-7x5nx" target={{ resource: GADGET }} />
+      <ResourceRef
+        kind="Gadget"
+        type="type:gadgets"
+        name="bolt-7x5nx"
+        target={{ resource: GADGET }}
+      />
     </LinkProvider>
   </VisualSourceProvider>
 );
@@ -45,7 +70,13 @@ export const Plain = () => (
 export const Unavailable = () => (
   <VisualSourceProvider source={source}>
     <LinkProvider handler={HANDLER}>
-      <ResourceRef kind="Sprocket" type="type:sprockets" name="cog-4" target={{ resource: withName(GADGET, 'sprockets', 'cog-4') }} unavailable="No page shows this" />
+      <ResourceRef
+        kind="Sprocket"
+        type="type:sprockets"
+        name="cog-4"
+        target={{ resource: withName(GADGET, 'sprockets', 'cog-4') }}
+        unavailable="No page shows this"
+      />
     </LinkProvider>
   </VisualSourceProvider>
 );
@@ -69,7 +100,16 @@ export const Narrow = () => (
   <VisualSourceProvider source={source}>
     <LinkProvider handler={HANDLER}>
       <Stack gap={4} align="start">
-        <ResourceRef kind="Gadget" type="type:gadgets" name="bolt-for-the-reconciliation-team-7x5nx" mono tail={8} target={{ resource: withName(GADGET, 'gadgets', 'bolt-for-the-reconciliation-team-7x5nx') }} />
+        <ResourceRef
+          kind="Gadget"
+          type="type:gadgets"
+          name="bolt-for-the-reconciliation-team-7x5nx"
+          mono
+          tail={8}
+          target={{
+            resource: withName(GADGET, 'gadgets', 'bolt-for-the-reconciliation-team-7x5nx'),
+          }}
+        />
       </Stack>
     </LinkProvider>
   </VisualSourceProvider>

@@ -46,7 +46,10 @@ function resolveFile(from: string, specifier: string): string | undefined {
 }
 
 /** Every module the entry reaches, and every bare specifier it names that the walk does not follow, as `file -> specifier`. */
-export function reachable(entry: string, forbiddenDirectory = FORBIDDEN_DIRECTORY): { readonly files: ReadonlySet<string>; readonly violations: readonly string[] } {
+export function reachable(
+  entry: string,
+  forbiddenDirectory = FORBIDDEN_DIRECTORY,
+): { readonly files: ReadonlySet<string>; readonly violations: readonly string[] } {
   const files = new Set<string>();
   const violations: string[] = [];
   const queue = [entry];
@@ -89,13 +92,15 @@ describe('the Report a problem window loads no plugin code', () => {
     expect(violations).toEqual([]);
     // Not vacuous: the walk reached the window's own modules, the runtime's bindings and the kit.
     const names = [...files].map((file) => relative(ROOT, file).split(sep).join('/'));
-    expect(names).toEqual(expect.arrayContaining([
-      'ui-next/shell/report/window.tsx',
-      'ui-next/shell/report/runtime.ts',
-      'ui-next/shell/report/hostReportClient.ts',
-      'packages/omniviewdev-runtime/src/api.ts',
-      'packages/kit/src/index.ts',
-    ]));
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'ui-next/shell/report/window.tsx',
+        'ui-next/shell/report/runtime.ts',
+        'ui-next/shell/report/hostReportClient.ts',
+        'packages/omniviewdev-runtime/src/api.ts',
+        'packages/kit/src/index.ts',
+      ]),
+    );
     expect(files.size).toBeGreaterThan(50);
   });
 
@@ -105,11 +110,21 @@ describe('the Report a problem window loads no plugin code', () => {
       const forbidden = join(dir, 'plugins');
       mkdirSync(join(forbidden, 'loader'), { recursive: true });
       writeFileSync(join(forbidden, 'loader', 'load.ts'), 'export const load = 1;\n');
-      writeFileSync(join(dir, 'a.ts'), 'export * from \'./b\';\n');
-      writeFileSync(join(dir, 'b.ts'), 'export async function f() { return import(\'./plugins/loader/load\'); }\n');
-      writeFileSync(join(dir, 'c.ts'), 'import { x } from \'@omniviewdev/runtime\';\nexport const y = x;\n');
-      expect(reachable(join(dir, 'a.ts'), `${forbidden}${sep}`).violations).toEqual([relative(ROOT, join(forbidden, 'loader', 'load.ts'))]);
-      expect(reachable(join(dir, 'c.ts'), `${forbidden}${sep}`).violations).toEqual([`${relative(ROOT, join(dir, 'c.ts'))} -> @omniviewdev/runtime`]);
+      writeFileSync(join(dir, 'a.ts'), "export * from './b';\n");
+      writeFileSync(
+        join(dir, 'b.ts'),
+        "export async function f() { return import('./plugins/loader/load'); }\n",
+      );
+      writeFileSync(
+        join(dir, 'c.ts'),
+        "import { x } from '@omniviewdev/runtime';\nexport const y = x;\n",
+      );
+      expect(reachable(join(dir, 'a.ts'), `${forbidden}${sep}`).violations).toEqual([
+        relative(ROOT, join(forbidden, 'loader', 'load.ts')),
+      ]);
+      expect(reachable(join(dir, 'c.ts'), `${forbidden}${sep}`).violations).toEqual([
+        `${relative(ROOT, join(dir, 'c.ts'))} -> @omniviewdev/runtime`,
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

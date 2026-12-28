@@ -1,5 +1,14 @@
 import { createNoticesStore, type NoticesOptions, type NoticesStore } from './store';
-import type { CommandRef, Destination, OpenOptions, OpenResult, PersistedRecord, RecordView, Route, Scheduler } from './types';
+import type {
+  CommandRef,
+  Destination,
+  OpenOptions,
+  OpenResult,
+  PersistedRecord,
+  RecordView,
+  Route,
+  Scheduler,
+} from './types';
 
 // Test support only: nothing in the model imports this file.
 //
@@ -67,7 +76,10 @@ export function manualClock(start = START): ManualClock {
       let nextId: number | undefined;
       let nextAt = Number.POSITIVE_INFINITY;
       for (const [id, timer] of timers) {
-        if (timer.at <= until && (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))) {
+        if (
+          timer.at <= until &&
+          (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))
+        ) {
           nextId = id;
           nextAt = timer.at;
         }
@@ -179,7 +191,10 @@ export type Fixture = {
 const DONE: OpenResult = { status: 'done', id: 't1', change: 'created', focused: true };
 
 /** A store over a clock the test drives, with the seam answered by what the fixture holds. */
-export function makeNotices(extra: Partial<NoticesOptions> = {}, clock: ManualClock = manualClock()): Fixture {
+export function makeNotices(
+  extra: Partial<NoticesOptions> = {},
+  clock: ManualClock = manualClock(),
+): Fixture {
   const said: Fixture['said'] = [];
   const opened: Fixture['opened'] = [];
   const commands: CommandRef[] = [];
@@ -201,14 +216,24 @@ export function makeNotices(extra: Partial<NoticesOptions> = {}, clock: ManualCl
       commands.push(command);
       return true;
     },
-    availability: (route) => (off.has(route.plugin) ? { state: 'unavailable', reason: `${route.plugin} is turned off` } : { state: 'available' }),
-    commandAvailability: (command) => (off.has(command.id.split('.')[0] ?? '') ? { state: 'unavailable', reason: 'The command is turned off' } : { state: 'available' }),
-    current: (route) => on.route?.plugin === route.plugin && on.route.contribution === route.contribution && JSON.stringify(on.route.params) === JSON.stringify(route.params),
+    availability: (route) =>
+      off.has(route.plugin)
+        ? { state: 'unavailable', reason: `${route.plugin} is turned off` }
+        : { state: 'available' },
+    commandAvailability: (command) =>
+      off.has(command.id.split('.')[0] ?? '')
+        ? { state: 'unavailable', reason: 'The command is turned off' }
+        : { state: 'available' },
+    current: (route) =>
+      on.route?.plugin === route.plugin &&
+      on.route.contribution === route.contribution &&
+      JSON.stringify(on.route.params) === JSON.stringify(route.params),
     inline: (origin) => origin.anchor !== undefined && inline.has(origin.anchor),
     announce: (text, options) => {
       said.push({ text, urgent: options.urgent });
     },
-    pluginName: (plugin) => (plugin === 'cloud' ? 'Cloud' : plugin === 'stack' ? 'Stack' : undefined),
+    pluginName: (plugin) =>
+      plugin === 'cloud' ? 'Cloud' : plugin === 'stack' ? 'Stack' : undefined,
     openCenter: () => {
       centre.opened += 1;
     },

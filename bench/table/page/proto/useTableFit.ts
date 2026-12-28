@@ -7,7 +7,10 @@
 //     to the DOM) takes them, puts its own widths over them and calls the planner itself.
 // The rest is the kit's, line for line.
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
-import { fitInputs, type FitColumnDeclaration } from '../../../../packages/kit/src/components/TableFit/fitColumns';
+import {
+  fitInputs,
+  type FitColumnDeclaration,
+} from '../../../../packages/kit/src/components/TableFit/fitColumns';
 import {
   createTextMeasurer,
   longestIndexes,
@@ -25,14 +28,19 @@ import { planFit, type FitInput, type FitPlan } from './planFit';
 export type FitColumn<TRow> = FitColumnDeclaration & Omit<SampledColumn<TRow>, 'id'>;
 
 /** The planner's inputs with the widths the person gave: each such column takes its width as natural, compact, readable and full, and counts as fixed. */
-export function withUserWidths(inputs: readonly FitInput[], overrides: ReadonlyMap<string, number>): readonly FitInput[] {
+export function withUserWidths(
+  inputs: readonly FitInput[],
+  overrides: ReadonlyMap<string, number>,
+): readonly FitInput[] {
   if (overrides.size === 0) {
     return inputs;
   }
 
   return inputs.map((input) => {
     const width = overrides.get(input.id);
-    return width === undefined ? input : { ...input, natural: width, min: width, read: width, full: width, user: true };
+    return width === undefined
+      ? input
+      : { ...input, natural: width, min: width, read: width, full: width, user: true };
   });
 }
 
@@ -82,7 +90,10 @@ function canvasContext(scope: Element) {
   }
 }
 
-function sameSamples(a: ReadonlyMap<string, ColumnSample> | undefined, b: ReadonlyMap<string, ColumnSample>): boolean {
+function sameSamples(
+  a: ReadonlyMap<string, ColumnSample> | undefined,
+  b: ReadonlyMap<string, ColumnSample>,
+): boolean {
   if (a?.size !== b.size) {
     return false;
   }
@@ -103,9 +114,16 @@ function sameSamples(a: ReadonlyMap<string, ColumnSample> | undefined, b: Readon
 // pixels a character, wider than most faces), then with the canvas in the face it is drawn in, and again when the fonts have loaded or the
 // text size changed. A width of the estimate that stayed as the widest ever seen left the columns too wide for good. The merge only ever
 // takes a maximum, so reading it twice in a render (strict mode, a render that is thrown away) gives the same answer.
-const widest = new WeakMap<readonly unknown[], { readonly measure: TextMeasurer; readonly samples: ReadonlyMap<string, ColumnSample> }>();
+const widest = new WeakMap<
+  readonly unknown[],
+  { readonly measure: TextMeasurer; readonly samples: ReadonlyMap<string, ColumnSample> }
+>();
 
-function grow(columns: readonly unknown[], measure: TextMeasurer, fresh: ReadonlyMap<string, ColumnSample>): ReadonlyMap<string, ColumnSample> {
+function grow(
+  columns: readonly unknown[],
+  measure: TextMeasurer,
+  fresh: ReadonlyMap<string, ColumnSample>,
+): ReadonlyMap<string, ColumnSample> {
   const remembered = widest.get(columns);
   const before = remembered?.measure === measure ? remembered.samples : undefined;
   const next = mergeSamples(before, fresh);
@@ -124,7 +142,15 @@ function grow(columns: readonly unknown[], measure: TextMeasurer, fresh: Readonl
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
  * change of container width.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch, overrides }: TableFitOptions<TRow>): TableFit {
+export function useTableFit<TRow>({
+  columns,
+  rows,
+  window,
+  available,
+  scope,
+  epoch,
+  overrides,
+}: TableFitOptions<TRow>): TableFit {
   const [measure, setMeasure] = useState<TextMeasurer>(() => estimate);
 
   useLayoutEffect(() => {
@@ -175,7 +201,11 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
   const last = window?.last;
   const samples = useMemo(() => {
     const visible = first === undefined || last === undefined ? undefined : { first, last };
-    return grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
+    return grow(
+      columns,
+      measure,
+      measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest),
+    );
   }, [rows, columns, flexible, longest, first, last, measure]);
   const base = useMemo(() => fitInputs(columns, samples, measure), [columns, samples, measure]);
   const inputs = useMemo(() => withUserWidths(base, overrides), [base, overrides]);

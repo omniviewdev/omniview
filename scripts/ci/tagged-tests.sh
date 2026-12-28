@@ -14,7 +14,8 @@ run() { # tags, packages
 }
 run server "$(tagged server)"
 run devcontrol "$(tagged devcontrol)"
-run production "$(tagged production)"
+# The root and the updater have no test file that names the tag, and their tests run under it too. go test runs a package named twice once.
+run production ". ./backend/pkg/update $(tagged production)"
 
 # A new tag, or a new OMNIVIEW_TEST_* switch, that nothing here or in a workflow names would be forgotten like these were.
 # Left to a person: the measuring harnesses (wkperf, latencycapture, fieldproof), race and the platforms.

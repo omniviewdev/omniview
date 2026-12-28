@@ -1,7 +1,14 @@
 import { LinkProvider, type LinkHandler } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { DetailPageDefinition, DetailSource, DetailState, DetailTableColumn, DetailTableSection, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  DetailPageDefinition,
+  DetailSource,
+  DetailState,
+  DetailTableColumn,
+  DetailTableSection,
+  DetailView,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from '..';
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
@@ -10,17 +17,63 @@ import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
 // design mock's page-kit detail composition (the header with its four commands and four facts, five in-page tabs one with a count, the status line, a Details list of eight pairs in
 // two columns, two tables, a section with a count and an action, and an aside of labels). The words are neutral; the case is chosen by the URL: `?case=detail&state=loading|ready`.
 
-type Part = { readonly name: string; readonly source: string; readonly ports: string; readonly needs: string; readonly limits: string };
-type Member = { readonly name: string; readonly state: string; readonly ready: string; readonly restarts: number; readonly place: string; readonly age: string };
+type Part = {
+  readonly name: string;
+  readonly source: string;
+  readonly ports: string;
+  readonly needs: string;
+  readonly limits: string;
+};
+type Member = {
+  readonly name: string;
+  readonly state: string;
+  readonly ready: string;
+  readonly restarts: number;
+  readonly place: string;
+  readonly age: string;
+};
 
 const PARTS: readonly Part[] = [
-  { name: 'orders-api', source: 'registry.example.io/orders/orders-api:2.4.1', ports: '8080', needs: '250m · 256 MiB', limits: '1 · 512 MiB' },
-  { name: 'proxy', source: 'example/proxy:v1.29.2', ports: '9901', needs: '100m · 128 MiB', limits: '500m · 256 MiB' },
+  {
+    name: 'orders-api',
+    source: 'registry.example.io/orders/orders-api:2.4.1',
+    ports: '8080',
+    needs: '250m · 256 MiB',
+    limits: '1 · 512 MiB',
+  },
+  {
+    name: 'proxy',
+    source: 'example/proxy:v1.29.2',
+    ports: '9901',
+    needs: '100m · 128 MiB',
+    limits: '500m · 256 MiB',
+  },
 ];
 const MEMBERS: readonly Member[] = [
-  { name: 'orders-api-7d8c6f49b-f8q4m', state: 'Running', ready: '2/2', restarts: 0, place: 'node-10-0-32-55', age: '3d' },
-  { name: 'orders-api-7d8c6f49b-hx2tz', state: 'Running', ready: '2/2', restarts: 0, place: 'node-10-0-32-55', age: '3d' },
-  { name: 'orders-api-7d8c6f49b-w9k5d', state: 'Running', ready: '2/2', restarts: 1, place: 'node-10-0-41-17', age: '3d' },
+  {
+    name: 'orders-api-7d8c6f49b-f8q4m',
+    state: 'Running',
+    ready: '2/2',
+    restarts: 0,
+    place: 'node-10-0-32-55',
+    age: '3d',
+  },
+  {
+    name: 'orders-api-7d8c6f49b-hx2tz',
+    state: 'Running',
+    ready: '2/2',
+    restarts: 0,
+    place: 'node-10-0-32-55',
+    age: '3d',
+  },
+  {
+    name: 'orders-api-7d8c6f49b-w9k5d',
+    state: 'Running',
+    ready: '2/2',
+    restarts: 1,
+    place: 'node-10-0-41-17',
+    age: '3d',
+  },
 ];
 type Condition = readonly [string, string, string, string];
 const CONDITIONS: readonly Condition[] = [
@@ -31,23 +84,66 @@ const CONDITIONS: readonly Condition[] = [
 const partColumns: ReadonlyArray<DetailTableColumn<Part>> = [
   { id: 'name', header: 'Part', cell: (row) => ({ kind: 'text', text: row.name }) },
   { id: 'source', header: 'Source', cell: (row) => ({ kind: 'text', text: row.source }) },
-  { id: 'ports', header: 'Ports', width: 60, align: 'end', cell: (row) => ({ kind: 'text', text: row.ports }) },
+  {
+    id: 'ports',
+    header: 'Ports',
+    width: 60,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row.ports }),
+  },
   { id: 'needs', header: 'Needs', width: 128, cell: (row) => ({ kind: 'text', text: row.needs }) },
-  { id: 'limits', header: 'Limits', width: 128, cell: (row) => ({ kind: 'text', text: row.limits }) },
+  {
+    id: 'limits',
+    header: 'Limits',
+    width: 128,
+    cell: (row) => ({ kind: 'text', text: row.limits }),
+  },
 ];
 const memberColumns: ReadonlyArray<DetailTableColumn<Member>> = [
-  { id: 'name', header: 'Name', cell: (row) => ({ kind: 'ref', text: row.name, to: { page: 'item', params: { name: row.name } } }) },
+  {
+    id: 'name',
+    header: 'Name',
+    cell: (row) => ({
+      kind: 'ref',
+      text: row.name,
+      to: { page: 'item', params: { name: row.name } },
+    }),
+  },
   { id: 'state', header: 'State', width: 120, cell: (row) => ({ kind: 'text', text: row.state }) },
-  { id: 'ready', header: 'Ready', width: 64, align: 'end', cell: (row) => ({ kind: 'text', text: row.ready }) },
-  { id: 'restarts', header: 'Restarts', width: 72, align: 'end', cell: (row) => ({ kind: 'text', text: String(row.restarts) }) },
+  {
+    id: 'ready',
+    header: 'Ready',
+    width: 64,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row.ready }),
+  },
+  {
+    id: 'restarts',
+    header: 'Restarts',
+    width: 72,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: String(row.restarts) }),
+  },
   { id: 'place', header: 'Place', cell: (row) => ({ kind: 'text', text: row.place }) },
-  { id: 'age', header: 'Age', width: 56, align: 'end', cell: (row) => ({ kind: 'text', text: row.age }) },
+  {
+    id: 'age',
+    header: 'Age',
+    width: 56,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row.age }),
+  },
 ];
 const conditionColumns: ReadonlyArray<DetailTableColumn<Condition>> = [
   { id: 'type', header: 'Type', cell: (row) => ({ kind: 'text', text: row[0] }) },
   { id: 'status', header: 'Status', width: 96, cell: (row) => ({ kind: 'text', text: row[1] }) },
   { id: 'reason', header: 'Reason', cell: (row) => ({ kind: 'text', text: row[2] }) },
-  { id: 'updated', header: 'Updated', width: 80, align: 'end', cell: (row) => ({ kind: 'text', text: row[3] }) },
+  {
+    id: 'updated',
+    header: 'Updated',
+    width: 80,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row[3] }),
+  },
 ];
 
 const definition: DetailPageDefinition = {
@@ -68,7 +164,12 @@ const noop = () => undefined;
 
 const view: DetailView = {
   state: { role: 'healthy', label: 'Available' },
-  facts: [{ text: 'Item' }, { text: 'north-yard' }, { text: '3d' }, { text: '8f2a1c9e', mono: true, copy: { label: 'identifier', onCopy: noop } }],
+  facts: [
+    { text: 'Item' },
+    { text: 'north-yard' },
+    { text: '3d' },
+    { text: '8f2a1c9e', mono: true, copy: { label: 'identifier', onCopy: noop } },
+  ],
   commands: {
     primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: noop },
     secondary: [
@@ -95,15 +196,32 @@ const view: DetailView = {
           rows: [
             { label: 'Group', cell: { kind: 'ref', text: 'north-yard', to: { page: 'items' } } },
             { label: 'Created', cell: { kind: 'text', text: '2026-11-13 09:41 UTC · 3 days ago' } },
-            { label: 'Strategy', cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' } },
+            {
+              label: 'Strategy',
+              cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' },
+            },
             { label: 'Revision', cell: { kind: 'text', text: '14' } },
-            { label: 'Replicas', cell: { kind: 'text', text: '3 desired · 3 ready · 3 up to date' } },
+            {
+              label: 'Replicas',
+              cell: { kind: 'text', text: '3 desired · 3 ready · 3 up to date' },
+            },
             { label: 'History limit', cell: { kind: 'text', text: '10 revisions' } },
-            { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true } },
+            {
+              label: 'Selector',
+              cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true },
+            },
             { label: 'Owner', cell: { kind: 'none' } },
           ],
         },
-        { id: 'parts', kind: 'table', title: 'Parts', priority: 20, columns: partColumns, rows: PARTS, getRowKey: (row) => row.name } satisfies DetailTableSection<Part>,
+        {
+          id: 'parts',
+          kind: 'table',
+          title: 'Parts',
+          priority: 20,
+          columns: partColumns,
+          rows: PARTS,
+          getRowKey: (row) => row.name,
+        } satisfies DetailTableSection<Part>,
         {
           id: 'members',
           kind: 'table',
@@ -115,7 +233,15 @@ const view: DetailView = {
           rows: MEMBERS,
           getRowKey: (row) => row.name,
         } satisfies DetailTableSection<Member>,
-        { id: 'conditions', kind: 'table', title: 'Conditions', priority: 40, columns: conditionColumns, rows: CONDITIONS, getRowKey: (row) => row[0] } satisfies DetailTableSection<Condition>,
+        {
+          id: 'conditions',
+          kind: 'table',
+          title: 'Conditions',
+          priority: 40,
+          columns: conditionColumns,
+          rows: CONDITIONS,
+          getRowKey: (row) => row[0],
+        } satisfies DetailTableSection<Condition>,
         {
           id: 'labels',
           kind: 'tags',
@@ -133,12 +259,28 @@ const view: DetailView = {
 };
 
 const handler: LinkHandler = { hrefOf: () => '#', onOpen: noop };
-const tabs = staticTabs([{ title: 'orders-api · Item', icon: 'layers', path: ['Acme', 'north', 'Items', 'orders-api'] }]);
+const tabs = staticTabs([
+  { title: 'orders-api · Item', icon: 'layers', path: ['Acme', 'north', 'Items', 'orders-api'] },
+]);
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
   rail: STATIC_RAIL,
   layout: 'frame',
-  sidebar: { label: 'Acme resources', title: 'Resources', nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Items', icon: 'box' }] }], open: ['group'], current: 'entry', accent: 'blue' },
+  sidebar: {
+    label: 'Acme resources',
+    title: 'Resources',
+    nodes: [
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [{ id: 'entry', label: 'Items', icon: 'box' }],
+      },
+    ],
+    open: ['group'],
+    current: 'entry',
+    accent: 'blue',
+  },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },
     { label: 'Scope', icon: 'folder-tree', text: 'Everything' },
@@ -147,8 +289,15 @@ const registration: ShellRegistration = {
 
 /** The two states of an object that is not there (K2c-2), as the design mock words them: a plugin that knows the object was deleted titles it, and one that gives no title has the page's own. */
 const NOT_THERE = {
-  deleted: { kind: 'not-found', title: 'orders-api was deleted', message: 'It no longer exists in north.' },
-  'not-found': { kind: 'not-found', message: 'Item orders-api doesn\'t exist in north. It may have been deleted.' },
+  deleted: {
+    kind: 'not-found',
+    title: 'orders-api was deleted',
+    message: 'It no longer exists in north.',
+  },
+  'not-found': {
+    kind: 'not-found',
+    message: "Item orders-api doesn't exist in north. It may have been deleted.",
+  },
 } as const satisfies Record<string, DetailState>;
 
 export type DetailStart = 'ready' | 'loading' | keyof typeof NOT_THERE;
@@ -181,8 +330,14 @@ const figures: DetailView = {
           rows: [
             { label: 'Group', cell: { kind: 'ref', text: 'north-yard', to: { page: 'items' } } },
             { label: 'Created', cell: { kind: 'text', text: '2026-11-13 09:41 UTC · 3 days ago' } },
-            { label: 'Strategy', cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' } },
-            { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true } },
+            {
+              label: 'Strategy',
+              cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' },
+            },
+            {
+              label: 'Selector',
+              cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true },
+            },
           ],
         },
         {
@@ -216,7 +371,12 @@ const figures: DetailView = {
 
 /** `?case=figures`: the object, read, with the Overview of `figures`. */
 export function DetailFiguresCase() {
-  const source: DetailSource = { state: { kind: 'ready' }, view: figures, refreshing: false, refresh: async () => undefined };
+  const source: DetailSource = {
+    state: { kind: 'ready' },
+    view: figures,
+    refreshing: false,
+    refresh: async () => undefined,
+  };
   return (
     <LinkProvider handler={handler}>
       <StaticShell registration={registration} tabs={tabs}>
@@ -227,7 +387,13 @@ export function DetailFiguresCase() {
 }
 
 /** `?case=detail&state=ready` (default) or `loading` until the probe lets the object arrive (`window.__fixture.ready()`); `deleted` and `not-found` are the two states of an object that is not there. */
-export function DetailCase({ start, expose }: { readonly start: DetailStart; readonly expose: (ready: () => void) => void }) {
+export function DetailCase({
+  start,
+  expose,
+}: {
+  readonly start: DetailStart;
+  readonly expose: (ready: () => void) => void;
+}) {
   const [loaded, setLoaded] = useState(start === 'ready');
   useEffect(() => {
     expose(() => {
@@ -237,8 +403,17 @@ export function DetailCase({ start, expose }: { readonly start: DetailStart; rea
     });
   }, [expose]);
 
-  const state: DetailState = loaded ? { kind: 'ready' } : start === 'deleted' || start === 'not-found' ? NOT_THERE[start] : { kind: 'loading' };
-  const source: DetailSource = { state, view: loaded ? view : undefined, refreshing: false, refresh: async () => undefined };
+  const state: DetailState = loaded
+    ? { kind: 'ready' }
+    : start === 'deleted' || start === 'not-found'
+      ? NOT_THERE[start]
+      : { kind: 'loading' };
+  const source: DetailSource = {
+    state,
+    view: loaded ? view : undefined,
+    refreshing: false,
+    refresh: async () => undefined,
+  };
   return (
     <LinkProvider handler={handler}>
       <StaticShell registration={registration} tabs={tabs}>

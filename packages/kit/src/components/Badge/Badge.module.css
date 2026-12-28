@@ -146,7 +146,9 @@
   }
 
   /* Live: the glyph pulses, slowly, under the same two gates as every motion of the kit: the window's own motion setting and the system's. */
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-pulse='true']:not([data-ov-spin]) > svg {
+  :where(:root:not([data-ov-motion='reduced']))
+    .root[data-ov-pulse='true']:not([data-ov-spin])
+    > svg {
     animation: pulse 2s ease-in-out infinite;
   }
 
@@ -162,7 +164,9 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-pulse='true']:not([data-ov-spin]) > svg {
+    :where(:root:not([data-ov-motion='normal']))
+      .root[data-ov-pulse='true']:not([data-ov-spin])
+      > svg {
       animation: none;
     }
   }

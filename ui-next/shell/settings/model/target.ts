@@ -2,7 +2,8 @@
 export const pluginPageId = (id: string): string => `plugin/${id}`;
 
 /** The target that names one plugin's page of Settings: the address the native window takes, which the sheet reads the same way (`pageOfTarget`). The plugin's id is kept whole, whatever it holds. */
-export const pluginTarget = (id: string): string => `/settings?section=plugins&plugin=${encodeURIComponent(id)}`;
+export const pluginTarget = (id: string): string =>
+  `/settings?section=plugins&plugin=${encodeURIComponent(id)}`;
 
 /** The target that names the Resource history page of Settings, which the host's own notices and pages that explain recording send a person to. */
 export const HISTORY_SETTINGS_TARGET = '/settings?category=graphHistory';

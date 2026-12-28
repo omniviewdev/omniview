@@ -32,11 +32,23 @@ import '../../global.css';
 import { MenuHost, ThemeProvider, type IconName } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContextV1, ContributionV1, ListPageViewV1, PageV1, PanelHostV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  ContributionV1,
+  ListPageViewV1,
+  PageV1,
+  PanelHostV1,
+  SidebarContextV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { logTargetsOf } from '../../plugins/fixture/src/logs';
 import { streamsTool } from '../../plugins/fixture/src/panel';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps, type PluginDescriptor } from '../../plugins/host/pluginStore';
+import {
+  PluginStore,
+  type LoaderDeps,
+  type PluginDescriptor,
+} from '../../plugins/loader/pluginStore';
 import { WIDGETS, widgetPage, type Widget } from '../../plugins/testing';
 import { createKeymapBindings, KEYMAP_DOCUMENT } from '../chords/bindings';
 import { memoryHost } from '../chords/testing';
@@ -65,7 +77,8 @@ const IDS = ['alpha', 'beta'].slice(0, PLUGINS);
 const NAMES: Readonly<Record<string, string>> = { alpha: 'Alpha', beta: 'Beta' };
 const ICONS: Readonly<Record<string, IconName>> = { alpha: 'layers', beta: 'server' };
 /** Where each plugin's entry sits on the rail (`rail.order`, lowest first): the plugin the probe names with `first` leads. */
-const ORDER: Readonly<Record<string, number>> = FIRST === 'beta' ? { alpha: 20, beta: 10 } : { alpha: 10, beta: 20 };
+const ORDER: Readonly<Record<string, number>> =
+  FIRST === 'beta' ? { alpha: 20, beta: 10 } : { alpha: 10, beta: 20 };
 
 const panelStore = createPanelStore();
 Reflect.set(window, '__panel', panelStore);
@@ -82,18 +95,35 @@ function savedTab(id: string, plugin: string, page: string, title: string) {
     id,
     route,
     key: `${plugin}:${page}`,
-    face: { title, icon: 'box', path: [{ label: name }, { label: title }], facets: [], pluginName: name, singleton: false, identity: 'key' },
+    face: {
+      title,
+      icon: 'box',
+      path: [{ label: name }, { label: title }],
+      facets: [],
+      pluginName: name,
+      singleton: false,
+      identity: 'key',
+    },
     pinned: false,
     preview: false,
     history: { entries: [route], index: 0 },
   };
 }
 
-const savedWindow = (tabs: readonly unknown[], active: string): string => JSON.stringify({ version: 2, tabs: { version: 2, active, tabs }, rail: null, panel: { version: 1 } });
+const savedWindow = (tabs: readonly unknown[], active: string): string =>
+  JSON.stringify({
+    version: 2,
+    tabs: { version: 2, active, tabs },
+    rail: null,
+    panel: { version: 1 },
+  });
 const PRESETS: Readonly<Record<string, string | undefined>> = {
   none: undefined,
   one: savedWindow([savedTab('t1', 'alpha', 'widgets', 'Widgets')], 't1'),
-  two: savedWindow([savedTab('t1', 'alpha', 'widgets', 'Widgets'), savedTab('t2', 'beta', 'widgets', 'Widgets')], 't2'),
+  two: savedWindow(
+    [savedTab('t1', 'alpha', 'widgets', 'Widgets'), savedTab('t2', 'beta', 'widgets', 'Widgets')],
+    't2',
+  ),
   gone: savedWindow([savedTab('t1', 'ghost', 'items', 'Items')], 't1'),
   bad: '{"version":1,"tabs":',
 };
@@ -143,13 +173,22 @@ if (LOGS) {
   });
 }
 
-const many: readonly Widget[] = Array.from({ length: ROWS }, (_, index) => ({ key: `w${String(index)}`, name: `widget-${String(index).padStart(4, '0')}` }));
+const many: readonly Widget[] = Array.from({ length: ROWS }, (_, index) => ({
+  key: `w${String(index)}`,
+  name: `widget-${String(index).padStart(4, '0')}`,
+}));
 
 /** What a page says about its frame: the tab, the path, and (by default) a scope lane. */
-const frameOf = (plugin: string, title: string, context: ContextV1): ListPageViewV1<Widget>['frame'] => ({
+const frameOf = (
+  plugin: string,
+  title: string,
+  context: ContextV1,
+): ListPageViewV1<Widget>['frame'] => ({
   tab: { title, icon: 'box' },
   path: [NAMES[plugin] ?? plugin, title],
-  scope: LANE ? [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'north' }] : undefined,
+  scope: LANE
+    ? [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'north' }]
+    : undefined,
 });
 
 /** A page whose rows arrive `DATA_MS` after it mounts. */
@@ -170,7 +209,13 @@ function listPage(plugin: string, title: string, rows: readonly Widget[]): PageV
     }, []);
     return {
       frame: frameOf(plugin, title, context),
-      source: { state: { kind: loaded ? 'ready' : 'loading' }, rows: loaded ? rows : [], complete: loaded, refreshing: false, refresh: async () => undefined },
+      source: {
+        state: { kind: loaded ? 'ready' : 'loading' },
+        rows: loaded ? rows : [],
+        complete: loaded,
+        refreshing: false,
+        refresh: async () => undefined,
+      },
     };
   });
 }
@@ -186,7 +231,16 @@ function clockPage(plugin: string): PageV1 {
         clearInterval(timer);
       };
     }, []);
-    return { frame: frameOf(plugin, 'Clock', context), source: { state: { kind: 'ready' }, rows: WIDGETS, complete: true, refreshing: false, refresh: async () => undefined } };
+    return {
+      frame: frameOf(plugin, 'Clock', context),
+      source: {
+        state: { kind: 'ready' },
+        rows: WIDGETS,
+        complete: true,
+        refreshing: false,
+        refresh: async () => undefined,
+      },
+    };
   });
 }
 
@@ -196,12 +250,16 @@ const SLOT = params.get('counts') === 'late' ? undefined : null;
 const GROUPS = number('groups', 1);
 
 /** The sidebar's entries in their groups: one group of the three (the default), or two (`?groups=2`: `widgets` in `group`, `gadgets` and `clock` in `second`). */
-function arranged(widgets: SidebarNodeV1, gadgets: SidebarNodeV1, clock: SidebarNodeV1): readonly SidebarNodeV1[] {
+function arranged(
+  widgets: SidebarNodeV1,
+  gadgets: SidebarNodeV1,
+  clock: SidebarNodeV1,
+): readonly SidebarNodeV1[] {
   return GROUPS === 2
     ? [
-      { id: 'group', label: 'Group', icon: 'layers', children: [widgets] },
-      { id: 'second', label: 'Second group', icon: 'server', children: [gadgets, clock] },
-    ]
+        { id: 'group', label: 'Group', icon: 'layers', children: [widgets] },
+        { id: 'second', label: 'Second group', icon: 'server', children: [gadgets, clock] },
+      ]
     : [{ id: 'group', label: 'Group', icon: 'layers', children: [widgets, gadgets, clock] }];
 }
 
@@ -242,10 +300,26 @@ function contribution(plugin: string): ContributionV1 {
     plugin: { name, accent: plugin === 'alpha' ? 'blue' : 'teal' },
     rail: { icon: ICONS[plugin] ?? 'box', order: ORDER[plugin] },
     sidebar: { label: `${name} navigation`, title: name, nodes: SKELETON, useNodes: useCounts },
-    pages: { widgets: listPage(plugin, 'Widgets', many), gadgets: listPage(plugin, 'Gadgets', WIDGETS), clock: clockPage(plugin) },
+    pages: {
+      widgets: listPage(plugin, 'Widgets', many),
+      gadgets: listPage(plugin, 'Gadgets', WIDGETS),
+      clock: clockPage(plugin),
+    },
     home: 'widgets',
     // The tool sorts after the host's own Logs tool (order 20), in the order the rail has the plugins: 40 + the rail's 10 or 20.
-    ...(PANEL ? { panel: { tools: { streams: { ...streamsTool, label: `${name} streams`, order: streamsTool.order + (ORDER[plugin] ?? 0) } } } } : {}),
+    ...(PANEL
+      ? {
+          panel: {
+            tools: {
+              streams: {
+                ...streamsTool,
+                label: `${name} streams`,
+                order: streamsTool.order + (ORDER[plugin] ?? 0),
+              },
+            },
+          },
+        }
+      : {}),
   };
 }
 
@@ -309,7 +383,12 @@ function Screen() {
     <PluginHost
       plugins={store}
       inventory={inventory}
-      link={{ plugin: params.get('plugin') ?? undefined, page: params.get('page') ?? undefined, connection: params.get('connection') ?? undefined, params: {} }}
+      link={{
+        plugin: params.get('plugin') ?? undefined,
+        page: params.get('page') ?? undefined,
+        connection: params.get('connection') ?? undefined,
+        params: {},
+      }}
       onRetry={() => undefined}
       onRetryInventory={() => undefined}
       panel={panelStore}
@@ -321,10 +400,20 @@ function Screen() {
 // No Go host: the host's own action list is answered here, empty. Unanswered, the window says in a toast that it could not be read (#1486), and the toast moves off the rows' buttons when they arrive (P7).
 const hostFetch = window.fetch.bind(window);
 window.fetch = async (input, init) =>
-  typeof init?.body === 'string' && init.body.includes('.Service.ListHost"') ? new Response(JSON.stringify({ revision: 0, entries: [] }), { headers: { 'Content-Type': 'text/plain' } }) : hostFetch(input, init);
+  typeof init?.body === 'string' && init.body.includes('.Service.ListHost"')
+    ? new Response(JSON.stringify({ revision: 0, entries: [] }), {
+        headers: { 'Content-Type': 'text/plain' },
+      })
+    : hostFetch(input, init);
 
 // The window's bindings over memory: there is no host to ask, and the store over the runtime would ask again for 15 s, on timers a probe counts.
-provideKeymapBindings(window, createKeymapBindings(createHostDocument(memoryHost().client, KEYMAP_DOCUMENT), { platform: platformOf(window.navigator), nativeWindow: isNativeWindow(window) }));
+provideKeymapBindings(
+  window,
+  createKeymapBindings(createHostDocument(memoryHost().client, KEYMAP_DOCUMENT), {
+    platform: platformOf(window.navigator),
+    nativeWindow: isNativeWindow(window),
+  }),
+);
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>

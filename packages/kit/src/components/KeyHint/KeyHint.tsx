@@ -1,6 +1,12 @@
 import { Fragment } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { capsName, keyCaps, keyJoiner, keyboardPlatform, type KeyboardPlatform } from '../../shared/keys';
+import {
+  capsName,
+  keyCaps,
+  keyJoiner,
+  keyboardPlatform,
+  type KeyboardPlatform,
+} from '../../shared/keys';
 import styles from './KeyHint.module.css';
 
 export type KeyHintProps = {
@@ -25,16 +31,25 @@ function Chord({ chord, platform, variant, attributes }: ChordProps) {
   const caps = keyCaps(chord, platform);
   const between = keyJoiner(chord, platform);
   return (
-    <kbd className={styles.chord} data-ov-variant={variant} dir="ltr" {...dataAttributes(attributes)}>
+    <kbd
+      className={styles.chord}
+      data-ov-variant={variant}
+      dir="ltr"
+      {...dataAttributes(attributes)}
+    >
       <span aria-hidden="true" className={styles.caps}>
         {caps.map((cap, index) => (
           <Fragment key={`${index}${cap.glyph}`}>
             {index > 0 && between !== '' ? <span data-ov-key-joiner="">+</span> : null}
-            <span className={styles.cap} data-ov-key-cap="">{cap.glyph}</span>
+            <span className={styles.cap} data-ov-key-cap="">
+              {cap.glyph}
+            </span>
           </Fragment>
         ))}
       </span>
-      <span className={styles.spoken} data-ov-key-spoken="">{capsName(caps)}</span>
+      <span className={styles.spoken} data-ov-key-spoken="">
+        {capsName(caps)}
+      </span>
     </kbd>
   );
 }
@@ -53,11 +68,20 @@ export function KeyHint({ keys, label, platform, variant = 'inline', ...rest }: 
   }
 
   const own = dataAttributes(label === undefined ? rest : {});
-  const group = chords.length === 1
-    ? <Chord chord={chords[0] ?? ''} platform={written} variant={variant} attributes={own} />
-    : (
+  const group =
+    chords.length === 1 ? (
+      <Chord chord={chords[0] ?? ''} platform={written} variant={variant} attributes={own} />
+    ) : (
       <span className={styles.chords} data-ov-variant={variant} {...dataAttributes(own)}>
-        {chords.map((chord, index) => <Chord key={`${index}${chord}`} chord={chord} platform={written} variant={variant} attributes={{}} />)}
+        {chords.map((chord, index) => (
+          <Chord
+            key={`${index}${chord}`}
+            chord={chord}
+            platform={written}
+            variant={variant}
+            attributes={{}}
+          />
+        ))}
       </span>
     );
 
@@ -67,9 +91,7 @@ export function KeyHint({ keys, label, platform, variant = 'inline', ...rest }: 
 
   return (
     <span {...dataAttributes(rest)} className={styles.pair}>
-      {group}
-      {' '}
-      <span>{label}</span>
+      {group} <span>{label}</span>
     </span>
   );
 }

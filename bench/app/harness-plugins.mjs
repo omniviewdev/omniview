@@ -53,13 +53,21 @@ export function servePluginAssets(dirs) {
         if (m) {
           const dir = dirs[m[1]];
           const file = dir && path.join(dir, path.normalize(m[2]));
-          if (!file || !file.startsWith(dir) || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
+          if (!file || !file.startsWith(dir) || !fs.existsSync(file)) {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
           res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream');
           fs.createReadStream(file).pipe(res);
           return;
         }
         // No Wails server: the runtime probes /wails/custom.js; everything else goes through the fake transport.
-        if (url.pathname.startsWith('/wails/')) { res.statusCode = 404; res.end(); return; }
+        if (url.pathname.startsWith('/wails/')) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
         next();
       });
     },

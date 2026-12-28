@@ -10,14 +10,26 @@ import { terminalCardOf } from './card';
 import { ClosePrompt } from './ClosePrompt';
 import { createCloseGuard } from './closeGuard';
 import type { EngineLoader } from './engine';
-import type { TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalRestart, TerminalTarget } from './feed';
+import type {
+  TerminalBusy,
+  TerminalDirectory,
+  TerminalFeedHandle,
+  TerminalRestart,
+  TerminalTarget,
+} from './feed';
 import { createFinishedNotices } from './finishedNotice';
 import { localHereTarget, localProfileTarget, localShellTarget } from './localShell';
 import { createBellMarks, type BellMarks } from './bells';
 import { createPasteGuard } from './pasteGuard';
 import { PastePrompt } from './PastePrompt';
 import { appTerminalPreferences, type PreferencesSource } from './preferences';
-import { appShellList, shellMenu, type ShellChoice, type ShellList, type TerminalProfile } from './profiles';
+import {
+  appShellList,
+  shellMenu,
+  type ShellChoice,
+  type ShellList,
+  type TerminalProfile,
+} from './profiles';
 import { clearScreenIn } from './screen';
 import { createScreenReaderChoice, type ScreenReaderChoice } from './screenReader';
 import { closeQuestionOf, type CloseQuestion } from './state';
@@ -173,11 +185,18 @@ export type Terminals = {
   /** The dialog of the close question: drawn once, anywhere in the window. */
   readonly prompt: ReactElement;
   /** Whether the close question is open, and who hears it open and close: the window holds its timed notices behind a modal dialog, the palette's and this one. */
-  readonly modal: { readonly subscribe: (listener: () => void) => () => void; readonly open: () => boolean };
+  readonly modal: {
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly open: () => boolean;
+  };
 };
 
 /** The registry, the guard and the answers of the Terminal tool over a window's panel store. */
-export function createTerminals(store: PanelStore, options: TerminalsOptions = {}, restored: TerminalsRestored = {}): Terminals {
+export function createTerminals(
+  store: PanelStore,
+  options: TerminalsOptions = {},
+  restored: TerminalsRestored = {},
+): Terminals {
   const { restore, reattach, restart, openExternal } = options;
   // The shells the `+` offers: the list is asked of the host when the menu is first drawn (and never while it is not), and the items are made again only when the list changes.
   const shells = options.shells ?? appShellList();
@@ -206,19 +225,38 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     options.notices === undefined
       ? undefined
       : createFinishedNotices({
-        notices: options.notices,
-        shown: (session) => store.selectors.isShown(store.getSnapshot(), session) && (options.windowShown ?? documentIsVisible)(),
-        show: (session, command, generation) => {
-          store.revealSession(session);
-          if (!sessions.requestJump(session, command, generation)) {
-            options.notices?.notify({ title: 'That terminal was closed', detail: 'The command is no longer in any terminal.', severity: 'info', initiator: 'system' });
-          }
-        },
-        nameOf: (session) => store.selectors.sessionItem(store.getSnapshot(), session)?.name,
-      });
+          notices: options.notices,
+          shown: (session) =>
+            store.selectors.isShown(store.getSnapshot(), session) &&
+            (options.windowShown ?? documentIsVisible)(),
+          show: (session, command, generation) => {
+            store.revealSession(session);
+            if (!sessions.requestJump(session, command, generation)) {
+              options.notices?.notify({
+                title: 'That terminal was closed',
+                detail: 'The command is no longer in any terminal.',
+                severity: 'info',
+                initiator: 'system',
+              });
+            }
+          },
+          nameOf: (session) => store.selectors.sessionItem(store.getSnapshot(), session)?.name,
+        });
   // What following a file link does: the host's own, or the window's default (reveal in the file manager through the session's feed, copy the path, say what was refused). `sessions` is read when a link is followed, not now.
-  const openFile = options.openFile ?? createOpenFile({ feedOf: (session) => sessions.feedOf(session), copy: options.copy ?? copyToClipboard, notices: options.notices });
-  const sessions = createTerminalSessions(store, { reattach, restart, openExternal, openFile, finished: finishedNotices?.finished });
+  const openFile =
+    options.openFile ??
+    createOpenFile({
+      feedOf: (session) => sessions.feedOf(session),
+      copy: options.copy ?? copyToClipboard,
+      notices: options.notices,
+    });
+  const sessions = createTerminalSessions(store, {
+    reattach,
+    restart,
+    openExternal,
+    openFile,
+    finished: finishedNotices?.finished,
+  });
   const screenReader = createScreenReaderChoice(restored.screenReader);
   // What the host said of the terminals left for this window, until a window that is attached opens them; whether it was asked (once for the life of the window: a development build attaches, stops and attaches again);
   // and how many attaches are on.
@@ -245,7 +283,9 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         listed.add(target.sessionId);
       }
 
-      const held = target.sessionId !== undefined && Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
+      const held =
+        target.sessionId !== undefined &&
+        Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
       if (target.ended === true && !held) {
         continue;
       }
@@ -301,7 +341,9 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     return preferences.getSnapshot().confirmOnExit;
   };
 
-  const questionOfSession = (id: SessionId): CloseQuestion | undefined | Promise<CloseQuestion | undefined> => {
+  const questionOfSession = (
+    id: SessionId,
+  ): CloseQuestion | undefined | Promise<CloseQuestion | undefined> => {
     const snapshot = sessions.recordOf(id)?.snapshot;
     const feed = sessions.feedOf(id);
     if (snapshot?.state !== 'running' || feed?.busy === undefined) {
@@ -316,13 +358,22 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     return answered(asked).then((busy) => {
       // An `idle` is true of the moment the host looked, and typing may have started a program since or not have reached the shell yet. It is not one to close on unless the feed says that nothing was typed meanwhile (it counts
       // the calls of the typing, and none came) and that nothing was on its way, when the host was asked or now: then it is the general question, as for a host that cannot tell.
-      const doubtful = busy.state === 'idle' && (typedBefore === undefined || feed.inputs?.() !== typedBefore || onItsWayBefore || feed.inputsSettled?.() === false || sessions.feedOf(id) !== feed);
-      return closeQuestionOf(sessions.recordOf(id)?.snapshot, doubtful ? { state: 'unknown' } : busy);
+      const doubtful =
+        busy.state === 'idle' &&
+        (typedBefore === undefined ||
+          feed.inputs?.() !== typedBefore ||
+          onItsWayBefore ||
+          feed.inputsSettled?.() === false ||
+          sessions.feedOf(id) !== feed);
+      return closeQuestionOf(
+        sessions.recordOf(id)?.snapshot,
+        doubtful ? { state: 'unknown' } : busy,
+      );
     });
   };
 
   const guard = createCloseGuard({
-    // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `IsBusy`: one call, no polling), and asks
+    // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `ChannelTerminalBusy`: one call, no polling), and asks
     // only when something runs, the host cannot tell, or typing may have started a program that its answer does not know (an `idle` is true of the moment the host looked); one that cannot say is asked the general question at once.
     questionOf: (id): CloseQuestion | undefined | Promise<CloseQuestion | undefined> => {
       if (store.getSnapshot().sessions[id]?.tool !== TERMINAL_TOOL_ID) {
@@ -335,7 +386,8 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
     // A close that waited for the host and found nothing running is made by the guard, and the focus follows it as it does after the shell's own close paths: the neighbour tab, or the tool's tab when it was the last.
     // It follows only when the focus belonged to the session that closes at the press and still does when the close is made (its tab, or its body while it is on screen): a person who moved to another tab, the splitter or a
     // page control meanwhile, or who was never on the session, keeps the focus where it is.
-    focused: (id) => focusIsOn(id, store.selectors.activeSession(store.getSnapshot(), TERMINAL_TOOL_ID)),
+    focused: (id) =>
+      focusIsOn(id, store.selectors.activeSession(store.getSnapshot(), TERMINAL_TOOL_ID)),
     closedLater: (result, focused) => {
       if (focused && result.status === 'done') {
         if (result.active === null) {
@@ -349,13 +401,23 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
       const state = store.getSnapshot();
       const session = state.sessions[id];
       // As the tab names it, with the ordinal of a twin (`zsh (2)`): two terminals of one shell are told apart in the question as they are in the strip.
-      return store.selectors.sessionItem(state, id)?.name ?? (session === undefined ? '' : session.scope === '' ? session.title : `${session.title} · ${session.scope}`);
+      return (
+        store.selectors.sessionItem(state, id)?.name ??
+        (session === undefined
+          ? ''
+          : session.scope === ''
+            ? session.title
+            : `${session.title} · ${session.scope}`)
+      );
     },
   });
 
   // The directory comes from the session's own feed and from nothing the page knows: the host's `ChannelTerminalCwd` while the shell runs, the directory it started in once it ended or was lost. A feed that throws instead of
   // saying `unknown` is a feed that could not say, and the terminal opens in the host's default directory all the same.
-  const openHere = async (session: SessionId, split?: { readonly extent: number; readonly beside: SessionId }): Promise<void> => {
+  const openHere = async (
+    session: SessionId,
+    split?: { readonly extent: number; readonly beside: SessionId },
+  ): Promise<void> => {
     const feed = sessions.feedOf(session);
     if (feed?.directory === undefined) {
       return;
@@ -368,7 +430,10 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
       where = { state: 'unknown', reason: 'unanswered' };
     }
 
-    sessions.open(options.here?.(where) ?? localHereTarget(where), { focus: true, ...(split === undefined ? {} : { split }) });
+    sessions.open(options.here?.(where) ?? localHereTarget(where), {
+      focus: true,
+      ...(split === undefined ? {} : { split }),
+    });
   };
 
   const splitHere = async (session: SessionId, extent: number): Promise<void> => {
@@ -435,22 +500,19 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         stop();
       };
     },
-    takeKeys: () => registerChordRoute(window, 'terminal-clear', (event, { keymap, target }) => {
-      if (keymap.route('terminal-clear', event) !== undefined && clearScreenIn(target)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-    }),
+    takeKeys: () =>
+      registerChordRoute(window, 'terminal-clear', (event, { keymap, target }) => {
+        if (keymap.route('terminal-clear', event) !== undefined && clearScreenIn(target)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      }),
     newSession: {
       label: NEW_TERMINAL,
       start: () => {
         sessions.open(options.target?.() ?? localShellTarget(), { focus: true });
       },
-      menu: {
-        label: CHOOSE_SHELL,
-        subscribe: shells.subscribe,
-        getSnapshot: menuItems,
-      },
+      menu: { label: CHOOSE_SHELL, subscribe: shells.subscribe, getSnapshot: menuItems },
     },
     empty: TERMINAL_EMPTY,
     openHere: async (session) => openHere(session),
@@ -476,7 +538,12 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
         },
       }),
     cardOf: (session) => terminalCardOf(sessions.recordOf(session.id)),
-    prompt: createElement(Fragment, null, createElement(ClosePrompt, { guard }), createElement(PastePrompt, { guard: pastes })),
+    prompt: createElement(
+      Fragment,
+      null,
+      createElement(ClosePrompt, { guard }),
+      createElement(PastePrompt, { guard: pastes }),
+    ),
     modal: { subscribe: guard.subscribe, open: () => guard.getSnapshot() !== null },
   };
 }

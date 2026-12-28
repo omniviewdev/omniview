@@ -23,9 +23,17 @@ export function GivesStrip({ gives, label, glyphsOnly = false, id }: GivesStripP
   return (
     <span className={styles.root} role="list" aria-label={label} id={id}>
       {gives.map((kind, index) => (
-        <span key={`${String(index)}:${kind.label}`} className={styles.item} role="listitem" {...(glyphsOnly ? tip(kind.label) : {})}>
+        <span
+          key={`${String(index)}:${kind.label}`}
+          className={styles.item}
+          role="listitem"
+          {...(glyphsOnly ? tip(kind.label) : {})}
+        >
           <Icon name={isIconName(kind.icon) ? kind.icon : 'box'} size={12} />
-          <span className={glyphsOnly ? styles.unseen : styles.word} data-ov-clip={glyphsOnly ? undefined : ''}>
+          <span
+            className={glyphsOnly ? styles.unseen : styles.word}
+            data-ov-clip={glyphsOnly ? undefined : ''}
+          >
             {kind.label}
           </span>
         </span>
