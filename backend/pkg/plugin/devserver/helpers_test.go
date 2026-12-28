@@ -18,7 +18,6 @@ import (
 
 type mockPluginReloader struct {
 	mu           sync.Mutex
-	callCount    int
 	lastPluginID string
 	err          error // configurable error to return
 }
@@ -26,7 +25,6 @@ type mockPluginReloader struct {
 func (m *mockPluginReloader) ReloadPlugin(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.callCount++
 	m.lastPluginID = id
 	return m.err
 }

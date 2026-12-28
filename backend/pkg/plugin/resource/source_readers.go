@@ -663,6 +663,8 @@ func (s *sourceSession) retireRefusedLocked(owners []string) ([]*sourceView, boo
 
 // refreshViewFor reads the session again for a reader that asks, or, when the read is shared, lets a read that began a moment ago serve it (readsForReaderLocked). It answers the
 // reader's mark: what the view tells of a verdict from then on carries it (statusNowLocked), and nothing that it told of the read before does.
+// The read is made only while the session still holds the view and reads the admitted target: a session can be bound to a replacement target, which
+// the reader was never admitted for, so the caller then asks the host again.
 func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget, shared bool) (uint64, error) {
 	if !s.lockAdmitted(true, false) {
 		return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
