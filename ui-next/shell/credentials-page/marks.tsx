@@ -1,7 +1,7 @@
 import { PluginIcon, brandMarkOfIconName, type DataAttributes, type FacetVisual, type IconName, type KindTileTone, type PluginIconSize } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { HostPageProps } from '../../plugins/host/hostPages';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { DEFAULT_RAIL_ICON, failedOf, railOf } from '../../plugins/host/rail';
 import { kitGlyphOf } from '../settings/view/glyph';
 import type { CredentialsSnapshot } from './store';

@@ -7,7 +7,7 @@ import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // The Ports tool through the real window: it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask

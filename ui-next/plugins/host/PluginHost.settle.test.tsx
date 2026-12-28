@@ -10,7 +10,7 @@ import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_PAGE_ID, HOST_PLUGIN, registerHostPage } from './hostPages';
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // A tab that moves to another page keeps the page it had until the new one has drawn something (`PAGE_HOLD_MS`, `useReportSettled`). The host says for each kind of page when that is: rows, the empty set or a failure of a list; the object, or what

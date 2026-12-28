@@ -3,7 +3,7 @@ import { draftHold, holdDraft, lastingTabDraft, takeAgreed } from '../../../shel
 import { createPanelStore } from '../../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../../shell/core/tabs';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions } from '../connections/actions';
 import type { ConnectionsStore } from '../connections/store';
 import { withWindows, type WindowService } from './windows';

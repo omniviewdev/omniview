@@ -11,7 +11,7 @@ import { choiceOfList } from '../context/connection';
 import { connectionOf, HOME_PAGE, objectOf, pageOf, panelConnectionOf, readsNoConnection, textParamsOf, type PluginSource } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
 import { SelectionCleared } from '../pageSelection';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
 import type { Questions } from './questions';

@@ -20,7 +20,7 @@ import { unusedVerbs } from './homeTesting';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { servedNeeds, setServed } from './extensions/servedNeeds';
 import { NO_ROUTE } from './route';
 

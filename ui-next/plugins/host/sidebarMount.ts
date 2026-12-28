@@ -10,7 +10,7 @@ import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensions/extensionAuthority';
 import { pluginOf } from './extensions/extensionDeclarations';
 import { contributorSignature, ownMark } from './notices/notices';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
 type Nodes = readonly SidebarNodeV1[] | null | undefined;

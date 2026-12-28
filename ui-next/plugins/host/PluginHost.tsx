@@ -222,7 +222,7 @@ import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
 import { HeldPage } from './HeldPage';
 import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
 import { QuickView } from './detail/QuickView';
-import { sameLoad, type PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from '../loader/pluginStore';
 import { PageFrames } from './frameLifetime';
 import { Published } from './published';
 import { useRouteGeneration } from './useRouteGeneration';

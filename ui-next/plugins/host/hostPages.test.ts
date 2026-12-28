@@ -4,7 +4,7 @@ import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
 import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type RailBadge, type RailBadgeSource } from './hostPages';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 
 // The registry of the host's own pages and the three places that read it: the tab model's `describe` and `availability` (contributions.ts), and the palette's commands (palette.ts). The registry is module state with no way to

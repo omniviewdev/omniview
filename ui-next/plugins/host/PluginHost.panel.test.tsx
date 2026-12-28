@@ -5,7 +5,7 @@ import { createPanelStore, type PanelStore } from '../../shell';
 import type { PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // The bottom panel through the host, against an invented plugin (Acme) that brings one tool, Streams: what the host does with a tool a plugin contributes (the body in the tool's own error

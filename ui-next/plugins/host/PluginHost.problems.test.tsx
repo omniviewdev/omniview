@@ -8,7 +8,7 @@ import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
 import './problems/ProblemsTool';

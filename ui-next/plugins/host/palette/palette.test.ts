@@ -22,7 +22,7 @@ import type { UpdatesSnapshot } from '../../../shell/updates/store';
 import { NO_PLUGIN_UPDATES, parseStatus } from '../../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
 import { createSlotSwitch } from '../extensions/slotSwitch';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../published';
 
 const startPaletteAction = vi.hoisted(() => vi.fn());

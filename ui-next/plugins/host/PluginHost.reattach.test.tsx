@@ -7,7 +7,7 @@ import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTer
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // A window that was reloaded finds its terminals again (T2-go), through the real host: the saved panel has two terminal tabs, the window asks the host for the terminals it left when it attaches, and the tab of each terminal the

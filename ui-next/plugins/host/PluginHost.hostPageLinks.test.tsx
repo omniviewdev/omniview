@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../shell/palette/testing';
 import { registerHostPage } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // A page of the host draws the kit's `Link`, which needs a `LinkProvider`: the window gives a host page the one a plugin's page has (`createLinkHandler`), for the plugin `host`. A link names a page of the host and its parameters, shows the address that
 // opens it, and opens it through the tab model.

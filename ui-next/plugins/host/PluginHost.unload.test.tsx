@@ -6,9 +6,9 @@ import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { ContextV1, ContributionV1, LogSessionV1, PaletteRowV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
-import { listenForLifecycle } from './lifecycle';
+import { listenForLifecycle } from '../loader/lifecycle';
 import { PluginHost } from './PluginHost';
-import { MAX_CONCURRENT_LOADS, PluginStore } from './pluginStore';
+import { MAX_CONCURRENT_LOADS, PluginStore } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // A plugin that stops, through the real chain (PU1, decision A21): what the host says (`plugin/unloaded`, then `plugin/state_change` when the plugin runs again) is delivered to the window's listener,

@@ -1,7 +1,7 @@
-import { pluginConditions } from './panel/conditions';
-import { describePlugins } from './window/inventory';
+import { pluginConditions } from '../host/panel/conditions';
+import { describePlugins } from '../host/window/inventory';
 import { describe, expect, it, vi } from 'vitest';
-import { BundleTimeoutError } from '../loader/failure';
+import { BundleTimeoutError } from './failure';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
 import { PluginStore, sameLoad, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';

@@ -1,5 +1,5 @@
 import { isIconName, type PageHeaderProps } from '@omniviewdev/kit';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { Face } from '../../shell/core/tabs';
 
 /**

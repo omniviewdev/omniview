@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { observeEventsTransport } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { ExtensionWindow } from './extensionWindow';
 import { describePlugins, pluginNames, pluginsWithoutPage, themeRoleOwners } from './inventory';
-import type { PluginDescriptor } from '../pluginStore';
+import type { PluginDescriptor } from '../../loader/pluginStore';
 import { isNativeWindow } from '../../../shell/core/native';
 
 // The installed plugins whose interface the host should load, read from the host's own inventory. The inventory is polled until the first answer,

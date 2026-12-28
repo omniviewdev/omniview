@@ -3,7 +3,7 @@ import { vi, type Mock } from 'vitest';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import { createRecents, type ActionResult, type ConnectionActions, type ConnectionsApi, type ConnectionState, type ConnectionsState, type ConnectionsStore, type HostConnection, type HostConnections, type RecentsStore } from './connections';
 import type { PluginSource } from './contributions';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // Test support only: nothing in the host imports this file. The window's stores as the tests of Home (`homePage.test.tsx`, `NoTabs.test.tsx`) need them: the plugins and the connections it reads, and the actions it calls, with no runtime and no host.
 

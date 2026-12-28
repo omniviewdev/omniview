@@ -28,7 +28,7 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { ServesGate } from './extensions/ServesGate';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
 import { NO_ROUTE } from './route';
 import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';

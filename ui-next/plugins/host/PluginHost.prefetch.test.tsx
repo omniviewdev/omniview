@@ -11,7 +11,7 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './prefetch';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // Prefetch on intent, through the real window (`prefetch.tsx` is tested on its own): a person who rests the pointer on a sidebar entry or on a link, or highlights a row of the palette, is about to open a page, and the window

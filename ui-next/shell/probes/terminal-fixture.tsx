@@ -51,7 +51,7 @@ import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PluginSource } from '../../plugins/host/contributions';
 import type { EngineLoader, FindOptions } from '../panel/terminal/engine';
 import { loadXtermEngine } from '../panel/terminal/loadEngine';

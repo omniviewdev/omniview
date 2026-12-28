@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { Route, TabsStore } from '../../../shell';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions, type ConnectionActions } from './actions';
 import type { ConnectionsStore } from './store';
 import type { ConnectOutcome } from './types';

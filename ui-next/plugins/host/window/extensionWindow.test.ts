@@ -5,8 +5,8 @@ import { acme } from '../../testing';
 import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { describePlugins } from './inventory';
-import type { EventSource } from '../lifecycle';
-import { PluginStore } from '../pluginStore';
+import type { EventSource } from '../../loader/lifecycle';
+import { PluginStore } from '../../loader/pluginStore';
 
 const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external', hasPage: false, metadata: { name: 'Owner' }, extension: {
   generation: 'one', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [{

@@ -11,7 +11,7 @@ import { category, setting } from '../../shell/settings/model/testing';
 import type { ExtensionAuthority, ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
-import type { PluginStore } from './pluginStore';
+import type { PluginStore } from '../loader/pluginStore';
 import type { PortForwardNetwork } from './panel/portForward';
 import type { RailControls } from './window/railLayout';
 import type { WindowScopes } from './window/windowScopes';

@@ -8,7 +8,7 @@ import type { ConnectionsApi } from './connections/api';
 import { NAME_MAX } from './connectionName';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // A connection NAME of 1,000,000 characters (N2 of the review of HM3b): in WebKit, the native app's engine, the overview's heading alone stalled the window for more than 45 s (the tab clipped the name at `LIMITS.scopeLabel`, the heading did not). A name is clipped once,

@@ -13,7 +13,7 @@ import type { ActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from '../connections';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type PanelToolsDeps, type SubjectOpenerDeps } from './panelTools';
 
 // The host's side of Problems and Operations: the producers that exist today feed the two models, and what each says is true while the window is on screen. The models, the adapters and the bodies have tests of their own;

@@ -8,7 +8,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { PortForwardNetwork, PortForwardStart, PortForwardStop } from './panel/portForward';
 import { ledgerWorld, type LedgerWorld } from './panel/portTesting';
 import { NO_ROUTE, type HostRoute } from './route';

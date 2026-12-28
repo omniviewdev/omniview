@@ -9,7 +9,7 @@ import { createTabsStore, Shell, type TabId, type TabsStore } from '../../shell'
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
 import { pageMemoryOf, usePageMemory } from './pageMemory';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 
 // A page's memory in this window is its tab's `pageState`, on the real tab model: what a page writes is what it reads back, for as long as the tab lives and the window with it, and it is the tab's own. A page the window draws has it held to the page it is drawn for:

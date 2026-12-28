@@ -7,7 +7,7 @@ import { createSettingsSession } from '../../shell/settings/model/session';
 import { fakeHost } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // Where Settings opens is the host's choice of the window it is in (the owner's ruling, 2026-11-22): a native window asks the host for its own Settings window, a browser has none and draws a sheet. The host's window passes

@@ -13,7 +13,7 @@ import { pluginSource, unusedVerbs } from './homeTesting';
 import { HOME_ROUTE } from './hostPages';
 import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { ObservedRankingContext } from './palette/resourceSearch';
 import { NO_ROUTE } from './route';
 import { createScopeValues, loadScopes } from './scopes';

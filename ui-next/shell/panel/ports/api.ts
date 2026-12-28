@@ -1,7 +1,7 @@
 import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/host/lifecycle';
+import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/loader/lifecycle';
 import { ENDED_EVENT, reasonWords } from '../../../plugins/host/portEnds';
 import { copyToClipboard } from '../logs/clipboard';
 
@@ -17,7 +17,7 @@ export const CHANGED_EVENT = 'core/networker/portforward/changed';
 export { ENDED_EVENT };
 /** The host's event that the status of a connection changed (`backend/pkg/plugin/resource/controller.go`: `EventConnectionStatus`). A connection that is retired ends its forwards with no event of their own, so a change of status is a reason to read the list again. */
 export const CONNECTION_EVENT = 'connection/status';
-/** The plugin lifecycle events the window already hears (`plugins/host/lifecycle.ts`): a plugin that stopped, and one that runs again. */
+/** The plugin lifecycle events the window already hears (`plugins/loader/lifecycle.ts`): a plugin that stopped, and one that runs again. */
 export { STATE_CHANGE_EVENT, UNLOADED_EVENT };
 
 /** What of the runtime's `NetworkerClient` the tool uses. A session is read from what the host answers (`readForward`), so the answer is `unknown`. */

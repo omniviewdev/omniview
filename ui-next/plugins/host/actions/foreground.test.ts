@@ -8,7 +8,7 @@ import { acme } from '../../testing';
 import type { HostConnection } from '../connections';
 import { createPageContext } from '../context';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type * as SidebarMount from '../sidebarMount';
 import { sidebarScope } from '../sidebarMount';
 import { createActionHost } from './host';

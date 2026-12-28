@@ -24,7 +24,7 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
 import '../../shell/tabs/AllTabs';
 import { TabCard } from '../../shell/tabs/TabCard';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './window/windows';
 import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';

@@ -12,7 +12,7 @@ import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityConte
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from '../extensions/extensionMenu';
 import { ExtensionMenuNavigationContext } from '../extensions/extensionMenuNavigation';
 import { contributorName } from '../notices/notices';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 // The menus that a page of the owner registers itself and fills when they open: the rows of a list (one menu for the table) and the cards, rows and header of a custom page (one for each of the page's `useMenu`s). The page's own items come first and what contributors offer follows
 // after a separator, through the helper every menu shares (`extensionMenu.ts`). Nothing is subscribed, placed or made until a menu opens: the page's scope is read from the stores then, and a menu that is not open costs the page nothing. A list's header is the one menu that is drawn

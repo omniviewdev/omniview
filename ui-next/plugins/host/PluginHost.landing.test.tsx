@@ -13,7 +13,7 @@ import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import type * as folderPicker from './window/folderPicker';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // jsdom makes no press that is a person's: each look is at a new one.

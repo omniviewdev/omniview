@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PluginHost, type PluginHostProps } from '../../plugins/host/PluginHost';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure } from '../../plugins/loader/failure';
 import { NO_ROUTE } from '../../plugins/host/route';
 import { acme, startedOn } from '../../plugins/testing';

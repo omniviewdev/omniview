@@ -1,7 +1,7 @@
 import { PluginManager, SettingsService, WindowClient } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
-import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/loader/lifecycle';
 import { isNativeWindow } from '../core/native';
 import { draftHold } from '../core/drafts';
 import { MAIN_WINDOW } from '../session/window';

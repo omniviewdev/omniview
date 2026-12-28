@@ -5,7 +5,7 @@ import { agreeDrafts, heldDrafts } from '../../shell/core/drafts';
 import { installDialog } from '../../shell/palette/testing';
 import { clearBundle } from '../loader/importBundle';
 import { PluginHost } from './PluginHost';
-import { PluginStore, productionDeps } from './pluginStore';
+import { PluginStore, productionDeps } from '../loader/pluginStore';
 
 // A plugin's form that holds typed text (`useUnsaved`), on a page of a bundle that the REAL loader links and the REAL plugin store holds: only the fetch of the bundle is replaced. So what a load's end and the window's removal of its views come in is the
 // order that the window has, and the tab model, the page host and the questions are the window's own.

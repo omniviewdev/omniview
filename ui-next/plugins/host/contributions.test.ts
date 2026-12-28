@@ -8,7 +8,7 @@ import { ConnectionNames } from './connectionName';
 import { askedPage, createContributions, describeDetail, HOME_PAGE, panelConnectionOf, readsNoConnection, routeKey, type PluginChoice, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
 import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from './hostPages';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 
 // What the tab model asks the host, answered from fake entries: no React, no plugin code runs.

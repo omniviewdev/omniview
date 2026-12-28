@@ -3,7 +3,7 @@ import type { ContributionV1, DetailPageV1 } from '@omniviewdev/runtime/ui/pages
 import { describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { acme } from '../testing';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { createResourceLinks } from './resources';
 import { parseRoute } from './route';
 
