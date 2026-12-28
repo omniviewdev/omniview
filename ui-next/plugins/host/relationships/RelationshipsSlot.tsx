@@ -1,6 +1,6 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy } from 'react';
-import { HostSection } from '../HostSection';
+import { HostSection } from '../detail/HostSection';
 import type { RelationshipsSlotProps } from './port';
 import { SECTION_ID, TITLE } from './section';
 

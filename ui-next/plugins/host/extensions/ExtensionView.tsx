@@ -21,7 +21,7 @@ import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { LentReaderContext, type LentPage, type LentRow } from '../../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
-import styles from '../DetailOutlets.module.css';
+import styles from '../detail/DetailOutlets.module.css';
 import { DiscardTyped, DraftOffer } from '../../DraftOffer';
 import { leaving } from './ViewStays';
 import { cameIn } from './Still';

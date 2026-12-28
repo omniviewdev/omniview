@@ -10,7 +10,7 @@ import type { LinkedAnswer, LinkedWant } from './extensionLinked';
 import { linkedAnswerOf } from './extensionLinkedRows';
 import type { NeighbourhoodBinding, RelationshipsPort } from '../relationships/port';
 import type { RelationshipsRequest } from '../relationships/read';
-import { useShown } from '../useShown';
+import { useShown } from '../detail/useShown';
 
 // Who reads what a page's subject is linked to, for the contributors to the page. It follows the subject as the Relationships section does, by the one watch of its neighbourhood that the host keeps for every reader, and asks the host once for each contributor
 // however many offers it has. It reads again besides when the catalog of the page's connection has another revision, over the query the window shares, and when the host says that the page's connection or one of the contributor's plugin changed, or what a linked read

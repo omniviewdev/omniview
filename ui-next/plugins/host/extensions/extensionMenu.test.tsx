@@ -14,8 +14,8 @@ import { NoticesProvider } from '../../../shell/notices/context';
 import type { NoticesBindings } from '../../../shell/notices/host';
 import { ActionHostContext } from '../actions/context';
 import type { ActionHost } from '../actions/host';
-import { useHeaderMenu } from '../DetailOutlets';
-import type { DetailScope } from '../detailScope';
+import { useHeaderMenu } from '../detail/DetailOutlets';
+import type { DetailScope } from '../detail/detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());

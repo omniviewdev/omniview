@@ -23,7 +23,7 @@ import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
 import { ServesGate } from './extensions/ServesGate';
 // The lazy chunks of the host's points: their load counts against no test's wait.
-import './resourcePlaces';
+import './detail/resourcePlaces';
 import './extensions/ServesFollowers';
 
 // The actions of other plugins that accept several chosen objects, in the selection bar of a list whose plugin does nothing for them. The host's reading of a row is what the fixture holds of it, as in the row's menu.

@@ -1,5 +1,5 @@
 import { MenuHost, Sheet } from '@omniviewdev/kit';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -19,8 +19,8 @@ import { acme } from '../testing';
 import { askId } from './extensions/extensionLinked';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
-import { DetailFocus } from './DetailFocus';
-import { detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
+import { DetailFocus } from './detail/DetailFocus';
+import { detailMenuTarget, subscribeDetailTarget } from './detail/detailMenuTarget';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
