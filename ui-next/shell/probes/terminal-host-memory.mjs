@@ -3,7 +3,7 @@
 // of the stream is written here by hand, with the frame table of the protocol written out again in literal numbers, over a plain TCP socket that speaks the WebSocket of the server build (`/wails/stream/ws?name=terminal`). The socket
 // is a raw one on purpose: a reader that stalls has to stop reading the kernel's buffer, so that the host's `Send` really parks, and a WebSocket client library gives no such control.
 //
-// Every case starts a host of its own (a fresh HOME, a free port, no plugin installed, the pid of the child this tool spawned), makes a channel terminal through the bound call `CreateTerminal` (`launch.channel`, which answers the
+// Every case starts a host of its own (a fresh HOME, a free port, no plugin installed, the pid of the child this tool spawned), makes a terminal through the bound call `CreateTerminal` (which answers the
 // capability) with the user's shell, attaches with the capability, types `exec yes` into it (the host runs only known shells, so `yes` cannot be the terminal's command), and takes one sample a second of the host process's resident set (`ps -o rss= -p <pid>`) for --seconds, with the bytes the reader has received.
 //
 //   node ui-next/shell/probes/terminal-host-memory.mjs                                     the cases a, b, c and d, 30 s each, with 20 s of stall in d

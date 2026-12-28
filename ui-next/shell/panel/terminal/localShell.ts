@@ -5,7 +5,7 @@ import type { TerminalDirectory, TerminalFeedSnapshot, TerminalRestart, Terminal
 import { appTerminalChannels } from './terminalChannel';
 import { launchOf, type TerminalProfile } from './profiles';
 
-// The host's own shell as a feed, on the terminal channel (docs/ui-next/terminal-channel-protocol.md): `CreateTerminal` with `launch.channel` starts the user's login shell on a pty of this machine
+// The host's own shell as a feed, on the terminal channel (docs/ui-next/terminal-channel-protocol.md): `CreateTerminal` starts the user's login shell on a pty of this machine
 // (backend/pkg/terminal/manager.go: an empty command is the account shell, with `TERM=xterm-256color`), and the terminal is reached by one stream (`terminalChannel.ts`, which holds the capabilities and speaks the frames).
 // This file is only the mapping of the targets of the Terminal tool onto `TerminalChannels` (`channel.ts`); the rules of the session are the feed's (`execFeed.ts`). The terminal outlives the page for a lease: it is started
 // under an id made here, which is also the id of the panel session that shows it (`sessionId`), so that a tab that was saved with it finds its terminal again after a reload (`restoreLocalTerminals`). What the host says
