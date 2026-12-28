@@ -1,6 +1,6 @@
 import type { HostConnections } from '../connections';
 import type { PluginSource } from '../context/contributions';
-import { HomeContent, type HomeProblems } from '../homePage';
+import { HomeContent, type HomeProblems } from '../home/homePage';
 import styles from './NoTabs.module.css';
 
 // What the island shows when no tab is open and the plugins have settled: the Home page (`homePage.tsx`, the same content the Home tab draws) with the line that says so (ch16 S8, amended by decision A17: the window is empty,

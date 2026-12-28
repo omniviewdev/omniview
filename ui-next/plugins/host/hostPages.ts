@@ -1,4 +1,4 @@
-import type { HomeProblems } from './homePage';
+import type { HomeProblems } from './home/homePage';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';

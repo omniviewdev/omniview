@@ -21,7 +21,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensions/extension
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { DetailFocus } from './detail/DetailFocus';
 import { detailMenuTarget, subscribeDetailTarget } from './detail/detailMenuTarget';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './pages/route';
 

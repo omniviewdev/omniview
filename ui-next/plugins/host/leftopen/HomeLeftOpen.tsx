@@ -4,7 +4,7 @@ import type { LeftOpenRowData } from '../../../shell/activity/leftopen/model';
 import { LeftOpenRow } from '../../../shell/activity/leftopen/LeftOpenRow';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { OpenSubject } from '../../../shell/panel/subject';
-import type { HomeLeft } from '../homePage';
+import type { HomeLeft } from '../home/homePage';
 import styles from './HomeLeftOpen.module.css';
 
 // Home's section of what was left open, loaded when something is. The rows are Activity's own.

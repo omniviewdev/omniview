@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connection, connectionStore, hostConnections, pluginSource, readyEntry } from '../homeTesting';
+import { connection, connectionStore, hostConnections, pluginSource, readyEntry } from '../home/homeTesting';
 import { NoTabs } from './NoTabs';
 
 // The empty window: the Home page with the line that says no tab is open. The page is the one the Home tab draws (`homePage.tsx`, `HomeContent`), so what it lists and what a choice does is held there (`homePage.test.tsx`); what

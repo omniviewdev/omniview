@@ -10,7 +10,7 @@ import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/
 import type { Resolved } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import type { PluginSource } from '../context/contributions';
-import { HomeContent } from '../homePage';
+import { HomeContent } from '../home/homePage';
 import ProblemsTool from './ProblemsTool';
 import { createHostProblems } from './store';
 import { createResolved, resolvedOf } from './resolved';

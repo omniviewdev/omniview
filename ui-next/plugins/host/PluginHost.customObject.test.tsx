@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { afterEach, expect, it } from 'vitest';
 import type { CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import type { ConnectionsApi } from './connections/api';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

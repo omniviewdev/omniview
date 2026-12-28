@@ -8,7 +8,7 @@ import type { LoadedSession } from '../../shell/session';
 import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView, FilterListPageV1, ListFilterSource, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_PAGE_ID, HOST_PLUGIN, registerHostPage } from './hostPages';
-import { pluginSource } from './homeTesting';
+import { pluginSource } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';

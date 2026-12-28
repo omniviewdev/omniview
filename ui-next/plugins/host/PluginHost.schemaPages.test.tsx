@@ -29,7 +29,7 @@ import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './relationships/graphHost';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';

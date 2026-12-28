@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, SeenMove, StateRecord } from './api';
 import { boot, cloudPage, doneId, pageTabOf } from '../../../shell/core/tabs/testing';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { MOVES_SLOT } from '../../../shell/session';
 import { windowSeenMoves } from './seenMoves';

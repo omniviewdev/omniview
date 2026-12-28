@@ -11,7 +11,7 @@ import { task, units } from '../../../../shell/panel/operations/testing';
 import { admitOrThrow } from '../../../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../../../testing';
 import type { ConnectionsApi } from '../../connections/api';
-import { pluginSource, unusedVerbs } from '../../homeTesting';
+import { pluginSource, unusedVerbs } from '../../home/homeTesting';
 import { PluginHost } from '../../PluginHost';
 import { fakeProblemsService } from '../../problems/testing';
 // The tools' bodies are lazy chunks: loaded here, so that no test waits on the clock for their transform.

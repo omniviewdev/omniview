@@ -6,7 +6,7 @@ import type { LoadedSession } from '../../shell/session';
 import { createPanelStore, type PaletteStore, type TabsStore } from '../../shell';
 import type { ContextV1, ListPageV1, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';

@@ -16,7 +16,7 @@ import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
 import { ConnectionNames } from '../connections/connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from '../context/contributions';
-import { connection, connectionStore } from '../homeTesting';
+import { connection, connectionStore } from '../home/homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';
 import type { UpdatesSnapshot } from '../../../shell/updates/store';
 import { NO_PLUGIN_UPDATES, parseStatus } from '../../../shell/updates/types';

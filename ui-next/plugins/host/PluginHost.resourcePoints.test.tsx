@@ -25,7 +25,7 @@ import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { ServesGate } from './extensions/ServesGate';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';

@@ -12,7 +12,7 @@ import type { TabsStore } from '../../shell';
 import { admitOrThrow } from '../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 
 // The selection of a list reaches the per-tab store through the real host: the rows a person checks, the references an action from the same page would target, and nothing else. The plugin and its rows are invented (Acme, widgets).

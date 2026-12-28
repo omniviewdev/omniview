@@ -8,7 +8,7 @@ import { TERMINAL_TOOL } from '../../../shell/panel/terminal/tool';
 import type { DetailPageV1, ResourceShellRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
 import type { ConnectionsState } from '../connections/store';
-import { pluginSource } from '../homeTesting';
+import { pluginSource } from '../home/homeTesting';
 import { createResourceShells } from './resourceShells';
 
 // What a resource shell's tab is called. Before `title` the host named it by the resource's id, so two shells of one resource that are in two places of it (two workers of one item) were two tabs of one name, told apart

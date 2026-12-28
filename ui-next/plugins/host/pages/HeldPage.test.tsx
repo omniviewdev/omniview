@@ -5,7 +5,7 @@ import { DetailPage, ListPage } from '../../../page';
 import { createConnectionsStore, faceOf, loginActOf, type ConnectionsApi, type HostConnections } from '../connections';
 import type { StateRecord } from '../connections/api';
 import { HeldPage } from './HeldPage';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 
 afterEach(cleanup);
 
