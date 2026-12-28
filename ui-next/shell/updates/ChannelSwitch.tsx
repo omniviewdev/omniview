@@ -44,8 +44,8 @@ function Consequences({ status, target, copy, onCopy, locked }: { readonly statu
   );
 }
 
-/** The release channel of this app, and the way to another one. `onShow` opens the update dialog, which has the progress and the restart. */
-export function ChannelSwitch({ client, status, form, onShow }: { readonly client: UpdateClient; readonly status: UpdateStatus; readonly form: FormStore; readonly onShow: (intent: { readonly restart: boolean }) => void }) {
+/** The release channel of this app, and the way to another one. `onShow` opens the update dialog, which has the progress and the restart; only in the window of that dialog (`ownsDialog`) can it start the restart too. */
+export function ChannelSwitch({ client, status, form, ownsDialog, onShow }: { readonly client: UpdateClient; readonly status: UpdateStatus; readonly form: FormStore; readonly ownsDialog: boolean; readonly onShow: (intent: { readonly restart: boolean }) => void }) {
   const showFeatures = useSyncExternalStore(form.subscribe, () => form.field(FEATURE_CHANNELS_FIELD)?.value === true);
   const [channels, setChannels] = useState<ChannelList>();
   const [unread, setUnread] = useState('');
@@ -100,8 +100,8 @@ export function ChannelSwitch({ client, status, form, onShow }: { readonly clien
   };
 
   const action = pending
-    ? { label: status.state === 'ready' ? restartLabel(status) : 'Show progress', blocked: undefined, run: () => {
-      onShow({ restart: status.state === 'ready' });
+    ? { label: status.state !== 'ready' ? 'Show progress' : ownsDialog ? restartLabel(status) : 'Open Software update', blocked: undefined, run: () => {
+      onShow({ restart: ownsDialog && status.state === 'ready' });
     } }
     : target === undefined ? undefined : { label: `Download and switch to ${channelName(target.channel)}`, blocked: blocked ?? (target.stateError === '' ? undefined : 'The data of that channel could not be read.'), run: () => {
       void start(target);

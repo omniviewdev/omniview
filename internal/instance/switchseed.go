@@ -99,13 +99,32 @@ func SwitchCopyPending(root string) (bool, error) {
 	return len(entries) == 1 && entries[0].Name() == SwitchSeedFile && entries[0].Type().IsRegular(), nil
 }
 
+// ErrSwitchCopyWanted refuses to drop a request whose own app is open: that app may still restart into the channel.
+var ErrSwitchCopyWanted = errors.New("another Omniview app that is open asked to copy its data to this channel; quit that app first")
+
 // DiscardPendingSwitchCopy removes the request SwitchCopyPending tells of, so that
 // the channel does not take a copy that is no longer wanted. It leaves a root that
-// holds anything else. The caller holds the guard of LockSwitchProfile.
-func DiscardPendingSwitchCopy(root string) error {
+// holds anything else, and refuses when the request is that of another app, of a
+// profile other than ownRoot, that is open. The caller holds the guard of LockSwitchProfile.
+func DiscardPendingSwitchCopy(root, ownRoot string) error {
 	pending, err := SwitchCopyPending(root)
 	if err != nil || !pending {
 		return err
+	}
+	data, err := os.ReadFile(filepath.Join(root, SwitchSeedFile))
+	if err != nil {
+		return fmt.Errorf("read switch seed: %w", err)
+	}
+	var seed switchSeed
+	// A request that cannot be read is nobody's: the channel could not start with it.
+	if json.Unmarshal(data, &seed) == nil && filepath.IsAbs(seed.Source) && filepath.Clean(seed.Source) != filepath.Clean(ownRoot) {
+		inUse, useErr := profileInUse(seed.Source)
+		if useErr != nil {
+			return useErr
+		}
+		if inUse {
+			return ErrSwitchCopyWanted
+		}
 	}
 	if err = os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil {
 		return fmt.Errorf("remove switch seed: %w", err)
@@ -114,6 +133,31 @@ func DiscardPendingSwitchCopy(root string) error {
 		return fmt.Errorf("remove switch target: %w", err)
 	}
 	return nil
+}
+
+// profileInUse says whether an app runs on the profile at root. It takes the guard
+// first, as ApplySwitchSeed does, so that the look at the lock cannot make a start fail halfway.
+func profileInUse(root string) (_ bool, err error) {
+	path := filepath.Join(root, ".lock")
+	if _, err = os.Stat(path); os.IsNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("inspect switch source lock: %w", err)
+	}
+	release, err := LockSwitchProfile(context.Background(), root)
+	if err != nil {
+		return false, fmt.Errorf("acquire switch source profile guard: %w", err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	lock := flock.New(path)
+	locked, err := lock.TryLock()
+	if err != nil {
+		return false, fmt.Errorf("acquire switch source lock: %w", err)
+	}
+	if !locked {
+		return true, nil
+	}
+	return false, lock.Unlock()
 }
 
 func ApplySwitchSeed(stateRoot string) error {

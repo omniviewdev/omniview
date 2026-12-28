@@ -194,7 +194,10 @@ describe('the release channel in Settings', () => {
     act(() => {
       host.changed(onUiNext({ state: 'ready', availableVersion: '1.1.0', switchTarget: 'stable' }));
     });
-    expect(screen.getByRole('button', { name: 'Restart to switch' })).toBeInTheDocument();
+    // The Settings window cannot restart: it says what its button does.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Software update' }));
+    expect(host.client.showUpdates).toHaveBeenCalledTimes(2);
+    expect(host.client.restart).not.toHaveBeenCalled();
   });
 
   it('is absent from a build that does not update itself', async () => {

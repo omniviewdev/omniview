@@ -588,9 +588,9 @@ func (s *UpdateService) ListChannels() ChannelList {
 }
 
 // claimSwitchTarget makes the state root of a channel ready for a switch to it. The request of a switch that was never
-// finished goes: the choice made now is the one that counts. A copy is refused when the channel has data. The guard that
+// finished goes, unless another app that is open made it: the choice made now is the one that counts. A copy is refused when the channel has data. The guard that
 // this needs is held until the returned function is called.
-func claimSwitchTarget(targetRoot, target string, copyCurrentData bool) (_ func() error, err error) {
+func claimSwitchTarget(targetRoot, ownRoot, target string, copyCurrentData bool) (_ func() error, err error) {
 	abandoned, err := instance.SwitchCopyPending(targetRoot)
 	if err != nil {
 		return nil, fmt.Errorf("check channel data: %w", err)
@@ -607,7 +607,7 @@ func claimSwitchTarget(targetRoot, target string, copyCurrentData bool) (_ func(
 			err = errors.Join(err, guard())
 		}
 	}()
-	if err = instance.DiscardPendingSwitchCopy(targetRoot); err != nil {
+	if err = instance.DiscardPendingSwitchCopy(targetRoot, ownRoot); err != nil {
 		return nil, fmt.Errorf("discard the earlier switch: %w", err)
 	}
 	if !copyCurrentData {
@@ -664,7 +664,7 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		return fmt.Errorf("find home directory: %w", err)
 	}
 	targetRoot := filepath.Join(home, releasechannel.StateLabel(target))
-	releaseGuard, err := claimSwitchTarget(targetRoot, target, copyCurrentData)
+	releaseGuard, err := claimSwitchTarget(targetRoot, s.root, target, copyCurrentData)
 	if err != nil {
 		return err
 	}

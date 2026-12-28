@@ -19,6 +19,7 @@ export function UpdatesSettings({ client, form }: { readonly client: UpdateClien
     shell?.leave();
     updates.request(intent);
   };
+
   return (
     <div className={styles.settings}>
       {status === undefined ? null : (
@@ -31,7 +32,7 @@ export function UpdatesSettings({ client, form }: { readonly client: UpdateClien
       <Button size="row" onClick={() => {
         show({ check: true });
       }}>Check for updates…</Button>
-      {status === undefined || status.state === 'unconfigured' ? null : <ChannelSwitch client={client} status={status} form={form} onShow={show} />}
+      {status === undefined || status.state === 'unconfigured' ? null : <ChannelSwitch client={client} status={status} form={form} ownsDialog={shell !== undefined} onShow={show} />}
     </div>
   );
 }

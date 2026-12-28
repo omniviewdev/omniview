@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
@@ -540,55 +541,108 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	}
 }
 
-// A switch that was downloaded and never restarted into leaves its request to copy behind.
-func TestSwitchChannelForgetsAnAbandonedCopy(t *testing.T) {
+// abandonedSwitch is a stable app in a home of its own. The function it returns opens it again, as after a quit: nothing of a switch is
+// remembered but what is on disk. After it come the state roots of the stable and the nightly channel.
+func abandonedSwitch(t *testing.T) (func() *UpdateService, string, string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	root, target := filepath.Join(home, ".omniview"), filepath.Join(home, ".omniview-nightly")
+	root := filepath.Join(home, ".omniview")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	version := "0.0.0-nightly.20261112.1.1"
-	restarted := func() *UpdateService {
-		_, provider, _ := newSignedFeedFixture(t, version, "stable", root)
+	return func() *UpdateService {
+		_, provider, _ := newSignedFeedFixture(t, "0.0.0-nightly.20261112.1.1", "stable", root)
 		return &UpdateService{updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: root}
-	}
-	seed := filepath.Join(target, instance.SwitchSeedFile)
+	}, root, filepath.Join(home, ".omniview-nightly")
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// A switch that was downloaded and never restarted into leaves its request to copy behind.
+func TestSwitchChannelForgetsAnAbandonedCopy(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
 	for _, copyAgain := range []bool{true, false} {
-		if err := restarted().SwitchChannel("nightly", true); err != nil {
+		if err := started().SwitchChannel("nightly", true); err != nil {
 			t.Fatal(err)
 		}
-		s := restarted()
+		s := started()
 		if option := s.ListChannels().Options[1]; option.Channel != "nightly" || option.StateExists {
 			t.Fatalf("an abandoned switch counts as data: %+v", option)
 		}
 		if err := s.SwitchChannel("nightly", copyAgain); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Lstat(seed); os.IsNotExist(err) == copyAgain {
-			t.Fatalf("copy %v, seed: %v", copyAgain, err)
+		if got := fileExists(filepath.Join(target, instance.SwitchSeedFile)); got != copyAgain {
+			t.Fatalf("copy %v, request %v", copyAgain, got)
 		}
 	}
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
-		t.Fatalf("the abandoned target is still there: %v", err)
+	if fileExists(target) {
+		t.Fatal("the abandoned target is still there")
 	}
-	// Data beside the request is the channel's own: it is listed, and a switch leaves it.
+}
+
+func TestSwitchChannelLeavesDataBesideARequest(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
 	if err := instance.WriteSwitchSeed(target, root); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(target, "settings.db"), []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := restarted()
+	s := started()
 	if option := s.ListChannels().Options[1]; !option.StateExists {
 		t.Fatalf("data not listed: %+v", option)
 	}
 	if err := s.SwitchChannel("nightly", false); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(filepath.Join(target, "settings.db")); err != nil || string(data) != "theirs" {
+	data, err := os.ReadFile(filepath.Join(target, "settings.db"))
+	if err != nil || string(data) != "theirs" {
 		t.Fatalf("settings.db: %q, %v", data, err)
+	}
+}
+
+// The request of another app stands while that app is open: it may still restart into the channel.
+func TestSwitchChannelKeepsTheRequestOfAnOpenApp(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
+	other := root + "-feature-abc"
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := instance.WriteSwitchSeed(target, other); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(target, instance.SwitchSeedFile)
+	theirs, err := os.ReadFile(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := flock.New(filepath.Join(other, ".lock"))
+	if locked, lockErr := open.TryLock(); lockErr != nil || !locked {
+		t.Fatalf("lock: %v, %v", locked, lockErr)
+	}
+	for _, copyData := range []bool{true, false} {
+		if err = started().SwitchChannel("nightly", copyData); !errors.Is(err, instance.ErrSwitchCopyWanted) {
+			t.Fatalf("copy %v: %v", copyData, err)
+		}
+	}
+	kept, err := os.ReadFile(seed)
+	if err != nil || !bytes.Equal(kept, theirs) {
+		t.Fatalf("the request of the open app: %q, %v", kept, err)
+	}
+	if err = open.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err = started().SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+	if fileExists(target) {
+		t.Fatal("the request of a closed app is still there")
 	}
 }
 
