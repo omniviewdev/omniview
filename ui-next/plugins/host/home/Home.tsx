@@ -1,4 +1,26 @@
-import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import {
+  BrandMark,
+  Button,
+  Icon,
+  Line,
+  PageHeader,
+  Pending,
+  ResourceGlyph,
+  RovingGroup,
+  SearchField,
+  SectionCard,
+  Stack,
+  Status,
+  Text,
+  ViewFrame,
+  focusEntry,
+  menuTrigger,
+  scoreTextMatch as scoreCandidate,
+  searchWords as wordsOf,
+  type IconName,
+  type KindTileTone,
+  type StatusRole,
+} from '@omniviewdev/kit';
 import { memo, useState, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { ModifierEvent } from '../../../shell';
 import { useLongStart } from '../pages/longStart';
@@ -95,7 +117,11 @@ export type HomeProps = {
   /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
   readonly onOpenPlugin: (id: string, event: ModifierEvent | undefined) => void;
   /** A connection was chosen, its plugin and its key, and the click or key that chose it. A failed one is chosen again the same way: that is its retry. The host keeps this function the same between renders, or every row is drawn again. */
-  readonly onOpenConnection: (plugin: string, key: string, event: ModifierEvent | undefined) => void;
+  readonly onOpenConnection: (
+    plugin: string,
+    key: string,
+    event: ModifierEvent | undefined,
+  ) => void;
   /** The connections could not be read and the person asked again. */
   readonly onRetry: () => void;
   /** The section of what was left open, where something is: the host's, under Recent. */
@@ -138,7 +164,10 @@ function rank(rows: readonly HomeConnectionRow[], words: readonly string[]): Hom
 }
 
 /** The groups with only the rows a query keeps, the best match first; a group left with no row is gone. The rows are the objects the host gave, never copies. */
-function narrow(groups: readonly HomeConnectionGroup[], words: readonly string[]): HomeConnectionGroup[] {
+function narrow(
+  groups: readonly HomeConnectionGroup[],
+  words: readonly string[],
+): HomeConnectionGroup[] {
   return groups.flatMap((group): HomeConnectionGroup[] => {
     const rows = rank(group.rows, words);
     return rows.length === 0 ? [] : [{ ...group, rows }];
@@ -201,7 +230,13 @@ type RowProps = {
  *
  * It is `memo`ised, and it is a function of its props alone: no hook of its own. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
  */
-const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onSignIn, onCancel }: RowProps) {
+const ConnectionRow = memo(function ConnectionRow({
+  row,
+  menu,
+  onOpen,
+  onSignIn,
+  onCancel,
+}: RowProps) {
   const busy = row.busy === true;
   const secondary = row.reason !== undefined && row.reason !== '' ? row.reason : (row.detail ?? '');
   const opens = (
@@ -211,7 +246,9 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onSignIn,
       aria-busy={busy ? 'true' : undefined}
       data-home-part="connection"
       data-home-plugin={row.plugin}
-      {...(menu === undefined ? NO_TRIGGER : { ...menuTrigger(menu, row.id, 'context'), 'data-ov-menu-label': `${row.name} actions` })}
+      {...(menu === undefined
+        ? NO_TRIGGER
+        : { ...menuTrigger(menu, row.id, 'context'), 'data-ov-menu-label': `${row.name} actions` })}
       onClick={(event) => {
         // A start under way is not started again: the row's state says so, in the host's words.
         if (!busy) {
@@ -219,7 +256,13 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onSignIn,
         }
       }}
     >
-      <ResourceGlyph visual={row.visual} fallback={row.icon} brand={row.brand} tone={row.tone} size={16} />
+      <ResourceGlyph
+        visual={row.visual}
+        fallback={row.icon}
+        brand={row.brand}
+        tone={row.tone}
+        size={16}
+      />
       <span className={styles.text}>
         <span className={styles.line} data-ov-clip="">
           <Text variant="title">{row.name}</Text>
@@ -243,19 +286,34 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen, onSignIn,
     <div className={row.signIn !== undefined || busy ? styles.signIn : undefined}>
       {opens}
       {row.signIn === undefined || onSignIn === undefined ? null : (
-        <Button size="compact" description={row.name} onClick={() => {
-          onSignIn(row.plugin, row.key);
-        }}>{row.signIn}</Button>
+        <Button
+          size="compact"
+          description={row.name}
+          onClick={() => {
+            onSignIn(row.plugin, row.key);
+          }}
+        >
+          {row.signIn}
+        </Button>
       )}
-      {busy && onCancel !== undefined ? <Cancel name={row.name} onCancel={() => {
-        onCancel(row.plugin, row.key);
-      }} /> : null}
+      {busy && onCancel !== undefined ? (
+        <Cancel
+          name={row.name}
+          onCancel={() => {
+            onCancel(row.plugin, row.key);
+          }}
+        />
+      ) : null}
     </div>
   );
 });
 
 function Cancel({ name, onCancel }: { readonly name: string; readonly onCancel: () => void }) {
-  return useLongStart(true) ? <Button size="compact" description={name} onClick={onCancel}>Cancel</Button> : null;
+  return useLongStart(true) ? (
+    <Button size="compact" description={name} onClick={onCancel}>
+      Cancel
+    </Button>
+  ) : null;
 }
 
 type RowsProps = Pick<RowProps, 'onSignIn' | 'onCancel'> & {
@@ -271,13 +329,23 @@ function Rows({ label, rows, menu, onOpen, onSignIn, onCancel }: RowsProps) {
   return (
     <RovingGroup label={label} kind="column" gap={2}>
       {rows.map((row) => (
-        <ConnectionRow key={row.id} row={row} menu={menu} onOpen={onOpen} onSignIn={onSignIn} onCancel={onCancel} />
+        <ConnectionRow
+          key={row.id}
+          row={row}
+          menu={menu}
+          onOpen={onOpen}
+          onSignIn={onSignIn}
+          onCancel={onCancel}
+        />
       ))}
     </RovingGroup>
   );
 }
 
-type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onSignIn' | 'onCancel' | 'leftOpen' | 'resolved'> & {
+type SideProps = Pick<
+  HomeProps,
+  'recent' | 'groups' | 'menu' | 'onRetry' | 'onSignIn' | 'onCancel' | 'leftOpen' | 'resolved'
+> & {
   readonly searchable: boolean;
   readonly state: HomeProps['connections'];
   readonly reading: boolean;
@@ -290,7 +358,21 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onS
  * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetry, onSignIn, onCancel, leftOpen, resolved, oneColumn }: SideProps) {
+function Side({
+  recent,
+  groups,
+  searchable,
+  menu,
+  state,
+  reading,
+  onOpen,
+  onRetry,
+  onSignIn,
+  onCancel,
+  leftOpen,
+  resolved,
+  oneColumn,
+}: SideProps) {
   const [query, setQuery] = useState('');
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
@@ -306,11 +388,22 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
   // A printable character typed on a connection goes to the field, which is where it was meant to go: the focus moves there during the key's own event, so the browser enters the character in the field. Space is the row's own (it opens
   // it), a chord is somebody's shortcut, and a key that is not a character (an arrow, Enter, Tab) is the list's.
   const typeIntoField = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.key === ' ' || [...event.key].length !== 1) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.key === ' ' ||
+      [...event.key].length !== 1
+    ) {
       return;
     }
 
-    if (event.target instanceof Element && event.target.closest('[data-home-part="connection"]') !== null) {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-home-part="connection"]') !== null
+    ) {
       focusEntry(event.currentTarget);
     }
   };
@@ -320,7 +413,13 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
       {searchable ? (
         <div className={styles.find}>
           <div className={styles.search}>
-            <SearchField label="Search connections" value={query} onValueChange={setQuery} data-home-part="search" data-page-entry="" />
+            <SearchField
+              label="Search connections"
+              value={query}
+              onValueChange={setQuery}
+              data-home-part="search"
+              data-page-entry=""
+            />
           </div>
           {/* Kept in the page while the field is, so that what a query finds, or does not, is said when it changes. */}
           <output className={styles.status}>
@@ -338,7 +437,14 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
           {shownRecent.length === 0 ? null : (
             <section aria-label="Recent">
               <SectionCard title="Recent">
-                <Rows label="Recent connections" rows={shownRecent} menu={menu} onOpen={onOpen} onSignIn={onSignIn} onCancel={onCancel} />
+                <Rows
+                  label="Recent connections"
+                  rows={shownRecent}
+                  menu={menu}
+                  onOpen={onOpen}
+                  onSignIn={onSignIn}
+                  onCancel={onCancel}
+                />
               </SectionCard>
             </section>
           )}
@@ -347,7 +453,11 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
         </div>
       )}
       {showConnections ? (
-        <section className={styles.connections} aria-label="Connections" aria-busy={state === 'loading' ? 'true' : undefined}>
+        <section
+          className={styles.connections}
+          aria-label="Connections"
+          aria-busy={state === 'loading' ? 'true' : undefined}
+        >
           <SectionCard title="Connections">
             {state === 'loading' || reading ? (
               <Stack pad={12}>
@@ -382,7 +492,14 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
                         </Text>
                       </div>
                     ) : null}
-                    <Rows label={`${group.label} connections`} rows={group.rows} menu={menu} onOpen={onOpen} onSignIn={onSignIn} onCancel={onCancel} />
+                    <Rows
+                      label={`${group.label} connections`}
+                      rows={group.rows}
+                      menu={menu}
+                      onOpen={onOpen}
+                      onSignIn={onSignIn}
+                      onCancel={onCancel}
+                    />
                   </div>
                 ))}
               </div>
@@ -404,8 +521,25 @@ function Side({ recent, groups, searchable, menu, state, reading, onOpen, onRetr
  * The Home page: the title, a muted line when the window has no tab, and a grid of panels: the plugins you can open, Recent and the connections. One column; from 760 px of the
  * page's own width, two, with the connections beside the plugins and Recent. A page with no plugin draws no plugins section and a page with no connection to show draws no connections section, so no heading stands over nothing.
  */
-export function Home({ entries, recent, groups, connections, reading = false, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, onSignIn, onCancel, leftOpen, resolved }: HomeProps) {
-  const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
+export function Home({
+  entries,
+  recent,
+  groups,
+  connections,
+  reading = false,
+  empty,
+  menu,
+  announcement,
+  onOpenPlugin,
+  onOpenConnection,
+  onRetry,
+  onSignIn,
+  onCancel,
+  leftOpen,
+  resolved,
+}: HomeProps) {
+  const searchable =
+    recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
   // Whether the page is in one column, as its stylesheet judges it: the sections that come late then stand under the connections, so that no connection moves from under the pointer.
   const gridRef = useRef<HTMLDivElement>(null);
   const [oneColumn, setOneColumn] = useState(false);
@@ -421,7 +555,8 @@ export function Home({ entries, recent, groups, connections, reading = false, em
     };
 
     measure();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     observer?.observe(grid);
     return () => {
       observer?.disconnect();
@@ -431,7 +566,7 @@ export function Home({ entries, recent, groups, connections, reading = false, em
     <ViewFrame
       label="Home content"
       data-ov-entry-pending={connections === 'loading' ? '' : undefined}
-      header={(
+      header={
         <Stack gap={12}>
           <PageHeader title="Home" tile={{ icon: 'house' }} />
           {empty ? (
@@ -440,19 +575,42 @@ export function Home({ entries, recent, groups, connections, reading = false, em
             </Text>
           ) : null}
         </Stack>
-      )}
+      }
     >
       <div className={styles.home}>
         <div ref={gridRef} className={styles.grid}>
           {entries.length === 0 ? null : (
             <div className={styles.main} data-home-part="main">
-              <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
+              <Plugins
+                entries={entries}
+                pageEntry={!searchable && connections !== 'loading'}
+                onOpen={onOpenPlugin}
+              />
             </div>
           )}
-          <Side oneColumn={oneColumn} recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} reading={reading} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} onCancel={onCancel} leftOpen={leftOpen} resolved={resolved} />
+          <Side
+            oneColumn={oneColumn}
+            recent={recent}
+            groups={groups}
+            searchable={searchable}
+            menu={menu}
+            state={connections}
+            reading={reading}
+            onOpen={onOpenConnection}
+            onRetry={onRetry}
+            onSignIn={onSignIn}
+            onCancel={onCancel}
+            leftOpen={leftOpen}
+            resolved={resolved}
+          />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
-        <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">
+        <div
+          className={styles.said}
+          aria-live="polite"
+          aria-atomic="true"
+          data-home-part="announcement"
+        >
           <span key={announcement?.serial}>{announcement?.text}</span>
         </div>
       </div>

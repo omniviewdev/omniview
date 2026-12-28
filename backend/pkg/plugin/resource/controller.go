@@ -2191,8 +2191,8 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 	}()
 
 	// A change whose list did not come in time is not told again, so it is asked again here.
-	pace := listingPace{first: c.profiles.wait(ctx), last: 0}
-	asking := ctx
+	pace := listingPace{first: c.profiles.wait(ctx), last: 0, gaveWay: 0}
+	asking, pause := ctx, time.Duration(0)
 	var again <-chan time.Time
 	for {
 		select {
@@ -2214,20 +2214,26 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 				}
 				return
 			}
-			pace.last, asking = 0, ctx
+			pace.last, pace.gaveWay, asking = 0, 0, ctx
 		case <-again:
 		}
 		again = nil
-		asked, done := asking, context.CancelFunc(func() {})
-		if pace.last != 0 {
-			asked, done = patiently(asking) // Asked again, with longer to answer than any other has.
+		sync := func(ctx context.Context) error {
+			return c.syncWatchedConnections(ctx, pluginID, provider, generation)
 		}
-		err := c.syncWatchedConnections(asked, pluginID, provider, generation)
-		gaveWay := errors.Is(context.Cause(asked), errGaveWay)
-		done()
-		if errors.Is(err, errListingTimeout) || (gaveWay && err != nil) {
-			var pause time.Duration
+		var (
+			gaveWay bool
+			err     error
+		)
+		if pace.last == 0 {
+			err = sync(asking)
+		} else {
+			gaveWay, err = pace.try(asking, sync) // Asked again, with longer to answer than any other has.
+		}
+		if !gaveWay && errors.Is(err, errListingTimeout) {
 			pause, asking = pace.again(ctx)
+		}
+		if gaveWay || errors.Is(err, errListingTimeout) {
 			again = time.After(pause)
 		}
 	}

@@ -129,6 +129,10 @@ func (m *mortal) load() {
 		return status, err
 	}
 	state := func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		// A process that has ended answers nothing: asked about the login as its start returned, this one would say that none waits.
+		if alive.Err() != nil {
+			return types.ConnectionStatus{}, resourcev2.NewError("UNAVAILABLE", "")
+		}
 		if m.asking.Load() > 0 && m.loggingIn.Load() {
 			return types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}, nil
 		}

@@ -1,7 +1,13 @@
 import type { TabRoute } from '../../../shell/core/tabs';
 import type { ConnectionsState } from '../connections/store';
 import { isReading } from '../connections/words';
-import { connectionOf, pageOf, panelConnectionOf, readsNoConnection, type PluginChoice } from './contributions';
+import {
+  connectionOf,
+  pageOf,
+  panelConnectionOf,
+  readsNoConnection,
+  type PluginChoice,
+} from './contributions';
 import { isSchemaPage } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { sidebarScope } from '../pages/sidebarMount';
@@ -26,7 +32,10 @@ export type PageConnection = {
 };
 
 /** What the window knows of a plugin's connections, as `panelConnectionOf` reads it: the keys, and whether the list is read (`ready`), not yet read (`unread`) or failed with nothing to go by (`failed`). `undefined`: the window has no connection data. */
-export function choiceOfList(known: ConnectionsState | undefined, plugin: string): Pick<PluginChoice, 'state' | 'keys'> | undefined {
+export function choiceOfList(
+  known: ConnectionsState | undefined,
+  plugin: string,
+): Pick<PluginChoice, 'state' | 'keys'> | undefined {
   if (known === undefined) {
     return undefined;
   }
@@ -34,13 +43,22 @@ export function choiceOfList(known: ConnectionsState | undefined, plugin: string
   const { loaded, failed, connections } = known;
   return {
     // A first read that failed leaves no list: nothing is known. A read that failed after one that worked leaves the earlier list, which is what the window goes by.
-    state: !loaded || isReading(known, plugin) ? 'unread' : failed && connections.length === 0 ? 'failed' : 'ready',
+    state:
+      !loaded || isReading(known, plugin)
+        ? 'unread'
+        : failed && connections.length === 0
+          ? 'failed'
+          : 'ready',
     keys: connections.flatMap((row) => (row.plugin === plugin ? [row.key] : [])),
   };
 }
 
 /** The connection facts of the page a route names, for the plugin's `entry` (`undefined` for a page of the host, and for a plugin the window does not hold) and the window's list of connections. */
-export function pageConnection(entry: PluginEntry | undefined, route: TabRoute, known: ConnectionsState | undefined): PageConnection {
+export function pageConnection(
+  entry: PluginEntry | undefined,
+  route: TabRoute,
+  known: ConnectionsState | undefined,
+): PageConnection {
   const named = connectionOf(route);
   const readIn = panelConnectionOf(route, choiceOfList(known, route.plugin));
   if (entry?.phase !== 'ready' || entry.id !== route.plugin) {
@@ -53,10 +71,20 @@ export function pageConnection(entry: PluginEntry | undefined, route: TabRoute, 
   }
 
   const page = entry.contribution.pages[pageOf(entry.contribution, route)];
-  const connected = (page !== undefined || isSchemaPage(route.contribution)) && !readsNoConnection(page) && readIn !== undefined
-    && (known?.loaded !== true || isReading(known, entry.id) || known.connections.some((row) => row.plugin === entry.id && row.key === readIn && row.state === 'connected'));
+  const connected =
+    (page !== undefined || isSchemaPage(route.contribution)) &&
+    !readsNoConnection(page) &&
+    readIn !== undefined &&
+    (known?.loaded !== true ||
+      isReading(known, entry.id) ||
+      known.connections.some(
+        (row) => row.plugin === entry.id && row.key === readIn && row.state === 'connected',
+      ));
   return { named, readIn, verified, connected };
 }
 
 export const samePageConnection = (a: PageConnection, b: PageConnection): boolean =>
-  a.named === b.named && a.readIn === b.readIn && a.verified === b.verified && a.connected === b.connected;
+  a.named === b.named &&
+  a.readIn === b.readIn &&
+  a.verified === b.verified &&
+  a.connected === b.connected;
