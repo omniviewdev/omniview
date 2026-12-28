@@ -1,4 +1,5 @@
-package main
+// Package hostcli holds the commands of the host binary that print or write something and end before the app starts.
+package hostcli
 
 import (
 	"io"
@@ -18,12 +19,12 @@ const (
 	bundleWords = 2
 )
 
-// diagnosticsBundle answers `omniview diagnostics bundle`: whether the arguments asked for it,
+// DiagnosticsBundle answers `omniview diagnostics bundle`: whether the arguments asked for it,
 // and the exit code. It reads the state directory of the selected profile (or --state-dir), works
 // while the app is not running, and uses no network (internal/telemetry/hub/bundle).
 //
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
-func diagnosticsBundle(args []string, out, errOut io.Writer) (bool, int) {
+func DiagnosticsBundle(args []string, out, errOut io.Writer) (bool, int) {
 	if len(args) < bundleWords || args[0] != diagnosticsWord || args[1] != bundleWord {
 		return false, 0
 	}

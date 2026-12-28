@@ -19,8 +19,6 @@ credential_store_linux_test.go
 credential_store_other_test.go
 credential_store_test.go
 credential_store_windows_test.go
-diagnostics_bundle_cli.go
-diagnostics_bundle_cli_test.go
 graph_history_directory.go
 graph_history_directory_test.go
 hand_over.go
@@ -86,10 +84,6 @@ signals_wiring.go
 signals_wiring_test.go
 stall_visibility.go
 stall_visibility_test.go
-telemetry_catalog_cli.go
-telemetry_catalog_cli_test.go
-telemetry_sent_cli.go
-telemetry_sent_cli_test.go
 update_access_unix.go
 update_access_windows.go
 update_active_work.go

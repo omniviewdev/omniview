@@ -1,4 +1,4 @@
-package main
+package hostcli
 
 import (
 	"fmt"
@@ -17,9 +17,9 @@ const (
 	telemetryCatalogUsage       = 2
 )
 
-// telemetryCatalog answers `omniview --telemetry-catalog`: whether the arguments asked for it, and the exit code. The flag stands
+// TelemetryCatalog answers `omniview --telemetry-catalog`: whether the arguments asked for it, and the exit code. The flag stands
 // alone: anything after it is a usage error.
-func telemetryCatalog(args []string, out, errOut io.Writer) (bool, int) {
+func TelemetryCatalog(args []string, out, errOut io.Writer) (bool, int) {
 	if len(args) == 0 || args[0] != telemetryCatalogFlag {
 		return false, 0
 	}

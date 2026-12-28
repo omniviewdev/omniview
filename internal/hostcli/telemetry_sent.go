@@ -1,4 +1,4 @@
-package main
+package hostcli
 
 import (
 	"flag"
@@ -24,9 +24,9 @@ const (
 
 const telemetrySentUsageText = "usage: omniview telemetry sent [--since 7d|RFC3339] [--signal traces|metrics|logs|crash]"
 
-// telemetrySent answers `omniview telemetry sent`: whether the arguments asked for it, and the exit code. stateRoot names the
+// TelemetrySent answers `omniview telemetry sent`: whether the arguments asked for it, and the exit code. stateRoot names the
 // profile's state directory; the ledger is <stateRoot>/telemetry/sent.
-func telemetrySent(args []string, out, errOut io.Writer, stateRoot func() (string, error)) (bool, int) {
+func TelemetrySent(args []string, out, errOut io.Writer, stateRoot func() (string, error)) (bool, int) {
 	if len(args) == 0 || args[0] != telemetrySentCommand {
 		return false, 0
 	}
@@ -67,8 +67,8 @@ func telemetrySent(args []string, out, errOut io.Writer, stateRoot func() (strin
 	return true, 0
 }
 
-// profileStateRoot is the state directory of the profile this run would start with.
-func profileStateRoot() (string, error) {
+// ProfileStateRoot is the state directory of the profile this run would start with.
+func ProfileStateRoot() (string, error) {
 	profile, err := instance.ResolveEnvironment(version.Version, version.GitCommit)
 	if err != nil {
 		return "", err
