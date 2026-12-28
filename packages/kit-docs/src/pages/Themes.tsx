@@ -19,7 +19,11 @@ const MAX_SHOWN = 2;
 function Preview({ id }: { id: string }) {
   return (
     <div className="theme-preview" data-ov-theme={id} aria-hidden="true">
-      <div className="mini-rail"><i /><i /><i /></div>
+      <div className="mini-rail">
+        <i />
+        <i />
+        <i />
+      </div>
       <div className="mini-island">
         <span className="mini-title" />
         <span className="mini-line" />
@@ -47,19 +51,49 @@ function Tile({ theme, applied, shown, onShow }: TileProps) {
       <div className="theme-body">
         <h3>
           {theme.name}
-          <Chip size="small" tone={theme.scheme === 'dark' ? 'muted' : 'info'}>{theme.scheme}</Chip>
-          {theme.contrast === 'high' && <Chip size="small" tone="warning">high contrast</Chip>}
+          <Chip size="small" tone={theme.scheme === 'dark' ? 'muted' : 'info'}>
+            {theme.scheme}
+          </Chip>
+          {theme.contrast === 'high' && (
+            <Chip size="small" tone="warning">
+              high contrast
+            </Chip>
+          )}
         </h3>
         <dl className="theme-stats">
-          <div><dt>Text</dt><dd>{stats.text.toFixed(1)}:1</dd></div>
-          <div><dt>Muted</dt><dd>{stats.muted.toFixed(1)}:1</dd></div>
-          <div><dt>On accent</dt><dd>{stats.onAccent.toFixed(1)}:1</dd></div>
+          <div>
+            <dt>Text</dt>
+            <dd>{stats.text.toFixed(1)}:1</dd>
+          </div>
+          <div>
+            <dt>Muted</dt>
+            <dd>{stats.muted.toFixed(1)}:1</dd>
+          </div>
+          <div>
+            <dt>On accent</dt>
+            <dd>{stats.onAccent.toFixed(1)}:1</dd>
+          </div>
         </dl>
-        <p className="muted theme-checks">{stats.passing} of {stats.checks} contrast checks pass{stats.exempt ? `, ${stats.exempt} exempt` : ''}.</p>
-        <p className="icon-snippet"><code>{snippet}</code><CopyButton text={snippet} label={`Copy ${snippet}`} /></p>
+        <p className="muted theme-checks">
+          {stats.passing} of {stats.checks} contrast checks pass
+          {stats.exempt ? `, ${stats.exempt} exempt` : ''}.
+        </p>
+        <p className="icon-snippet">
+          <code>{snippet}</code>
+          <CopyButton text={snippet} label={`Copy ${snippet}`} />
+        </p>
         <div className="theme-actions">
-          <Button size="compact" variant={applied ? 'primary' : 'secondary'} pressed={applied} onClick={() => setAppearance({ theme: theme.id as ThemeId })}>{applied ? 'Applied to site' : 'Apply to site'}</Button>
-          <Button size="compact" variant="ghost" pressed={shown} onClick={onShow}>{shown ? 'In the gallery' : 'Show in gallery'}</Button>
+          <Button
+            size="compact"
+            variant={applied ? 'primary' : 'secondary'}
+            pressed={applied}
+            onClick={() => setAppearance({ theme: theme.id as ThemeId })}
+          >
+            {applied ? 'Applied to site' : 'Apply to site'}
+          </Button>
+          <Button size="compact" variant="ghost" pressed={shown} onClick={onShow}>
+            {shown ? 'In the gallery' : 'Show in gallery'}
+          </Button>
         </div>
       </div>
     </li>
@@ -71,28 +105,47 @@ function Browser({ file }: { file: ThemesFile }) {
   const { hash } = useLocation();
   const named = anchorName(hash, 'theme-');
   const catalog = useMemo(() => new ThemeCatalog(), []);
-  const [shown, setShown] = useState<string[]>([file.themes.some(({ id }) => id === named) ? named! : appearance.theme]);
+  const [shown, setShown] = useState<string[]>([
+    file.themes.some(({ id }) => id === named) ? named! : appearance.theme,
+  ]);
   const [seen, setSeen] = useState(hash);
 
   // A link to a theme puts it in the gallery.
   if (hash !== seen) {
     setSeen(hash);
-    if (named !== undefined && file.themes.some(({ id }) => id === named) && !shown.includes(named)) setShown([...shown, named].slice(-MAX_SHOWN));
+    if (named !== undefined && file.themes.some(({ id }) => id === named) && !shown.includes(named))
+      setShown([...shown, named].slice(-MAX_SHOWN));
   }
   useAnchor(true);
 
-  const toggle = (id: string) => setShown(shown.includes(id) ? shown.filter((entry) => entry !== id) : [...shown, id].slice(-MAX_SHOWN));
+  const toggle = (id: string) =>
+    setShown(
+      shown.includes(id) ? shown.filter((entry) => entry !== id) : [...shown, id].slice(-MAX_SHOWN),
+    );
 
   return (
     <>
       <ul className="theme-tiles" role="list">
-        {file.themes.map((theme) => <Tile key={theme.id} theme={theme} applied={appearance.theme === theme.id} shown={shown.includes(theme.id)} onShow={() => toggle(theme.id)} />)}
+        {file.themes.map((theme) => (
+          <Tile
+            key={theme.id}
+            theme={theme}
+            applied={appearance.theme === theme.id}
+            shown={shown.includes(theme.id)}
+            onShow={() => toggle(theme.id)}
+          />
+        ))}
       </ul>
       <Section id="gallery" title="Gallery">
         <p className="section-intro">
-          The sample workspace of Kit, in the themes you show: pick a second one to compare them side by side. Each is drawn in a scope of its own, so the site keeps its theme.
+          The sample workspace of Kit, in the themes you show: pick a second one to compare them
+          side by side. Each is drawn in a scope of its own, so the site keeps its theme.
         </p>
-        {shown.length === 0 && <p className="inline-status" role="status">Show a theme in the gallery to see it here.</p>}
+        {shown.length === 0 && (
+          <p className="inline-status" role="status">
+            Show a theme in the gallery to see it here.
+          </p>
+        )}
         <div className="gallery-grid" data-count={shown.length}>
           {shown.map((id) => {
             const definition = catalog.getDefinition(id);
@@ -100,7 +153,9 @@ function Browser({ file }: { file: ThemesFile }) {
             return definition && theme ? (
               <div key={id} className="gallery-pane">
                 <h3>{theme.name}</h3>
-                <div className="gallery-scroll"><ThemeGallery definition={definition} label={`${theme.name} theme gallery`} /></div>
+                <div className="gallery-scroll">
+                  <ThemeGallery definition={definition} label={`${theme.name} theme gallery`} />
+                </div>
               </div>
             ) : null;
           })}

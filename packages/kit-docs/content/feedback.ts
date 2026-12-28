@@ -11,7 +11,8 @@ export const entries = {
     ],
   },
   Pipeline: {
-    summary: 'Show the stages of one run, including parallel branches, joins and the outcome of each stage.',
+    summary:
+      'Show the stages of one run, including parallel branches, joins and the outcome of each stage.',
     guidance: [
       'Give each stage a stable, unique id, a label, the current status in the source’s words and a role. Use elapsed only for a measured duration. Progress with queued is waiting, not work in flight.',
       'Put independent peers in a column. Omit from to depend on the entire preceding column, name specific ids there for a branch, or pass an empty array for an independent stage. Use GraphCanvas for arbitrary dependencies and Timeline for actual overlap.',
@@ -30,7 +31,8 @@ export const entries = {
     ],
   },
   ActivityTrack: {
-    summary: 'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
+    summary:
+      'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
     guidance: [
       'Name the work with label. It is not visible, so place the name and the status beside the track.',
       'Pass total and the count of each part with its word. The parts are drawn in one order, finished first, whatever order they come in; what is left of the total stays empty. Up to 16 are drawn piece by piece, more by their share.',
@@ -40,7 +42,8 @@ export const entries = {
     ],
   },
   PanelBody: {
-    summary: 'The body of a panel over data that is read late: the content, or one picture of why there is none.',
+    summary:
+      'The body of a panel over data that is read late: the content, or one picture of why there is none.',
     guidance: [
       'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, no access, not known, failed with Retry, and the content; the card keeps its height through all of them.',
       'Let select answer the value, absent where the data says the thing is not there, or notKnown. Do not write `?? absent` for a value you could not see: none is believed only in a read that is all there, and a record with a value left out proves nothing.',
@@ -49,7 +52,8 @@ export const entries = {
     ],
   },
   LoadingRegion: {
-    summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
+    summary:
+      'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
       'Put it in the body of a view and keep the view header, tabs and commands outside it, drawn in every state, so nothing moves when the data arrives. In a ViewFrame it is the body.',
       'Name what loads with label; the busy status says "Loading <label>". Give lines as many as the content has when the shape matters.',
@@ -58,7 +62,8 @@ export const entries = {
     ],
   },
   Pending: {
-    summary: 'A word or a Status that the stylesheet shows 250 ms after it mounts, so a quick read never flashes it.',
+    summary:
+      'A word or a Status that the stylesheet shows 250 ms after it mounts, so a quick read never flashes it.',
     guidance: [
       'Use it for an indicator that is mere text or a Status, such as “Reading connections…”, where the wait has no end the view needs to know about. It is in the page from the start and costs no state, no timer and no render.',
       'The stylesheet shows it 250 ms after it mounts with a 150 ms fade; under reduced motion it appears at 250 ms with no fade. A load that is faster than that never shows it.',
@@ -72,11 +77,12 @@ export const entries = {
       'Name what may be out of date and what to do about it in label. The glyph draws no text; label is its accessible name and its tooltip.',
       'Mount it for as long as the data is out of date. It appears once it has stayed mounted for graceMs (STALE_GRACE_MS by default), so a change that finishes sooner is never seen. Pass graceMs={0} when the caller already knows how long the data has been stale.',
       'Keep the rows on screen; the indicator never replaces them. It is a Tab stop so a keyboard can show its tip, and the focus passes to the next control when it goes.',
-      'It is not a live region. Say the label once in the page\'s own status when it appears.',
+      "It is not a live region. Say the label once in the page's own status when it appears.",
     ],
   },
   Meter: {
-    summary: 'A quantity against a scale: amounts stacked from zero, lines across the track, an open end, and the value beside the bar.',
+    summary:
+      'A quantity against a scale: amounts stacked from zero, lines across the track, an open end, and the value beside the bar.',
     guidance: [
       'Give the meter a label for what is measured and max for the value of a full track. Pass the same max to meters that are compared, so that equal amounts are equally long.',
       'Each part has a label with its number in words, which is the part’s tip and a piece of the accessible name. An amount that is derived or assumed is drawn as stripes with hatch. A mark is a line across the track for a bound or a peak, dashed when it is not met yet.',
@@ -85,7 +91,8 @@ export const entries = {
     ],
   },
   LevelMeter: {
-    summary: 'A level on a short scale: pips in a row, the first of them filled, and the level in words.',
+    summary:
+      'A level on a short scale: pips in a row, the first of them filled, and the level in words.',
     guidance: [
       'Give the meter a label for what is measured, the level, max for the steps of the scale (one to ten, one pip each) and a caption that says the level in words. It reads as a meter whose value text is the caption and the position on the scale, such as “Baseline, 2 of 3”.',
       'Pass tone for a data hue or the state the level means. The caption is what says the level, so the colour is never the only cue. A fraction of a level is rounded to a whole pip, and a level off the scale stays on it.',
@@ -93,7 +100,8 @@ export const entries = {
     ],
   },
   AxisHead: {
-    summary: 'A time axis in a column header with one line over the body of the table, moved by the pointer or by keys.',
+    summary:
+      'A time axis in a column header with one line over the body of the table, moved by the pointer or by keys.',
     guidance: [
       'Imported from @omniviewdev/kit/cells. Make the cursor with useAxisCursor, give it to the head of the column and its domain to the lanes of the column.',
       'Read the time with value or subscribe: nothing renders while it moves.',
@@ -115,7 +123,8 @@ export const entries = {
     ],
   },
   Sparkline: {
-    summary: 'A line of recent samples, as small as a line of text, for the trend of a value beside its number.',
+    summary:
+      'A line of recent samples, as small as a line of text, for the trend of a value beside its number.',
     guidance: [
       'It is an image: give it a label that says what the line is and what it spans, such as “Host CPU, last minute”. It draws no text and its name does not repeat the newest value: print the number beside it in a Readout, so a screen reader does not hear it twice.',
       'Pass the samples oldest first. The newest is on the right edge and carries a dot. A value that is not a finite number is a gap in the line, never a zero; one sample is a dot and none is the baseline, so a row keeps its shape while it waits for data. Give capacity, the length of a full series, so that a series that is not full grows from the right and the time scale never stretches.',
@@ -124,7 +133,8 @@ export const entries = {
     ],
   },
   Readout: {
-    summary: 'A number in a slot of fixed width, so the values of a column, or of a row of lines, end at the same edge.',
+    summary:
+      'A number in a slot of fixed width, so the values of a column, or of a row of lines, end at the same edge.',
     guidance: [
       'Use it for a value with its unit that sits in a column or beside a line: “12%”, “196 MiB”, “54 /s”. Put it before the Sparkline it belongs to: the number is read first, it sets the baseline of the row, and the lines start at the same place in every row.',
       'The slot is short (six characters, the default), medium (nine) or long (twelve): wide enough for the longest value of its kind. The figures are tabular and end at the slot’s end edge, so the values line up by their last digit. A longer value widens its slot and is never cut.',
@@ -132,7 +142,8 @@ export const entries = {
     ],
   },
   Stat: {
-    summary: 'One value of a dashboard: a muted label over a large number, its unit, a note under it and an optional trend; StatStrip lays several out in a row.',
+    summary:
+      'One value of a dashboard: a muted label over a large number, its unit, a note under it and an optional trend; StatStrip lays several out in a row.',
     guidance: [
       'Give each value a label that says what it is and the value as a number (grouped by thousands) or its short text, such as “9.2k” or “37%”. Put the unit in unit, not in the value, so the number keeps its size and the unit stays muted. Put what the value is made of or compared with in note: “32 segments · 9 zones”, “+18% vs yesterday”.',
       'A value that is not known is absent or null: it is drawn as the dash of MissingValue, never as a zero. A tone colours the value only; the label still says what the value is.',
@@ -141,7 +152,8 @@ export const entries = {
     ],
   },
   BarList: {
-    summary: 'Labelled horizontal bars on one scale: a label, a bar and a figure on each row, in columns the rows share.',
+    summary:
+      'Labelled horizontal bars on one scale: a label, a bar and a figure on each row, in columns the rows share.',
     guidance: [
       'Name the list with label. Give each row a label, the amount and the figure in your words and unit in valueText (the amount, grouped by thousands, by default). Sort the rows as the list reads, the largest first for a top list.',
       'The scale is max, or the largest amount when there is none. Lists that are compared pass the same max, such as 100 for percents. An amount beyond the scale fills the track.',
@@ -151,7 +163,8 @@ export const entries = {
     ],
   },
   StackBar: {
-    summary: 'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
+    summary:
+      'The parts of a whole in one segmented bar, with an optional key under it: capacity by kind, placement by zone.',
     guidance: [
       'Name the bar with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText, such as “62 tasks”.',
       'By default the parts fill the track in their proportions. Pass max for a scale of your own, such as the desired count, and the rest of the track stays empty. A part of zero has no segment and keeps its item in the key.',
@@ -160,7 +173,8 @@ export const entries = {
     ],
   },
   CapacityMap: {
-    summary: 'Things by what they hold and what takes it: disks with their volumes, hosts with what runs on them.',
+    summary:
+      'Things by what they hold and what takes it: disks with their volumes, hosts with what runs on them.',
     guidance: [
       'Give the map a label, its groups in a steady order, and a step: the size of one column, a constant of the domain such as 2 cores or 4 TB. A tile is as wide as its size, so it keeps its width while others come and go. Choose a step by which the largest unit fits; one that is wider than the map is cut and writes its amounts at its end.',
       'Give a unit its size, the amounts in your words in valueText, and its parts or the amount that is used. Parts are packed by what they take, and used without a part for all of it fills the rest plainly. Leave both out when nobody knows: the unit is hatched, never empty. More than its size is marked at its end.',
@@ -171,7 +185,8 @@ export const entries = {
     ],
   },
   Donut: {
-    summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
+    summary:
+      'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
     guidance: [
       'Name the donut with label. Give each part a label, its amount and a tone; parts are told apart by their tone and their words, so give every part its own. Put the figure in your words and unit in valueText.',
       'Put the figure that matters in center, such as “18/22”, and a muted word under it in centerNote, such as “healthy”. A part of zero has no arc and keeps its item in the key; parts that add up to nothing draw the empty track.',
@@ -180,7 +195,8 @@ export const entries = {
     ],
   },
   Gauge: {
-    summary: 'One amount against a scale as a half ring, with the value and a note under the arch: reservation, a score, addresses in use.',
+    summary:
+      'One amount against a scale as a half ring, with the value and a note under the arch: reservation, a score, addresses in use.',
     guidance: [
       'Name the gauge with label; it draws no heading, so put it in a card or a row that has one. Give value in the unit of max, which is 100 by default, for a percent. Put the value in your words in valueText and what the scale is in note, such as “of 42 vCPU”.',
       'The gauge does not decide what a level means: give the tone your thresholds say, success, warning or error, or a data hue. Without one it is the accent.',
@@ -189,7 +205,8 @@ export const entries = {
     ],
   },
   LineChart: {
-    summary: 'Values over time: a line for each series on a time axis, gaps kept, optional areas and threshold lines, with a key.',
+    summary:
+      'Values over time: a line for each series on a time axis, gaps kept, optional areas and threshold lines, with a key.',
     guidance: [
       'Name the chart with label, saying what it shows over which span, such as “Egress, last 24 hours”. Give each series an id, a label, a tone and its points; the runtime’s prepared metric points are this shape, so pass a range result’s points as they are.',
       'A null value is a gap: the line stops and starts again, and a lone sample is a dot. Never fill a gap with zero. Pass range for the window you asked for, so that missing samples at its ends show as missing.',
@@ -202,7 +219,8 @@ export const entries = {
     ],
   },
   BarChart: {
-    summary: 'Amounts per bucket of time: a bar for each bucket, stacked for two series or more, with zero, not recorded and no sample told apart.',
+    summary:
+      'Amounts per bucket of time: a bar for each bucket, stacked for two series or more, with zero, not recorded and no sample told apart.',
     guidance: [
       'Supply buckets that are already added up. Each point has the start of its bucket and the amount in it, and bucketMs is the length they share. The chart never bins or adds up over time.',
       'Report a quiet bucket as zero and one that was not recorded as null. Zero is a mark on the baseline, null is a dashed band, and a bucket with no point is left empty. In a stack a band means that the bar is not the whole amount.',
@@ -211,7 +229,8 @@ export const entries = {
     ],
   },
   Treemap: {
-    summary: 'Compare parts of a whole by area and read the exact measurements in the matching list.',
+    summary:
+      'Compare parts of a whole by area and read the exact measurements in the matching list.',
     guidance: [
       'Supply columns in display order. Their areas sum to one. Within each column the tile areas also sum to one. A tile’s share is the reported share of the whole, not its fraction of the column.',
       'Use a nonempty tile id unique across groups. Duplicate ids or invalid partitions replace the drawing with an error. Each fraction must be between zero and one, and sums must differ from one by less than 1e-9.',
@@ -220,7 +239,8 @@ export const entries = {
     ],
   },
   OutcomeStrip: {
-    summary: 'The last samples of one thing as bars: the colour a state, the height a figure, the newest at the end.',
+    summary:
+      'The last samples of one thing as bars: the colour a state, the height a figure, the newest at the end.',
     guidance: [
       'Imported from @omniviewdev/kit/cells. Give it a label, a fixed number of slots and the items oldest first; strips with the same number line up.',
       'A zero is a line on the baseline, a figure that was not recorded is a hollow bar and a slot with no sample is a dot. Say the state and the figure in each item’s label.',
@@ -228,7 +248,8 @@ export const entries = {
     ],
   },
   DayStrip: {
-    summary: 'One row’s calendar days: a shade for the count, the failed share, a mark and a waiting outline.',
+    summary:
+      'One row’s calendar days: a shade for the count, the failed share, a mark and a waiting outline.',
     guidance: [
       'Imported from @omniviewdev/kit/cells. Give it the last day as end, the number of days, the time zone and one item for each day that has something.',
       'A day with no item has no data, which is not zero: pass a count of 0 for a day with none. The shade is against the busiest day of the same row.',
@@ -236,7 +257,8 @@ export const entries = {
     ],
   },
   LaneCell: {
-    summary: 'Spans, waits and marks of one row on a shared domain, in a table cell; SpanCell places one span in a whole.',
+    summary:
+      'Spans, waits and marks of one row on a shared domain, in a table cell; SpanCell places one span in a whole.',
     guidance: [
       'Imported from @omniviewdev/kit/cells. Give every lane of a column the same domain, and put an AxisHead over them.',
       'In a column that has a head the lane takes the column’s drawn width. The worst span or mark is on top.',
@@ -244,7 +266,8 @@ export const entries = {
     ],
   },
   Heatmap: {
-    summary: 'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
+    summary:
+      'Cells shaded on a ramp of one hue or coloured by state: a waffle of members, a history strip, a calendar, rows by hour.',
     guidance: [
       'Name the heatmap with label, saying what the cells add up to; the name adds the shape of labelled rows and the range of the values. Give every cell a label with its value in words: it is the cell’s tip.',
       'Give cells a value to shade them on the ramp from min (0 by default) to max (the largest value by default) in five steps of hue; a value at the bottom is the empty cell, and a missing value is an empty outline, never a zero. Give a cell a tone instead for a state, such as a run that failed.',
@@ -253,7 +276,8 @@ export const entries = {
     ],
   },
   WizardSteps: {
-    summary: 'The steps of a wizard in a row: the current step, the steps done with a check, and the steps to come.',
+    summary:
+      'The steps of a wizard in a row: the current step, the steps done with a check, and the steps to come.',
     guidance: [
       'Name the list with label, such as “Create cluster steps”. Give each step an id and a label, and current the id of the step on screen; the steps before it are done, those after it to come.',
       'Pass onSelect to let a step be opened: by default only the steps done are buttons, since a wizard never skips a step it has not checked. Use reach all when every step is filled, as in an edit flow.',
@@ -261,7 +285,8 @@ export const entries = {
     ],
   },
   Legend: {
-    summary: 'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
+    summary:
+      'The key of a chart: a mark in the colour of each series or part, its words and an optional figure.',
     guidance: [
       'Give each item the label of what its mark stands for and the tone its series or part is drawn in; the words name the item, so the key never relies on colour alone. Add the figure in value when the key also counts, such as “6.8 TB”.',
       'Choose the mark by what it keys: square for a part (the default), circle for a point, line for a series, dashed for a forecast or a limit, ring for a threshold.',

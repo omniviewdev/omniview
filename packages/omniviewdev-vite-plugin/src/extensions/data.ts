@@ -7,7 +7,11 @@ export type Locator = { package: string; version: string; export: string };
 export type LiteralExport = { file: string; name: string; value: Data };
 /** One export of a role module, and the offer it is the code of: an item's command is a second export of the item's offer. */
 export type RoleExport = { readonly name: string; readonly offer: string };
-export type Role = { source: 'features.ts' | 'views.tsx'; asset: 'extensions.js' | 'views.js'; exports: RoleExport[] };
+export type Role = {
+  source: 'features.ts' | 'views.tsx';
+  asset: 'extensions.js' | 'views.js';
+  exports: RoleExport[];
+};
 export type Watch = (file: string) => void;
 
 export function fail(message: string): never {
@@ -44,7 +48,7 @@ export function text(value: Data | undefined, field: string): string {
 }
 
 export function closed(record: DataObject, field: string, keys: readonly string[]): void {
-  const unknown = Object.keys(record).find(key => !keys.includes(key));
+  const unknown = Object.keys(record).find((key) => !keys.includes(key));
   if (unknown !== undefined) {
     fail(`${field}: unexpected member "${unknown}"`);
   }
@@ -60,7 +64,10 @@ export function equal(a: Data, b: Data): boolean {
   }
 
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && equal((a as DataObject)[k], (b as DataObject)[k]));
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && equal((a as DataObject)[k], (b as DataObject)[k]))
+  );
 }
 
 export function inside(root: string, file: string): boolean {

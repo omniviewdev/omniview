@@ -2,7 +2,8 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   ThemeGallery: {
-    summary: 'Preview a theme across a small workspace, including text, tools, resource states and command surfaces.',
+    summary:
+      'Preview a theme across a small workspace, including text, tools, resource states and command surfaces.',
     guidance: [
       'Pass a complete palette from the theme catalog or compiler. A draft can be previewed before its contrast checks pass.',
       'Give adjacent previews distinct labels. Each gallery paints only its own region, without changing the installed theme.',
@@ -10,7 +11,8 @@ export const entries = {
     ],
   },
   CodeEditor: {
-    summary: 'Read and edit YAML, JSON, plain text or a language of your own with keyboard navigation, optional local schema assistance, completion from what the caller has in memory and the caller’s own problem markers.',
+    summary:
+      'Read and edit YAML, JSON, plain text or a language of your own with keyboard navigation, optional local schema assistance, completion from what the caller has in memory and the caller’s own problem markers.',
     guidance: [
       'Give the editor an accessible label and a container with a defined height.',
       'Keep the URI stable to preserve the draft and undo history. Change it when switching documents.',

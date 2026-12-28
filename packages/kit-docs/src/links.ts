@@ -2,10 +2,12 @@ import { PAGES, type PageId } from '../scripts/pages.ts';
 import { exampleSlug } from './exampleName.ts';
 
 /** The page of a part by its slug, under the site root, at an anchor of it when given: `components/data-table/#props`. */
-export const componentPath = (slug: string, anchor?: string) => `components/${slug}/${anchor ? `#${anchor}` : ''}`;
+export const componentPath = (slug: string, anchor?: string) =>
+  `components/${slug}/${anchor ? `#${anchor}` : ''}`;
 
 /** A page that is not a component's, under the site root, at an anchor of it when given: `foundations/tokens/#token-ov-accent`. The overview is the root. */
-export const pagePath = (id: PageId, anchor?: string) => `${PAGES[id].path ? `${PAGES[id].path}/` : ''}${anchor ? `#${anchor}` : ''}`;
+export const pagePath = (id: PageId, anchor?: string) =>
+  `${PAGES[id].path ? `${PAGES[id].path}/` : ''}${anchor ? `#${anchor}` : ''}`;
 
 /**
  * The anchors of the pages. Search links to them and the pages read them, so a record points at the same place whatever address the

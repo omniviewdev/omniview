@@ -11,11 +11,15 @@ import type { ThemeId, ThemeScheme } from '@omniviewdev/kit';
 export const THUMBNAIL = { width: 480, height: 300 } as const;
 
 /** The themes a part is drawn in, for each scheme: the dark one is Kit's default theme, the light one its plain light. The page shows the file of the scheme of its own theme. */
-export const THUMBNAIL_THEMES = { dark: 'void', light: 'light' } as const satisfies Record<ThemeScheme, ThemeId>;
+export const THUMBNAIL_THEMES = { dark: 'void', light: 'light' } as const satisfies Record<
+  ThemeScheme,
+  ThemeId
+>;
 
 export type ThumbnailScheme = keyof typeof THUMBNAIL_THEMES;
 
 export const THUMBNAIL_SCHEMES = Object.keys(THUMBNAIL_THEMES) as ThumbnailScheme[];
 
 /** Where the thumbnail of a part is under the site root: `thumbs/dark/data-table.webp`. */
-export const thumbnailPath = (scheme: ThumbnailScheme, slug: string) => `thumbs/${scheme}/${slug}.webp`;
+export const thumbnailPath = (scheme: ThumbnailScheme, slug: string) =>
+  `thumbs/${scheme}/${slug}.webp`;

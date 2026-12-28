@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Count, Icon, IconButton, SearchField } from '@omniviewdev/kit';
 import type { NavFile, NavFilePage } from '../scripts/nav';
 import { Glyph } from './Glyph';
@@ -26,20 +35,29 @@ export type PartPlacement = {
 
 /** Where each part sits in the sidebar: its section, category and display name, with the glyphs of both. */
 export function indexNav(nav: NavFile): Map<string, PartPlacement> {
-  return new Map(nav.sections.flatMap((section) => section.categories.flatMap((category) => category.parts.map((entry) => [
-    entry.part,
-    {
-      section: section.label,
-      sectionId: section.id,
-      category: category.label,
-      categoryId: category.id,
-      categoryIcon: category.icon,
-      label: entry.label,
-      icon: entry.icon,
-      summary: entry.summary,
-      slug: entry.slug,
-    },
-  ] as const))));
+  return new Map(
+    nav.sections.flatMap((section) =>
+      section.categories.flatMap((category) =>
+        category.parts.map(
+          (entry) =>
+            [
+              entry.part,
+              {
+                section: section.label,
+                sectionId: section.id,
+                category: category.label,
+                categoryId: category.id,
+                categoryIcon: category.icon,
+                label: entry.label,
+                icon: entry.icon,
+                summary: entry.summary,
+                slug: entry.slug,
+              },
+            ] as const,
+        ),
+      ),
+    ),
+  );
 }
 
 // Which categories are open is remembered across visits. The rail and the drawer show the same state.
@@ -50,7 +68,9 @@ const openListeners = new Set<() => void>();
 function readOpen(): Set<string> {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(openKey) ?? '[]');
-    return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []);
+    return new Set(
+      Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
+    );
   } catch {
     return new Set();
   }
@@ -109,20 +129,43 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
   const searching = terms.length > 0;
   const placements = useMemo(() => indexNav(nav), [nav]);
   const activeCategory = part ? placements.get(part)?.categoryId : undefined;
-  const sections = nav.sections.map((section) => {
-    const pages = section.pages.filter((page) => !searching || terms.every((term) => searchKey(page.label).includes(term)));
-    return { ...section, pages, categories: section.categories.map((category) => {
-      const visible = category.parts.filter(({ hidden }) => !hidden);
-      const categoryKey = searchKey(category.label);
-      const matches = visible.filter((entry) => {
-        const nameKey = searchKey(entry.label) + searchKey(entry.part);
-        return terms.every((term) => nameKey.includes(term) || categoryKey.includes(term));
-      });
-      return { ...category, visible, matches };
-    }).filter(({ visible, matches }) => searching ? matches.length > 0 : visible.length > 0) };
-  }).filter(({ pages, categories }) => pages.length > 0 || categories.length > 0);
-  const total = nav.sections.reduce((sum, { pages, categories }) => sum + pages.length + categories.reduce((inner, { parts }) => inner + parts.filter(({ hidden }) => !hidden).length, 0), 0);
-  const matchCount = sections.reduce((sum, { pages, categories }) => sum + pages.length + categories.reduce((inner, { matches }) => inner + matches.length, 0), 0);
+  const sections = nav.sections
+    .map((section) => {
+      const pages = section.pages.filter(
+        (page) => !searching || terms.every((term) => searchKey(page.label).includes(term)),
+      );
+      return {
+        ...section,
+        pages,
+        categories: section.categories
+          .map((category) => {
+            const visible = category.parts.filter(({ hidden }) => !hidden);
+            const categoryKey = searchKey(category.label);
+            const matches = visible.filter((entry) => {
+              const nameKey = searchKey(entry.label) + searchKey(entry.part);
+              return terms.every((term) => nameKey.includes(term) || categoryKey.includes(term));
+            });
+            return { ...category, visible, matches };
+          })
+          .filter(({ visible, matches }) => (searching ? matches.length > 0 : visible.length > 0)),
+      };
+    })
+    .filter(({ pages, categories }) => pages.length > 0 || categories.length > 0);
+  const total = nav.sections.reduce(
+    (sum, { pages, categories }) =>
+      sum +
+      pages.length +
+      categories.reduce(
+        (inner, { parts }) => inner + parts.filter(({ hidden }) => !hidden).length,
+        0,
+      ),
+    0,
+  );
+  const matchCount = sections.reduce(
+    (sum, { pages, categories }) =>
+      sum + pages.length + categories.reduce((inner, { matches }) => inner + matches.length, 0),
+    0,
+  );
   const expanded = (id: string) => searching || open.has(id);
 
   // The current component's category opens when the component changes; every other category keeps its state.
@@ -152,17 +195,25 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
         }}
       />
       <p className="inline-status library-finder-status" role="status">
-        {total > 0 && (matchCount === 0 ? 'Nothing matches.' : searching ? `${matchCount} found` : '')}
+        {total > 0 &&
+          (matchCount === 0 ? 'Nothing matches.' : searching ? `${matchCount} found` : '')}
       </p>
       <div className="library-finder-results" ref={results}>
         {sections.map((section) => (
           <div className="library-finder-section" key={section.id}>
             <h2 className="eyebrow">{section.label}</h2>
             {section.pages.length > 0 && (
-              <ul className="library-finder-pages" role="list" aria-label={`${section.label} pages`}>
+              <ul
+                className="library-finder-pages"
+                role="list"
+                aria-label={`${section.label} pages`}
+              >
                 {section.pages.map((page) => (
                   <li key={page.id}>
-                    <PageLink to={pageHref(page)} aria-current={pageId === page.id ? 'page' : undefined}>
+                    <PageLink
+                      to={pageHref(page)}
+                      aria-current={pageId === page.id ? 'page' : undefined}
+                    >
                       <span>{page.label}</span>
                       {page.count !== undefined && <Count value={page.count} />}
                     </PageLink>
@@ -186,15 +237,30 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
                       onClick={() => setCategoryOpen(category.id, !isOpen)}
                     >
                       <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} />
-                      <span className="library-finder-glyph"><Glyph name={category.icon} /></span>
+                      <span className="library-finder-glyph">
+                        <Glyph name={category.icon} />
+                      </span>
                       <span className="library-finder-category">{category.label}</span>
                       <Count value={shown.length} />
                     </button>
                   </h3>
-                  <ul className="library-finder-links" id={listId} hidden={!isOpen} role="list" aria-label={category.label}>
-                    {shown.map((entry) => <li key={entry.part}>
-                      <PageLink to={componentPath(entry.slug)} aria-current={part === entry.part ? 'page' : undefined}>{entry.label}</PageLink>
-                    </li>)}
+                  <ul
+                    className="library-finder-links"
+                    id={listId}
+                    hidden={!isOpen}
+                    role="list"
+                    aria-label={category.label}
+                  >
+                    {shown.map((entry) => (
+                      <li key={entry.part}>
+                        <PageLink
+                          to={componentPath(entry.slug)}
+                          aria-current={part === entry.part ? 'page' : undefined}
+                        >
+                          {entry.label}
+                        </PageLink>
+                      </li>
+                    ))}
                   </ul>
                 </div>
               );
@@ -207,7 +273,11 @@ export function LibraryFinder({ nav, part, pageId, onSelect, heading }: FinderPr
 }
 
 export function ComponentRail(props: FinderProps) {
-  return <aside className="library-rail"><LibraryFinder {...props} /></aside>;
+  return (
+    <aside className="library-rail">
+      <LibraryFinder {...props} />
+    </aside>
+  );
 }
 
 /** Open the drawer on the current component. */
@@ -220,7 +290,12 @@ export function openNavDrawer(drawer: HTMLDialogElement | null) {
 }
 
 /** The same list opens from the header's navigation button when the rail is hidden. */
-export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & { drawer: RefObject<HTMLDialogElement | null>; footer?: ReactNode }) {
+export function NavDrawer({
+  drawer,
+  footer,
+  onSelect,
+  ...props
+}: FinderProps & { drawer: RefObject<HTMLDialogElement | null>; footer?: ReactNode }) {
   const dialogId = useId();
 
   useEffect(() => {
@@ -238,7 +313,12 @@ export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & 
       aria-labelledby={dialogId}
       onClickCapture={(event) => {
         // The current page's own link does not change the address or dispatch popstate.
-        if (isPlainClick(event) && event.target instanceof Element && event.target.closest('.library-finder a')) drawer.current?.close();
+        if (
+          isPlainClick(event) &&
+          event.target instanceof Element &&
+          event.target.closest('.library-finder a')
+        )
+          drawer.current?.close();
       }}
       onClick={(event) => {
         // A press on the backdrop is a press on the dialog itself.
@@ -248,12 +328,20 @@ export function NavDrawer({ drawer, footer, onSelect, ...props }: FinderProps & 
       <div className="library-finder-drawer">
         <header className="library-finder-heading">
           <h2 id={dialogId}>Omniview Kit</h2>
-          <IconButton icon="close" label="Close navigation" variant="ghost" onClick={() => drawer.current?.close()} />
+          <IconButton
+            icon="close"
+            label="Close navigation"
+            variant="ghost"
+            onClick={() => drawer.current?.close()}
+          />
         </header>
-        <LibraryFinder {...props} onSelect={(path) => {
-          drawer.current?.close();
-          onSelect(path);
-        }} />
+        <LibraryFinder
+          {...props}
+          onSelect={(path) => {
+            drawer.current?.close();
+            onSelect(path);
+          }}
+        />
         {footer}
       </div>
     </dialog>

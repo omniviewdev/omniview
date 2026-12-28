@@ -6,28 +6,42 @@ import { fail, type Data, type DataObject } from './data';
 const MOST_TESTS = 4;
 const TYPE_SET = 'types({ provider, type }), or a list of them';
 const NAMED_TYPE = 'one type: its text for your own, or types({ owner, provider, type })';
-const LINKED = 'a list of types, or { types, relationships, includeWeak }: your own as \'pools\', another plugin\'s as types({ owner, provider, type })';
+const LINKED =
+  "a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin's as types({ owner, provider, type })";
 
 /** Says what is wrong with `key` of one offer. */
 type Refuse = (key: string, sentence: string) => never;
 
-const refusing = (offer: string): Refuse => (key, sentence) => fail(`offer "${offer}": ${key}: ${sentence}`);
+const refusing =
+  (offer: string): Refuse =>
+  (key, sentence) =>
+    fail(`offer "${offer}": ${key}: ${sentence}`);
 
 const isList = (value: unknown): value is Data[] => Array.isArray(value);
 
 /** An object with no other member than `keys`: a member that nothing reads would be lost without a word. Where it is no object, `form` says what is written there. */
-function record(refuse: Refuse, value: unknown, key: string, form: string, keys?: readonly string[]): DataObject {
+function record(
+  refuse: Refuse,
+  value: unknown,
+  key: string,
+  form: string,
+  keys?: readonly string[],
+): DataObject {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return refuse(key, form);
   }
 
-  const unknown = keys && Object.keys(value).find(member => !keys.includes(member));
-  return unknown === undefined ? value as DataObject : refuse(`${key}.${unknown}`, 'unknown key');
+  const unknown = keys && Object.keys(value).find((member) => !keys.includes(member));
+  return unknown === undefined ? (value as DataObject) : refuse(`${key}.${unknown}`, 'unknown key');
 }
 
 /** A selector as the manifest writes it: the owner is for `linked`, which names the plugin that lends. */
 function selector(refuse: Refuse, ref: unknown, key: string): Data {
-  const { owner: _owner, ...rest } = record(refuse, ref, key, TYPE_SET, ['owner', 'provider', 'type']);
+  const { owner: _owner, ...rest } = record(refuse, ref, key, TYPE_SET, [
+    'owner',
+    'provider',
+    'type',
+  ]);
   return rest;
 }
 
@@ -36,11 +50,17 @@ function selectors(refuse: Refuse, set: unknown, key: string): Data {
     return selector(refuse, set, key);
   }
 
-  return set.length === 0 ? refuse(key, 'an empty list holds nowhere; leave the key out') : set.map(one => selector(refuse, one, key));
+  return set.length === 0
+    ? refuse(key, 'an empty list holds nowhere; leave the key out')
+    : set.map((one) => selector(refuse, one, key));
 }
 
 /** A type of `linked`: text is one of the plugin's own, a type value with an owner is one that the owner lends. */
-function named(refuse: Refuse, value: unknown, key: string): { readonly of?: string; readonly type: string } {
+function named(
+  refuse: Refuse,
+  value: unknown,
+  key: string,
+): { readonly of?: string; readonly type: string } {
   if (typeof value === 'string') {
     return { type: value };
   }
@@ -51,7 +71,12 @@ function named(refuse: Refuse, value: unknown, key: string): { readonly of?: str
   }
 
   record(refuse, value, key, NAMED_TYPE, ['owner', 'provider', 'type']);
-  return typeof owner === 'string' ? { of: owner, type } : refuse(key, `"${type}" is a type of another plugin: name it with types({ owner, provider, type })`);
+  return typeof owner === 'string'
+    ? { of: owner, type }
+    : refuse(
+        key,
+        `"${type}" is a type of another plugin: name it with types({ owner, provider, type })`,
+      );
 }
 
 function labelTest(refuse: Refuse, [label, value]: [string, Data]): DataObject {
@@ -60,11 +85,17 @@ function labelTest(refuse: Refuse, [label, value]: [string, Data]): DataObject {
   }
 
   const key = `when.labels.${label}`;
-  const form = 'write \'true\' for the value, or { exists: true } for any value';
-  return record(refuse, value, key, form, ['exists']).exists === true ? { label } : refuse(key, form);
+  const form = "write 'true' for the value, or { exists: true } for any value";
+  return record(refuse, value, key, form, ['exists']).exists === true
+    ? { label }
+    : refuse(key, form);
 }
 
-function factTest(refuse: Refuse, requests: readonly Data[], [field, value]: [string, Data]): DataObject {
+function factTest(
+  refuse: Refuse,
+  requests: readonly Data[],
+  [field, value]: [string, Data],
+): DataObject {
   const key = `when.facts.${field}`;
   if (!requests.includes(field)) {
     return refuse(key, `requests does not list "${field}"`);
@@ -74,7 +105,8 @@ function factTest(refuse: Refuse, requests: readonly Data[], [field, value]: [st
     return { field, equals: value };
   }
 
-  const list = 'a fact is tested for one value; what a list fact includes is written { includes: \'…\' }';
+  const list =
+    "a fact is tested for one value; what a list fact includes is written { includes: '…' }";
   const { includes } = record(refuse, value, key, list, ['includes']);
   return includes === undefined ? refuse(key, list) : { field, includes };
 }
@@ -85,9 +117,19 @@ function entries(refuse: Refuse, value: unknown, key: string): Array<[string, Da
 }
 
 /** The tests in the order the manifest writes them: `type` first, then `serves`, `linked`, `labels`, `facts`, each in the order written. */
-export function lowerWhen(offer: string, written: unknown, requests: readonly Data[]): DataObject[] {
+export function lowerWhen(
+  offer: string,
+  written: unknown,
+  requests: readonly Data[],
+): DataObject[] {
   const refuse = refusing(offer);
-  const when = record(refuse, written, 'when', 'one object, { type, serves, linked, labels, facts }', ['type', 'serves', 'linked', 'labels', 'facts']);
+  const when = record(
+    refuse,
+    written,
+    'when',
+    'one object, { type, serves, linked, labels, facts }',
+    ['type', 'serves', 'linked', 'labels', 'facts'],
+  );
   const out: DataObject[] = [];
   if (when.type !== undefined) {
     out.push({ type: selectors(refuse, when.type, 'when.type') });
@@ -103,22 +145,39 @@ export function lowerWhen(offer: string, written: unknown, requests: readonly Da
   }
 
   if (when.labels !== undefined) {
-    out.push(...entries(refuse, when.labels, 'when.labels').map(entry => labelTest(refuse, entry)));
+    out.push(
+      ...entries(refuse, when.labels, 'when.labels').map((entry) => labelTest(refuse, entry)),
+    );
   }
 
   if (when.facts !== undefined) {
-    out.push(...entries(refuse, when.facts, 'when.facts').map(entry => factTest(refuse, requests, entry)));
+    out.push(
+      ...entries(refuse, when.facts, 'when.facts').map((entry) =>
+        factTest(refuse, requests, entry),
+      ),
+    );
   }
 
   if (out.length === 0) {
     return refuse('when', 'it names no test; leave it out');
   }
 
-  return out.length > MOST_TESTS ? refuse('when', `at most ${String(MOST_TESTS)} tests, and this one makes ${String(out.length)}`) : out;
+  return out.length > MOST_TESTS
+    ? refuse(
+        'when',
+        `at most ${String(MOST_TESTS)} tests, and this one makes ${String(out.length)}`,
+      )
+    : out;
 }
 
 /** The key of `when` that a lowered test was written as. */
-export function writtenAs(test: { readonly type?: unknown; readonly serves?: unknown; readonly linked?: unknown; readonly label?: unknown; readonly field?: unknown }): string {
+export function writtenAs(test: {
+  readonly type?: unknown;
+  readonly serves?: unknown;
+  readonly linked?: unknown;
+  readonly label?: unknown;
+  readonly field?: unknown;
+}): string {
   if (typeof test.label === 'string') {
     return `when.labels.${test.label}`;
   }
@@ -127,12 +186,18 @@ export function writtenAs(test: { readonly type?: unknown; readonly serves?: unk
     return `when.facts.${test.field}`;
   }
 
-  return test.type !== undefined ? 'when.type' : test.serves !== undefined ? 'when.serves' : 'when.linked';
+  return test.type !== undefined
+    ? 'when.type'
+    : test.serves !== undefined
+      ? 'when.serves'
+      : 'when.linked';
 }
 
 export function lowerLinked(offer: string, linked: unknown): DataObject {
   const refuse = refusing(offer);
-  const written: DataObject = isList(linked) ? { types: linked } : record(refuse, linked, 'linked', LINKED);
+  const written: DataObject = isList(linked)
+    ? { types: linked }
+    : record(refuse, linked, 'linked', LINKED);
   // Without its list this is another form, `{ of, kinds }` above all, and the answer is the form to write, not its first unknown key.
   if (!isList(written.types)) {
     return refuse('linked', LINKED);
@@ -147,18 +212,21 @@ export function lowerLinked(offer: string, linked: unknown): DataObject {
   }
 
   const found = types.map((type, i) => named(refuse, type, `linked[${String(i)}]`));
-  const owners = new Set(found.map(one => one.of));
+  const owners = new Set(found.map((one) => one.of));
   if (owners.size > 1) {
     return refuse('linked', 'the types of one list are all your own, or all lent by one plugin');
   }
 
   const [of] = owners;
-  return { ...(of === undefined ? {} : { of }), kinds: found.map(one => one.type), ...rest };
+  return { ...(of === undefined ? {} : { of }), kinds: found.map((one) => one.type), ...rest };
 }
 
 export function lowerValue(offer: string, written: unknown): Data {
   const refuse = refusing(offer);
-  const value = record(refuse, written, 'value', '{ label: \'key\' } or { linked: type }', ['label', 'linked']);
+  const value = record(refuse, written, 'value', "{ label: 'key' } or { linked: type }", [
+    'label',
+    'linked',
+  ]);
   if (value.linked === undefined) {
     return value;
   }
