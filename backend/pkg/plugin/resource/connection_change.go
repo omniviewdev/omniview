@@ -232,6 +232,9 @@ func profileConnectionChanges(current, native []types.Connection, next desiredCo
 // and asked again later (listingPace).
 const listingTimeout = 30 * time.Second
 
+// listingStartWait is how long the start of a plugin waits for its first list, which the application's first window waits for.
+const listingStartWait = time.Second
+
 // A plugin that is asked again is given listingLonger times as long as the time before, and listingPatience times the first wait at most.
 const (
 	listingLonger   = 2

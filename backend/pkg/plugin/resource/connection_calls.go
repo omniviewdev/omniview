@@ -308,6 +308,8 @@ type profileLocks struct {
 	of map[string]*profileLock
 	// listingWait is how long a plugin has to say what its connections are under its lock; zero is [listingTimeout].
 	listingWait time.Duration
+	// startWait is how long the start of a plugin waits for its first list; zero is [listingStartWait].
+	startWait time.Duration
 }
 
 type profileLock struct {
