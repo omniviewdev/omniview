@@ -1,4 +1,4 @@
-// Which source was made of what was found with no address, kept where every window and the next start find it: the person typed the address, so no answer of a connection says it. Both are said by their keys, and nothing of the source is kept.
+// Which source was made of what was found, kept where every window and the next start find it: the address may be typed, or changed later, so no answer of a connection says it. Both are said by their keys, and nothing of the source is kept.
 const USED = 'ov.sources.used:';
 
 /** By what was found (`Found.key`), the source it became (`Source.key`). */

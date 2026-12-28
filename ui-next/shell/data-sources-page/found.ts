@@ -45,6 +45,9 @@ function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer
 
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
 
+/** Whether two addresses are one, however each is written. */
+export const samePlace = (one: string, other: string): boolean => placeOf(one) === placeOf(other);
+
 /** A row that was hidden here, and where it stood. */
 type Gone = { readonly at: number; readonly row: FoundSource };
 
