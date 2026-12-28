@@ -503,6 +503,73 @@ describe('connect', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
   });
 
+  it.each([
+    ['the answer was lost', () => new TypeError('Failed to fetch')],
+    ['the host said that it failed, and another start got through', () => wails(TIMED_OUT)],
+  ])('is connected where the list read after it says so, though %s', async (_name, refusal) => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(refusal());
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
+  it('stays cancelled for the person who took it back, though the connection is connected by another start', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(wails(envelope({ code: 'CANCELLED' })));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
+  it('keeps the answer of the start while a login is open, though the list says connected', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject(new TypeError('Failed to fetch'));
+    await flush();
+    world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'CONNECTED'), pending: 'login' }] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed' });
+  });
+
+  it('is connected for all that wait, where a login is started over during a start and that answer was lost', async () => {
+    const overs: Array<(error: Error) => void> = [];
+    const world = build({}, {
+      startOver: async () => new Promise((_resolve, reject) => {
+        overs.push(reject);
+      }),
+    });
+    const open: StateRecord = { ...record('main', 'Main', 'PENDING'), pending: 'login' };
+    await loadedWith(world, { acme: [open] });
+    const first = watch(world.store.connect('acme', 'main'));
+    const second = watch(world.store.startOver('acme', 'main'));
+    expect(overs).toHaveLength(1);
+
+    world.starts[0].reject(new Error('ended for the other'));
+    overs[0](new TypeError('Failed to fetch'));
+    for (let read = 1; read < 6; read += 1) {
+      await flush();
+      world.reads[read]?.resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    }
+
+    await flush();
+
+    expect([first.value(), second.value()]).toEqual([{ status: 'connected' }, { status: 'connected' }]);
+  });
+
   it('says that a start connected where the read after it fails, whatever the row said before', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] });

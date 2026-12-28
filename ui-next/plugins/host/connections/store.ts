@@ -457,6 +457,13 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
 
+  /**
+   * Connected is connected, whatever became of the start's own answer: it can be lost on the way, and another start can have got through. Not while a login is open, which is what a start over was to end, and not for a person who took the start
+   * back: nothing is opened for them.
+   */
+  const settled = (outcome: ConnectOutcome, row: HostConnection | undefined): ConnectOutcome =>
+    (row?.state === 'connected' && row.loggingIn !== true && !(outcome.status === 'failed' && outcome.cancelled === true) ? CONNECTED : outcome);
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string, how: How, prior: ReturnType<typeof rowOf>): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
@@ -489,7 +496,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const row = lists > before ? rowOf(plugin, key) : undefined;
     // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
     const isOld = outcome.status === 'failed' && outcome.cancelled === true && row?.state === prior?.state && row?.reason === prior?.reason;
-    return row?.reason === undefined || isOld ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
+    return row?.reason === undefined || isOld ? settled(outcome, row) : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');
