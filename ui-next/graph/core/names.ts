@@ -12,7 +12,12 @@ export type KindName = { readonly token: string; readonly name: string };
 export type LabelPlace = { readonly label: string; readonly start: number; readonly end: number };
 
 /** A piece of a statement as `tokensOf` reads it. */
-export type Token = { readonly kind: 'name' | 'open' | 'colon' | 'other'; readonly value: string; readonly start: number; readonly end: number };
+export type Token = {
+  readonly kind: 'name' | 'open' | 'colon' | 'other';
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+};
 
 // What the language's own lexer reads: a word starts with a letter or `_` and goes on with letters, digits and `_`; a name in backticks holds any character, a backtick written twice; a string is in single or double quotes with a backslash to
 // escape the next character; a comment is `//` to the end of the line or `/* */`.
@@ -42,7 +47,10 @@ function endOfString(text: string, start: number): number {
 }
 
 /** The name in backticks that starts at `start`, decoded, and where it ends; none when it is never closed. */
-function quotedAt(text: string, start: number): { readonly value: string; readonly end: number } | undefined {
+function quotedAt(
+  text: string,
+  start: number,
+): { readonly value: string; readonly end: number } | undefined {
   let value = '';
   let index = start + 1;
   while (index < text.length) {
@@ -88,7 +96,7 @@ export function tokensOf(text: string): readonly Token[] {
       continue;
     }
 
-    if (char === '\'' || char === '"') {
+    if (char === "'" || char === '"') {
       const end = endOfString(text, index);
       tokens.push({ kind: 'other', value: '', start: index, end });
       index = end;
@@ -98,7 +106,11 @@ export function tokensOf(text: string): readonly Token[] {
     if (char === '`') {
       const name = quotedAt(text, index);
       const end = name?.end ?? text.length;
-      tokens.push(name === undefined ? { kind: 'other', value: '', start: index, end } : { kind: 'name', value: name.value, start: index, end });
+      tokens.push(
+        name === undefined
+          ? { kind: 'other', value: '', start: index, end }
+          : { kind: 'name', value: name.value, start: index, end },
+      );
       index = end;
       continue;
     }
@@ -111,7 +123,12 @@ export function tokensOf(text: string): readonly Token[] {
     }
 
     const other = matchAt(NUMBER, text, index) ?? matchAt(PARAMETER, text, index) ?? char;
-    tokens.push({ kind: char === '(' ? 'open' : char === ':' ? 'colon' : 'other', value: other, start: index, end: index + other.length });
+    tokens.push({
+      kind: char === '(' ? 'open' : char === ':' ? 'colon' : 'other',
+      value: other,
+      start: index,
+      end: index + other.length,
+    });
     index += other.length;
   }
 
@@ -125,7 +142,9 @@ export function explainOf(text: string): boolean {
   }
 
   const first = tokensOf(text)[0];
-  return first?.kind === 'name' && text[first.start] !== '`' && first.value.toUpperCase() === 'EXPLAIN';
+  return (
+    first?.kind === 'name' && text[first.start] !== '`' && first.value.toUpperCase() === 'EXPLAIN'
+  );
 }
 
 /** The labels of the node patterns of a statement, in order: `(variable:Label …)`, the variable and what follows the label being optional. The types of relationships, the keys of a map, a string and a comment are not labels. */
@@ -148,7 +167,11 @@ export function labelsIn(text: string): readonly LabelPlace[] {
 }
 
 /** A label of a statement that is how the page names a kind and is no token of the history: what the statement says, the kinds the page gives that name (more than one when kinds share it, by token), and every place the label is written. */
-export type KindHint = { readonly label: string; readonly kinds: readonly KindName[]; readonly at: readonly LabelPlace[] };
+export type KindHint = {
+  readonly label: string;
+  readonly kinds: readonly KindName[];
+  readonly at: readonly LabelPlace[];
+};
 
 /**
  * The labels of the node patterns of a statement that equal, ignoring case, the name the page gives a kind, and are none of the tokens of the history: a token is what the history stores a kind under, and a label that is one is the history's own
@@ -165,7 +188,10 @@ export function kindHintsOf(text: string, kinds: readonly KindName[]): readonly 
     }
   }
 
-  const hints = new Map<string, { readonly label: string; readonly kinds: readonly KindName[]; readonly at: LabelPlace[] }>();
+  const hints = new Map<
+    string,
+    { readonly label: string; readonly kinds: readonly KindName[]; readonly at: LabelPlace[] }
+  >();
   for (const place of labelsIn(text)) {
     const held = hints.get(place.label);
     if (held !== undefined) {
@@ -175,7 +201,11 @@ export function kindHintsOf(text: string, kinds: readonly KindName[]): readonly 
 
     const sharing = tokens.has(place.label) ? undefined : named.get(place.label.toLowerCase());
     if (sharing !== undefined) {
-      hints.set(place.label, { label: place.label, kinds: [...sharing].sort((a, b) => (a.token < b.token ? -1 : a.token > b.token ? 1 : 0)), at: [place] });
+      hints.set(place.label, {
+        label: place.label,
+        kinds: [...sharing].sort((a, b) => (a.token < b.token ? -1 : a.token > b.token ? 1 : 0)),
+        at: [place],
+      });
     }
   }
 

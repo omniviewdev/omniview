@@ -36,7 +36,11 @@ test('series key is unambiguous: a value that spells the delimiters is not anoth
     agg.count(METRIC.LONG_FRAME_COUNT, 1, a);
   }
 
-  assert.deepEqual(agg.drain().map((p) => p.attrs), sets, 'each set keeps its own series and attributes');
+  assert.deepEqual(
+    agg.drain().map((p) => p.attrs),
+    sets,
+    'each set keeps its own series and attributes',
+  );
 });
 
 test('aggregates histograms and counters per series and drains deltas', () => {
@@ -56,7 +60,10 @@ test('aggregates histograms and counters per series and drains deltas', () => {
   assert.equal(h.sum, 7046);
   assert.equal(h.min, 3);
   assert.equal(h.max, 7000);
-  assert.equal(h.buckets!.reduce((a, b) => a + b, 0), 4);
+  assert.equal(
+    h.buckets!.reduce((a, b) => a + b, 0),
+    4,
+  );
   assert.equal(h.buckets![2], 2); // (2,5]
   assert.equal(h.buckets![h.buckets!.length - 1], 1); // +Inf
   assert.equal(h.endMs - h.startMs, 5000);
@@ -88,7 +95,10 @@ test('cardinality cap folds new series into one overflow series', () => {
 
 test('define adds plugin metrics but never replaces a host one', () => {
   const agg = new MetricAggregator({ clock: new FakeTime() });
-  assert.equal(agg.define('plugin.acme.x', { instrument: 'histogram', unit: 'ms', bounds: [1, 10] }), true);
+  assert.equal(
+    agg.define('plugin.acme.x', { instrument: 'histogram', unit: 'ms', bounds: [1, 10] }),
+    true,
+  );
   assert.equal(agg.define(METRIC.BINDING_DURATION, { instrument: 'counter', unit: '1' }), false);
   agg.histogram('plugin.acme.x', 5, {});
   assert.deepEqual(agg.drain()[0].buckets, [0, 1, 0]);
@@ -136,7 +146,11 @@ test('a histogram series keeps one exemplar per window: the slowest observation 
   assert.deepEqual(withExemplar.exemplar, { ...a, value: 50, atMs: withExemplar.exemplar!.atMs });
   assert.equal(withExemplar.count, 3, 'the exemplar does not change the aggregate');
   assert.equal(withExemplar.max, 900);
-  assert.equal(points.find((p) => p.attrs[ATTR.OP_DOMAIN] === 'plugin')!.exemplar, undefined, 'no observation named a trace');
+  assert.equal(
+    points.find((p) => p.attrs[ATTR.OP_DOMAIN] === 'plugin')!.exemplar,
+    undefined,
+    'no observation named a trace',
+  );
 
   // The next window starts with no exemplar.
   agg.histogram(METRIC.BINDING_DURATION, 5, attrs);

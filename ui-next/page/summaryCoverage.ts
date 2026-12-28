@@ -21,7 +21,11 @@ export function listSummaryCoverage(source: ListSource<unknown>): SummaryCoverag
  */
 export function filterListSummaryCoverage(source: ListFilterSource<unknown>): SummaryCoverage {
   const { access, received, enumeration } = source.filtering;
-  if (access !== 'readable' || received === 'none' || (source.rows.length === 0 && enumeration !== 'exhausted')) {
+  if (
+    access !== 'readable' ||
+    received === 'none' ||
+    (source.rows.length === 0 && enumeration !== 'exhausted')
+  ) {
     return 'hidden';
   }
 
@@ -38,5 +42,12 @@ export function hasSummary(summary: ListSummaryV1 | undefined): summary is ListS
   }
 
   const { stats, bar } = summary;
-  return (stats !== undefined && (!Array.isArray(stats) || stats.length > 0)) || (bar !== undefined && (typeof bar !== 'object' || bar === null || !Array.isArray(bar.parts) || bar.parts.length > 0));
+  return (
+    (stats !== undefined && (!Array.isArray(stats) || stats.length > 0)) ||
+    (bar !== undefined &&
+      (typeof bar !== 'object' ||
+        bar === null ||
+        !Array.isArray(bar.parts) ||
+        bar.parts.length > 0))
+  );
 }

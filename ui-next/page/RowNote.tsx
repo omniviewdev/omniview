@@ -24,7 +24,12 @@ export function RowNote({ state, title, meta, note }: RowNoteProps) {
     }
   }, []);
   const at = meta?.kind === 'age' ? meta.at : undefined;
-  const words = [state?.kind === 'status' ? state.label : '', title?.kind === 'text' ? title.text : '', at === undefined ? '' : new Date(at).toISOString(), note];
+  const words = [
+    state?.kind === 'status' ? state.label : '',
+    title?.kind === 'text' ? title.text : '',
+    at === undefined ? '' : new Date(at).toISOString(),
+    note,
+  ];
   const all = words.filter(Boolean).join('\n');
   const copy = async () => {
     try {
@@ -39,14 +44,31 @@ export function RowNote({ state, title, meta, note }: RowNoteProps) {
     <div ref={card} className={styles.card}>
       <div className={styles.head}>
         {state === undefined ? null : <CellView cell={state} />}
-        {title === undefined ? null : <Text>{title.kind === 'text' ? title.text : <CellView cell={title} />}</Text>}
+        {title === undefined ? null : (
+          <Text>{title.kind === 'text' ? title.text : <CellView cell={title} />}</Text>
+        )}
       </div>
-      {at === undefined ? null : <Text variant="caption" tone="muted"><CellView cell={{ kind: 'time', at }} /></Text>}
-      {note === '' ? null : <div className={styles.note} data-ov-selectable="">{note}</div>}
+      {at === undefined ? null : (
+        <Text variant="caption" tone="muted">
+          <CellView cell={{ kind: 'time', at }} />
+        </Text>
+      )}
+      {note === '' ? null : (
+        <div className={styles.note} data-ov-selectable="">
+          {note}
+        </div>
+      )}
       <Stack direction="row">
-        <Button variant="ghost" size="compact" icon="copy" onClick={() => {
-          void copy();
-        }}>{outcome?.of === all ? outcome.label : 'Copy'}</Button>
+        <Button
+          variant="ghost"
+          size="compact"
+          icon="copy"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          {outcome?.of === all ? outcome.label : 'Copy'}
+        </Button>
       </Stack>
     </div>
   );

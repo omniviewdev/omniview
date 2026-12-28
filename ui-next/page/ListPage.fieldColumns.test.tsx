@@ -6,14 +6,23 @@ import type { DataTableColumn, DataTableSort } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ListFilterDefinition,
+  ListFilterField,
+  ListFilterSource,
+  ListPageDefinition,
+  ListSource,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { createColumnLayoutStore, type ColumnLayoutBinding } from './columnLayout';
 import { fakeBackend } from './columnLayout/testing';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
 
 // What the table is handed, as the page hands it, and the kit's own table drawing it: DataView is the kit's, wrapped to say what it was given.
-type Table = { readonly columns?: ReadonlyArray<DataTableColumn<Item>>; readonly sort?: DataTableSort | undefined };
+type Table = {
+  readonly columns?: ReadonlyArray<DataTableColumn<Item>>;
+  readonly sort?: DataTableSort | undefined;
+};
 const probe = vi.hoisted(() => ({ tables: [] as unknown[] }));
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
   const kit = await importOriginal<typeof Kit>();
@@ -32,12 +41,18 @@ const tables = () => probe.tables as readonly Table[];
 const lastColumns = () => tables().at(-1)?.columns;
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 type Item = {
@@ -48,9 +63,19 @@ type Item = {
 };
 
 // By name: alpha, beta, gamma. By the team tag as text: blue (beta), green (gamma), red (alpha), so that a sort by it is not the order of the names.
-const alpha: Item = { key: 'a', name: 'alpha', tags: { team: 'red', app: 'web' }, notes: { owner: 'me' } };
+const alpha: Item = {
+  key: 'a',
+  name: 'alpha',
+  tags: { team: 'red', app: 'web' },
+  notes: { owner: 'me' },
+};
 const beta: Item = { key: 'b', name: 'beta', tags: { team: 'blue' }, notes: {} };
-const gamma: Item = { key: 'c', name: 'gamma', tags: { team: 'green', app: 'db', secret: 'x' }, notes: null };
+const gamma: Item = {
+  key: 'c',
+  name: 'gamma',
+  tags: { team: 'green', app: 'db', secret: 'x' },
+  notes: null,
+};
 const ITEMS: readonly Item[] = [gamma, alpha, beta];
 
 function* namesOf(map: Readonly<Record<string, string>>): Iterable<string> {
@@ -69,8 +94,12 @@ function tagField(): SpiedField {
     id: 'tags',
     label: 'Tags',
     kind: 'keyed',
-    keys: vi.fn((row: Item) => (row.tags === null ? null : { names: namesOf(row.tags), complete: true })),
-    read: vi.fn((row: Item, key: string) => (row.tags === null ? null : Object.hasOwn(row.tags, key) ? row.tags[key] : undefined)),
+    keys: vi.fn((row: Item) =>
+      row.tags === null ? null : { names: namesOf(row.tags), complete: true },
+    ),
+    read: vi.fn((row: Item, key: string) =>
+      row.tags === null ? null : Object.hasOwn(row.tags, key) ? row.tags[key] : undefined,
+    ),
     keyMode: (key: string) => (key === 'secret' ? 'hidden' : 'values'),
   };
   return field as SpiedField;
@@ -81,7 +110,8 @@ const noteField: ListFilterField<Item> = {
   label: 'Notes',
   kind: 'keyed',
   keys: (row) => (row.notes === null ? null : { names: namesOf(row.notes), complete: true }),
-  read: (row, key) => (row.notes === null ? null : Object.hasOwn(row.notes, key) ? row.notes[key] : undefined),
+  read: (row, key) =>
+    row.notes === null ? null : Object.hasOwn(row.notes, key) ? row.notes[key] : undefined,
   keyMode: () => 'presence',
 };
 
@@ -99,7 +129,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     sortKey: (row) => row.name,
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 100, cell: () => 'on', sortKey: () => 'on' },
-  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: () => 'open' },
+  {
+    id: 'actions',
+    header: 'Actions',
+    hideHeader: true,
+    fit: 'fixed',
+    width: 40,
+    cell: () => 'open',
+  },
 ];
 
 const definitionBase = {
@@ -116,10 +153,21 @@ const legacyDefinition: ListPageDefinition<Item> = definitionBase;
 let tags: SpiedField;
 let filterDefinition: ListFilterDefinition<Item>;
 
-const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
+const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+});
 const filterSource = (rows: readonly Item[] = ITEMS): ListFilterSource<Item> => ({
   ...source(rows),
-  filtering: { contextKey: 'items/east', access: 'readable', received: 'snapshot', enumeration: 'exhausted' },
+  filtering: {
+    contextKey: 'items/east',
+    access: 'readable',
+    received: 'snapshot',
+    enumeration: 'exhausted',
+  },
 });
 
 const SCOPE = 'type:acme/res:/items';
@@ -127,15 +175,30 @@ const stored = (columns: unknown) => ({ version: 1, lists: { [SCOPE]: { columns 
 
 function layoutOf(document: unknown) {
   const backend = fakeBackend(document);
-  const store = createColumnLayoutStore({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  const store = createColumnLayoutStore({
+    backend,
+    lifecycle: { onHide: () => () => undefined },
+    report: vi.fn(),
+  });
   store.activate();
   backend.answer();
   const binding: ColumnLayoutBinding = { store, scope: SCOPE };
   return { backend, binding };
 }
 
-const page = (binding: ColumnLayoutBinding | undefined, rows: readonly Item[] = ITEMS, memory?: PageMemory) => (
-  <ListPage kind="filter-list" definition={filterDefinition} source={filterSource(rows)} memory={memory} ownerKey="owner/items" columnLayout={binding} />
+const page = (
+  binding: ColumnLayoutBinding | undefined,
+  rows: readonly Item[] = ITEMS,
+  memory?: PageMemory,
+) => (
+  <ListPage
+    kind="filter-list"
+    definition={filterDefinition}
+    source={filterSource(rows)}
+    memory={memory}
+    ownerKey="owner/items"
+    columnLayout={binding}
+  />
 );
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
@@ -179,7 +242,13 @@ describe('ListPage: the field columns the person saved', () => {
     // By name: alpha, beta, gamma.
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
     const [alphaRow, betaRow, gammaRow] = bodyRows();
-    expect(cellsOf(alphaRow).map((entry) => entry.textContent)).toEqual(['alpha', 'on', 'red', '\u2713', 'open']);
+    expect(cellsOf(alphaRow).map((entry) => entry.textContent)).toEqual([
+      'alpha',
+      'on',
+      'red',
+      '\u2713',
+      'open',
+    ]);
     expect(within(cellsOf(betaRow)[3]).getByRole('img', { name: 'No value' })).toBeDefined();
     expect(within(cellsOf(gammaRow)[3]).getByRole('img', { name: /^Not available/ })).toBeDefined();
     expect(tags.keys).not.toHaveBeenCalled();
@@ -202,11 +271,19 @@ describe('ListPage: the field columns the person saved', () => {
     const { binding } = layoutOf(stored([...SAVED, { id: 'tags:secret' }, { id: 'gone:key' }]));
     render(page(binding));
     expect(headers()).toEqual(['Name', 'State', 'team', 'owner', 'Actions']);
-    expect(lastColumns()?.map((column) => column.id)).toEqual(['name', 'state', 'tags:team', 'notes:owner', 'actions']);
+    expect(lastColumns()?.map((column) => column.id)).toEqual([
+      'name',
+      'state',
+      'tags:team',
+      'notes:owner',
+      'actions',
+    ]);
   });
 
   it('are hidden when the person hid them, and the table keeps them in its columns so that the chooser can show them again', () => {
-    const { binding } = layoutOf(stored([{ id: 'name' }, { id: 'state' }, { id: 'tags:team', hidden: true }]));
+    const { binding } = layoutOf(
+      stored([{ id: 'name' }, { id: 'state' }, { id: 'tags:team', hidden: true }]),
+    );
     render(page(binding));
     expect(headers()).toEqual(['Name', 'State', 'Actions']);
     expect(lastColumns()?.map((column) => column.id)).toContain('tags:team');
@@ -237,7 +314,12 @@ describe('ListPage: a change of the rows with field columns on the screen', () =
     const { rerender } = render(page(binding));
     const columns = lastColumns();
     tags.keys.mockClear();
-    rerender(page(binding, ITEMS.map((row) => ({ ...row }))));
+    rerender(
+      page(
+        binding,
+        ITEMS.map((row) => ({ ...row })),
+      ),
+    );
     expect(lastColumns()).toBe(columns);
     expect(tags.keys).not.toHaveBeenCalled();
   });
@@ -249,7 +331,14 @@ describe('ListPage: a change of the rows with field columns on the screen', () =
     cell.mockClear();
     tags.read.mockClear();
     act(() => {
-      backend.remote(stored([{ id: 'name' }, { id: 'state' }, { id: 'tags:team', width: 180 }, { id: 'notes:owner' }]));
+      backend.remote(
+        stored([
+          { id: 'name' },
+          { id: 'state' },
+          { id: 'tags:team', width: 180 },
+          { id: 'notes:owner' },
+        ]),
+      );
     });
     expect(lastColumns()).toBe(columns);
     expect(cell).not.toHaveBeenCalled();
@@ -283,7 +372,14 @@ describe('ListPage: a change of the rows with field columns on the screen', () =
     });
     const after = lastColumns();
     expect(after).not.toBe(before);
-    expect(after?.map((column) => column.id)).toEqual(['name', 'state', 'tags:team', 'notes:owner', 'tags:app', 'actions']);
+    expect(after?.map((column) => column.id)).toEqual([
+      'name',
+      'state',
+      'tags:team',
+      'notes:owner',
+      'tags:app',
+      'actions',
+    ]);
     expect(after?.[2]).toBe(before?.[2]);
     expect(headers()).toEqual(['Name', 'State', 'team', 'owner', 'app', 'Actions']);
     expect(tags.keys).not.toHaveBeenCalled();
@@ -292,7 +388,9 @@ describe('ListPage: a change of the rows with field columns on the screen', () =
 
 describe('ListPage: the sort by a field column', () => {
   const press = (name: string) => {
-    fireEvent.click(within(screen.getByRole('columnheader', { name })).getByRole('button', { name }));
+    fireEvent.click(
+      within(screen.getByRole('columnheader', { name })).getByRole('button', { name }),
+    );
   };
 
   it('is a sort like any other: pressing the header sorts the rows by what the field reads, and the page remembers the choice', () => {
@@ -307,7 +405,7 @@ describe('ListPage: the sort by a field column', () => {
     expect(rowNames()).toEqual(['alpha', 'gamma', 'beta']);
   });
 
-  it('is kept from the person\'s last visit when the layout names its column, and is in force from the first frame', () => {
+  it("is kept from the person's last visit when the layout names its column, and is in force from the first frame", () => {
     const { binding } = layoutOf(stored(SAVED));
     const { memory } = memoryOf({ sort: { column: 'tags:team', direction: 'ascending' } });
     render(page(binding, ITEMS, memory));

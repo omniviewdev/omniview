@@ -38,7 +38,10 @@ export class FakeTime implements Clock, Timers {
     for (;;) {
       let next: [number, { at: number; fn: () => void; seq: number }] | undefined;
       for (const e of this.#timers) {
-        if (e[1].at <= target && (!next || e[1].at < next[1].at || (e[1].at === next[1].at && e[1].seq < next[1].seq))) {
+        if (
+          e[1].at <= target &&
+          (!next || e[1].at < next[1].at || (e[1].at === next[1].at && e[1].seq < next[1].seq))
+        ) {
           next = e;
         }
       }
@@ -98,7 +101,10 @@ export class FakeEnv implements PageEnv {
   readonly #listeners = new Map<string, Set<Listener>>();
   readonly #mutation = new Set<() => void>();
 
-  constructor(readonly time: FakeTime, opts: { perfObserverTypes?: readonly string[] } = {}) {
+  constructor(
+    readonly time: FakeTime,
+    opts: { perfObserverTypes?: readonly string[] } = {},
+  ) {
     if (opts.perfObserverTypes) {
       FakePerformanceObserver.reset(opts.perfObserverTypes);
       this.PerformanceObserver = FakePerformanceObserver;
@@ -194,18 +200,33 @@ export class FakeEnv implements PageEnv {
   }
 }
 
-export type Hist = { name: string; value: number; attrs: Attrs; exemplar?: { traceId: string; spanId: string } };
+export type Hist = {
+  name: string;
+  value: number;
+  attrs: Attrs;
+  exemplar?: { traceId: string; spanId: string };
+};
 
 export class RecordingRecorder implements Recorder {
   spans: SpanRecord[] = [];
   hist: Hist[] = [];
   counts: Hist[] = [];
-  events: Array<{ name: string; attrs: Attrs; local?: LocalFields; ctx?: { traceId: string; spanId: string } }> = [];
+  events: Array<{
+    name: string;
+    attrs: Attrs;
+    local?: LocalFields;
+    ctx?: { traceId: string; spanId: string };
+  }> = [];
   span(s: Omit<SpanRecord, 'kind'>): void {
     this.spans.push({ kind: 'span', ...s });
   }
 
-  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void {
+  histogram(
+    name: string,
+    value: number,
+    attrs: Attrs,
+    exemplar?: { traceId: string; spanId: string },
+  ): void {
     this.hist.push({ name, value, attrs, exemplar });
   }
 
@@ -213,12 +234,19 @@ export class RecordingRecorder implements Recorder {
     this.counts.push({ name, value: inc, attrs });
   }
 
-  event(name: string, attrs: Attrs, local?: LocalFields, ctx?: { traceId: string; spanId: string }): void {
+  event(
+    name: string,
+    attrs: Attrs,
+    local?: LocalFields,
+    ctx?: { traceId: string; spanId: string },
+  ): void {
     this.events.push({ name, attrs, local, ctx });
   }
 
   countOf(name: string, pred: (a: Attrs) => boolean = () => true): number {
-    return this.counts.filter((c) => c.name === name && pred(c.attrs)).reduce((s, c) => s + c.value, 0);
+    return this.counts
+      .filter((c) => c.name === name && pred(c.attrs))
+      .reduce((s, c) => s + c.value, 0);
   }
 }
 

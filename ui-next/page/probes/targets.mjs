@@ -36,7 +36,8 @@ export function compactList(record) {
   move('dvHeader', 0, -PAGE_RISE, 0, PAGE_RISE - bodyRise);
   move('dvBody', 0, -bodyRise, 0, bodyRise);
   for (const key of ['header', 'row', 'title', 'commands', 'cmd1']) move(key, 0, -PAGE_RISE);
-  for (const key of ['toolbar', 'searchInput']) move(key, searchX - rect(key)[0], controlsY - rect(key)[1], searchWidth - rect(key)[2]);
+  for (const key of ['toolbar', 'searchInput'])
+    move(key, searchX - rect(key)[0], controlsY - rect(key)[1], searchWidth - rect(key)[2]);
   move('searchIcon', searchX - rect('searchInput')[0], controlsY - rect('searchInput')[1]);
   for (const key of ['thead', 'tr0']) move(key, 0, -bodyRise);
   return next;
@@ -60,13 +61,37 @@ export const CHROME = [
   { name: 'commands', ref: 'commands', sel: lane, keys: 'ryh' },
   // Refresh: the mock's list draws it before an overflow (28 wide and an 8 px gap), so its left edge is 36 px further left than the page's.
   { name: 'refresh', ref: 'cmd1', sel: `${lane} button`, adjust: { x: 36 } },
-  { name: 'toolbar', ref: 'toolbar', sel: '[data-ov-block="toolbar"] > [role="group"]', rail: 'moves' },
+  {
+    name: 'toolbar',
+    ref: 'toolbar',
+    sel: '[data-ov-block="toolbar"] > [role="group"]',
+    rail: 'moves',
+  },
   { name: 'search', ref: 'searchInput', sel: 'input[type="search"]', flex: 'w', rail: 'moves' },
-  { name: 'searchIcon', ref: 'searchIcon', sel: '[data-ov-block="toolbar"] svg[data-ov-glyph="search"]', rail: 'moves' },
+  {
+    name: 'searchIcon',
+    ref: 'searchIcon',
+    sel: '[data-ov-block="toolbar"] svg[data-ov-glyph="search"]',
+    rail: 'moves',
+  },
   { name: 'thead', ref: 'thead', sel: 'thead', rail: 'shrinks', lane: true },
   { name: 'firstRow', ref: 'tr0', sel: 'tbody tr[data-ov-index]', rail: 'shrinks', lane: true },
-  { name: 'count', ref: 'cluster0', sel: '[data-ov-part="footer"] [data-ov-cluster="lead"]', keys: 'xyh', flex: 'w', rail: 'moves' },
-  { name: 'countText', ref: 'footerRuns.0', sel: '[data-ov-part="footer"] [data-ov-cluster="lead"]', kind: 'text', keys: 'xyh', rail: 'moves' },
+  {
+    name: 'count',
+    ref: 'cluster0',
+    sel: '[data-ov-part="footer"] [data-ov-cluster="lead"]',
+    keys: 'xyh',
+    flex: 'w',
+    rail: 'moves',
+  },
+  {
+    name: 'countText',
+    ref: 'footerRuns.0',
+    sel: '[data-ov-part="footer"] [data-ov-cluster="lead"]',
+    kind: 'text',
+    keys: 'xyh',
+    rail: 'moves',
+  },
 ];
 
 /** The vertical gaps around the shared controls line. */
@@ -80,8 +105,33 @@ export const GAPS = [
  * match), so a part that appears is a decision, not an accident.
  */
 export const ABSENT = [
-  { name: 'Create command', ref: 'cmd0', sel: `${lane} button`, count: 1, why: 'no Create on the page: the lane is Refresh alone (PX1, plan 1.2 tier C)' },
-  { name: 'overflow trigger', ref: 'cmd2', sel: `${lane} button[aria-haspopup]`, count: 0, why: 'no overflow on the page (PX1, plan 1.2 tier C)' },
-  { name: 'pickers', ref: 'facet0', sel: '[data-ov-block="toolbar"] > [role="group"] > *', count: 1, why: 'the toolbar is the search field alone: the pickers and the Columns chooser are later steps (plan 1.2)' },
-  { name: 'hidden-columns note', ref: 'cluster1', sel: '[data-ov-part="footer"] [data-ov-cluster="end"]', count: 0, why: 'the page omits the note (lead ruling 3, errata E6 pending)', only: '1030x720' },
+  {
+    name: 'Create command',
+    ref: 'cmd0',
+    sel: `${lane} button`,
+    count: 1,
+    why: 'no Create on the page: the lane is Refresh alone (PX1, plan 1.2 tier C)',
+  },
+  {
+    name: 'overflow trigger',
+    ref: 'cmd2',
+    sel: `${lane} button[aria-haspopup]`,
+    count: 0,
+    why: 'no overflow on the page (PX1, plan 1.2 tier C)',
+  },
+  {
+    name: 'pickers',
+    ref: 'facet0',
+    sel: '[data-ov-block="toolbar"] > [role="group"] > *',
+    count: 1,
+    why: 'the toolbar is the search field alone: the pickers and the Columns chooser are later steps (plan 1.2)',
+  },
+  {
+    name: 'hidden-columns note',
+    ref: 'cluster1',
+    sel: '[data-ov-part="footer"] [data-ov-cluster="end"]',
+    count: 0,
+    why: 'the page omits the note (lead ruling 3, errata E6 pending)',
+    only: '1030x720',
+  },
 ];

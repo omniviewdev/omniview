@@ -8,12 +8,20 @@ export type StayingPart = { readonly key: string; readonly node: ReactNode };
 const NONE: readonly string[] = [];
 
 /** `around` is what each part stands in; for one that is leaving it is given no content and no item. */
-export function Staying<Item extends StayingPart>({ items, around }: { readonly items: readonly Item[]; readonly around: (content: ReactNode, item: Item | undefined) => ReactNode }) {
+export function Staying<Item extends StayingPart>({
+  items,
+  around,
+}: {
+  readonly items: readonly Item[];
+  readonly around: (content: ReactNode, item: Item | undefined) => ReactNode;
+}) {
   const [keys, setKeys] = useState(NONE);
   const [leaving, setLeaving] = useState(NONE);
-  const now = items.map(item => item.key);
+  const now = items.map((item) => item.key);
   if (now.length !== keys.length || now.some((key, at) => key !== keys[at])) {
-    const gone = [...leaving, ...keys].filter((key, at, all) => !now.includes(key) && all.indexOf(key) === at);
+    const gone = [...leaving, ...keys].filter(
+      (key, at, all) => !now.includes(key) && all.indexOf(key) === at,
+    );
     setKeys(now);
     setLeaving(gone.length === 0 ? NONE : gone);
   }
@@ -29,10 +37,12 @@ export function Staying<Item extends StayingPart>({ items, around }: { readonly 
       clearTimeout(dropped);
     };
   }, [leaving]);
-  return <>
-    {[
-      ...items.map(item => <Fragment key={item.key}>{around(item.node, item)}</Fragment>),
-      ...leaving.map(key => <Fragment key={key}>{around(null, undefined)}</Fragment>),
-    ]}
-  </>;
+  return (
+    <>
+      {[
+        ...items.map((item) => <Fragment key={item.key}>{around(item.node, item)}</Fragment>),
+        ...leaving.map((key) => <Fragment key={key}>{around(null, undefined)}</Fragment>),
+      ]}
+    </>
+  );
 }

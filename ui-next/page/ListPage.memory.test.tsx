@@ -11,18 +11,30 @@ import { SCROLL_SETTLE_MS } from './useScrollMemory';
 // jsdom lays nothing out: the table's region gets the size a browser would give it, and the size of its content is the one a test says, so a position can be reached or not.
 let contentHeight = 2000;
 let contentWidth = 1117;
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? contentHeight : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? contentWidth : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? contentHeight : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? contentWidth : 0;
+  },
+});
 
 // What the list keeps of what the person chose in it, for the host to give back when the page is drawn again (H7: Back, Forward, a reload, a page the keep-alive cap let go): the sort (K3a,
 // `ListPage.sort.test.tsx`), the search they applied, and where the table is scrolled. The page is plugin-agnostic, so the tests are too: invented items.
@@ -31,11 +43,31 @@ type Item = { readonly key: string; readonly name: string; readonly state: strin
 const item = (key: string, name: string, state: string): Item => ({ key, name, state });
 
 // By name: alpha-one (Done), alpha-two (Failed), beta-one, beta-two and gamma (Running).
-const ITEMS: readonly Item[] = [item('a', 'gamma', 'Running'), item('b', 'alpha-two', 'Failed'), item('c', 'beta-one', 'Running'), item('d', 'alpha-one', 'Done'), item('e', 'beta-two', 'Running')];
+const ITEMS: readonly Item[] = [
+  item('a', 'gamma', 'Running'),
+  item('b', 'alpha-two', 'Failed'),
+  item('c', 'beta-one', 'Running'),
+  item('d', 'alpha-one', 'Done'),
+  item('e', 'beta-two', 'Running'),
+];
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
-  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name, sortKey: (row) => row.name },
-  { id: 'state', header: 'State', fit: 'fixed', width: 120, cell: (row) => row.state, sortKey: (row) => row.state },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    text: (row) => row.name,
+    cell: (row) => row.name,
+    sortKey: (row) => row.name,
+  },
+  {
+    id: 'state',
+    header: 'State',
+    fit: 'fixed',
+    width: 120,
+    cell: (row) => row.state,
+    sortKey: (row) => row.state,
+  },
 ];
 
 const definition: ListPageDefinition<Item> = {
@@ -48,11 +80,24 @@ const definition: ListPageDefinition<Item> = {
   defaultSort: { column: 'name', direction: 'ascending' },
 };
 
-const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
+const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows: ITEMS,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+  ...over,
+});
 
-const page = (memory?: PageMemory, over: Partial<ListSource<Item>> = {}) => <ListPage definition={definition} source={source(over)} memory={memory} />;
+const page = (memory?: PageMemory, over: Partial<ListSource<Item>> = {}) => (
+  <ListPage definition={definition} source={source(over)} memory={memory} />
+);
 
-const rowNames = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+const rowNames = () =>
+  within(screen.getByRole('table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const field = () => screen.getByRole('searchbox', { name: 'Search Items' });
 const region = () => screen.getByRole('region', { name: 'Items' });
 
@@ -144,7 +189,18 @@ describe('ListPage: what it keeps of the search', () => {
   });
 
   it('opens with no search when what the host gives back is not one: not text, too long to be a search, or nothing', () => {
-    for (const given of [{ search: 7 }, { search: ['beta'] }, { search: { text: 'beta' } }, { search: 'x'.repeat(5000) }, { search: null }, 'beta', 7, null, undefined, []]) {
+    for (const given of [
+      { search: 7 },
+      { search: ['beta'] },
+      { search: { text: 'beta' } },
+      { search: 'x'.repeat(5000) },
+      { search: null },
+      'beta',
+      7,
+      null,
+      undefined,
+      [],
+    ]) {
       const { unmount } = render(page(memoryOf(given).memory));
       expect(field()).toHaveValue('');
       expect(rowNames()).toHaveLength(5);
@@ -165,10 +221,17 @@ describe('ListPage: what it keeps of the search', () => {
 
 describe('ListPage: Clear filters', () => {
   it('takes the search out of what the page keeps, and leaves the sort and the position', () => {
-    const kept = memoryOf({ sort: { column: 'state', direction: 'descending' }, search: 'beta', scroll: { top: 40, left: 0 } });
+    const kept = memoryOf({
+      sort: { column: 'state', direction: 'descending' },
+      search: 'beta',
+      scroll: { top: 40, left: 0 },
+    });
     render(page(kept.memory));
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(kept.held()).toEqual({ sort: { column: 'state', direction: 'descending' }, scroll: { top: 40, left: 0 } });
+    expect(kept.held()).toEqual({
+      sort: { column: 'state', direction: 'descending' },
+      scroll: { top: 40, left: 0 },
+    });
     expect(field()).toHaveValue('');
     expect(rowNames()).toHaveLength(5);
   });
@@ -203,7 +266,9 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     render(page(kept.memory));
     scrollTo(120);
     expect(kept.writes).toEqual([]);
-    fireEvent.pointerDown(within(screen.getByRole('table')).getAllByRole('cell')[0] ?? document.body);
+    fireEvent.pointerDown(
+      within(screen.getByRole('table')).getAllByRole('cell')[0] ?? document.body,
+    );
     expect(kept.writes).toEqual([{ scroll: { top: 120, left: 0 } }]);
     settle(2 * SCROLL_SETTLE_MS);
     expect(kept.writes).toHaveLength(1);
@@ -226,7 +291,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect(kept.held()).toEqual({ scroll: { top: 33, left: 6 } });
   });
 
-  it('writes nothing for the scroll of what is not the list\'s table, and nothing when the page is left before the scrolling stopped', () => {
+  it("writes nothing for the scroll of what is not the list's table, and nothing when the page is left before the scrolling stopped", () => {
     const kept = memoryOf();
     const { unmount } = render(page(kept.memory));
     const other = document.createElement('div');
@@ -262,8 +327,19 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     const scoped = (received: 'none' | 'snapshot') => (
       <ListPage
         kind="filter-list"
-        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
-        source={{ ...source(), filtering: { contextKey: 'same', received, access: 'readable', enumeration: 'exhausted' } }}
+        definition={{
+          title: 'Items',
+          nouns: definition.nouns,
+          columns: COLUMNS,
+          lines: 1,
+          getRowKey: definition.getRowKey,
+          searchText: definition.searchText,
+          filters: { fields: [] },
+        }}
+        source={{
+          ...source(),
+          filtering: { contextKey: 'same', received, access: 'readable', enumeration: 'exhausted' },
+        }}
         memory={kept.memory}
       />
     );
@@ -280,15 +356,34 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
 
     scrollTo(122, 230);
     settle(SCROLL_SETTLE_MS);
-    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
+    expect(kept.writes).toEqual([
+      { scroll: { top: 120, left: 230 } },
+      { scroll: { top: 122, left: 230 } },
+    ]);
   });
 
   describe('the rows a stale list keeps', () => {
     const stale = (memory: PageMemory, access: 'readable' | 'stale') => (
       <ListPage
         kind="filter-list"
-        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
-        source={{ ...source(), filtering: { contextKey: 'same', received: 'snapshot', access, enumeration: access === 'stale' ? 'unknown' : 'exhausted' } }}
+        definition={{
+          title: 'Items',
+          nouns: definition.nouns,
+          columns: COLUMNS,
+          lines: 1,
+          getRowKey: definition.getRowKey,
+          searchText: definition.searchText,
+          filters: { fields: [] },
+        }}
+        source={{
+          ...source(),
+          filtering: {
+            contextKey: 'same',
+            received: 'snapshot',
+            access,
+            enumeration: access === 'stale' ? 'unknown' : 'exhausted',
+          },
+        }}
         memory={memory}
       />
     );
@@ -334,7 +429,9 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
   it('waits for the rows that are on their way: nothing is put back while the list loads, and it is when they arrive', () => {
     const memory = memoryOf({ scroll: { top: 400, left: 0 } }).memory;
     contentHeight = 0;
-    const { rerender } = render(page(memory, { state: { kind: 'loading' }, rows: [], complete: false }));
+    const { rerender } = render(
+      page(memory, { state: { kind: 'loading' }, rows: [], complete: false }),
+    );
     expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(region().scrollTop).toBe(0);
     contentHeight = 2000;
@@ -363,7 +460,21 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
   });
 
   it('puts nothing back for what is not a position: a negative offset, a text, not a number, a record with none, or nothing at all', () => {
-    for (const given of [{ scroll: { top: -5, left: 0 } }, { scroll: { top: 'far', left: 'x' } }, { scroll: { top: Number.NaN } }, { scroll: { top: Number.POSITIVE_INFINITY } }, { scroll: 'down' }, { scroll: 40 }, { scroll: [40] }, { scroll: {} }, { scroll: null }, [], 'scroll', null, undefined]) {
+    for (const given of [
+      { scroll: { top: -5, left: 0 } },
+      { scroll: { top: 'far', left: 'x' } },
+      { scroll: { top: Number.NaN } },
+      { scroll: { top: Number.POSITIVE_INFINITY } },
+      { scroll: 'down' },
+      { scroll: 40 },
+      { scroll: [40] },
+      { scroll: {} },
+      { scroll: null },
+      [],
+      'scroll',
+      null,
+      undefined,
+    ]) {
       const { unmount } = render(page(memoryOf(given).memory));
       expect(region().scrollTop).toBe(0);
       expect(region().scrollLeft).toBe(0);

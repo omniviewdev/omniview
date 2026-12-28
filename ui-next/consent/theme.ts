@@ -9,10 +9,18 @@ export function paintTheme(theme: unknown) {
     return;
   }
 
-  const { fixed, dark, light } = theme as { readonly fixed?: unknown; readonly dark?: unknown; readonly light?: unknown };
+  const { fixed, dark, light } = theme as {
+    readonly fixed?: unknown;
+    readonly dark?: unknown;
+    readonly light?: unknown;
+  };
   const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   const isSystem = dark !== undefined && light !== undefined;
-  const wanted = !isSystem ? fixed : window.matchMedia('(prefers-contrast: more)').matches ? `high-contrast-${scheme}` : { dark, light }[scheme];
+  const wanted = !isSystem
+    ? fixed
+    : window.matchMedia('(prefers-contrast: more)').matches
+      ? `high-contrast-${scheme}`
+      : { dark, light }[scheme];
   const known = THEMES.find(({ id }) => id === wanted);
   if (known !== undefined) {
     document.documentElement.setAttribute('data-ov-theme', known.id);

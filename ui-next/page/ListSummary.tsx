@@ -29,8 +29,12 @@ function Figures({ summary, title, nouns, coverage, loaded }: ListSummaryProps) 
   const { stats, columns, bar } = summary;
   return (
     <div className={styles.root} data-list-part="summary">
-      {drawn(stats) ? <StatStrip label={`${title} summary`} items={stats} columns={columns} /> : null}
-      {bar !== undefined && drawn(bar.parts) ? <StackBar label={bar.label} parts={bar.parts} max={bar.max} legend={bar.legend ?? 'row'} /> : null}
+      {drawn(stats) ? (
+        <StatStrip label={`${title} summary`} items={stats} columns={columns} />
+      ) : null}
+      {bar !== undefined && drawn(bar.parts) ? (
+        <StackBar label={bar.label} parts={bar.parts} max={bar.max} legend={bar.legend ?? 'row'} />
+      ) : null}
       {coverage === 'loaded' ? (
         <Text variant="caption" tone="muted" data-list-part="summary-coverage">
           {`Of the ${NUMBER.format(loaded)} ${loaded === 1 ? nouns.one : nouns.other} loaded so far`}
@@ -47,20 +51,24 @@ function Figures({ summary, title, nouns, coverage, loaded }: ListSummaryProps) 
  */
 export function ListSummary(props: ListSummaryProps) {
   return (
-    <PlacementBoundary placement={`${props.title}: its summary`} resetKey={props.summary} fallback={(retry) => (
-      <div className={styles.root} data-list-part="summary">
-        <Notice
-          tone="error"
-          live="alert"
-          title="The summary failed to display."
-          actions={
-            <Button variant="secondary" size="compact" onClick={retry}>
-              Retry
-            </Button>
-          }
-        />
-      </div>
-    )}>
+    <PlacementBoundary
+      placement={`${props.title}: its summary`}
+      resetKey={props.summary}
+      fallback={(retry) => (
+        <div className={styles.root} data-list-part="summary">
+          <Notice
+            tone="error"
+            live="alert"
+            title="The summary failed to display."
+            actions={
+              <Button variant="secondary" size="compact" onClick={retry}>
+                Retry
+              </Button>
+            }
+          />
+        </div>
+      )}
+    >
       <Figures {...props} />
     </PlacementBoundary>
   );

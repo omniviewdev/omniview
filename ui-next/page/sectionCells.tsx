@@ -1,7 +1,40 @@
-import { cellTip, CellView, HiddenValue, Link, MiddleEllipsis, MissingValue, PendingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
+import {
+  cellTip,
+  CellView,
+  HiddenValue,
+  Link,
+  MiddleEllipsis,
+  MissingValue,
+  PendingValue,
+  formatUnit,
+  type Cell,
+  type CellTag,
+  type DataTableAlign,
+  type DataTableColumn,
+  type KeyValueRow,
+  type LinkTarget,
+  type ListRow,
+  type TextRun,
+  KindTile,
+  isKindTileTone,
+  isIconName,
+} from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
-import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText, COLUMN_ROOM, HIDDEN_CELL, isRecord, ONE_LINE_ROWS, PENDING_CELL } from './sectionClip';
+import {
+  admitCell,
+  admitLinkTarget,
+  CELL_LIMITS,
+  type CellRefusal,
+} from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
+import {
+  clipCell,
+  clipText,
+  COLUMN_ROOM,
+  HIDDEN_CELL,
+  isRecord,
+  ONE_LINE_ROWS,
+  PENDING_CELL,
+} from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
@@ -52,7 +85,9 @@ function withoutBadLink(holder: unknown, kind: SectionKind): unknown {
   }
 
   dropped(kind, refusal);
-  return Object.freeze(Object.fromEntries(Object.entries(holder).filter(([member]) => member !== 'to')));
+  return Object.freeze(
+    Object.fromEntries(Object.entries(holder).filter(([member]) => member !== 'to')),
+  );
 }
 
 /**
@@ -70,7 +105,9 @@ function withoutBadLinks(cell: unknown, kind: SectionKind): unknown {
 
   if (cell.kind === 'tags' && Array.isArray(cell.items)) {
     const items = (cell.items as readonly unknown[]).map((item) => withoutBadLink(item, kind));
-    return items.every((item, index) => item === (cell.items as readonly unknown[])[index]) ? cell : Object.freeze({ ...cell, items: Object.freeze(items) });
+    return items.every((item, index) => item === (cell.items as readonly unknown[])[index])
+      ? cell
+      : Object.freeze({ ...cell, items: Object.freeze(items) });
   }
 
   return cell;
@@ -103,7 +140,13 @@ function snapshot(value: unknown, visits: Visits, depth = 0, role: Role = undefi
     throw new Fault('cap');
   }
 
-  if (value === null || value === undefined || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
     return value;
   }
 
@@ -118,7 +161,14 @@ function snapshot(value: unknown, visits: Visits, depth = 0, role: Role = undefi
 
     const items: unknown[] = [];
     for (let index = 0; index < value.length; index += 1) {
-      items.push(snapshot(member(value, String(index), role), visits, depth + 1, role === 'chips' ? 'chip' : role === 'target' ? 'target' : undefined));
+      items.push(
+        snapshot(
+          member(value, String(index), role),
+          visits,
+          depth + 1,
+          role === 'chips' ? 'chip' : role === 'target' ? 'target' : undefined,
+        ),
+      );
     }
 
     return Object.freeze(items);
@@ -139,7 +189,15 @@ function snapshot(value: unknown, visits: Visits, depth = 0, role: Role = undefi
   for (const name of names) {
     const inner = roleOfMember(role, kind, name);
     if (inner !== 'target' || role === 'target') {
-      entries.push([name, snapshot(member(value as Readonly<Record<string, unknown>>, name, role), visits, depth + 1, inner)]);
+      entries.push([
+        name,
+        snapshot(
+          member(value as Readonly<Record<string, unknown>>, name, role),
+          visits,
+          depth + 1,
+          inner,
+        ),
+      ]);
       continue;
     }
 
@@ -174,14 +232,22 @@ function roleOfMember(role: Role, kind: unknown, name: string): Role {
   }
 
   if (role === 'cell') {
-    return kind === 'tags' && name === 'items' ? 'chips' : kind === 'ref' && name === 'to' ? 'target' : undefined;
+    return kind === 'tags' && name === 'items'
+      ? 'chips'
+      : kind === 'ref' && name === 'to'
+        ? 'target'
+        : undefined;
   }
 
   return role === 'chip' && name === 'to' ? 'target' : undefined;
 }
 
 /** A member of a value as data, or, inside a link target, a fault when it is an accessor (a getter is not run and its value is not guessed at). */
-function member(object: Readonly<Record<string, unknown>> | readonly unknown[], name: string, role: Role): unknown {
+function member(
+  object: Readonly<Record<string, unknown>> | readonly unknown[],
+  name: string,
+  role: Role,
+): unknown {
   if (role === 'target') {
     const found = Object.getOwnPropertyDescriptor(object, name);
     if (found !== undefined && !('value' in found)) {
@@ -193,7 +259,10 @@ function member(object: Readonly<Record<string, unknown>> | readonly unknown[], 
 }
 
 /** A copy of a cell with the whole of `COPY.nodes` to spend on it, and the codes of the links it left out. */
-const copyOf = (value: unknown, role: Role = undefined): { readonly copy: unknown; readonly dropped: readonly CellRefusal[] } => {
+const copyOf = (
+  value: unknown,
+  role: Role = undefined,
+): { readonly copy: unknown; readonly dropped: readonly CellRefusal[] } => {
   const visits: Visits = { left: COPY.nodes, dropped: [] };
   return { copy: snapshot(value, visits, 0, role), dropped: visits.dropped };
 };
@@ -248,7 +317,8 @@ function admitted(value: unknown, kind: SectionKind, tail = 0): Cell | undefined
 }
 
 /** A cell the row may leave out: absent is none, and anything else is checked. */
-const optionalCell = (value: unknown, kind: SectionKind): Cell | undefined => (value === undefined ? undefined : admitted(value, kind));
+const optionalCell = (value: unknown, kind: SectionKind): Cell | undefined =>
+  value === undefined ? undefined : admitted(value, kind);
 
 /** The destination a plugin resolved, checked as a cell's `to` is. */
 function destination(value: unknown, kind: SectionKind): LinkTarget | undefined {
@@ -305,7 +375,8 @@ function requiredText(value: unknown, limit: number, kind: SectionKind, fallback
   return fallback;
 }
 
-const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === undefined ? <MissingValue name={missing} /> : <CellView cell={cell} />);
+const drawn = (cell: Cell | undefined, missing: string): ReactNode =>
+  cell === undefined ? <MissingValue name={missing} /> : <CellView cell={cell} />;
 
 /** The pairs of a key-value section. A refused value is a pair with no value, which the kit's list draws as the dash named for its label. A `text` cell is the row's own text, not `CellView`'s one clipped line: a value of this list (a selector, a command, an address) is read whole and wraps in its column. */
 /** What draws one of the host's own two values, told by what it is: nothing for any other, such as a plugin's cell that reads like one. */
@@ -335,19 +406,50 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
 
     if (typeof row === 'object' && row !== null && ONE_LINE_ROWS.has(row)) {
       // One line whatever the value is: a text is cut in the middle, and any other cell at its end.
-      const value = shown.kind === 'text'
-        ? <div className={shown.mono === true ? styles.code : styles.tail}><MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis></div>
-        : <div className={styles.line} data-ov-tip={shown.kind === 'status' && shown.tip === undefined ? shown.label : undefined}><CellView cell={shown} /></div>;
+      const value =
+        shown.kind === 'text' ? (
+          <div className={shown.mono === true ? styles.code : styles.tail}>
+            <MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis>
+          </div>
+        ) : (
+          <div
+            className={styles.line}
+            data-ov-tip={
+              shown.kind === 'status' && shown.tip === undefined ? shown.label : undefined
+            }
+          >
+            <CellView cell={shown} />
+          </div>
+        );
       return { id, label, value, wide };
     }
 
     if (shown.kind === 'text') {
-      return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
+      return {
+        id,
+        label,
+        value:
+          shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>,
+        mono: shown.mono,
+        wide,
+      };
     }
 
     // A reference is a name: its text is the list's to cut, in the middle.
     if (shown.kind === 'ref' && shown.tip === undefined) {
-      return { id, label, value: shown.to === undefined ? shown.text : <Link to={shown.to}><MiddleEllipsis>{shown.text}</MiddleEllipsis></Link>, wide };
+      return {
+        id,
+        label,
+        value:
+          shown.to === undefined ? (
+            shown.text
+          ) : (
+            <Link to={shown.to}>
+              <MiddleEllipsis>{shown.text}</MiddleEllipsis>
+            </Link>
+          ),
+        wide,
+      };
     }
 
     return { id, label, value: <CellView cell={shown} />, wide };
@@ -372,7 +474,10 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
 
   let bare = bareCells.get(cell);
   if (bare === undefined) {
-    bare = cell.kind === 'ref' ? { kind: 'ref', text: cell.text, ...(cell.tip === undefined ? {} : { tip: cell.tip }) } : { kind: 'tags', items: cell.items.map(bareTag) };
+    bare =
+      cell.kind === 'ref'
+        ? { kind: 'ref', text: cell.text, ...(cell.tip === undefined ? {} : { tip: cell.tip }) }
+        : { kind: 'tags', items: cell.items.map(bareTag) };
     bareCells.set(cell, bare);
   }
 
@@ -390,21 +495,31 @@ function tileOf(row: unknown): ReactNode {
 }
 
 function tileRead(tile: unknown): ReactNode {
-  const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
+  const icon =
+    typeof tile === 'object' && tile !== null
+      ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list')
+      : undefined;
   // A glyph that this host's kit does not have draws no tile: the row is said without it.
   if (icon === undefined || !isIconName(icon)) {
     return undefined;
   }
 
   const tone = own(tile, 'tone');
-  return <KindTile icon={icon} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
+  return (
+    <KindTile
+      icon={icon}
+      tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined}
+      size={20}
+    />
+  );
 }
 
 /** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
 export function listRows(rows: readonly unknown[]): readonly ListRow[] {
   return rows.map((row, index) => {
     const to = destination(own(row, 'to'), 'list');
-    const hold = (cell: Cell | undefined): Cell | undefined => (to === undefined ? cell : unlinked(cell));
+    const hold = (cell: Cell | undefined): Cell | undefined =>
+      to === undefined ? cell : unlinked(cell);
     const lead = optionalCell(own(row, 'lead'), 'list');
     const state = lead?.kind === 'status' || lead?.kind === 'finding' ? lead : undefined;
     if (lead !== undefined && state === undefined) {
@@ -416,16 +531,25 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
       icon: state === undefined ? tileOf(row) : <CellView cell={state} />,
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
-      title: ofTheHost(own(row, 'title')) ?? (heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title')),
+      title:
+        ofTheHost(own(row, 'title')) ??
+        (heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined
+          ? heading.text
+          : drawn(heading, 'No title')),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
-      meta: own(row, 'meta') === undefined ? undefined : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
+      meta:
+        own(row, 'meta') === undefined
+          ? undefined
+          : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
     const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     if (to !== undefined) {
       // The link lies over what stands before and after the words, and the pointer never reaches their own tips: the row's tip says all of them.
-      const said = [cells.tip, state && cellTip(state), meta && cellTip(meta)].filter(Boolean).join('\n');
+      const said = [cells.tip, state && cellTip(state), meta && cellTip(meta)]
+        .filter(Boolean)
+        .join('\n');
       return { ...cells, tip: said === '' ? undefined : said, to };
     }
 
@@ -437,7 +561,17 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
 
     const title = admitted(own(row, 'title'), 'list');
     const label = state?.kind === 'status' ? state.label : clipText(cells.id, CELL_LIMITS.word);
-    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
+    return {
+      ...cells,
+      panel: {
+        label,
+        content: (
+          <Suspense>
+            <RowNote state={state} title={title} meta={meta} note={note ?? ''} />
+          </Suspense>
+        ),
+      },
+    };
   });
 }
 
@@ -460,7 +594,9 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
   }
 
   if (cell.kind === 'bool') {
-    return [{ text: cell.value ? (cell.trueLabel ?? 'Yes') : (cell.falseLabel ?? 'No'), extra: 22 }];
+    return [
+      { text: cell.value ? (cell.trueLabel ?? 'Yes') : (cell.falseLabel ?? 'No'), extra: 22 },
+    ];
   }
 
   if (cell.kind === 'finding') {
@@ -468,7 +604,16 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
   }
 
   if (cell.kind === 'number') {
-    return [{ text: formatUnit(cell.value, cell.unit ?? 'none', cell.precision === undefined ? undefined : { precision: cell.precision }), font: 'mono' }];
+    return [
+      {
+        text: formatUnit(
+          cell.value,
+          cell.unit ?? 'none',
+          cell.precision === undefined ? undefined : { precision: cell.precision },
+        ),
+        font: 'mono',
+      },
+    ];
   }
 
   if (cell.kind === 'quantity') {
@@ -477,7 +622,12 @@ function runsOf(cell: Cell | undefined): string | readonly TextRun[] {
 
   // The first chip whole, with its edge, its glyph and the room of the `+N` that stands for the others.
   if (cell.kind === 'tags') {
-    return cell.items.slice(0, 1).map((tag) => ({ text: tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`, extra: 14 + (tag.icon === undefined ? 0 : 16) + (cell.items.length > 1 ? 28 : 0) }));
+    return cell.items
+      .slice(0, 1)
+      .map((tag) => ({
+        text: tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`,
+        extra: 14 + (tag.icon === undefined ? 0 : 16) + (cell.items.length > 1 ? 28 : 0),
+      }));
   }
 
   return cell.kind === 'age' ? '99d' : '';
@@ -493,7 +643,10 @@ const NOTHING_READ: Read = { cell: undefined, keep: 0 };
  * object is kept by the object; a row that is not (a table of strings) by its value, in a table that holds at most a section's rows. A function that throws is that cell's dash and its code in the log: it never takes the section with it. The
  * host cannot interrupt a function that is slow, so `cell` and `keepEnd` have to be cheap and pure (the contract says so). `keepEnd` is asked only for a text cell that was admitted.
  */
-function reader(cellOf: ((row: unknown) => unknown) | undefined, tailOf: ((row: unknown) => unknown) | undefined): (row: unknown) => Read {
+function reader(
+  cellOf: ((row: unknown) => unknown) | undefined,
+  tailOf: ((row: unknown) => unknown) | undefined,
+): (row: unknown) => Read {
   const byObject = new WeakMap<WeakKey, Read>();
   const byValue = new Map<unknown, Read>();
   const ask = (row: unknown): Read => {
@@ -542,7 +695,9 @@ function reader(cellOf: ((row: unknown) => unknown) | undefined, tailOf: ((row: 
 
 /** A column's function of a row, when the plugin gave one. */
 function functionOf(member: unknown): ((row: unknown) => unknown) | undefined {
-  return typeof member === 'function' ? (row) => Reflect.apply(member, undefined, [row]) : undefined;
+  return typeof member === 'function'
+    ? (row) => Reflect.apply(member, undefined, [row])
+    : undefined;
 }
 
 /**
@@ -555,7 +710,8 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
     const header = requiredText(own(column, 'header'), CELL_LIMITS.word, 'table', DASH);
     const width = own(column, 'width');
     const given = own(column, 'align');
-    const align: DataTableAlign | undefined = given === 'start' || given === 'end' ? given : undefined;
+    const align: DataTableAlign | undefined =
+      given === 'start' || given === 'end' ? given : undefined;
     const tail = functionOf(own(column, 'keepEnd'));
     const read = reader(functionOf(own(column, 'cell')), tail);
     const missing = `No ${header.toLowerCase()}`;
@@ -584,7 +740,8 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       );
     };
 
-    const room = typeof column === 'object' && column !== null ? COLUMN_ROOM.get(column) : undefined;
+    const room =
+      typeof column === 'object' && column !== null ? COLUMN_ROOM.get(column) : undefined;
     const shared = {
       id,
       header,
@@ -598,6 +755,8 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       return { ...shared, fit: 'id' };
     }
 
-    return typeof width === 'number' && Number.isFinite(width) && width > 0 ? { ...shared, fit: 'fixed', width } : { ...shared, fit: 'flex' };
+    return typeof width === 'number' && Number.isFinite(width) && width > 0
+      ? { ...shared, fit: 'fixed', width }
+      : { ...shared, fit: 'flex' };
   });
 }

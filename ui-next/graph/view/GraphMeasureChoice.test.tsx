@@ -47,7 +47,10 @@ it('leaves demand off until a person chooses, and starts and stops discovery by 
 
 it('keeps long names intact and treats measure IDs that match the commands as individual measures', () => {
   const name = 'Duration of the longest request over the last reporting interval';
-  const choices = [{ id: 'catalog', name }, { id: 'off', name: 'Rate' }];
+  const choices = [
+    { id: 'catalog', name },
+    { id: 'off', name: 'Rate' },
+  ];
   const { onChange, update } = mount('catalog', choices);
   fireEvent.click(screen.getByRole('button'));
   fireEvent.click(option(name));

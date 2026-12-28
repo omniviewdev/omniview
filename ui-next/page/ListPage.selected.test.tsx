@@ -7,12 +7,16 @@ import type { SelectedRows } from './selection';
 // What the list tells the host of its selection (`onSelected`): the rows that are checked, in the list's order, found from where the selection already knows them, and whether the rows may be acted on.
 
 type Item = { readonly key: string; readonly name: string };
-const items = (count: number): readonly Item[] => Array.from({ length: count }, (_, at) => ({ key: `k${at}`, name: `item-${at}` }));
+const items = (count: number): readonly Item[] =>
+  Array.from({ length: count }, (_, at) => ({ key: `k${at}`, name: `item-${at}` }));
 
 let keyReads = 0;
 const definition: ListPageDefinition<Item> = {
-  title: 'Items', nouns: { one: 'Item', other: 'Items' },
-  columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name }],
+  title: 'Items',
+  nouns: { one: 'Item', other: 'Items' },
+  columns: [
+    { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
+  ],
   lines: 1,
   getRowKey: (row) => {
     keyReads += 1;
@@ -21,11 +25,26 @@ const definition: ListPageDefinition<Item> = {
   searchText: (row) => row.name,
 };
 
-const source = (rows: readonly Item[], over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined, ...over });
-const selection = { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }], getRowIdentity: (row: Item) => row.name };
+const source = (rows: readonly Item[], over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+  ...over,
+});
+const selection = {
+  actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }],
+  getRowIdentity: (row: Item) => row.name,
+};
 
 /** What each call of `onSelected` was given, read at once: the count, whether the rows may be acted on, the names of the first rows asked for, and the key reads it cost to find them. */
-type Told = { readonly count: number; readonly ready: boolean; readonly names: readonly string[]; readonly keyReads: number };
+type Told = {
+  readonly count: number;
+  readonly ready: boolean;
+  readonly names: readonly string[];
+  readonly keyReads: number;
+};
 
 function drawn(rows: readonly Item[], over: Partial<ListSource<Item>> = {}, take = 20) {
   const told: Told[] = [];
@@ -42,7 +61,14 @@ function drawn(rows: readonly Item[], over: Partial<ListSource<Item>> = {}, take
     told.push({ count: selected.count, ready: selected.ready, names, keyReads: keyReads - before });
   };
 
-  const page = (next: readonly Item[], patch: Partial<ListSource<Item>> = over) => <ListPage definition={definition} source={source(next, patch)} selection={selection} onSelected={onSelected} />;
+  const page = (next: readonly Item[], patch: Partial<ListSource<Item>> = over) => (
+    <ListPage
+      definition={definition}
+      source={source(next, patch)}
+      selection={selection}
+      onSelected={onSelected}
+    />
+  );
   return { told, page, ...render(page(rows)) };
 }
 
@@ -70,7 +96,7 @@ describe('ListPage: what the host is told of the selection', () => {
     expect(told.at(-1)!.keyReads).toBeLessThan(10);
   });
 
-  it('gives the checked rows in the list\'s order, whatever the order they were checked in', () => {
+  it("gives the checked rows in the list's order, whatever the order they were checked in", () => {
     const { told } = drawn(items(10));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-7' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));

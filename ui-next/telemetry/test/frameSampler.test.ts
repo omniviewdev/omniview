@@ -4,12 +4,25 @@ import { FrameSampler } from '../frameSampler';
 import { ATTR, METRIC } from '../registry';
 import { FakeEnv, FakePerformanceObserver, FakeTime, RecordingRecorder } from './fakes';
 
-function setup(opts: { types?: readonly string[]; idleMs?: number; recorder?: RecordingRecorder; resolvePlugin?: (u: string) => string | undefined } = {}) {
+function setup(
+  opts: {
+    types?: readonly string[];
+    idleMs?: number;
+    recorder?: RecordingRecorder;
+    resolvePlugin?: (u: string) => string | undefined;
+  } = {},
+) {
   const time = new FakeTime();
   const env = new FakeEnv(time, { perfObserverTypes: opts.types });
   const rec = opts.recorder ?? new RecordingRecorder();
   let surface = 'logs';
-  const s = new FrameSampler({ env, recorder: rec, getSurface: () => surface, idleMs: opts.idleMs ?? 2000, resolvePlugin: opts.resolvePlugin });
+  const s = new FrameSampler({
+    env,
+    recorder: rec,
+    getSurface: () => surface,
+    idleMs: opts.idleMs ?? 2000,
+    resolvePlugin: opts.resolvePlugin,
+  });
   return { time, env, rec, s, setSurface: (v: string) => (surface = v) };
 }
 
@@ -22,12 +35,25 @@ test('records frame gaps while visible, focused and active; the first frame afte
   env.frame(16); // first tick: baseline only
   env.frame(17);
   env.frame(16);
-  assert.deepEqual(frames(rec).map((h) => h.value), [17, 16]);
-  assert.deepEqual(frames(rec)[0].attrs, { [ATTR.UI_SURFACE]: 'logs', [ATTR.MEASURE_SOURCE]: 'raf', [ATTR.REFRESH_CLASS]: 'unknown' });
+  assert.deepEqual(
+    frames(rec).map((h) => h.value),
+    [17, 16],
+  );
+  assert.deepEqual(frames(rec)[0].attrs, {
+    [ATTR.UI_SURFACE]: 'logs',
+    [ATTR.MEASURE_SOURCE]: 'raf',
+    [ATTR.REFRESH_CLASS]: 'unknown',
+  });
 });
 
 test('stable visible cadence labels both frame metrics without changing the fixed long frame threshold', () => {
-  for (const [hz, expected] of [[60, 'r60'], [90, 'r90-120'], [120, 'r90-120'], [144, 'r144+'], [30, 'unknown']] as const) {
+  for (const [hz, expected] of [
+    [60, 'r60'],
+    [90, 'r90-120'],
+    [120, 'r90-120'],
+    [144, 'r144+'],
+    [30, 'unknown'],
+  ] as const) {
     const { env, rec, s } = setup();
     s.start();
     for (let i = 0; i < 40; i++) {
@@ -38,7 +64,10 @@ test('stable visible cadence labels both frame metrics without changing the fixe
     env.frame(40);
     env.frame(51);
     assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT), 1);
-    assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.REFRESH_CLASS] === expected), 1);
+    assert.equal(
+      rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.REFRESH_CLASS] === expected),
+      1,
+    );
     s.stop();
   }
 });
@@ -96,7 +125,11 @@ test('stops when hidden or blurred and resumes on return', () => {
   s.noteActivity();
   env.frame(16);
   env.frame(16);
-  assert.deepEqual(frames(rec).map((h) => h.value), [16, 16], 'the hidden second is not a 1000 ms frame');
+  assert.deepEqual(
+    frames(rec).map((h) => h.value),
+    [16, 16],
+    'the hidden second is not a 1000 ms frame',
+  );
   env.isFocused = false;
   env.emit('window', 'blur');
   assert.equal(env.pendingRaf(), 0);
@@ -140,8 +173,14 @@ test('long frames (>50 ms) are counted by surface; suspensions are dropped', () 
   env.frame(120);
   s.noteActivity();
   env.frame(20_000); // a gap no hang explains: machine slept while "active"
-  assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.UI_SURFACE] === 'logs'), 1);
-  assert.equal(rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.UI_SURFACE] === 'graph'), 1);
+  assert.equal(
+    rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.UI_SURFACE] === 'logs'),
+    1,
+  );
+  assert.equal(
+    rec.countOf(METRIC.LONG_FRAME_COUNT, (a) => a[ATTR.UI_SURFACE] === 'graph'),
+    1,
+  );
   assert.equal(s.stats().droppedGaps, 1);
   assert.equal(s.stats().longFrames, 2);
 });
@@ -157,7 +196,14 @@ test('cost budget: a sampler over budget duty-cycles, then recovers', () => {
   };
 
   const env = new FakeEnv(time);
-  const s = new FrameSampler({ env, recorder: slow, getSurface: () => 'logs', idleMs: 1e9, dutyOnMs: 500, dutyOffMs: 2000 });
+  const s = new FrameSampler({
+    env,
+    recorder: slow,
+    getSurface: () => 'logs',
+    idleMs: 1e9,
+    dutyOnMs: 500,
+    dutyOffMs: 2000,
+  });
   s.start();
   for (let i = 0; i < 125; i++) {
     env.frame(16);
@@ -190,7 +236,14 @@ test('a stop during the duty-off phase does not keep a restarted sampler off', (
   };
 
   const env = new FakeEnv(time);
-  const s = new FrameSampler({ env, recorder: slow, getSurface: () => 'logs', idleMs: 1e9, dutyOnMs: 500, dutyOffMs: 2000 });
+  const s = new FrameSampler({
+    env,
+    recorder: slow,
+    getSurface: () => 'logs',
+    idleMs: 1e9,
+    dutyOnMs: 500,
+    dutyOffMs: 2000,
+  });
   s.start();
   for (let i = 0; i < 200 && env.pendingRaf(); i++) {
     env.frame(16);
@@ -225,19 +278,43 @@ test('Long Animation Frames (WebView2): long frames from LoAF with host-attribut
   env.frame(16);
   env.frame(90); // rAF sees it, LoAF reports it
   FakePerformanceObserver.deliver('long-animation-frame', [
-    { entryType: 'long-animation-frame', name: 'long-animation-frame', startTime: 0, duration: 90, scripts: [{ sourceURL: 'omniview-plugin://acme/assets/widgets.js', duration: 70 }, { sourceURL: 'wails://localhost/assets/index.js', duration: 10 }] },
-    { entryType: 'long-animation-frame', name: 'long-animation-frame', startTime: 0, duration: 60, scripts: [{ sourceURL: 'wails://localhost/assets/index.js', duration: 55 }] },
+    {
+      entryType: 'long-animation-frame',
+      name: 'long-animation-frame',
+      startTime: 0,
+      duration: 90,
+      scripts: [
+        { sourceURL: 'omniview-plugin://acme/assets/widgets.js', duration: 70 },
+        { sourceURL: 'wails://localhost/assets/index.js', duration: 10 },
+      ],
+    },
+    {
+      entryType: 'long-animation-frame',
+      name: 'long-animation-frame',
+      startTime: 0,
+      duration: 60,
+      scripts: [{ sourceURL: 'wails://localhost/assets/index.js', duration: 55 }],
+    },
     { entryType: 'long-animation-frame', name: 'long-animation-frame', startTime: 0, duration: 50 },
   ]);
   const longs = rec.counts.filter((c) => c.name === METRIC.LONG_FRAME_COUNT);
   assert.equal(longs.length, 2);
-  assert.deepEqual(longs.map((c) => c.attrs[ATTR.ATTRIBUTED_PLUGIN]), ['acme', 'host']);
+  assert.deepEqual(
+    longs.map((c) => c.attrs[ATTR.ATTRIBUTED_PLUGIN]),
+    ['acme', 'host'],
+  );
   assert.ok(longs.every((c) => c.attrs[ATTR.MEASURE_SOURCE] === 'loaf'));
   assert.ok(longs.every((c) => c.attrs[ATTR.REFRESH_CLASS] === 'unknown'));
   assert.equal(frames(rec).length, 1, 'frame histogram still from rAF');
   env.isVisible = false;
-  FakePerformanceObserver.deliver('long-animation-frame', [{ entryType: 'long-animation-frame', name: 'x', startTime: 0, duration: 500 }]);
-  assert.equal(rec.counts.filter((c) => c.name === METRIC.LONG_FRAME_COUNT).length, 2, 'hidden: ignored');
+  FakePerformanceObserver.deliver('long-animation-frame', [
+    { entryType: 'long-animation-frame', name: 'x', startTime: 0, duration: 500 },
+  ]);
+  assert.equal(
+    rec.counts.filter((c) => c.name === METRIC.LONG_FRAME_COUNT).length,
+    2,
+    'hidden: ignored',
+  );
 });
 
 test('stop removes every listener, observer and pending frame', () => {
@@ -252,7 +329,7 @@ test('stop removes every listener, observer and pending frame', () => {
   assert.equal(env.pendingRaf(), 0, 'activity after stop does nothing');
 });
 
-test('stop discards the self cost not yet drained: an off → on switch does not emit the earlier period\'s figure', () => {
+test("stop discards the self cost not yet drained: an off → on switch does not emit the earlier period's figure", () => {
   const { env, rec, s } = setup();
   s.start();
   env.frame(16);
@@ -263,14 +340,20 @@ test('stop discards the self cost not yet drained: an off → on switch does not
   assert.equal(rec.hist.filter((h) => h.name === METRIC.TELEMETRY_SELF).length, 0);
   env.frame(16);
   s.drainSelf();
-  assert.equal(rec.hist.filter((h) => h.name === METRIC.TELEMETRY_SELF).length, 1, 'the new period\'s ticks still report');
+  assert.equal(
+    rec.hist.filter((h) => h.name === METRIC.TELEMETRY_SELF).length,
+    1,
+    "the new period's ticks still report",
+  );
 });
 
 test('LoAF entries follow the rAF rule: ignored while blurred or idle, counted again on activity', () => {
   const { env, rec, s, time } = setup({ types: ['long-animation-frame'], idleMs: 2000 });
   s.start(); // activity at start
   const loaf = (startTime: number) => {
-    FakePerformanceObserver.deliver('long-animation-frame', [{ entryType: 'long-animation-frame', name: 'x', startTime, duration: 120 }]);
+    FakePerformanceObserver.deliver('long-animation-frame', [
+      { entryType: 'long-animation-frame', name: 'x', startTime, duration: 120 },
+    ]);
   };
 
   const longs = () => rec.countOf(METRIC.LONG_FRAME_COUNT);

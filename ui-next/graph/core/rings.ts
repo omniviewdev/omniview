@@ -1,7 +1,12 @@
 import type { CanvasEdge } from '@omniviewdev/kit';
 
 /** The kit places nodes on rings. Give it the distance in either direction from the busiest node, with distant neighbours together and the other components one ring beyond them. */
-export function ringsOf(centre: string | undefined, edges: ReadonlyArray<Pick<CanvasEdge, 'from' | 'to'>>, count: number, limit: number) {
+export function ringsOf(
+  centre: string | undefined,
+  edges: ReadonlyArray<Pick<CanvasEdge, 'from' | 'to'>>,
+  count: number,
+  limit: number,
+) {
   const neighbours = new Map<string, string[]>();
   const join = (a: string, b: string): void => {
     const others = neighbours.get(a);

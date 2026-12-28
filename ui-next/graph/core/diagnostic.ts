@@ -24,7 +24,15 @@ export function inWhole(diagnostic: GraphDiagnostic, within: Within): GraphDiagn
     ...diagnostic,
     line: line + above,
     column: line === 1 && column >= 1 ? column + before : column,
-    ...(endLine !== undefined && endLine >= 1 ? { endLine: endLine + above, endColumn: endLine === 1 && endColumn !== undefined && endColumn >= 1 ? endColumn + before : endColumn } : {}),
+    ...(endLine !== undefined && endLine >= 1
+      ? {
+          endLine: endLine + above,
+          endColumn:
+            endLine === 1 && endColumn !== undefined && endColumn >= 1
+              ? endColumn + before
+              : endColumn,
+        }
+      : {}),
   };
 }
 
@@ -71,7 +79,9 @@ export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly C
     return [];
   }
 
-  const message = diagnostic.code ? `${diagnostic.code}: ${diagnostic.message}` : diagnostic.message;
+  const message = diagnostic.code
+    ? `${diagnostic.code}: ${diagnostic.message}`
+    : diagnostic.message;
   const marker = { startLineNumber: diagnostic.line, severity: 'error', message } as const;
   if (diagnostic.column < 1) {
     return [{ ...marker, startColumn: 1, endColumn: Math.max(line.length, 1) + 1 }];
@@ -80,8 +90,19 @@ export function markersOf(diagnostic: GraphDiagnostic, sent: string): readonly C
   const start = utf16Column(line, diagnostic.column);
   const { endLine = 0, endColumn = 0 } = diagnostic;
   const lastLine = lines[endLine - 1];
-  if (lastLine !== undefined && endColumn > 0 && (endLine > diagnostic.line || (endLine === diagnostic.line && endColumn > diagnostic.column))) {
-    return [{ ...marker, startColumn: start, endLineNumber: endLine, endColumn: utf16Column(lastLine, endColumn) }];
+  if (
+    lastLine !== undefined &&
+    endColumn > 0 &&
+    (endLine > diagnostic.line || (endLine === diagnostic.line && endColumn > diagnostic.column))
+  ) {
+    return [
+      {
+        ...marker,
+        startColumn: start,
+        endLineNumber: endLine,
+        endColumn: utf16Column(lastLine, endColumn),
+      },
+    ];
   }
 
   const point = line.codePointAt(start - 1);

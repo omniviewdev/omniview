@@ -9,19 +9,35 @@ import type { PageMemory } from './memory';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // The sort of a list (K3a): the page holds the sort in force, seeded from the definition's `defaultSort`, and hands it to the kit's table, which does the sorting by the keys the columns declare.
 // The page is plugin-agnostic, so the tests are too: invented items. The source's order is NOT the order of any column, so a test can tell a sorted list from one that was left as it was, and the
 // ties of every column are in an order that is neither ascending nor descending by name.
-type Item = { readonly key: string; readonly name: string; readonly state: string; readonly count: number | undefined };
+type Item = {
+  readonly key: string;
+  readonly name: string;
+  readonly state: string;
+  readonly count: number | undefined;
+};
 
-const item = (key: string, name: string, state: string, count?: number): Item => ({ key, name, state, count });
+const item = (key: string, name: string, state: string, count?: number): Item => ({
+  key,
+  name,
+  state,
+  count,
+});
 
 // By name, naturally: alpha-one, alpha-two, beta-one, beta-two, gamma. By count as numbers: 3, 9, 10 (alpha-two), 10 (beta-two), then the one with none (as text 10 would come before 3).
 // By state as text: Done, Failed, then Running three times, in the source's order: gamma, beta-one, beta-two.
@@ -34,9 +50,32 @@ const ITEMS: readonly Item[] = [
 ];
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
-  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name, sortKey: (row) => row.name },
-  { id: 'state', header: 'State', fit: 'fixed', width: 120, cell: (row) => row.state, sortKey: (row) => row.state },
-  { id: 'count', header: 'Count', fit: 'fixed', width: 80, align: 'end', cell: (row) => (row.count === undefined ? '-' : String(row.count)), sortKey: (row) => row.count, sortKind: 'number' },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    text: (row) => row.name,
+    cell: (row) => row.name,
+    sortKey: (row) => row.name,
+  },
+  {
+    id: 'state',
+    header: 'State',
+    fit: 'fixed',
+    width: 120,
+    cell: (row) => row.state,
+    sortKey: (row) => row.state,
+  },
+  {
+    id: 'count',
+    header: 'Count',
+    fit: 'fixed',
+    width: 80,
+    align: 'end',
+    cell: (row) => (row.count === undefined ? '-' : String(row.count)),
+    sortKey: (row) => row.count,
+    sortKind: 'number',
+  },
   { id: 'note', header: 'Note', fit: 'fixed', width: 80, cell: () => 'note' },
 ];
 
@@ -50,17 +89,33 @@ const definition: ListPageDefinition<Item> = {
   defaultSort: { column: 'name', direction: 'ascending' },
 };
 
-const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
+const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows: ITEMS,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+  ...over,
+});
 
-const page = (over: Partial<ListSource<Item>> = {}, def: ListPageDefinition<Item> = definition, memory?: PageMemory) => <ListPage definition={def} source={source(over)} memory={memory} />;
+const page = (
+  over: Partial<ListSource<Item>> = {},
+  def: ListPageDefinition<Item> = definition,
+  memory?: PageMemory,
+) => <ListPage definition={def} source={source(over)} memory={memory} />;
 
-const rowNames = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
+const rowNames = () =>
+  within(screen.getByRole('table'))
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const header = (name: string) => screen.getByRole('columnheader', { name });
 const press = (name: string) => {
   fireEvent.click(within(header(name)).getByRole('button', { name }));
 };
 
-const marks = () => screen.getAllByRole('columnheader').map((cell) => cell.getAttribute('aria-sort'));
+const marks = () =>
+  screen.getAllByRole('columnheader').map((cell) => cell.getAttribute('aria-sort'));
 
 /** The page's memory as a host holds it: a value that a write replaces, and the writes in order. */
 function memoryOf(initial: unknown = null) {
@@ -90,11 +145,16 @@ describe('ListPage: a header that sorts, and one that does not', () => {
     render(page());
     const headers = screen.getAllByRole('columnheader');
     expect(headers.map((cell) => cell.textContent)).toEqual(['Name', 'State', 'Count', 'Note']);
-    expect(headers.map((cell) => within(cell).queryByRole('button') !== null)).toEqual([true, true, true, false]);
+    expect(headers.map((cell) => within(cell).queryByRole('button') !== null)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
     expect(marks()).toEqual(['ascending', 'none', 'none', null]);
   });
 
-  it('opens in the order of the definition\'s default sort, and says so in the header of that column', () => {
+  it("opens in the order of the definition's default sort, and says so in the header of that column", () => {
     render(page());
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
     expect(header('Name')).toHaveAttribute('aria-sort', 'ascending');
@@ -106,22 +166,26 @@ describe('ListPage: a header that sorts, and one that does not', () => {
     expect(marks()).toEqual(['none', 'none', 'descending', null]);
   });
 
-  it('opens in the source\'s own order, with every sortable header saying it is not the one, when the definition has no default sort (an old plugin)', () => {
+  it("opens in the source's own order, with every sortable header saying it is not the one, when the definition has no default sort (an old plugin)", () => {
     render(page({}, { ...definition, defaultSort: undefined }));
     expect(rowNames()).toEqual(['gamma', 'alpha-two', 'beta-one', 'alpha-one', 'beta-two']);
     expect(marks()).toEqual(['none', 'none', 'none', null]);
   });
 
-  it('draws no sort button, no aria-sort and the source\'s order when no column declares a key, as every list was drawn before (an old plugin)', () => {
+  it("draws no sort button, no aria-sort and the source's order when no column declares a key, as every list was drawn before (an old plugin)", () => {
     const plain = COLUMNS.map(({ sortKey: _key, sortKind: _kind, ...column }) => column);
     render(page({}, { ...definition, columns: plain, defaultSort: undefined }));
-    expect(screen.queryAllByRole('button').filter((button) => button.closest('thead') !== null)).toEqual([]);
+    expect(
+      screen.queryAllByRole('button').filter((button) => button.closest('thead') !== null),
+    ).toEqual([]);
     expect(marks()).toEqual([null, null, null, null]);
     expect(rowNames()).toEqual(['gamma', 'alpha-two', 'beta-one', 'alpha-one', 'beta-two']);
   });
 
-  it('ignores a default sort that names a column with no key, or no column, and draws the source\'s order: it is a hint, not a fault of the plugin\'s page', () => {
-    const { rerender } = render(page({}, { ...definition, defaultSort: { column: 'note', direction: 'ascending' } }));
+  it("ignores a default sort that names a column with no key, or no column, and draws the source's order: it is a hint, not a fault of the plugin's page", () => {
+    const { rerender } = render(
+      page({}, { ...definition, defaultSort: { column: 'note', direction: 'ascending' } }),
+    );
     expect(rowNames()).toEqual(['gamma', 'alpha-two', 'beta-one', 'alpha-one', 'beta-two']);
     expect(marks()).toEqual(['none', 'none', 'none', null]);
     rerender(page({}, { ...definition, defaultSort: { column: 'gone', direction: 'descending' } }));
@@ -129,7 +193,7 @@ describe('ListPage: a header that sorts, and one that does not', () => {
   });
 });
 
-describe('ListPage: pressing a header (the mock\'s rule: ascending first, then round and back, never a third state)', () => {
+describe("ListPage: pressing a header (the mock's rule: ascending first, then round and back, never a third state)", () => {
   it('sorts the column ascending on the first press, turns it round on the second and back on the third', () => {
     render(page({}, { ...definition, defaultSort: undefined }));
     press('Count');
@@ -161,14 +225,19 @@ describe('ListPage: pressing a header (the mock\'s rule: ascending first, then r
 
   it('draws the arrow of the direction in the header in force, and no arrow in the others', () => {
     render(page());
-    const arrows = () => screen.getAllByRole('columnheader').map((cell) => cell.querySelectorAll('svg').length);
+    const arrows = () =>
+      screen.getAllByRole('columnheader').map((cell) => cell.querySelectorAll('svg').length);
     expect(arrows()).toEqual([1, 0, 0, 0]);
     press('State');
     expect(arrows()).toEqual([0, 1, 0, 0]);
   });
 
   it('sorts numbers as numbers (9 before 10) and text in natural order (item-2 before item-10)', () => {
-    const rows = [item('x', 'item-10', 'B', 10), item('y', 'item-2', 'A', 2), item('z', 'item-1', 'C', 1)];
+    const rows = [
+      item('x', 'item-10', 'B', 10),
+      item('y', 'item-2', 'A', 2),
+      item('z', 'item-1', 'C', 1),
+    ];
     render(page({ rows }));
     expect(rowNames()).toEqual(['item-1', 'item-2', 'item-10']);
     press('Count');
@@ -185,7 +254,7 @@ describe('ListPage: pressing a header (the mock\'s rule: ascending first, then r
     expect(rowNames().at(-1)).toBe('alpha-one');
   });
 
-  it('keeps the rows that tie in the source\'s order, in both directions (a stable sort: the default order is the tie-breaker, not the order of the last press)', () => {
+  it("keeps the rows that tie in the source's order, in both directions (a stable sort: the default order is the tie-breaker, not the order of the last press)", () => {
     render(page({}, { ...definition, defaultSort: undefined }));
     press('State');
     // Running three times: gamma, beta-one, beta-two, the order the source gave them in
@@ -197,7 +266,7 @@ describe('ListPage: pressing a header (the mock\'s rule: ascending first, then r
     expect(rowNames()).toEqual(['gamma', 'beta-one', 'alpha-two', 'beta-two', 'alpha-one']);
   });
 
-  it('does not write to the rows the source gave it, or to the source\'s array', () => {
+  it("does not write to the rows the source gave it, or to the source's array", () => {
     const rows = Object.freeze([...ITEMS]);
     render(page({ rows }));
     press('Name');
@@ -232,7 +301,11 @@ describe('ListPage: the header is a keyboard control', () => {
     }
 
     const inHeader: string[] = [];
-    while (document.activeElement?.closest('thead') !== null && document.activeElement !== null && inHeader.length < 10) {
+    while (
+      document.activeElement?.closest('thead') !== null &&
+      document.activeElement !== null &&
+      inHeader.length < 10
+    ) {
       inHeader.push(document.activeElement.textContent ?? '');
       await user.tab();
     }
@@ -243,26 +316,44 @@ describe('ListPage: the header is a keyboard control', () => {
 
 describe('ListPage: the order follows the rows as they change (the mock re-sorts on every render, and holds nothing still)', () => {
   it('moves a row whose sort value changed to its new place and leaves every other row where it was', () => {
-    const { rerender } = render(page({}, { ...definition, defaultSort: { column: 'count', direction: 'ascending' } }));
+    const { rerender } = render(
+      page({}, { ...definition, defaultSort: { column: 'count', direction: 'ascending' } }),
+    );
     expect(rowNames()).toEqual(['gamma', 'beta-one', 'alpha-two', 'beta-two', 'alpha-one']);
     // beta-one goes from 9 to 11: it moves past the two tens; no other row changes its place relative to another
-    rerender(page({ rows: ITEMS.map((row) => (row.key === 'c' ? { ...row, count: 11 } : row)) }, { ...definition, defaultSort: { column: 'count', direction: 'ascending' } }));
+    rerender(
+      page(
+        { rows: ITEMS.map((row) => (row.key === 'c' ? { ...row, count: 11 } : row)) },
+        { ...definition, defaultSort: { column: 'count', direction: 'ascending' } },
+      ),
+    );
     expect(rowNames()).toEqual(['gamma', 'alpha-two', 'beta-two', 'beta-one', 'alpha-one']);
   });
 
   it('keeps the order when a value other than the sorted one changes', () => {
     const { rerender } = render(page());
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
-    rerender(page({ rows: ITEMS.map((row) => (row.key === 'a' ? { ...row, state: 'Failed', count: 99 } : row)) }));
+    rerender(
+      page({
+        rows: ITEMS.map((row) => (row.key === 'a' ? { ...row, state: 'Failed', count: 99 } : row)),
+      }),
+    );
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
   });
 
-  it('puts a row that arrives, and takes a row that goes, in the order in force, with the sort still the person\'s', () => {
+  it("puts a row that arrives, and takes a row that goes, in the order in force, with the sort still the person's", () => {
     const { rerender } = render(page());
     press('Name');
     expect(rowNames()).toEqual(['gamma', 'beta-two', 'beta-one', 'alpha-two', 'alpha-one']);
     rerender(page({ rows: [...ITEMS, item('f', 'delta', 'Done', 1)] }));
-    expect(rowNames()).toEqual(['gamma', 'delta', 'beta-two', 'beta-one', 'alpha-two', 'alpha-one']);
+    expect(rowNames()).toEqual([
+      'gamma',
+      'delta',
+      'beta-two',
+      'beta-one',
+      'alpha-two',
+      'alpha-one',
+    ]);
     expect(marks()).toEqual(['descending', 'none', 'none', null]);
     rerender(page({ rows: ITEMS.filter((row) => row.key !== 'a') }));
     expect(rowNames()).toEqual(['beta-two', 'beta-one', 'alpha-two', 'alpha-one']);
@@ -290,7 +381,7 @@ describe('ListPage: the order follows the rows as they change (the mock re-sorts
     expect(rowNames()).toEqual(['beta-two', 'beta-one']);
   });
 
-  it('keeps the table\'s header, with the sort in it, when a search leaves nothing', async () => {
+  it("keeps the table's header, with the sort in it, when a search leaves nothing", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(page());
     press('State');
@@ -302,7 +393,14 @@ describe('ListPage: the order follows the rows as they change (the mock re-sorts
 
 describe('ListPage: the work a press costs', () => {
   it('is one commit, with no work on the rows the list is made of: the search does not run again and the source is not asked again', () => {
-    const rows = Array.from({ length: 5000 }, (_, index) => item(`k${String(index)}`, `row-${String(index).padStart(4, '0')}`, index % 3 === 0 ? 'Running' : 'Failed', (index * 7919) % 1000));
+    const rows = Array.from({ length: 5000 }, (_, index) =>
+      item(
+        `k${String(index)}`,
+        `row-${String(index).padStart(4, '0')}`,
+        index % 3 === 0 ? 'Running' : 'Failed',
+        (index * 7919) % 1000,
+      ),
+    );
     const searched = vi.fn(definition.searchText);
     const counted: ListPageDefinition<Item> = { ...definition, searchText: searched };
     const kept = memoryOf({ search: 'row' });
@@ -327,8 +425,8 @@ describe('ListPage: the work a press costs', () => {
   });
 });
 
-describe('ListPage: what it keeps of the sort, for the host to give back (the tab\'s page state)', () => {
-  it('keeps nothing until the person chooses: the default is the definition\'s, and is not the page\'s to write down', () => {
+describe("ListPage: what it keeps of the sort, for the host to give back (the tab's page state)", () => {
+  it("keeps nothing until the person chooses: the default is the definition's, and is not the page's to write down", () => {
     const { writes } = (() => {
       const kept = memoryOf();
       render(page({}, definition, kept.memory));
@@ -365,7 +463,16 @@ describe('ListPage: what it keeps of the sort, for the host to give back (the ta
   });
 
   it('opens in the default when what the host gives back is not a sort of a column that sorts now', () => {
-    for (const given of ['text', 7, [], {}, { sort: 'name' }, { sort: { column: 'note', direction: 'ascending' } }, { sort: { column: 'gone', direction: 'descending' } }, { sort: { column: 'count', direction: 'up' } }]) {
+    for (const given of [
+      'text',
+      7,
+      [],
+      {},
+      { sort: 'name' },
+      { sort: { column: 'note', direction: 'ascending' } },
+      { sort: { column: 'gone', direction: 'descending' } },
+      { sort: { column: 'count', direction: 'up' } },
+    ]) {
       cleanup();
       render(page({}, definition, memoryOf(given).memory));
       expect(marks()).toEqual(['ascending', 'none', 'none', null]);
