@@ -380,7 +380,7 @@ func decodeObservedBody(session *sourceSession, member sourceMember) (resourcev2
 	if !session.transientLedger.reserve(member.transient) {
 		return resourcev2.Value{}, resourcev2.NewError("RESOURCE_LIMIT", "Observed resource decode exceeds host limits.")
 	}
-	body, err := decodeSourceBody(member)
+	body, err := decodeSourceBody(member, nil)
 	if err != nil {
 		session.transientLedger.release(member.transient)
 	}
