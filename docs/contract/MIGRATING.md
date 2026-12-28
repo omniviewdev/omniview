@@ -30,6 +30,28 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/ui-contribution@1`: a connection that waits for a login, and a start that is cancelled (host v0.37.1, in place)
+
+**What broke.** While a start waits for a login, `ConnectionV1.busy` is not set. When a person takes a start back, `ConnectionsHostV1.connect` answers with `cancelled: true`.
+
+**Why.** A page draws `busy` over `word`, which hid that the host waits for a login (`Logging in`). A start that a person took back is no error to tell them of.
+
+**Before.**
+
+    const connecting = connection.busy === 'connecting';
+    const result = await connections.connect(key);
+    if (!result.ok) showError(result.reason);
+
+**After.**
+
+    const connecting = connection.state === 'connecting';
+    const result = await connections.connect(key);
+    if (!result.ok && result.cancelled !== true) showError(result.reason);
+
+**Plugin changes.** Read `state` where a page reads `busy` alone to tell that a connection starts. Show no error for a result that is `cancelled`. To offer Cancel, call `connections.cancel(key)` where it is there: a 0.37.0 host has none.
+
+**First-party plugins.** None has to change: Kubernetes reads `state` beside `busy`, and `cancelled`, since 0.22.0.
+
 ### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
 
 **What broke.** The four builders, `targets`, `when` as a list, `useBinding({ of })` and `fill` on a menu action are gone. The majors stay: the owner approved the removal before the first stable release of these surfaces.
