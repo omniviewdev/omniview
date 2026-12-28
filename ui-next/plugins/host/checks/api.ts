@@ -5,7 +5,7 @@ import type { ApplyAllAnswer, ApplyAnswer, ChecksAnswer, CoverageAnswer, Explana
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { Row, SearchAnswer, SubjectAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import * as problems from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
-import { openExternal } from '../openExternal';
+import { openExternal } from '../../../shell/openExternal';
 
 /** The host's plugin id, under which its own actions are run. */
 const HOST = 'omniview';

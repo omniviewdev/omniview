@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT } from './api';
-import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
+import { PLUGIN_STOPPED } from './ends';
 import { COPIED_MS, createPortsStore, type PortsStore } from './PortsStore';
 import { fakePorts, session, settle, type FakePorts } from './testing';
 

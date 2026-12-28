@@ -1,7 +1,7 @@
 import { isIconName } from '@omniviewdev/kit';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { NOT_RUNNING, rowOf, STOP_WAITING, type Facts, type Forward } from './model';
-import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
+import { PLUGIN_STOPPED } from './ends';
 import { portsMenu, type PortsActions } from './portsMenu';
 
 // The row's context menu as data: the three actions of the row's buttons, in the same order and with the same words, each unavailable for the reason its button gives. Pure, so that its test can read it whole. The hook that gives the

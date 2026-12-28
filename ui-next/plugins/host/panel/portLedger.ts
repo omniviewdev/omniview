@@ -1,5 +1,5 @@
 import type { PortForwardEndReasonV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { endReasonOf, hasEnded, type EndFeed } from '../portEnds';
+import { endReasonOf, hasEnded, type EndFeed } from '../../../shell/panel/ports/ends';
 
 // The count a window keeps of the forwards it has started (PF2, `portForward.ts`): how many a plugin holds in a connection, and how many the window holds in all, so that neither passes its cap. The host keeps no such count: a
 // forward has no window owner (W-PF1), so the host cannot say how many this window started, and the count is the window's own, of the forwards started through the handles it gave its plugins. Another window counts its own, and so does

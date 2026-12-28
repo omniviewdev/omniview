@@ -16,7 +16,7 @@ import type { ExtensionSource } from './extensionContract';
 import { commandKey, commandsOf, noticeTitle, runChosen, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { opensLinked, commandActionOf } from './extensionDeclarations';
 import { evaluateExtensionFeature } from './extensionFeature';
-import { grantsOf } from '../requirement';
+import { grantsOf } from '../../loader/requirement';
 import { menuDestination, tabPlacementOf, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its

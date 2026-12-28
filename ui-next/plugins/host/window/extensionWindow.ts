@@ -1,7 +1,7 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { ExtensionAuthority, ExtensionSource, NotRunning } from '../extensions/extensionAuthority';
 import { declaredCapabilities, type InstalledPlugin } from './inventory';
-import { categoryGlyphOf } from '../rail';
+import { categoryGlyphOf } from '../../../shell/pluginRail';
 import type { PluginStore } from '../../loader/pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../loader/lifecycle';
 

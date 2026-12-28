@@ -3,7 +3,7 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
 import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { INVENTORY_KEY } from '../../plugins/host/window/useInstalledPlugins';
-import { windowViewFiles } from '../../plugins/host/viewFiles';
+import { windowViewFiles } from './viewFiles';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
 import type { SharedClient } from './sharedRegistry';

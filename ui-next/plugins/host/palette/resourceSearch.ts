@@ -13,7 +13,7 @@ import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/con
 import { askedPage, askedParams, objectOf, type PluginSource } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
-import { claimsDetail } from '../schemaPages/claims';
+import { claimsDetail } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from '../schemaPages/routes';
 import type { AskDiscard } from '../window/useViewNavigation';
 

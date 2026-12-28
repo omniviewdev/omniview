@@ -66,7 +66,7 @@ export type PluginTools = { readonly id: string; readonly tools: readonly ToolIn
  *
  * The ORDER of the list is the answer too (R2): a plugin's place in it is the place its tools take among the tools that tie in `order` (`visibleTools`), and the model keeps it for as long as the plugin is live. It is
  * not the order the plugins arrived in: a plugin that is listed ahead of the plugins already live takes its place ahead of them, whenever it arrived, and the same plugins listed in the same order give the same strip
- * whichever finished loading first. The host lists them in the order of its rail (`plugins/host/rail.ts`, `inRailOrder`). The tools of one plugin keep the order the plugin brought them in.
+ * whichever finished loading first. The host lists them in the order of its rail (`shell/pluginRail.ts`, `inRailOrder`). The tools of one plugin keep the order the plugin brought them in.
  *
  * One thing is not hidden (A21, widened by the lead's ruling): the sessions a plugin has in a tool of the HOST are `held` when it leaves, whatever their state. They stay listed and mounted until their tab
  * closes, whether the plugin is off or has come back, and nothing changes them. A session that was starting or running is ended with the same cause; one that had ended or failed on its own is kept AS IT

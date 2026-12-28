@@ -17,7 +17,7 @@ import { NO_ROUTE } from './route';
 const world = vi.hoisted(() => ({ open: vi.fn<(url: string) => Promise<void>>() }));
 
 // The window's way of opening an address is the runtime's `Browser`, which a test has no host for: the shared helper is a recorder.
-vi.mock('./openExternal', () => ({ openExternal: world.open }));
+vi.mock('../../shell/openExternal', () => ({ openExternal: world.open }));
 
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };

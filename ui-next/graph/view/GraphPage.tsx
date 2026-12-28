@@ -3,7 +3,7 @@ import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageProps } from '../../plugins/host/hostPages';
-import { usePageMemory } from '../../plugins/host/pageMemory';
+import { usePageMemory } from '../../shell/pageMemory';
 import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';

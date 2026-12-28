@@ -3,7 +3,7 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 // The credential service's binding is the host's own, not exported from the runtime that plugins import: it is imported by its path, as the Credentials page imports it (`shell/credentials-page/service.ts`).
 import * as CredentialService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
-import { openExternal } from '../openExternal';
+import { openExternal } from '../../../shell/openExternal';
 import { clearOffered } from './history';
 import { SIGN_IN_EVENTS, signInNoticeOf, signInThrough, type SignInNotice, type SignInResult, type SignInSource } from './signIn';
 import { failureOf } from './words';

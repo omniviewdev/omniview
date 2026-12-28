@@ -4,7 +4,7 @@ import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, loginActOf, type HostConnection, type RecentConnection } from './connections';
 import type { PluginEntry } from '../loader/pluginStore';
-import { fallbackGlyphOf, railOf } from './rail';
+import { fallbackGlyphOf, railOf } from '../../shell/pluginRail';
 
 // What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and
 // the connections used last, shown above them. The mock's Home lists the connections that are IN USE only (shell-page-home.js, `connectionsSection`: "idle ones never show") and stops at six; the person this slice is for could not find their

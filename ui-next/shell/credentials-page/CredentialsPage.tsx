@@ -2,7 +2,7 @@ import type { PageHeaderCommands } from '@omniviewdev/kit';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
-import { pageMemoryOf, usePageMemory } from '../../plugins/host/pageMemory';
+import { pageMemoryOf, usePageMemory } from '../pageMemory';
 import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';

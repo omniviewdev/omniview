@@ -8,7 +8,7 @@ import { SCROLL_SETTLE_MS } from '../../page/useScrollMemory';
 import { createTabsStore, Shell, type TabId, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { pageMemoryOf, usePageMemory } from './pageMemory';
+import { pageMemoryOf, usePageMemory } from '../../shell/pageMemory';
 import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 

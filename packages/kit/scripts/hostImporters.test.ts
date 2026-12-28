@@ -69,7 +69,7 @@ describe('the shell and the page are below the plugin host', () => {
 
   it('exempts no file that has stopped importing it, and exactly as many as recorded', () => {
     // Lower it with every removed line of excludeFiles; never add one.
-    expect(exempt.length, 'after a removal, lower this number; never add a line').toBe(42);
+    expect(exempt.length, 'after a removal, lower this number; never add a line').toBe(37);
     const present = exempt.map((file) => path.join(root, file)).filter((file) => existsSync(file));
     const found = lint({ rules: { [RULE]: guard?.rules?.[RULE] } }, present);
     const needless = exempt.filter((file) => !found.get(path.join(root, file))?.some((help) => help?.includes('below the plugin host')));
