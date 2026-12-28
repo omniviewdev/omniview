@@ -24,8 +24,8 @@ vi.mock('./localShell', async (importOriginal) => {
   return { ...original, localShellTarget: vi.fn(), localProfileTarget: vi.fn(), localHereTarget: vi.fn() };
 });
 
-// The terminal's window route gets Command K before the palette (docs/ui-next/status/T1.md,
-// decision 13). A real screen over a fake emulator proves it clears only the focused screen.
+// The terminal's window route gets Command K before the palette, as VS Code and JetBrains clear the
+// terminal with it. A real screen over a fake emulator proves it clears only the focused screen.
 
 const APPEARANCE: EngineAppearance = {
   theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },

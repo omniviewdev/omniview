@@ -6,7 +6,7 @@ import { boot, cloudPage, dest, doneId, hostPage, makeWorld, pageTabOf as tab, s
 const notJson = (() => 1) as unknown as Json;
 
 // The open model: where a destination lands (ch16 S26, S28, S63 to S65). Ported from the design lab's harness
-// (tests/shell-model-harness/R2Store/unit.cjs); docs/ui-next/status/S1a.md lists every case and what became of it.
+// (tests/shell-model-harness/R2Store/unit.cjs).
 
 const sound = (h: Harness) => {
   expect(checkInvariants(h.state())).toEqual([]); 

@@ -1,4 +1,4 @@
-// Reads the trials of run.mjs and applies the decision rule of docs/ui-next/status/1a.3.md EXACTLY as it was committed before any
+// Reads the trials of run.mjs and applies the row-layout decision rule EXACTLY as it was committed before any
 // measurement, with the lead's approved reading of B2 (B2a 16.7 ms kept; B2b 33.4 ms; B2c report-only; relative to the control C when C
 // itself exceeds 16.7 ms in an engine). Nothing here is tuned after seeing numbers; where the rule's text leaves a choice, the choice is
 // written next to the code that makes it and printed in the output.

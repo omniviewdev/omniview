@@ -1,4 +1,4 @@
-// Screenshots of the LogView examples for the status file (docs/ui-next/status/P1b-2.md), taken from the real `ui-next` parts page in WebKit at 1440 x 900, in the
+// Screenshots of the LogView examples for the status file, taken from the real `ui-next` parts page in WebKit at 1440 x 900, in the
 // page's default theme (void): streaming with follow-tail, a search with matches, a marker where the feed dropped lines, a failed stream with its cause.
 //
 //   node packages/kit/probes/log-shots.mjs            builds ui-next (or DIST=<dir>, an existing build), serves it, writes the PNGs

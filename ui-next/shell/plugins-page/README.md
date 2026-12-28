@@ -1,6 +1,6 @@
 # `ui-next/shell/plugins-page/`: Plugins
 
-The host's singleton Plugins tab (`host:plugins`) shows installed plugins and the public registry. The page is host code and does not depend on any particular plugin. See [PL1](../../../docs/ui-next/status/PL1.md) for the original inventory work.
+The host's singleton Plugins tab (`host:plugins`) shows installed plugins and the public registry. The page is host code and does not depend on any particular plugin.
 
 ## Using the page
 
@@ -52,4 +52,4 @@ The sidebar belongs to this page. The palette's Plugins command opens the tab.
 
 ## Lifecycle and evidence
 
-Enable saves the choice and reloads the plugin; saving the choice alone does not start it. Failures use host error classes, not raw plugin text. The uninstall confirmation names what the host retains. See [the registry status note](../../../docs/ui-next/status/plugin-page-registry.md) for shipped registry changes and verification.
+Enable saves the choice and reloads the plugin; saving the choice alone does not start it. Failures use host error classes, not raw plugin text. The uninstall confirmation names what the host retains.

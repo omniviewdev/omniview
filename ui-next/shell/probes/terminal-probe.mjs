@@ -1,4 +1,4 @@
-// Probes the Terminal tool in WebKit and Chromium (docs/ui-next/status/T1.md, and T2a for what the host's own shell states): the real host's window with NO plugin and a SYNTHETIC shell behind the real exec feed (terminal-fixture.tsx, which
+// Probes the Terminal tool in WebKit and Chromium: the real host's window with NO plugin and a SYNTHETIC shell behind the real exec feed (terminal-fixture.tsx, which
 // invents only the far end: the host's exec bindings, with its credit flow control, its typed end, its busy fact and its typed refusals), in a production build of the fixture (the measurements) and a development build (React's Profiler counts commits there). The emulator is the product's own, in its lazy chunk.
 //
 //   node ui-next/shell/probes/terminal-probe.mjs      builds the fixture twice, once for the processes of a shard that share BUILD_CACHE, serves it, probes it in WebKit and Chromium at 1440 x 900 and 1280 x 800
@@ -8,9 +8,9 @@
 //   NEGATIVE_CONTROL=<name>   perturb the page so ONE assertion must fail, in the section it belongs to; "detected" and exit 0 when only that assertion failed, "NOT DETECTED" or "failed another assertion" and exit 1 when not
 //   ASSERTION_OFF=<regex>     drops the failures whose name matches, as if the assertion were not there: the control of it must then print NOT DETECTED (the proof that it trips that assertion and no other)
 //   SCREEN_READER=on          turn the Terminal's screen reader mode on right after each terminal starts, through its palette command and by the keyboard as a person does, so that a section measures a terminal with the mode on:
-//                             `SECTIONS=flood,hidden,idle,commits SCREEN_READER=on` is what the mode costs (docs/ui-next/status/T1.md section 16). Every other section is written for the mode off.
+//                             `SECTIONS=flood,hidden,idle,commits SCREEN_READER=on` is what the mode costs. Every other section is written for the mode off.
 //   CPU_SLOWDOWN=<n>          Chromium, section `hidden` only, for a PROOF and never for CI (no unit sets it): the page's main thread runs n times slower (`Emulation.setCPUThrottlingRate`), so that a laptop reads what a shared runner reads and a
-//                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden` (docs/ui-next/status/PT2/red-terminal.txt). The section's notes say when it is on.
+//                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden`. The section's notes say when it is on.
 //
 // #698 item 18 (terminal-accessible.mjs, which has its own header): PART=accessible runs the section accessible-view (a keyboard opens a read only text of the buffer, its text with wrapped rows joined, axe, Escape returns the keyboard), through terminal-accessible-probe.mjs; its controls are accessible-editable, accessible-escape-swallowed, accessible-rows-not-joined and accessible-unlabelled.
 // T3a (terminal-find.mjs, which has its own header): PART=find-a|find-b|find-c|find-d run the sections of find in the scrollback (find-open, find-count, find-keys, find-lazy, find-replay, find-idle, find-cap, find-axe), the context
@@ -35,7 +35,7 @@
 //              with a size between the keys and each frame taking another time to arrive: by the host's own records every frame was applied, in the order it was sent, and the shell's size is the emulator's (order.echo), and a frame is
 //              sent at once, while the one before it has not been applied (order.nowait)
 //   bundle     the emulator costs nothing until the first terminal: not in the entry chunk or the entry stylesheet (bundle.entry), not requested before (bundle.lazy), requested after (bundle.fetched)
-//   hidden     a hidden terminal goes on reading, parsing and acknowledging, so that its shell is never stalled by the view, and draws nothing of the page's (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): the first acknowledgement is
+//   hidden     a hidden terminal goes on reading, parsing and acknowledging, so that its shell is never stalled by the view, and draws nothing of the page's: the first acknowledgement is
 //              made with the process (flow.on); the shell writes 2 MB and then 20 MB while the panel is hidden, and every byte is delivered, parsed and acknowledged (flow.hidden), the emulator is given every byte in order (hidden.drain), no
 //              byte is acknowledged before it was parsed (flow.paced), in a number of frames that follows from the bytes (hidden.frames) and in callbacks of bounded number, total time and length, and in no task that is long (hidden.work; the browser counts long tasks in Chromium alone); the page's own document is not
 //              touched and xterm's own changes are bounded (hidden.draws); once everything was taken in it is at rest: no frame, no timer, no change of the document (hidden.rest)
@@ -47,7 +47,7 @@
 //   paint      what is PAINTED, read from the pixels of a screenshot: no frame around the screen while the emulator has the keyboard, its caret is the focus indicator (paint.ring, paint.caret); no scrollbar at rest or over a screen that
 //              does not scroll (scrollbar.rest), a thin one while scrolling (scrollbar.thin) that goes away again once the wheel stops and the pointer leaves (scrollbar.hides)
 //   axe        axe-core: no violation for the running terminal, the empty tool, the ended terminal, the question and the terminal whose shell could not be started (axe.unavailable)
-//   screenreader       the Terminal's screen reader mode (docs/ui-next/status/T1.md section 16), in the DOM renderer, where the printed lines are in the page and are hidden from the accessibility tree until the mode is on: turned on and off
+//   screenreader       the Terminal's screen reader mode, in the DOM renderer, where the printed lines are in the page and are hidden from the accessibility tree until the mode is on: turned on and off
 //              through the palette command by the keyboard alone, the screen's accessibility snapshot holds a known line, and a later one, while it is on (screenreader.tree) and holds neither before it was turned on and after it was
 //              turned off (screenreader.tree-off); the input's name starts with Terminal and the words it is described by say what the mode is and how to change it, in both states (screenreader.words); the result is announced once
 //              for each change through the window's polite live region, when no modal dialog owns the window (screenreader.announce); axe finds nothing in the running terminal with the mode on and with it off (screenreader.axe)
@@ -135,7 +135,7 @@ const CONTROLS = {
   'leaky-heap': { assertion: 'memory.heap', section: 'memory', engines: ['chromium'], query: 'control=leaky-heap' },
   // The memory is measured of a terminal that did not take the flood in: the page acknowledges every byte twice, so what it acknowledged is not what it was given (the cap and the heap are right).
   'memory-undrained': { assertion: 'memory.drained', section: 'memory', engines: ['chromium'], query: 'control=ack-double' },
-  // The screen reader switch (docs/ui-next/status/T1.md section 16). An emulator that is never put in the mode the window says it is in (the lines are not in the accessibility tree while the store, the description and the announcement all
+  // The screen reader switch. An emulator that is never put in the mode the window says it is in (the lines are not in the accessibility tree while the store, the description and the announcement all
   // say they are), and one that is put in it and never taken out.
   'reader-claims': { assertion: 'screenreader.tree', section: 'screenreader', engines: ['chromium'], query: 'control=reader-claims' },
   'reader-stuck': { assertion: 'screenreader.tree-off', section: 'screenreader', engines: ['chromium'], query: 'control=reader-stuck' },
@@ -148,7 +148,7 @@ const CONTROLS = {
   // The work a hidden panel and an idle terminal must not do, with the mode on: a frame loop that runs while the panel is hidden, and an interval started once the terminal is idle.
   'reader-hidden-frames': { assertion: 'screenreader.hidden', section: 'screenreader-cost', engines: ['chromium'], stage: 'rest', after: (page) => page.evaluate(() => { const tick = () => { if (window.__phase === 'rest') requestAnimationFrame(tick); }; tick(); }) },
   'reader-idle-timer': { assertion: 'screenreader.idle', section: 'screenreader-cost', engines: ['chromium'], stage: 'idle', after: (page) => page.evaluate(() => { window.__idleTimer = setInterval(() => undefined, 500); }) },
-  // What the host says (docs/ui-next/status/T1-go.md): its credit flow control (2.8.6), the shell it started (2.1), how a process ended (2.2), what runs in it (2.3) and why a start was refused (2.5). Each perturbs the far end of the fixture in ONE way
+  // What the host says: its credit flow control, the shell it started, how a process ended, what runs in it and why a start was refused. Each perturbs the far end of the fixture in ONE way
   // (`?control=`, terminal-fixture.tsx), or the page once, and runs in Chromium alone: what it proves does not depend on the engine.
   // The create call answers after the shell's first output was delivered, so the page's first acknowledgement comes late, with something owed.
   'flow-late': { assertion: 'flow.on', section: 'hidden', engines: ['chromium'], query: 'control=flow-late' },
@@ -161,7 +161,7 @@ const CONTROLS = {
   'swap-held': { assertion: 'hidden.drain', section: 'hidden', engines: ['chromium'], query: 'control=swap-held' },
   // Every parsed write is acknowledged twice.
   'ack-double': { assertion: 'flow.exact', section: 'flood', engines: ['chromium'], query: 'control=ack-double' },
-  // The process starts at the size the person sees (docs/ui-next/status/T2a.md): the renderer is said to be in place before it is and something measures the host again once it is, so that the log holds a resize after the create call; and a host that opens
+  // The process starts at the size the person sees: the renderer is said to be in place before it is and something measures the host again once it is, so that the log holds a resize after the create call; and a host that opens
   // the pty one column wider than it was asked to, so that the shell's size is not the emulator's.
   'early-size': { assertion: 'resize.none', section: 'size', engines: ['chromium'], query: 'control=early-size' },
   'size-off': { assertion: 'resize.cells', section: 'size', engines: ['chromium'], query: 'control=size-off' },
@@ -786,7 +786,7 @@ async function title(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- ended
 /**
- * How a process ended, as the host's typed CLOSE event says it (docs/ui-next/status/T1-go.md 2.2): the lane says it in words and says that input is off, the last line written into the transcript (muted) says it again, and the tab's name has
+ * How a process ended, as the host's typed CLOSE event says it: the lane says it in words and says that input is off, the last line written into the transcript (muted) says it again, and the tab's name has
  * the state. Read in the DOM renderer, where the transcript is text. `exit 3` is `exited` with its code (`orphan` too, and the host says a program kept the terminal open: one more line), `kill` and `segv` are `signaled` (a core dump is said),
  * `quit` is `closed` by the host quitting.
  */
@@ -818,7 +818,7 @@ async function ended(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- start
 /**
- * A start the host refuses (docs/ui-next/status/T1-go.md 2.5 and 2.8.8). `SHELL_UNAVAILABLE`, read from the error's code and never from its words, is `No shell could be started`, and the host's detail names every path it tried: the lane says both, and so
+ * A start the host refuses. `SHELL_UNAVAILABLE`, read from the error's code and never from its words, is `No shell could be started`, and the host's detail names every path it tried: the lane says both, and so
  * does the transcript, one muted line each where the shell's prompt would have been, so that what the host tried can be read and copied. Any other refusal is `Couldn't start the terminal`. The host starts nothing then, and flow control is never turned on.
  */
 async function refusals(ctx) {
@@ -892,7 +892,7 @@ const focusOf = (page, id) =>
   }, id);
 
 /**
- * The question a close of a running terminal asks, and when it asks nothing (docs/ui-next/status/T1-go.md 2.3): the person closes it, the page asks the host `IsBusy` (once, never polled), and the host says what holds the terminal. At its prompt
+ * The question a close of a running terminal asks, and when it asks nothing: the person closes it, the page asks the host `IsBusy` (once, never polled), and the host says what holds the terminal. At its prompt
  * (`idle`) nothing runs and nothing is asked: the tab goes, the process is closed once and the keyboard goes where a close puts it. A program (`busy`, named `sleep`) is named in the question, a modal whose Cancel has the keyboard; Escape and
  * Cancel keep the session and Terminate session ends it; and after a no (Escape, Cancel, a press on the scrim), asked with the mouse on the close button or with Delete on the tab, the keyboard is on the session's own tab and never on the
  * pointer-only close button, which is `aria-hidden`. A host that cannot say (`unknown`), and one that does not answer (`hang`: after the wait of 1.5 s, not before it), get the general question.
@@ -1010,7 +1010,7 @@ async function close(ctx) {
   await hang.getByRole('alertdialog').waitFor({ timeout: 6000 }).catch(() => undefined);
   const silent = await askedOf(hang);
   const silentAfter = await hang.evaluate(() => (window.__closing.questions[0] ?? Infinity) - (window.__closing.pressed[0] ?? 0));
-  // The host counts the children of the shell (docs/ui-next/status/T8-busy.md): a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
+  // The host counts the children of the shell: a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
   const children = [
     ['stopped', 'vim is stopped in this terminal. This ends the terminal session and stops it.'],
     ['jobs', '2 jobs are running in this terminal. This ends the terminal session and stops them.'],
@@ -1066,7 +1066,7 @@ async function resize(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- size
 /**
- * The process starts at the size the person sees (docs/ui-next/status/T2a.md): the screen tells the feed a size only once the GPU renderer is in place, whose cells are not the DOM's, so that the create call carries the final size and
+ * The process starts at the size the person sees: the screen tells the feed a size only once the GPU renderer is in place, whose cells are not the DOM's, so that the create call carries the final size and
  * nothing is resized after the process started. Read with the renderer the product has (the GPU's), in both viewports and both engines: the log holds the create call's size and no resize after it, not at the start and not after the panel was
  * hidden and shown (the renderer goes to the DOM's and back, and the cells are the same), until the panel is resized (`resize.none`); and the size the shell reports when it is asked is the emulator's cells, which are what the renderer in
  * place gives (`resize.cells`).
@@ -1269,7 +1269,7 @@ async function resting(page, perturb) {
 const earlyAcks = (page) => page.evaluate(() => window.__pty.log.ackState.filter((state) => state.after > state.parsed).map((state) => `${String(state.after)} acknowledged with ${String(state.parsed)} parsed`));
 
 /**
- * A hidden terminal goes on taking in what its shell writes (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): it reads, parses and acknowledges in frames of a smaller share, and draws nothing, so the host never pauses a shell that
+ * A hidden terminal goes on taking in what its shell writes: it reads, parses and acknowledges in frames of a smaller share, and draws nothing, so the host never pauses a shell that
  * is not shown for good, and the shell of a build in a session that is not shown goes on. The panel is hidden and the shell writes 2 MB and then 20 MB in one task each, and, for each: every byte is delivered, parsed and
  * acknowledged, and the host has no pause left (`flow.hidden`); the emulator was given every byte in the order the shell wrote them (`hidden.drain`: the numbered events are where they belong); in a number of frames that follows from the bytes
  * (`hidden.frames`: a frame takes `FLOW.hiddenFrame` bytes, and what xterm asks for besides is counted too); in callbacks that are bounded in number, in their time added up and in the longest of them (`hidden.work`); and the page's own
@@ -1312,7 +1312,7 @@ async function hidden(ctx) {
     const timers = Math.ceil(5 * units) + 40;
     const ran = during.fired - during.frames;
     const busy = 80 * MB + 250;
-    // The bounds that are times come from the runner, not the laptop (docs/ui-next/status/PT2/terminal-samples.txt: 228 processes of this section in the logs of 21 runs of the kit probes workflow on 2026-11-24, in Chromium, and WebKit in the 21 of the probe
+    // The bounds that are times come from the runner, not the laptop (228 processes of this section in the logs of 21 runs of the kit probes workflow on 2026-11-24, in Chromium, and WebKit in the 21 of the probe
     // itself); each keeps at least 1.5 times the worst the runner showed, and 3 times the laptop's. A CALLBACK (a timer or a frame, the page's or xterm's), 2 MB burst: 13.2 to 45.7 ms, median 18.3, in Chromium and 17 to 33 ms in WebKit; 90 ms is 2.0 and
     // 2.7 times the worst and 4.9 times the median (it was 60: 1.3 times). The TIME ADDED UP, 2 MB burst: 54 to 156 ms in Chromium and 126 to 249 in WebKit; 410 is 2.6 and 1.65 times the worst (it was 310: 1.2 times in WebKit); 20 MB burst: 270 to 571 ms
     // and 587 to 1,065; 1,850 is 3.2 and 1.7 times the worst. A LONG TASK (the browser's own count, 50 ms and over): none in the 205 runs of the 20 MB burst without `draw-hidden`, none in the 205 of the 2 MB burst without `hidden-burn`. The 20 MB burst is
@@ -1746,7 +1746,7 @@ async function paint(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- screenreader
 /**
- * The Terminal's screen reader mode (docs/ui-next/status/T1.md, section 16). The emulator's rows are hidden from the accessibility tree (the DOM renderer marks them `aria-hidden`; the GPU's canvas is not text), and only its
+ * The Terminal's screen reader mode. The emulator's rows are hidden from the accessibility tree (the DOM renderer marks them `aria-hidden`; the GPU's canvas is not text), and only its
  * screen reader mode puts the printed lines in it. The DOM renderer is used here so that the line IS in the page while the mode is off: what is read is the accessibility snapshot of the screen's region (Playwright's own
  * computation of roles and names, which leaves out what is `aria-hidden`), so a line that is in the page and not in the snapshot is one a screen reader cannot read. The mode is turned on and off through the palette command, by
  * the keyboard alone, as a person does it: nothing else sets it.

@@ -1,5 +1,5 @@
 // What analyze.mjs and sweep.mjs read from the trials of run.mjs: one number per trial, summarised over the trials with its spread, and the
-// paired comparison of the decision rule (docs/ui-next/status/1a.3.md, step 2).
+// paired comparison of the decision rule (row 1a.3, step 2).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { finiteSorted, median, quantileSorted } from '../app/stats.mjs';

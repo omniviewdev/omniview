@@ -948,8 +948,8 @@ export class Launch {
     "cwd"?: string;
 
     /**
-     * Env is extra environment for the shell: name to value, added to the launch environment the shell starts from
-     * (T1-go.md 2.8.1), a name that is already there takes the value given. It is not the shell's login environment:
+     * Env is extra environment for the shell: name to value, added to the launch environment the shell starts from,
+     * a name that is already there takes the value given. It is not the shell's login environment:
      * the shell computes that itself, and the user's startup files may overwrite a name given here. A name is POSIX
      * ([A-Za-z_][A-Za-z0-9_]*, at most MaxEnvName bytes) and is not one the host sets or strips (OMNIVIEW_*, PLUGIN_*,
      * WAILS_*, GOWORK, the launching terminal's variables, TERM, COLORTERM, TERM_PROGRAM, TERM_PROGRAM_VERSION, PWD,

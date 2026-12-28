@@ -1,6 +1,6 @@
 # Log bench
 
-Measures the kit's `LogView` in WebKit and Chromium against the budgets of `docs/ui-next/status/P1b-2.md` ("Decision rule and budgets", written before any measurement), with a plain-DOM control. The numbers are in `docs/ui-next/baseline/2026-11-19-log.md`. It lives outside `packages/kit` and `ui-next`: the kit knows no source of lines, and the bench feeds it a seeded synthetic one (`packages/kit/src/components/LogView/syntheticFeed.ts`).
+Measures the kit's `LogView` in WebKit and Chromium against budgets written before any measurement, with a plain-DOM control. The numbers are in `docs/ui-next/baseline/2026-11-19-log.md`. It lives outside `packages/kit` and `ui-next`: the kit knows no source of lines, and the bench feeds it a seeded synthetic one (`packages/kit/src/components/LogView/syntheticFeed.ts`).
 
 | Path | What |
 |---|---|

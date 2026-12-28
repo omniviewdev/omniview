@@ -7,7 +7,7 @@ import { DEFAULT_PREFERENCES, type PreferencesSource, type TerminalPreferences }
 import { createScreenReaderChoice, type ScreenReaderChoice } from './screenReader';
 import { fakeEngineLoader, fakeTerminalFeed, type FakeEngine, type FakeEngineLoader, type FakeEngineOptions, type FakeTerminalFeed } from './testing';
 
-// The screen of a terminal session: the one object between a feed and an emulator (docs/ui-next/status/T1.md, "The screen"). It loads the emulator when the session is first SHOWN and not before, draws what the feed
+// The screen of a terminal session: the one object between a feed and an emulator. It loads the emulator when the session is first SHOWN and not before, draws what the feed
 // holds one frame at a time and never more than the emulator can parse, follows the size of its host (one measure per frame, and a message to the feed only for a size that changed, and only once the GPU renderer is in
 // place, so that the process starts at the size the person sees), and, while it is hidden, goes on reading, parsing and acknowledging (a build in a session that is not shown is never stalled by the view) in frames of a
 // smaller share and draws nothing: no observer, no GPU context, no measure, and no frame once the feed has nothing more. A timer stands beside every frame it asks for, shown or hidden, for a window whose frames are

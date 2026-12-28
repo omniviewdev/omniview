@@ -75,7 +75,7 @@ function focusIsOn(session: SessionId, onScreen: SessionId | null): boolean {
   return onScreen === session && activeElement.closest('[data-shell-part="terminalBody"]') !== null;
 }
 
-// The Terminal tool as the host plugs it in (docs/ui-next/status/T1.md): the registry of its feeds, the close guard with its dialog, and the answers the panel asks of a tool, behind one object, so that the
+// The Terminal tool as the host plugs it in: the registry of its feeds, the close guard with its dialog, and the answers the panel asks of a tool, behind one object, so that the
 // host's wiring is a line for each thing the panel asks and the tool's own rules stay in this folder.
 
 export type TerminalsOptions = {

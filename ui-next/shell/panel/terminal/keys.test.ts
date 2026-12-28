@@ -3,7 +3,7 @@ import { keyOf, sequenceOf, type KeyEventLike } from './keys';
 
 // Which keys a terminal keeps and which it gives the window (ch16 S52: "a terminal takes every ⌃ chord on macOS and every Ctrl chord without Shift on Windows and Linux, so a shell process keeps Ctrl+W, Ctrl+T
 // and Ctrl+Tab. ⌘ chords on macOS always reach the command registry"; the mock's `terminalKeeps`: "plus plain typing and ⌥; F6 still leaves it"), and what copy and paste are on each platform. VS Code and
-// JetBrains agree on the platform chords: Command C and V on a Mac; Control C and V on Windows, where C copies a selection and is the interrupt without one (docs/ui-next/status/T1.md quotes both).
+// JetBrains agree on the platform chords: Command C and V on a Mac; Control C and V on Windows, where C copies a selection and is the interrupt without one.
 
 const key = (code: string, modifiers: Partial<KeyEventLike> = {}): KeyEventLike => ({ key: code.replace(/^Key|^Digit/, '').toLowerCase(), code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers });
 

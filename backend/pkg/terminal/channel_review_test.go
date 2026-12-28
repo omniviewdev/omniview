@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// THE FINDINGS OF THE REVIEW OF 6052c031 (docs/ui-next/status/T3-channel.md). Each test is written to fail on that head, by its
+// THE FINDINGS OF THE REVIEW OF 6052c031. Each test is written to fail on that head, by its
 // own assertion, and to pass with the fix. The order of two events is forced by a gate, a parked Send or the clock a test moves;
 // no wait decides an outcome.
 

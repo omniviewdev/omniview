@@ -145,7 +145,7 @@ function compareScene(where, scene, mock, shell) {
   };
   const first = (side, name, index = 0) => side[name]?.[index] ?? null;
 
-  // The Search control is there in every scene. The owner ruled on 2026-12-19 (`status/KEYCAP.md`) that the row's tools draw no chord: the control is the square of its neighbours and the key is said by the
+  // The Search control is there in every scene. The owner ruled on 2026-12-19 that the row's tools draw no chord: the control is the square of its neighbours and the key is said by the
   // tip. The mock still draws `kbd` in `#topbar-search`; the probe checks the shell does not and that the control keeps the mock's place by its right edge. It is the face every tool of the row shares (#1562,
   // `TopRowButton`): 30 px square around a centred 20 px glyph, where the mock's stood 6 px from the left beside its chord. The footer keys' widths follow the text of a key, which is written for the platform
   // and cannot be the mock's on a runner: their heights, edges and gaps stay compared at 1 px, their widths are reported.
@@ -163,7 +163,7 @@ function compareScene(where, scene, mock, shell) {
   near('search glyph from the control\'s left edge', [5, 5, 20, 20], inside(shellSearch, shellGlyph));
   keyWidth('search control', mockSearch, shellSearch);
   if (shell.searchHint.length > 0) {
-    problems.push('the Search control draws a chord: the row of tools draws none (owner ruling, status/KEYCAP.md)');
+    problems.push('the Search control draws a chord: the row of tools draws none (owner ruling, docs/ui-next/decisions.md)');
   }
   if (scene === 'closed') {
     if (shell.frame.length > 0) problems.push('the palette is drawn while it is closed');
@@ -237,7 +237,7 @@ function compareScene(where, scene, mock, shell) {
     const withTrailing = first(mock, name, 1);
     return [withTrailing[0], rect[1], withTrailing[2], rect[3]];
   };
-  // The name column ends where the trailing column begins, and the trailing column sizes itself to the keys, which the shell draws as caps and the mock drew as plain text (owner ruling, status/KEYCAP.md): the widths follow the caps. Where the name starts and how tall it stands are compared.
+  // The name column ends where the trailing column begins, and the trailing column sizes itself to the keys, which the shell draws as caps and the mock drew as plain text (owner ruling): the widths follow the caps. Where the name starts and how tall it stands are compared.
   near('row 1 name', column('rowText'), first(shell, 'rowText'), [0, 1, 3]);
   keyWidth('row 1 name', column('rowText'), first(shell, 'rowText'));
   // The context and the trailing column are on some rows only. The context column starts where the group's columns put it. The trailing cells end at one edge, the column's, whatever they hold (a
@@ -276,7 +276,7 @@ function compareStyles(mock, shell, scene, muted) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
     if (scene === 'query' && name === 'label#0') continue;
-    // The mock's Search control carries a chord; the shell's draws none (owner ruling, status/KEYCAP.md). The geometry step checks the shell stays empty.
+    // The mock's Search control carries a chord; the shell's draws none (owner ruling). The geometry step checks the shell stays empty.
     if (name === 'searchHint') continue;
     const got = shell[name];
     if (got === undefined) {

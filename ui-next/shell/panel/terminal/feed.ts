@@ -3,8 +3,7 @@ import type { ResourceIdentity } from '../resourceSubject';
 
 // What the Terminal tool of the host reads and is told, in the host's own terms. A terminal session is a feed: a pty (or anything that speaks like one) that the host's registry owns from the moment
 // a target is opened until the session goes. The feed is framework-free and holds no xterm: it holds BYTES (what the process wrote, until the view that draws them asks) and tells the registry what became of
-// the process. The facts a producer may not know are optional members of the snapshot or of the handle, and everything that reads them has one path for the producer that knows and the one that does not
-// (docs/ui-next/status/T1.md, "The producer's side"; docs/ui-next/status/T2a.md for what the host's own shell tells).
+// the process. The facts a producer may not know are optional members of the snapshot or of the handle, and everything that reads them has one path for the producer that knows and the one that does not.
 
 export type TerminalFeedState = 'starting' | 'running' | 'ended' | 'failed';
 
@@ -57,7 +56,7 @@ export type TerminalDirectory =
   | { readonly state: 'unknown'; readonly reason?: string | undefined };
 
 /**
- * What the host says a candidate link of the output names on this machine (`ChannelTerminalResolveLink`, docs/ui-next/status/T1-go.md 2.9): a `file` or a `dir` with its real absolute `path` and the 1-based `line` and `col` the text
+ * What the host says a candidate link of the output names on this machine (`ChannelTerminalResolveLink`): a `file` or a `dir` with its real absolute `path` and the 1-based `line` and `col` the text
  * gave, or `unknown` with the host's `reason`. The fact is the host's: the page never guesses that a file exists.
  */
 export type TerminalLink = {
@@ -69,7 +68,7 @@ export type TerminalLink = {
 };
 
 /**
- * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`, docs/ui-next/status/T7-reveal.md): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
+ * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
  * `unvouched`, `invalid`, `failed`, `unsupported`). The words are the page's, in `openFile.ts`; nothing the page sent comes back.
  */
 export type TerminalReveal = {

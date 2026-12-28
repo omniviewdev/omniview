@@ -20,7 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-// S4 (docs/ui-next/status/S4.md): a plugin whose process speaks a plugin protocol the host does not run is refused in words, by a decision the host makes from the NUMBER the handshake negotiated, and is told to
+// S4: a plugin whose process speaks a plugin protocol the host does not run is refused in words, by a decision the host makes from the NUMBER the handshake negotiated, and is told to
 // the window as the cause `incompatible` with the two numbers. These tests start real plugin processes: a real go-plugin server that serves only the protocol a test names, so what the loader reads is what a
 // plugin built on another protocol really says. The wire is written out here (the event's name, the keys and the words), not read from the code under test.
 

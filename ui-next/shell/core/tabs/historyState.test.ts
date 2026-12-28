@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { checkInvariants, LIMITS, restoreTabs, STATE_VERSION, type Json, type Tab, type TabsState } from './index';
 import { boot, cloudPage, FIXTURE_PLUGINS, hostPage, pageTabOf as tab, stackPage, type Harness } from './testing';
 
-// What a tab's history keeps of the page (H7, docs/ui-next/status/H7.md). A history entry carries the page state of the page it LEFT: Back and Forward give it back. A navigation to a place starts with a
+// What a tab's history keeps of the page (H7). A history entry carries the page state of the page it LEFT: Back and Forward give it back. A navigation to a place starts with a
 // clean page, but for a place the tab has been at before, which opens as it was left, except where it was scrolled (the mock keeps a list's state per tab while the list is the same,
-// the mock's list module, docs/ui-next/status/H7.md); a route opened in a new tab starts clean. A state is plain data of at most `LIMITS.pageStateBytes`, kept for the history's 50 entries and the window's life, never saved to disk.
+// the mock's list module); a route opened in a new tab starts clean. A state is plain data of at most `LIMITS.pageStateBytes`, kept for the history's 50 entries and the window's life, never saved to disk.
 
 const sound = (h: Harness) => {
   expect(checkInvariants(h.state())).toEqual([]);

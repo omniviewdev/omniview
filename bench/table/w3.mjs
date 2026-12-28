@@ -1,4 +1,4 @@
-// W3 of docs/ui-next/status/1a.3.md: mount to the first row at 25, 1,025 and 5,025 rows; the bulk re-mount of a 60-row window (B1); the sort
+// W3 of row 1a.3: mount to the first row at 25, 1,025 and 5,025 rows; the bulk re-mount of a 60-row window (B1); the sort
 // by Name from a click to the next painted frame at 5,025 rows. Configs are interleaved like the matrix's: every page is fresh.
 //
 //   node bench/table/w3.mjs --engine webkit --configs s --only b1,mount,sort --rounds 15 [--dist bench/table/.dist-matrix --no-build]

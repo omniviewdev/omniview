@@ -1,4 +1,4 @@
-// What a navigation looked like to a person, from what `navigation.recorder.js` recorded (docs/ui-next/status/FLK.md; the plan's section 4.1). Pure: frames and calls in, numbers out. No browser, no cluster, so each
+// What a navigation looked like to a person, from what `navigation.recorder.js` recorded (the plan's section 4.1). Pure: frames and calls in, numbers out. No browser, no cluster, so each
 // metric is a unit test with a control that fakes it (navigation.test.mjs, rule 28), and the check (`navigation.check.mjs`) only drives the page and prints.
 //
 // A recording holds `frames` (run-length encoded readings of the page: a record is a change, `n` is how many animation frames it lasted, `t` when it began on the page's clock), `calls`, `events` and `steps`.
@@ -323,7 +323,7 @@ const stepsNamed = (steps, id, label = /./) => (steps[id] ?? []).filter((step) =
 const worst = (values) => (values.length === 0 ? null : Math.max(...values.map((value) => value ?? Infinity)));
 
 /**
- * One number, or a few, for each of the eight symptoms the data query rework started from (docs/ui-next/status/DQ12.md), as `{ symptom, name, unit, median, worst, readings }`. `steps` is as `signatures` takes it; `figures` is
+ * One number, or a few, for each of the eight symptoms the data query rework started from, as `{ symptom, name, unit, median, worst, readings }`. `steps` is as `signatures` takes it; `figures` is
  * `{ <scenario>: [the figures of each run] }`. A time a page never reached is infinite in `worst`, so that a list that never loads cannot pass for a missing number. A scenario that did not run has no row.
  */
 export function symptoms(steps, figures) {

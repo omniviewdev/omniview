@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createScreenReaderChoice, SCREEN_READER_COMMAND, screenReaderSaid, screenReaderWords } from './screenReader';
 
-// The Terminal's screen reader mode (docs/ui-next/status/T1.md, section 16): the one yes or no the whole window holds (every terminal follows it, the session saves it), the name of the palette command that
+// The Terminal's screen reader mode: the one yes or no the whole window holds (every terminal follows it, the session saves it), the name of the palette command that
 // changes it, and the words that find it for a person who cannot see the screen: what the terminal's description says while it is off and while it is on, and what is announced when it changes.
 
 describe('the choice', () => {

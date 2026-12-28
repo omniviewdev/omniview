@@ -30,10 +30,10 @@ import type { TerminalSessions } from './TerminalSessions';
 import { TERMINAL_GONE, TERMINAL_ICON } from './tool';
 import styles from './TerminalBody.module.css';
 
-// The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
+// The body of a terminal session in the panel: the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
 // every body mounted from the first time it is shown until its session closes, so what a body does while it is NOT on screen is decided here and in `screen.ts`: it draws nothing, and it does not stop reading. The
 // emulator's state (its screen, its scrollback) stays, and so does the screen's own listener on the feed: a hidden screen goes on reading, parsing and acknowledging what the process writes, in frames of a smaller share,
-// so that a build in a session that is not shown is never stalled by the view (docs/ui-next/status/T2a.md). What is released while it is hidden is what only a screen on show needs: the lane's listener on the feed, the
+// so that a build in a session that is not shown is never stalled by the view. What is released while it is hidden is what only a screen on show needs: the lane's listener on the feed, the
 // size observer and the measure, and the GPU context.
 //
 // The feed is the REGISTRY's, and the registry may change which feed a session has: it adopts a terminal that came back after a reload (the body of the saved tab can render before it did), it swaps the feed for a fresh attach feed

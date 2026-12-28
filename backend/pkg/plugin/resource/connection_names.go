@@ -30,7 +30,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// The names a person gave connections; docs/ui-next/status/LH3a.md has the rules and the reasons. The host says a name wherever it lists
+// The names a person gave connections. The host says a name wherever it lists
 // connections to a window, in place of the source's: the cache of a plugin's connections (controller.connections) stays what the source
 // said, and shown puts a name on a copy at each place a window is answered (the list reads, GetDisplayedConnection, the results of a
 // start, a stop and a check, and the events that emitConnectionSync and emitConnectionStatus build). GetConnection, which plugin contexts

@@ -1,4 +1,4 @@
-// What the table does to look like the design mock's table, row 1a.3c (docs/ui-next/status/1a.3c.md). The parity probe
+// What the table does to look like the design mock's table, row 1a.3c. The parity probe
 // (packages/kit/probes/table-probe.mjs) reads the pixels in WebKit and Chromium; jsdom has no layout, so what is asserted here is the
 // markup that carries the decision and the CSS rule that makes it: each rule names the line of the mock's base.css it answers.
 import { readFile } from 'node:fs/promises';

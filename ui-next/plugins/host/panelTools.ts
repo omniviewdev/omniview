@@ -21,7 +21,7 @@ import { resourceRoute } from './resources';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
-// The host's side of the Problems and Operations tools (ch16 S121, S122; docs/ui-next/status/PT1.md): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed
+// The host's side of the Problems and Operations tools (ch16 S121, S122): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed
 // connections, the alerts of plugins, the problems of linked plugins and the findings of checks itself; the window reads it (`problems/store`) and publishes to it only what it alone knows, each read where it is already
 // live and never polled:
 //

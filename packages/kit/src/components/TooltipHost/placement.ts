@@ -30,7 +30,7 @@ export type Placement = {
  *
  * `preferred` is the side the view asks for (the side of a column of controls, where the pointer does not travel): it is tried first,
  * then the side across the anchor, then the default order. The mock names only the default order; a tip below a vertical toolbar
- * blocks the pointer moving down the column, which is the semantics the mock did not carry (status/TP1.md).
+ * blocks the pointer moving down the column, which is the semantics the mock did not carry.
  */
 export function place(anchor: Box, size: Size, viewport: Size, preferred: Side | undefined = undefined): Placement {
   const room: Record<Side, number> = {

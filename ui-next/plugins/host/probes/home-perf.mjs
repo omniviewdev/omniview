@@ -7,7 +7,7 @@
 //                             assertion (printed with the control's result), and the control must then print NOT DETECTED with no other failure: the same fault passes undetected when its assertion is removed (AGENTS 28)
 //
 // EVERY ASSERTION HERE IS A COUNT (commits, batches of DOM changes, nodes changed, timers, animation frames, boxes), and none depends on how fast the machine is: the runner is two to four times slower than a laptop and has a heavy tail, and a time
-// asserted on it failed three pull requests (docs/ui-next/status/N25.md, section 4). Milliseconds are never asserted; the duration React reports for each commit is printed. The build is React's development build, in which a Profiler calls `onRender`
+// asserted on it failed three pull requests. Milliseconds are never asserted; the duration React reports for each commit is printed. The build is React's development build, in which a Profiler calls `onRender`
 // (it does not in a production build); the page's own commits are `window.__pageCommits` (a commit that rendered something inside Home), the whole window's `window.__commits`. Each part runs in a page of its own. The waits end when a condition holds and
 // are bounded (WAIT) only against a page that never gets there: nothing is judged by how long it took.
 //

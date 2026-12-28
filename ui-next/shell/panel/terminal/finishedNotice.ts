@@ -4,7 +4,7 @@ import type { TerminalFinished } from './feed';
 import { durationWords } from './gutter/words';
 
 // The "command finished" notice (issue #694 step 6): through the shell's notices, for a command that ran long in a terminal the person is not looking at, once for each command, with an action that brings the terminal forward and
-// jumps to the command. Decisions are in docs/ui-next/status/T5-notice.md.
+// jumps to the command.
 //
 //   - long is the PRODUCER's duration (`durationMs`, the host's clock at the shell's marks): a command with no duration is not long, and no clock of the page is read;
 //   - not in front is the caller's to say (`shown`): the terminal is the one on screen in an open panel of a window that is shown;

@@ -15,7 +15,7 @@ import (
 // THE SOAK OF THE HIDDEN-PAGE POLICY, ON A REAL CLOCK AND A REAL MINUTE.
 //
 // It runs only where TERMINAL_CHANNEL_SOAK_SECONDS is set, and that is only ever inside a Docker container started with
-// `--cpus 2` (docs/ui-next/status/T3-channel.md has the command and the numbers): a flood that runs for a minute is a CPU burner,
+// `--cpus 2`: a flood that runs for a minute is a CPU burner,
 // and the host's CPU is shared. Linux only: the process's own memory is read from /proc.
 //
 // The page never reads: the first frame of output parks in its transport for good. The stall passes in real time, two seconds,

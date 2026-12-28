@@ -9,7 +9,7 @@ Source IDs: *Omniview theme extensibility plan*, 2026-12-11, T0–T7. This ledge
 | M3 | Versioned 140-role contract and terminal migration | T1.1–T1.3 verified locally. Nine built-ins retain their paint; Fjord 1.1 overrides actual ANSI output. |
 | M4 | Themed status glyphs and plugin refinements | T1.4 verified in dedicated worktrees. Signal changes seven inks and one installed plugin's crash-loop glyph paint. Kubernetes release integration remains separate. |
 | M5 | Graph and chart roles in actual renderers | Signal 1.1 overrides graph structure, seven data hues, and chart guides. Both browser engines verified the installed pack and an active graph's same-ID archive update. |
-| M6 | Built-in contrast audit and CI gate | All nine palettes meet the required thresholds. [KIT-CONTRAST-001](contrast-baseline.md) is resolved; any new contrast error fails the kit contracts job. |
+| M6 | Built-in contrast audit and CI gate | All nine palettes meet the required thresholds. KIT-CONTRAST-001 is resolved; any new contrast error fails the kit contracts job. |
 | M7 | T2 compiler and runtime catalog | T2.1–T2.7 verified locally. Linked saves repainted mounted graph and terminal pixels in Chromium and WebKit. No production rollout. |
 | M8 | T3 SDK and backend theme packs | T3.1–T3.4 verified locally. Original families, declared roles, data-only lifecycle and selected-theme cache work in the real host. T4.5 owns pre-React application and no-flash proof. |
 | M9 | T4 window integration | Implemented for ui-next. Lifecycle, picker, system mode, command preview and pre-React startup verified locally. Native recordings showed no Void; capture bounds below. |
@@ -87,9 +87,9 @@ Source IDs: *Omniview theme extensibility plan*, 2026-12-11, T0–T7. This ledge
 
 ## M6 verification and T1 closure
 
-**Current:** The 141-role contract produces **zero errors and zero warnings** across all nine built-ins under 177 policies. The 21 informational findings are exemptions, not unresolved warnings. The separate protanopia, deuteranopia and tritanopia simulations also report zero advisories, down from 113. CI now rejects regressions in either set for built-ins. Warnings do not block third-party theme admission. [Resolution and reproduction](contrast-baseline.md).
+**Current:** The 141-role contract produces **zero errors and zero warnings** across all nine built-ins under 177 policies. The 21 informational findings are exemptions, not unresolved warnings. The separate protanopia, deuteranopia and tritanopia simulations also report zero advisories, down from 113. CI now rejects regressions in either set for built-ins. Warnings do not block third-party theme admission.
 
-**Informational findings reviewed:** All 21 come from inactive control text: NumberInput, form fields and menu items in seven standard palettes. No high-contrast pair is exempt. Both high-contrast palettes exceed 4.60:1 on all three surfaces. See the [policy rationale and measured ranges](contrast-baseline.md#informational-exemption-review).
+**Informational findings reviewed:** All 21 come from inactive control text: NumberInput, form fields and menu items in seven standard palettes. No high-contrast pair is exempt. Both high-contrast palettes exceed 4.60:1 on all three surfaces. WCAG 2.2 SC 1.4.3 sets no minimum text contrast for an inactive UI component.
 
 The consumer review also found two uses outside this exception. Waiting and pending source chips now use normal selection ink. FilterList paints a label as disabled only when the control actually has `aria-disabled="true"`; a blank disabled reason does not dim an enabled control.
 Chromium and WebKit passed the state checks at both supported viewports. A real Go-host Chromium session verified clock marks, readable labels and Space/click toggles with the installed fixture. Evidence: `.local/exemption-review/real-browser.json`. No new native or live-cluster run was performed for this review.
@@ -137,7 +137,7 @@ The numbered tasks and the narrative specify different levels of detail. The fol
 
 ### SDK cutover: rendering evidence
 
-Chromium and WebKit passed the targeted focus, ANSI, chart and gallery checks at both supported viewports. The broader log mock comparison still reports 34 color or geometry differences. The error-edge color predates the SDK change; the cause of the 8 px WebKit width difference is unverified. The table probe matched all 252 paint checks but also reported the [known fixture icon and observer errors](CV1.md). These are not passing full-page comparisons. No visual threshold was changed.
+Chromium and WebKit passed the targeted focus, ANSI, chart and gallery checks at both supported viewports. The broader log mock comparison still reports 34 color or geometry differences. The error-edge color predates the SDK change; the cause of the 8 px WebKit width difference is unverified. The table probe matched all 252 paint checks but also reported the known fixture icon and observer errors. These are not passing full-page comparisons. No visual threshold was changed.
 
 ## Next dependency
 

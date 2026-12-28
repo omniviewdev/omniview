@@ -28,7 +28,7 @@ import (
 // real route and the real bindings, and not one answer may hold a capability, nor the session file once the service has written it.
 //
 // A guard that finds nothing proves nothing, so it is shown to look: a harmless slot is saved first and is in the answers and in the
-// file, and the runner of the negative controls (docs/ui-next/status/T3-channel/mutate.py.txt) puts the capability in a slot, as the
+// file, and the runner of the negative controls puts the capability in a slot, as the
 // old document advised, in a scratch copy of this test, and the test must fail by the assertion that looks.
 
 // controlOffVariable names the assertions that the runner of the negative controls switches off, as in the tests of the terminal and

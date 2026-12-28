@@ -1,4 +1,4 @@
-// The search workload of the log bench: time to search a full 100,000-line buffer, and what a frame costs while it runs (rule of docs/ui-next/status/P1b-2.md:
+// The search workload of the log bench: time to search a full 100,000-line buffer, and what a frame costs while it runs (the rule:
 // "a literal and a simple regex finish within 250 ms in total, and no slice holds a frame longer than 8 ms").
 //
 //   node bench/log/search.mjs --engine webkit --rounds 10 --tag m1-webkit-search

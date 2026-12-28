@@ -1,4 +1,4 @@
-// Runs the Ports tool's probe in WebKit and Chromium (docs/ui-next/status/PF1.md): the real host's window with NO plugin and a FAKE HOST of port forwards behind the real Ports tool (ports-fixture.tsx), in a production build of the fixture (every
+// Runs the Ports tool's probe in WebKit and Chromium: the real host's window with NO plugin and a FAKE HOST of port forwards behind the real Ports tool (ports-fixture.tsx), in a production build of the fixture (every
 // measurement) and a development build (React's Profiler counts commits there). The sections are in ports.mjs, which has its own header; the probes of CI are ports-a-probe.mjs and its siblings, each of which says which part runs, and a unit of
 // negative controls runs this script with NEGATIVE_CONTROL set. Nothing here knows what a section asserts.
 //

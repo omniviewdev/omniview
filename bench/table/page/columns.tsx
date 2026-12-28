@@ -1,7 +1,7 @@
 // The columns of the kit variants: the narrow set of the Pods list (an identity with its namespace under it, Ready, Status, Restarts, Age) in
 // two forms.
-//   plain  one text node per line and no inner markup beyond the identity's two lines: the layout is measured, not the cells (the rule of
-//          docs/ui-next/status/1a.3.md). The age is a label computed once, so no clock is subscribed.
+//   plain  one text node per line and no inner markup beyond the identity's two lines: the layout is measured, not the cells.
+//          The age is a label computed once, so no clock is subscribed.
 //   real   the cells the plan budgets (docs/ui-next/slices/1a-pods-list.md 3.4): a tile, the name and its tail, the namespace; a status glyph
 //          and its word; the age from the kit's one age clock. It is what the exact counts and the sensitivity runs read.
 // The row shape and its content are `podRows.mjs`'s: the bench does not import the data layer of the Pods slice and the kit does not know

@@ -1,4 +1,4 @@
-// Probes the kit's Tree on the real `ui-next` parts page, in WebKit and Chromium (docs/ui-next/status/settings-k3.md).
+// Probes the kit's Tree on the real `ui-next` parts page, in WebKit and Chromium.
 //
 //   pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/tree-probe.mjs      (DIST=<dir> to reuse a build)
 //

@@ -1,6 +1,6 @@
 # The terminal channel: the protocol the new UI implements
 
-Status: implemented by the host (`feat/terminal-channel-backend`, row T3-channel, `docs/ui-next/status/T3-channel.md`), not yet used by any UI. **Version 2** of the stream (`attach.v` 2, row T3-channel-wire, `docs/ui-next/status/T3-channel-wire.md`) adds what the host knows and the page used to guess: how much input was applied (`input_applied`, `applied`) and when a terminal that was taken away is free again (`released`). A page of version 1 gets `unsupported` (section 4); nothing else of version 1 is kept. The design and its measurements are in `proposals/T-terminal-channel.md`. This page is the contract for `terminalChannel.ts`, `localShell.ts` and `execFeed.ts`; the host's tests are the proof that it holds.
+Status: implemented by the host (`feat/terminal-channel-backend`, row T3-channel), not yet used by any UI. **Version 2** of the stream (`attach.v` 2, row T3-channel-wire) adds what the host knows and the page used to guess: how much input was applied (`input_applied`, `applied`) and when a terminal that was taken away is free again (`released`). A page of version 1 gets `unsupported` (section 4); nothing else of version 1 is kept. The design and its measurements are in `proposals/T-terminal-channel.md`. This page is the contract for `terminalChannel.ts`, `localShell.ts` and `execFeed.ts`; the host's tests are the proof that it holds.
 
 ## 1. What it is
 

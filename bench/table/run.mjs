@@ -1,4 +1,4 @@
-// The timing matrix of the table bench (docs/ui-next/status/1a.3.md, the rule written before any measurement; docs/ui-next/status/1a.3b.md).
+// The timing matrix of the table bench (its decision rule was written before any measurement).
 //
 //   pnpm --filter @omniviewdev/kit run build                       # the page imports the BUILT kit
 //   node bench/table/run.mjs --engine chromium --workload w1 --configs s,c --rounds 15 --tag chromium-w1

@@ -21,7 +21,7 @@ import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, headLabel
 // A row of a finding opens the finding's sheet, by its click and by a button of its own; the host gives the sheet. A button of a row that has the focus goes with its row, or with the sheet that was opened from it:
 // the focus then goes to the same button of the row, or of the one that took its place, and not to the page.
 //
-// No Since column and no inspector yet (docs/ui-next/status/PT1.md), and no control stands in for
+// No Since column and no inspector yet, and no control stands in for
 // work that is not built. A row goes to its subject; the button in the row does the same as the row's click, because a row is not a Tab stop and every control is one (A14). The tool's one command is Columns, in the column of tools at the left
 // of the body where the mock draws the tool's commands (`.panel__tools`, which also holds its Filter and Copy: not built): the columns a person chose are the host's own (`HOST_SCOPES.problems`), and the table is drawn with them from its first frame.
 
