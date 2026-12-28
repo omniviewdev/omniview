@@ -91,7 +91,7 @@ control() {
 
 vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
-control "page the view is editable" $terminal/accessible/useAccessibleView.tsx 's/ readOnly spellCheck/ spellCheck/' vt $terminal/accessible/useAccessibleView.test.tsx -t "is read only"
+control "page the view is editable" $terminal/accessible/useAccessibleView.tsx '/^ *readOnly$/d' vt $terminal/accessible/useAccessibleView.test.tsx -t "is read only"
 control "page Escape does not return" $terminal/accessible/useAccessibleView.tsx "s/(event.key === 'Escape' \&\& plain) || chord/chord/" vt $terminal/accessible/useAccessibleView.test.tsx -t "Escape closes it"
 control "page the chord does not open it" $terminal/keys.ts "s/return 'accessibleView';/return 'terminal';/" vt $terminal/keys.test.ts -t "accessible scrollback"
 control "page the command is not offered" ui-next/plugins/host/palette/palette.ts "s/if (terminalAccessibleView !== undefined) {/if (false) {/" vt ui-next/plugins/host/palette/palette.test.ts -t "accessible scrollback"

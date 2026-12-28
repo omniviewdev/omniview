@@ -51,7 +51,8 @@ const setTag = (html: string, pattern: RegExp, tag: string) =>
 
 /** The tag of a page that holds one value in its `content` attribute. */
 const contentOf = (selector: string, value: string) => ({
-  pattern: new RegExp(`(<meta ${selector} content=")[^"]*(")`),
+  // The tags of the page are formatted, so white space between their parts may be a line break.
+  pattern: new RegExp(`(<meta\\s+${selector}\\s+content=")[^"]*(")`),
   replacement: (_: string, open: string, close: string) => `${open}${escapeHtml(value)}${close}`,
 });
 
@@ -87,10 +88,10 @@ export function routeHtml(
     const url = escapeHtml(routeURL(siteURL, path));
     html = setTag(
       html,
-      /<meta property="og:url"[^>]*>/,
+      /<meta\s+property="og:url"[^>]*>/,
       `<meta property="og:url" content="${url}" />`,
     );
-    html = setTag(html, /<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${url}" />`);
+    html = setTag(html, /<link\s+rel="canonical"[^>]*>/, `<link rel="canonical" href="${url}" />`);
   }
   // A URL that is relative to the page and is not an asset would point somewhere else one level down.
   const stray = [...html.matchAll(URL_ATTRIBUTE)]
@@ -143,7 +144,7 @@ export function emitRoutes(
     throw new Error(
       `The build puts ${nested[0]} below assets/; src/site.ts finds the site root one directory above the chunks`,
     );
-  if (!/<script type="module"[^>]*src="\.\/assets\/[^"/]+"/.test(template))
+  if (!/<script\s+type="module"[^>]*src="\.\/assets\/[^"/]+"/.test(template))
     throw new Error('The root page has no module script in assets/');
   const nav: NavFile = JSON.parse(readFileSync(join(dist, 'nav.json'), 'utf8'));
   const routes = routesFromNav(nav);
