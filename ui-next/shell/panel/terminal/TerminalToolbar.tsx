@@ -3,7 +3,7 @@ import type { Platform } from '../../core/chords';
 import { chordGlyphs } from '@omniviewdev/kit';
 
 // The Terminal tool's vertical toolbar (the mock's `.panel__tools`, shell-regions.js 314-320; S117's table: Find, Clear, Copy selection, Paste, Rename session): `role="toolbar" aria-orientation="vertical"` with its name,
-// 28 px ghost icon buttons 4 px apart, one Tab stop with the arrows of a column, Home and End. This draws Find, Clear, Copy selection, Rename session (the tab's own name field, #695 step 4) and Split terminal (#697 step 6: a new terminal where this one is, in a pane beside it). Paste is a later slice:
+// 28 px ghost icon buttons 4 px apart, one Tab stop with the arrows of a column, Home and End. This draws Find, Clear, Copy selection, Rename session (the tab's own name field, #695 step 4) and Split terminal (#697 step 6: a new terminal where this one is, in a pane beside it). Paste is a later slice (docs/ui-next/status/T1.md):
 // Paste is the platform's chord, which the browser delivers through the emulator's paste event with no permission, where a button would have to read the clipboard (the mock's own button says "The clipboard isn't
 // readable from here" when the engine refuses). A button that cannot apply stays focusable and says why, in its description and the second line of its tooltip (S117, ch14 P2).
 

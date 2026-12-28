@@ -1,4 +1,4 @@
-// The overscan and range-step sweep on the chosen layout: {6/3, 8/4, 10/4} on W1, paired like the matrix.
+// The overscan and range-step sweep on the chosen layout (docs/ui-next/status/1a.3.md, rule 6): {6/3, 8/4, 10/4} on W1, paired like the matrix.
 // "4 is the measured value and a different window logic must beat it" (T-02): 8/4 is the incumbent; another setting replaces it only when
 // it BEATS it by the rule's own test (step 2: at least 7 of 9 pairs, the same share for more, and a median p95 lower by more than 5%) in at
 // least one engine and the incumbent does not beat it in the other. Otherwise 8/4 stays.

@@ -47,7 +47,7 @@ func TestALaunchEnvValueIsVisibleToTheShell(t *testing.T) {
 }
 
 // PATH is the user's to set: it is not refused. The login shell's own startup files (/etc/profile on Debian) may replace
-// it, which is the contract, so the test asks only that it is accepted and that the shell started.
+// it, which is the contract (T1-go.md 2.8.1), so the test asks only that it is accepted and that the shell started.
 func TestALaunchEnvPathIsAccepted(t *testing.T) {
 	require.NoError(t, checkLaunchEnv(map[string]string{"PATH": "/opt/mine:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/x", "LC_ALL": "C"}))
 }

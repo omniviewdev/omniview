@@ -35,7 +35,7 @@ import (
 //   - fish is started with that directory in front of XDG_DATA_DIRS, so that its vendor_conf.d file runs before the
 //     user's config.fish, and gives XDG_DATA_DIRS back at once.
 //
-// The shell is started once, as the one interactive login shell of the shell contract: the arguments and
+// The shell is started once, as the one interactive login shell of the shell contract (T1-go.md 2.8): the arguments and
 // the order of PATH are the shell's own, and only these variables are added.
 //
 // The nonce does not travel in the environment. The host makes it from crypto/rand, writes it with the user's value of

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The timing matrix of row 1a.3b: every engine and workload, 15 rounds of S, A, R and C each, interleaved.
+# The timing matrix of row 1a.3b: every engine and workload of docs/ui-next/status/1a.3.md, 15 rounds of S, A, R and C each, interleaved.
 # Takes about 75 minutes. One page build, frozen in bench/table/.dist-matrix, serves every run (its identity.json says what it was built from).
 #   sh bench/table/matrix.sh [results-prefix]
 set -eu

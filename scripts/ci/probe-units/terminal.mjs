@@ -100,7 +100,7 @@ export const units = [
     seconds: 135,
   },
 
-  // The question a close asks when what the host says is wrong, in Chromium: `IsBusy` says a program named sleep runs while the shell is at its prompt (a question that must not be asked), says one
+  // The question a close asks when what the host says is wrong (docs/ui-next/status/T1-go.md 2.3), in Chromium: `IsBusy` says a program named sleep runs while the shell is at its prompt (a question that must not be asked), says one
   // runs and does not name it, a host that cannot say is told idle, a host that counts jobs below the shell and says idle, and the page's wait of 1.5 s for an answer never ends.
   {
     id: 'terminal-controls-close',
@@ -112,7 +112,7 @@ export const units = [
     seconds: 140,
   },
 
-  // The screen reader switch, each in Chromium: an emulator that is never put in the mode the window says it is in, one that is put in it and never taken out, a description that keeps the words of
+  // The screen reader switch (docs/ui-next/status/T1.md section 16), each in Chromium: an emulator that is never put in the mode the window says it is in, one that is put in it and never taken out, a description that keeps the words of
   // the mode off, an announcement made twice, an accessibility violation that exists only while the mode is on, a frame loop while the hidden panel is at rest with the mode on, an interval while the terminal is idle with it on.
   {
     id: 'terminal-controls-reader',

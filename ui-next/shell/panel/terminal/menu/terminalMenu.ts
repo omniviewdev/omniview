@@ -4,7 +4,7 @@ import { copiedText, linkLabel } from '../links/links';
 import { NO_COMMANDS, NO_OUTPUT } from '../gutter/words';
 import { NO_SELECTION } from '../TerminalToolbar';
 
-// The terminal's context menu as data (Copy, Paste, Select all, Clear, Find): the items of the kit's menu model, for what the terminal is now. Pure, so that its test can read it whole. The hook
+// The terminal's context menu as data (docs/ui-next/status/T-terminal-bar.md: Copy, Paste, Select all, Clear, Find): the items of the kit's menu model, for what the terminal is now. Pure, so that its test can read it whole. The hook
 // (`useTerminalMenu.ts`) gives the items their actions and registers them with the window's menu host, which draws them, moves the focus and runs the action after the focus is back in the terminal.
 
 /** Why Paste is unavailable: the terminal takes no input (an ended or taken-over session: the lane says "Input is off" for it), so a paste would have nowhere to go. */

@@ -1,5 +1,5 @@
 // Looks at the Terminal tool in a real engine: the fixture (terminal-fixture.tsx: the real host, a synthetic shell) is built, served, opened in WebKit and Chromium, the panel is opened, a terminal is started
-// and a few commands run, and what is on screen is measured and photographed. This is the tool for LOOKING; terminal-probe.mjs is the one that asserts.
+// and a few commands run, and what is on screen is measured and photographed. This is the tool for LOOKING (docs/ui-next/status/T1.md, "Dev tools"); terminal-probe.mjs is the one that asserts.
 //
 //   node ui-next/shell/probes/terminal-look.mjs                    builds the fixture into a temp dir, serves it, looks in WebKit and Chromium at 1440 x 900
 //   FIXTURE_DIST=<dir>   look at an existing build          ENGINES=webkit      VIEWPORT=1280x800      SHOTS=<dir>  where the screenshots go (default: a temp dir)      THEME=<id>  the theme to look in

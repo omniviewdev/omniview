@@ -13,7 +13,7 @@ import { lineInputDocument } from './lineInput';
 import { createFileLinkProvider, fileCandidatesInView, type FileLinkProvider } from './links/fileProvider';
 import { isListedTarget, MAX_LINE, MAX_TARGET, webAddressesIn } from './links/scan';
 
-// The emulator: xterm.js behind the host's `Engine`. This is the ONLY file that imports `@xterm/*`, and it is reached only through `loadEngine.ts`'s dynamic import, so
+// The emulator: xterm.js behind the host's `Engine` (docs/ui-next/status/T1.md, "The renderer"). This is the ONLY file that imports `@xterm/*`, and it is reached only through `loadEngine.ts`'s dynamic import, so
 // a window that never opens a terminal never fetches it. The GPU renderer is a second chunk inside it, fetched the first time a terminal is shown with the GPU on screen.
 
 /** The emulator's own stylesheet, once per document, in the layer the kit's components are in: the host's overrides (layer `ov.shell`) win over it whatever their specificity. */

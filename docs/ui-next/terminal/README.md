@@ -12,8 +12,8 @@ Written on 2026-11-24 at `origin/main` `0cfc6e46` for an engineer, and the agent
 |---|---|---|
 | `README.md` | this file | first |
 | `HOW-WE-WORK.md` | the working method: one step, one pull request, one push; tests first; the real surface; the seam; probes; independent review; the merge gate | before your first pull request |
-| `T-terminal-bar.md` | the feature bar: every IDE-terminal feature, what VS Code and JetBrains do, what we have, which slice closes it (T2 to T6), and what the backend must give | planning any feature |
-| `T1-go.md` | **the contract** of the host's local terminal backend: calls, events, errors, the busy fact, ordered input, flow control, the shell and environment contract | touching `backend/pkg/terminal`, the exec wrapper or the page's wire |
+| `../status/T-terminal-bar.md` | the feature bar: every IDE-terminal feature, what VS Code and JetBrains do, what we have, which slice closes it (T2 to T6), and what the backend must give | planning any feature |
+| `../status/T1-go.md` | **the contract** of the host's local terminal backend: calls, events, errors, the busy fact, ordered input, flow control, the shell and environment contract | touching `backend/pkg/terminal`, the exec wrapper or the page's wire |
 | `../status/T2-go.md` | **the contract** of detach, attach, lease and replay by offset, and what the page key does and does not guard (2.7) | reload, takeover, the channel |
 | row T1, row T2a, `../status/T2b.md`, row T2d | the UI's status files: decisions, measurements, what was not verified, follow-ups | before changing the page's terminal code |
 | `T-terminal-channel.md` | the design and the spike of the per-terminal stream and the capability (B-110, B-111) | the channel issue |
@@ -136,7 +136,7 @@ Also: `internal/shellenv/` (`shell.go`: the stated order of choosing a shell and
 
 ## 3. The contracts, in short
 
-The contracts are `T1-go.md` and `../status/T2-go.md`; this is the digest of what a change most often breaks. Read the sections named.
+The contracts are `../status/T1-go.md` and `../status/T2-go.md`; this is the digest of what a change most often breaks. Read the sections named.
 
 | Rule | Where it is written |
 |---|---|
@@ -149,7 +149,7 @@ The contracts are `T1-go.md` and `../status/T2-go.md`; this is the digest of wha
 | **The shell contract.** The shell starts from the environment the host was launched with, as a login shell, once (`-i -l`); the host computes nothing the shell computes; `OMNIVIEW_*`, `PLUGIN_*`, `GOWORK`, `WAILS_*`, the launching terminal's identity variables and `TMUX*` are stripped; `PWD`, `IUTF8`; `TERM`, `COLORTERM`, `TERM_PROGRAM`; a shell that cannot start answers `SHELL_UNAVAILABLE` with `tried[]` as tokens (never parse the words). | `T1-go.md` 2.8 |
 | **Errors are read by `type` or `code`, never by text.** | `T1-go.md` 2.5 |
 | **The key is not a confidentiality boundary.** Every call and event takes a terminal by its id alone; the page key guards List, Attach and Detach only. | `T2-go.md` 2.7 |
-| **Producer facts are optional and typed.** A producer that says nothing is the same code path as one that says everything. | row T1 section "The producer's side"; `HOW-WE-WORK.md` section 11 |
+| **Producer facts are optional and typed.** A producer that says nothing is the same code path as one that says everything. | `T1.md` section "The producer's side"; `HOW-WE-WORK.md` section 11 |
 
 ## 4. Decisions that bind
 
@@ -289,7 +289,7 @@ env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.ch
 - **The lead**: whoever merges green pull requests, cuts SDK tags, keeps `docs/ui-next/TRACKER.md` and the backend catalog (`HOW-WE-WORK.md` section 2). If you took the epic, you are the lead of your own pull requests.
 - **The mock**: the design mock in the private repository `omniviewdev/design-lab` (tag `spec-baseline-2026-11-16`, see `docs/ui-next/AGENTS.md`, "Specification"). It is the acceptance reference for a screen's chrome. For the terminal it is a guide for placement, tokens and words, not a limit (section 4).
 - **The flip**: the single moment the new UI (`ui-next/`, `packages/kit`) replaces the old one (`ui/`, frozen). Until then `main` ships one complete product and the new UI reaches users only through the `feature-ui-next` channel (`docs/ui-next/channels.md`).
-- **T1 to T6**: the slices of `T-terminal-bar.md` (T1 the first Terminal tool; T2 reload and session identity; T3 find, links, the menu; T4 open where and how a person means; T5 shell integration; T6 settings and the rest). `T1-go`, `T2-go`, `T2a`, `T2b`, `T2d` are the steps that built T1 and T2.
+- **T1 to T6**: the slices of `../status/T-terminal-bar.md` (T1 the first Terminal tool; T2 reload and session identity; T3 find, links, the menu; T4 open where and how a person means; T5 shell integration; T6 settings and the rest). `T1-go`, `T2-go`, `T2a`, `T2b`, `T2d` are the steps that built T1 and T2.
 - **Seam**: the check that drives the real Go host with a browser (`ui-next/plugins/e2e/seam.check.mjs`); its scenarios have letters (`r` to `r5` are the terminal's).
 - **Probe, unit, control**: a probe drives the page in two engines and asserts; a unit is one probe or set of controls with the seconds it takes on the runner (`scripts/ci/probe-units/`); a control is a deliberate fault the probe must catch with its own assertion (`HOW-WE-WORK.md` sections 5 and 8).
 - **The feed, the screen, the engine**: the page's three layers for one terminal: the feed holds the wire's rules and the bytes, the screen turns bytes into frames for the emulator, the engine is xterm.js behind the host's own words.

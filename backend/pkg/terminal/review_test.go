@@ -24,7 +24,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// The cases of the independent review of #658, each a test
+// The cases of the independent review of #658 (docs/ui-next/status/T1-go.md, section 2.8.9), each a test
 // that failed on the head the review read.
 
 // countSink keeps how much a session said and how it ended, and nothing of what it said: a flood is

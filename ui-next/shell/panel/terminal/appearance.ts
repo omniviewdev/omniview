@@ -1,7 +1,7 @@
 import type { EngineAppearance } from './engine';
 import { canonicalFontFamily, type TerminalPreferences } from './preferences';
 
-// The look of the screen, from the theme. An emulator that draws on a canvas cannot read a stylesheet, and the host writes no colour in code: the body renders a hidden
+// The look of the screen, from the theme (docs/ui-next/status/T1.md, "The look"). An emulator that draws on a canvas cannot read a stylesheet, and the host writes no colour in code: the body renders a hidden
 // swatch for each colour the screen needs (`TerminalBody.tsx`), the stylesheet paints each with the theme's own token, and this reads what the engine resolved for it. A theme change, or a change of
 // the text size, is one read of about two dozen computed styles, applied to the emulator that is there.
 

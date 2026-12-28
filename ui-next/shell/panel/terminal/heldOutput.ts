@@ -1,4 +1,4 @@
-// The output a session holds for the view that draws it: the bytes of each frame exactly as the host sent them, so a hidden terminal costs a push and a size sum per frame,
+// The output a session holds for the view that draws it (docs/ui-next/status/T1.md, "A hidden terminal"): the bytes of each frame exactly as the host sent them, so a hidden terminal costs a push and a size sum per frame,
 // and nothing is copied or decoded until a view asks. It holds EVERYTHING it is given, in order, and drops nothing: what bounds it is the host's flow control, not a bound of its own. The host stops sending the output of a
 // terminal that nobody took in once a window of it is unacknowledged (`ack` in execFeed.ts), so a terminal nobody reads holds about that much and its shell waits; a bound here that threw the oldest chunks away cut escape
 // sequences in two and lost what a person had not seen yet.

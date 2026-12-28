@@ -31,7 +31,7 @@ import (
 // file, and the runner of the negative controls puts the capability in a slot, as the
 // old document advised, in a scratch copy of this test, and the test must fail by the assertion that looks.
 
-// controlOffVariable names the assertions that the runner of the negative controls switches off, as in the tests of the terminal and
+// controlOffVariable names the assertions to switch off by hand for a negative control, as in the tests of the terminal and
 // exec packages.
 const controlOffVariable = "TERMINAL_CHANNEL_CONTROL_OFF"
 

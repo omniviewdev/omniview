@@ -2,7 +2,7 @@ import type { IconName } from '@omniviewdev/kit';
 import type { ToolInput } from '../../core/panel';
 
 // The Terminal tool of the host (ch16 section H; the mock's `def('terminal', { title: 'Terminal', icon: 'LuSquareTerminal', kind: 'sessions', order: 10, ... })`): the one tool of the host that starts its own
-// sessions. Its `+` and the button of its empty state start a shell of this machine; the sessions a plugin brings (a shell in a container) are a later slice.
+// sessions. Its `+` and the button of its empty state start a shell of this machine; the sessions a plugin brings (a shell in a container) are a later slice (docs/ui-next/status/T1.md).
 
 /** The panel's id for the tool: a host tool's id has no colon (a plugin's is `<plugin>:<tool>`). */
 export const TERMINAL_TOOL_ID = 'terminal';

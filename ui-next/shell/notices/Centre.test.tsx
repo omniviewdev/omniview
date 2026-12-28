@@ -692,7 +692,7 @@ describe('what a closing does not do', () => {
 });
 
 // NO DEAD CONTROL (the lead's ruling of 2026-11-21): the centre draws what the step builds and nothing that points at a later slice. The segmented view (All, Unread, Active, Needs attention), the severity filter, the details of a
-// record (Details, Copy details), the Active group's progress and Cancel, and the footer's links (Open Operations, Notification settings) are later slices: each has nothing yet to open, so
+// record (Details, Copy details), the Active group's progress and Cancel, and the footer's links (Open Operations, Notification settings) are later slices (docs/ui-next/status/O1b-2.md, "Later slices"): each has nothing yet to open, so
 // none is drawn, in the list, in an open row, in the Filter menu or in the empty states.
 describe('what the centre does not draw', () => {
   const LATER = /^unread\b|^active\b|needs attention|^any severity|^(errors|warnings|success|info)$|details|copy|operations|settings|cancel|show all/i;

@@ -7,8 +7,8 @@
 //             stopping (Stop pressed, the producer never answers) and one whose name is longer than the 44 characters the mock keeps whole. The panel, the scroller, the table, the header row and every header cell, every row and every cell
 //             of it (rectangle, padding, font, colour), the Resource cell's name and second line, the mapping's text and the width of its text, the state (its icon, its word, the glyph's name from the mock's own role table, the paint of its
 //             paths), the row's actions (every button's rectangle, name, tab stop, disabled state, tooltip and glyph box, the gaps between them and the room to the end of the row), and the footer (its text, rectangle and style).
-//   - empty:  the same panel with no forward: the empty state's rectangle, its glyph, its title and its hint (words and fonts), and every button the panel draws in it (the mock offers one that the host's tool does not: the difference is
-//             tool does not: a tool-level start needs a resource chooser, which does not exist yet).
+//   - empty:  the same panel with no forward: the empty state's rectangle, its glyph, its title and its hint (words and fonts), and every button the panel draws in it (the mock offers one that the host's tool does not:
+//             a tool-level start needs a resource chooser, which does not exist yet).
 //   - keys:   the keyboard in a row of the table: Tab from the first button, the arrows, Home and End (which button has the focus after each), and whether Tab leaves the row's buttons for the next row's.
 //   - bare:   the table again with no connection named (a dash in the Connection column): the mock fits a dash to its header and stretches a name (a text column takes a share of the free room), so the columns stand elsewhere.
 //   - copy:   Copy address pressed on the running forward: what reaches the clipboard, what the polite live region is told, and the glyph of the button while the confirmation shows and after it (the mock confirms for two seconds).

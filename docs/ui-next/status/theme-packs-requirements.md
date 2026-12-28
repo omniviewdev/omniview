@@ -4,7 +4,7 @@ Source IDs: *Omniview theme extensibility plan*, 2026-12-11, T0–T7. This ledge
 
 | Milestone | Deliverable | Evidence |
 |---|---|---|
-| M1 | Distributable, binary-free theme pack | [Signed publish, install, select, restart, update, rollback and uninstall](theme-packs.md). |
+| M1 | Distributable, binary-free theme pack | Signed publish, install, select, restart, update, rollback and uninstall (in git history at `v0.37.0`). |
 | M2 | Reusable family colors and sibling variants | Author schema and generator, host and registry admission, palette/parent resolution, inherited tint paint, second installable family. See verification below. |
 | M3 | Versioned 140-role contract and terminal migration | T1.1–T1.3 verified locally. Nine built-ins retain their paint; Fjord 1.1 overrides actual ANSI output. |
 | M4 | Themed status glyphs and plugin refinements | T1.4 verified in dedicated worktrees. Signal changes seven inks and one installed plugin's crash-loop glyph paint. Kubernetes release integration remains separate. |

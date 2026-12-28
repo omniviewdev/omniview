@@ -56,7 +56,7 @@ export type TerminalDirectory =
   | { readonly state: 'unknown'; readonly reason?: string | undefined };
 
 /**
- * What the host says a candidate link of the output names on this machine (`ChannelTerminalResolveLink`): a `file` or a `dir` with its real absolute `path` and the 1-based `line` and `col` the text
+ * What the host says a candidate link of the output names on this machine (`ChannelTerminalResolveLink`, docs/ui-next/status/T1-go.md 2.9): a `file` or a `dir` with its real absolute `path` and the 1-based `line` and `col` the text
  * gave, or `unknown` with the host's `reason`. The fact is the host's: the page never guesses that a file exists.
  */
 export type TerminalLink = {

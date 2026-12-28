@@ -1,4 +1,4 @@
-// The Terminal tool of the host: what the shell exports of it.
+// The Terminal tool of the host (docs/ui-next/status/T1.md): what the shell exports of it.
 export { createTerminals } from './terminals';
 export type { Terminals, TerminalsOptions, TerminalsRestored } from './terminals';
 export { SCREEN_READER_COMMAND, screenReaderSaid } from './screenReader';

@@ -1,4 +1,4 @@
-// What a navigation looked like to a person, from what `navigation.recorder.js` recorded (the plan's section 4.1). Pure: frames and calls in, numbers out. No browser, no cluster, so each
+// What a navigation looked like to a person, from what `navigation.recorder.js` recorded. Pure: frames and calls in, numbers out. No browser, no cluster, so each
 // metric is a unit test with a control that fakes it (navigation.test.mjs, rule 28), and the check (`navigation.check.mjs`) only drives the page and prints.
 //
 // A recording holds `frames` (run-length encoded readings of the page: a record is a change, `n` is how many animation frames it lasted, `t` when it began on the page's clock), `calls`, `events` and `steps`.
@@ -270,8 +270,8 @@ export function table(rows) {
 }
 
 /**
- * Where the baseline shows the signature of a root cause the plan names (section 4.1, acceptance of M0). `steps` is `{ <scenario>: [{ label, runs: [analyzeStep result] }] }`. Each entry says whether it
- * shows, with the evidence; a cause that does not show is reported as such and its root cause is downgraded in the plan.
+ * Where the baseline shows the signature of a suspected root cause. `steps` is `{ <scenario>: [{ label, runs: [analyzeStep result] }] }`. Each entry says whether it
+ * shows, with the evidence; a cause that does not show is reported as such and its root cause is downgraded.
  */
 export function signatures(steps) {
   const flat = (scenario) => (steps[scenario] ?? []).flatMap((step) => step.runs.filter((run) => run.clicked).map((run) => ({ scenario, label: step.label, run })));

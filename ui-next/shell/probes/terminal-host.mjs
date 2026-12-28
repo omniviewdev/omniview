@@ -1940,7 +1940,7 @@ export function createHost(options = {}) {
   };
 
   /**
-   * `ChannelTerminalResolveLink` as the host answers it, over a fixture tree: `options.tree` maps a directory to the files in it (relative paths). The row's directory is vouched for only when it is where the
+   * `ChannelTerminalResolveLink` as the host answers it (docs/ui-next/status/T1-go.md 2.9), over a fixture tree: `options.tree` maps a directory to the files in it (relative paths). The row's directory is vouched for only when it is where the
    * shell is now or one of the directories of the record of its commands (`cwd_trust` nonce); empty is where the shell is now. The page's text is parsed as the host's parser does for the shapes the probe prints: `path:line:col`, `"path", line N`.
    */
   const resolveLink = (pty, rowDirectory, text) => {

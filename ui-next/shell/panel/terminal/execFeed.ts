@@ -267,7 +267,7 @@ function revealOf(answer: unknown): TerminalReveal {
 }
 
 /**
- * How a process ended, from the typed CLOSE payload (`terminal.End`): the members of `exit` that it says, and nothing when it says none. Only an exit the page recognises says anything,
+ * How a process ended, from the typed CLOSE payload (`terminal.End`, docs/ui-next/status/T1-go.md 2.2): the members of `exit` that it says, and nothing when it says none. Only an exit the page recognises says anything,
  * a capped drain included: a reason it does not know is a plain end, since the notice about what the host dropped belongs to a process whose end the page can state.
  */
 function exitOf(data: Record<string, unknown>, reason: unknown): TerminalExit | undefined {
@@ -336,7 +336,7 @@ function endOf(data: unknown): TerminalFeedSnapshot {
 const counted = (value: unknown, least: number): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value >= least ? value : undefined);
 
 /**
- * What runs in the session, from the host's answer (`terminal.Foreground`): the state and why. Anything the page cannot read, a busy with no cause it knows or with a count that is no count, is
+ * What runs in the session, from the host's answer (`terminal.Foreground`, docs/ui-next/status/T1-go.md 2.3): the state and why. Anything the page cannot read, a busy with no cause it knows or with a count that is no count, is
  * `unknown`, which a close treats as "ask". The page infers nothing: the host says a program holds the foreground (`foreground`), the shell said a command runs (`command`), or the shell has jobs below it (`children`, counted).
  */
 function busyOf(answer: unknown): TerminalBusy {

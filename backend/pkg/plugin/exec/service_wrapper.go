@@ -104,7 +104,7 @@ func (s *ServiceWrapper) GetNativeTerminalApplications() (_ []nativeapps.Applica
 // account's login shell) and launch says where and how it starts: the directory (empty is the user's
 // home) and the size the pty is opened at before the shell starts. The answer states the shell, the
 // directory it started in and the size that was applied. Every terminal is paced by credit: the host stops
-// reading a shell whose client does not take its output.
+// reading a shell whose client does not take its output (T1-go.md, 2.8.6).
 //
 // The shell belongs to the window. Without launch.page_key it ends with the window: when the window closes,
 // or the page it served is gone (the realm says so for both), and a tab restored in a new page says it ended.
@@ -320,7 +320,7 @@ func (s *ServiceWrapper) GetCwd(sessionID string) (terminal.Directory, error) {
 // Without acknowledgements a flood grows the host's memory without bound (a server build with a reader that
 // keeps up, a native webview that stalls): the transport's credit alone does not bound what Wails retains
 // after the point where the host credits. A client that never calls it (the legacy terminal) still gets every
-// byte, paced by what its transport took. A session that is ending, or
+// byte, paced by what its transport took (docs/ui-next/status/T1-go.md, 2.8.6). A session that is ending, or
 // is one of the last 256 that ended, takes the acknowledgement and answers success, because there is nothing
 // left to credit and the last acknowledgement of an exiting shell races its CLOSE; an older session is not
 // remembered and is not found, as one that never existed. After an attach the replay is not acknowledged, nor

@@ -9,7 +9,7 @@ import (
 // writes faster than its client takes the output is held in its own write (the kernel's pty buffer is the
 // only buffer left), so the host never has more than a bounded amount of output delivered and not
 // credited. That bounds what the terminal manager hands on, not what the transport keeps after the point
-// where it credits.
+// where it credits: docs/ui-next/status/T1-go.md, 2.8.6, has the measured cases.
 //
 // The host counts the bytes it delivered and nobody has credited. At FlowHighBytes it stops reading the
 // pty; it reads again once the count is down to FlowLowBytes. Credit comes from one source at a time:

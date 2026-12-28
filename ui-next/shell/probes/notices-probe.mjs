@@ -1780,7 +1780,7 @@ const CENTRE = '[data-notices-part="centre"]';
 const BELL = '[data-notices-part="bell"]';
 
 /**
- * What the shell does not draw, by the lead's decision: the segmented view above the tools (a 28 px control and an 8 px gap) and the footer under the list (33 px), and
+ * What the shell does not draw, by the lead's decision (docs/ui-next/status/O1b-2.md, "Differences from the mock", 1): the segmented view above the tools (a 28 px control and an 8 px gap) and the footer under the list (33 px), and
  * the Filter menu's severity group (a 24 px title, five 24 px rows and a separator of 9 px). Every box below the view control is therefore 36 px higher than the mock's, the body is 33 px taller and the menu is 153 px shorter. The
  * probe moves the MOCK's boxes by these, says how many comparisons each moved (`classes.view`, `footer`, `severity`) and compares the rest in full, within a pixel; nothing is loosened to hide them.
  */

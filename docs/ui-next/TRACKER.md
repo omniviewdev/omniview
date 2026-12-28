@@ -1,6 +1,6 @@
 # UI migration tracker
 
-Source of truth for the UI migration. The numbers and the evidence of a row are in its status file under `docs/ui-next/status/`, not here (a finished row's file is deleted and stays in git history). Agents never edit this file: the lead updates it from the status files and adds a dated log line at the end of every session. Keep it under 150 lines.
+Source of truth for the UI migration. The numbers and the evidence of a row are in its status file under `docs/ui-next/status/`, not here (a finished row's file is deleted and stays in git history). The lead keeps it and adds a dated log line at the end of every session; an agent edits it only to close out its own row in the pull request that finishes it (AGENTS rule 12). Keep it under 150 lines.
 
 A new session starts after `AGENTS.md`: read this file, then `decisions.md` (rulings R1–R20, owner decisions A1–A29). Read nothing else unless a row points to it.
 

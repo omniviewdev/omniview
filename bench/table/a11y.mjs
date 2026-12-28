@@ -1,4 +1,4 @@
-// Step 1 of the decision rule: the accessibility veto, per candidate and engine.
+// Step 1 of the decision rule (docs/ui-next/status/1a.3.md): the accessibility veto, per candidate and engine.
 //
 //   AXE=/path/to/axe.min.js node bench/table/a11y.mjs [--variants s] [--dist bench/table/.dist-matrix --no-build]
 //

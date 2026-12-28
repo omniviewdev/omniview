@@ -24,8 +24,8 @@ type Launch struct {
 	// Cwd is the directory the shell starts in: an absolute path to a directory that exists. Empty: the
 	// user's home. Anything else is refused, naming the field.
 	Cwd string `json:"cwd,omitempty"`
-	// Env is extra environment for the shell: name to value, added to the launch environment the shell starts from,
-	// a name that is already there takes the value given. It is not the shell's login environment:
+	// Env is extra environment for the shell: name to value, added to the launch environment the shell starts from
+	// (T1-go.md 2.8.1), a name that is already there takes the value given. It is not the shell's login environment:
 	// the shell computes that itself, and the user's startup files may overwrite a name given here. A name is POSIX
 	// ([A-Za-z_][A-Za-z0-9_]*, at most MaxEnvName bytes) and is not one the host sets or strips (OMNIVIEW_*, PLUGIN_*,
 	// WAILS_*, GOWORK, the launching terminal's variables, TERM, COLORTERM, TERM_PROGRAM, TERM_PROGRAM_VERSION, PWD,
@@ -57,7 +57,7 @@ type Launch struct {
 	// There is no flow-control option; what paces a terminal depends on its lane. A terminal of the events lane is
 	// paced by credit (FlowHighBytes, FlowLowBytes), so the host never has more than that delivered and not
 	// credited for a client; that bounds what the terminal manager hands on, not what the transport keeps after it
-	// credits, and the credit comes from Manager.Ack and Manager.Delivered.
+	// credits (docs/ui-next/status/T1-go.md, 2.8.6), and the credit comes from Manager.Ack and Manager.Delivered.
 	// A channel terminal does not use that credit: it is paced between ChannelHighBytes and ChannelLowBytes while
 	// its page is alive, and its acknowledgements are frames of its own stream
 	// (docs/ui-next/terminal-channel-protocol.md).

@@ -143,7 +143,7 @@ describe('the store it hands the panel', () => {
   });
 });
 
-// A question that has to be asked of the producer first (what runs in the session is a call to the host): the close the panel makes is synchronous, so the guard answers at once that nothing was closed,
+// A question that has to be asked of the producer first (what runs in the session is a call to the host, T1-go.md 2.3): the close the panel makes is synchronous, so the guard answers at once that nothing was closed,
 // and finishes the close when the producer has answered: a question for the person, or, when nothing runs, the close itself.
 
 type Answer = Promise<CloseQuestion | undefined>;

@@ -11,7 +11,7 @@ import { createCommandGutter, type CommandGutter, type GutterEvent, type RowDire
 import { COPIED_OUTPUT, COULD_NOT_COPY, INPUT_OFF, NO_COMMANDS, NO_LINE, NO_OUTPUT, NO_SUCH_COMMAND, RERUN_EARLIER, RERUN_RUNNING, RERUN_SENT, RERUN_TYPED, SCREEN_TAKEN } from './gutter/words';
 import { drainLine, exitLine, failureLines } from './state';
 
-// The screen of a terminal session: the one object between a feed and an emulator. It is framework-free and knows no xterm: it is written against `Engine`, and the body
+// The screen of a terminal session: the one object between a feed and an emulator (docs/ui-next/status/T1.md, "The screen"). It is framework-free and knows no xterm: it is written against `Engine`, and the body
 // (`TerminalBody.tsx`) only gives it a host element and tells it whether it is on screen. The rules:
 //
 //   - NOTHING happens before the screen is first shown: the emulator's code is not asked for, no emulator is made, nothing listens (a terminal that is not on screen costs no code and no time);

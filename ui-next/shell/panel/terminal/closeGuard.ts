@@ -6,7 +6,7 @@ import type { CloseQuestion } from './state';
 // question cannot be asked from inside it. The guard is the store those paths are GIVEN: its `closeSession` closes at once when the session has nothing to ask and, when it has, records the question for the
 // dialog (`ClosePrompt.tsx`) and answers that nothing was closed; `confirm` then closes through the host's own store. What the registry or a plugin does through the host's own store never asks.
 //
-// A question may have to be ASKED of the producer first (what runs in a terminal is a call to the host): `questionOf` then answers with a promise. The close the panel made is
+// A question may have to be ASKED of the producer first (what runs in a terminal is a call to the host, docs/ui-next/status/T1-go.md 2.3): `questionOf` then answers with a promise. The close the panel made is
 // answered at once that nothing was closed, and the guard finishes it when the producer has answered: the dialog when something runs, and when nothing does the close itself, through the host's own store, with the
 // focus following as it does after any close (`closedLater`). One question at a time for a session however often its close is pressed meanwhile.
 //
@@ -15,7 +15,7 @@ import type { CloseQuestion } from './state';
 // is skipped. A session whose question is on screen or waits has been asked about: a press of its close is refused at once and asks nothing again, of the host or of the person, and a session the guard closes itself takes
 // every question about it with it.
 //
-// The proper place for this is a member of the panel's bindings that the shell's own close paths call (a follow-up in the shell): until it exists the host hands the shell this wrapper.
+// The proper place for this is a member of the panel's bindings that the shell's own close paths call (a follow-up in the shell, docs/ui-next/status/T1.md): until it exists the host hands the shell this wrapper.
 
 /** What the dialog draws: which session is asked about, what it is called, and the question. */
 export type ClosePrompt = {
