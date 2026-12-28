@@ -47,7 +47,7 @@ type LegacyReport struct {
 
 // CleanupLegacyLogs removes legacy log files from the top level of logDir:
 // every app.log file, and ui.log backups beyond the newest UIKeepBackups or
-// over UIMaxBackupBytes. It never touches ui.log itself, omniview.log, plugin
+// over UIMaxBackupBytes. It never touches ui.log itself (the sweep's age limit does), omniview.log, plugin
 // logs, subdirectories or symbolic links. The hub calls it once at startup;
 // a missing logDir is not an error.
 func CleanupLegacyLogs(logDir string, opts LegacyOptions) (LegacyReport, error) {

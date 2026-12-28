@@ -1,7 +1,7 @@
 import { PageHeader, VisualSourceProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, ContributionV1, CustomPageContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { fakeVisuals } from '../../shell/testingVisuals';
 import { installDialog } from '../../shell/palette/testing';
@@ -42,6 +42,11 @@ async function headerGlyph(name: string): Promise<string | undefined> {
   expect(tile?.getAttribute('aria-hidden') ?? 'true').toBe('true');
   return tile?.querySelector('svg')?.getAttribute('data-ov-glyph') ?? undefined;
 }
+
+// The host's own pages that are chunks of their own are read before the cases: a case waits for a page to be drawn, not for the runner to load its code.
+beforeAll(async () => {
+  await Promise.all([import('../../shell/data-sources-page/windowPage'), import('../../shell/activity/page/OperationsPage')]);
+}, 30_000);
 
 beforeEach(() => {
   installDialog();

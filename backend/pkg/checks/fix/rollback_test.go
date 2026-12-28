@@ -550,7 +550,7 @@ func TestARollbackOfARemovedConnectionIsNotKept(t *testing.T) {
 func TestOnlyAWindowRollsBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := fixed(t)
-		judges := v.judges
+		judges := v.judges.Load()
 		for name, scope := range map[string]*invocation.Scope{
 			"an agent": invocation.ForAgent("session-1"), "a plugin": invocation.ForPlugin("fixture-plugin"),
 			"the host": invocation.NewScope(invocation.KindHost),
@@ -558,7 +558,7 @@ func TestOnlyAWindowRollsBack(t *testing.T) {
 			_, err := v.c.Rollback(scope.Context(t.Context()), finding.Plugin, finding.Connection, "record-1")
 			require.Error(t, err, name)
 		}
-		assert.Equal(t, judges, v.judges)
+		assert.Equal(t, judges, v.judges.Load())
 		assert.Len(t, v.requests, 1)
 	})
 }

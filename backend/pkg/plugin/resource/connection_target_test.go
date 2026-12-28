@@ -392,6 +392,53 @@ func TestAnAnswerWaitsForWhatTheMoveEnds(t *testing.T) {
 	require.EqualValues(t, 1, r.stops.Load(), "it is over before the answer is taken")
 }
 
+// A move is kept elsewhere once its answer is certain, and none is taken that could not be kept.
+func TestAMoveIsNotedOnceItsAnswerIsTaken(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	r := newReaching(t, ctrl, "one")
+	r.says(t, "one", "one")
+	r.untilKept()
+	var noted []string
+	var broken error
+	ctrl.OnMoveAnswered(func(plugin, connection string) error {
+		if broken == nil {
+			noted = append(noted, plugin+"/"+connection)
+		}
+		return broken
+	})
+	ctx, giveUp := context.WithCancel(aPersons(t))
+	release := make(chan struct{})
+	ctrl.OnConnectionMoved(func(string, string) error {
+		<-release
+		return nil
+	})
+	ctrl.OnConnectionAccepted(func(string, string) error {
+		giveUp()
+		return nil
+	})
+	r.says(t, "two", "two")
+	require.ErrorIs(t, ctrl.AcceptConnectionTarget(ctx, "plugin", "route", r.move(t)), context.Canceled)
+	close(release)
+	require.Empty(t, noted, "the answer was given up")
+
+	ctrl.OnConnectionAccepted(func(string, string) error {
+		ctrl.noteTargets("plugin", nil, []types.Connection{targeted("one")})
+		return nil
+	})
+	require.ErrorContains(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)), "changed again")
+	require.Empty(t, noted, "the connection is back where it was")
+
+	ctrl.OnConnectionAccepted(nil)
+	r.says(t, "two", "two")
+	broken = errors.New("disk full")
+	require.ErrorContains(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)), "could not be saved")
+	require.True(t, r.moved(t))
+	broken = nil
+	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)))
+	require.Equal(t, []string{"plugin/route"}, noted)
+	require.False(t, r.moved(t))
+}
+
 // A second window's answer to the same move, given while the first still runs, revokes nothing again.
 func TestAnswersToOneMoveAreTakenOneAfterTheOther(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)

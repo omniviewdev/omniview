@@ -16,9 +16,9 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
-import { askId } from './extensionLinked';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { askId } from './extensions/extensionLinked';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { DetailFocus } from './DetailFocus';
 import { detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -177,7 +177,7 @@ async function mount(initial = view(), kind: 'detail' | 'overview' = 'detail', c
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
 beforeAll(async () => {
-  await import('./openLinked');
+  await import('./extensions/openLinked');
 });
 beforeAll(() => {
   installDialog(); installPopover();

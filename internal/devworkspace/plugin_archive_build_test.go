@@ -9,10 +9,9 @@ import (
 func archiveClosureFixture() []BuildNode {
 	return []BuildNode{
 		{ID: "bindings", Kind: "bindings"},
-		{ID: "providers", Kind: "javascript"},
-		{ID: "runtime", Kind: "javascript", Dependencies: []string{"bindings", "providers"}},
+		{ID: "runtime", Kind: "javascript", Dependencies: []string{"bindings"}},
 		{ID: "vite-plugin", Kind: "javascript", Dependencies: []string{"runtime"}},
-		{ID: "plugin-ui:kubernetes", Kind: "javascript", Dependencies: []string{"providers", "runtime", "vite-plugin"}},
+		{ID: "plugin-ui:kubernetes", Kind: "javascript", Dependencies: []string{"runtime", "vite-plugin"}},
 		{ID: "plugin-backend:kubernetes", Kind: "plugin-backend", PluginID: "kubernetes"},
 		{ID: "plugin-ui:other", Kind: "javascript"},
 		{ID: "plugin-backend:other", Kind: "plugin-backend", PluginID: "other"},
@@ -28,26 +27,26 @@ func TestPluginArchiveClosureSelectsCanonicalUIAndOwnBackendOnly(t *testing.T) {
 	for _, node := range nodes {
 		ids = append(ids, node.ID)
 	}
-	require.Equal(t, []string{"providers", "runtime", "vite-plugin", "plugin-ui:kubernetes", "plugin-backend:kubernetes"}, ids)
+	require.Equal(t, []string{"runtime", "vite-plugin", "plugin-ui:kubernetes", "plugin-backend:kubernetes"}, ids)
 }
 
 func TestPluginArchiveClosureFailsClosedForIncompleteOrNativeDependencies(t *testing.T) {
 	for name, change := range map[string]func([]BuildNode) []BuildNode{
-		"missing backend":     func(nodes []BuildNode) []BuildNode { return append(nodes[:5], nodes[6:]...) },
-		"wrong backend kind":  func(nodes []BuildNode) []BuildNode { nodes[5].Kind = "host-backend"; return nodes },
-		"wrong backend owner": func(nodes []BuildNode) []BuildNode { nodes[5].PluginID = "other"; return nodes },
-		"host dependency":     func(nodes []BuildNode) []BuildNode { nodes[5].Dependencies = []string{"host-backend"}; return nodes },
+		"missing backend":     func(nodes []BuildNode) []BuildNode { return append(nodes[:4], nodes[5:]...) },
+		"wrong backend kind":  func(nodes []BuildNode) []BuildNode { nodes[4].Kind = "host-backend"; return nodes },
+		"wrong backend owner": func(nodes []BuildNode) []BuildNode { nodes[4].PluginID = "other"; return nodes },
+		"host dependency":     func(nodes []BuildNode) []BuildNode { nodes[4].Dependencies = []string{"host-backend"}; return nodes },
 		"unrelated backend": func(nodes []BuildNode) []BuildNode {
-			nodes[5].Dependencies = []string{"plugin-backend:other"}
+			nodes[4].Dependencies = []string{"plugin-backend:other"}
 			return nodes
 		},
 		"native UI dependency": func(nodes []BuildNode) []BuildNode {
-			nodes[4].Dependencies = []string{"plugin-backend:kubernetes"}
+			nodes[3].Dependencies = []string{"plugin-backend:kubernetes"}
 			return nodes
 		},
-		"missing UI dependency": func(nodes []BuildNode) []BuildNode { nodes[2].Dependencies = []string{"absent"}; return nodes },
-		"cycle":                 func(nodes []BuildNode) []BuildNode { nodes[2].Dependencies = []string{"vite-plugin"}; return nodes },
-		"duplicate":             func(nodes []BuildNode) []BuildNode { return append(nodes, nodes[5]) },
+		"missing UI dependency": func(nodes []BuildNode) []BuildNode { nodes[1].Dependencies = []string{"absent"}; return nodes },
+		"cycle":                 func(nodes []BuildNode) []BuildNode { nodes[1].Dependencies = []string{"vite-plugin"}; return nodes },
+		"duplicate":             func(nodes []BuildNode) []BuildNode { return append(nodes, nodes[4]) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := pluginArchiveNodes(change(archiveClosureFixture()), "kubernetes")

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import { offerReasonWords } from './words';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
 import { FindingDetail } from './FindingDetail';
@@ -52,6 +53,8 @@ function mount(findings = fakeFindingService(fixed())) {
 
 const section = async (): Promise<HTMLElement> => (await screen.findByRole('heading', { name: 'Fixes' })).parentElement!;
 const inSheet = (name: string | RegExp) => within(screen.getByRole('dialog')).queryByRole('button', { name });
+/** How far the writes of several are, in words that stand on the page: a busy button shows its ring and not its label. */
+const progress = (words: string) => within(screen.getByRole('dialog')).getByText(words).closest('button');
 const named = (name: string) => findingsCalls.filter(([call]) => call === name).map(([, input]) => input);
 let findingsCalls: ReadonlyArray<readonly [string, unknown]> = [];
 
@@ -160,6 +163,124 @@ describe('a manual fix', () => {
     const steps = await within(await section()).findByRole('region', { name: 'Steps of Add a replica by hand' });
     await waitFor(() => {
       expect(steps).toHaveTextContent('Add a replica.');
+    });
+  });
+});
+
+describe('a fix of every finding of the check', () => {
+  it('is offered where more than one fires, names the ids alone, and says how many one question takes', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 }), offerOf({ id: 'drain', title: 'Drain', several: 64, firing: 80 }), offerOf({ id: 'one', title: 'Only here' })] });
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+
+    expect(inSheet('Fix 64 of 80')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /^Fix / })).toHaveLength(2);
+    await user.click(inSheet('Fix all 3')!);
+    expect(named('applyFixAll')).toEqual([{ ...WHERE, fix: 'scale', token: expect.any(String) }]);
+  });
+
+  it('says which write is under way, and stops the press by its token', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    const done = findings.holdsAll();
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+    act(() => {
+      findings.writes(2, 3);
+    });
+
+    expect(progress('Fixing 2 of 3')).toBeNull();
+    await user.click(inSheet('Stop')!);
+    const [pressed] = named('applyFixAll') as ReadonlyArray<{ token: string }>;
+    expect(named('stopFixAll')).toEqual([{ plugin: WHERE.plugin, token: pressed.token }]);
+    act(() => {
+      done();
+    });
+    await waitFor(() => {
+      expect(inSheet('Stop')).toBeNull();
+    });
+  });
+
+  it('says after the run what became of the findings', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    findings.appliesAll({ record: 'batch-1', message: '2 fixed, 1 left out.' });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+    expect(await within(screen.getByRole('dialog')).findByText('2 fixed, 1 left out.')).toBeVisible();
+    // The finding that was looked at is fixed and clears: what became of the others still stands.
+    act(() => {
+      findings.holds(fixed({ finding: cleared }));
+    });
+    await screen.findByText('The finding cleared.');
+    expect(screen.getByText('2 fixed, 1 left out.')).toBeInTheDocument();
+  });
+
+  it.each([[true, 'success'], [undefined, 'warning']])('warns only where something was not fixed: done %s', async (done, tone) => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    findings.appliesAll({ record: 'batch-1', message: '3 fixed.', ...(done === undefined ? {} : { done }) });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+
+    const said = await within(screen.getByRole('dialog')).findByText('3 fixed.');
+    expect(said.closest('[data-ov-part="notice"]')).toHaveAttribute('data-ov-tone', tone);
+  });
+
+  it('keeps its progress and Stop while the finding reads as running, not firing or cleared', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    const done = findings.holdsAll();
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: '', reason: 'running' })] });
+    findings.says();
+    await screen.findByText(offerReasonWords('running', undefined));
+    act(() => {
+      findings.writes(1, 3);
+    });
+    expect(progress('Fixing 1 of 3')).toBeNull();
+    findings.offers({ state: 'clear', fixes: [] });
+    findings.says();
+    await screen.findByText('The check does not fire on the object now.');
+    act(() => {
+      findings.writes(2, 3);
+    });
+
+    expect(progress('Fixing 2 of 3')).toBeNull();
+    await user.click(inSheet('Stop')!);
+    expect(named('stopFixAll')).toHaveLength(1);
+    act(() => {
+      done();
+    });
+    await waitFor(() => {
+      expect(inSheet('Stop')).toBeNull();
+    });
+  });
+
+  it('says why where the host asked nothing, and is not offered for a fix that cannot run', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 2, firing: 2 })] });
+    findings.appliesAll({ message: 'Nothing can be fixed now.' });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 2')!);
+
+    expect(await within(await section()).findByText('Nothing can be fixed now.')).toBeInTheDocument();
+    expect(screen.getAllByText('Nothing can be fixed now.')).toHaveLength(1);
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 2, firing: 2, offer: '', reason: 'running' })] });
+    findings.says();
+    await waitFor(() => {
+      expect(inSheet('Fix all 2')).toBeNull();
     });
   });
 });

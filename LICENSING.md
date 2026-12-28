@@ -9,7 +9,6 @@ Decision A9 (`docs/ui-next/decisions.md`): everything a plugin links against is 
 | `@omniviewdev/kit` (`packages/kit`) | Apache-2.0 | yes, with a `NOTICE` for the third-party icons and fonts it carries | yes |
 | `@omniviewdev/runtime` (`packages/omniviewdev-runtime`) | Apache-2.0 | yes | yes |
 | `@omniviewdev/vite-plugin` (`packages/omniviewdev-vite-plugin`) | Apache-2.0 | yes | yes |
-| `@omniviewdev/providers` (`packages/omniviewdev-providers`) | AGPL-3.0-only | no | not named by A9 |
 
 The runtime and the Vite plugin moved from AGPL-3.0-only to Apache-2.0 on 2026-12-14 (decision of the owner; tracker row N16). Each package's `LICENSE` is in its tarball.
 

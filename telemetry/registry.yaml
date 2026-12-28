@@ -3234,12 +3234,6 @@ spans:
     sources: [host]
     attributes: [bytes, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id, version]
     note: started as registry.DownloadPlugin; the hub maps the name
-  registry.get_plugin_download_stats:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [days, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
-    note: started as registry.GetPluginDownloadStats; the hub maps the name
   registry.get_plugin_readme:
     owner: core
     expires: never
@@ -3252,12 +3246,6 @@ spans:
     sources: [host]
     attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, page, plugin_id, pyroscope.profile.id]
     note: started as registry.GetPluginReviews; the hub maps the name
-  registry.get_plugin_versions:
-    owner: core
-    expires: never
-    sources: [host]
-    attributes: [count, error.type, error_class, omniview.error.go_type, omniview.outcome, outcome, plugin_id, pyroscope.profile.id]
-    note: started as registry.GetPluginVersions; the hub maps the name
   registry.http:
     owner: core
     expires: never

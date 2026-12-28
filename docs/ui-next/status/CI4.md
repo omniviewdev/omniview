@@ -73,7 +73,7 @@ It has never run on Linux before; **no scenario differs.** Scenarios a to m pass
 |---|---|---|
 | 2 green runs with per-step durations | table above | 3a: 466 and 386 s; 3b: 431 and 377 s; `Seam check` success both |
 | a break of one scenario turns `Seam check` red naming the scenario | throwaway PR #622 (base `wip/ci4-seam-3a`, head removes `items: itemsPage` from the fixture's pages), run 44873291670 | the seam step failed in both engines after 42 and 43 s, the controls skipped, `Seam check` failure: `##[error]Seam chromium - scenario a (checkHealthy at line 216): locator.click: Timeout 30000ms exceeded.  - waiting for getByRole('region', { name: 'Plugins you can open' }).getByRole('button', { name: 'Seam Fixture', exact: true })` and the same for WebKit (an earlier try, #620, found the annotation named the stack's tail and not the assertion for a Playwright timeout: fixed, then re-proved here) |
-| a documentation-only PR does not start the workflow | throwaway PR #621 (`docs/ui-next/status/CI4-proof.md`) | its head had two runs: `PR Checks` and `PR Validation` (5 jobs: `Changed paths` 10 and 13 s, `Repo guard`, `UI checks`, `e2e-tests`); no `UI next seam check` |
+| a documentation-only PR does not start the workflow | throwaway PR #621 | its head had two runs: `PR Checks` and `PR Validation` (5 jobs: `Changed paths` 10 and 13 s, `Repo guard`, `UI checks`, `e2e-tests`); no `UI next seam check` |
 | `check-image.mjs check`, `check-tracked-outputs.mjs` | local | ok (the seven `mutable-pin` warnings are the other workflows') |
 | `actionlint`, `yamllint` | local | clean |
 

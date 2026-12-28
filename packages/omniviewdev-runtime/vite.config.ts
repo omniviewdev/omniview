@@ -26,14 +26,12 @@ const domTests = [
   'src/errors/parseAppError.test.ts',
   'src/hooks/**/use*.test.ts',
   'src/logSession.test.ts',
-  // The runtime barrel loads browser-only dependencies through ConnectionBoundary.
   'src/ui/{callAction,contract/prose,v2}.test.ts',
   'src/viewdata/{graph,store}.test.ts',
 ];
 
 // Native structuredClone must produce same-realm objects for equality and query key checks.
 const forksOnly = [
-  'src/hooks/resource/useEditorSchema.test.ts',
   'src/resource/v2/extensionRoot.test.ts',
 ];
 
@@ -42,14 +40,10 @@ const externals = [
   "react",
   "react/jsx-runtime",
   "react/compiler-runtime",
-  "react-router",
-  "react-router/dom",
   "react-dom",
-  "react-icons",
   "@tanstack/react-query",
 
   // OMNIVIEW
-  "@omniviewdev/base-ui",
   // The contract's own checks read a few names of the kit (a glyph's name, a status role or refinement, a chip tone, the unit registry); the kit is the plugin's and the host's, not a copy of this package's.
   "@omniviewdev/kit",
 ]
@@ -83,8 +77,6 @@ export default defineConfig({
         globals: {
           'react': 'react',
           'react-dom': 'ReactDOM',
-          'react-router': 'ReactRouter',
-          'react-router/dom': 'ReactRouterDOM',
           'react/jsx-runtime': 'react/jsx-runtime',
         },
       },
@@ -128,8 +120,8 @@ export default defineConfig({
     !process.env.VITEST && dts({
       tsconfigPath: './tsconfig.app.json',
       outDirs: outputDirectory,
-      // The curated entry's declarations come from their own program (tsconfig.ui-v2.json, `dist/ui-v2/`): this program holds the main barrel, and an
-      // inferred type in a declaration emitted from it would name the barrel (`import('../..')`) and so reach the previous UI library.
+      // The curated entry's declarations come from their own program (tsconfig.ui-v2.json, `dist/ui-v2/`): this program holds the host's own entry too, and an
+      // inferred type in a declaration emitted from it could name that entry (`import('../..')`), which a plugin cannot import.
       beforeWriteFile: (filePath) => (filePath.split(sep).join("/").startsWith(`${resolve(__dirname, outputDirectory, "ui").split(sep).join("/")}/`) ? false : undefined),
     }),
   ],

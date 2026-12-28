@@ -62,7 +62,7 @@ func (c *Coordinator) UnderWay(ctx context.Context, f Finding) (State, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if run := c.ledger.live(f); run != nil {
-		return run.state, nil
+		return run.told(), nil
 	}
 	return "", nil
 }
@@ -88,7 +88,7 @@ func (c *Coordinator) remembered(f Finding) ([]Run, []boundRun) {
 			}
 			runs = append(runs, Run{
 				Stayed: left,
-				FixID:  e.fixID, Title: e.title, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
+				FixID:  e.fixID, Title: e.title, Record: e.record, State: e.told(), OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
 			was := boundRun{incarnation: e.bound.incarnation, lentTo: e.bound.lentTo, undo: ""}

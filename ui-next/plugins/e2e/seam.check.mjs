@@ -5763,7 +5763,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   const reached = (trail, table, tool = table.toLowerCase()) => trail.filter((stop) => stop === `tool: ${tool}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
   // What each row says. The words are the producers' own (the plugin's title for an alert, the host's for a connection and for a plugin that stopped) and the host's for what it no longer knows.
-  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The source is unavailable.', source: 'Seam Connections', target: 'south', open: 'Open south' };
+  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The server did not answer.', source: 'Seam Connections', target: 'south', open: 'Open south' };
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
@@ -6139,7 +6139,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           assert.equal(await toast.getAttribute('data-severity'), 'error', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (an error)`);
           assert.notEqual(await toast.getAttribute('data-sticky'), null, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (sticky)`);
           assert.equal(await said('title'), "Couldn't open south", `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (the headline names the connection)`);
-          assert.equal(await said('message'), SOUTH_PUBLIC_ERROR.detail, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is the refusal's sentence, the host's own for the class and none of the plugin's)`);
+          assert.equal(await said('message'), 'The server did not answer.', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is what the refusal means for a connection)`);
         },
         ...falsify(() => toasts.first(), 'role', 'status', 'alert'),
       ],
@@ -12545,9 +12545,11 @@ async function checkTerminalOpenWhere(page, base, engine) {
 
   // 3. A terminal started in /tmp with an env entry, chosen in the menu.
   // The shell of the rest of the scenario is one the menu lists that is NOT the host's default: a page that ignored the choice (or a restart that dropped it) would start the default and be seen.
-  const subject = ['zsh', 'bash'].find((one) => shells.some((shell) => shell.name === one && shell.default !== true));
+  // The menu is chosen from by name and takes the first of that name (`chooseShell`): a Mac with Homebrew lists two, so the first of a name is the one that must not be the default.
+  const firstNamed = (name) => shells.find((shell) => shell.name === name);
+  const subject = ['zsh', 'bash'].find((one) => firstNamed(one) !== undefined && firstNamed(one).default !== true);
   assert.ok(subject !== undefined, `${engine}: the host lists a shell that is not its default, for the menu's choice to be told from the default (it lists ${JSON.stringify(shells.map((shell) => `${shell.name}${shell.default === true ? ' (default)' : ''}`))}; run with SEAM_SHELL set to a shell the host lists second, or on a machine with two of bash and zsh)`);
-  const subjectPath = shells.find((shell) => shell.name === subject && shell.default !== true).path;
+  const subjectPath = firstNamed(subject).path;
   const launched = { cwd: '/tmp', env: WHERE_ENV };
   const beforeTw1 = await ids();
   const stopTw1 = await addToNextCreate(page, launched);
@@ -12562,7 +12564,8 @@ async function checkTerminalOpenWhere(page, base, engine) {
     async () => {
       const pwd = await pwdOf(tw1Id);
       const fact = await factOf(tw1Id);
-      assert.deepEqual([pwd, fact.path], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
+      // The fact is the directory as the shell names it (`$PWD`), which on a Mac goes through the link /tmp; `pwd -P` is where that leads.
+      assert.deepEqual([pwd, await realpath(fact.path)], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
     },
   );
   await asserting(
@@ -13035,9 +13038,11 @@ async function checkTerminalIntegration(page, host, engine) {
       await waitUntil('the host to say the shell is at its prompt', async () => (await busyOf(base, id)).state === 'idle', 15_000);
       return { id, index: (await labels()).length - 1 };
     };
+    /** Which of the menu's shells of a name the integration is read in: the first, except for bash, whose script needs 4.1 (`bashSkip`: macOS's own is 3.2 and is left alone by design; a Homebrew one is listed after it). */
+    const nthOfName = new Map();
     const chooseShell = async (name) => {
       await page.locator('[data-shell-part="sessionAddChoice"]').click();
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).nth(nthOfName.get(name) ?? 0).click();
     };
     /** The gutter as drawn on the screen that is shown: the states of the marks in view, top to bottom. */
     const gutter = async () =>
@@ -13092,8 +13097,13 @@ async function checkTerminalIntegration(page, host, engine) {
 
     await startTerminal(page, base, page.locator('[data-shell-part="panelEmpty"]').getByRole('button', { name: 'New terminal', exact: true }));
     const shells = await callBound(base, EXEC_SERVICE, 'ListTerminalShells');
-    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one));
-    assert.ok(chosen.includes('zsh') && chosen.includes('bash'), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
+    const integrates = (shell) => Number(spawnSync(shell.path, ['-c', 'echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))'], { encoding: 'utf8' }).stdout) >= 401;
+    const bash = shells.filter((shell) => shell.name === 'bash').findIndex(integrates);
+    if (bash > 0) nthOfName.set('bash', bash);
+    // A Mac with no bash of its own beside the system's has none to read: said, and not run.
+    const noBash = bash < 0 && process.platform === 'darwin';
+    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one) && !(one === 'bash' && noBash));
+    assert.ok(chosen.includes('zsh') && (noBash || chosen.includes('bash')), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
     const fishRan = chosen.includes('fish');
     note('shells', `the host lists ${JSON.stringify(shells.map((shell) => shell.name))}; r10 ran in ${chosen.join(', ')}${fishRan ? '' : '; fish is not listed on this machine: its pass and the config.fish control are NOT RUN'}`);
 
@@ -17601,22 +17611,18 @@ async function checkScope(browser, engine, binary, work) {
   const lane = (target) => target.locator('[data-shell-part="lane"]');
   const faceOf = (target, label) => lane(target).locator(`[data-shell-part="scopeFace"][data-scope-face="${label}"]`);
   const cueOf = (target) => lane(target).locator('[data-shell-part="scopeCue"]');
-  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph) or the cue is: a text that does not fit its box is clipped with an ellipsis. */
-  const clipped = async (part, isCue = false) => part.evaluate((node, cue) => {
-    const text = cue ? node : node.children[1];
-    return text.scrollWidth > text.clientWidth + 1;
-  }, isCue);
-  /** Whether the line of the cue's text is inside its box. */
-  const cueDrawn = async (target) => cueOf(target).evaluate((node) => {
-    const text = document.createRange();
-    text.selectNodeContents(node);
-    return text.getBoundingClientRect().top < node.getBoundingClientRect().bottom;
-  });
+  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph): a text that does not fit its box is clipped with an ellipsis. */
+  const clipped = async (part) => part.evaluate(({ children: [, text] }) => text.scrollWidth > text.clientWidth + 1);
+  /** Whether any of the cue is inside the lane, which shows one line. */
+  const cueDrawn = async (target) => cueOf(target).evaluate((node) => node.getBoundingClientRect().top < node.closest('[data-shell-part="lane"]').getBoundingClientRect().bottom - 1);
+  /** The room between the end of the last face and the end of the lane. */
+  const endGap = async (target) => lane(target).evaluate((node) => node.getBoundingClientRect().right - Math.max(...[...node.querySelectorAll('[data-shell-part="scopeFace"]')].map((face) => face.getBoundingClientRect().right)));
   /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters fits beside it at 1440 wide and is cut with an ellipsis at 1280, a cue of 40 is not drawn, and the face's tip says both whole. */
   const cutsToTrack = async (target, size, zonesCut) => {
-    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
-    assert.deepEqual(cut, [false, zonesCut, true], `${engine}: at ${size} the connection's face draws its whole text, the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}, and the cue does not fit`);
+    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones'))];
+    assert.deepEqual(cut, [false, zonesCut], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}`);
     assert.equal(await cueDrawn(target), false, `${engine}: at ${size} no part of a cue that does not fit is drawn`);
+    assert.ok(await endGap(target) < 1, `${engine}: at ${size} the faces end the lane, with no room kept for a cue that is not drawn`);
     assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), `${LONG_ZONE}\n${await cueOf(target).textContent()}`, `${engine}: at ${size} the zones' face says its whole text and the cue in its tip`);
   };
 

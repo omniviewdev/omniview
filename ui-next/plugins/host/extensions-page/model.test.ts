@@ -1,7 +1,7 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it } from 'vitest';
-import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
-import type { ExtensionRecord } from '../extensionDiagnostics';
+import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensions/extensionAuthority';
+import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
 import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, selectorKey, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
 
 const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });

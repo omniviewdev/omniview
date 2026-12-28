@@ -1,6 +1,6 @@
 import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from '../../settings/model/types';
 
-// The terminal's settings as the page reads them (#697 step 1, docs/ui-next/status/T6-settings.md). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
+// The terminal's settings as the page reads them (#697 step 1). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
 // decide a default or a bound of its own that the host does not state, and it still reads every value as one inside those bounds, because a snapshot may carry a value an older host or a file edited by hand let in.
 //
 // The store keeps the last snapshot for as long as something listens. It holds no listener on the host's event, no timer and no request while nobody listens. A change is ONE event of the host and ONE question of its snapshot,

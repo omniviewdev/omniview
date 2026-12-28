@@ -798,7 +798,7 @@ async function streamRead(
 ): Promise<Value | undefined> {
   const work = withHostActionConnectionReady(pluginID, request.route, async () => {
     dispatch();
-    const handle = await nativeUntilSettled(StreamAction(pluginID, request, false, approval), signal);
+    const handle = await nativeUntilSettled(StreamAction(pluginID, request, approval), signal);
     try {
       signal.throwIfAborted();
       return await terminalSnapshot(handle, signal);

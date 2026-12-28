@@ -62,7 +62,7 @@ func (e *pubEnv) bindingsFixture() *pubBindingsFixture {
 	pubWrite(t, filepath.Join(host, "package.json"), `{"name":"omniview","version":"1.0.0","private":true,"packageManager":"pnpm@12.14.0"}`+"\n")
 	pubWrite(t, filepath.Join(host, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n")
 	pubWrite(t, filepath.Join(host, filepath.FromSlash(pubBindingsFile)), "export const original = true;\n")
-	for directory, name := range map[string]string{"omniviewdev-providers": "@omniviewdev/providers", "omniviewdev-runtime": "@omniviewdev/runtime", "omniviewdev-vite-plugin": "@omniviewdev/vite-plugin"} {
+	for directory, name := range map[string]string{"omniviewdev-runtime": "@omniviewdev/runtime", "omniviewdev-vite-plugin": "@omniviewdev/vite-plugin"} {
 		pubWrite(t, filepath.Join(host, "packages", directory, "package.json"),
 			`{"name":"`+name+`","version":"1.0.0","private":true,"packageManager":"pnpm@12.14.0","dependencies":{"react":"19.0.0","react-dom":"19.0.0"},"scripts":{"build":"builder","typecheck":"checker"}}`+"\n")
 	}

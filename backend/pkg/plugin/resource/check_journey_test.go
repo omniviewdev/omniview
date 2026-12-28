@@ -68,6 +68,7 @@ func newJourney(t *testing.T) journey {
 	service, err := checksdesktop.New(checksdesktop.Config{
 		Engine: rig.Host.Engine(), Host: rig.Host, Settings: rig.CheckStore(), Packs: noPacks{}, Windows: rig.Windows,
 		Events: checksdesktop.NewEvents(func(string, string) {}), Fixes: fixes,
+		Press: noPress,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })

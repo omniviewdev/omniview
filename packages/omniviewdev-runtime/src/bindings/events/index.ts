@@ -219,11 +219,6 @@ export const PluginInstallStarted = "plugin/install_started";
 export const PluginInventoryChanged = "plugin/inventory_changed";
 
 /**
- * Name of the custom event "plugin/process/log".
- */
-export const PluginProcessLog = "plugin/process/log";
-
-/**
  * Name of the custom event "plugin/rail_changed".
  */
 export const PluginRailChanged = "plugin/rail_changed";

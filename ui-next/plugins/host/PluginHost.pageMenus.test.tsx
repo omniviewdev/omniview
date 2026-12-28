@@ -16,7 +16,7 @@ import '../../shell/panel/operations/OperationsBody';
 import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
 import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import {
-  READINESS_LINGER_MS, getConnectionReadinessGeneration, invalidateConnectionReadiness,
+  READINESS_LINGER_MS, getConnectionReadinessGeneration,
   requireConnectionReady, resetConnectionReadinessForTests,
 } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, MenuOutlet, RowDetail, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -38,11 +38,11 @@ import { projectHeader } from './actions/project/header';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { createActionStore } from './actions/store';
 import type { ActionTargetV1 } from './actions/types';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import { servedNeeds, setServed } from './servedNeeds';
+import { servedNeeds, setServed } from './extensions/servedNeeds';
 import { NO_ROUTE } from './route';
 
 
@@ -89,11 +89,27 @@ const nativeAccess = vi.hoisted(() => ({
   method: 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Access',
   answer: '[]',
 }));
+const statusHeard = vi.hoisted(() => new Set<(event: { data: unknown }) => void>());
+/** What the host tells every window of the connection of these tests. */
+const tellStatus = (status: string): void => {
+  for (const listener of [...statusHeard]) {
+    listener({ data: { pluginID: 'owner', connectionID: 'west', status } });
+  }
+};
+
 // Keep native catalog decoding in the path. Stand in only for the host reply.
 vi.mock('@wailsio/runtime', async original => {
   const runtime = await original<typeof WailsRuntime>();
   return {
     ...runtime,
+    Events: { ...runtime.Events, On: (name: string, listen: (event: { data: unknown }) => void) => {
+      if (name !== 'connection/status') {
+        return runtime.Events.On(name, listen);
+      }
+
+      statusHeard.add(listen);
+      return () => statusHeard.delete(listen);
+    } },
     Call: {
       ...runtime.Call,
       // oxlint-disable-next-line typescript/promise-function-async -- The binding must return a cancellable promise.
@@ -620,7 +636,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
 beforeAll(async () => {
-  await import('./openLinked');
+  await import('./extensions/openLinked');
 });
 beforeAll(() => {
   installDialog();
@@ -1333,7 +1349,7 @@ it.each([false, true])('keeps idle readiness through the row popup and draft, bu
   const draft = screen.getByRole('dialog', { name: /^Report item/ });
   if (revoke) {
     await act(async () => {
-      invalidateConnectionReadiness('owner', 'west', true);
+      tellStatus('NOT_FOUND');
     });
     expect(draft).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: / failed$/ })).toHaveTextContent('This action is no longer available for the current target.');
@@ -1431,8 +1447,8 @@ it('opens a row action form again with what was typed once its connection is the
   // Another window disconnects the connection and connects it again: what the form was opened in is over.
   await hold(true);
   await act(async () => {
-    invalidateConnectionReadiness('owner', 'west');
-    await requireConnectionReady('owner', 'west');
+    tellStatus('DISCONNECTED');
+    tellStatus('CONNECTED');
   });
   await hold(false);
   // The list reads the object again after it: the same object with the same incarnation, under the authority of the new connection and another row key.
@@ -1475,8 +1491,8 @@ async function lapsedForm(kind: 'list' | 'item', options: Options = {}) {
   await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
   await mounted.hold(true);
   await act(async () => {
-    invalidateConnectionReadiness('owner', 'west');
-    await requireConnectionReady('owner', 'west');
+    tellStatus('DISCONNECTED');
+    tellStatus('CONNECTED');
   });
   await mounted.hold(false);
   connectAnew();
@@ -1605,8 +1621,8 @@ it('keeps a detail page’s form through a disconnect, and opens it again with w
   // The page is not run while the connection is held.
   expect(screen.queryByRole('button', { name: 'More actions for alpha' })).toBeNull();
   await act(async () => {
-    invalidateConnectionReadiness('owner', 'west');
-    await requireConnectionReady('owner', 'west');
+    tellStatus('DISCONNECTED');
+    tellStatus('CONNECTED');
   });
   expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
   expect(within(form).getByRole('textbox', { name: 'Note' })).toHaveValue('kept');

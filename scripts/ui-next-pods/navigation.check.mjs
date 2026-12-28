@@ -1,6 +1,6 @@
-// The navigation measurement (docs/ui-next/status/FLK.md; the plan's section 4): scenarios S1 to S15 driven with Playwright (Chromium) against the real Go host in server mode (`host.sh start`), the Kubernetes plugin installed from its archive and a real
+// The navigation measurement: scenarios S1 to S15 driven with Playwright (Chromium) against the real Go host in server mode (`host.sh start`), the Kubernetes plugin installed from its archive and a real
 // cluster, recorded by `navigation.recorder.js` (what a person sees, frame by frame, and every bridge call) and analysed by `navigation.mjs`. It writes the numbers to `--out <file>.json` (the recordings of every run next to it, in `<file>.recordings.json`)
-// and prints a Markdown table for each scenario, one table of the eight symptoms of docs/ui-next/status/DQ12.md and the root causes the numbers show. Not a test and not wired to CI (decision D8): `node scripts/ui-next-pods/navigation.check.mjs --scenarios all --out /tmp/flk/baseline.json`.
+// and prints a Markdown table for each scenario, one table of the eight symptoms and the root causes the numbers show. Not a test and not wired to CI (decision D8): `node scripts/ui-next-pods/navigation.check.mjs --scenarios all --out /tmp/flk/baseline.json`.
 //
 //   OMNIVIEW_CHECK_BASE_URL     http://127.0.0.1:<port> of the host under test
 //   OMNIVIEW_CHECK_KUBECONFIG   the kubeconfig the host was started with. A second context named `flk-second` (the same cluster) is S4's second connection and S4 is skipped without it

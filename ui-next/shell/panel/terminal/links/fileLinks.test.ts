@@ -397,7 +397,7 @@ describe('lines a hostile program can print', () => {
 // does not wait for the machine.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-/** Steps allowed for each character of the line. The matcher takes 2 to 5 on the shapes measured (`status/T7-matcher.md` has the figures); the bound leaves room and still fails a scan that grows with the square. */
+/** Steps allowed for each character of the line. The matcher takes 2 to 5 on the shapes measured; the bound leaves room and still fails a scan that grows with the square. */
 const STEPS_PER_CHAR = 24;
 
 function counter(budget: number) {

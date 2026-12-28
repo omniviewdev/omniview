@@ -23,8 +23,8 @@ func brokerFixture(t *testing.T) (*Broker, chan Request) {
 	return b, events
 }
 
-func snapshotPayload(window string) string {
-	return `{"schemaVersion":1,"capturedAt":"2026-11-01T12:00:00Z","windowName":"` + window + `","points":[],"pending":[],"plugins":[],"problems":[],"coverage":[],"limits":{"quarantineCrashThreshold":3,"maxCrashRecordsPerContribution":5},"truncated":false}`
+func documentPayload(window string) string {
+	return `{"schemaVersion":1,"capturedAt":"2026-11-01T12:00:00Z","windowName":"` + window + `"}`
 }
 
 func receiveRequest(t *testing.T, events <-chan Request) Request {
@@ -51,7 +51,7 @@ func receiveResult(t *testing.T, result <-chan error) error {
 
 func queryAsync(b *Broker, ctx context.Context, window string) <-chan error {
 	done := make(chan error, 1)
-	go func() { _, err := b.Query(ctx, window, "snapshot", Options{}); done <- err }()
+	go func() { _, err := b.Query(ctx, window, ""); done <- err }()
 	return done
 }
 
@@ -59,19 +59,19 @@ func TestBrokerWindowCorrelationDuplicateAndFreshQuery(t *testing.T) {
 	b, events := brokerFixture(t)
 	first := queryAsync(b, context.Background(), "main")
 	request := receiveRequest(t, events)
-	if err := b.Respond(request.RequestID, "other", snapshotPayload("other"), ""); !errors.Is(err, ErrWindow) {
+	if err := b.Respond(request.RequestID, "other", documentPayload("other"), ""); !errors.Is(err, ErrWindow) {
 		t.Fatalf("wrong window: %v", err)
 	}
-	if err := b.Respond(request.RequestID, "main", snapshotPayload("other"), ""); !errors.Is(err, ErrResponse) {
+	if err := b.Respond(request.RequestID, "main", documentPayload("other"), ""); !errors.Is(err, ErrResponse) {
 		t.Fatalf("payload window mismatch: %v", err)
 	}
-	if err := b.Respond(request.RequestID, "main", snapshotPayload("main"), ""); err != nil {
+	if err := b.Respond(request.RequestID, "main", documentPayload("main"), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := receiveResult(t, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Respond(request.RequestID, "main", snapshotPayload("main"), ""); !errors.Is(err, ErrResponse) {
+	if err := b.Respond(request.RequestID, "main", documentPayload("main"), ""); !errors.Is(err, ErrResponse) {
 		t.Fatalf("duplicate accepted: %v", err)
 	}
 	second := queryAsync(b, context.Background(), "main")
@@ -94,7 +94,7 @@ func TestBrokerCancellationExpiryAndCapacity(t *testing.T) {
 	if err := receiveResult(t, done); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
-	if err := b.Respond(request.RequestID, "main", snapshotPayload("main"), ""); !errors.Is(err, ErrResponse) {
+	if err := b.Respond(request.RequestID, "main", documentPayload("main"), ""); !errors.Is(err, ErrResponse) {
 		t.Fatalf("expired response: %v", err)
 	}
 	var waiting []<-chan error
@@ -102,7 +102,7 @@ func TestBrokerCancellationExpiryAndCapacity(t *testing.T) {
 		waiting = append(waiting, queryAsync(b, context.Background(), "main"))
 		receiveRequest(t, events)
 	}
-	if _, err := b.Query(context.Background(), "main", "snapshot", Options{}); !errors.Is(err, ErrCapacity) {
+	if _, err := b.Query(context.Background(), "main", ""); !errors.Is(err, ErrCapacity) {
 		t.Fatalf("capacity: %v", err)
 	}
 	b.Close()
@@ -120,11 +120,11 @@ func TestBrokerCancellationExpiryAndCapacity(t *testing.T) {
 
 func TestBrokerUnavailableTimeoutBounds(t *testing.T) {
 	b := NewBroker()
-	if _, err := b.Query(context.Background(), "main", "snapshot", Options{}); !errors.Is(err, ErrUnavailable) {
+	if _, err := b.Query(context.Background(), "main", ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("missing frontend transport: %v", err)
 	}
 	b.Start(func(Request) error { return ErrUnavailable })
-	if _, err := b.Query(context.Background(), "missing", "snapshot", Options{}); !errors.Is(err, ErrUnavailable) {
+	if _, err := b.Query(context.Background(), "missing", ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("missing window: %v", err)
 	}
 	b, events := brokerFixture(t)
@@ -138,61 +138,20 @@ func TestBrokerUnavailableTimeoutBounds(t *testing.T) {
 	if err := receiveResult(t, done); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("absent frontend must timeout: %v", err)
 	}
-	if err := b.Respond(request.RequestID, "main", snapshotPayload("main"), ""); !errors.Is(err, ErrResponse) {
+	if err := b.Respond(request.RequestID, "main", documentPayload("main"), ""); !errors.Is(err, ErrResponse) {
 		t.Fatalf("late response accepted: %v", err)
 	}
 }
 
-func TestBrokerLookupCorrelationAndSafeFailure(t *testing.T) {
+func TestBrokerRuntimeFailureCarriesNoPluginText(t *testing.T) {
 	b, events := brokerFixture(t)
-	done := make(chan error, 1)
-	go func() {
-		_, err := b.Query(context.Background(), "main", "lookup", Options{PointID: "point", PluginID: "plugin", ResourceKey: "resource"})
-		done <- err
-	}()
+	done := queryAsync(b, context.Background(), "main")
 	request := receiveRequest(t, events)
-	payload, _ := json.Marshal(map[string]any{"schemaVersion": 1, "capturedAt": time.Now().UTC().Format(time.RFC3339Nano), "windowName": "main", "pointId": "wrong", "pluginId": "plugin", "resourceKey": "resource"})
-	if err := b.Respond(request.RequestID, "main", string(payload), ""); !errors.Is(err, ErrResponse) {
-		t.Fatalf("lookup context mismatch: %v", err)
-	}
 	if err := b.Respond(request.RequestID, "main", "", "PRIVATE_PLUGIN_EXCEPTION"); err != nil {
 		t.Fatal(err)
 	}
 	if err := receiveResult(t, done); !errors.Is(err, ErrRuntime) || strings.Contains(err.Error(), "PRIVATE") {
 		t.Fatalf("unsafe runtime failure: %v", err)
-	}
-	for _, operation := range []string{"eval", "reload", "unquarantine"} {
-		if _, err := b.Query(context.Background(), "main", operation, Options{}); !errors.Is(err, ErrParams) {
-			t.Fatalf("non-read operation %q accepted: %v", operation, err)
-		}
-	}
-}
-
-func TestBrokerUnsupportedContextUsesOnlyAllowlistedLookupCode(t *testing.T) {
-	for _, operation := range []string{"snapshot", "lookup"} {
-		t.Run(operation, func(t *testing.T) {
-			b, events := brokerFixture(t)
-			done := make(chan error, 1)
-			options := Options{}
-			if operation == "lookup" {
-				options = Options{PointID: "unsupported", PluginID: "plugin", ResourceKey: "resource"}
-			}
-			go func() {
-				_, err := b.Query(context.Background(), "main", operation, options)
-				done <- err
-			}()
-			request := receiveRequest(t, events)
-			if err := b.Respond(request.RequestID, "main", "", "unsupported-context"); err != nil {
-				t.Fatal(err)
-			}
-			expected := ErrRuntime
-			if operation == "lookup" {
-				expected = ErrUnsupported
-			}
-			if err := receiveResult(t, done); !errors.Is(err, expected) {
-				t.Fatalf("error code: got %v, want %v", err, expected)
-			}
-		})
 	}
 }
 
@@ -207,7 +166,7 @@ func TestBrokerRegisteredBrowserQueryAndStaleUnregister(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Query(context.Background(), "main", "snapshot", Options{}); !errors.Is(err, ErrUnavailable) {
+	if _, err = b.Query(context.Background(), "main", ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("browser runtime incorrectly fulfilled default native target: %v", err)
 	}
 	done := queryAsync(b, context.Background(), "browser-3")
@@ -215,7 +174,7 @@ func TestBrokerRegisteredBrowserQueryAndStaleUnregister(t *testing.T) {
 	if request.WindowName != "browser-3" {
 		t.Fatalf("wrong native browser target: %+v", request)
 	}
-	if err := b.Respond(request.RequestID, "browser-3", snapshotPayload("browser-3"), ""); err != nil {
+	if err = b.Respond(request.RequestID, "browser-3", documentPayload("browser-3"), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := receiveResult(t, done); err != nil {
@@ -240,14 +199,14 @@ func TestBrokerRegisteredBrowserQueryAndStaleUnregister(t *testing.T) {
 	if err := receiveResult(t, done); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("unregister did not release pending query: %v", err)
 	}
-	if err := b.Respond(request.RequestID, "browser-3", snapshotPayload("browser-3"), ""); !errors.Is(err, ErrResponse) {
+	if err = b.Respond(request.RequestID, "browser-3", documentPayload("browser-3"), ""); !errors.Is(err, ErrResponse) {
 		t.Fatalf("unregistered response accepted: %v", err)
 	}
 	if _, err := b.RegisterRuntime("browser-3", alive.Load); err != nil {
 		t.Fatal(err)
 	}
 	alive.Store(false)
-	if _, err := b.Query(context.Background(), "browser-3", "snapshot", Options{}); !errors.Is(err, ErrUnavailable) {
+	if _, err = b.Query(context.Background(), "browser-3", ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("closed browser stayed queryable: %v", err)
 	}
 	windows, err = b.Windows(context.Background())

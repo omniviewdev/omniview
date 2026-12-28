@@ -5,18 +5,6 @@
 import './bindings/github.com/wailsapp/wails/v3/internal/eventcreate';
 /// <reference path="./bindings/github.com/wailsapp/wails/v3/internal/eventdata.d.ts" />
 
-export {
-  Application,
-  Browser,
-  Call,
-  Clipboard,
-  Dialogs,
-  Events,
-  Flags,
-  Screens,
-  System,
-  Window,
-  WML,
-} from '@wailsio/runtime';
+export { Application, Call, Events, Window } from '@wailsio/runtime';
 
 export { onEventsReconnect } from './eventsReconnect';

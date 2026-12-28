@@ -56,7 +56,7 @@ window.__OMNIVIEW_INSTANCE__ = {
 };
 ```
 
-The source HTML is not rewritten. Identity-bearing HTML is served `no-store`; websocket upgrades, Wails IPC, plugin assets and non-HTML assets bypass the HTML modifier. `AppService.GetInstanceInfo()` exposes a detached `InstanceDescriptor` snapshot; tokens and provider error detail maps are not exposed. Runtime kind is authoritative even for optimized development builds. The native development window title is `Omniview — DEV · <displayName>`.
+The source HTML is not rewritten. Identity-bearing HTML is served `no-store`; websocket upgrades, Wails IPC, plugin assets and non-HTML assets bypass the HTML modifier. The control API's `instance inspect` answers a detached `InstanceDescriptor` snapshot; tokens and provider error detail maps are not exposed. Runtime kind is authoritative even for optimized development builds. The native development window title is `Omniview — DEV · <displayName>`.
 
 Boot generation is public target identity, not a credential or persistence namespace: browser storage stays keyed by stable instance UUID. Authenticated native readiness reads this immutable boot object without importing another `/wails/runtime.js`, which can initialize a second runtime and replace the app's event dispatcher.
 

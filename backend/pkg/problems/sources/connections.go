@@ -38,6 +38,7 @@ const (
 	maxNameUnits   = 200
 	maxReasonUnits = 200
 	unnamed        = "Unnamed connection"
+	noReason       = "No reason was given."
 )
 
 // class is what a person can do about a failed start: its word, how bad it is, and the line where the host gave none
@@ -65,6 +66,25 @@ var (
 		"CREDENTIAL_UNUSABLE":              "Its credential can't be used now.",
 		"CREDENTIAL_STORE_UNREADABLE":      "The credential store can't be read now.",
 		"CREDENTIAL_REMOVAL_LIST_UNUSABLE": "Its credentials are unavailable for now.",
+	}
+
+	// ofAConnection is what is said of a connection for a sentence that the host has for any operation, as every window says it
+	// (connectionSentence.ts, and a test there holds the two together).
+	ofAConnection = map[string]string{
+		"The operation conflicts with current state.":          "The login has not finished.",
+		"The operation exceeded its deadline.":                 "The server took too long to answer.",
+		"The source is unavailable.":                           "The server did not answer.",
+		"The operation is not permitted.":                      "You do not have access to this connection.",
+		"The requested resource was not found.":                "The connection was not found.",
+		"The operation was cancelled.":                         "Connecting was cancelled.",
+		"The provider could not complete the operation.":       noReason,
+		"The operation could not be completed.":                noReason,
+		"The request is invalid.":                              noReason,
+		"This operation is not supported.":                     noReason,
+		"The operation exceeds a host resource limit.":         noReason,
+		"Restart the traversal.":                               noReason,
+		"Restart the result.":                                  noReason,
+		"The operation could not establish complete coverage.": noReason,
 	}
 
 	// notALine matches what is a page of output and not a line.
@@ -108,6 +128,9 @@ func failure(e *apperror.AppError) (class, string) {
 	}
 	of := classOf(e)
 	line := strings.TrimSpace(e.Detail)
+	if said, ok := ofAConnection[line]; ok {
+		line = said
+	}
 	if _, fits := within(line, maxReasonUnits); !fits || line == "" || line[0] == '{' || line[0] == '[' || notALine.MatchString(line) {
 		line = of.reason
 	}

@@ -7,7 +7,7 @@ import type { DrawnRows } from '../../page/drawnRows';
 import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import type { ColumnsFollower, ContributedColumns } from './contributedColumns';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import type { WindowGraph } from './graphHost';
 import type { PluginEntry } from './pluginStore';
 

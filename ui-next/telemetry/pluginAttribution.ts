@@ -14,7 +14,7 @@
 //
 //
 // The runtime recorder (`setFrontendSpanRecorder`) is the runtime's own sealable slot (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts):
-// the window installs `adaptRuntimeSpans` into it and seals it (telemetry/start.ts), and the plugin-facing shim's setter only counts the attempt.
+// the window installs `adaptRuntimeSpans` into it and seals it (telemetry/start.ts). `ui/v2` does not export the setter; a later call changes nothing and is counted.
 
 import type { FrontendSpanRecorder } from '@omniviewdev/runtime/api';
 import { wrapBinding, type BindingTracerOptions } from './bindingTracer';

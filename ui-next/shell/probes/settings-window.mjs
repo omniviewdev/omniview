@@ -1,7 +1,7 @@
 // Section `window` of the Settings probe: the content of the Settings WINDOW (the product's `window.tsx` over a host in memory, the page `?case=window` of the fixture, which is what a native window of kind `settings` and a browser's
 // `/?screen=settings-window` draw) against the original application's window, and what the host's window service makes of it.
 //
-//   old       the window at its preferred size against the numbers of the original application's window (old-settings.json, pinned from the study of docs/ui-next/status/ST1.md): each number the new window MATCHES
+//   old       the window at its preferred size against the numbers of the original application's window (old-settings.json): each number the new window MATCHES
 //             (`window.old.match`) and each that DELIBERATELY DIFFERS (`window.old.decided`: the new value is pinned, with the decision that made it, so a change of it that nobody decided is a failure). The table is printed.
 //   bare      the window is Settings and nothing else: no shell, no dialog, one h1, a caption that is the window's one header, no scroll of the document, at its preferred size and the native minimum
 //   drag      the caption moves the window and Close does not (`--wails-draggable`, what the Wails runtime reads), and nothing else in the window does
@@ -65,7 +65,7 @@ const READ_CONTAINER = () => {
   };
 };
 
-/** The numbers of the original application's window that the new one matches, and the ones it differs from on purpose, each with its reason (docs/ui-next/status/ST1.md section 1 and 4, ch16 S124 to S126, the mock's `.sheet > .hd`). */
+/** The numbers of the original application's window that the new one matches, and the ones it differs from on purpose, each with its reason (ch16 S124 to S126, the mock's `.sheet > .hd`). */
 function judgeOld(env, got) {
   const where = `${env.engine}@${env.viewportName}`;
   const old = OLD[env.engine];

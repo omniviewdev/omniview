@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    ApplyAllAnswer,
     ApplyAnswer,
     Check,
     ChecksAnswer,

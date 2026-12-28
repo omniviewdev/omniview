@@ -50,7 +50,7 @@ Nothing was copied from `ui/`. Reused as they were: the tab model's `close`, `cl
 
 ## Verified natively
 
-2026-11-25, macOS 27 arm64, WKWebView, a Retina display, a devtools build of this branch on a scratch state root, driven through System Events and CGEvent (`docs/ui-next/status/N12a/ev.swift.txt`) and read from window captures.
+2026-11-25, macOS 27 arm64, WKWebView, a Retina display, a devtools build of this branch on a scratch state root, driven through System Events and CGEvent and read from window captures.
 
 - The tab menu opens on a right click with the mock's rows; Pin draws the pin and the separator.
 - Move to new window and Move to window (submenu "Window 2"): the tab arrives, the target takes the focus, the source loses it.

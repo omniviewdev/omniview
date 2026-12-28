@@ -16,11 +16,9 @@
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
-    "**/shims/**",
     "plugins/**",
     "bench/**/.dist*/**",
     "bench/**/.cache/**",
-    "packages/omniviewdev-providers/internal/**",
     "packages/omniviewdev-runtime/src/bindings/**"
   ],
   "overrides": [
@@ -391,6 +389,107 @@
         "react/purity": "off",
         "react/set-state-in-render": "off",
         "react/unsupported-syntax": "off"
+      }
+    },
+    {
+      "files": [
+        "ui-next/{shell,page}/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "ui-next/shell/activity/leftopen/model.ts",
+        "ui-next/shell/activity/page/OperationsPage.tsx",
+        "ui-next/shell/activity/page/index.tsx",
+        "ui-next/shell/checks-settings/CheckSheet.tsx",
+        "ui-next/shell/checks-settings/ChecksSettings.tsx",
+        "ui-next/shell/checks-settings/api.ts",
+        "ui-next/shell/checks-settings/params.ts",
+        "ui-next/shell/checks-settings/store.ts",
+        "ui-next/shell/checks-settings/words.ts",
+        "ui-next/shell/credentials-page/CredentialsPage.tsx",
+        "ui-next/shell/credentials-page/marks.tsx",
+        "ui-next/shell/credentials-page/railBadge.ts",
+        "ui-next/shell/credentials-page/service.ts",
+        "ui-next/shell/credentials-page/store.ts",
+        "ui-next/shell/credentials-page/testing.ts",
+        "ui-next/shell/data-sources-page/DataSourcesPage.tsx",
+        "ui-next/shell/data-sources-page/coverage/model.ts",
+        "ui-next/shell/data-sources-page/found.ts",
+        "ui-next/shell/data-sources-page/lazyPage.tsx",
+        "ui-next/shell/data-sources-page/needs/SourceGap.tsx",
+        "ui-next/shell/data-sources-page/needs/needed.ts",
+        "ui-next/shell/data-sources-page/page.ts",
+        "ui-next/shell/data-sources-page/parts/UsedBy.tsx",
+        "ui-next/shell/data-sources-page/reader.ts",
+        "ui-next/shell/data-sources-page/route.ts",
+        "ui-next/shell/data-sources-page/service.ts",
+        "ui-next/shell/data-sources-page/windowPage.tsx",
+        "ui-next/shell/dev-plugins-page/DevPluginsPage.tsx",
+        "ui-next/shell/panel/ports/PortsStore.ts",
+        "ui-next/shell/panel/ports/api.ts",
+        "ui-next/shell/panel/ports/model.ts",
+        "ui-next/shell/plugins-page/Detail.tsx",
+        "ui-next/shell/plugins-page/DetailsCard.tsx",
+        "ui-next/shell/plugins-page/Development.tsx",
+        "ui-next/shell/plugins-page/ExtensionsCard.tsx",
+        "ui-next/shell/plugins-page/KeptFiles.tsx",
+        "ui-next/shell/plugins-page/PluginsPage.tsx",
+        "ui-next/shell/plugins-page/ViewFilesCard.tsx",
+        "ui-next/shell/plugins-page/ViewTypes.tsx",
+        "ui-next/shell/plugins-page/core/model.ts",
+        "ui-next/shell/plugins-page/core/state.ts",
+        "ui-next/shell/plugins-page/core/testing.ts",
+        "ui-next/shell/plugins-page/core/types.ts",
+        "ui-next/shell/plugins-page/host.ts",
+        "ui-next/shell/plugins-page/installFromFile.ts",
+        "ui-next/shell/plugins-page/probes/fixture.tsx",
+        "ui-next/shell/plugins-page/registry.ts",
+        "ui-next/shell/probes/baseline-fixture.tsx",
+        "ui-next/shell/probes/credentials-fixture.tsx",
+        "ui-next/shell/probes/fixture.tsx",
+        "ui-next/shell/probes/host-fixture.tsx",
+        "ui-next/shell/probes/palette-fixture.tsx",
+        "ui-next/shell/probes/palette-plugins-fixture.tsx",
+        "ui-next/shell/probes/ports-fixture.tsx",
+        "ui-next/shell/probes/problems-operations-fixture.tsx",
+        "ui-next/shell/probes/terminal-fixture.tsx",
+        "ui-next/shell/settings/changes.ts",
+        "ui-next/shell/settings/runtime.ts",
+        "ui-next/shell/settings/view/LayoutSettings.tsx",
+        "ui-next/shell/settings/view/coreSlots.tsx",
+        "ui-next/shell/updates/UpdatesHost.tsx",
+        "ui-next/shell/updates/hostUpdateClient.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/plugins/host",
+                  "**/plugins/host/**"
+                ],
+                "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
+              },
+              {
+                "regex": "^(\\.\\./)+plugins(/index(\\.tsx?)?)?/?$",
+                "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
+              }
+            ]
+          }
+        ]
       }
     }
   ],

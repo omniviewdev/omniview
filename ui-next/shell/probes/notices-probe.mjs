@@ -334,7 +334,7 @@ const RAISE = {
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The bound of the centre's open, in milliseconds (N25, docs/ui-next/status/N25.md). The claim is "the centre opens in under two frames" (33.3 ms), which is the page's work on a laptop (WebKit 9 to 11 ms, Chromium 3.5 to 4) and not
+// The bound of the centre's open, in milliseconds (N25). The claim is "the centre opens in under two frames" (33.3 ms), which is the page's work on a laptop (WebKit 9 to 11 ms, Chromium 3.5 to 4) and not
 // on the CI runner: the runner's virtual machines read WebKit 16 to 38 ms (median 19) and Chromium 6.6 to 13.4 (median 8.4) in the 22 runs of its record, the slowest being the machine that failed pull request #650 once (38 and 13.4). N25 first
 // scaled the bound by how slow the page itself timed a fixed piece of DOM work in the same page; the independent review showed that a regression in the page's CSS slows that work as much as it slows the open (an open 7 to 9 times slower passed). So the
 // bound is a CONSTANT for each engine, taken from the runner's own record (ui-next/shell/probes/runner-centre-open.json: the nine samples and the median of every run whose job logs have them): 1.5 times the worst median in it,

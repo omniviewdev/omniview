@@ -1,0 +1,102 @@
+// `pnpm lint:unused` (part of `pnpm lint`): files nothing reaches, and dependencies that are unused or unlisted. Unused exports are not checked.
+// Every entry and ignore says why. An `entry` here is a file that something other than an import starts.
+// Two limits. A dependency the root package.json lists also satisfies every workspace package, so a published package that misses one passes.
+// A test counts as a use: a file that only its own test imports is not reported.
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  "include": [
+    "files",
+    "dependencies",
+    "devDependencies",
+    "optionalPeerDependencies",
+    "unlisted",
+    "binaries",
+    "unresolved"
+  ],
+  // System tools the scripts call; no npm package provides them.
+  "ignoreBinaries": ["benchstat", "ffmpeg", "go", "jq", "kubectl", "ruby", "swiftc", "task", "uptime"],
+  "ignoreIssues": {
+    // scripts/build-tsup.mjs resolves tsup from the package that runs it, and that package declares it.
+    "scripts/build-tsup.mjs": ["unlisted"],
+    // Built output is local and may be old, so nothing in it is reported. An import there still counts as a use: an old dist can hide an unused dependency until the next build.
+    "packages/*/dist/**": ["files", "unlisted", "unresolved", "binaries"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": [
+        // Browser probes and their fixtures: run by scripts/ci/probe-units, `task local:probes` or by hand.
+        "ui-next/**/probes/**/*.{js,mjs,mts,ts,tsx}",
+        // The CI plan loads these by file name.
+        "scripts/ci/probe-units/*.mjs",
+        // Hand-run benchmarks and their pages.
+        "bench/**/*.{js,mjs,mts,ts,tsx}",
+        // Run with `node` by hand: real-window and theme checks.
+        "ui-next/plugins/e2e/*.mjs",
+        "ui-next/plugins/fixture/theme-proof/*.mjs",
+        "scripts/ui-next-pods/*.mjs",
+        // Run with `node` by hand or by an agent skill.
+        "scripts/{gen-extension-manifest,native-probe,ui-next-bundle}.mjs",
+        ".agents/skills/**/*.{js,jsx,mjs}",
+        // The fixture plugin: its build reads the entries from a list, not from imports.
+        "ui-next/plugins/fixture/src/entry*.tsx",
+        // The consent window's page (ui-next/consent.html), built by vite.consent.ts.
+        "ui-next/consent/main.tsx",
+        // Named by path in vite.config.ts (a build asset and a test alias).
+        "ui-next/themeBootEntry.ts",
+        "ui-next/wails-runtime.mock.mjs",
+        // Passed with `--config` (package.json `bench`, Taskfile C02).
+        "vitest.bench.config.ts",
+        "vitest.c02.config.mjs",
+        // Embedded by wkperf_inspector_darwin.go.
+        "wkperf_inspector_frontend.js",
+        // A contributor project built from packed npm packages by its own check.mjs; not a workspace.
+        "fixtures/ui-contributor/**/*.{mjs,ts,tsx}",
+        // Test inputs read by Go tests.
+        "internal/**/testdata/**/*.{js,mjs}"
+      ],
+      "ignoreDependencies": [
+        // fixtures/ui-contributor packs and installs it itself.
+        "@fixture/npm-owner-points"
+      ],
+      // In order: relative to the Vite root ui-next/, which knip does not follow for `setupFiles`; aliases that selection-native/run.mjs sets for its own build; a path run.mjs builds by itself; the inline
+      // module `lint:unused` imports to keep jiti (knip's config loader) out of node_modules/.cache, which the dev supervisor does not allow.
+      "ignoreUnresolved": ["^data:", "\\./ui-next/test-setup\\.ts", "^#", "bench/table/page/fitprof/fitprof\\.ts"]
+    },
+    "packages/kit": {
+      "entry": [
+        "probes/**/*.mjs",
+        // Hand-run tools (theme lint, role reference, preview, font subset).
+        "scripts/{generateThemeRoleReference,lintTheme,subset-fonts}.ts",
+        "scripts/render-theme-preview.mjs",
+        "scripts/themePreview.tsx",
+        // Passed by path to the build (scripts/build.ts).
+        "vite.editor.config.ts",
+        // A `resolve.alias` target in vite.config.ts.
+        "src/table/useSyncExternalStoreWithSelector.ts"
+      ],
+      // scripts/build-declarations.ts resolves its compiler by path.
+      "ignoreDependencies": ["@typescript/native"]
+    },
+    "packages/kit-docs": {
+      // .storybook/main.ts reads the generated public/nav.json, so loading it fails in a checkout without `prepare:docs`.
+      "storybook": false,
+      "entry": ["src/main.tsx", ".storybook/*.{ts,tsx}", "scripts/*.ts"]
+    },
+    "packages/omniviewdev-runtime": {
+      // Type-checked by path (scripts/check-ui-v2.ts, check-pages-v1.ts).
+      "entry": ["scripts/fixtures/*.ts"]
+    },
+    "packages/omniviewdev-vite-plugin": {
+      // Run by path from scripts/extensions-dev.test.ts.
+      "entry": ["scripts/fixtures/*.mts"],
+      // scripts/build-tsup.mjs resolves tsup; the build's type declarations run @typescript/native.
+      "ignoreDependencies": ["tsup", "@typescript/native"]
+    }
+  },
+  "ignore": [
+    // Evidence scripts beside the status records. A docs-only PR skips the UI jobs, so nothing under docs/ may fail this check.
+    "docs/**",
+    // Generated by `task bindings`; not all of it is imported.
+    "packages/omniviewdev-runtime/src/bindings/**"
+  ]
+}

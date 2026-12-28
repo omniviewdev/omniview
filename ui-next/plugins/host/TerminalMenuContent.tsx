@@ -1,6 +1,6 @@
 import { Suspense, useContext, useLayoutEffect, useSyncExternalStore } from 'react';
 import { PlacementBoundary } from '../../page';
-import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
+import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
 import type { TerminalExtensionMenu, TerminalMenuOpening } from './terminalExtensionMenu';
 import styles from '../../shell/panel/Panel.module.css';
 

@@ -1,7 +1,7 @@
 import { SectionCard, Stack } from '@omniviewdev/kit';
 import { useCallback, useContext, useSyncExternalStore } from 'react';
-import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
-import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from '../../plugins/host/extensionWords';
+import { ExtensionAuthorityContext } from '../../plugins/host/extensions/extensionAuthorityContext';
+import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from '../../plugins/host/extensions/extensionWords';
 import styles from './ExtensionsCard.module.css';
 
 // What a plugin does with extension points, on its page of the Plugins page (EX5b; decision A28: the permission is the install, so the person can see what installing adds): the places it lets other plugins add to, and what it adds to other plugins' places, with the facts and the read

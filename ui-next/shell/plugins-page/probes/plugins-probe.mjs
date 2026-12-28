@@ -45,7 +45,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
 const SECTION_NAMES = ['tokens', 'a11y', 'keyboard', 'perf'];
 const MAX_LOAD = 30;
-/** The longest a wait for a condition may take: a bound against a page that never gets there. Nothing is judged by how long a wait took (a time asserted on the runner is a flake: docs/ui-next/status/N25.md), and a wait ends the moment its condition holds. */
+/** The longest a wait for a condition may take: a bound against a page that never gets there. Nothing is judged by how long a wait took (a time asserted on the runner is a flake), and a wait ends the moment its condition holds. */
 const WAIT = 30_000;
 
 // ---------------------------------------------------------------------------------------------------------------------------

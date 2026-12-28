@@ -395,7 +395,7 @@ func waitForTheJobToExec(t *testing.T, job int) {
 // waitForThePromptAfterTheJob waits until the shell is at its prompt after the job's command: the prompt after it has been drawn,
 // which the integration says with its second input-start mark (the first is the first prompt). With the integration bash runs its
 // prompt commands as a non-interactive shell, which does not hang its jobs up, between the end of a command and the first hook that
-// sets a handler (T5-inject-bash.md, the known gap: tens of microseconds, longer in wall time when the machine is busy); a test that
+// sets a handler (the known gap: tens of microseconds, longer in wall time when the machine is busy); a test that
 // closed the instant the job is named would fall into it by its own timing. A bash with no integration has no such window; one whose
 // integration is `unconfirmed` (it was slow to start) has it.
 func waitForThePromptAfterTheJob(t *testing.T, sink *chunkSink, info Session) {

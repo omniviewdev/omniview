@@ -70,6 +70,3 @@ export function membershipFailureFromStatus(status?: HostSourceStatus, viewSyncF
 // cannot erase it, even if they arrive before a new observer receives the snapshot.
 export const retiredSourceSnapshots = new WeakMap<SourceViewSnapshot, SourceMembershipFailure>();
 
-export function sourceMembershipFailure(snapshot: SourceViewSnapshot): SourceMembershipFailure | undefined {
-  return retiredSourceSnapshots.get(snapshot) ?? membershipFailureFromStatus(snapshot.status);
-}

@@ -1,6 +1,6 @@
 // The tab and open model of the shell: its data, and the seam it calls through. Plain data only: no React, no DOM, nothing a plugin owns.
 // A tab is a route plus restorable state, never DOM (ch16 S16): the shell stores the record and a plugin draws the page from it.
-// Every rule cites the design chapter (docs/ui-next/status/S1a.md lists the decisions the design leaves open).
+// Every rule cites the design chapter.
 
 /** Plain JSON: what a route, a reveal request and a page's saved state may hold. */
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };

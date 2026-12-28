@@ -4,8 +4,8 @@ import type { ContributionV1, DetailIdentity, DetailSource } from '@omniviewdev/
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections';
-import type { ExtensionAuthority } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { ExtensionAuthority } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import type { PluginEntry } from './pluginStore';
 import { SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { sidebarScope } from './sidebarMount';

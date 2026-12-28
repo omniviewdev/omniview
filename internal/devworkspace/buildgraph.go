@@ -27,6 +27,7 @@ const (
 	kitNode           = "kit"
 	runtimeNode       = "runtime"
 	vitePluginNode    = "vite-plugin"
+	providersNode     = "providers"
 	javascriptKind    = "javascript"
 	buildReadyPhase   = "ready"
 	runScriptCommand  = "run"
@@ -273,14 +274,17 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 	}
 	packageDeps := append([]string(nil), uiDeps...)
 	if w.Manifest.Links.HostPackages {
-		add("providers", filepath.Join(host, "packages/omniviewdev-providers"), version, javascriptKind)
 		// The kit is built in either UI flavour, before the runtime: the runtime's declarations and checks import the kit's built types (`task packages` builds it in the same order),
 		// and the new UI imports it as a built package. No other node builds it; the Taskfile's frontend recipe does, for a host built by hand.
 		add(kitNode, filepath.Join(host, "packages/kit"), version, javascriptKind)
-		runtimeDeps := append([]string{bindingsNode, "providers", kitNode}, uiDeps...)
+		runtimeDeps := append([]string{bindingsNode, kitNode}, uiDeps...)
 		add(runtimeNode, filepath.Join(host, "packages/omniviewdev-runtime"), version, javascriptKind, runtimeDeps...)
 		add(vitePluginNode, filepath.Join(host, "packages/omniviewdev-vite-plugin"), version, javascriptKind, runtimeNode)
-		packageDeps = append(packageDeps, "providers", kitNode, runtimeNode, vitePluginNode)
+		packageDeps = append(packageDeps, kitNode, runtimeNode, vitePluginNode)
+		if providersLinked(host) {
+			add(providersNode, filepath.Join(host, providersPackage), version, javascriptKind)
+			packageDeps = append(packageDeps, providersNode)
+		}
 	}
 	frontendDeps := append([]string(nil), packageDeps...)
 	for _, plugin := range w.Manifest.Plugins {
@@ -378,8 +382,8 @@ func (g *BuildGraph) commandWithEnvironment(ctx context.Context, dir string, env
 		}
 		switch key {
 		case goWorkEnv, goFlagsEnv, goModuleModeEnv, "GOROOT", "GOCACHE", nodePathEnv, "GO_MODFILE", "OMNIVIEW_PNPM_NODE_PATH",
-			"OMNIVIEW_BUILD_OUTPUT_DIRECTORY", "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY", "OMNIVIEW_SHIMS_SOURCE_DIRECTORY",
-			"OMNIVIEW_VITE_CACHE_DIRECTORY", compositionInstallEnvironment:
+			"OMNIVIEW_BUILD_OUTPUT_DIRECTORY", shimsOutputEnvironment, shimsSourceEnvironment,
+			workerOutputEnvironment, "OMNIVIEW_VITE_CACHE_DIRECTORY", compositionInstallEnvironment:
 			continue
 		}
 		cmd.Env = append(cmd.Env, entry)
@@ -709,7 +713,7 @@ func (g *BuildGraph) withBuildLock(ctx context.Context, fn func() error) error {
 }
 
 // maxParallelBuilds bounds concurrent producers. The widest real graph level
-// (UI libraries, providers, bindings, plugin frontends/backends) is about
+// (UI libraries, bindings, plugin frontends/backends) is about
 // four nodes; more would only add compiler memory pressure.
 const maxParallelBuilds = 4
 

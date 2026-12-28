@@ -5,7 +5,7 @@ import { PortsBody } from './PortsBody';
 import { createPortsStore, type PortsStore } from './PortsStore';
 import { revealPortsTool } from './reveal';
 
-// The Ports tool as the host plugs it in (docs/ui-next/status/PF1.md), behind one object, so that the host's wiring is a line for each thing the panel asks and the tool's own rules stay in this folder: the store of the forwards, the
+// The Ports tool as the host plugs it in, behind one object, so that the host's wiring is a line for each thing the panel asks and the tool's own rules stay in this folder: the store of the forwards, the
 // body the panel draws while the tool is on screen, and the way to show the tool.
 
 /**

@@ -1,7 +1,7 @@
 # Status: S3a (session restore: the tabs, the rail and the panel come back after a restart)
 
 - Agent: SessionRestore
-- Goal: today the new shell forgets everything on restart: it opens the first plugin's first page (`status/S1c.md`) and a whole-window reload turns two tabs into one. (1) decide where the session is stored, with evidence; (2) a framework-free `session` module (debounced save, schema version and `migrate`, load on start, corrupt, unreadable or newer-version sessions quarantined and never deleted, pending tabs for a plugin that has not loaded, panel sessions come back ended); (3) the start-up rule: restore the saved session, else the empty window with the home content (decision A17), not an arbitrary plugin page; (4) no layout shift while restoring; (5) verify.
+- Goal: today the new shell forgets everything on restart: it opens the first plugin's first page (row S1c) and a whole-window reload turns two tabs into one. (1) decide where the session is stored, with evidence; (2) a framework-free `session` module (debounced save, schema version and `migrate`, load on start, corrupt, unreadable or newer-version sessions quarantined and never deleted, pending tabs for a plugin that has not loaded, panel sessions come back ended); (3) the start-up rule: restore the saved session, else the empty window with the home content (decision A17), not an arbitrary plugin page; (4) no layout shift while restoring; (5) verify.
 - Worktree: `~/Repos/omniviewdev/worktrees/ui-next-s3a-session-restore`
 - Branch: `ui-next/s3a-session-restore` (base `origin/main` 5746bd84)
 - PR: https://github.com/omniviewdev/omniview/pull/546

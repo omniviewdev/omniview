@@ -373,7 +373,7 @@ Replacement: none. A plugin that imported any of these removes the import.
 
 Removed:
 
-- In `@omniviewdev/runtime/ui/v2`: the function `resolveResourceSchema` and the type `ResolveResourceSchemaOptions`. A plugin page's own copy of it (`ui-next/plugins/loader/importBundle.ts` made one for each page load, bound to the page's plugin) and the entry in the list of names that a contribution is given none of (`ui-next/plugins/host/extensionRuntime.ts`, the Vite plugin's `withheldNames`) go with it: `useBinding` is bound to the plugin of the page, and to the contributor's.
+- In `@omniviewdev/runtime/ui/v2`: the function `resolveResourceSchema` and the type `ResolveResourceSchemaOptions`. A plugin page's own copy of it (`ui-next/plugins/loader/importBundle.ts` made one for each page load, bound to the page's plugin) and the entry in the list of names that a contribution is given none of (`ui-next/plugins/host/extensions/extensionRuntime.ts`, the Vite plugin's `withheldNames`) go with it: `useBinding` is bound to the plugin of the page, and to the contributor's.
 - The runtime's own cache of schema reads (30 s, at most 8) and its lease of a resolved target: the host keeps one answer for every reader of a binding, and reads it again when the plugin's catalog changes revision.
 
 Added:
@@ -401,12 +401,12 @@ Why: one path for schemas. A plugin page asked for a resolved target, then for i
 Removed:
 
 - In `@omniviewdev/runtime/ui/v2`: the function `useResources` and the types `UseResourcesOptions` and `AcquiredResourcePage`.
-- In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
+- In the copy of the entry that a contribution's view is given (`ui-next/plugins/host/extensions/extensionRuntime.ts`): `useResources`, which was bound to the contributor. `useBinding` is bound to the contributor as `useResources` was.
 - The surface items `export:useResources`, `export:UseResourcesOptions`, `export:AcquiredResourcePage` and their members, from `host/ui-runtime@2`. The owner chose a straight removal, with no new major: the surface gate records it in `approvedRemovals` (`packages/omniviewdev-runtime/scripts/surface.ts`, V3 PR 14b, PR 1505), and the snapshot moves to revision 13.
 
 Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 
-Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with its signature and its behaviour, for the old app (`ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`), and for plugins of the previous UI. It is existing code on the binding store, not a wrapper of `useBinding`.
+The main entry kept its own `useResources` for the old app until host v0.37.1, which removed it with that app (`docs/contract/MIGRATING.md`).
 
 | Removed | Replacement |
 | --- | --- |

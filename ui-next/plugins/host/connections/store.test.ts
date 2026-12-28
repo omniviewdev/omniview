@@ -1209,7 +1209,7 @@ describe('a loss of health the host found', () => {
     const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
     await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The provider could not complete the operation.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'No reason was given.' });
   });
 
   it('answers a start that met a connection the host had lost with what the list says of it', async () => {
@@ -1280,6 +1280,36 @@ describe('a start that no person pressed for', () => {
     await flush();
     expect(world.starts).toHaveLength(1);
     expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+  });
+
+  it('is not started again by a press that waited behind it, where a person cancelled it', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    const pressed = watch(world.store.connect('acme', 'main'));
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(0);
+    expect(pressed.value()).toMatchObject({ status: 'failed', cancelled: true });
+    expect(stateOf(world, 'acme', 'main')).toBe('disconnected');
+  });
+
+  it('is gone on after by the press behind it, where it ended because another window started over', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    void world.store.connect('acme', 'main');
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'PENDING')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(1);
   });
 
   it('starts nothing on a host that has no plain start', async () => {
@@ -1353,6 +1383,33 @@ describe('a start that needs a sign-in', () => {
 
     expect(world.starts).toHaveLength(1);
     expect(outcome.value()).toEqual({ status: 'failed', state: 'unauthorized', reason });
+  });
+
+  it('stays cancelled where the list still holds the failure of the attempt before', async () => {
+    const world = build();
+    const before = record('main', 'Main', 'FAILED', NOT_RESPONDING);
+    await loadedWith(world, { acme: [before] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [before] });
+    await flush();
+
+    expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
+  it('says the failure where a cancelled start left the row a new one: the plugin\'s own cancel, or another window that started over and failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', BROKEN)] });
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'failed', state: expect.any(String), reason: 'The plugin could not open it.' });
   });
 
   it('is not asked of a host that offers no sign-in', async () => {

@@ -15,7 +15,7 @@ let sealed = false;
 let onViolation: ((attempt: FrontendRecorderAttempt) => void) | undefined;
 
 /** Reports an attempt to change the recorder to the host's hook, which counts it. A hook that throws never reaches the caller. */
-export function reportFrontendRecorderAttempt(attempt: FrontendRecorderAttempt): void {
+function reportFrontendRecorderAttempt(attempt: FrontendRecorderAttempt): void {
   try { onViolation?.(attempt); } catch { /* Telemetry must not alter the caller. */ }
 }
 

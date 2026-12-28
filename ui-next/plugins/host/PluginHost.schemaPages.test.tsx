@@ -21,9 +21,9 @@ import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/interna
 import { runDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
 import { CancellablePromise } from '@wailsio/runtime';
 import { hostCatalogWithDelete } from './actions/hostCatalogTesting';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { ServesGate } from './ServesGate';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { ServesGate } from './extensions/ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
@@ -2910,7 +2910,7 @@ const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRol
 
 describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
   beforeAll(async () => {
-    await Promise.all([import('./resourcePlaces'), import('./LinkedFollower'), import('./openLinked'), import('./ServesFollowers')]);
+    await Promise.all([import('./resourcePlaces'), import('./extensions/LinkedFollower'), import('./extensions/openLinked'), import('./extensions/ServesFollowers')]);
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));

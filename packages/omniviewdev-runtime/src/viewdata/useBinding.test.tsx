@@ -17,11 +17,10 @@ const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string },
 vi.mock('./graph', () => ({ openGraphView: graphView.open }));
 vi.mock('../visuals/host', () => ({ visualStore: { admit: vi.fn(), hold: vi.fn(), release: vi.fn() } }));
 
-import { invalidateConnectionReadiness, resetConnectionReadinessForTests } from '../connection/connectionReadiness';
+import { resetConnectionReadinessForTests } from '../connection/connectionReadiness';
 import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-import { useResources } from '../hooks/resource/useResources';
 import { useConnectionMetadata } from '../hooks/connection/useConnectionMetadata';
 import { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
@@ -54,6 +53,11 @@ const wrapper = ({ children }: { children: React.ReactNode }) => React.createEle
   owner === undefined ? children : React.createElement(PluginContext.Provider, { value: { pluginId: owner, meta: {} as never, settings: {} } }, children));
 /** Moves the clock, letting the promises and the frames it releases run. */
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+/** The plugin runs again: its connections are of another generation. */
+const replaceConnection = () => act(async () => {
+  handlers.get('plugin/recovered')?.({ data: { pluginID: 'plugin' } });
+  await vi.advanceTimersByTimeAsync(20);
+});
 /** What the host tells the window: one batch of the events of the view, in the order the view made them. */
 const tell = (...events: Array<Pick<ViewDataEvent, 'viewGeneration' | 'sequence' | 'kind'> & Partial<ViewDataEvent>>) => act(async () => {
   handlers.get('viewdata/batch')?.({ data: { events: events.map((event) => ({ viewId: 'view', ...event })) } });
@@ -398,7 +402,7 @@ describe('what the host is asked', () => {
     expect(view.result.current.data).toEqual([]);
   });
 
-  it('gives the plugin of the page whose context it reads in, as `useResources` does, and the binding\'s own plugin outside any', async () => {
+  it('gives the plugin of the page whose context it reads in, and the binding\'s own plugin outside any', async () => {
     owner = 'owner';
     renderHook(() => useBinding(binding), { wrapper });
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
@@ -767,10 +771,7 @@ describe('the generation of a binding', () => {
     await answer('one');
     expect(generations()).toEqual(types.map(() => 1));
 
-    await act(async () => {
-      invalidateConnectionReadiness('plugin', 'c');
-      await vi.advanceTimersByTimeAsync(20);
-    });
+    await replaceConnection();
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(130); });
     expect(generations(), 'the new views have answered nothing yet').toEqual(types.map(() => 1));
     await answer('two');
@@ -781,10 +782,7 @@ describe('the generation of a binding', () => {
     const stayed = await ready(() => useBinding(binding));
     await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a', 'renamed')] });
     expect(stayed.result.current.generation).toBe(2);
-    await act(async () => {
-      invalidateConnectionReadiness('plugin', 'c');
-      await vi.advanceTimersByTimeAsync(20);
-    });
+    await replaceConnection();
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
     const came = renderHook(() => useBinding(binding), { wrapper });
     await advance(0);
@@ -811,10 +809,7 @@ describe('the generation of a binding', () => {
     const view = await ready(() => useBinding(binding));
     await tell({ viewGeneration: 'one', sequence: '3', kind: 'changes', upserts: [row('a', 'renamed')] });
     expect(view.result.current.generation).toBe(2);
-    await act(async () => {
-      invalidateConnectionReadiness('plugin', 'c');
-      await vi.advanceTimersByTimeAsync(20);
-    });
+    await replaceConnection();
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
     expect(view.result.current.generation, 'the new view has answered nothing yet').toBe(2);
     await snapshot('again', [row('a')]);
@@ -932,12 +927,9 @@ describe('the views it holds', () => {
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
   });
 
-  it('is held in the registry that `useResources` holds its own views in, so the linger and its bounds are one', async () => {
+  it('is held in one registry with every other binding of the window, so the linger and its bounds are one', async () => {
     mocks.open.mockResolvedValueOnce({ viewId: 'other', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
-    const page = renderHook(() => {
-      const admission = { targetId: 'target', request: { target, pageSize: 1 } };
-      return { bound: useBinding(binding), collection: useResources({ pluginID: 'plugin', request: admission, collection: true }) };
-    }, { wrapper });
+    const page = renderHook(() => ({ bound: useBinding(binding), other: useBinding({ ...binding, type: 'others' }) }), { wrapper });
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(2); });
     for (const viewId of ['view', 'other']) await tell({ viewId, viewGeneration: 'one', sequence: '1', kind: 'snapshotEnd', status: following, state: live });
     expect(registryFor(client).views.size).toBe(2);
@@ -1159,10 +1151,7 @@ describe('an open that failed for want of its server', () => {
   it('is asked again when it was the first of a new connection generation', async () => {
     await ready(() => useBinding(binding));
     mocks.open.mockReset().mockRejectedValue(unanswered);
-    await act(async () => {
-      invalidateConnectionReadiness('plugin', 'c');
-      await vi.advanceTimersByTimeAsync(20);
-    });
+    await replaceConnection();
     await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
     mocks.open.mockResolvedValue(served);
     await advance(5000);
@@ -1369,15 +1358,6 @@ describe('an open that failed for want of its server', () => {
     expect(mocks.resolveTarget).toHaveBeenCalledTimes(5);
   });
 
-  it.each(['RESET_REQUIRED', 'CONTINUATION_EXPIRED'])('never asks a page of a list again that was refused with %s: what it carries is out of date', async (code) => {
-    mocks.enumerate.mockReset().mockRejectedValue({ type: 'resource', title: 'Out of date', status: 409, detail: 'The source changed.', code });
-    const admission = { targetId: 'target', request: { target, pageSize: 10 } } as unknown as Parameters<typeof useResources>[0]['request'];
-    const view = renderHook(() => useResources({ pluginID: 'plugin', request: admission }), { wrapper });
-    await waitFor(() => { expect(view.result.current.resources.isError).toBe(true); });
-    await advance(120_000);
-    expect(mocks.enumerate).toHaveBeenCalledTimes(1);
-  });
-
   it('never asks a read of React Query again that the person may not make, or that nothing reads any more', async () => {
     mocks.resolveTarget.mockReset().mockRejectedValue({ type: 'resource', title: 'Refused', status: 403, detail: 'Refused.', code: 'FORBIDDEN' });
     const refused = resolving();
@@ -1411,19 +1391,6 @@ describe('an open that failed for want of its server', () => {
     await advance(120_000);
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.open).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives a list of `useResources` its rows with nobody asking', async () => {
-    mocks.open.mockRejectedValue(unanswered);
-    const admission = { targetId: 'target', request: { target } } as unknown as Parameters<typeof useResources>[0]['request'];
-    const view = renderHook(() => useResources({ pluginID: 'plugin', request: admission, collection: true }), { wrapper });
-    await waitFor(() => { expect(view.result.current.resources.isError).toBe(true); });
-    mocks.open.mockReset().mockResolvedValue(served);
-
-    await advance(5000);
-    await snapshot('one', [row('a')]);
-    await waitFor(() => { expect(view.result.current.resources.data?.records.map((record) => record.key)).toEqual(['a']); });
-    expect(view.result.current.resources.isError).toBe(false);
   });
 });
 

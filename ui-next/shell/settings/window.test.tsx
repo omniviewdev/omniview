@@ -14,7 +14,7 @@ import { createSlotRegistry } from './view/slots';
 import SettingsWindow from './window';
 
 // The Settings window's content over the real session, the real form model and the real kit parts, with a host that answers from memory (`model/testing.ts`) and a window service that is only its three calls. What the
-// host's requests do to it is read here; what a native window is (its size, its chrome, being one instance) is the host's and cannot be seen in jsdom (docs/ui-next/status/ST1.md, the manual check).
+// host's requests do to it is read here; what a native window is (its size, its chrome, being one instance) is the host's and cannot be seen in jsdom (it needs a manual check).
 
 afterEach(() => {
   cleanup();

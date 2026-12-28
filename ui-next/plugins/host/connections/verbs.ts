@@ -142,7 +142,7 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
       }
 
       const outcome = await store.connect(plugin, key);
-      return outcome.status === 'connected' ? OK : { ok: false, reason: outcome.reason };
+      return outcome.status === 'connected' ? OK : outcome.cancelled === true ? CANCELLED : { ok: false, reason: outcome.reason };
     },
     check: async (plugin, key) =>
       holding(plugin, key, 'checking', async () => {

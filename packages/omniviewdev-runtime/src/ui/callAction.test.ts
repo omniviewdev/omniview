@@ -1,16 +1,15 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ActivityActionsContext, NotificationCountContext } from '../activity/context';
+import { ActivityActionsContext, useNotifications } from '../activity/context';
 import {
-  READINESS_FRESH_MS, READINESS_LINGER_MS, connectionReadinessStore, resetConnectionReadinessForTests, stopConnectionWithReadiness,
+  READINESS_FRESH_MS, READINESS_LINGER_MS, connectionReadinessStore, resetConnectionReadinessForTests,
 } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
-import { useExecuteAction } from '../hooks/resource/useResourceActions';
 import type { HostActionRequest } from '../action/hostTypes';
 import type { ActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
@@ -147,10 +146,7 @@ function surface() {
   setFrontendSpanRecorder((name, attrs) => spans.push({ name, attrs }));
   const wrapper = ({ children }: { children: ReactNode }) => createElement(
     QueryClientProvider, { client: queryClient },
-    createElement(
-      ActivityActionsContext.Provider, { value: { notify, openNotifications: vi.fn(), startResourceAction: vi.fn(), requestCancellation: vi.fn() } },
-      createElement(NotificationCountContext.Provider, { value: 0 }, children),
-    ),
+    createElement(ActivityActionsContext.Provider, { value: { notify } }, children),
   );
   return {
     wrapper, spans, notify,
@@ -558,26 +554,6 @@ describe('callAction', () => {
     }
   });
 
-  it('refuses a warm connection while a stop is pending, even if a connected event arrives', async () => {
-    await warmConnection();
-    const stopped = Promise.withResolvers<{ id: string }>();
-    transport.stop.mockReturnValueOnce(stopped.promise);
-
-    const stopping = stopConnectionWithReadiness(pluginID, request.route.connection);
-    emitConnectionStatus('CONNECTED');
-    try {
-      expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({
-        code: 'CONNECTION_ERROR', detail: 'Disconnecting. Wait for the connection to stop before reconnecting.',
-      });
-      expect(transport.check).not.toHaveBeenCalled();
-      expect(transport.call).not.toHaveBeenCalled();
-      expect(transport.start).not.toHaveBeenCalled();
-    } finally {
-      stopped.resolve({ id: request.route.connection });
-      await stopping;
-    }
-  });
-
   it('refuses warm readiness when the plugin becomes unavailable', async () => {
     await warmConnection();
     transport.listeners.get('plugin/crash')?.({ data: { pluginID, error: 'Plugin stopped.' } });
@@ -814,15 +790,23 @@ describe('callAction', () => {
   });
 
   describe('what it leaves behind', () => {
-    // The main entry's hook is how an action ran before this call. It is the control for every assertion below: the same surface, asked the same way, must show its traces, or an
-    // assertion of none proves nothing.
-    it('control: the hook of the main entry keeps the result in the query client, invalidates every resource query and tells the notification centre what failed', async () => {
+    // The control for every assertion below: a mutation of the same surface that keeps, invalidates and notifies must show its traces, or an assertion of none proves nothing.
+    it('control: a mutation keeps the result in the query client, invalidates its queries and tells the notification centre what failed', async () => {
       const surfaced = surface();
-      const { result, unmount } = renderHook(() => useExecuteAction({ pluginID }), { wrapper: surfaced.wrapper });
-      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(refused(`refused ${ANSWERED}`));
+      const { result, unmount } = renderHook(() => {
+        const client = useQueryClient();
+        const { notify } = useNotifications();
+        return useMutation({
+          retry: false,
+          mutationFn: async () => callAction({ pluginID, request }),
+          onSuccess: async () => client.invalidateQueries({ queryKey: [pluginID] }),
+          onError: () => { void notify({ title: `refused ${ANSWERED}`, severity: 'error' }); },
+        });
+      }, { wrapper: surfaced.wrapper });
+      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(refused('refused'));
 
-      await act(async () => { await result.current.executeAction(request); });
-      await act(async () => { await result.current.executeAction(request).catch(() => undefined); });
+      await act(async () => { await result.current.mutateAsync(); });
+      await act(async () => { await result.current.mutateAsync().catch(() => undefined); });
       unmount();
 
       expect(surfaced.traces()).toMatchObject({ mutations: 2, invalidations: 1, notifications: 1 });

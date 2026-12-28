@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionVerbs } from './connections';
 import { createQuestions } from './connections/questions';
+import { LOGGING_IN } from './connections/words';
 import { connectionsHostsOf } from './connectionsHost';
 import { connection, connectionStore, hostConnections } from './homeTesting';
 
@@ -52,6 +53,32 @@ describe('the view of a plugin\'s connections', () => {
     expect(after).not.toBe(before);
     expect(after.connections[0]).toBe(before.connections[0]);
     expect(after.connections[1]).toMatchObject({ state: 'connecting', word: 'Connecting…', role: 'progress' });
+  });
+
+  // A page draws `busy` over the word, and would say that a connection connects while Home says that it logs in.
+  it('tells that a start waits for a login in the word alone', () => {
+    const waits = connection('acme', 'north-1', 'north', 'connecting', { busy: 'connecting', loggingIn: true, face: LOGGING_IN });
+    const [told] = connectionsHostsOf(hostConnections(connectionStore([waits])), fakeVerbs())('acme').getSnapshot().connections;
+
+    expect(told).toMatchObject({ state: 'connecting', word: 'Logging in', role: 'progress' });
+    expect(told?.busy).toBeUndefined();
+  });
+
+  it('tells a start that waits for a login over an older failure as one that connects, and a login of a connection that is up as connected', () => {
+    const over = connection('acme', 'north-1', 'north', 'failed', { reason: 'The server refused.', code: 'CREDENTIAL_UNUSABLE', loggingIn: true, face: LOGGING_IN });
+    const up = connection('acme', 'south-2', 'south', 'connected', { loggingIn: true, face: LOGGING_IN });
+    const [failed, renews] = connectionsHostsOf(hostConnections(connectionStore([over, up])), fakeVerbs())('acme').getSnapshot().connections;
+
+    expect(failed).toMatchObject({ state: 'connecting', word: 'Logging in', reason: undefined });
+    expect(failed).not.toHaveProperty('credentialRefused');
+    expect(renews).toMatchObject({ state: 'connected', word: 'Logging in' });
+  });
+
+  it('takes back a start of its own plugin\u2019s connection', async () => {
+    const { handle, store } = mount();
+    const cancel = vi.spyOn(store, 'cancel');
+    await handle.cancel?.('south-2');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('acme', 'south-2');
   });
 
   it('tells the labels the plugin\'s backend put on a connection, frozen, and what the window is doing to it', () => {

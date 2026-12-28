@@ -337,6 +337,8 @@ type CrashRecoveryState struct {
 	NextBackoff time.Duration
 	LastAttempt time.Time
 	owner       context.Context
+	// owned is the record that the recovery reloads: the one a failed reload left, whoever made it. The plugin's lifecycle lock guards it.
+	owned *recoveryRecord
 }
 
 // CancelRecovery cancels any in-progress crash recovery goroutine for the given plugin.
@@ -541,6 +543,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		prevCancel()
 	}
 	state.owner = ctx
+	state.owned = &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
 	hc.recoveryCancels[pluginID] = cancel
 	hc.mu.Unlock()
 	unlock()
@@ -555,9 +558,6 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		hc.mu.Unlock()
 		cancel()
 	}()
-	// After each failed reload, ownership moves to the record published by
-	// that reload. Capture it while holding the lifecycle lock.
-	owned := &recoveryRecord{record: expected.record, backend: expected.backend, phase: lifecycle.PhaseRecovering}
 
 	for {
 		// Check if cancelled (plugin uninstalled).
@@ -568,7 +568,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		default:
 		}
 
-		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		unlock = hc.lockRecoveryRecord(pluginID, state)
 		if unlock == nil {
 			return
 		}
@@ -619,7 +619,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 
 		unbindAttempt := hc.pm.lifecycleBind(attemptCtx, pluginID)
 		var err error
-		unlock = hc.lockRecoveryRecord(pluginID, owned)
+		unlock = hc.lockRecoveryRecord(pluginID, state)
 		if unlock == nil {
 			attemptSpan.AddEvent("recovery.superseded")
 			unbindAttempt()
@@ -632,7 +632,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 			endAttempt(ctx.Err())
 			return
 		}
-		if owned.record == nil {
+		if state.owned.record == nil {
 			if err = hc.pm.guardArchiveRecovery(pluginID); err == nil {
 				_, err = hc.pm.loadPluginLocked(pluginID, recoveryOptions)
 			}
@@ -640,14 +640,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 			_, err = hc.pm.recoveryReload(pluginID, expected)
 		}
 		if err != nil {
-			hc.pm.recordsMu.RLock()
-			owned = new(recoveryRecord)
-			owned.record = hc.pm.records[pluginID]
-			if owned.record != nil {
-				owned.backend = owned.record.Backend
-				owned.phase = owned.record.Phase
-			}
-			hc.pm.recordsMu.RUnlock()
+			state.owned = hc.recordNow(pluginID)
 		}
 		unlock()
 		unbindAttempt()
@@ -714,23 +707,50 @@ type recoveryRecord struct {
 	phase   lifecycle.PluginPhase
 }
 
-func (hc *HealthChecker) lockRecoveryRecord(id string, expected *recoveryRecord) func() {
-	if expected.backend != nil && !reflect.TypeOf(expected.backend).Comparable() {
+// recordNow is the record of the plugin as it is. The caller holds the plugin's lifecycle lock.
+func (hc *HealthChecker) recordNow(id string) *recoveryRecord {
+	hc.pm.recordsMu.RLock()
+	defer hc.pm.recordsMu.RUnlock()
+	now := &recoveryRecord{record: hc.pm.records[id], backend: nil, phase: ""}
+	if now.record != nil {
+		now.backend, now.phase = now.record.Backend, now.record.Phase
+	}
+	return now
+}
+
+// waiting is the recovery that waits to reload the plugin as it is now, nil if there is none. The caller holds the plugin's lifecycle lock.
+func (hc *HealthChecker) waiting(id string) *CrashRecoveryState {
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	state := hc.recoveryStates[id]
+	if state == nil || state.owned == nil || hc.recoveryCancels[id] == nil || !hc.owns(id, state.owned) {
 		return nil
 	}
+	return state
+}
+
+// lockRecoveryRecord takes the plugin's lifecycle lock for the recovery that state is of, while the record is still the one it owns.
+func (hc *HealthChecker) lockRecoveryRecord(id string, state *CrashRecoveryState) func() {
 	lock := hc.pm.pluginOpsLock(id)
 	lock.Lock()
+	if !hc.owns(id, state.owned) {
+		lock.Unlock()
+		return nil
+	}
+	return lock.Unlock
+}
+
+func (hc *HealthChecker) owns(id string, expected *recoveryRecord) bool {
+	if expected.backend != nil && !reflect.TypeOf(expected.backend).Comparable() {
+		return false
+	}
 	hc.pm.recordsMu.RLock()
+	defer hc.pm.recordsMu.RUnlock()
 	record := hc.pm.records[id]
 	// A record that a failed reload removed stays removed; one that is there is matched by its load.
 	current := record == expected.record || sameLoad(record, expected.record)
 	if current && record != nil {
 		current = record.Backend == expected.backend && record.Phase == expected.phase
 	}
-	hc.pm.recordsMu.RUnlock()
-	if !current {
-		lock.Unlock()
-		return nil
-	}
-	return lock.Unlock
+	return current
 }

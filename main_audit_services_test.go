@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 type fakeServiceA struct{}
@@ -38,15 +38,15 @@ func TestCompareServiceTypesWith(t *testing.T) {
 	require.ErrorContains(t, err, "*main.fakeServiceA is declared twice")
 }
 
-func TestCompareServiceTypesAllowsOnlyPluginLogToBeAbsent(t *testing.T) {
+func TestCompareServiceTypesAllowsOnlyTheProfilingServiceToBeAbsent(t *testing.T) {
 	var registered []any
 	for _, service := range boundServiceTypes() {
-		if _, isLog := service.(*pluginlog.ServiceWrapper); !isLog {
+		if _, isProfiling := service.(*wkperf.Service); !isProfiling {
 			registered = append(registered, service)
 		}
 	}
 	require.NoError(t, compareServiceTypes(boundServiceTypes(), registered))
-	require.NoError(t, compareServiceTypes(boundServiceTypes(), append(registered, &pluginlog.ServiceWrapper{})))
+	require.NoError(t, compareServiceTypes(boundServiceTypes(), append(registered, &wkperf.Service{})))
 
 	err := compareServiceTypes(boundServiceTypes(), registered[1:])
 	require.ErrorContains(t, err, "but not registered")

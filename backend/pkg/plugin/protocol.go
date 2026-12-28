@@ -25,7 +25,7 @@ import (
 	lpv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
-// Which plugin protocols the host runs, and what it does with a plugin that speaks another (S4, docs/ui-next/status/S4.md).
+// Which plugin protocols the host runs, and what it does with a plugin that speaks another (S4).
 //
 // go-plugin settles the protocol of a plugin's process by the numbers the host offers: the plugin takes the highest number both sides list, and when there is none it says its lowest anyway, which the client
 // refuses with a string and no type ("incompatible API version with plugin"). The host cannot read that string (a cause is never read from the words of an error), so it offers every protocol up to a ceiling:

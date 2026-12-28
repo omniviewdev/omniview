@@ -44,7 +44,7 @@ export const READ_SLICE_LINES = 2000;
 export const FEED_BUDGET_MS = 4;
 /** What a frame may spend scanning for a search before it leaves the rest to the next frame, in ms. 2, not 3: the frames of a search measured 4 to 6 ms in WebKit and once 8.24 (budget B5: 8). */
 export const SEARCH_SLICE_MS = 2;
-/** Rows mounted beyond the viewport on each side (HLT-1 measured 30 against the table's 10: docs/ui-next/status/P1b-2.md has the sweep). A list that wraps counts it in px, as many as this many rows of the density's height. */
+/** Rows mounted beyond the viewport on each side (HLT-1 measured 30 against the table's 10: 30 was not faster by more than the noise). A list that wraps counts it in px, as many as this many rows of the density's height. */
 export const OVERSCAN_ROWS = 10;
 /** The window moves in steps of this many rows (T-02). */
 export const RANGE_STEP = 4;

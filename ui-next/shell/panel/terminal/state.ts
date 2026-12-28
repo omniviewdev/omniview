@@ -3,7 +3,7 @@ import type { TerminalBusy, TerminalFeedCause, TerminalFeedSnapshot, TerminalShe
 
 // How a feed's own words become the panel's (ch16 section H, S116's state table; the mock's `sessionWords`, `stripHtml` and `exitSession`). The panel's session has four states and a feed has the same four.
 // What the producer knows about how the process ended, and about what runs in it, is optional and read in ONE place each below: a producer that says nothing is the same code path as one that says everything, with
-// less to print. The host's own shell says how it ended (its code, its signal, who closed it) and why it could not start (a typed code: no shell could be started), docs/ui-next/status/T2a.md. Pure: the registry
+// less to print. The host's own shell says how it ended (its code, its signal, who closed it) and why it could not start (a typed code: no shell could be started). Pure: the registry
 // calls it, the card, the lane and the transcript word it.
 // A terminal that outlives the page (T2-go) adds two facts, read in the same places: what this page lost of a terminal that still runs (`detached`: another tab took it, its owner let it go, its window went away, and, once
 // the tab that took it has closed too, that nobody holds it and this page may take it back: `free`, T2d) and the lease of a terminal that no tab took back running out (`closedBy: 'detach-timeout'`). A snapshot may carry

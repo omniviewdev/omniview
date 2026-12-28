@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
@@ -75,26 +74,5 @@ func TestSelectionRefusalsSurviveInstallWrapperAndRetention(t *testing.T) {
 	}
 	if got := safeError(apperror.PluginNotFound("fixture")); got.Code != "not_found" || errorExit(got.Code) != 3 {
 		t.Fatalf("missing plugin: %+v", got)
-	}
-}
-
-type emptyExtensionRegistry struct{ extensionQueryFunc }
-
-func (emptyExtensionRegistry) Windows(context.Context) ([]extensiondiagnostics.RuntimeInfo, error) {
-	return []extensiondiagnostics.RuntimeInfo{}, nil
-}
-
-func TestExtensionsDistinguishEmptyRegistryAndWrongWindow(t *testing.T) {
-	s, _, _ := fixtureServer(t)
-	miss := extensionQueryFunc(func(context.Context, string, string, extensiondiagnostics.Options) (json.RawMessage, error) {
-		return nil, extensiondiagnostics.ErrUnavailable
-	})
-	s.adapters.Extensions = emptyExtensionRegistry{miss}
-	windows := send(t, s, "extensions.windows", EmptyParams{}, nil)
-	inspect := send(t, s, "extensions.inspect", EmptyParams{}, nil)
-	for _, r := range []devcontract.Response{windows, inspect} {
-		if r.Error == nil || r.Error.Code != "extensions_unsupported" || !strings.Contains(r.Error.Message, "Problems") {
-			t.Fatalf("missing guidance: %+v", r)
-		}
 	}
 }

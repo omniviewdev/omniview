@@ -448,7 +448,7 @@ const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id
 const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
 
 /** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
-export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess, again }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
+export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess, again, ofHost }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
   // Said before the list, where a removal far down in it would go unseen.
   const removing = targets.map(target => target.changes?.filter(({ op }) => op === 'remove').length ?? 0);
   const removed = removing.reduce((sum, count) => sum + count, 0);
@@ -461,7 +461,8 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
       <p>
         {targets.length === 1 ? '1 object' : `${String(targets.length)} objects`}
         {changed === 1 ? ', 1 change' : `, ${String(changed)} changes`}
-        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.' : '. Each is tried, also where another is not written.')}
+        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.'
+          : ofHost === true ? '. Each is tried, also where another is not written. If the connection is lost, the rest are not tried.' : '. Each is tried, also where another is not written.')}
       </p>
       {removed > 0 && <p><strong>{`Removes ${removed === 1 ? '1 value' : `${String(removed)} values`} on ${losing === 1 ? '1 object' : `${String(losing)} objects`}`}</strong></p>}
       <ol aria-label="Objects">
@@ -469,6 +470,11 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
           <li key={at}>
             {objectOf(target)}
             {!target.chosen && <> · <strong>Also changes: you did not choose it</strong></>}
+            {/* What the object's own action is run with, whole: a fix of several findings differs from one object to the next. */}
+            {target.parameters === undefined || target.parameters.length === 0 ? null : <ul aria-label="Parameters">
+              {target.parameters.map(({ name, label = name, value, unset }) => <li key={name}><code><bdi>{visibleText(label)}</bdi></code>{': '}{unset === true ? <em>none</em> : <code><bdi>{visibleText(value)}</bdi></code>}</li>)}
+            </ul>}
+            {target.notes?.map((note, index) => <div key={index}><bdi>{visibleText(note)}</bdi></div>)}
             {target.changes === undefined || target.changes.length === 0 ? <div>Already so</div> : <ul>
               {target.changes.map(({ path, name, before, after, op }) => (
                 <li key={path}>
@@ -485,7 +491,7 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
       {left.length > 0 && <>
         <p>Not changed</p>
         <ul aria-label="Not changed">
-          {left.map((object, at) => <li key={at}>{objectOf(object)}{' · '}{object.reason === undefined ? 'The plugin said nothing of it' : <>The plugin says: <bdi>{visibleText(object.reason)}</bdi></>}</li>)}
+          {left.map((object, at) => <li key={at}>{objectOf(object)}{' · '}{ofHost === true ? <bdi>{visibleText(object.reason ?? '')}</bdi> : object.reason === undefined ? 'The plugin said nothing of it' : <>The plugin says: <bdi>{visibleText(object.reason)}</bdi></>}</li>)}
         </ul>
       </>}
       {ownAccess === true && <p><bdi>{visibleText(plugin)}</bdi> also has access of its own, which this list does not cover.</p>}

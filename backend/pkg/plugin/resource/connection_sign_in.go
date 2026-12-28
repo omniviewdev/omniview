@@ -75,7 +75,8 @@ type signIn struct {
 
 // startFresh starts a connection. A start joins the client that a started connection has, and that one keeps the login it was made with. So where the
 // server refuses that login the connection is stopped first. The person is asked about what that ends, once, and a no leaves it all as it is.
-// over says that a person asked for it by name: only then a login that is not done yet is ended as well.
+// A login that is not done yet is ended as well where a person asked for it by name, which over says, and at any press after its start gave up: a
+// start would only wait for the same login again.
 func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connectionID string, over bool) (types.ConnectionStatus, error) {
 	key := connectionKey{pluginID, connectionID}
 	ctx, left := s.signIns.called(ctx, key)
@@ -86,7 +87,8 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	// A connection that is not started says so without asking its server.
 	status := types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: ""}
 	var err error
-	ends := over && s.Ctrl.LoginPending(pluginID, connectionID) // A check would wait for the login.
+	// A check would wait for the login.
+	ends := (over || startsByPress(ctx) && !s.Ctrl.StartRuns(pluginID, connectionID) && !s.Ctrl.ConnectionStarted(pluginID, connectionID)) && s.Ctrl.LoginPending(pluginID, connectionID)
 	if !ends {
 		status, err = s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
 		ends = err == nil && status.Status == types.ConnectionStatusUnauthorized
@@ -141,10 +143,9 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 	defer func() {
 		s.signIns.mu.Lock()
 		defer s.signIns.mu.Unlock()
-		if stopped {
-			s.signIns.made[key]++
+		if !stopped {
+			delete(s.signIns.open, key)
 		}
-		delete(s.signIns.open, key)
 		close(run.done)
 	}()
 	release := func() {}
@@ -172,6 +173,9 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 		return
 	}
 	ctx = s.realmContext(context.WithoutCancel(ctx))
+	if s.Ctrl.LoginPending(key.plugin, key.connection) {
+		s.Ctrl.CancelStart(key.plugin, key.connection) // The stop would wait for the login that is to end.
+	}
 	defer s.Ctrl.ExpectStart(key.plugin, key.connection)()
 	_, run.err = s.Ctrl.StopConnection(ctx, key.plugin, key.connection)
 	release() // The start is none of what the yes was for: whoever ends it is asked about what came up since.
@@ -179,5 +183,10 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 		return
 	}
 	stopped = true
+	// Only its stop is shared: a Start over during the login that begins now ends that one too, and begins another.
+	s.signIns.mu.Lock()
+	s.signIns.made[key]++
+	delete(s.signIns.open, key)
+	s.signIns.mu.Unlock()
 	run.status, run.err = s.Ctrl.StartConnection(ctx, key.plugin, key.connection)
 }

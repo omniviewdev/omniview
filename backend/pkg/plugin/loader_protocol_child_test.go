@@ -62,7 +62,7 @@ func (*foreignLifecycle) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc
 	return nil, errors.New("foreignLifecycle serves the plugin side only")
 }
 
-// The plugin of S4's tests (docs/ui-next/status/S4.md): a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a
+// The plugin of S4's tests: a real process that serves only the plugin protocol a test names, as a plugin built on an SDK of that protocol does, and that can misbehave in the ways a
 // plugin the host refuses may: never answer the request go-plugin makes to stop it, accept a connection and never speak, present another certificate than the one it advertised. It writes down what the host says to it
 // (every request it receives, every connection it accepts), so that a test can see that the host said nothing. Nothing in this file uses what S4 adds, so the same file builds and runs on the tree before it,
 // which is how the waits on a plugin and the start of a compatible one are measured before and after (TestTheStartOfAPluginIsMeasured).

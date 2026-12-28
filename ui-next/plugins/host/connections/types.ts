@@ -65,8 +65,8 @@ export type MoveNotice = {
 /** How a start ended. */
 export type ConnectOutcome =
   | { readonly status: 'connected' }
-  /** `moved`: nothing was asked of the host, the connection waits for a person (`HostConnection.moved`). */
-  | { readonly status: 'failed'; readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>; readonly reason: string; readonly moved?: true | undefined };
+  /** `moved`: nothing was asked of the host, the connection waits for a person (`HostConnection.moved`). `cancelled`: a person took the start back, and there is nothing to tell them. */
+  | { readonly status: 'failed'; readonly state: Exclude<ConnectionState, 'connected' | 'connecting' | 'disconnected'>; readonly reason: string; readonly moved?: true | undefined; readonly cancelled?: true | undefined };
 
 /** The word and the role a state is drawn with (`words.ts`). */
 export type StateFace = { readonly role: StatusRole; readonly word: string };

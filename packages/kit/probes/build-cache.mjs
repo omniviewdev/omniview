@@ -1,4 +1,4 @@
-// One build, made once for everything that shares a directory (N27, docs/ui-next/status/N27.md). The probes that build their own fixtures (the shell's, the Settings page's, the Plugins page's, the list page's, the Logs strip's) used to
+// One build, made once for everything that shares a directory (N27). The probes that build their own fixtures (the shell's, the Settings page's, the Plugins page's, the list page's, the Logs strip's) used to
 // build them for every process, and a negative control is a process: each control built the same fixtures again. The shard runner (scripts/ci/probe-shards.mjs) now gives every process of a shard the same BUILD_CACHE, a directory
 // named by the hash of what a build reads (scripts/ci/probe-builds.mjs); the first process that needs a build makes it there and the others read it.
 //

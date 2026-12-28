@@ -8,7 +8,7 @@ import { PortsTable } from './PortsTable';
 import type { PortsStore } from './PortsStore';
 import { PORTS_EMPTY, PORTS_ICON, PORTS_TOOL_ID } from './tool';
 
-// The body of the Ports tool (docs/ui-next/status/PF1.md): what the host reports of forwards, as a table, in the panel's body. It is drawn only while the tool is on screen with the panel open (the host's `renderTool`), so that is
+// The body of the Ports tool: what the host reports of forwards, as a table, in the panel's body. It is drawn only while the tool is on screen with the panel open (the host's `renderTool`), so that is
 // when the store listens to the host (`PortsStore.ts`): a window with the tool out of sight holds no call, no listener and no timer of it.
 
 type PortsBodyProps = { readonly store: PortsStore };

@@ -685,6 +685,18 @@ describe('the run beside the list', () => {
     expect(shown('Restart 6')).toHaveTextContent('2 more');
   });
 
+  it('names the members of a batch with their place where they stand in more than one', async () => {
+    const child = (id: string, zone: string): ActivityRecordLike => {
+      const { source, ...record } = onObject(id, 'web', { state: 'succeeded' });
+      const resource = source.resource!;
+      return { ...record, source: { ...source, resource: { ...resource, reference: { address: { ...resource.reference.address, scope: [{ dimension: 'zone', value: zone }] } } } }, parentId: 'p', batchChild: true };
+    };
+
+    const { user } = mount([{ ...task('p', { title: 'Restart 2', state: 'succeeded' }), batchSize: 2 }, child('a', 'dock'), child('b', 'yard')]);
+    await user.click(screen.getByRole('button', { name: 'Restart 2' }));
+    expect(within(shown('Restart 2')).getAllByRole('listitem').map((item) => item.textContent).sort()).toEqual(['web (dock)', 'web (yard)']);
+  });
+
   it('has the text that a member of a batch came in one press away', async () => {
     const { user } = mount([{ ...task('p', { title: 'Restart 1', state: 'failed' }), batchSize: 1 }, { ...onObject('m', 'web-1', { state: 'failed', message: 'context deadline exceeded' }), parentId: 'p', batchChild: true }]);
     await user.click(screen.getByRole('button', { name: 'Restart 1' }));

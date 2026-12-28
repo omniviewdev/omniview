@@ -1001,8 +1001,8 @@ func (pm *pluginManager) createBackend(
 	return backend, nil
 }
 
-// ReloadPlugin stops and re-loads a plugin. It takes the place of a crash recovery that waits to reload it: the recovery
-// ends, so that a crash of the process this reload starts is recovered as any other.
+// ReloadPlugin stops and re-loads a plugin. One that works takes the place of a crash recovery that waits to reload it
+// (besideRecovery).
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
@@ -1011,28 +1011,42 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 		var none plugintypes.PluginInfo
 		return none, refused
 	}
-	waited := pm.endWaitingRecovery(id)
-	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
+	settle := pm.besideRecovery(id)
+	info, err := pm.tracedReload(id, started, func(err error) { settle(err); end(err) }) // end releases the plugin's lock
 	if err == nil {
 		pm.loadWaiting(id)
 	} else {
-		if waited {
-			pm.recoveryAbandoned(id, "the reload that took the recovery's place failed")
-		}
 		pm.loadWaiting()
 	}
 	return info, err
 }
 
-// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place, and says whether one waited. A reload
-// that is refused before it changes anything takes no place: the plugin has no record to reload, or an archive
-// replacement is still pending. The recovery then goes on, as the plugin's one owner. The caller holds the plugin's
-// lifecycle lock, which a recovery holds while it makes an attempt.
-func (pm *pluginManager) endWaitingRecovery(id string) bool {
-	if pm.healthChecker != nil && pm.holds(id) && pm.guardArchiveRecovery(id) == nil {
-		return pm.healthChecker.CancelRecovery(id)
+// besideRecovery is asked before a reload that is no recovery's, and returns what is told how it ended. A reload that works
+// ends the crash recovery that waits to reload the plugin, and its crash budget, so that a crash of the process it started
+// is recovered as any other. One that fails leaves both: the recovery goes on from the record that the reload left, or
+// whoever presses would be worse off than who waits. The caller holds the plugin's lifecycle lock until it was told, which a
+// recovery holds while it makes an attempt.
+func (pm *pluginManager) besideRecovery(id string) func(error) {
+	if pm.healthChecker == nil {
+		return func(error) {}
 	}
-	return false
+	waits := pm.healthChecker.waiting(id)
+	if waits == nil {
+		// Nothing to go on with: a reload that is not refused gives new tries.
+		ended := pm.holds(id) && pm.guardArchiveRecovery(id) == nil && pm.healthChecker.CancelRecovery(id)
+		return func(err error) {
+			if err != nil && ended {
+				pm.recoveryAbandoned(id, "the reload that took the recovery's place failed")
+			}
+		}
+	}
+	return func(err error) {
+		if err == nil {
+			pm.healthChecker.CancelRecovery(id)
+			return
+		}
+		waits.owned = pm.healthChecker.recordNow(id)
+	}
 }
 
 // recoveryAbandoned tells that a crash recovery which was cancelled ended with the plugin failed. A window cannot tell
@@ -1134,8 +1148,8 @@ func (pm *pluginManager) dropUnreplaced(id string, stopped *plugintypes.PluginRe
 }
 
 // RetryFailedPlugin reloads a plugin on a person's request (e.g. the UI "Retry Plugin" button): ReloadPlugin under the
-// retry's span. A retry that runs ends a waiting crash recovery and resets the crash budget, and one that is refused
-// leaves both (endWaitingRecovery). Automated crash recovery uses recoveryReload, which keeps the budget.
+// retry's span. A retry that works ends a waiting crash recovery and resets the crash budget, and one that fails
+// leaves both (besideRecovery). Automated crash recovery uses recoveryReload, which keeps the budget.
 func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo, resultErr error) {
 	_, endRetry := pm.lifecycleScope("plugin.Retry", id)
 	defer func() { endRetry(resultErr) }()

@@ -1,7 +1,7 @@
 import type { OfferedRowButton } from '../../page/rowButtons';
 import { bindingLabel } from './detailPlacements';
-import type { ExtensionBinding } from './extensionAuthority';
-import { commandActionOf } from './extensionDeclarations';
+import type { ExtensionBinding } from './extensions/extensionAuthority';
+import { commandActionOf } from './extensions/extensionDeclarations';
 
 /** What a row's menu shows in place of the host's points while the host has not read the row (`resourcePlaces`). */
 export const READING_ID = 'extension:host:reading';

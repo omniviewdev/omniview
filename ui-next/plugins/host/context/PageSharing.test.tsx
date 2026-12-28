@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNoticesStore } from '../../../shell/core/notices/store';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
-import { ExtensionAuthority } from '../extensionAuthority';
+import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ChromeItemsProvider } from '../placements/hostItems';
 import { arrive, GatedBars, pass, stubFrames } from '../placements/testing';
 import PageSharing from './PageSharing';

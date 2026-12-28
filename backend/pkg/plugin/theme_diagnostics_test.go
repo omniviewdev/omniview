@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,11 +12,17 @@ import (
 
 func TestThemeRefusalsUseCurrentOwnerLogAndBoundUntrustedFields(t *testing.T) {
 	pm := newTestManager(t)
-	logs, err := pluginlog.NewManager(t.TempDir(), pluginlog.DefaultRotation())
+	directory := t.TempDir()
+	logs, err := pluginlog.NewManager(directory, pluginlog.DefaultRotation())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, logs.Close()) })
 	t.Cleanup(pm.Shutdown)
 	pm.SetPluginLogManager(logs)
+	logFiles := func() []string {
+		files, globErr := filepath.Glob(filepath.Join(directory, "plugin.*.log"))
+		require.NoError(t, globErr)
+		return files
+	}
 	service := &ThemeService{Mgr: pm}
 	_, err = pm.InstallPluginFromPath(themeArchive(t, "1.0.0", themeFamily("#81A1C1")))
 	require.NoError(t, err)
@@ -29,7 +36,7 @@ func TestThemeRefusalsUseCurrentOwnerLogAndBoundUntrustedFields(t *testing.T) {
 	for _, refusal := range invalid {
 		service.ReportThemeRefusals(themeOwner, owner.Revision, []ThemeVariantRefusal{refusal})
 	}
-	require.Empty(t, logs.ListStreams(), "unknown variants and codes must not claim a report or create a stream")
+	require.Empty(t, logFiles(), "unknown variants and codes must not claim a report or write a log")
 
 	issues := []ThemeVariantIssue{
 		{Code: "contrast_failed", Detail: "fg/bg-island"},
@@ -42,11 +49,11 @@ func TestThemeRefusalsUseCurrentOwnerLogAndBoundUntrustedFields(t *testing.T) {
 	report := []ThemeVariantRefusal{{ID: themeID, Issues: issues}}
 	service.ReportThemeRefusals("another-owner", owner.Revision, report)
 	service.ReportThemeRefusals(themeOwner, "retired", report)
-	require.Empty(t, logs.ListStreams(), "a renderer cannot redirect reports or use a stale revision")
+	require.Empty(t, logFiles(), "a renderer cannot redirect reports or use a stale revision")
 
 	service.ReportThemeRefusals(themeOwner, owner.Revision, report)
 	service.ReportThemeRefusals(themeOwner, owner.Revision, report)
-	require.Equal(t, []string{themeOwner}, logs.ListStreams())
+	require.Equal(t, []string{filepath.Join(directory, "plugin."+themeOwner+".log")}, logFiles())
 	entries := logs.GetLogs(themeOwner, 0)
 	require.Len(t, entries, 1, "a report retried by multiple windows does not flood the log")
 	entry := entries[0]

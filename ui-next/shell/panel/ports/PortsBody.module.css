@@ -1,4 +1,4 @@
-/* The body of the Ports tool (docs/ui-next/status/PF1.md, section 1.1; the mock's `H.dataView` of the Ports tool and its table, base.css 1220 to 1260 and 1304 to 1309): one table in the panel's body, with the count of the forwards as its footer. The kit's
+/* The body of the Ports tool (the mock's `H.dataView` of the Ports tool and its table, base.css 1220 to 1260 and 1304 to 1309): one table in the panel's body, with the count of the forwards as its footer. The kit's
    DataTable is not used: it fixes every row to one height (it is a virtual list) and gives a row no trigger for a menu, and this table has rows of one line and of two (a forward that says why in a second line) and a menu for a row. Its
    numbers are the table's own: a row is 24 px (16 and 4 above and below), a cell is inset 10 px and the first and the last 12 px, the header is 25 px, the text is the UI face at 13 and 16, the mapping the code face at 13 and 16. Host
    composition, so every rule sits in ov.shell. Every colour is a token. */

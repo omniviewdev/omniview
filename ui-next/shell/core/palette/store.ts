@@ -64,6 +64,12 @@ export type PaletteOptions = PaletteSeam & {
   readonly recordOpens?: boolean | undefined;
 };
 
+/** What the view has drawn of the list (`PaletteStore.setShown`). */
+export type Shown = {
+  readonly rows: () => number;
+  readonly active: () => string;
+};
+
 export type PaletteStore = {
   readonly getSnapshot: () => PaletteState;
   /** Called after every change of the snapshot, and never for an operation that changed nothing. Returns the function that stops it. */
@@ -99,8 +105,11 @@ export type PaletteStore = {
   readonly showSources: (frameRevision?: number) => boolean;
   readonly showResults: () => boolean;
 
-  /** The view says how many rows of the list are on screen, counted from its first, when the store asks: a group may only be put above another that starts after them. Returns the function that ends it. */
-  readonly setShown: (shown: () => number) => () => void;
+  /**
+   * The view says, when the store asks, what it has drawn: how many rows of the list are on screen, counted from its first (a group may only be put above another that starts after them), and which row of the results it
+   * last drew as active, on screen or not (only that one has led for good). Returns the function that ends it.
+   */
+  readonly setShown: (shown: Shown) => () => void;
 
   /** `→`, or a row's `›`: search inside the row (the active one by default). */
   readonly enter: (id?: string, frameRevision?: number) => boolean;
@@ -150,6 +159,8 @@ type Core = {
   guardedDefault: string;
   /** The row Enter was for as the search was first shown. It stays so while it is in the list, whatever is shown after it. */
   led: string;
+  /** `led` was seen drawn as active at some time since it came to lead: it stays, also after its row has left and nothing is drawn active. */
+  ledDrawn: boolean;
   current: Route | undefined;
   running: string;
   notice: string;
@@ -162,7 +173,7 @@ type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number
 
 const EMPTY = Object.freeze([]);
 
-const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', led: '', current: undefined, running: '', notice: '', recents });
+const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', led: '', ledDrawn: false, current: undefined, running: '', notice: '', recents });
 
 function guardsCommand(row: Row | undefined): boolean {
   return row?.action.type === 'run' && row.action.command.requireReselection === true;
@@ -299,7 +310,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let arrived: string[] = [];
   let old: ReadonlyMap<string, Section> = new Map();
   let whole: ReadonlySet<string> = new Set();
-  let shownRows: (() => number) | undefined;
+  let onScreen: Shown | undefined;
   // Keys pressed while the list of a new search was not shown yet.
   let held: KeyInput[] = [];
   let replay: () => void = () => undefined;
@@ -437,7 +448,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       // Only a row that can be used is kept: one that cannot gives way to the first that can.
       const row = rows[index];
       if (view === 'results' && row !== undefined && canPreselect(row)) {
-        core = { ...core, led: row.id, ...(guardsCommand(row) ? { guardedDefault: row.id } : {}) };
+        core = { ...core, led: row.id, ledDrawn: core.ledDrawn && core.led === row.id, ...(guardsCommand(row) ? { guardedDefault: row.id } : {}) };
       }
     }
 
@@ -469,6 +480,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       const total = rows.length;
       const note: Note | undefined = total > 0 ? undefined : query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: query.trim() };
       return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, '');
+    }
+
+    // Two answers can be composed before the list is drawn once: a row that was to lead and was not drawn leading gives way to whichever is first now.
+    if (view === 'results' && core.led !== '' && !core.ledDrawn && onScreen !== undefined) {
+      if (onScreen.active() === core.led) {
+        core = { ...core, ledDrawn: true };
+      } else if (core.active === '') {
+        core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
+      }
     }
 
     const { input, fixed } = fixedOf();
@@ -537,7 +557,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const startsOffScreen = (id: string): boolean => {
       const first = previous.sections.find((section) => section.below && section.source === id)?.rows[0];
       const at = first === undefined ? -1 : previous.rows.findIndex((row) => row.id === first.id);
-      shown ??= shownRows?.() ?? Number.POSITIVE_INFINITY;
+      shown ??= onScreen?.rows() ?? Number.POSITIVE_INFINITY;
       return at < 0 || at >= shown;
     };
 
@@ -1711,10 +1731,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     showSources,
     showResults,
     setShown: (shown) => {
-      shownRows = shown;
+      onScreen = shown;
       return () => {
-        if (shownRows === shown) {
-          shownRows = undefined;
+        if (onScreen === shown) {
+          onScreen = undefined;
         }
       };
     },

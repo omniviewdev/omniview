@@ -15,7 +15,7 @@ import (
 const (
 	pluginPkg = "github.com/omniviewdev/omniview/backend/pkg/plugin"
 
-	fqnAllowed        = "main.AppService.GetInstanceInfo"
+	fqnAllowed        = "main.AppService.GetSharing"
 	fqnAllowedLogs    = pluginPkg + "/logs.ServiceWrapper.CreateSession"
 	fqnDeniedTerminal = pluginPkg + "/exec.ServiceWrapper.CreateTerminal"
 

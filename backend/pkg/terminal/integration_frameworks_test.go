@@ -586,7 +586,7 @@ func TestAUsersCommandNamedLikeBashPreexecsIsStillRecorded(t *testing.T) {
 
 // testFishes are the fish binaries under test, chosen explicitly: OMNIVIEW_TEST_FISHES is a colon-separated list of fish paths (the
 // CI image has 3.7, which prints no marks of its own; 4.x prints C and D itself). One fish per run: each needs its own share directory
-// visible (an overlay mount, see T5-frameworks.md). With none, the fish on PATH.
+// visible (an overlay mount). With none, the fish on PATH.
 func testFishes(t *testing.T) []string {
 	t.Helper()
 	if list := os.Getenv("OMNIVIEW_TEST_FISHES"); list != "" {

@@ -82,6 +82,16 @@ type storedRecord struct {
 	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
+// MarshalJSON writes a record to the file. A batch member's origin is not saved in 0.37, with the pre-image that needs
+// one: a 0.37.0 host sets a whole file that has one aside. The reader takes it, for a later line to write.
+func (r storedRecord) MarshalJSON() ([]byte, error) {
+	type saved storedRecord
+	if r.NativeAction != nil && r.NativeAction.BatchChild {
+		r.Origin, r.PreImage = nil, nil
+	}
+	return json.Marshal(saved(r))
+}
+
 const (
 	actorAgent      = "agent"
 	actorAutomation = "automation"
@@ -166,6 +176,8 @@ type Service struct {
 	// is what it lists ended runs since, "" until it is asked.
 	troubleChanged func()
 	troubleSince   string
+	// moves are the moves of the connections, nil until they are asked for: see [Service.ConnectionMoved].
+	moves *savedMoves
 	// objects are the names of the objects of runs that no record says the object of. They are held in memory only.
 	objects map[string]string
 	// toOpen is what a window is to open: see [Service.AskToOpen].

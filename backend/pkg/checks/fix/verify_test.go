@@ -569,11 +569,11 @@ func TestUnderWayNamesTheRunThatIsUnderWayAndNoEndedOne(t *testing.T) {
 		assert.Equal(t, fix.StateRunning, state)
 
 		v.end(sdkaction.EventError)
-		judged := v.judges
+		judged := v.judges.Load()
 		state, err = v.c.UnderWay(window(t), finding)
 
 		require.NoError(t, err)
 		assert.Empty(t, state)
-		assert.Equal(t, judged, v.judges)
+		assert.Equal(t, judged, v.judges.Load())
 	})
 }

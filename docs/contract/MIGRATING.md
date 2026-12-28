@@ -30,6 +30,51 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.37.1)
+
+**What broke.** `omniviewExternals()`, its option `additionalShared`, the package's default export and its dev shims are gone. `@omniviewdev/providers` is gone.
+
+**Why.** They built a page for the old window. `omniviewBundleV1()` builds the page the host loads, and serves it in development on the port the workspace leased, with its reload held while the host rebuilds.
+
+**Before.**
+
+    import { omniviewExternals } from '@omniviewdev/vite-plugin';
+    export default defineConfig({ plugins: [react(), omniviewExternals()] });
+
+**After.**
+
+    import { omniviewBundleV1 } from '@omniviewdev/vite-plugin';
+    export default defineConfig({ plugins: [react(), omniviewBundleV1()] });
+
+**Plugin changes.** List `omniviewBundleV1()` after the other plugins, and take `omniviewExternals()` out where both are listed. A package that `additionalShared` named is compiled into the plugin's own bundle. Remove `@omniviewdev/providers`: the window holds the providers, and a page adds none.
+
+**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.37.1, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
+
+**First-party plugins.** `omniview-plugin-containers` still uses `omniviewExternals()`, and moves with its page. Kubernetes, AWS, Karpenter, GitHub Actions and the SDK's template list `omniviewBundleV1()` alone.
+
+### `@omniviewdev/runtime`: the entries of the old window (host v0.37.1)
+
+**What broke.** The root entry, `/api`, `/models` and `/runtime` hold only what the host's own window imports. The hooks, contexts, router, activity cards, extension registry and clients of the old window are gone, with the peers `@omniviewdev/base-ui` and `react-router`. No contract surface changes: `/ui/v2`, `/ui/pages/v1`, `/ui/extensions/v2` and `/ui/testing` are as they were.
+
+**Why.** The host refuses a bundle that imports the root entry since v0.37.0, so nothing could still use them.
+
+| Before | After |
+|---|---|
+| `useResources`, `useResource`, `useSchemaFields`, `useEditorSchema` | `useBinding` of `/ui/v2`, with a `resources`, `object` or `schema` binding |
+| `useResourceMutations`, `useExecuteAction` | `runAction`, or `callAction` for a quiet read |
+| `usePluginRouter`, `Link` | the routes of `contributionV1`, `openResource`, and the kit's links |
+| `usePluginData`, `useScopedSettings` | `pluginData`; `settings` of a page's context |
+| `useMetricStream`, `useResourceMetrics` | `useSignalQuery`, `useTableSignalDemand` |
+| `useLogSession` | `openLogSession` or `openSignalLogs` |
+| `useConfirmationModal` | the kit's `ConfirmDialog`; for an action, the question that `runAction` asks |
+| `useRightDrawer`, `useBottomDrawer` | the kit's `Sheet` |
+| `useExec`, `useNativeExec` | none: a page has no call that opens a terminal |
+| `showAppError`, the activity cards | `parseAppError`, and the page's own message |
+
+**Plugin changes.** Remove `@omniviewdev/base-ui` and `react-router` where only the runtime asked for them, and import from `@omniviewdev/runtime/ui/v2`. A plugin whose page still runs on the old window stays on `@omniviewdev/runtime` 0.36 and Omniview 0.36.
+
+**First-party plugins.** `omniview-plugin-containers` still imports the root entry: its page is one of the old window. Kubernetes, AWS, Karpenter and GitHub Actions import none of these entries.
+
 ### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
 
 **What broke.** The four builders, `targets`, `when` as a list, `useBinding({ of })` and `fill` on a menu action are gone. The majors stay: the owner approved the removal before the first stable release of these surfaces.

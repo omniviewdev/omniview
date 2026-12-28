@@ -21,7 +21,7 @@ import type { ChromeBar, ChromeBindings } from '../../shell/chrome/types';
 import type { UpdatesSnapshot } from '../../shell/updates/store';
 import { NO_PLUGIN_UPDATES, parseStatus } from '../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
-import { createSlotSwitch } from './slotSwitch';
+import { createSlotSwitch } from './extensions/slotSwitch';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 

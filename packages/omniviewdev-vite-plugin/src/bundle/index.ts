@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { Plugin } from 'vite';
 import { parse } from 'yaml';
 import { extensionsPreset } from '../extensions/vite';
+import { attachManagedViteFeedback } from '../feedback';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
+import { configureWorkspaceServer } from '../workspace';
 import { foldCssIntoLayer } from './css';
 import { noEvidence, uiFacts } from './facts';
 import { sealedImports } from './sealed';
@@ -56,8 +58,9 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
       id = named;
       skipped = declared !== undefined && declared !== id ? declared : undefined;
       hasPage = existsSync(path.resolve(root, entry));
-      // A dev server's own configuration is the project's: the page it serves is built by a build of its own.
+      // The page a dev server serves is built by a build of its own: its configuration is the project's, but for what the host's workspace leased it.
       if (env.command !== 'build') {
+        configureWorkspaceServer(user);
         return;
       }
 
@@ -83,6 +86,9 @@ export function omniviewBundleV1({ pluginId, entry = 'src/entry.ts', bundle = []
       if (config.command === 'build' && skipped !== undefined && existsSync(path.join(config.root, 'src/extension.ts'))) {
         config.logger.info(`[omniview] no extensions.v2.json: the descriptor declares plugin "${skipped}" and this build is for "${id}"`);
       }
+    },
+    configureServer(server) {
+      attachManagedViteFeedback(server);
     },
   };
 

@@ -314,7 +314,7 @@ export function FindingDetail({ host, row, finding, open, close, showUnder }: {
       footer={(
         <div className={styles.commands} onFocus={hold}>
           {/* The answer to a press on a fix stands beside what was pressed; every other stands here, by the commands. */}
-          {snapshot.said === undefined || /^(apply|rollback):/.test(snapshot.said.at) ? null : <div className={styles.said}><Notice tone={snapshot.said.tone} live="alert">{snapshot.said.words}</Notice></div>}
+          {snapshot.said === undefined || /^(apply|all|rollback):/.test(snapshot.said.at) ? null : <div className={styles.said}><Notice tone={snapshot.said.tone} live="alert">{snapshot.said.words}</Notice></div>}
           {commands()}
         </div>
       )}

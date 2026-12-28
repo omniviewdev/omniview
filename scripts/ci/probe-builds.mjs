@@ -1,4 +1,4 @@
-// The directory a shard's builds are shared in, the key that names it, and what a shard's log says about its builds (N27, docs/ui-next/status/N27.md).
+// The directory a shard's builds are shared in, the key that names it, and what a shard's log says about its builds (N27).
 //
 // THE KEY. Every process of a shard reads and writes builds under one BUILD_CACHE (packages/kit/probes/build-cache.mjs). The shard's job gets that directory fresh (it is under $RUNNER_TEMP), so within a run no build can be stale; the
 // directory is named by the hash of everything that can change what a build makes so that it could not be stale either if it ever lived longer than a job (a self-hosted runner, a cache restored by a workflow): a build made from

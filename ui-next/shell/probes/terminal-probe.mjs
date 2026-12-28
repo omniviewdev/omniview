@@ -10,7 +10,7 @@
 //   SCREEN_READER=on          turn the Terminal's screen reader mode on right after each terminal starts, through its palette command and by the keyboard as a person does, so that a section measures a terminal with the mode on:
 //                             `SECTIONS=flood,hidden,idle,commits SCREEN_READER=on` is what the mode costs (docs/ui-next/status/T1.md section 16). Every other section is written for the mode off.
 //   CPU_SLOWDOWN=<n>          Chromium, section `hidden` only, for a PROOF and never for CI (no unit sets it): the page's main thread runs n times slower (`Emulation.setCPUThrottlingRate`), so that a laptop reads what a shared runner reads and a
-//                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden` (docs/ui-next/status/PT2/red-terminal.txt). The section's notes say when it is on.
+//                             bound can be shown to have room: `CPU_SLOWDOWN=3.5 NEGATIVE_CONTROL=draw-hidden`. The section's notes say when it is on.
 //
 // #698 item 18 (terminal-accessible.mjs, which has its own header): PART=accessible runs the section accessible-view (a keyboard opens a read only text of the buffer, its text with wrapped rows joined, axe, Escape returns the keyboard), through terminal-accessible-probe.mjs; its controls are accessible-editable, accessible-escape-swallowed, accessible-rows-not-joined and accessible-unlabelled.
 // T3a (terminal-find.mjs, which has its own header): PART=find-a|find-b|find-c|find-d run the sections of find in the scrollback (find-open, find-count, find-keys, find-lazy, find-replay, find-idle, find-cap, find-axe), the context
@@ -35,7 +35,7 @@
 //              with a size between the keys and each frame taking another time to arrive: by the host's own records every frame was applied, in the order it was sent, and the shell's size is the emulator's (order.echo), and a frame is
 //              sent at once, while the one before it has not been applied (order.nowait)
 //   bundle     the emulator costs nothing until the first terminal: not in the entry chunk or the entry stylesheet (bundle.entry), not requested before (bundle.lazy), requested after (bundle.fetched)
-//   hidden     a hidden terminal goes on reading, parsing and acknowledging, so that its shell is never stalled by the view, and draws nothing of the page's (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): the first acknowledgement is
+//   hidden     a hidden terminal goes on reading, parsing and acknowledging, so that its shell is never stalled by the view, and draws nothing of the page's: the first acknowledgement is
 //              made with the process (flow.on); the shell writes 2 MB and then 20 MB while the panel is hidden, and every byte is delivered, parsed and acknowledged (flow.hidden), the emulator is given every byte in order (hidden.drain), no
 //              byte is acknowledged before it was parsed (flow.paced), in a number of frames that follows from the bytes (hidden.frames) and in callbacks of bounded number, total time and length, and in no task that is long (hidden.work; the browser counts long tasks in Chromium alone); the page's own document is not
 //              touched and xterm's own changes are bounded (hidden.draws); once everything was taken in it is at rest: no frame, no timer, no change of the document (hidden.rest)
@@ -161,7 +161,7 @@ const CONTROLS = {
   'swap-held': { assertion: 'hidden.drain', section: 'hidden', engines: ['chromium'], query: 'control=swap-held' },
   // Every parsed write is acknowledged twice.
   'ack-double': { assertion: 'flow.exact', section: 'flood', engines: ['chromium'], query: 'control=ack-double' },
-  // The process starts at the size the person sees (docs/ui-next/status/T2a.md): the renderer is said to be in place before it is and something measures the host again once it is, so that the log holds a resize after the create call; and a host that opens
+  // The process starts at the size the person sees: the renderer is said to be in place before it is and something measures the host again once it is, so that the log holds a resize after the create call; and a host that opens
   // the pty one column wider than it was asked to, so that the shell's size is not the emulator's.
   'early-size': { assertion: 'resize.none', section: 'size', engines: ['chromium'], query: 'control=early-size' },
   'size-off': { assertion: 'resize.cells', section: 'size', engines: ['chromium'], query: 'control=size-off' },
@@ -1010,7 +1010,7 @@ async function close(ctx) {
   await hang.getByRole('alertdialog').waitFor({ timeout: 6000 }).catch(() => undefined);
   const silent = await askedOf(hang);
   const silentAfter = await hang.evaluate(() => (window.__closing.questions[0] ?? Infinity) - (window.__closing.pressed[0] ?? 0));
-  // The host counts the children of the shell (docs/ui-next/status/T8-busy.md): a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
+  // The host counts the children of the shell: a vim stopped with `:stop`, jobs in the background, and says so with the count; the question words them, and the page infers nothing.
   const children = [
     ['stopped', 'vim is stopped in this terminal. This ends the terminal session and stops it.'],
     ['jobs', '2 jobs are running in this terminal. This ends the terminal session and stops them.'],
@@ -1066,7 +1066,7 @@ async function resize(ctx) {
 
 // ---------------------------------------------------------------------------------------------------- size
 /**
- * The process starts at the size the person sees (docs/ui-next/status/T2a.md): the screen tells the feed a size only once the GPU renderer is in place, whose cells are not the DOM's, so that the create call carries the final size and
+ * The process starts at the size the person sees: the screen tells the feed a size only once the GPU renderer is in place, whose cells are not the DOM's, so that the create call carries the final size and
  * nothing is resized after the process started. Read with the renderer the product has (the GPU's), in both viewports and both engines: the log holds the create call's size and no resize after it, not at the start and not after the panel was
  * hidden and shown (the renderer goes to the DOM's and back, and the cells are the same), until the panel is resized (`resize.none`); and the size the shell reports when it is asked is the emulator's cells, which are what the renderer in
  * place gives (`resize.cells`).
@@ -1269,7 +1269,7 @@ async function resting(page, perturb) {
 const earlyAcks = (page) => page.evaluate(() => window.__pty.log.ackState.filter((state) => state.after > state.parsed).map((state) => `${String(state.after)} acknowledged with ${String(state.parsed)} parsed`));
 
 /**
- * A hidden terminal goes on taking in what its shell writes (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): it reads, parses and acknowledges in frames of a smaller share, and draws nothing, so the host never pauses a shell that
+ * A hidden terminal goes on taking in what its shell writes: it reads, parses and acknowledges in frames of a smaller share, and draws nothing, so the host never pauses a shell that
  * is not shown for good, and the shell of a build in a session that is not shown goes on. The panel is hidden and the shell writes 2 MB and then 20 MB in one task each, and, for each: every byte is delivered, parsed and
  * acknowledged, and the host has no pause left (`flow.hidden`); the emulator was given every byte in the order the shell wrote them (`hidden.drain`: the numbered events are where they belong); in a number of frames that follows from the bytes
  * (`hidden.frames`: a frame takes `FLOW.hiddenFrame` bytes, and what xterm asks for besides is counted too); in callbacks that are bounded in number, in their time added up and in the longest of them (`hidden.work`); and the page's own
@@ -1312,7 +1312,7 @@ async function hidden(ctx) {
     const timers = Math.ceil(5 * units) + 40;
     const ran = during.fired - during.frames;
     const busy = 80 * MB + 250;
-    // The bounds that are times come from the runner, not the laptop (docs/ui-next/status/PT2/terminal-samples.txt: 228 processes of this section in the logs of 21 runs of the kit probes workflow on 2026-11-24, in Chromium, and WebKit in the 21 of the probe
+    // The bounds that are times come from the runner, not the laptop (228 processes of this section in the logs of 21 runs of the kit probes workflow on 2026-11-24, in Chromium, and WebKit in the 21 of the probe
     // itself); each keeps at least 1.5 times the worst the runner showed, and 3 times the laptop's. A CALLBACK (a timer or a frame, the page's or xterm's), 2 MB burst: 13.2 to 45.7 ms, median 18.3, in Chromium and 17 to 33 ms in WebKit; 90 ms is 2.0 and
     // 2.7 times the worst and 4.9 times the median (it was 60: 1.3 times). The TIME ADDED UP, 2 MB burst: 54 to 156 ms in Chromium and 126 to 249 in WebKit; 410 is 2.6 and 1.65 times the worst (it was 310: 1.2 times in WebKit); 20 MB burst: 270 to 571 ms
     // and 587 to 1,065; 1,850 is 3.2 and 1.7 times the worst. A LONG TASK (the browser's own count, 50 ms and over): none in the 205 runs of the 20 MB burst without `draw-hidden`, none in the 205 of the 2 MB burst without `hidden-burn`. The 20 MB burst is

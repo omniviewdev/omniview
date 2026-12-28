@@ -1,4 +1,4 @@
-// The focus rings of the real pages, as a keyboard user sees them (docs/ui-next/status/ux-layout.md): every focusable element of a page is focused with the keyboard's modality, so that
+// The focus rings of the real pages, as a keyboard user sees them: every focusable element of a page is focused with the keyboard's modality, so that
 // `:focus-visible` applies, and its ring is measured from the computed `outline-width` and `outline-offset`. In WebKit and Chromium at 1440 x 900 and 1280 x 800.
 //
 //   pnpm --filter @omniviewdev/kit run build             # the pages import the BUILT kit

@@ -52,7 +52,7 @@ func (s *Service) NameRunObject(id, name string) {
 
 // TroubledRuns are the runs of actions that a person is to look at: those that failed or whose outcome is not known and
 // that nobody has dealt with, and those that are stalled ([Stalled], the one meaning of stuck). A run that had ended
-// before they were first listed on this machine is history. The members of a batch are one. A later run that succeeded on the same object deals with a failure that had ended before it began; a run
+// before they were first listed on this machine is history. The members of a batch are one. A later run that succeeded on the same object, in the same system, deals with a failure that had ended before it began; a run
 // whose record names no object is dealt with by a person alone.
 //
 // mended are those of held, by their keys, that are none of these because they got well: they succeeded, go on
@@ -62,7 +62,7 @@ func (s *Service) TroubledRuns(held []string) ([]Troubled, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := troubles{ //nolint:exhaustruct // Filled as the runs are read.
-		s: s, since: s.troubleSinceLocked(), listed: map[string]*Troubled{}, wanted: make(map[string]bool, len(held)), seen: map[string]bool{}, unwell: map[string]bool{},
+		s: s, since: s.troubleSinceLocked(), moves: s.movesLocked(), listed: map[string]*Troubled{}, wanted: make(map[string]bool, len(held)), seen: map[string]bool{}, unwell: map[string]bool{},
 	}
 	for _, key := range held {
 		t.wanted[key] = true
@@ -88,7 +88,9 @@ func (s *Service) TroubledRuns(held []string) ([]Troubled, []string) {
 type troubles struct {
 	s *Service
 	// since is what ended runs are listed since.
-	since  string
+	since string
+	// moves are the moves of the connections.
+	moves  *savedMoves
 	listed map[string]*Troubled
 	order  []*Troubled
 	// wanted are the held keys. seen are those of them that have a run that is not listed, and unwell those with such a
@@ -183,7 +185,7 @@ const (
 
 // repairOf says whether a run that succeeded began on the object of v after v had ended.
 func (t *troubles) repairOf(v *storedRecord) repair {
-	key, keyed := keyOfWork(&v.Record)
+	key, keyed := t.keyOf(&v.Record)
 	if !keyed {
 		return notRepaired
 	}
@@ -213,17 +215,27 @@ func (t *troubles) readRepairs() {
 		if r.Task == nil || r.Task.State != stateSucceeded || r.Action != nil && r.Action.Effect == sdkaction.EffectRead {
 			continue
 		}
-		key, keyed := keyOfWork(r)
+		key, keyed := t.keyOf(r)
 		if !keyed {
 			continue
 		}
-		if at := t.repairs[key]; at == "" || newer(r.CreatedAt, at) {
-			t.repairs[key] = r.CreatedAt
+		t.noteRepair(key, r)
+		if key.authority == "" {
+			// What failed before the moves were known looks for it by the authority.
+			key.era, key.authority = 0, r.Source.Resource.Reference.Address.Authority
+			t.noteRepair(key, r)
 		}
-		for _, same := range [...]sameWork{{key, actionID(r), ""}, {key, "", r.Presentation.Title}} {
-			if at := t.same[same]; at == "" || newer(r.CreatedAt, at) {
-				t.same[same] = r.CreatedAt
-			}
+	}
+}
+
+// noteRepair keeps when the last run that succeeded on an object began.
+func (t *troubles) noteRepair(key workKey, r *sdk.Record) {
+	if at := t.repairs[key]; at == "" || newer(r.CreatedAt, at) {
+		t.repairs[key] = r.CreatedAt
+	}
+	for _, same := range [...]sameWork{{key, actionID(r), ""}, {key, "", r.Presentation.Title}} {
+		if at := t.same[same]; at == "" || newer(r.CreatedAt, at) {
+			t.same[same] = r.CreatedAt
 		}
 	}
 }
@@ -247,9 +259,12 @@ func (s *Service) dismissedLocked(v *storedRecord) bool {
 	return ok && parent.Record.Visibility.ToastDismissed && !active(parent.Record) && !newer(v.Record.FinishedAt, parent.Record.FinishedAt)
 }
 
-// workKey is the object a task is on.
+// workKey is the object a task is on. The host issues another authority each time a connection is made, so two runs on one
+// object may have two: which system the object is in is said by the moves of the connection (era), and by the authority
+// alone for a run that began before those were kept.
 type workKey struct {
 	plugin, connection, provider, authority, kind, scope, id string
+	era                                                      int
 }
 
 // sameWork is one action on one object, by its id or by what its run is called.
@@ -266,8 +281,8 @@ func actionID(r *sdk.Record) string {
 	return ""
 }
 
-// keyOfWork is false for a record that names no object: an agent's and an automation's run, and an action on none.
-func keyOfWork(r *sdk.Record) (workKey, bool) {
+// keyOf is false for a record that names no object: an agent's and an automation's run, and an action on none.
+func (t *troubles) keyOf(r *sdk.Record) (workKey, bool) {
 	var key workKey
 	resource := r.Source.Resource
 	if resource == nil {
@@ -275,7 +290,8 @@ func keyOfWork(r *sdk.Record) (workKey, bool) {
 	}
 	key.plugin, key.connection = r.Source.PluginID, r.Source.ConnectionID
 	address := &resource.Reference.Address
-	key.provider, key.authority, key.kind, key.id = address.Provider, address.Authority, address.Type, address.ID
+	key.provider, key.kind, key.id = address.Provider, address.Type, address.ID
+	key.era, key.authority = t.moves.eraOf(r)
 	var scope strings.Builder
 	for _, entry := range address.Scope {
 		scope.WriteString(entry.Dimension)

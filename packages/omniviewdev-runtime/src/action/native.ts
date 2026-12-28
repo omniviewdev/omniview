@@ -1,16 +1,9 @@
 import { Events } from '@wailsio/runtime';
-import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
+import type { ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
 import { encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
-import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
 import type { Approval, HostActionRequest } from './hostTypes';
-import { invokeAction, runAction } from './service';
-
-export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
-  invokeAction<string>('List', pluginID, route, type).then(decodeActionCatalog);
-
-export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
-  invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
+import { runAction } from './service';
 
 function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run' | 'front', request: HostActionRequest, resourceOnly: boolean) {
   const routing = [pluginID, lane];
@@ -56,12 +49,8 @@ export const onPlanProgress = (token: string, told: (writing: number, of: number
 /** Stops the run of `PlanAction` that `token` names. What it wrote is said in that call's own answer. */
 export const StopPlan = (pluginID: string, token: string) => runAction(pluginID, 'plan-stop', encodeRequestJSON({ token }, [pluginID, 'plan-stop']));
 
-/** One finite action of the window, and its value. */
-export const Action = (pluginID: string, request: HostActionRequest, resourceOnly: boolean) =>
-  AnsweredAction(pluginID, request, resourceOnly).then(({ value }) => value);
-
-export const StreamAction = (pluginID: string, request: HostActionRequest, resourceOnly = false, approval?: Approval) => {
-  const { encoded, resourceType } = encodeAction(pluginID, 'stream', request, resourceOnly);
+export const StreamAction = (pluginID: string, request: HostActionRequest, approval?: Approval) => {
+  const { encoded, resourceType } = encodeAction(pluginID, 'stream', request, false);
   const call = runAction(pluginID, 'stream', encoded, approval).then(({ handle }) => handle);
   return observeResourceCall('stream_action', pluginID, call, resourceType);
 };

@@ -160,7 +160,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
 };
 
 /** One object of a plan, as the host read it. `changes` is empty where it already holds what would be written. */
-export type PlannedTarget = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly chosen: boolean; readonly changes?: readonly Change[] };
+export type PlannedTarget = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly chosen: boolean; readonly changes?: readonly Change[]; readonly parameters?: readonly Given[]; readonly notes?: readonly string[] };
 /** A chosen object that is not changed. No reason: the plugin said nothing of it. */
 export type PlannedLeft = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly reason?: string };
 /** What a run on chosen objects would write on a borrowed connection: access.Planned. The warnings and the reasons are the plugin's words, the rest the host's. */
@@ -175,6 +175,8 @@ export type Planned = {
   readonly ownAccess?: boolean;
   /** It takes the place of a question whose plan had changed by its yes. */
   readonly again?: boolean;
+  /** The host made the plan, of a fix of several findings: the reasons of what is left are its own. */
+  readonly ofHost?: boolean;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -299,8 +301,8 @@ function decodeObject(value: unknown, more: readonly string[]): value is JsonObj
 
 /** A plan that cannot be drawn whole is no question: nothing of it is left out. */
 function decodePlanned(value: unknown): Planned | undefined {
-  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess', 'again']) || !Array.isArray(value.targets) || value.targets.length === 0
-    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true) || (value.again !== undefined && value.again !== true)
+  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess', 'again', 'ofHost']) || !Array.isArray(value.targets) || value.targets.length === 0
+    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true) || (value.again !== undefined && value.again !== true) || (value.ofHost !== undefined && value.ofHost !== true)
     || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
     || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
     return undefined;
@@ -308,7 +310,9 @@ function decodePlanned(value: unknown): Planned | undefined {
 
   const targets: PlannedTarget[] = [];
   for (const target of value.targets as unknown[]) {
-    if (!decodeObject(target, ['chosen', 'changes']) || typeof target.chosen !== 'boolean') {
+    if (!decodeObject(target, ['chosen', 'changes', 'parameters', 'notes']) || typeof target.chosen !== 'boolean'
+      || (target.parameters !== undefined && !(Array.isArray(target.parameters) && target.parameters.every(isGiven)))
+      || (target.notes !== undefined && !(Array.isArray(target.notes) && target.notes.every(isText)))) {
       return undefined;
     }
 
@@ -452,8 +456,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
   const { challenge } = value;
   if (stage === 'action-plan') {
     const planned = decodePlanned(data.planned);
-    // A window's question about another plugin's connection, with what would be written there.
-    return planned !== undefined && request.kind === 'window' && request.borrowed !== undefined && (request.effect === 'write' || request.effect === 'destructive')
+    // A window's question about another plugin's connection, or about a fix of several findings, with what would be written.
+    return planned !== undefined && request.kind === 'window' && (planned.ofHost === true ? request.context !== undefined : request.borrowed !== undefined) && (request.effect === 'write' || request.effect === 'destructive')
       ? { challenge, request: { ...request, stage, planned } } : undefined;
   }
 

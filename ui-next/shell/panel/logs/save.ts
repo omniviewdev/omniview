@@ -4,7 +4,7 @@
 // The window the host runs in decides the route (plugins/host/PluginHost.tsx). The browser (server mode) saves a file as a download: the parts become one Blob (each part is encoded into it as it comes, so the strings are not kept), an object
 // address is followed by an anchor that carries the file's name, and the address is let go a while later. The native window's web view handles no download by itself (Wails 3.1.0 sets no download delegate on macOS), so its route asks the host's
 // save dialog (`AppService.SaveFileDialog`) for a path and writes the file with the host's one write (`AppService.WriteFileContent`), which takes the whole text of a file in one call and replaces the file: the parts are joined, and that is why the
-// route refuses, before it shows the dialog, a file over a bound (`NATIVE_SAVE_MAX_CHARS`). A write that takes a file a part at a time (open, append, close) behind the save dialog belongs to the backend catalog of docs/ui-next/status/LOGS-MS.md;
+// route refuses, before it shows the dialog, a file over a bound (`NATIVE_SAVE_MAX_CHARS`). A write that takes a file a part at a time (open, append, close) behind the save dialog is still missing from the host;
 // until the host has it, this is the native route.
 
 /** The file being written: each part in order, then the end, or the word that the write failed. */

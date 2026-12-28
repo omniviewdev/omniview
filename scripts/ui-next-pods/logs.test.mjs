@@ -70,7 +70,7 @@ test('negative control: the name of the old rule (the Pod, then the connection),
   assert.match(compareTabName(undefined, POD, 'ended').join('\n'), /there is no tab to name/);
 });
 
-// LOGS-MS: a Completed Pod's session stays open (its sources end, it does not), so the check reads the strip's words and a tab named for the Pod alone (docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4).
+// LOGS-MS: a Completed Pod's session stays open (its sources end, it does not), so the check reads the strip's words and a tab named for the Pod alone.
 test('every source ended is told by the strip\'s words, with the line count that follows them', () => {
   assert.equal(SOURCES_ENDED, 'Every source has ended');
   assert.deepEqual(compareEnded('Every source has ended1 line'), []);

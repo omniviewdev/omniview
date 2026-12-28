@@ -176,7 +176,6 @@ describe('UI Next production bundle', () => {
     }
   });
 
-  // Sharing the runtime's whole barrel instead of the curated entry would pull in the old UI.
   // The window says who reads (`ExtensionView`), `lent.ts` puts its selection there, and `useBinding` asks both, through `lentReader.ts`: with a second copy of it every lent read is refused.
   test('the build holds one copy of the runtime\'s view data, so the window and a lent binding share who reads', () => {
     const modules = bundle.chunks.flatMap(chunk => chunk.modules);
@@ -316,16 +315,6 @@ test('the first-screen Monaco guard finds eager core even when the editor runtim
   const eager = initialEditorFiles(await bundleOf('--probe', 'editor-core'));
   assert.ok(eager.some(id => /\/packages\/kit\/dist\/editor\/editor\.api-/.test(id)), 'the eager editor core trips the guard');
   assert.ok(eager.every(id => !id.endsWith('/editorRuntime.js')), 'the control does not eagerly import the editor runtime');
-});
-
-test('the guard goes red when the runtime is shared as its whole barrel', async () => {
-  const { chunks } = await bundleOf('--probe', 'barrel');
-  const old = chunks.map(chunk => ({ file: chunk.file, bytes: chunk.bytes, old: oldUiModules(chunk.modules) })).filter(chunk => chunk.old.length > 0);
-  const modules = old.flatMap(chunk => chunk.old);
-  assert.ok(modules.some(id => id.includes('/node_modules/@omniviewdev/base-ui/')), 'the barrel brings the previous UI library');
-  assert.ok(modules.some(id => id.includes('/node_modules/react-router/')), 'and the router');
-  // The chunk that holds them is the 1.88 MB one the design measured (docs/ui-next/slices/n19-plugin-seam.md, 1.2).
-  assert.ok(old.some(chunk => chunk.bytes > 1_000_000), `their chunk is over 1 MB (${JSON.stringify(old.map(chunk => [chunk.file, chunk.bytes]))})`);
 });
 
 test('a build that asks for the removed window fails and says why', async () => {

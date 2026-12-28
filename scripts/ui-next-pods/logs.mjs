@@ -112,7 +112,7 @@ export function tabNameOf(podName, state) {
   return state === 'ended' ? `${podName}, ended` : podName;
 }
 
-// LOGS-MS (log contract v2, docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4): a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
+// LOGS-MS (log contract v2): a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
 // session stays open (the window reopens it for Since and Previous, and a follow leaves it open), so its tab keeps the name of a running session and the strip says "Every source has ended". Before v2 the whole session ended and
 // its tab was named `<pod>, ended`. `status` is the text of the strip's status group.
 export const SOURCES_ENDED = 'Every source has ended';

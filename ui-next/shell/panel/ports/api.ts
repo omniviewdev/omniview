@@ -22,7 +22,7 @@ export { STATE_CHANGE_EVENT, UNLOADED_EVENT };
 
 /** What of the runtime's `NetworkerClient` the tool uses. A session is read from what the host answers (`readForward`), so the answer is `unknown`. */
 export type PortsClient = {
-  /** Every forward the host holds, whatever started it and in whichever window: the list is global (docs/ui-next/status/PF1.md, W-PF1). An entry may be null. */
+  /** Every forward the host holds, whatever started it and in whichever window: the list is global. An entry may be null. */
   readonly ListAllPortForwardSessions: () => PromiseLike<readonly unknown[] | null | undefined>;
   /** Closes the forward of the id that was created at `created` (Unix milliseconds; 0 where nothing says when): the host refuses a later one that has the id now. It ends the tunnel, forgets the session and tells every window that it is closed. */
   readonly ClosePortForwardSession: (sessionId: string, created: number) => PromiseLike<unknown>;

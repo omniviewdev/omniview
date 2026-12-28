@@ -66,7 +66,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
@@ -92,7 +91,6 @@ import (
 	controlhost "github.com/omniviewdev/omniview/internal/devcontrol/host"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	appdiagnostics "github.com/omniviewdev/omniview/internal/diagnostics"
-	diagnosticshost "github.com/omniviewdev/omniview/internal/diagnostics/host"
 	"github.com/omniviewdev/omniview/internal/diskspace"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -240,18 +238,14 @@ func boundServiceTypes() []any {
 		(*pluginlogsv2.ServiceWrapper)(nil),
 		(*pluginmetric.ServiceWrapper)(nil),
 		(*data.ServiceWrapper)(nil),
-		(*utils.Client)(nil),
 		(*devserver.ServiceWrapper)(nil),
 		(*devtools.ServiceWrapper)(nil),
 		(*bootstrap.Service)(nil),
 		(*AppService)(nil),
 		(*UpdateService)(nil),
-		(*diagnostics.DiagnosticsClient)(nil),
 		(*extensiondiagnosticshost.Service)(nil),
-		(*diagnosticshost.Service)(nil),
 		(*telemetry.TelemetryBinding)(nil),
 		(*profiling.ServiceWrapper)(nil),
-		(*uiinspection.Service)(nil),
 		(*processinfo.Service)(nil),
 		(*settingsservice.Binding)(nil),
 		(*plugin.ServiceWrapper)(nil),
@@ -260,7 +254,6 @@ func boundServiceTypes() []any {
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
 		(*agentcontextdesktop.Service)(nil),
-		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
 		(*report.Binding)(nil),
 		(*crashsend.Binding)(nil),
@@ -283,7 +276,7 @@ func checkAuditPolicy(instances ...any) error {
 // twice. Services that are conditional on the build or runtime may be absent.
 func compareServiceTypes(declared, registered []any) error {
 	return compareServiceTypesWith(declared, registered, []any{
-		(*plugin.RegistryService)(nil), (*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil),
+		(*plugin.RegistryService)(nil), (*wkperf.Service)(nil),
 	})
 }
 
@@ -835,8 +828,7 @@ func main() {
 	}
 	bindingTraceHub.Store(telemetrySvc.Hub())
 	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
-	// ui_interactive through IngestFrontend; the shell in ui/ reports none, so its build waits only for the phases the host
-	// sees (startupPhases). A nil join does nothing.
+	// ui_interactive through IngestFrontend. A nil join does nothing.
 	expectedPhases := startupPhases()
 	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
 	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
@@ -861,7 +853,7 @@ func main() {
 		}
 	}()
 	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
-	// OMNIVIEW_STARTUP_EXIT=1 quits, as ReportStartupReady makes the shell in ui/ quit.
+	// OMNIVIEW_STARTUP_EXIT=1 quits.
 	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
 		go func() {
 			<-startupJoin.Done()
@@ -922,8 +914,6 @@ func main() {
 		)
 	}
 
-	diagnosticsClient := diagnostics.NewDiagnosticsClient(version.IsDevelopment(), logDir)
-
 	profilingConfig, profilingSource, err := profiling.ResolveConfig(
 		settingsProvider, coreSettings.RejectedSettingIDs(), os.Getenv("OMNIVIEW_PPROF_PORT"),
 	)
@@ -939,8 +929,6 @@ func main() {
 		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
 	}
 	defer hostProfiling.Close()
-
-	utilsClient := utils.NewClient(log.Named("utils"))
 
 	// Setup the plugin systems
 	mcpAuthority := mcprelay.NewAuthority()
@@ -1354,9 +1342,17 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)
 		os.Exit(1)
 	}
+	// The service of actions is made below, and no press reaches the checks' before the application runs.
+	var actionService *actions.Service
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
 		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
+		Press: func(ctx context.Context, pluginID, token string) (context.Context, func(), error) {
+			return actions.FollowPress(ctx, actionService, pluginID, token)
+		},
+		Snoozed: func(pluginID, connection, finding string) bool {
+			return problemsource.Snoozed(problemList, pluginID, connection, finding, time.Now())
+		},
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
@@ -1382,7 +1378,6 @@ func main() {
 	})
 
 	// Initialize per-plugin log manager for capturing plugin process stderr.
-	// Created here so it can be bound to Wails for UI access.
 	pluginLogManager, pluginLogErr := pluginlog.NewManager(
 		logDir,
 		pluginlog.DefaultRotation(),
@@ -1827,7 +1822,7 @@ func main() {
 	})
 
 	uiInspectionEnabled, _ := coreSettings.CategoryValues("developer")["ui_inspection_enabled"].(bool)
-	uiInspection := uiinspection.New(app, uiInspectionEnabled)
+	uiinspection.Install(app, uiInspectionEnabled)
 	processInventory := processinfo.New(app, pluginManager)
 
 	// One service opens the data of every window's panels. The sources of resources and objects are the resource controller's source sessions, and the source graph is the graph hub's;
@@ -1854,6 +1849,7 @@ func main() {
 	resourceController.OnConnectionAccepted(func(pluginID, connectionID string) error {
 		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
 	})
+	resourceController.OnMoveAnswered(activityService.ConnectionMoved)
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.guard(endings)
@@ -1897,7 +1893,7 @@ func main() {
 	// Controllers must be initialized (receive ctx + app) BEFORE the bootstrap
 	// service, because bootstrap calls pluginManager.Initialize() which triggers
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
-	actionService := actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
+	actionService = actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
 	// Turning the background checks off narrows what is checked: the person is asked, as for every other narrowing.
 	appearanceService.Before = hostactions.AskBeforeBackgroundOff(checkBackground, checksInBackground, func(ctx context.Context) error {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
@@ -1968,7 +1964,6 @@ func main() {
 		application.NewService(&pluginlogsv2.ServiceWrapper{Ctrl: logsV2Controller, Realm: resourceUIRealm}),
 		application.NewService(&pluginmetric.ServiceWrapper{Ctrl: metricController, Realm: resourceUIRealm}),
 		application.NewService(&data.ServiceWrapper{Ctrl: dataController}),
-		application.NewService(utilsClient),
 		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager}),
 		// Follows the plugin and dev server events from before the bootstrap loads the plugins.
 		application.NewService(&devtools.ServiceWrapper{Service: devTools}),
@@ -1977,12 +1972,9 @@ func main() {
 		// 3. Frontend-facing services (no startup order dependency)
 		application.NewService(appService),
 		application.NewService(updateService),
-		application.NewService(diagnosticsClient),
 		application.NewService(extensiondiagnosticshost.NewService(extensionDiagnostics)),
-		application.NewService(diagnosticshost.NewService(applicationDiagnostics, diagnosticsHTTP)),
 		application.NewService(telemetryBinding),
 		application.NewService(&profiling.ServiceWrapper{Service: hostProfiling}),
-		application.NewService(uiInspection),
 		application.NewService(processInventory),
 		application.NewService(appearanceService),
 		application.NewService(themeService),
@@ -2001,12 +1993,6 @@ func main() {
 		application.NewService(registryService),
 	}
 
-	if pluginLogManager != nil {
-		services = append(
-			services,
-			application.NewService(&pluginlog.ServiceWrapper{Mgr: pluginLogManager}),
-		)
-	}
 	if perf != nil {
 		services = append(services, application.NewService(perf.Service()))
 	}
@@ -2025,7 +2011,7 @@ func main() {
 	app.HandleStream(exec.TerminalStreamName, exec.TerminalStreamHandler(execController))
 	runtimeReady, err := controlhost.Register(
 		app, profile,
-		appService.GetInstanceInfo, appService.updateInstanceInfo,
+		appService.instanceInfo, appService.updateInstanceInfo,
 		pluginManager, devServerManager, coreSettings, extensionDiagnostics, credentialService, resourceController,
 	)
 	if err != nil {

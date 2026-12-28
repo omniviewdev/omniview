@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browserSave, nativeSave, NATIVE_SAVE_MAX_CHARS, type FileSink, type NativeSaveHost, type SaveDialog, type SaveRoute } from './save';
 
 // The routes an export is saved through. The browser (server mode) saves a download: the parts become one Blob, whose address is followed by an anchor with the file's name. The native window asks the host's save dialog for a path
-// first, and writes the file, joined, in the one call the host has (`WriteFileContent`: nothing in the host takes a file a part at a time, which docs/ui-next/status/LOGS-MS.md records as a backend catalog entry). jsdom has no downloads:
+// first, and writes the file, joined, in the one call the host has (`WriteFileContent`: nothing in the host takes a file a part at a time). jsdom has no downloads:
 // the address and the click are the test's, and so are the dialog and the write.
 
 const clicked: Array<{ readonly download: string; readonly href: string }> = [];

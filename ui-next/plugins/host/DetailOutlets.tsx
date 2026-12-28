@@ -8,27 +8,27 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
-import { ExtensionView, Restarting } from './ExtensionView';
-import { ViewStays } from './ViewStays';
-import { Still } from './Still';
+import { ExtensionView, Restarting } from './extensions/ExtensionView';
+import { ViewStays } from './extensions/ViewStays';
+import { Still } from './extensions/Still';
 import { Staying } from '../../page/Staying';
-import { pluginOf } from './extensionDeclarations';
+import { pluginOf } from './extensions/extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
 import { useShown } from './useShown';
-import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import type { LinkedWant } from './extensionLinked';
-import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
+import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
+import type { LinkedWant } from './extensions/extensionLinked';
+import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensions/extensionMenu';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensions/extensionMenuNavigation';
 import { contributorMark, contributorName, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
-import type { LinkedPage } from './LinkedFollower';
+import type { LinkedPage } from './extensions/LinkedFollower';
 
-const LinkedFollower = lazy(async () => import('./LinkedFollower'));
+const LinkedFollower = lazy(async () => import('./extensions/LinkedFollower'));
 const NO_LINKS = Object.freeze({ state: 'unavailable' as const });
 
 /** A page that is shown and has nothing to read links from (it names no resource, or its window reads none): nothing else would answer its contributors, so they are told and do not wait. */

@@ -2,7 +2,6 @@ package telemetry
 
 import (
 	"maps"
-	"slices"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
@@ -14,21 +13,6 @@ const (
 	levelWarn  = "warn"
 	levelError = "error"
 )
-
-// validLogLevels returns the single canonical, ordered list of accepted log levels.
-func validLogLevels() []string {
-	return []string{levelDebug, levelInfo, levelWarn, levelError}
-}
-
-// GetValidLogLevels returns a copy of the accepted log level strings.
-func GetValidLogLevels() []string {
-	return validLogLevels()
-}
-
-// IsValidLogLevel reports whether s is a recognized log level.
-func IsValidLogLevel(s string) bool {
-	return slices.Contains(validLogLevels(), s)
-}
 
 // Config holds all telemetry-related configuration.
 // AuthHeader/AuthValue are set at runtime via the settings UI, never at build time.

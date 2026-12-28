@@ -47,8 +47,9 @@ func TestARefusedReleaseIsNotDownloadedAgain(t *testing.T) {
 	assert.Equal(t, []plugintypes.UnfitRelease{{Version: "2.0.0", Checksum: release.checksum, Fit: "too-new", Build: contractindex.Build(), App: appBuild()}},
 		pm.records[themeOwner].UnfitReleases)
 
-	versions, err := pm.GetPluginChannelVersions(themeOwner, "stable")
+	versions, _, err := pm.registryClient.GetPluginVersionsPage(t.Context(), themeOwner, "stable", 1)
 	require.NoError(t, err)
+	versions = pm.markUnfit(themeOwner, versions)
 	require.NotEmpty(t, versions)
 	assert.False(t, versions[0].Compatible)
 	assert.Equal(t, "2.0.0 needs a newer Omniview.", versions[0].CompatibilityReason)

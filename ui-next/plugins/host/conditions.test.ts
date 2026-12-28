@@ -3,11 +3,11 @@ import type { SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { CatalogueEntry, ExtensionRefusals } from './extensionAuthority';
-import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
+import type { CatalogueEntry, ExtensionRefusals } from './extensions/extensionAuthority';
+import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensions/extensionDiagnostics';
 import type { PluginEntry } from './pluginStore';
 
-// What the window alone knows is wrong, as the rows it publishes (ch16 S74, S121; docs/ui-next/status/PT1.md, section 3): the plugins the window could not keep running, an activity service it cannot observe, and the
+// What the window alone knows is wrong, as the rows it publishes (ch16 S74, S121): the plugins the window could not keep running, an activity service it cannot observe, and the
 // extensions that cannot do what they declare. The source states the fact and the function only words it: a plugin that is starting again is not a problem. Invented names throughout: the host knows no plugin.
 
 const contribution: ContributionV1 = { plugin: { name: 'Alpha Cloud' }, sidebar: { label: 'Alpha Cloud', title: 'Alpha Cloud', nodes: [] }, pages: {}, home: 'items' };
