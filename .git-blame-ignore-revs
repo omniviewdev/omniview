@@ -2,3 +2,15 @@
 # See "Formatting" in CONTRIBUTING.md for how to add one.
 # style: format tooling, scripts and build files with oxfmt (#2568)
 3918f83f6119a24b69046f0bd18dc1cdf87a9ba3
+# style: format the Vite plugin and the kit docs with oxfmt
+5f38aae468b835f84131f7996074e409271d031c
+# style: format the plugin runtime with oxfmt
+13d8438e5509594125ff009aa11cfa7037a8f4e1
+# style: format the kit with oxfmt
+4f3f1ccbb82c9674686f40d05001e747de4c51da
+# style: format ui-next outside the shell and the plugins with oxfmt
+a86a4728b5d1414bab34a12985247a0a2411e25d
+# style: format the shell with oxfmt
+3ca0f3fbb673e2c9e64dcd66a1d2180587b5a40e
+# style: format the plugin host with oxfmt
+925cd91fc2714d7fdee4d1fe10699689b1398533
