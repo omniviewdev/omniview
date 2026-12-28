@@ -13,8 +13,8 @@ import (
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
-// An update asks about every terminal that runs, the shells of this machine among them, and so does a quit where the system's quit asks
-// (not on macOS); a disconnect asks about the shells of its connection alone. A terminal that ended is none.
+// An update asks about every terminal that runs, the shells of this machine among them, and so does a quit on Linux and Windows; a
+// disconnect asks about the shells of its connection alone. A terminal that ended is none.
 func TestTheTerminalsThatRunAreCountedAndNamed(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	s := newShellTest(t)
@@ -39,6 +39,30 @@ func TestTheTerminalsThatRunAreCountedAndNamed(t *testing.T) {
 	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, attachment.Attachment))
 	require.Zero(t, s.ctrl.CountSessions("", ""))
 	require.Empty(t, s.ctrl.RunningTerminals())
+}
+
+// A quit on macOS asks about what really runs: not a shell at its prompt, and every shell inside a resource, which the host does not see into.
+func TestOnlyATerminalWithMoreThanItsPromptIsCountedAsBusy(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	s := newShellTest(t)
+	t.Cleanup(s.ctrl.terminalManager.Shutdown)
+
+	prompt, err := s.w.CreateTerminal(s.ctx, execsdk.SessionOptions{Command: shell(t)}, terminal.Launch{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return s.ctrl.CountBusySessions() == 0 }, 10*time.Second, 10*time.Millisecond, "a shell at its prompt runs nothing")
+	require.Equal(t, 1, s.ctrl.CountSessions("", ""))
+
+	program, err := s.w.CreateTerminal(s.ctx, execsdk.SessionOptions{Command: append(shell(t), "-c", "exec sleep 60")}, terminal.Launch{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return s.ctrl.CountBusySessions() == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	attachment := s.launch()
+	require.Equal(t, 2, s.ctrl.CountBusySessions())
+
+	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, attachment.Attachment))
+	require.NoError(t, s.w.CloseChannelTerminal(program.Cap))
+	require.Zero(t, s.ctrl.CountBusySessions())
+	require.NoError(t, s.w.CloseChannelTerminal(prompt.Cap))
 }
 
 // Of the values a shell is launched with, a person reads the one that the plugin names its targets by. An id or a count beside it says nothing to

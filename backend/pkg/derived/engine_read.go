@@ -530,7 +530,9 @@ func (e *Engine) Catalog() CatalogResult {
 	out := CatalogResult{Targets: []CatalogTarget{}, Connections: []CatalogNamed{}, Folders: []CatalogNamed{}, Packs: []CatalogPack{},
 		UserIssues: append([]Issue{}, e.userIssues...)}
 	for _, info := range e.sortedKnown() {
-		out.Targets = append(out.Targets, catalogTarget(info))
+		if info.met {
+			out.Targets = append(out.Targets, catalogTarget(info))
+		}
 	}
 	for _, named := range e.named {
 		item := CatalogNamed{Plugin: named.plugin, ID: named.id, Name: named.name}
