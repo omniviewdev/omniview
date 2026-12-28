@@ -71,7 +71,8 @@ type Service struct {
 	dev     DevServers
 	emit    func(name string, data any)
 	// PrepareEnd asks the person about what the end of a plugin's process would lose, running operations and unsaved changes, before an action
-	// that ends it. An error means that it must not end; the returned function follows the end. Nil asks nothing. Set during native composition.
+	// that ends it. An error means that it must not end; the returned function follows the end. Nil asks nothing. The context says whether a
+	// person asked for the action (invocation.ByPerson). Set during native composition.
 	PrepareEnd func(ctx context.Context, pluginID, verb, do string) (func(), error)
 
 	// refreshMu makes one snapshot at a time, so revisions follow the order

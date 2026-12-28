@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,9 +62,11 @@ type Controller interface {
 	ChannelTerminalRevealFile(capability, rowDirectory, path string) (terminal.RevealResult, error)
 	ListChannelTerminals(capabilities []string) ([]terminal.ChannelListed, error)
 	DismissChannelTerminal(capability string) error
-	// RunningTerminals names what runs in every terminal: the shells of this machine and those inside resources.
-	RunningTerminals() []string
-	// CountSessions is how many shells run on a connection, or, with neither named, how many terminals run in all.
+	// RunningTerminals names every terminal that runs, so that a person can tell them apart: the shells of this machine, each with the
+	// program in it, and then those inside resources, each with its target and connection.
+	RunningTerminals() []terminal.Named
+	// CountSessions is how many shells run on a connection, with no connection named how many run on those of the plugin, and with neither
+	// named how many terminals run in all.
 	CountSessions(pluginID, connectionID string) int
 	// CloseSessionsOf closes every shell of a connection.
 	CloseSessionsOf(pluginID, connectionID string)
@@ -516,20 +519,24 @@ func (c *controller) idHeldLocked(id string) bool {
 	return c.resourceShells[id] != nil || c.channelMaking[id] || (c.terminalManager != nil && c.terminalManager.HoldsID(id))
 }
 
-// RunningTerminals names what runs in every terminal: the shells of this machine and those inside resources.
-func (c *controller) RunningTerminals() []string {
-	var names []string
+func (c *controller) RunningTerminals() []terminal.Named {
+	var named []terminal.Named
 	if c.terminalManager != nil {
-		names = c.terminalManager.Running()
+		named = c.terminalManager.Running()
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	var shells []*resourceShell
 	for _, shell := range c.resourceShells {
 		if shell.running() {
-			names = append(names, "shell in "+shell.reference.Address.ID)
+			shells = append(shells, shell)
 		}
 	}
-	return names
+	slices.SortFunc(shells, func(a, b *resourceShell) int { return a.created.Compare(b.created) })
+	for _, shell := range shells {
+		named = append(named, terminal.Named{ID: shell.id, Name: shell.name()})
+	}
+	return named
 }
 
 // running says the shell's attachment was published and its lifetime has not ended. The caller holds controller.mu.
@@ -539,12 +546,12 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 	all := pluginID == "" && connectionID == ""
 	count := 0
 	if all && c.terminalManager != nil {
-		count = len(c.terminalManager.Running())
+		count = c.terminalManager.CountRunning()
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, shell := range c.resourceShells {
-		if (all || shell.plugin == pluginID && shell.route.Connection == connectionID) && shell.running() {
+		if (all || shell.plugin == pluginID && (connectionID == "" || shell.route.Connection == connectionID)) && shell.running() {
 			count++
 		}
 	}
