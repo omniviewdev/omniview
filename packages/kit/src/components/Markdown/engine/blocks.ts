@@ -1,0 +1,521 @@
+// Cuts a Markdown text into its top-level blocks by its lines alone. A block is parsed when it is drawn, so this pass is all that a long
+// document costs before its first screen, and a text that grows is read again only from its last block.
+//
+// The cut must agree with the parser about one thing: a cut never lies inside a block. Where the lines alone do not tell, two blocks stay
+// in one piece, which costs a little time and changes nothing on screen.
+
+export type BlockKind =
+  | 'paragraph'
+  | 'heading'
+  | 'rule'
+  | 'fence'
+  | 'indented'
+  | 'html'
+  | 'quote'
+  | 'list'
+  | 'table'
+  | 'note';
+
+/** One block, or a part of a list or a table that is too long to be drawn as one. */
+export type Cut = {
+  readonly kind: BlockKind;
+  readonly start: number;
+  readonly end: number;
+  /** The parser takes the square of the marks in a text, and the stack of the browser is finite: a block past these limits is shown as it is written. */
+  readonly plain: boolean;
+  /** The items this part of a list holds. */
+  readonly count: number;
+  /** The number of the first item of a numbered list. A part goes on where the one before it ended. */
+  readonly ordinal: number | undefined;
+  /** Where the list or the table that this is a part of starts. */
+  readonly origin: number;
+  /** The list or the table goes on in the next block. */
+  readonly continues: boolean;
+};
+
+/** Where a long open fence was read to, so that a fence that grows is not read again from its start. */
+export type FenceMark = { start: number; at: number };
+
+const LIST_PART = 4 * 1024;
+const TABLE_PART = 24 * 1024;
+/** A row has the cells of the heading, however few it names, so a table is measured in cells too. */
+const TABLE_CELLS = 2400;
+const WIDEST_TABLE = 120;
+const LONGEST_HTML = 128 * 1024;
+const DEFINITIONS_PART = 4 * 1024;
+const LONGEST = 16 * 1024;
+const MOST_MARKS = 1200;
+const DEEPEST = 16;
+const WIDEST = 64;
+
+const FENCE = / {0,3}(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})/y;
+const HEADING = / {0,3}#{1,6}(?:[ \t]|\n|$)/y;
+const RULE = / {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})(?:\n|$)/y;
+const SETEXT = / {0,3}(?:=+|-+)[ \t]*(?:\n|$)/y;
+const ITEM = /( {0,3})([-+*]|(\d{1,9})[.)])(?:([ \t]+)|(?=\n|$))/y;
+const NOTE = / {0,3}\[\^[^\]\s]{1,999}\]:/y;
+const DEFINITION = / {0,3}\[(?!\^)[^\]\n]{1,999}\]:/y;
+const DELIMITER = / {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*(?:\n|$)/y;
+const HTML_UNTIL: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/ {0,3}<(?:script|pre|style|textarea)(?:[\s>]|$)/iy, /<\/(?:script|pre|style|textarea)>/i],
+  [/ {0,3}<!--/y, /-->/],
+  [/ {0,3}<\?/y, /\?>/],
+  [/ {0,3}<![a-z]/iy, />/],
+  [/ {0,3}<!\[CDATA\[/y, /\]\]>/],
+];
+const HTML_BLOCK =
+  / {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s>]|\/>|$)/iy;
+const HTML_ALONE =
+  / {0,3}<(?:\/[a-z][a-z\d-]*\s*|[a-z][a-z\d-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^'\n]*'|"[^"\n]*"))?)*\s*\/?)>[ \t]*(?:\n|$)/iy;
+
+const matches = (pattern: RegExp, source: string, at: number) => {
+  pattern.lastIndex = at;
+  return pattern.exec(source);
+};
+
+const lineEnd = (source: string, at: number) => {
+  const end = source.indexOf('\n', at);
+  return end < 0 ? source.length : end + 1;
+};
+
+/** The column of the first character that is no space or tab, and its place. */
+function indentAt(source: string, at: number): { readonly columns: number; readonly at: number } {
+  let columns = 0;
+  for (; ; at += 1) {
+    const code = source.charCodeAt(at);
+    if (code === 32) {
+      columns += 1;
+    } else if (code === 9) {
+      columns += 4 - (columns % 4);
+    } else {
+      return { columns, at };
+    }
+  }
+}
+
+const isBlank = (source: string, at: number) => at >= source.length || source[at] === '\n';
+
+const isMark = (code: number) =>
+  code === 42 || code === 95 || code === 126 || code === 91 || code === 96 || code === 60;
+
+/** Whether a line opens more quotes and lists, one in the other, than are drawn. */
+function isDeep(source: string, from: number): boolean {
+  let { columns, at } = indentAt(source, from);
+  if (columns > WIDEST) {
+    return true;
+  }
+
+  for (let depth = 0; depth <= DEEPEST; depth += 1) {
+    if (source[at] === '>') {
+      at += 1;
+    } else {
+      const item = matches(ITEM, source, at);
+      if (item?.[4] === undefined) {
+        return false;
+      }
+
+      at = ITEM.lastIndex;
+    }
+
+    ({ at } = indentAt(source, at));
+  }
+
+  return true;
+}
+
+/** The place after an HTML block that ends with a mark, or undefined when the line opens none. */
+function htmlUntil(source: string, at: number): number | undefined {
+  for (const [open, close] of HTML_UNTIL) {
+    if (matches(open, source, at) !== null) {
+      for (let line = at; line < source.length;) {
+        const end = lineEnd(source, line);
+        if (close.test(source.slice(line, end))) {
+          return end;
+        }
+
+        line = end;
+      }
+
+      return source.length;
+    }
+  }
+
+  return undefined;
+}
+
+/** The kind of a line that closes whatever stands before it, a paragraph too. */
+function interrupts(source: string, at: number): boolean {
+  switch (source.charAt(at + leading(source, at))) {
+    case '`':
+    case '~': {
+      return matches(FENCE, source, at) !== null;
+    }
+
+    case '#': {
+      return matches(HEADING, source, at) !== null;
+    }
+
+    case '*':
+    case '-':
+    case '_': {
+      return matches(RULE, source, at) !== null;
+    }
+
+    case '[': {
+      return matches(NOTE, source, at) !== null;
+    }
+
+    case '<': {
+      return (
+        matches(HTML_BLOCK, source, at) !== null ||
+        HTML_UNTIL.some(([open]) => matches(open, source, at) !== null)
+      );
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
+function leading(source: string, at: number): number {
+  let spaces = 0;
+  while (spaces < 3 && source.charCodeAt(at + spaces) === 32) {
+    spaces += 1;
+  }
+
+  return spaces;
+}
+
+/** The place after a fenced block. */
+function fenceEnd(source: string, start: number, mark: FenceMark): number {
+  const open = matches(FENCE, source, start)?.[1] ?? '```';
+  const character = open.charCodeAt(0);
+  let at = lineEnd(source, start);
+  if (mark.start === start && mark.at > at) {
+    ({ at } = mark);
+  }
+
+  while (at < source.length) {
+    let from = at + leading(source, at);
+    const first = from;
+    while (source.charCodeAt(from) === character) {
+      from += 1;
+    }
+
+    const end = lineEnd(source, at);
+    if (from - first >= open.length && isBlank(source, indentAt(source, from).at)) {
+      return end;
+    }
+
+    // The last line can still grow, so it is read again.
+    if (end === source.length) {
+      break;
+    }
+
+    at = end;
+  }
+
+  mark.start = start;
+  mark.at = at;
+  return source.length;
+}
+
+/** The columns that a line must stand in by to belong to an item. An item that starts with an empty line holds only what follows at once. */
+function itemWidth(source: string, at: number, item: RegExpExecArray): number {
+  const marker = (item[1]?.length ?? 0) + (item[2]?.length ?? 0);
+  const text = indentAt(source, at + marker);
+  if (isBlank(source, text.at)) {
+    return isBlank(source, indentAt(source, lineEnd(source, at)).at) ? Infinity : marker + 1;
+  }
+
+  // A tab counts from the start of its line.
+  const gap = columnsBetween(source, at, text.at) - marker;
+  return marker + (gap > 4 ? 1 : gap);
+}
+
+function columnsBetween(source: string, from: number, to: number): number {
+  let columns = 0;
+  for (let at = from; at < to; at += 1) {
+    columns += source.charCodeAt(at) === 9 ? 4 - (columns % 4) : 1;
+  }
+
+  return columns;
+}
+
+const numberOf = (digits: string | undefined) =>
+  digits === undefined ? undefined : Number(digits);
+
+function kindAt(source: string, at: number): BlockKind {
+  const { columns, at: text } = indentAt(source, at);
+  if (columns > 3) {
+    return 'indented';
+  }
+
+  switch (source.charAt(text)) {
+    case '`':
+    case '~': {
+      return matches(FENCE, source, at) === null ? 'paragraph' : 'fence';
+    }
+
+    case '#': {
+      return matches(HEADING, source, at) === null ? 'paragraph' : 'heading';
+    }
+
+    case '>': {
+      return 'quote';
+    }
+
+    case '[': {
+      return matches(NOTE, source, at) === null ? 'paragraph' : 'note';
+    }
+
+    case '<': {
+      return interrupts(source, at) || matches(HTML_ALONE, source, at) !== null
+        ? 'html'
+        : 'paragraph';
+    }
+
+    default: {
+      if (matches(RULE, source, at) !== null) {
+        return 'rule';
+      }
+
+      if (matches(ITEM, source, at) !== null) {
+        return 'list';
+      }
+
+      return tableColumns(source, at) > 0 ? 'table' : 'paragraph';
+    }
+  }
+}
+
+/** The cells of a row, or 0 for a line with no pipe. A pipe at either end borders the row, and one after a backslash is text. */
+function cellsIn(source: string, from: number, to: number): number {
+  let pipes = 0;
+  let last = -1;
+  const first = indentAt(source, from).at;
+  for (let at = first; at < to; at += 1) {
+    const code = source.charCodeAt(at);
+    if (code === 92) {
+      at += 1;
+    } else if (code === 124) {
+      pipes += 1;
+      last = at;
+    }
+  }
+
+  if (pipes === 0) {
+    return 0;
+  }
+
+  const closed = last > first && isBlank(source, indentAt(source, last + 1).at);
+  return pipes + 1 - (source[first] === '|' ? 1 : 0) - (closed ? 1 : 0);
+}
+
+/** The columns of the table whose heading starts here, or 0. */
+function tableColumns(source: string, at: number): number {
+  const next = lineEnd(source, at);
+  if (next - at > LONGEST || next >= source.length || matches(DELIMITER, source, next) === null) {
+    return 0;
+  }
+
+  const columns = cellsIn(source, at, next);
+  return columns === cellsIn(source, next, lineEnd(source, next)) ? columns : 0;
+}
+
+/** Whether a line that stands in a paragraph starts a list. An empty item does not, and neither does a number other than one. */
+function listInterrupts(source: string, at: number): boolean {
+  const item = matches(ITEM, source, at);
+  return (
+    item?.[4] !== undefined &&
+    !isBlank(source, ITEM.lastIndex) &&
+    (item[3] === undefined || Number(item[3]) === 1)
+  );
+}
+
+/**
+ * The block that starts at `start`, the start of a line that is not empty. `before` is the block in front of it: a list or a table that was
+ * cut goes on in this one.
+ */
+export function cutAt(source: string, start: number, mark: FenceMark, before?: Cut): Cut {
+  const continued = before?.continues === true ? before : undefined;
+  const kind = continued?.kind ?? kindAt(source, start);
+  const first = lineEnd(source, start);
+  let end = first;
+  let continues = false;
+  let plain = false;
+  let count = 0;
+  const ordinal =
+    continued === undefined
+      ? kind === 'list'
+        ? numberOf(matches(ITEM, source, start)?.[3])
+        : undefined
+      : continued.ordinal === undefined
+        ? undefined
+        : continued.ordinal + continued.count;
+  const cut = (): Cut => ({
+    kind,
+    start,
+    end,
+    plain,
+    count,
+    ordinal,
+    origin: continued?.origin ?? start,
+    continues,
+  });
+  if (kind === 'heading' || kind === 'rule') {
+    plain = end - start > LONGEST;
+    return cut();
+  }
+
+  if (kind === 'fence') {
+    end = fenceEnd(source, start, mark);
+    return cut();
+  }
+
+  const until = kind === 'html' ? htmlUntil(source, start) : undefined;
+  if (until !== undefined) {
+    end = until;
+    plain = end - start > LONGEST_HTML && !source.startsWith('<!--', indentAt(source, start).at);
+    return cut();
+  }
+
+  let width = kind === 'list' ? Infinity : 4;
+  let gap = false;
+  let loose = false;
+  let marks = 0;
+  let deep = false;
+  let most = 0;
+  let longestItem = 0;
+  let itemStart = start;
+  let defined = kind === 'paragraph' && matches(DEFINITION, source, start) !== null;
+  const isDefinitions = defined;
+  const columnsOfTable = kind === 'table' ? tableColumns(source, continued?.origin ?? start) : 0;
+  // The heading of a table and the line under it are one.
+  const body = kind === 'table' && continued === undefined ? lineEnd(source, first) : start;
+  let last = Math.max(first, body);
+  for (let at = body; at < source.length;) {
+    const next = lineEnd(source, at);
+    const { columns, at: text } = indentAt(source, at);
+    if (isBlank(source, text)) {
+      if (kind !== 'list' && kind !== 'note' && kind !== 'indented') {
+        break;
+      }
+
+      gap = true;
+      marks = 0;
+      at = next;
+      continue;
+    }
+
+    let isItem = false;
+    if (kind === 'list') {
+      const item =
+        columns < width && matches(RULE, source, at) === null ? matches(ITEM, source, at) : null;
+      if (item !== null) {
+        if (count > 0 && at - start >= LIST_PART) {
+          continues = true;
+          break;
+        }
+
+        isItem = true;
+        loose = false;
+        width = itemWidth(source, at, item);
+      }
+    }
+
+    if (at > start && !isItem) {
+      const inside = columns >= width && (kind === 'list' || kind === 'note');
+      if (kind === 'indented') {
+        if (columns < 4) {
+          break;
+        }
+      } else if (inside) {
+        // A line that stands in by enough belongs to what is open, whatever it holds.
+      } else if (gap) {
+        break;
+      } else if (kind === 'paragraph') {
+        if (columns < 4) {
+          if (!isDefinitions && matches(SETEXT, source, at) !== null) {
+            last = next;
+            break;
+          }
+
+          if (source[text] === '>' || interrupts(source, at) || listInterrupts(source, at)) {
+            break;
+          }
+        }
+
+        defined = isDefinitions && defined && matches(DEFINITION, source, at) !== null;
+        if (defined && at - start >= DEFINITIONS_PART) {
+          break;
+        }
+      } else if (kind === 'html') {
+        // Everything up to the next empty line is HTML.
+      } else if (kind === 'quote' && source[text] === '>' && columns < 4) {
+        // The quote goes on.
+      } else if (columns < 4) {
+        // A line that belongs to no item or quote can go on a paragraph in it, or start one: then this line underlines it.
+        if (loose && matches(SETEXT, source, at) !== null) {
+          last = next;
+          break;
+        }
+
+        if (
+          (kind !== 'quote' && source[text] === '>') ||
+          interrupts(source, at) ||
+          matches(ITEM, source, at) !== null
+        ) {
+          break;
+        }
+
+        if (
+          kind === 'table' &&
+          (at - start >= TABLE_PART || count * columnsOfTable >= TABLE_CELLS)
+        ) {
+          continues = true;
+          break;
+        }
+
+        loose = kind !== 'table';
+      }
+    }
+
+    if (isItem) {
+      longestItem = Math.max(longestItem, at - itemStart);
+      itemStart = at;
+      count += 1;
+      marks = 0;
+    } else if (kind === 'table') {
+      count += 1;
+      marks = 0;
+    }
+
+    if (kind !== 'indented' && kind !== 'html') {
+      deep ||= isDeep(source, at);
+      for (let place = text; place < next && marks <= MOST_MARKS; place += 1) {
+        if (isMark(source.charCodeAt(place))) {
+          marks += 1;
+        }
+      }
+
+      most = Math.max(most, marks);
+    }
+
+    gap = false;
+    last = next;
+    at = next;
+  }
+
+  end = last;
+  longestItem = Math.max(longestItem, end - itemStart);
+  plain =
+    deep ||
+    most > MOST_MARKS ||
+    columnsOfTable > WIDEST_TABLE ||
+    (kind === 'html'
+      ? end - start > LONGEST_HTML
+      : kind !== 'indented' && kind !== 'table' && !isDefinitions && longestItem > LONGEST);
+  return cut();
+}

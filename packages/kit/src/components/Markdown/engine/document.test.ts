@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { MarkdownDocument, type Block, type Snapshot } from './document';
+import { walk } from './parse';
+
+const blocksOf = ({ groups }: Snapshot): readonly Block[] =>
+  groups.flatMap(({ items }) =>
+    items.flatMap((item) => (item.kind === 'region' ? item.members : [item])),
+  );
+const read = (source: string, live = false) => new MarkdownDocument().read(source, live);
+
+describe('the blocks of a document', () => {
+  it.each([
+    [
+      'a fence that holds what looks like blocks',
+      '```\n# a\n\n- b\n```\nafter',
+      ['fence', 'paragraph'],
+    ],
+    ['a fence in an item', '- a\n\n  ```\n  b\n\n  c\n  ```\n\nafter', ['list', 'paragraph']],
+    ['a fence that closes an item', '- a\n```\nb\n\nc\n```', ['list', 'fence']],
+    ['a comment with empty lines', '<!-- a\n\n# b\n\n-->\n# c', ['html', 'heading']],
+    ['an underlined heading', 'a\nb\n---\nc', ['paragraph', 'paragraph']],
+    ['a list that a paragraph does not become', 'a\n2. b\n- c', ['paragraph', 'list']],
+    ['a rule between items', '- a\n- - -\n- b', ['list', 'rule', 'list']],
+    ['a table', '| a | b |\n| - | - |\n| c |\n\nafter', ['table', 'paragraph']],
+    ['pipes that are no table', '| a | b |\n| - |', ['paragraph']],
+  ])('cuts %s', (_name, source, kinds) => {
+    expect(blocksOf(read(source)).map(({ kind }) => kind)).toEqual(kinds);
+  });
+
+  it('keeps the blocks between two tags together, and gives up on a tag that is never closed', () => {
+    const inside = '<details>\n\na\n\n<div>\n\nb\n\n</div>\n\n</details>';
+    expect(read(`${inside}\n\nc`).groups[0]?.items.map(({ kind }) => kind)).toEqual([
+      'region',
+      'paragraph',
+    ]);
+    const open = `<div>\n\n${'a\n\n'.repeat(500)}`;
+    expect(
+      read(open)
+        .groups.flatMap(({ items }) => items)
+        .some(({ kind }) => kind === 'region'),
+    ).toBe(false);
+  });
+
+  it('numbers the parts of a long list on, and repeats the heading in the parts of a long table', () => {
+    const list = blocksOf(
+      read(Array.from({ length: 300 }, () => `1. ${'word '.repeat(6)}`).join('\n')),
+    );
+    expect(list.length).toBeGreaterThan(1);
+    expect(list[1]?.ordinal).toBe(1 + (list[0]?.text.match(/^1\./gm)?.length ?? 0));
+    const table = blocksOf(read(`| a | b |\n| - | - |\n${'| c | d |\n'.repeat(1300)}`));
+    expect(table.length).toBeGreaterThan(1);
+    expect(
+      table.every(({ text, split }) => split && text.startsWith('| a | b |\n| - | - |\n')),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['quotes in quotes', '>'.repeat(200)],
+    ['items in items', '1. '.repeat(200)],
+    ['marks without end', '*a_'.repeat(1000)],
+    ['columns without end', `${'|a'.repeat(200)}|\n${'|-'.repeat(200)}|\n|b|`],
+  ])('shows %s as they are written', (_name, source) => {
+    expect(blocksOf(read(source)).map(({ plain }) => plain)).toEqual([true]);
+  });
+});
+
+describe('a text that grows', () => {
+  it('keeps every block before the last ones, and ends as the whole text does', () => {
+    const source =
+      '# A\n\ntext [r] and[^n]\n\n- a\n- b\n\n  c\n\n<details>\n\nin\n\n</details>\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```sh\nls\n\ncd\n```\n\n# A\n\n[r]: https://example.com\n\n[^n]: note\n';
+    const document = new MarkdownDocument();
+    let before: readonly Block[] = [];
+    for (let end = 1; end <= source.length; end += 1) {
+      const blocks = blocksOf(document.read(source.slice(0, end), true));
+      // The last two can still change.
+      const kept = before.slice(0, -2);
+      expect(blocks.findIndex((block, at) => block !== kept[at])).toBe(kept.length);
+      before = blocks;
+    }
+
+    const grown = document.read(source, false);
+    const whole = read(source);
+    const shown = (snapshot: Snapshot) =>
+      blocksOf(snapshot).map(({ kind, text, slugs }) => ({ kind, text, slugs }));
+    expect(shown(grown)).toEqual(shown(whole));
+    expect(grown.headings).toEqual(whole.headings);
+  });
+
+  it('starts again when the text is another one', () => {
+    const document = new MarkdownDocument();
+    const { text } = document.read('# One\n\na', true);
+    const next = document.read('# Two\n\na', true);
+    expect(next.text).not.toBe(text);
+    expect(next.headings).toEqual([{ id: 'two', level: 1, text: 'Two' }]);
+  });
+
+  it.each([
+    ['a **bo', 'a **bo**'],
+    ['a **bold*', 'a **bold**'],
+    ['a `co', 'a `co`'],
+    ['a [link](https://exa', 'a link'],
+    ['a ![picture](https://exa', 'a '],
+    ['a\n-', 'a\n'],
+    ['a <deta', 'a '],
+    ['| a | b', ''],
+    ['| a | b |\n| -', '| a | b |\n| - | - |'],
+    ['- [ ', '- '],
+    ['> [!NO', '> '],
+    ['2 * 3', '2 * 3'],
+    ['snake_case', 'snake_case'],
+  ])('reads the end of %j as %j', (source, settled) => {
+    expect(blocksOf(read(source, true))[0]?.text).toBe(settled);
+    expect(blocksOf(read(source))[0]?.text).toBe(source);
+  });
+});
+
+describe('the headings of a document', () => {
+  const ids = (source: string) => read(source).headings.map(({ id }) => id);
+
+  it('have the ids of GitHub', () => {
+    expect(
+      ids(
+        '# Hello, World!\n\n## `code` & *more* #\n\n## Größe 9_a-b\n\nTitle\n===\n\n> ## In a quote\n\n- # In a list\n\n<h2>In <b>HTML</b></h2>\n\n## [Link](https://example.com)',
+      ),
+    ).toEqual([
+      'hello-world',
+      'code--more',
+      'größe-9_a-b',
+      'title',
+      'in-a-quote',
+      'in-a-list',
+      'in-html',
+      'link',
+    ]);
+  });
+
+  it('never share an id', () => {
+    expect(ids('# a\n# a\n# a-1\n# a')).toEqual(['a', 'a-1', 'a-1-1', 'a-2']);
+  });
+
+  it('are found by the name of a link however it is written', () => {
+    const document = new MarkdownDocument();
+    document.read('# Größe\n\n<a id="Here"></a>', false);
+    expect(document.placeOf('Gr%C3%B6%C3%9Fe')).toEqual({ key: 'h-größe', block: 0 });
+    expect(document.placeOf('Here')).toEqual({ key: 'n-Here', block: 1 });
+    expect(document.placeOf('%')).toBeUndefined();
+  });
+
+  it('take the words of a link that is defined later', () => {
+    const document = new MarkdownDocument();
+    document.read('# [1.0][one]\n\na\n\nb\n', true);
+    const { headings } = document.read(
+      '# [1.0][one]\n\na\n\nb\n\n[one]: https://example.com\n',
+      true,
+    );
+    expect(headings).toMatchObject([{ text: '1.0' }]);
+  });
+});
+
+it('parses blocks that are drawn together as it does each alone', () => {
+  const source = 'a\n\n- b\n\n* c\n\n      code\n\n   d\n\n[^n]\n\n[^n]: e\n\n      f';
+  const together = new MarkdownDocument();
+  const { groups } = together.read(source, false);
+  together.prepare(groups[0]?.items ?? []);
+  const alone = new MarkdownDocument();
+  const types = (document: MarkdownDocument) =>
+    blocksOf(document.read(source, false)).map((block) =>
+      Array.from(walk(document.nodesOf(block)), ({ type }) => type),
+    );
+  expect(types(together)).toEqual(types(alone));
+});
