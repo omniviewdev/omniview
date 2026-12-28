@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Route, TabId } from '../../shell';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import { routeKey } from './contributions';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';

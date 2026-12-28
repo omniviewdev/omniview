@@ -1,7 +1,7 @@
 import type { GraphFindRequest, GraphMatches } from '@omniviewdev/runtime/models';
-import type { PaletteSource } from '../../shell';
-import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
-import type { HostConnection } from './connections/types';
+import type { PaletteSource } from '../../../shell';
+import type { RecordedStore } from '../../../shell/settings/model/recordedConnections';
+import type { HostConnection } from '../connections/types';
 import { eligibleKind, type ObservedRankingContext, type ResolveTarget } from './resourceSearch';
 
 // The palette's identifier search: a person pastes a security group ID, an ARN or a DNS name, and the palette lists the resources that hold it, in every plugin. The window asks the hub once, with the text as it is, and the hub reads it as

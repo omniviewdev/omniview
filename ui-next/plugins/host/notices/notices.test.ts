@@ -6,7 +6,7 @@ import { createContributions, type PluginSource } from '../contributions';
 import { contributorName, createHostNotices, failureNotice, toastMsOf, type HostNotices } from './notices';
 import { setting } from '../../../shell/settings/model/testing';
 import type { HostCategory } from '../../../shell/settings/model/types';
-import { createHostPalette, type HostPalette } from '../palette';
+import { createHostPalette, type HostPalette } from '../palette/palette';
 import type { PluginEntry } from '../pluginStore';
 import { Published } from '../published';
 

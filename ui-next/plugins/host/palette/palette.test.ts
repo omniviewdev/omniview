@@ -1,32 +1,32 @@
-import type { PageLayoutStore } from '../../page/columnLayout';
+import type { PageLayoutStore } from '../../../page/columnLayout';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ZOOM_COMMANDS } from '../../TextZoom';
-import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
-import { PAGE_SEARCH_KEY } from '../../shell/core/keymap/keymap';
-import { KEYMAP_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import { ZOOM_COMMANDS } from '../../../TextZoom';
+import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../../shell';
+import { PAGE_SEARCH_KEY } from '../../../shell/core/keymap/keymap';
+import { KEYMAP_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { acme, answering, widgetPage } from '../testing';
-import { memoryBindings } from '../../shell/chords/testing';
-import { createActionRunner } from './actions/run';
-import { createActionStore } from './actions/store';
-import type { ActionItemV1, ActionTargetV1 } from './actions/types';
-import { ConnectionNames } from './connectionName';
-import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
-import { connection, connectionStore } from './homeTesting';
-import type { ChromeBar, ChromeBindings } from '../../shell/chrome/types';
-import type { UpdatesSnapshot } from '../../shell/updates/store';
-import { NO_PLUGIN_UPDATES, parseStatus } from '../../shell/updates/types';
+import { acme, answering, widgetPage } from '../../testing';
+import { memoryBindings } from '../../../shell/chords/testing';
+import { createActionRunner } from '../actions/run';
+import { createActionStore } from '../actions/store';
+import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
+import { ConnectionNames } from '../connectionName';
+import { createContributions, HOME_PAGE, routeKey, type PluginSource } from '../contributions';
+import { connection, connectionStore } from '../homeTesting';
+import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';
+import type { UpdatesSnapshot } from '../../../shell/updates/store';
+import { NO_PLUGIN_UPDATES, parseStatus } from '../../../shell/updates/types';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
-import { createSlotSwitch } from './extensions/slotSwitch';
-import type { PluginEntry } from './pluginStore';
-import { Published } from './published';
+import { createSlotSwitch } from '../extensions/slotSwitch';
+import type { PluginEntry } from '../pluginStore';
+import { Published } from '../published';
 
 const startPaletteAction = vi.hoisted(() => vi.fn());
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
   ...await original<Record<string, unknown>>(),
   startResourceAction: startPaletteAction,
   watchHostActionReadiness: vi.fn(() => () => undefined),
@@ -2226,7 +2226,7 @@ describe('running a command by its id: what the app menu does', () => {
   });
 
   it('runs every command the app menu\'s table names (backend/menus/app_v3.go): the table and the host\'s commands cannot drift apart', () => {
-    const source = readFileSync(path.join(__dirname, '../../../backend/menus/app_v3.go'), 'utf8');
+    const source = readFileSync(path.join(__dirname, '../../../../backend/menus/app_v3.go'), 'utf8');
     const ids = [...source.matchAll(/\bid: "([^"]*)"/g)].map((match) => match[1] ?? '');
     const w = build({ panel: createPanelStore(), newTerminal: vi.fn() });
 

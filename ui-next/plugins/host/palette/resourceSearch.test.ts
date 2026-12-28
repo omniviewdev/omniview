@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPaletteStore, type PaletteSeam } from '../../shell';
+import { createPaletteStore, type PaletteSeam } from '../../../shell';
 import { observedResourceSource, observedResourceTransport, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
-import { deferred } from './scopes/testing';
+import { deferred } from '../scopes/testing';
 
 // The palette's observed resources ask the host again when the host says that the index they search changed, and on no clock. The host says it with a bare event (`resource/estate-inventory/changed`), at most once in 250 ms for a
 // window; the palette is the real store over the real source, and the event is what a test sends.

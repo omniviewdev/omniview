@@ -24,7 +24,7 @@ export function useCommandChord(command: string, options?: ChordOptions): Comman
 /**
  * The keys a page's search field is hinted with, as a chord of the SDK's grammar. The contract: what this returns is what `isPageSearchKey` recognises, and `undefined` draws no hint.
  * Today the key is fixed (`PAGE_SEARCH_KEY`). When it becomes a keymap command, these change together: this hook (to `useCommandChord(<command>)?.keys`, so a command with no chord returns `undefined`);
- * `isPageSearchKey` and its two uses, the router's pass-through of a key nothing binds (`router.ts`) and the `regions` route (`useRegionKeys.ts`); and the palette's "Search this page" row (`plugins/host/palette.ts`).
+ * `isPageSearchKey` and its two uses, the router's pass-through of a key nothing binds (`router.ts`) and the `regions` route (`useRegionKeys.ts`); and the palette's "Search this page" row (`plugins/host/palette/palette.ts`).
  */
 export function usePageSearchKeys(): string | undefined {
   return PAGE_SEARCH_KEY;

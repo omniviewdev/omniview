@@ -3,7 +3,7 @@ import { createTabsStore, type Contributions, type Route, type TabsStore } from 
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
 import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type RailBadge, type RailBadgeSource } from './hostPages';
-import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette';
+import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 

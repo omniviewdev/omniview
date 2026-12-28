@@ -3,7 +3,7 @@ import { chordGlyphs } from '@omniviewdev/kit';
 
 // The Terminal's screen reader mode (docs/ui-next/status/T1.md, section 16). The emulator draws its output where a screen reader does not look (its rows are `aria-hidden`, and so is the canvas of the GPU's renderer), and
 // only its own `screenReaderMode` option puts the printed lines in the accessibility tree. The mode costs work on every line the emulator parses, so it is a person's choice and it is off until they make it. This is the one
-// yes or no for the whole window: every terminal follows it (`screen.ts`), the session saves it (`shell/session`), and one palette command changes it (`plugins/host/palette.ts`). The words that find it are here too, so that
+// yes or no for the whole window: every terminal follows it (`screen.ts`), the session saves it (`shell/session`), and one palette command changes it (`plugins/host/palette/palette.ts`). The words that find it are here too, so that
 // the command a description names is the command the palette lists.
 
 /** The palette command that turns the mode on and off, as the palette lists it and as the terminal's description names it: one string, so the two cannot disagree. */
