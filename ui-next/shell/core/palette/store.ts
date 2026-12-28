@@ -65,10 +65,10 @@ export type PaletteOptions = PaletteSeam & {
 };
 
 /** What the view has drawn of the list (`PaletteStore.setShown`). */
-export interface Shown {
+export type Shown = {
   readonly rows: () => number;
   readonly active: () => string;
-}
+};
 
 export type PaletteStore = {
   readonly getSnapshot: () => PaletteState;
