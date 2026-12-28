@@ -12,7 +12,7 @@ import type { GraphSource } from './relationships/graphHost';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The lane of marks through the host: off until ticked, then one narrow column straight after the name that says the worst open finding of each row; empty only where the checks judged the row and found nothing.
 

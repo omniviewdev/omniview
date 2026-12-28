@@ -8,7 +8,7 @@ import type { ConnectionsApi } from './connections';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The Ports tool through the real window: it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask
 // the host for forwards or listen to it; the connection of a forward is named by what the window knows of its connections; Open in browser is the window's own way of opening an address. The host's calls and events are the fake of

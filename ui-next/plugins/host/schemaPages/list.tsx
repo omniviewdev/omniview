@@ -15,7 +15,7 @@ import { claimsDetail, listedByHost } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from './routes';
 import { nameWords } from './words';
 import type { Route } from '../../../shell';
-import type { PageFrames } from '../frameLifetime';
+import type { PageFrames } from '../pages/frameLifetime';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the

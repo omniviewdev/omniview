@@ -7,7 +7,7 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The Terminal's screen reader mode through the real window (docs/ui-next/status/T1.md, section 16): the palette lists the command, running it changes the one choice every terminal follows, the result is said once
 // through the window's own polite live region, and the choice is saved with the session and comes back. The emulator is a fake (what the real one does with the option is the probe's, in a real engine); the host, the shell, the

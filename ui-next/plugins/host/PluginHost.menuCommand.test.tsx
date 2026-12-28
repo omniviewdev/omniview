@@ -13,7 +13,7 @@ import { TextSizeFailures } from '../../textSizeFailures';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 import type { WindowService } from './window/windows';
 
 // The native menu (`backend/menus`) reaches the window it was chosen in, and no other, as the event `menu/command` with the id of a host command: the page runs it as the palette runs a chosen row, with the palette

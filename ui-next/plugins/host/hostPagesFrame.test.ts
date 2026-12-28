@@ -8,7 +8,7 @@ import type { PluginSource } from './contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // PluginHost registers product pages at import time. Keep the frame in its own
 // module graph so registry tests can still start with no pages.

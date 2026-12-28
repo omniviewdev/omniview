@@ -27,7 +27,7 @@ test('the route is the one the Pods list links to', () => {
   assert.equal(detailHref(DETAIL_POD), '#/kubernetes/pod?namespace=checkout&name=cart-cache-0');
 });
 
-// The links of a page read in the connection opened from the plugin's landing carry its derived ID first (`ui-next/plugins/host/links.ts`); one read in no named connection carries none. A selector, so it is tried on a DOM.
+// The links of a page read in the connection opened from the plugin's landing carry its derived ID first (`ui-next/plugins/host/pages/links.ts`); one read in no named connection carries none. A selector, so it is tried on a DOM.
 test('linkTo selects the link of an object whatever connection the link carries, and the link of no other object, namespace or page', () => {
   const id = 'kind-ui-next-pods-54c660ecd1';
   const links = [

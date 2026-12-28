@@ -1,5 +1,5 @@
 import { lazy, useState, type ComponentType } from 'react';
-import { lazyPart } from '../lazyPart';
+import { lazyPart } from '../pages/lazyPart';
 import type { SchemaListProps } from './list';
 
 // The list of a custom type is a part of its own, asked for ahead of the first one: a part that suspends is revealed late, as React holds a reveal back, and a list that is asked for when it is drawn suspends.

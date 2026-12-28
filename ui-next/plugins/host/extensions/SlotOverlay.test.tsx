@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
-import { VIEW_NODE_PREFIX } from '../sidebarMount';
+import { VIEW_NODE_PREFIX } from '../pages/sidebarMount';
 import { SlotOverlay } from './SlotOverlay';
 import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch } from './slotSwitch';

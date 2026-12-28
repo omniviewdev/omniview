@@ -12,7 +12,7 @@ import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
 import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
-import { admitPageApply, takenBackSentence } from '../pageApply';
+import { admitPageApply, takenBackSentence } from '../pages/pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';

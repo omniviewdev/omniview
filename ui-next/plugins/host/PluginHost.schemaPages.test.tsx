@@ -35,7 +35,7 @@ import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
 import { windowViewFiles } from '../../shell/plugins-page/viewFiles';
 import { createSourceDouble, link } from './relationships/testing';
-import { NO_ROUTE, type HostRoute, type PageLink } from './route';
+import { NO_ROUTE, type HostRoute, type PageLink } from './pages/route';
 
 // The host's schema pages, through the window: a type of the plugin's catalog that no page of the plugin claims is listed, and one of its objects shown and edited, by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s
 // `Call` and `Events.On`), so the catalog, the binding views and what they are asked for are the runtime's own, and what the host opens and runs is read from the wire. The graph the Relationships section reads is a double, and the code editor is a stand-in

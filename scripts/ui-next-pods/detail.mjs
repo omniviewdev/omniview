@@ -9,7 +9,7 @@ export const DETAIL_POD = { namespace: 'checkout', name: 'cart-cache-0' };
 export const detailHref = ({ namespace, name }) => `#/kubernetes/pod?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(name)}`;
 
 // The selector of the link that opens a page from a list, given the route of the page (`detailHref`, `deploymentHref`). A page is read in the connection that was opened from the plugin's landing, and the links of the page carry that connection
-// before the object's own parameters (`#/kubernetes/pod?connection=<id>&namespace=checkout&name=cart-cache-0`, the host's `paramsOfTarget` of `ui-next/plugins/host/links.ts`). The ID is derived and differs on every run (H6), so the selector names the
+// before the object's own parameters (`#/kubernetes/pod?connection=<id>&namespace=checkout&name=cart-cache-0`, the host's `paramsOfTarget` of `ui-next/plugins/host/pages/links.ts`). The ID is derived and differs on every run (H6), so the selector names the
 // page and the object, which is what the link is for, and says nothing of the connection.
 export function linkTo(href) {
   const [route, query] = href.split('?');

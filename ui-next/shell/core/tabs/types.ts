@@ -92,7 +92,7 @@ export type ContextResource = { readonly kind: string; readonly name: string };
 
 /**
  * Where a tab belongs: ONE descriptor for every tab of the window, a page of the top strip or a session of the bottom panel alike, supplied by the host's registration (the plugin host makes it from what the plugin says and what the host's
- * own lists hold: `plugins/host/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
+ * own lists hold: `plugins/host/pages/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
  * read by whatever groups, colours, lists or describes tabs (`connectionGroup`). Every member is optional: a page of the host's own belongs to no plugin, a page of a plugin read in no connection has no connection, and a tab about
  * no one resource has none.
  *

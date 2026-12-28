@@ -16,7 +16,7 @@ import type { StateRecord } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // Only the native role read and the count of presses are replaced: jsdom makes no trusted event, so a click here is the person's press.
 const readRole = vi.hoisted(() => vi.fn());
@@ -25,7 +25,7 @@ vi.mock('@omniviewdev/runtime/api', async (load) => {
   return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: readRole } };
 });
 const press = vi.hoisted(() => ({ count: 0, active: true }));
-vi.mock('./presses', () => ({ countPresses: () => undefined, lastPress: () => press.count }));
+vi.mock('./pages/presses', () => ({ countPresses: () => undefined, lastPress: () => press.count }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 

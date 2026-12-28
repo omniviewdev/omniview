@@ -7,7 +7,7 @@ import type { ContextV1, DetailPageV1, ListPageV1, ListPageViewV1 } from '@omniv
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and a content that is longer than it, so the table has room to scroll.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {

@@ -15,7 +15,7 @@ import * as palette from './palette/palette';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import type { ObservedRankingContext } from './palette/resourceSearch';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 import { createScopeValues, loadScopes } from './scopes';
 import { zones } from './scopes/testing';
 

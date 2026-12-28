@@ -6,7 +6,7 @@ import type { ConnectionsState } from '../connections/store';
 import { connectionOf, panelConnectionOf } from '../contributions';
 import { connection } from '../homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { sidebarScope } from '../sidebarMount';
+import { sidebarScope } from '../pages/sidebarMount';
 import { choiceOfList, pageConnection } from './connection';
 
 // The resolver answers what three rules answered in three places, once for the page on screen: `readIn` is `panelConnectionOf`, `verified` is `sidebarScope`, `named` is `connectionOf`, and `connected` is the test the search's ranking made.

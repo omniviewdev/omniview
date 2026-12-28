@@ -9,7 +9,7 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {

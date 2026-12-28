@@ -10,7 +10,7 @@ import { unusedVerbs } from './homeTesting';
 import { iconOfPage } from './contributions';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 afterEach(cleanup);
 

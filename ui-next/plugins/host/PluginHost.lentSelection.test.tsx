@@ -20,7 +20,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensions/extension
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 import { ServesGate } from './extensions/ServesGate';
 // The lazy chunks of the host's points: their load counts against no test's wait.
 import './detail/resourcePlaces';

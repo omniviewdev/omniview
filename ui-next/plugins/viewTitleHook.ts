@@ -1,7 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 
-/** Who says a title in a view, each by a name of its own (`host/ViewTitles.tsx`). */
+/** Who says a title in a view, each by a name of its own (`host/pages/ViewTitles.tsx`). */
 export type TitleCallers = { readonly set: (caller: symbol, title: unknown) => void; readonly leave: (caller: symbol) => void };
 
 /** Told what the view drawn under it says its tab shows: the host's, for a view that is a tab of its own, and nothing anywhere else. */

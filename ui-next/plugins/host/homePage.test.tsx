@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { HostConnection } from './connections';
 import { homePage } from './homePage';
 import { connection, connectionStore, hostConnections, pluginSource, readyEntry, type FakeHost, type FakePlugins } from './homeTesting';
-import { NoTabs } from './NoTabs';
+import { NoTabs } from './pages/NoTabs';
 
 // Home as the window makes it (homePage.tsx): what it reads of the plugins and the connections, what a choice does, the menu of a row, the Retry, and what it tells a person who cannot see it. The tab's page and the empty window are one
 // component (decision A17), so each thing here is held in both. What a page draws of the rows it is given is `Home.test.tsx`; what the rows are made of is `homeModel.test.ts`.

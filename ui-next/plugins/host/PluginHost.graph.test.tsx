@@ -11,7 +11,7 @@ import type { PageGraphSource } from './relationships/graphHost';
 import { registerHostPage } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import type { HostRoute } from './route';
+import type { HostRoute } from './pages/route';
 
 // `ctx.graph` through the host, against an invented plugin (Acme) whose detail page asks of it. What is under test is what the host does: every plugin page has the handle, whatever the window records; a read is made under the plugin of the page
 // and with the authority that is current for the resource's kind; and `show` opens the Graph page in a new tab for the page's own plugin and no other.

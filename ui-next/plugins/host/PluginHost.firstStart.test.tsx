@@ -1,11 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PluginHost } from './PluginHost';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The first-start states are a chunk of their own. A window that cannot load it still says where it is.
 
-vi.mock('./FirstStart', () => {
+vi.mock('./pages/FirstStart', () => {
   throw new Error('the chunk did not load');
 });
 

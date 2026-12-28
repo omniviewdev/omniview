@@ -1097,7 +1097,7 @@ A resource of any plugin opens its page from anywhere: a Relationships row, a Gr
 | kit `ResourceRef` | The mark of the plugin's kind of thing (`ResourceGlyph`), the kind in words and the name, as a link when the host has a page for it. States: `stub` (the mark and the kind, no name, no link), `removed` (name struck), `unavailable` (no page: a mark with the caller's words, not a link). The host's answer decides `unavailable` when the caller gives a target |
 | runtime `openResource(resource, activation?)` | In `@omniviewdev/runtime/api` and `ui/v2` (MINOR). Opens the page that shows the resource, in the tab the activation chooses, and answers `opened` or `unavailable`. It reads nothing. The window says how with `provideResourceOpener` (`api` only); a contributor's copy of `ui/v2` has no `openResource` |
 
-The page is the one the plugin's own mapping of an address to its page names (`palette.resourceTarget`), from the contributions the window has admitted (`ui-next/plugins/host/resources.ts`, which the palette's `detailRoute` serves too): one resolver. A plugin that is not loaded, a kind with no page, and a mapping that names a page that shows no resource open nothing.
+The page is the one the plugin's own mapping of an address to its page names (`palette.resourceTarget`), from the contributions the window has admitted (`ui-next/plugins/host/pages/resources.ts`, which the palette's `detailRoute` serves too): one resolver. A plugin that is not loaded, a kind with no page, and a mapping that names a page that shows no resource open nothing.
 
 ### Changed
 

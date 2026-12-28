@@ -3,7 +3,7 @@ import type { ContributionV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/
 import type { LoadFailure } from '../../loader/failure';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, routeInputOf, routeV1Of, sessionV1, toolOf } from './panel';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { parseRoute } from '../route';
+import { parseRoute } from '../pages/route';
 
 // The host's side of the panel contribution (contract/v1.ts, `panel`): what each ready plugin brings to the panel, which plugin's body and card answer for a session, and how the plugin's
 // route (a page, a connection, text parameters) and the model's (a plugin, a page, plain data) are written one in the other.

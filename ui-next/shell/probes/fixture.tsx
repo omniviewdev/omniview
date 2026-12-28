@@ -25,7 +25,7 @@ import { createRoot } from 'react-dom/client';
 import { Profiler, useEffect, useState, type ReactNode } from 'react';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ShellRegistration } from '..';
-import { arrangeViews } from '../../plugins/host/sidebarViews';
+import { arrangeViews } from '../../plugins/host/pages/sidebarViews';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';

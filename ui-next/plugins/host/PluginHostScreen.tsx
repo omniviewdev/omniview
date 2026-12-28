@@ -46,7 +46,7 @@ import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './panel/portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './window/railLayout';
 import { observedResourceTransport, startEstateInventory } from './palette/resourceSearch';
-import { useHashLink } from './route';
+import { useHashLink } from './pages/route';
 import { useInstalledPlugins } from './window/useInstalledPlugins';
 import { windowViewFiles } from '../../shell/plugins-page/viewFiles';
 import type { WindowService } from './window/windows';

@@ -8,7 +8,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { agentRow } from '../../shell/settings/model/testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import type { HostRoute } from './route';
+import type { HostRoute } from './pages/route';
 
 // A failed action of a PAGE is the one real source of the toast layer (O1b-1; ch16 S75, S77, S85): the detail page's header commands are the plugin's callbacks, and when one throws or rejects with the host's
 // `apperror` (what the runtime's hooks throw: a `RuntimeError` whose message is the envelope's JSON) the person gets a failure toast of that plugin, with the class's title, the plugin's one sentence and a Retry that
