@@ -41,6 +41,16 @@ func TestARestartsYesCoversWhatItsListNamed(t *testing.T) {
 	}
 }
 
+// As many as were listed is not enough: a terminal that was opened in place of a listed one was named to nobody. A log stream that started again is
+// no new work, and a terminal in which another program runs by now is the one that was listed.
+func TestARestartKnowsTheListedTerminalsFromOthers(t *testing.T) {
+	listed := []ActiveWork{{Kind: activeWorkTerminal, Description: "zsh", id: "a"}, {Kind: activeWorkTerminal, Description: "zsh", id: "b"}, {Kind: activeWorkLogStream, Description: "web"}}
+	require.False(t, moreWork(listed, []ActiveWork{{Kind: activeWorkTerminal, Description: "zsh (running vim)", id: "b"}, {Kind: activeWorkLogStream, Description: "api"}}))
+	require.True(t, moreWork(listed, []ActiveWork{{Kind: activeWorkTerminal, Description: "zsh", id: "a"}, {Kind: activeWorkTerminal, Description: "zsh", id: "c"}}))
+	require.True(t, moreWork(listed, []ActiveWork{{Kind: activeWorkPortForward, id: "a"}}))
+	require.True(t, moreWork(nil, listed))
+}
+
 // The unpacking takes a while, and the windows stay in use: what is opened meanwhile is not ended either, and the update stays ready.
 func TestWorkOpenedWhileARestartUnpacksIsNotEnded(t *testing.T) {
 	s, _, _ := newCachedTestService(t)

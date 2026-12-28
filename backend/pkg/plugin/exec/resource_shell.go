@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -88,7 +87,7 @@ type resourceShell struct {
 	plugin                  string
 	reference               resourcev2.ResourceReference
 	route                   resourcev2.AccessRoute
-	target                  []string                    // the values of the launch's selectors, which say where in the resource it runs
+	target                  string                      // what the plugin calls the target in the resource, empty where it names none
 	connection              string                      // the connection's name when it was launched
 	guard                   func(context.Context) error // cheap route generation/authority check, independent of the launch view
 	provider                Provider
@@ -107,8 +106,8 @@ type resourceShell struct {
 // name tells the shell from the others: "shell in web-0 (app) on North".
 func (s *resourceShell) name() string {
 	name := "shell in " + s.reference.Address.ID
-	if len(s.target) != 0 {
-		name += " (" + strings.Join(s.target, ", ") + ")"
+	if s.target != "" {
+		name += " (" + s.target + ")"
 	}
 	return name + " on " + cmp.Or(s.connection, s.route.Connection)
 }
@@ -199,15 +198,6 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		return nil, err
 	}
 	return c.launchReservedResourceShell(pc, s, &opts, rootCurrent)
-}
-
-// targetOf is the values of the selectors, in the order of their names.
-func targetOf(params map[string]string) []string {
-	target := make([]string, 0, len(params))
-	for _, key := range slices.Sorted(maps.Keys(params)) {
-		target = append(target, params[key])
-	}
-	return target
 }
 
 // Only the launch needs both the original row witness and the longer-lived route guard.
@@ -421,7 +411,7 @@ func (c *controller) reserveShell(
 		plugin:     plugin,
 		reference:  *opts.Reference,
 		route:      *opts.Route,
-		target:     targetOf(opts.Params),
+		target:     opts.Params[handler.TargetBuilder.LabelSelector],
 		connection: connection,
 		guard:      guard,
 		provider:   provider,

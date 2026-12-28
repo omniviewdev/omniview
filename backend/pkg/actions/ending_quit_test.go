@@ -194,3 +194,24 @@ func TestAnEndThatNobodyIsAskedAboutWaitsOnceForWhatDoesNotStop(t *testing.T) {
 		})
 	}
 }
+
+// A reload is what a person does about a plugin that hangs, so it is not refused because its question cannot be shown. A disable is no cure.
+func TestAReloadWhoseQuestionCannotBeShownGoesOnOverTheTerminals(t *testing.T) {
+	for do, goes := range map[string]bool{"reload": true, "restart": true, "disable": false, "update": false} {
+		f := newTrackedStopFixture(t, "", true)
+		endings := NewEndings(f.hub, &endWindow{broken: context.DeadlineExceeded})
+		endings.AlsoEnds = func(string, string) AlsoEnds { return AlsoEnds{{Noun: "terminal", Count: 1}} }
+		var said []string
+		endings.Warn = func(message string) { said = append(said, message) }
+
+		release, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Plugin", do)
+
+		if !goes {
+			require.Error(t, err, do)
+			continue
+		}
+		require.NoError(t, err, do)
+		release()
+		require.Equal(t, []string{"no window could ask about what else ends: 1 terminal"}, said, do)
+	}
+}

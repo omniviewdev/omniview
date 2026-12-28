@@ -27,7 +27,7 @@ func unsupportedError() error {
 }
 
 // Running names no terminal: none can run.
-func (m *Manager) Running() []string { return nil }
+func (m *Manager) Running() []Named { return nil }
 
 // CountRunning is zero, as Running is empty.
 func (m *Manager) CountRunning() int { return 0 }

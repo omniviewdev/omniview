@@ -415,16 +415,16 @@ func nonNil(m map[string]string) map[string]string {
 }
 
 // Running names every terminal that runs, oldest first: its shell, and the program that holds it where one does.
-func (m *Manager) Running() []string {
+func (m *Manager) Running() []Named {
 	sessions := m.runningSessions()
-	names := make([]string, len(sessions))
+	named := make([]Named, len(sessions))
 	for i, s := range sessions {
-		names[i] = s.info.Shell.Name
+		named[i] = Named{ID: s.info.ID, Name: s.info.Shell.Name}
 		if program := s.holding().Name; program != "" {
-			names[i] += " (running " + program + ")"
+			named[i].Name += " (running " + program + ")"
 		}
 	}
-	return names
+	return named
 }
 
 // CountRunning is how many terminals run.

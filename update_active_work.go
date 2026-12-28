@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
+	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
@@ -42,11 +43,11 @@ func unconfirmedWork(what string, err error) []ActiveWork {
 	return []ActiveWork{{Kind: activeWorkUnknown, Description: fmt.Sprintf("Omniview could not confirm that no %s are running: %v", what, err)}}
 }
 
-func activeTerminals(controller interface{ RunningTerminals() []string }) []ActiveWork {
-	names := controller.RunningTerminals()
-	work := make([]ActiveWork, 0, len(names))
-	for _, name := range names {
-		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + name})
+func activeTerminals(controller interface{ RunningTerminals() []terminal.Named }) []ActiveWork {
+	terminals := controller.RunningTerminals()
+	work := make([]ActiveWork, 0, len(terminals))
+	for _, running := range terminals {
+		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + running.Name, id: running.ID})
 	}
 	return work
 }
@@ -72,7 +73,7 @@ func activePortForwards(controller interface {
 	}
 	work := make([]ActiveWork, 0, len(sessions))
 	for _, session := range sessions {
-		work = append(work, ActiveWork{Kind: activeWorkPortForward, Description: fmt.Sprintf("Port forward: localhost:%d → %d", session.LocalPort, session.RemotePort)})
+		work = append(work, ActiveWork{Kind: activeWorkPortForward, Description: fmt.Sprintf("Port forward: localhost:%d → %d", session.LocalPort, session.RemotePort), id: session.ID})
 	}
 	return work
 }
@@ -120,14 +121,15 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 	return work
 }
 
-// moreWork says whether there is more work of any kind than a list named.
+// moreWork says whether there is work that a list did not name: a terminal or port forward that was not on it, or more of another kind.
 func moreWork(listed, now []ActiveWork) bool {
-	named := make(map[string]int)
+	named := make(map[[2]string]int)
 	for _, work := range listed {
-		named[work.Kind]++
+		named[[2]string{work.Kind, work.id}]++
 	}
 	for _, work := range now {
-		if named[work.Kind]--; named[work.Kind] < 0 {
+		which := [2]string{work.Kind, work.id}
+		if named[which]--; named[which] < 0 {
 			return true
 		}
 	}

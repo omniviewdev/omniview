@@ -342,6 +342,9 @@ type Ending struct {
 	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on. What is unsaved is lost on the person's
 	// yes alone: with something unsaved and no window that could ask about it, the end is refused. A build that has no window at all goes on.
 	Certain bool
+	// Cures says that a person ends it to have it work again, as they reload a plugin that hangs: where no operation runs, a question that cannot
+	// be shown does not keep them from it.
+	Cures bool
 }
 
 // EndWindow is the host's window for the question of an end. It follows what changes while it is open, and fails rather than answer for a
@@ -534,7 +537,7 @@ func (e *Endings) Raise(pluginID, connectionID string) {
 }
 
 // confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error, except of an end that must happen where
-// no window can ask, and of a plugin's in a build that has none.
+// no window can ask, of one that cures, and of a plugin's in a build that has none.
 func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds, again <-chan struct{}) error {
 	if e.ask == nil {
 		if ending.Certain {
@@ -577,6 +580,10 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 			return nil
 		case endUnasked:
 			if ending.Certain {
+				return nil
+			}
+			if ending.Cures {
+				e.endsUnasked(also)
 				return nil
 			}
 			return apperror.ConfirmationUnavailable()
@@ -1291,7 +1298,7 @@ func (e *Endings) NameForUninstall(pluginID string) AlsoEnds {
 // An uninstall asks of what ends beside the operations only where that is more than its dialog named (NameForUninstall).
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
-	ending := Ending{Scope: scope, Verb: verb, Do: do, Certain: false}
+	ending := Ending{Scope: scope, Verb: verb, Do: do, Certain: false, Cures: do == "reload" || do == "restart"}
 	var named AlsoEnds
 	if do == "uninstall" {
 		e.mu.Lock()

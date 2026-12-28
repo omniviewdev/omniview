@@ -105,6 +105,8 @@ type profileIdentity struct {
 type ActiveWork struct {
 	Kind        string `json:"kind"` // "terminal", "log-stream", "port-forward", "task", "unknown"
 	Description string `json:"description"`
+	// id is which terminal or port forward it is. The others are told apart by their kind alone: a log stream that starts again is no new work.
+	id string
 }
 
 type ChannelOption struct {

@@ -614,12 +614,12 @@ func TestRunningNamesEveryTerminalThatRunsAndTheProgramInIt(t *testing.T) {
 	require.NoError(t, err)
 	m.attach(t, second.Cap, nil).waitReady()
 	require.Eventually(t, func() bool {
-		return slices.Equal([]string{first.Shell.Name + " (running sleep)", second.Shell.Name}, m.Running())
+		return slices.Equal([]Named{{first.ID, first.Shell.Name + " (running sleep)"}, {second.ID, second.Shell.Name}}, m.Running())
 	}, settle, 10*time.Millisecond, "it says %v", m.Running())
 	assert.Equal(t, 2, m.CountRunning())
 	require.NoError(t, m.closeByID(first.ID))
 	rec.waitEnd(t, first.ID)
-	assert.Equal(t, []string{second.Shell.Name}, m.Running())
+	assert.Equal(t, []Named{{second.ID, second.Shell.Name}}, m.Running())
 	assert.Equal(t, 1, m.CountRunning())
 }
 

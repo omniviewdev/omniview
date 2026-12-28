@@ -494,3 +494,6 @@ type RevealResult struct {
 	Revealed bool         `json:"revealed"`
 	Reason   RevealReason `json:"reason,omitempty"`
 }
+
+// Named is a terminal that runs, in words that tell a person which it is.
+type Named struct{ ID, Name string }

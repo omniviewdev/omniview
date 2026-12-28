@@ -64,7 +64,7 @@ type Controller interface {
 	DismissChannelTerminal(capability string) error
 	// RunningTerminals names every terminal that runs, so that a person can tell them apart: the shells of this machine, each with the
 	// program in it, and then those inside resources, each with its target and connection.
-	RunningTerminals() []string
+	RunningTerminals() []terminal.Named
 	// CountSessions is how many shells run on a connection, with no connection named how many run on those of the plugin, and with neither
 	// named how many terminals run in all.
 	CountSessions(pluginID, connectionID string) int
@@ -519,10 +519,10 @@ func (c *controller) idHeldLocked(id string) bool {
 	return c.resourceShells[id] != nil || c.channelMaking[id] || (c.terminalManager != nil && c.terminalManager.HoldsID(id))
 }
 
-func (c *controller) RunningTerminals() []string {
-	var names []string
+func (c *controller) RunningTerminals() []terminal.Named {
+	var named []terminal.Named
 	if c.terminalManager != nil {
-		names = c.terminalManager.Running()
+		named = c.terminalManager.Running()
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -534,9 +534,9 @@ func (c *controller) RunningTerminals() []string {
 	}
 	slices.SortFunc(shells, func(a, b *resourceShell) int { return a.created.Compare(b.created) })
 	for _, shell := range shells {
-		names = append(names, shell.name())
+		named = append(named, terminal.Named{ID: shell.id, Name: shell.name()})
 	}
-	return names
+	return named
 }
 
 // running says the shell's attachment was published and its lifetime has not ended. The caller holds controller.mu.
