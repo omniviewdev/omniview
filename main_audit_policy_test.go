@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -221,6 +222,33 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 		ClientID:     auditClientID,
 		CallIDPrefix: auditCallIDPrefix,
 	}
+}
+
+// The plugin service answers a local caller where nothing was wired to decide (localAccess in backend/pkg/plugin), so main has to say who may
+// install a plugin and reach a private registry.
+func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	require.NoError(t, err)
+	var wired []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Recv != nil || function.Name.Name != "main" {
+			continue
+		}
+		for _, statement := range function.Body.List {
+			assignment, assigns := statement.(*ast.AssignStmt)
+			if !assigns {
+				continue
+			}
+			if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
+				wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
+		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
+	}, wired)
 }
 
 // TestDangerousMethodsStayDenied pins the methods whose exposure would give a
