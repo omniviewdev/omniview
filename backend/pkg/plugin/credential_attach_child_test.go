@@ -299,17 +299,34 @@ type crash struct {
 	restarts int
 }
 
+// holdExitReport holds what the host does of the next exit of the plugin's process, which it notices at once, so that a test can act before the host has found it
+// out. noticed is closed when the host has noticed; release lets that report go on, and a report of anything else is not held. Set before the process is started.
+func (c *attachChain) holdExitReport() (noticed <-chan struct{}, release func()) {
+	found, free := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	c.pm.crashReported = func() {
+		if held.CompareAndSwap(false, true) {
+			close(found)
+			<-free
+		}
+	}
+	return found, sync.OnceFunc(func() { close(free) })
+}
+
 // crashBeforeTheHostFindsOut kills the process of the plugin and starts a connection straight after, then lets the host's own
 // detector act (an operation on the plugin, which calls the controller's crash callback) and waits until the plugin is
-// recovered. A plugin with no bind has not been found out when its start comes. A bound plugin finds out by itself: the SDK's
+// recovered. A plugin with no bind has not been found out when its start comes: what the host does of its exit is held (noticed; nil for a bound plugin). A bound plugin finds out by itself: the SDK's
 // client of its bind answers that the bind is gone, which is how it answers for a dead process, and the goroutine of the host
 // that waits for the bind (watchCredential) hands the plugin to recovery, so the start races it, and meets the bind or does not.
-func (c *attachChain) crashBeforeTheHostFindsOut(bound bool) crash {
+func (c *attachChain) crashBeforeTheHostFindsOut(noticed <-chan struct{}) crash {
 	c.t.Helper()
+	bound := noticed == nil
 	from := len(c.events.getEvents())
 	c.kill()
 	if bound {
 		c.awaitDeadBind()
+	} else {
+		<-noticed
 	}
 	var app *apperror.AppError
 	startErr := c.start("conn-1")
@@ -750,15 +767,17 @@ func TestAPluginWhoseProcessDiedIsRecoveredWhateverItsBindWhenAStartCameBeforeTh
 	t.Run("a plugin that does not declare the capability", func(t *testing.T) {
 		c := newUnloadedAttachChain(t, "resource")
 		c.recoverable()
+		noticed, release := c.holdExitReport()
+		defer release()
 		c.load()
-		without = c.crashBeforeTheHostFindsOut(false)
+		without = c.crashBeforeTheHostFindsOut(noticed)
 	})
 	t.Run("a plugin that declares it", func(t *testing.T) {
 		c := newUnloadedAttachChain(t, credential.PluginID, "resource")
 		c.recoverable()
 		c.load()
 		c.adopt()
-		with = c.crashBeforeTheHostFindsOut(true)
+		with = c.crashBeforeTheHostFindsOut(nil)
 	})
 	if t.Failed() {
 		return
