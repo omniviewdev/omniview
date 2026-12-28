@@ -19,9 +19,13 @@ describe('the Data sources page of the window', () => {
   it('opens Credentials and Plugins in a new tab', async () => {
     await import('./windowPage');
     // Only handed on to the opener, which stands in here.
-    const tabs: Parameters<NonNullable<DataSourcesPageDeps['openPlugins']>>[0] = Object.create(null);
+    const tabs: Parameters<NonNullable<DataSourcesPageDeps['openPlugins']>>[0] =
+      Object.create(null);
     made.deps?.openCredentials?.(tabs);
     made.deps?.openPlugins?.(tabs);
-    expect(opened.mock.calls.map(([, page, , how]) => [(page as { id: string }).id, how])).toEqual([['credentials', 'new'], ['plugins', 'new']]);
+    expect(opened.mock.calls.map(([, page, , how]) => [(page as { id: string }).id, how])).toEqual([
+      ['credentials', 'new'],
+      ['plugins', 'new'],
+    ]);
   });
 });

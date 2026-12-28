@@ -15,21 +15,43 @@ import { staticPanel } from './testing';
 // returns (A21). The words of the card are `card.test.ts`'s; the model is `core/panel`'s; what is under test here is that the card follows the model while it is open, and that what cannot work cannot be pressed.
 
 const route: Route = { plugin: 'acme', contribution: 'item', params: { name: 'worker' } };
-const described: PanelCard = { kind: 'Logs', resource: { label: 'Item worker', kind: 'Item', route }, facts: [['Source', 'worker/app']] };
+const described: PanelCard = {
+  kind: 'Logs',
+  resource: { label: 'Item worker', kind: 'Item', route },
+  facts: [['Source', 'worker/app']],
+};
 const UNLOADED = 'The plugin was unloaded.';
 
 const watched = vi.hoisted(() => vi.fn<(key?: string) => void>());
-vi.mock('@omniviewdev/runtime/ui/v2', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
+vi.mock('@omniviewdev/runtime/ui/v2', async (importOriginal) => ({
+  ...(await importOriginal<typeof Runtime>()),
+  useWatchedVisual: watched,
+}));
 
-type Mounted = { readonly store: PanelStore; readonly open: Mock<(activation: LinkActivation) => void>; readonly user: UserEvent };
+type Mounted = {
+  readonly store: PanelStore;
+  readonly open: Mock<(activation: LinkActivation) => void>;
+  readonly user: UserEvent;
+};
 
 function mount(): Mounted {
   const store = createPanelStore();
   store.registerTool({ id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 });
   store.syncPlugins([{ id: 'acme', tools: [] }]);
-  store.openSession({ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker/app', state: 'running', route });
+  store.openSession({
+    id: 's1',
+    tool: 'logs',
+    plugin: 'acme',
+    title: 'worker/app',
+    state: 'running',
+    route,
+  });
   const open = vi.fn<(activation: LinkActivation) => void>();
-  const panel = staticPanel({ store, cardOf: () => described, linkOf: (to) => ({ href: `#/${to.plugin}/${to.contribution}`, open }) });
+  const panel = staticPanel({
+    store,
+    cardOf: () => described,
+    linkOf: (to) => ({ href: `#/${to.plugin}/${to.contribution}`, open }),
+  });
   render(
     <ThemeProvider>
       <PanelProvider panel={panel}>
@@ -60,7 +82,10 @@ afterEach(() => {
 describe('the card of a session whose plugin is live', () => {
   it('names the resource as a link to its page, and has a button that opens it', async () => {
     const { open, user } = mount();
-    expect(screen.getByRole('link', { name: 'Item worker' })).toHaveAttribute('href', '#/acme/item');
+    expect(screen.getByRole('link', { name: 'Item worker' })).toHaveAttribute(
+      'href',
+      '#/acme/item',
+    );
     const button = screen.getByRole('button', { name: 'Open Item' });
     expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
@@ -74,7 +99,11 @@ describe('the card of a session the unload of its plugin ended (A21)', () => {
     unload(store);
     expect(screen.getByText('Ended')).toBeInTheDocument();
     expect(screen.getAllByText(UNLOADED).length).toBeGreaterThan(0);
-    expect(store.getSnapshot().sessions.s1).toMatchObject({ state: 'ended', held: true, cause: UNLOADED });
+    expect(store.getSnapshot().sessions.s1).toMatchObject({
+      state: 'ended',
+      held: true,
+      cause: UNLOADED,
+    });
   });
 
   it('cannot open the resource while the plugin is off: its name is text, not a link, and the button is unavailable for the sentence the card prints, so pressing it does nothing', async () => {
@@ -95,7 +124,10 @@ describe('the card of a session the unload of its plugin ended (A21)', () => {
     const { store, open, user } = mount();
     unload(store);
     reload(store);
-    expect(screen.getByRole('link', { name: 'Item worker' })).toHaveAttribute('href', '#/acme/item');
+    expect(screen.getByRole('link', { name: 'Item worker' })).toHaveAttribute(
+      'href',
+      '#/acme/item',
+    );
     const button = screen.getByRole('button', { name: 'Open Item' });
     expect(button).not.toHaveAttribute('aria-disabled');
     await user.click(button);
@@ -123,7 +155,15 @@ describe('the card of a session about a resource', () => {
     const store = createPanelStore();
     store.registerTool({ id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 });
     store.syncPlugins([{ id: 'acme', tools: [] }]);
-    store.openSession({ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker/app', state: 'running', route, subject });
+    store.openSession({
+      id: 's1',
+      tool: 'logs',
+      plugin: 'acme',
+      title: 'worker/app',
+      state: 'running',
+      route,
+      subject,
+    });
     const panel = staticPanel({ store, cardOf: () => described });
     render(
       <VisualSourceProvider source={visuals.source}>
@@ -142,10 +182,16 @@ describe('the card of a session about a resource', () => {
     return card;
   }
 
-  const glyphsIn = (root: Element | null | undefined): Array<string | null> => [...(root?.querySelectorAll('[data-ov-glyph]') ?? [])].map((glyph) => glyph.getAttribute('data-ov-glyph'));
+  const glyphsIn = (root: Element | null | undefined): Array<string | null> =>
+    [...(root?.querySelectorAll('[data-ov-glyph]') ?? [])].map((glyph) =>
+      glyph.getAttribute('data-ov-glyph'),
+    );
 
-  it('draws the tool\'s glyph with the resource as a badge on it in the head, and the resource as the window\'s store has it before its name', () => {
-    const card = mountAbout({ visual: RESOURCE, type: TYPE, fallback: 'box' }, fakeVisuals({ [RESOURCE]: { icon: 'layers' } }));
+  it("draws the tool's glyph with the resource as a badge on it in the head, and the resource as the window's store has it before its name", () => {
+    const card = mountAbout(
+      { visual: RESOURCE, type: TYPE, fallback: 'box' },
+      fakeVisuals({ [RESOURCE]: { icon: 'layers' } }),
+    );
     const head = card.firstElementChild;
     // The tool's glyph is the head's, and the resource is its badge: the card names the tool by it and the resource by the badge.
     expect(glyphsIn(head)).toEqual(['scroll-text', 'layers']);
@@ -153,7 +199,7 @@ describe('the card of a session about a resource', () => {
     expect(watched).toHaveBeenCalledWith(RESOURCE);
   });
 
-  it('draws the kind\'s glyph where the store knows neither the resource nor its type, and the tool\'s glyph alone in the head of a session that is about no resource', () => {
+  it("draws the kind's glyph where the store knows neither the resource nor its type, and the tool's glyph alone in the head of a session that is about no resource", () => {
     const about = mountAbout({ visual: RESOURCE, type: TYPE, fallback: 'box' }, fakeVisuals());
     expect(glyphsIn(about.firstElementChild)).toEqual(['scroll-text', 'box']);
     expect(glyphsIn(about.querySelector('[data-ov-size="20"]'))).toEqual(['box']);

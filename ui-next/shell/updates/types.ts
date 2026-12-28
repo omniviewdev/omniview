@@ -29,25 +29,78 @@ export type UpdateStatus = {
 };
 
 /** A release channel the app can follow. `stateExists` says that it has data on this computer already; `stateError` that this could not be told. */
-export type ChannelOption = { readonly channel: string; readonly status: string; readonly desktopVersion: string; readonly stateExists: boolean; readonly stateError: string };
+export type ChannelOption = {
+  readonly channel: string;
+  readonly status: string;
+  readonly desktopVersion: string;
+  readonly stateExists: boolean;
+  readonly stateError: string;
+};
 /** `error` says why the feature channels could not be read; Stable and Nightly are listed all the same. */
-export type ChannelList = { readonly current: string; readonly options: readonly ChannelOption[]; readonly error: string };
+export type ChannelList = {
+  readonly current: string;
+  readonly options: readonly ChannelOption[];
+  readonly error: string;
+};
 
 export type Change = { readonly sha: string; readonly subject: string };
-export type Installation = { readonly path: string; readonly manager: string; readonly package: string };
+export type Installation = {
+  readonly path: string;
+  readonly manager: string;
+  readonly package: string;
+};
 export type DownloadProgress = { readonly written: number; readonly total: number };
 export type ActiveWork = { readonly kind: string; readonly description: string };
 
 /** `release` is the host's selection of this update, handed back to it as it came. `artifactChecksum` is the package that it names. */
-export type PluginUpdate = { readonly pluginID: string; readonly name: string; readonly installedVersion: string; readonly version: string; readonly channel: string; readonly registry: string; readonly artifactChecksum: string; readonly release: unknown; /** How many running operations its automatic update waits for. */ readonly waitsFor: number; /** And how many tabs with unsaved changes. */ readonly waitsForTabs: number };
-export type PluginAutoUpdate = { readonly pluginID: string; readonly name: string; readonly fromVersion: string; readonly version: string };
-export type PluginUpdateFailure = { readonly pluginID: string; readonly name: string; readonly message: string };
+export type PluginUpdate = {
+  readonly pluginID: string;
+  readonly name: string;
+  readonly installedVersion: string;
+  readonly version: string;
+  readonly channel: string;
+  readonly registry: string;
+  readonly artifactChecksum: string;
+  readonly release: unknown;
+  /** How many running operations its automatic update waits for. */ readonly waitsFor: number;
+  /** And how many tabs with unsaved changes. */ readonly waitsForTabs: number;
+};
+export type PluginAutoUpdate = {
+  readonly pluginID: string;
+  readonly name: string;
+  readonly fromVersion: string;
+  readonly version: string;
+};
+export type PluginUpdateFailure = {
+  readonly pluginID: string;
+  readonly name: string;
+  readonly message: string;
+};
 /** A plugin that a press on "Update all" could not update, and the host's error. */
-export type PluginUpdateRefusal = { readonly pluginID: string; readonly name: string; readonly problem: AppError };
-export type PluginUpdateBlocked = { readonly pluginID: string; readonly name: string; readonly version: string; readonly message: string };
-export type PluginUpdates = { readonly available: readonly PluginUpdate[]; readonly applied: readonly PluginAutoUpdate[]; readonly failed: readonly PluginUpdateFailure[]; readonly blocked: readonly PluginUpdateBlocked[] };
+export type PluginUpdateRefusal = {
+  readonly pluginID: string;
+  readonly name: string;
+  readonly problem: AppError;
+};
+export type PluginUpdateBlocked = {
+  readonly pluginID: string;
+  readonly name: string;
+  readonly version: string;
+  readonly message: string;
+};
+export type PluginUpdates = {
+  readonly available: readonly PluginUpdate[];
+  readonly applied: readonly PluginAutoUpdate[];
+  readonly failed: readonly PluginUpdateFailure[];
+  readonly blocked: readonly PluginUpdateBlocked[];
+};
 
-export const NO_PLUGIN_UPDATES: PluginUpdates = Object.freeze({ available: [], applied: [], failed: [], blocked: [] });
+export const NO_PLUGIN_UPDATES: PluginUpdates = Object.freeze({
+  available: [],
+  applied: [],
+  failed: [],
+  blocked: [],
+});
 
 /** What the window asks of the host (`hostUpdateClient.ts` is the real one). */
 export type UpdateClient = {
@@ -69,10 +122,13 @@ export type UpdateClient = {
 };
 
 type Wire = Readonly<Record<string, unknown>>;
-const record = (value: unknown): Wire => (typeof value === 'object' && value !== null ? (value as Wire) : {});
+const record = (value: unknown): Wire =>
+  typeof value === 'object' && value !== null ? (value as Wire) : {};
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
-const list = <T>(value: unknown, of: (item: Wire) => T): T[] => (Array.isArray(value) ? value.map((item) => of(record(item))) : []);
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+const list = <T>(value: unknown, of: (item: Wire) => T): T[] =>
+  Array.isArray(value) ? value.map((item) => of(record(item))) : [];
 
 export function parseStatus(value: unknown): UpdateStatus {
   const wire = record(value);
@@ -92,11 +148,18 @@ export function parseStatus(value: unknown): UpdateStatus {
     unpublished: wire.unpublished === true,
     size: count(wire.size),
     publishedAt: text(wire.publishedAt),
-    changes: list(wire.changes, (change) => ({ sha: text(change.sha), subject: text(change.subject) })),
+    changes: list(wire.changes, (change) => ({
+      sha: text(change.sha),
+      subject: text(change.subject),
+    })),
     changesPartial: wire.changesPartial === true,
     compareUrl: text(wire.compareUrl),
     installerUrl: text(wire.installerUrl),
-    installation: { path: text(installation.path), manager: text(installation.manager), package: text(installation.package) },
+    installation: {
+      path: text(installation.path),
+      manager: text(installation.manager),
+      package: text(installation.package),
+    },
     installProblem: text(wire.installProblem),
   };
 }
@@ -104,10 +167,35 @@ export function parseStatus(value: unknown): UpdateStatus {
 export function parsePluginUpdates(value: unknown): PluginUpdates {
   const wire = record(value);
   return {
-    available: list(wire.available, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), installedVersion: text(item.installedVersion), version: text(item.version), channel: text(item.channel), registry: text(item.registry), artifactChecksum: text(record(item.release).artifactChecksum), release: item.release, waitsFor: count(item.waitsFor), waitsForTabs: count(item.waitsForTabs) })),
-    applied: list(wire.applied, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), fromVersion: text(item.fromVersion), version: text(item.version) })),
-    failed: list(wire.failed, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), message: text(item.message) })),
-    blocked: list(wire.blocked, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), version: text(item.version), message: text(item.message) })),
+    available: list(wire.available, (item) => ({
+      pluginID: text(item.pluginID),
+      name: text(item.name),
+      installedVersion: text(item.installedVersion),
+      version: text(item.version),
+      channel: text(item.channel),
+      registry: text(item.registry),
+      artifactChecksum: text(record(item.release).artifactChecksum),
+      release: item.release,
+      waitsFor: count(item.waitsFor),
+      waitsForTabs: count(item.waitsForTabs),
+    })),
+    applied: list(wire.applied, (item) => ({
+      pluginID: text(item.pluginID),
+      name: text(item.name),
+      fromVersion: text(item.fromVersion),
+      version: text(item.version),
+    })),
+    failed: list(wire.failed, (item) => ({
+      pluginID: text(item.pluginID),
+      name: text(item.name),
+      message: text(item.message),
+    })),
+    blocked: list(wire.blocked, (item) => ({
+      pluginID: text(item.pluginID),
+      name: text(item.name),
+      version: text(item.version),
+      message: text(item.message),
+    })),
   };
 }
 
@@ -115,7 +203,13 @@ export function parseChannels(value: unknown): ChannelList {
   const wire = record(value);
   return {
     current: text(wire.current),
-    options: list(wire.options, (item) => ({ channel: text(item.channel), status: text(item.status), desktopVersion: text(item.desktopVersion), stateExists: item.stateExists === true, stateError: text(item.stateError) })),
+    options: list(wire.options, (item) => ({
+      channel: text(item.channel),
+      status: text(item.status),
+      desktopVersion: text(item.desktopVersion),
+      stateExists: item.stateExists === true,
+      stateError: text(item.stateError),
+    })),
     error: text(wire.error),
   };
 }
@@ -125,4 +219,5 @@ export function parseProgress(value: unknown): DownloadProgress {
   return { written: count(wire.written), total: count(wire.total) };
 }
 
-export const parseActiveWork = (value: unknown): ActiveWork[] => list(value, (item) => ({ kind: text(item.kind), description: text(item.description) }));
+export const parseActiveWork = (value: unknown): ActiveWork[] =>
+  list(value, (item) => ({ kind: text(item.kind), description: text(item.description) }));

@@ -10,13 +10,19 @@ const NOBODY: ReadonlySet<string> = new Set();
 export const sourceOf = (row: Operation): string => (row.own ? row.source.id : HOST_SOURCE);
 
 /** Whether something of it was run. A batch that nothing of was run has failed at nothing: who stopped it was told why where that happened. */
-export const hasRun = ({ batch }: Operation): boolean => batch?.kind !== 'parent' || batch.states.skipped + batch.states.cancelled < batch.total;
+export const hasRun = ({ batch }: Operation): boolean =>
+  batch?.kind !== 'parent' || batch.states.skipped + batch.states.cancelled < batch.total;
 
 /** Whether it counts: an open question, or what ended badly and was not in sight. `muted` are the plugins that are not heard. */
 export const isUnseen = (row: Operation, muted: ReadonlySet<string> = NOBODY): boolean =>
-  !muted.has(sourceOf(row).toLowerCase()) && (row.asks === true || (row.unread !== undefined && hasRun(row)));
+  !muted.has(sourceOf(row).toLowerCase()) &&
+  (row.asks === true || (row.unread !== undefined && hasRun(row)));
 
-export type Unseen = { readonly errors: number; readonly warnings: number; readonly questions: number };
+export type Unseen = {
+  readonly errors: number;
+  readonly warnings: number;
+  readonly questions: number;
+};
 
 /** A member of a batch that is there counts with it. */
 export function unseenOf(rows: readonly Operation[], muted?: ReadonlySet<string>): Unseen {
@@ -35,7 +41,10 @@ export function unseenOf(rows: readonly Operation[], muted?: ReadonlySet<string>
   return { errors, warnings, questions };
 }
 
-export type MutedPlugins = { readonly get: () => ReadonlySet<string>; readonly subscribe: (listener: () => void) => () => void };
+export type MutedPlugins = {
+  readonly get: () => ReadonlySet<string>;
+  readonly subscribe: (listener: () => void) => () => void;
+};
 
 /** The plugins that this window mutes, which ends by itself. The same set while they are the same. */
 export function mutedOf(notices: Pick<NoticesStore, 'getSnapshot' | 'subscribe'>): MutedPlugins {

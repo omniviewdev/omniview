@@ -15,7 +15,15 @@ describe('a new panel', () => {
   it('is hidden, has no tool, no session and the default height, and is sound', () => {
     const { snapshot } = boot();
     const state = snapshot();
-    expect(state).toMatchObject({ version: 1, open: false, height: null, tool: null, order: [], mounted: [], live: [] });
+    expect(state).toMatchObject({
+      version: 1,
+      open: false,
+      height: null,
+      tool: null,
+      order: [],
+      mounted: [],
+      live: [],
+    });
     expect(Object.keys(state.tools)).toEqual([]);
     expect(checkInvariants(state)).toEqual([]);
   });
@@ -61,7 +69,12 @@ describe('open and closed', () => {
     h.store.hide();
     const after = h.snapshot();
     expect(after.open).toBe(false);
-    expect({ height: after.height, tool: after.tool, order: after.order, mounted: after.mounted }).toEqual({ height: 333, tool: kept.tool, order: kept.order, mounted: kept.mounted });
+    expect({
+      height: after.height,
+      tool: after.tool,
+      order: after.order,
+      mounted: after.mounted,
+    }).toEqual({ height: 333, tool: kept.tool, order: kept.order, mounted: kept.mounted });
     expect(after.mounted).toEqual(['s1']);
   });
 });
@@ -84,8 +97,14 @@ describe('the height (ch16 S99 to S103)', () => {
     h.store.resize({ size: 1e9 });
     expect(h.snapshot().height).toBe(10_000);
     const before = h.snapshot();
-    expect(h.store.resize({ size: Number.NaN })).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.resize({ size: Number.POSITIVE_INFINITY })).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.resize({ size: Number.NaN })).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.resize({ size: Number.POSITIVE_INFINITY })).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
     expect(h.snapshot()).toBe(before);
   });
 
@@ -98,7 +117,7 @@ describe('the height (ch16 S99 to S103)', () => {
     expect(h.store.resize({ collapse: true })).toEqual({ status: 'noop' });
   });
 
-  it('resetHeight returns to the default (the handle\'s double click and Enter)', () => {
+  it("resetHeight returns to the default (the handle's double click and Enter)", () => {
     const h = boot();
     h.store.resize({ size: 410 });
     expect(h.store.resetHeight()).toEqual({ status: 'done' });
@@ -129,9 +148,14 @@ describe('the tools of the host', () => {
     expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['first', 'late']);
   });
 
-  it('are refused when they are not valid data: no id, no label, no glyph, an id with a colon (that is how a plugin\'s tool id is made)', () => {
+  it("are refused when they are not valid data: no id, no label, no glyph, an id with a colon (that is how a plugin's tool id is made)", () => {
     const h = boot();
-    for (const bad of [tool(''), { ...tool('x'), label: '  ' }, { ...tool('x'), icon: '' }, tool('a:b')]) {
+    for (const bad of [
+      tool(''),
+      { ...tool('x'), label: '  ' },
+      { ...tool('x'), icon: '' },
+      tool('a:b'),
+    ]) {
       expect(h.store.registerTool(bad)).toMatchObject({ status: 'refused', reason: 'invalid' });
     }
 
@@ -148,7 +172,7 @@ describe('the tools of the host', () => {
     expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs']);
   });
 
-  it('a plugin\'s tool cannot be taken over by the host registering its id, and the host\'s cannot be taken by a plugin', () => {
+  it("a plugin's tool cannot be taken over by the host registering its id, and the host's cannot be taken by a plugin", () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('terminal')] } });
     // The plugin's tool is `acme:terminal`: a different id from the host's, so neither replaces the other.
     expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'acme:terminal']);
@@ -162,7 +186,10 @@ describe('the tools of the host', () => {
     expect(h.store.unregisterTool('terminal')).toEqual({ status: 'done' });
     expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['logs']);
     expect(h.store.selectors.sessionIds(h.snapshot(), 'terminal')).toEqual([]);
-    expect(h.store.unregisterTool('terminal')).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.unregisterTool('terminal')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
     h.store.registerTool(tool('terminal', 'Terminal', 10));
     expect(h.store.selectors.sessionIds(h.snapshot(), 'terminal')).toEqual(['s1']);
   });
@@ -209,22 +236,36 @@ describe('the tool on screen', () => {
 });
 
 describe('the tools a plugin brings (PO1: a plugin that is off contributes nothing)', () => {
-  it('are prefixed with the plugin\'s id and owned by it', () => {
+  it("are prefixed with the plugin's id and owned by it", () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('metrics', 'Metrics', 30)] } });
-    expect(h.snapshot().tools['acme:metrics']).toMatchObject({ owner: 'acme', label: 'Metrics', order: 30 });
+    expect(h.snapshot().tools['acme:metrics']).toMatchObject({
+      owner: 'acme',
+      label: 'Metrics',
+      order: 30,
+    });
     expect(h.snapshot().live).toEqual(['acme']);
   });
 
-  it('are withdrawn with the plugin, in the same transaction, and the host\'s stay', () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('metrics', 'Metrics', 30)], beta: [tool('stream', 'Stream', 40)] } });
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'acme:metrics', 'beta:stream']);
+  it("are withdrawn with the plugin, in the same transaction, and the host's stay", () => {
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('metrics', 'Metrics', 30)], beta: [tool('stream', 'Stream', 40)] },
+    });
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'acme:metrics',
+      'beta:stream',
+    ]);
     let told = h.notified();
     h.store.syncPlugins([{ id: 'beta', tools: [tool('stream', 'Stream', 40)] }]);
     expect(h.notified()).toBe(told + 1);
     expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'beta:stream']);
     expect(Object.keys(h.snapshot().tools)).not.toContain('acme:metrics');
     told = h.notified();
-    expect(h.store.syncPlugins([{ id: 'beta', tools: [tool('stream', 'Stream', 40)] }])).toEqual({ status: 'noop' });
+    expect(h.store.syncPlugins([{ id: 'beta', tools: [tool('stream', 'Stream', 40)] }])).toEqual({
+      status: 'noop',
+    });
     expect(h.notified()).toBe(told);
   });
 
@@ -242,7 +283,7 @@ describe('the tools a plugin brings (PO1: a plugin that is off contributes nothi
     expect(h.store.selectors.sessionIds(h.snapshot(), 'acme:metrics')).toEqual(['s1']);
   });
 
-  it('a tool with no valid id or words is left out and the rest of the plugin\'s tools are kept', () => {
+  it("a tool with no valid id or words is left out and the rest of the plugin's tools are kept", () => {
     const h = boot({ plugins: { acme: [tool(''), tool('ok', 'Fine')] } });
     expect(Object.keys(h.snapshot().tools)).toEqual(['acme:ok']);
   });
@@ -272,9 +313,19 @@ describe('the order of the tools of the plugins (R2)', () => {
     expect(after([['second'], ['first', 'second']])).toEqual(WANTED);
   });
 
-  it('keeps the caller\'s order for as long as the plugins are live, and follows it when the caller changes it', () => {
-    expect(after([['first', 'second'], ['second', 'first']])).toEqual(['terminal', 'logs', 'second:streams', 'first:streams']);
-    expect(after([['second', 'first'], ['first', 'second']])).toEqual(WANTED);
+  it("keeps the caller's order for as long as the plugins are live, and follows it when the caller changes it", () => {
+    expect(
+      after([
+        ['first', 'second'],
+        ['second', 'first'],
+      ]),
+    ).toEqual(['terminal', 'logs', 'second:streams', 'first:streams']);
+    expect(
+      after([
+        ['second', 'first'],
+        ['first', 'second'],
+      ]),
+    ).toEqual(WANTED);
   });
 
   it('tells the subscribers when only the order of the plugins changed, and nobody when nothing did', () => {
@@ -289,17 +340,23 @@ describe('the order of the tools of the plugins (R2)', () => {
     expect(h.snapshot().live).toEqual(['second', 'first']);
   });
 
-  it('still orders by the tool\'s own `order` first: a plugin listed later with a lower number leads, and a tool that says none follows every tool that does', () => {
+  it("still orders by the tool's own `order` first: a plugin listed later with a lower number leads, and a tool that says none follows every tool that does", () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.syncPlugins([
       { id: 'first', tools: [tool('streams', 'First', 40)] },
       { id: 'second', tools: [tool('streams', 'Second', 25)] },
       { id: 'third', tools: [tool('streams', 'Third')] },
     ]);
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'second:streams', 'first:streams', 'third:streams']);
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'second:streams',
+      'first:streams',
+      'third:streams',
+    ]);
   });
 
-  it('puts a tool of the host ahead of a plugin\'s tool of the same `order`, whenever the host registered it', () => {
+  it("puts a tool of the host ahead of a plugin's tool of the same `order`, whenever the host registered it", () => {
     const h = boot({ plugins: { acme: [tool('metrics', 'Metrics', 20)] } });
     h.store.registerTool(tool('logs', 'Logs', 20));
     h.store.registerTool(tool('terminal', 'Terminal', 20));
@@ -307,19 +364,37 @@ describe('the order of the tools of the plugins (R2)', () => {
   });
 
   it('puts the tools of one plugin that say the same `order` in the order the plugin lists them, whichever plugin arrived first', () => {
-    const both = (ids: readonly string[]) => ids.map((id) => ({ id, tools: [tool('one', 'One', 40), tool('two', 'Two', 40)] }));
+    const both = (ids: readonly string[]) =>
+      ids.map((id) => ({ id, tools: [tool('one', 'One', 40), tool('two', 'Two', 40)] }));
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.syncPlugins(both(['second']));
     h.store.syncPlugins(both(['first', 'second']));
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'first:one', 'first:two', 'second:one', 'second:two']);
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'first:one',
+      'first:two',
+      'second:one',
+      'second:two',
+    ]);
   });
 
   it('puts the tools of a plugin that brings them in another order on a reload in the new order', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.syncPlugins([{ id: 'acme', tools: [tool('one', 'One', 40), tool('two', 'Two', 40)] }]);
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'acme:one', 'acme:two']);
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'acme:one',
+      'acme:two',
+    ]);
     h.store.syncPlugins([{ id: 'acme', tools: [tool('two', 'Two', 40), tool('one', 'One', 40)] }]);
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'acme:two', 'acme:one']);
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'acme:two',
+      'acme:one',
+    ]);
   });
 
   it('does not move the tool on screen, the tool the user chose or its session when a plugin that sorts before them arrives', () => {
@@ -329,8 +404,16 @@ describe('the order of the tools of the plugins (R2)', () => {
     h.store.activateTool('second:streams');
     h.store.openSession({ tool: 'second:streams', plugin: 'second', title: 'run' });
     const shown = h.store.selectors.shown(h.snapshot());
-    h.store.syncPlugins([{ id: 'first', tools: [streams('First')] }, { id: 'second', tools: [streams('Second')] }]);
-    expect(h.store.selectors.toolIds(h.snapshot())).toEqual(['terminal', 'logs', 'first:streams', 'second:streams']);
+    h.store.syncPlugins([
+      { id: 'first', tools: [streams('First')] },
+      { id: 'second', tools: [streams('Second')] },
+    ]);
+    expect(h.store.selectors.toolIds(h.snapshot())).toEqual([
+      'terminal',
+      'logs',
+      'first:streams',
+      'second:streams',
+    ]);
     expect(h.store.selectors.shown(h.snapshot())).toEqual(shown);
     expect(h.store.selectors.activeTool(h.snapshot())).toBe('second:streams');
     expect(h.store.selectors.sessionIds(h.snapshot(), 'second:streams')).toEqual(['s1']);
@@ -340,10 +423,25 @@ describe('the order of the tools of the plugins (R2)', () => {
 describe('a session', () => {
   it('opens in a tool, starting, with the time it started, and the panel shows it', () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [] } });
-    const opened = h.store.openSession(session('logs', 'acme', 'worker-7d8c6f49b-f8q4m', { scope: 'dev' }));
+    const opened = h.store.openSession(
+      session('logs', 'acme', 'worker-7d8c6f49b-f8q4m', { scope: 'dev' }),
+    );
     expect(opened).toEqual({ status: 'done', id: 's1' });
-    expect(h.snapshot().sessions.s1).toMatchObject({ tool: 'logs', plugin: 'acme', title: 'worker-7d8c6f49b-f8q4m', scope: 'dev', state: 'starting', since: 1_000_000, cause: '' });
-    expect(h.snapshot()).toMatchObject({ open: true, tool: 'logs', active: { logs: 's1' }, mounted: ['s1'] });
+    expect(h.snapshot().sessions.s1).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+      title: 'worker-7d8c6f49b-f8q4m',
+      scope: 'dev',
+      state: 'starting',
+      since: 1_000_000,
+      cause: '',
+    });
+    expect(h.snapshot()).toMatchObject({
+      open: true,
+      tool: 'logs',
+      active: { logs: 's1' },
+      mounted: ['s1'],
+    });
     expect(h.store.selectors.shown(h.snapshot())).toEqual({ tool: 'logs', session: 's1' });
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
@@ -355,7 +453,7 @@ describe('a session', () => {
     expect(h.store.selectors.sessionIds(h.snapshot(), 'terminal')).toEqual(['s1']);
   });
 
-  it('opened with the panel already open on another tool takes that tool\'s place only when it is revealed', () => {
+  it("opened with the panel already open on another tool takes that tool's place only when it is revealed", () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.show({ tool: 'terminal' });
     h.store.openSession(session('logs', 'host', 'build'), { reveal: false });
@@ -368,7 +466,10 @@ describe('a session', () => {
 
   it('in a tool that is not there yet is kept, hidden, and does not open the panel', () => {
     const h = boot({ plugins: { acme: [] } });
-    expect(h.store.openSession(session('logs', 'acme', 'worker'))).toEqual({ status: 'done', id: 's1' });
+    expect(h.store.openSession(session('logs', 'acme', 'worker'))).toEqual({
+      status: 'done',
+      id: 's1',
+    });
     expect(h.snapshot().open).toBe(false);
     expect(h.store.selectors.sessionIds(h.snapshot(), 'logs')).toEqual([]);
     h.store.registerTool(tool('logs', 'Logs', 20));
@@ -378,23 +479,46 @@ describe('a session', () => {
   it('is refused when it is not valid data, or its plugin is not live', () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [] } });
     const before = h.snapshot();
-    expect(h.store.openSession(session('logs', 'acme', '   '))).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.openSession(session('', 'acme', 'x'))).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.openSession(session('logs', '', 'x'))).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.openSession(session('logs', 'acme', 'x', { route: { plugin: 'acme' } }))).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.openSession(session('logs', 'gone', 'x'))).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.openSession(session('logs', 'acme', '   '))).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.openSession(session('', 'acme', 'x'))).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.openSession(session('logs', '', 'x'))).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(
+      h.store.openSession(session('logs', 'acme', 'x', { route: { plugin: 'acme' } })),
+    ).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.openSession(session('logs', 'gone', 'x'))).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
     expect(h.snapshot()).toBe(before);
   });
 
   it('keeps an id it is given, and refuses one that is taken', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    expect(h.store.openSession(session('terminal', 'host', 'a', { id: 'mine' }))).toEqual({ status: 'done', id: 'mine' });
-    expect(h.store.openSession(session('terminal', 'host', 'b', { id: 'mine' }))).toMatchObject({ status: 'refused', reason: 'taken' });
+    expect(h.store.openSession(session('terminal', 'host', 'a', { id: 'mine' }))).toEqual({
+      status: 'done',
+      id: 'mine',
+    });
+    expect(h.store.openSession(session('terminal', 'host', 'b', { id: 'mine' }))).toMatchObject({
+      status: 'refused',
+      reason: 'taken',
+    });
   });
 
   it('never gets an id another session has, even from a generator that repeats', () => {
     let calls = 0;
-    const h = boot({ hostTools: HOST_TOOLS, newId: () => (calls++ < 3 ? 'same' : `fresh${String(calls)}`) });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      newId: () => (calls++ < 3 ? 'same' : `fresh${String(calls)}`),
+    });
     const a = h.store.openSession(session('terminal', 'host', 'a'));
     const b = h.store.openSession(session('terminal', 'host', 'b'));
     expect(a).toEqual({ status: 'done', id: 'same' });
@@ -405,11 +529,17 @@ describe('a session', () => {
   it('keeps its words trimmed and cut at 200 characters, and its route canonical and frozen', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     const route = { plugin: 'acme', contribution: 'item', params: { z: '1', a: '2', empty: '' } };
-    h.store.openSession(session('terminal', 'host', `  ${'x'.repeat(300)}  `, { scope: ' dev ', route }));
+    h.store.openSession(
+      session('terminal', 'host', `  ${'x'.repeat(300)}  `, { scope: ' dev ', route }),
+    );
     const kept = h.snapshot().sessions.s1;
     expect(kept?.title).toBe('x'.repeat(200));
     expect(kept?.scope).toBe('dev');
-    expect(kept?.route).toEqual({ plugin: 'acme', contribution: 'item', params: { a: '2', z: '1' } });
+    expect(kept?.route).toEqual({
+      plugin: 'acme',
+      contribution: 'item',
+      params: { a: '2', z: '1' },
+    });
     expect(Object.keys(kept?.route?.params ?? {})).toEqual(['a', 'z']);
     expect(Object.isFrozen(kept)).toBe(true);
     expect(Object.isFrozen(kept?.route)).toBe(true);
@@ -418,9 +548,16 @@ describe('a session', () => {
 
   it('can open already ended or failed, with its cause (a session that could not start)', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    h.store.openSession(session('terminal', 'host', 'a', { state: 'failed', cause: 'The source did not answer.' }));
-    expect(h.snapshot().sessions.s1).toMatchObject({ state: 'failed', cause: 'The source did not answer.' });
-    h.store.openSession(session('terminal', 'host', 'b', { state: 'running', cause: 'ignored while it runs' }));
+    h.store.openSession(
+      session('terminal', 'host', 'a', { state: 'failed', cause: 'The source did not answer.' }),
+    );
+    expect(h.snapshot().sessions.s1).toMatchObject({
+      state: 'failed',
+      cause: 'The source did not answer.',
+    });
+    h.store.openSession(
+      session('terminal', 'host', 'b', { state: 'running', cause: 'ignored while it runs' }),
+    );
     expect(h.snapshot().sessions.s2).toMatchObject({ state: 'running', cause: '' });
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
@@ -451,9 +588,14 @@ describe('what a session is doing', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'a'), { reveal: false });
     h.store.setSessionState('s1', { state: 'failed', cause: 'Connection refused.' });
-    expect(h.snapshot().sessions.s1).toMatchObject({ state: 'failed', cause: 'Connection refused.' });
+    expect(h.snapshot().sessions.s1).toMatchObject({
+      state: 'failed',
+      cause: 'Connection refused.',
+    });
     h.store.setSessionState('s1', { state: 'failed', cause: 'Connection refused.' });
-    expect(h.store.setSessionState('s1', { state: 'failed', cause: 'Timed out.' })).toEqual({ status: 'done' });
+    expect(h.store.setSessionState('s1', { state: 'failed', cause: 'Timed out.' })).toEqual({
+      status: 'done',
+    });
     expect(h.snapshot().sessions.s1?.cause).toBe('Timed out.');
     h.store.setSessionState('s1', { state: 'starting' });
     expect(h.snapshot().sessions.s1).toMatchObject({ state: 'starting', cause: '' });
@@ -462,7 +604,10 @@ describe('what a session is doing', () => {
 
   it('is refused for a session that is not there', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    expect(h.store.setSessionState('nope', { state: 'running' })).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.setSessionState('nope', { state: 'running' })).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
   });
 
   it('a change of one session leaves every other session record the same object', () => {
@@ -475,10 +620,16 @@ describe('what a session is doing', () => {
   });
 });
 
-describe('retitling a session (the host learns the shell\'s name after the session is open)', () => {
+describe("retitling a session (the host learns the shell's name after the session is open)", () => {
   it('gives the session its new title and changes nothing else of it, in one change that tells every subscriber once', () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [] } });
-    h.store.openSession(session('terminal', 'acme', 'Terminal', { scope: 'dev', state: 'running', route: { plugin: 'acme', contribution: 'item', params: { n: '1' } } }));
+    h.store.openSession(
+      session('terminal', 'acme', 'Terminal', {
+        scope: 'dev',
+        state: 'running',
+        route: { plugin: 'acme', contribution: 'item', params: { n: '1' } },
+      }),
+    );
     h.store.openSession(session('terminal', 'host', 'other'));
     h.tick(5000);
     const before = h.snapshot();
@@ -493,7 +644,16 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
     expect(after.sessions.s1).not.toBe(first);
     expect(Object.isFrozen(after.sessions.s1)).toBe(true);
     // Its state, its time, its place and its choices are as they were: only the title moved.
-    expect(after.sessions.s1).toMatchObject({ id: 's1', tool: 'terminal', plugin: 'acme', scope: 'dev', state: 'running', since: 1_000_000, cause: '', route: { plugin: 'acme', contribution: 'item', params: { n: '1' } } });
+    expect(after.sessions.s1).toMatchObject({
+      id: 's1',
+      tool: 'terminal',
+      plugin: 'acme',
+      scope: 'dev',
+      state: 'running',
+      since: 1_000_000,
+      cause: '',
+      route: { plugin: 'acme', contribution: 'item', params: { n: '1' } },
+    });
     expect(after.sessions.s2).toBe(second);
     expect(after.order).toBe(before.order);
     expect(after.mounted).toBe(before.mounted);
@@ -505,12 +665,19 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
 
   it('keeps the cause and the time of a session that is over, and the session on screen', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    h.store.openSession(session('terminal', 'host', 'Terminal', { state: 'ended', cause: 'The shell exited.' }));
+    h.store.openSession(
+      session('terminal', 'host', 'Terminal', { state: 'ended', cause: 'The shell exited.' }),
+    );
     h.store.openSession(session('terminal', 'host', 'other'));
     h.store.activateSession('s1');
     h.tick(5000);
     expect(h.store.retitleSession('s1', 'bash')).toEqual({ status: 'done' });
-    expect(h.snapshot().sessions.s1).toMatchObject({ title: 'bash', state: 'ended', cause: 'The shell exited.', since: 1_000_000 });
+    expect(h.snapshot().sessions.s1).toMatchObject({
+      title: 'bash',
+      state: 'ended',
+      cause: 'The shell exited.',
+      since: 1_000_000,
+    });
     expect(h.store.selectors.activeSession(h.snapshot(), 'terminal')).toBe('s1');
   });
 
@@ -543,12 +710,31 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
     h.store.openSession(session('terminal', 'host', 'zsh'));
     const before = h.snapshot();
     const told = h.notified();
-    expect(h.store.retitleSession('nope', 'bash')).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.retitleSession('constructor', 'bash')).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.retitleSession('s1', '')).toEqual({ status: 'refused', reason: 'invalid', message: 'A session needs a title.' });
-    expect(h.store.retitleSession('s1', '   ')).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.retitleSession('s1', 42 as unknown as string)).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.retitleSession('s1', undefined as unknown as string)).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.retitleSession('nope', 'bash')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
+    expect(h.store.retitleSession('constructor', 'bash')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
+    expect(h.store.retitleSession('s1', '')).toEqual({
+      status: 'refused',
+      reason: 'invalid',
+      message: 'A session needs a title.',
+    });
+    expect(h.store.retitleSession('s1', '   ')).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.retitleSession('s1', 42 as unknown as string)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.retitleSession('s1', undefined as unknown as string)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
     expect(h.snapshot()).toBe(before);
     expect(h.snapshot().sessions.s1?.title).toBe('zsh');
     expect(h.notified()).toBe(told);
@@ -562,13 +748,22 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
     const before = h.snapshot();
     const told = h.notified();
     expect(held?.held).toBe(true);
-    expect(h.store.retitleSession('s1', 'renamed')).toMatchObject({ status: 'refused', reason: 'held' });
+    expect(h.store.retitleSession('s1', 'renamed')).toMatchObject({
+      status: 'refused',
+      reason: 'held',
+    });
     // The same title is refused too: a held session answers nothing.
-    expect(h.store.retitleSession('s1', 'follows')).toMatchObject({ status: 'refused', reason: 'held' });
+    expect(h.store.retitleSession('s1', 'follows')).toMatchObject({
+      status: 'refused',
+      reason: 'held',
+    });
     expect(h.snapshot()).toBe(before);
     expect(h.notified()).toBe(told);
     h.store.syncPlugins([{ id: 'acme', tools: [] }]);
-    expect(h.store.retitleSession('s1', 'renamed')).toMatchObject({ status: 'refused', reason: 'held' });
+    expect(h.store.retitleSession('s1', 'renamed')).toMatchObject({
+      status: 'refused',
+      reason: 'held',
+    });
     expect(h.snapshot().sessions.s1?.title).toBe('follows');
   });
 
@@ -577,7 +772,11 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
     h.store.openSession(session('terminal', 'host', 'Terminal'));
     h.store.openSession(session('terminal', 'host', 'Terminal'));
     const titles: string[][] = [];
-    h.store.subscribeTo((state) => state.order.map((id) => state.sessions[id]?.title ?? ''), (value) => titles.push(value), (a, b) => a.join() === b.join());
+    h.store.subscribeTo(
+      (state) => state.order.map((id) => state.sessions[id]?.title ?? ''),
+      (value) => titles.push(value),
+      (a, b) => a.join() === b.join(),
+    );
     const told = h.notified();
     h.store.retitleSession('s1', 'zsh');
     expect(h.notified()).toBe(told + 1);
@@ -588,10 +787,14 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
     h.store.retitleSession('s2', 'bash');
     h.store.retitleSession('s2', 'fish');
     expect(h.notified()).toBe(told + 3);
-    expect(titles).toEqual([['zsh', 'Terminal'], ['zsh', 'bash'], ['zsh', 'fish']]);
+    expect(titles).toEqual([
+      ['zsh', 'Terminal'],
+      ['zsh', 'bash'],
+      ['zsh', 'fish'],
+    ]);
   });
 
-  it('moves only the retitled session\'s tab: the record of every other session stays the same object', () => {
+  it("moves only the retitled session's tab: the record of every other session stays the same object", () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'a'));
     h.store.openSession(session('terminal', 'host', 'b'));
@@ -606,7 +809,7 @@ describe('retitling a session (the host learns the shell\'s name after the sessi
   });
 });
 
-describe('naming a session (the person\'s name is theirs: the owner no longer names it)', () => {
+describe("naming a session (the person's name is theirs: the owner no longer names it)", () => {
   it('gives the session the title and pins it: one change, the record says it is theirs, and nothing else about it changes', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'zsh', { scope: 'dev', state: 'running' }));
@@ -618,12 +821,15 @@ describe('naming a session (the person\'s name is theirs: the owner no longer na
     expect(h.store.selectors.sessionItem(h.snapshot(), 's1')?.name).toBe('my build');
   });
 
-  it('refuses the owner\'s naming of a session the person named, and takes the owner\'s naming of one they did not', () => {
+  it("refuses the owner's naming of a session the person named, and takes the owner's naming of one they did not", () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'a'));
     h.store.openSession(session('terminal', 'host', 'b'));
     h.store.renameSession('s1', 'mine');
-    expect(h.store.retitleSession('s1', 'zsh')).toMatchObject({ status: 'refused', reason: 'pinned' });
+    expect(h.store.retitleSession('s1', 'zsh')).toMatchObject({
+      status: 'refused',
+      reason: 'pinned',
+    });
     expect(h.snapshot().sessions.s1?.title).toBe('mine');
     expect(h.store.retitleSession('s2', 'zsh')).toEqual({ status: 'done' });
     expect(h.snapshot().sessions.s2).not.toHaveProperty('titlePinned');
@@ -639,12 +845,21 @@ describe('naming a session (the person\'s name is theirs: the owner no longer na
     expect(h.notified()).toBe(told);
   });
 
-  it('refuses a missing session, an empty title, a title that is not text and a held session, as the owner\'s naming does', () => {
+  it("refuses a missing session, an empty title, a title that is not text and a held session, as the owner's naming does", () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'a'));
-    expect(h.store.renameSession('nope', 'x')).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.renameSession('s1', '   ')).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.renameSession('s1', 5 as unknown as string)).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.renameSession('nope', 'x')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
+    expect(h.store.renameSession('s1', '   ')).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.renameSession('s1', 5 as unknown as string)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
     expect(h.snapshot().sessions.s1).not.toHaveProperty('titlePinned');
   });
 
@@ -656,7 +871,10 @@ describe('naming a session (the person\'s name is theirs: the owner no longer na
     h.store.renameSession('s1', 'a\u001b[31m\nb\u0007\u202ec');
     expect(h.snapshot().sessions.s1?.title).toBe('a[31mbc');
     h.store.openSession(session('terminal', 'host', 'b'));
-    expect(h.store.renameSession('s2', '\u001b\u0007')).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.renameSession('s2', '\u001b\u0007')).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
   });
 
   it('drops control characters from a title the owner gives too', () => {
@@ -721,24 +939,38 @@ describe('closing a session', () => {
   });
 });
 
-describe('reordering a session (the strip\'s order is the user\'s)', () => {
+describe("reordering a session (the strip's order is the user's)", () => {
   function bootStrips() {
     const h = boot({ hostTools: HOST_TOOLS });
-    for (const [tool, title] of [['terminal', 'zsh'], ['logs', 'x'], ['terminal', 'zsh'], ['logs', 'y'], ['terminal', 'bash']] as const) {
+    for (const [tool, title] of [
+      ['terminal', 'zsh'],
+      ['logs', 'x'],
+      ['terminal', 'zsh'],
+      ['logs', 'y'],
+      ['terminal', 'bash'],
+    ] as const) {
       h.store.openSession(session(tool, 'host', title));
     }
 
     return { ...h, strip: (tool: string) => h.store.selectors.sessionIds(h.snapshot(), tool) };
   }
 
-  it('moves a session to an index of its tool\'s strip, leaves the other tool\'s sessions in their places, and the twins renumber in strip order', () => {
+  it("moves a session to an index of its tool's strip, leaves the other tool's sessions in their places, and the twins renumber in strip order", () => {
     const h = bootStrips();
     expect(h.store.reorderSession('s5', 0)).toEqual({ status: 'done' });
     expect(h.strip('terminal')).toEqual(['s5', 's1', 's3']);
     expect(h.strip('logs')).toEqual(['s2', 's4']);
     expect(h.snapshot().order).toEqual(['s5', 's2', 's1', 's4', 's3']);
-    expect(['s5', 's1', 's3'].map((id) => h.store.selectors.sessionItem(h.snapshot(), id)?.name)).toEqual(['bash', 'zsh', 'zsh (2)']);
-    expect(h.store.serialise().sessions.map((one) => one.id)).toEqual(['s5', 's2', 's1', 's4', 's3']);
+    expect(
+      ['s5', 's1', 's3'].map((id) => h.store.selectors.sessionItem(h.snapshot(), id)?.name),
+    ).toEqual(['bash', 'zsh', 'zsh (2)']);
+    expect(h.store.serialise().sessions.map((one) => one.id)).toEqual([
+      's5',
+      's2',
+      's1',
+      's4',
+      's3',
+    ]);
     h.store.reorderSession('s3', 1);
     expect(h.strip('terminal')).toEqual(['s5', 's3', 's1']);
     expect(h.store.selectors.sessionItem(h.snapshot(), 's3')?.name).toBe('zsh');
@@ -759,7 +991,10 @@ describe('reordering a session (the strip\'s order is the user\'s)', () => {
     const before = h.snapshot();
     const told = h.notified();
     expect(h.store.reorderSession('s3', 1)).toEqual({ status: 'noop' });
-    expect(h.store.reorderSession('nope', 0)).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.reorderSession('nope', 0)).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
     expect(h.snapshot()).toBe(before);
     expect(h.notified()).toBe(told);
   });
@@ -796,7 +1031,7 @@ describe('showing a session (a press of the command that opened it, again)', () 
     return h;
   };
 
-  it('opens the panel, puts the session\'s tool on screen and makes it the tool\'s session: what a session the user starts does, for one that is already there', () => {
+  it("opens the panel, puts the session's tool on screen and makes it the tool's session: what a session the user starts does, for one that is already there", () => {
     const h = world();
     h.store.hide();
     expect(h.store.selectors.shown(h.snapshot())).toBeNull();
@@ -806,7 +1041,7 @@ describe('showing a session (a press of the command that opened it, again)', () 
     expect(h.store.selectors.shown(h.snapshot())).toEqual({ tool: 'logs', session: 's1' });
   });
 
-  it('moves the tool and the session on screen from another tool and another session, and leaves the other tool\'s own choice alone', () => {
+  it("moves the tool and the session on screen from another tool and another session, and leaves the other tool's own choice alone", () => {
     const h = world();
     h.store.activateSession('s3');
     h.store.activateSession('s2');
@@ -911,8 +1146,13 @@ describe('the body of a session (docs/ui-next/optimisations.md HLT-32, MNR-X4)',
 describe('a plugin that is unloaded (PO1, S114a)', () => {
   // What PO1 still hides: what a plugin brought into the panel, its own tools and the sessions in them. What it has in a tool of the host stays (A21, below).
   const world = () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('metrics', 'Metrics', 30)], beta: [] } });
-    h.store.openSession(session('acme:metrics', 'acme', 'one', { state: 'ended', cause: 'The run finished.' }));
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('metrics', 'Metrics', 30)], beta: [] },
+    });
+    h.store.openSession(
+      session('acme:metrics', 'acme', 'one', { state: 'ended', cause: 'The run finished.' }),
+    );
     h.store.openSession(session('logs', 'beta', 'two'));
     h.store.openSession(session('logs', 'host', 'mine'));
     h.store.openSession(session('acme:metrics', 'acme', 'run'));
@@ -931,7 +1171,11 @@ describe('a plugin that is unloaded (PO1, S114a)', () => {
     expect(h.snapshot().sessions.s4?.cause).not.toBe('');
     expect(h.snapshot().sessions.s4?.held).toBeUndefined();
     // What had ended on its own keeps its own words and its own time.
-    expect(h.snapshot().sessions.s1).toMatchObject({ state: 'ended', cause: 'The run finished.', since: 1_000_000 });
+    expect(h.snapshot().sessions.s1).toMatchObject({
+      state: 'ended',
+      cause: 'The run finished.',
+      since: 1_000_000,
+    });
     // The session of another plugin and the host's own are not touched.
     expect(h.snapshot().sessions.s2?.state).toBe('starting');
     expect(h.snapshot().sessions.s3?.state).toBe('starting');
@@ -943,7 +1187,10 @@ describe('a plugin that is unloaded (PO1, S114a)', () => {
     expect(h.snapshot().mounted).toEqual(['s1', 's2', 's3', 's4']);
     h.store.syncPlugins([{ id: 'beta', tools: [] }]);
     expect(h.store.selectors.mounted(h.snapshot())).toEqual(['s2', 's3']);
-    h.store.syncPlugins([{ id: 'acme', tools: [tool('metrics', 'Metrics', 30)] }, { id: 'beta', tools: [] }]);
+    h.store.syncPlugins([
+      { id: 'acme', tools: [tool('metrics', 'Metrics', 30)] },
+      { id: 'beta', tools: [] },
+    ]);
     expect(h.store.selectors.mounted(h.snapshot())).not.toContain('s1');
   });
 
@@ -951,7 +1198,10 @@ describe('a plugin that is unloaded (PO1, S114a)', () => {
     const h = world();
     h.store.setSessionState('s4', { state: 'running' });
     h.store.syncPlugins([{ id: 'beta', tools: [] }]);
-    h.store.syncPlugins([{ id: 'acme', tools: [tool('metrics', 'Metrics', 30)] }, { id: 'beta', tools: [] }]);
+    h.store.syncPlugins([
+      { id: 'acme', tools: [tool('metrics', 'Metrics', 30)] },
+      { id: 'beta', tools: [] },
+    ]);
     expect(h.store.selectors.sessionIds(h.snapshot(), 'acme:metrics')).toEqual(['s1', 's4']);
     expect(h.snapshot().sessions.s1).toMatchObject({ state: 'ended', cause: 'The run finished.' });
     expect(h.snapshot().sessions.s4?.state).toBe('ended');
@@ -960,23 +1210,29 @@ describe('a plugin that is unloaded (PO1, S114a)', () => {
   it('cannot open a session while it is off', () => {
     const h = world();
     h.store.syncPlugins([{ id: 'beta', tools: [] }]);
-    expect(h.store.openSession(session('logs', 'acme', 'late'))).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.openSession(session('logs', 'acme', 'late'))).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
   });
 
-  it('puts the panel on the first visible tool when the plugin\'s tool was the one on screen, and back when it returns', () => {
+  it("puts the panel on the first visible tool when the plugin's tool was the one on screen, and back when it returns", () => {
     const h = world();
     h.store.show({ tool: 'acme:metrics' });
     expect(h.store.selectors.activeTool(h.snapshot())).toBe('acme:metrics');
     h.store.syncPlugins([{ id: 'beta', tools: [] }]);
     expect(h.store.selectors.activeTool(h.snapshot())).toBe('terminal');
-    h.store.syncPlugins([{ id: 'acme', tools: [tool('metrics', 'Metrics', 30)] }, { id: 'beta', tools: [] }]);
+    h.store.syncPlugins([
+      { id: 'acme', tools: [tool('metrics', 'Metrics', 30)] },
+      { id: 'beta', tools: [] },
+    ]);
     expect(h.store.selectors.activeTool(h.snapshot())).toBe('acme:metrics');
   });
 });
 
 // A21, the one deviation from PO1 (the lead's ruling of 2026-11-20 widened it): the sessions of a tool of the HOST stay listed and mounted across their plugin's unload, whatever their state, until the user closes
 // their tab. What was running ends with the cause; what had ended or failed is kept AS IT WAS. The lines a person is reading are theirs; the stream is closed (its owner releases the backend session).
-describe('a session of a tool of the host, across its plugin\'s unload (A21: it is held)', () => {
+describe("a session of a tool of the host, across its plugin's unload (A21: it is held)", () => {
   const ACME = [tool('metrics', 'Metrics', 30)];
   /**
    * s1 follows (running), s2 is beta's, s3 is in a tool acme brought, s4 had ended and s5 had failed before the unload, s6 is still connecting: the unload ends s1 and s6 with its cause (the connecting one
@@ -987,14 +1243,22 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     h.store.openSession(session('logs', 'acme', 'follows', { state: 'running' }));
     h.store.openSession(session('logs', 'beta', 'stays', { state: 'running' }));
     h.store.openSession(session('acme:metrics', 'acme', 'plugin tool', { state: 'running' }));
-    h.store.openSession(session('logs', 'acme', 'finished', { state: 'ended', cause: 'The source finished.' }));
-    h.store.openSession(session('logs', 'acme', 'broke', { state: 'failed', cause: 'The source did not answer.' }));
+    h.store.openSession(
+      session('logs', 'acme', 'finished', { state: 'ended', cause: 'The source finished.' }),
+    );
+    h.store.openSession(
+      session('logs', 'acme', 'broke', { state: 'failed', cause: 'The source did not answer.' }),
+    );
     h.store.openSession(session('logs', 'acme', 'connecting'));
     return h;
   };
 
   const unload = (h: Harness) => h.store.syncPlugins([{ id: 'beta', tools: [] }]);
-  const reload = (h: Harness) => h.store.syncPlugins([{ id: 'acme', tools: ACME }, { id: 'beta', tools: [] }]);
+  const reload = (h: Harness) =>
+    h.store.syncPlugins([
+      { id: 'acme', tools: ACME },
+      { id: 'beta', tools: [] },
+    ]);
   const idsOf = (h: Harness) => h.store.selectors.sessionIds(h.snapshot(), 'logs');
 
   it('stays listed, ended with the cause the unload gives and since the unload, and says it is held', () => {
@@ -1002,12 +1266,40 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     h.tick(2000);
     unload(h);
     expect(idsOf(h)).toEqual(['s1', 's2', 's4', 's5', 's6']);
-    expect(h.snapshot().sessions.s1).toEqual(expect.objectContaining({ state: 'ended', cause: UNLOADED_CAUSE, since: 1_002_000, held: true }));
+    expect(h.snapshot().sessions.s1).toEqual(
+      expect.objectContaining({
+        state: 'ended',
+        cause: UNLOADED_CAUSE,
+        since: 1_002_000,
+        held: true,
+      }),
+    );
     // A session that was still connecting had its work ended by the unload as well.
-    expect(h.snapshot().sessions.s6).toEqual(expect.objectContaining({ state: 'ended', cause: UNLOADED_CAUSE, since: 1_002_000, held: true }));
+    expect(h.snapshot().sessions.s6).toEqual(
+      expect.objectContaining({
+        state: 'ended',
+        cause: UNLOADED_CAUSE,
+        since: 1_002_000,
+        held: true,
+      }),
+    );
     // What had ended or failed on its own was not ended by the unload: it stays AS IT WAS, its own words and its own time.
-    expect(h.snapshot().sessions.s4).toEqual(expect.objectContaining({ state: 'ended', cause: 'The source finished.', since: 1_000_000, held: true }));
-    expect(h.snapshot().sessions.s5).toEqual(expect.objectContaining({ state: 'failed', cause: 'The source did not answer.', since: 1_000_000, held: true }));
+    expect(h.snapshot().sessions.s4).toEqual(
+      expect.objectContaining({
+        state: 'ended',
+        cause: 'The source finished.',
+        since: 1_000_000,
+        held: true,
+      }),
+    );
+    expect(h.snapshot().sessions.s5).toEqual(
+      expect.objectContaining({
+        state: 'failed',
+        cause: 'The source did not answer.',
+        since: 1_000_000,
+        held: true,
+      }),
+    );
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
 
@@ -1020,7 +1312,10 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     expect(h.store.selectors.activeSession(h.snapshot(), 'logs')).toBe('s1');
     expect(h.store.selectors.isShown(h.snapshot(), 's1')).toBe(true);
     expect(h.store.selectors.session(h.snapshot(), 's1')).toMatchObject({ held: true });
-    expect(h.store.selectors.sessionItem(h.snapshot(), 's1')).toMatchObject({ state: 'ended', name: 'follows' });
+    expect(h.store.selectors.sessionItem(h.snapshot(), 's1')).toMatchObject({
+      state: 'ended',
+      name: 'follows',
+    });
   });
 
   it('hides only what the plugin brought into the panel (PO1): its own tool and the sessions in it, ended with the cause and not held', () => {
@@ -1032,14 +1327,27 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     expect(h.store.selectors.mounted(h.snapshot())).not.toContain('s3');
   });
 
-  it('keeps a session that had ended or failed on its own exactly as it was: the same words, the same time, its body mounted, and what it says is not the unload\'s', () => {
+  it("keeps a session that had ended or failed on its own exactly as it was: the same words, the same time, its body mounted, and what it says is not the unload's", () => {
     const h = world();
     h.tick(5000);
     unload(h);
-    expect(h.snapshot().sessions.s4).toMatchObject({ state: 'ended', cause: 'The source finished.', since: 1_000_000, held: true });
-    expect(h.snapshot().sessions.s5).toMatchObject({ state: 'failed', cause: 'The source did not answer.', since: 1_000_000, held: true });
+    expect(h.snapshot().sessions.s4).toMatchObject({
+      state: 'ended',
+      cause: 'The source finished.',
+      since: 1_000_000,
+      held: true,
+    });
+    expect(h.snapshot().sessions.s5).toMatchObject({
+      state: 'failed',
+      cause: 'The source did not answer.',
+      since: 1_000_000,
+      held: true,
+    });
     expect(h.store.selectors.mounted(h.snapshot())).toEqual(expect.arrayContaining(['s4', 's5']));
-    expect(h.store.selectors.sessionItem(h.snapshot(), 's5')).toMatchObject({ state: 'failed', name: 'broke' });
+    expect(h.store.selectors.sessionItem(h.snapshot(), 's5')).toMatchObject({
+      state: 'failed',
+      name: 'broke',
+    });
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
 
@@ -1051,7 +1359,7 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     expect(h.snapshot().sessions.s7?.held).toBeUndefined();
   });
 
-  it('is left alone by the plugin\'s return and by its leaving again: it stays what it was, the same record', () => {
+  it("is left alone by the plugin's return and by its leaving again: it stays what it was, the same record", () => {
     const h = world();
     unload(h);
     const held = h.snapshot().sessions.s1;
@@ -1073,7 +1381,10 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     const told = h.notified();
     for (const state of ['starting', 'running', 'ended', 'failed'] as const) {
       for (const cause of [undefined, 'because', '']) {
-        expect(h.store.setSessionState('s1', { state, cause }), `${state} / ${String(cause)}`).toMatchObject({ status: 'refused', reason: 'held' });
+        expect(
+          h.store.setSessionState('s1', { state, cause }),
+          `${state} / ${String(cause)}`,
+        ).toMatchObject({ status: 'refused', reason: 'held' });
       }
     }
 
@@ -1082,17 +1393,27 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     expect(h.notified()).toBe(told);
     // The plugin back does not make it the plugin's to change.
     reload(h);
-    expect(h.store.setSessionState('s1', { state: 'running' })).toMatchObject({ status: 'refused', reason: 'held' });
+    expect(h.store.setSessionState('s1', { state: 'running' })).toMatchObject({
+      status: 'refused',
+      reason: 'held',
+    });
     expect(h.snapshot().sessions.s1?.state).toBe('ended');
     // Its id is taken: nothing can open a session in its place.
-    expect(h.store.openSession(session('logs', 'acme', 'follows', { id: 's1' }))).toMatchObject({ status: 'refused', reason: 'taken' });
+    expect(h.store.openSession(session('logs', 'acme', 'follows', { id: 's1' }))).toMatchObject({
+      status: 'refused',
+      reason: 'taken',
+    });
   });
 
   it('closes like any session: its tab and its body go, the strip passes to the next, and nothing else changes', () => {
     const h = world();
     h.store.activateSession('s1');
     unload(h);
-    expect(h.store.closeSession('s1')).toMatchObject({ status: 'done', closed: 's1', active: 's2' });
+    expect(h.store.closeSession('s1')).toMatchObject({
+      status: 'done',
+      closed: 's1',
+      active: 's2',
+    });
     expect(idsOf(h)).toEqual(['s2', 's4', 's5', 's6']);
     expect(h.snapshot().mounted).toEqual(['s2', 's4', 's5', 's6']);
     expect(h.snapshot().sessions.s1).toBeUndefined();
@@ -1104,7 +1425,10 @@ describe('a session of a tool of the host, across its plugin\'s unload (A21: it 
     const h = world();
     unload(h);
     reload(h);
-    expect(h.store.openSession(session('logs', 'acme', 'follows', { state: 'running' }))).toEqual({ status: 'done', id: 's7' });
+    expect(h.store.openSession(session('logs', 'acme', 'follows', { state: 'running' }))).toEqual({
+      status: 'done',
+      id: 's7',
+    });
     const names = idsOf(h).map((id) => h.store.selectors.sessionItem(h.snapshot(), id)?.name);
     expect(names).toEqual(['follows', 'stays', 'finished', 'broke', 'connecting', 'follows (2)']);
     expect(h.snapshot().sessions.s1).toMatchObject({ state: 'ended', held: true });
@@ -1153,7 +1477,9 @@ describe('twins in a strip (TI1, SCT1)', () => {
       h.store.openSession(session('terminal', 'host', 'zsh'));
     }
 
-    const items = h.store.selectors.sessionIds(h.snapshot(), 'terminal').map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
+    const items = h.store.selectors
+      .sessionIds(h.snapshot(), 'terminal')
+      .map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
     expect(items.map((item) => item?.name)).toEqual(['zsh', 'zsh (2)', 'zsh (3)']);
     expect(items.map((item) => item?.tail)).toEqual(['', ' (2)', ' (3)']);
   });
@@ -1162,7 +1488,9 @@ describe('twins in a strip (TI1, SCT1)', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'zsh', { scope: 'dev' }));
     h.store.openSession(session('terminal', 'host', 'zsh', { scope: 'prod' }));
-    const items = h.store.selectors.sessionIds(h.snapshot(), 'terminal').map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
+    const items = h.store.selectors
+      .sessionIds(h.snapshot(), 'terminal')
+      .map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
     expect(items.map((item) => item?.name)).toEqual(['zsh · dev', 'zsh · prod']);
   });
 
@@ -1178,7 +1506,9 @@ describe('twins in a strip (TI1, SCT1)', () => {
     const h = boot({ hostTools: HOST_TOOLS });
     h.store.openSession(session('terminal', 'host', 'cart-api-ts65slzs4-7x5nx'));
     h.store.openSession(session('terminal', 'host', 'cart-api-ts65slzs4-7x5nx'));
-    const [first, second] = h.store.selectors.sessionIds(h.snapshot(), 'terminal').map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
+    const [first, second] = h.store.selectors
+      .sessionIds(h.snapshot(), 'terminal')
+      .map((id) => h.store.selectors.sessionItem(h.snapshot(), id));
     expect(first?.head + (first?.tail ?? '')).toBe('cart-api-ts65slzs4-7x5nx');
     expect(first?.tail.length).toBeGreaterThan(0);
     expect(second?.tail.endsWith(' (2)')).toBe(true);
@@ -1248,7 +1578,9 @@ describe('what each part of the panel subscribes to', () => {
   it('a hidden session has no item, no record and no place in any list', () => {
     const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('metrics', 'Metrics', 30)] } });
     // A session in a tool the plugin brought leaves with it (PO1); what it has in a tool of the host stays (A21).
-    h.store.openSession(session('acme:metrics', 'acme', 'one', { state: 'ended', cause: 'The run finished.' }));
+    h.store.openSession(
+      session('acme:metrics', 'acme', 'one', { state: 'ended', cause: 'The run finished.' }),
+    );
     h.store.syncPlugins([]);
     expect(h.store.selectors.sessionItem(h.snapshot(), 's1')).toBeUndefined();
     expect(h.store.selectors.session(h.snapshot(), 's1')).toBeUndefined();
@@ -1264,13 +1596,19 @@ describe('ids that every object already has a member for', () => {
   it('are free ids: a session named so opens, shows, and is found again', () => {
     for (const name of NAMES) {
       const h = boot({ hostTools: HOST_TOOLS });
-      expect(h.store.openSession(session('terminal', 'host', 'zsh', { id: name })), name).toEqual({ status: 'done', id: name });
+      expect(h.store.openSession(session('terminal', 'host', 'zsh', { id: name })), name).toEqual({
+        status: 'done',
+        id: name,
+      });
       expect(Object.keys(h.snapshot().sessions), name).toEqual([name]);
       expect(h.store.selectors.sessionIds(h.snapshot(), 'terminal'), name).toEqual([name]);
       expect(h.store.selectors.session(h.snapshot(), name)?.title, name).toBe('zsh');
       expect(h.store.selectors.activeSession(h.snapshot(), 'terminal'), name).toBe(name);
       expect(checkInvariants(h.snapshot()), name).toEqual([]);
-      expect(h.store.openSession(session('terminal', 'host', 'again', { id: name })), name).toMatchObject({ status: 'refused', reason: 'taken' });
+      expect(
+        h.store.openSession(session('terminal', 'host', 'again', { id: name })),
+        name,
+      ).toMatchObject({ status: 'refused', reason: 'taken' });
     }
   });
 
@@ -1278,9 +1616,18 @@ describe('ids that every object already has a member for', () => {
     for (const name of NAMES) {
       const h = boot({ hostTools: HOST_TOOLS });
       const before = h.snapshot();
-      expect(h.store.setSessionState(name, { state: 'running' }), name).toMatchObject({ status: 'refused', reason: 'missing' });
-      expect(h.store.closeSession(name), name).toMatchObject({ status: 'refused', reason: 'missing' });
-      expect(h.store.activateSession(name), name).toMatchObject({ status: 'refused', reason: 'missing' });
+      expect(h.store.setSessionState(name, { state: 'running' }), name).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
+      expect(h.store.closeSession(name), name).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
+      expect(h.store.activateSession(name), name).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
       expect(h.store.selectors.session(before, name), name).toBeUndefined();
       expect(h.store.selectors.sessionItem(before, name), name).toBeUndefined();
       expect(h.snapshot(), name).toBe(before);
@@ -1291,8 +1638,14 @@ describe('ids that every object already has a member for', () => {
     for (const name of NAMES) {
       const h = boot({ hostTools: [tool('terminal', 'Terminal')] });
       const before = h.snapshot();
-      expect(h.store.activateTool(name), name).toMatchObject({ status: 'refused', reason: 'missing' });
-      expect(h.store.unregisterTool(name), name).toMatchObject({ status: 'refused', reason: 'missing' });
+      expect(h.store.activateTool(name), name).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
+      expect(h.store.unregisterTool(name), name).toMatchObject({
+        status: 'refused',
+        reason: 'missing',
+      });
       expect(h.snapshot(), name).toBe(before);
       expect(h.store.registerTool(tool(name, 'Words')), name).toEqual({ status: 'done' });
       expect(h.store.registerTool(tool('logs', 'Logs')), name).toEqual({ status: 'done' });
@@ -1303,7 +1656,7 @@ describe('ids that every object already has a member for', () => {
     }
   });
 
-  it('a session in a tool named so is the tool\'s session on screen, and closing it leaves the tool\'s choice clean', () => {
+  it("a session in a tool named so is the tool's session on screen, and closing it leaves the tool's choice clean", () => {
     const h = boot({ hostTools: [tool('constructor', 'Words'), tool('__proto__', 'Other')] });
     h.store.openSession(session('constructor', 'host', 'a', { id: 'a' }));
     h.store.openSession(session('__proto__', 'host', 'b', { id: 'b' }));
@@ -1328,10 +1681,12 @@ describe('identifiers longer than the words the model cuts', () => {
     expect(h.store.selectors.shown(h.snapshot())).toEqual({ tool: id, session: 's1' });
   });
 
-  it('a session of a live plugin with a 250 character id shows, and is ended and held when the plugin leaves (its tool is the host\'s: A21)', () => {
+  it("a session of a live plugin with a 250 character id shows, and is ended and held when the plugin leaves (its tool is the host's: A21)", () => {
     const plugin = `plugin-${'p'.repeat(243)}`;
     const h = boot({ hostTools: HOST_TOOLS, plugins: { [plugin]: [] } });
-    expect(h.store.openSession(session('terminal', plugin, 'zsh', { state: 'running' }))).toMatchObject({ status: 'done' });
+    expect(
+      h.store.openSession(session('terminal', plugin, 'zsh', { state: 'running' })),
+    ).toMatchObject({ status: 'done' });
     expect(h.snapshot().sessions.s1?.plugin).toBe(plugin);
     expect(h.store.selectors.session(h.snapshot(), 's1')?.plugin).toBe(plugin);
     h.store.syncPlugins([]);
@@ -1343,7 +1698,9 @@ describe('identifiers longer than the words the model cuts', () => {
   it('a session of a live plugin with a 250 character id, in a tool that plugin brought, is ended and hidden with the plugin (PO1)', () => {
     const plugin = `plugin-${'p'.repeat(243)}`;
     const h = boot({ hostTools: HOST_TOOLS, plugins: { [plugin]: [tool('metrics')] } });
-    expect(h.store.openSession(session(`${plugin}:metrics`, plugin, 'run', { state: 'running' }))).toMatchObject({ status: 'done' });
+    expect(
+      h.store.openSession(session(`${plugin}:metrics`, plugin, 'run', { state: 'running' })),
+    ).toMatchObject({ status: 'done' });
     h.store.syncPlugins([]);
     expect(h.store.selectors.session(h.snapshot(), 's1')).toBeUndefined();
     expect(h.snapshot().sessions.s1?.state).toBe('ended');
@@ -1352,10 +1709,15 @@ describe('identifiers longer than the words the model cuts', () => {
 
   it('are still trimmed, as the registry trims them, and still refused when they are empty', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    expect(h.store.openSession(session('  terminal ', 'host', 'zsh'))).toMatchObject({ status: 'done' });
+    expect(h.store.openSession(session('  terminal ', 'host', 'zsh'))).toMatchObject({
+      status: 'done',
+    });
     expect(h.snapshot().sessions.s1?.tool).toBe('terminal');
     expect(h.store.selectors.sessionIds(h.snapshot(), 'terminal')).toEqual(['s1']);
-    expect(h.store.openSession(session('   ', 'host', 'zsh'))).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.openSession(session('   ', 'host', 'zsh'))).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
   });
 });
 
@@ -1440,19 +1802,43 @@ describe('a tool that arrives after the panel was opened', () => {
 describe('a session id that is reused in another tool (CodeRabbit, selectors.ts:48)', () => {
   it('answers with the tool the id belongs to now, though the item the last read kept says the same in everything else', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    h.store.openSession({ tool: 'terminal', plugin: 'host', title: 'shared', id: 'x', state: 'running' });
+    h.store.openSession({
+      tool: 'terminal',
+      plugin: 'host',
+      title: 'shared',
+      id: 'x',
+      state: 'running',
+    });
     expect(h.store.selectors.sessionItem(h.snapshot(), 'x')?.tool).toBe('terminal');
     // Closed and opened again under the same id in the other tool, with no read in between: the same title, scope, state and time.
     h.store.closeSession('x');
-    h.store.openSession({ tool: 'logs', plugin: 'host', title: 'shared', id: 'x', state: 'running' });
+    h.store.openSession({
+      tool: 'logs',
+      plugin: 'host',
+      title: 'shared',
+      id: 'x',
+      state: 'running',
+    });
     expect(h.store.selectors.sessionItem(h.snapshot(), 'x')?.tool).toBe('logs');
   });
 
   it('still keeps the item itself while nothing about it changed', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    h.store.openSession({ tool: 'terminal', plugin: 'host', title: 'shared', id: 'x', state: 'running' });
+    h.store.openSession({
+      tool: 'terminal',
+      plugin: 'host',
+      title: 'shared',
+      id: 'x',
+      state: 'running',
+    });
     const before = h.store.selectors.sessionItem(h.snapshot(), 'x');
-    h.store.openSession({ tool: 'terminal', plugin: 'host', title: 'other', id: 'y', state: 'running' });
+    h.store.openSession({
+      tool: 'terminal',
+      plugin: 'host',
+      title: 'other',
+      id: 'y',
+      state: 'running',
+    });
     expect(h.store.selectors.sessionItem(h.snapshot(), 'x')).toBe(before);
   });
 });
@@ -1495,7 +1881,9 @@ describe('undoing a name (an empty name clears the pin)', () => {
     h.store.renameSession('s1', '\u{1F468}\u200d\u{1F469}');
     expect(h.snapshot().sessions.s1?.title).toBe('\u{1F468}\u200d\u{1F469}');
     h.store.renameSession('s1', '\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633');
-    expect(h.snapshot().sessions.s1?.title).toBe('\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633');
+    expect(h.snapshot().sessions.s1?.title).toBe(
+      '\u0641\u0627\u0631\u0633\u06cc\u200c\u0646\u0648\u06cc\u0633',
+    );
     expect(h.store.retitleSession('s1', '\u200b')).toMatchObject({ status: 'refused' });
   });
 });

@@ -5,7 +5,19 @@ import { line } from '../../core/notices/text';
 // the log view is made for: it keeps its colours (the view paints them) and is only bounded (`lineOf`).
 
 /** How much of each text a card, a row of the problem list and a line of output can hold. */
-export const BOUNDS = Object.freeze({ id: 128, name: 200, version: 64, path: 1024, address: 128, stage: 64, sentence: 480, message: 1000, location: 400, tool: 32, output: 16_384 });
+export const BOUNDS = Object.freeze({
+  id: 128,
+  name: 200,
+  version: 64,
+  path: 1024,
+  address: 128,
+  stage: 64,
+  sentence: 480,
+  message: 1000,
+  location: 400,
+  tool: 32,
+  output: 16_384,
+});
 
 /** The most problems the page keeps for a plugin: the host orders them, errors first, and says how many there are in all. */
 export const MAX_PROBLEMS = 500;
@@ -27,7 +39,13 @@ export function instantOf(value: unknown): number | undefined {
 }
 
 /** A number the host promises to be a whole count, or `fallback`. */
-export const countOf = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback);
+export const countOf = (value: unknown, fallback = 0): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 
 /** A line of output as it was written, with its colours, cut at `BOUNDS.output` characters; empty for anything that is not text. Not cleaned: the log view draws what it is given as text, and paints the escapes it knows. */
-export const lineOf = (value: unknown): string => (typeof value === 'string' ? (value.length > BOUNDS.output ? value.slice(0, BOUNDS.output) : value) : '');
+export const lineOf = (value: unknown): string =>
+  typeof value === 'string'
+    ? value.length > BOUNDS.output
+      ? value.slice(0, BOUNDS.output)
+      : value
+    : '';

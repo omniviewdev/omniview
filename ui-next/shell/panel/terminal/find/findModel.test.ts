@@ -1,20 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import type { FindState } from '../engine';
 import { keyOf, type KeyEventLike } from '../keys';
-import { barKeyOf, canSearch, countText, FIND_FLAGS, INITIAL_FIND, isValid, optionsOf, toggled, withQuery, type FindInput } from './findModel';
+import {
+  barKeyOf,
+  canSearch,
+  countText,
+  FIND_FLAGS,
+  INITIAL_FIND,
+  isValid,
+  optionsOf,
+  toggled,
+  withQuery,
+  type FindInput,
+} from './findModel';
 
 // The find bar's rules with no DOM: what the bar holds (the query and the three switches), the guard that keeps a pattern the engine cannot read from reaching it, the words of the count lane, and which keys the bar
 // itself takes (Escape, Enter, the keys that step a find, and the find chord itself).
 
 const input = (over: Partial<FindInput> = {}): FindInput => ({ ...INITIAL_FIND, ...over });
-const state = (index: number, count: number, capped = false): FindState => ({ index, count, capped });
+const state = (index: number, count: number, capped = false): FindState => ({
+  index,
+  count,
+  capped,
+});
 
 describe('what the bar holds', () => {
   it('starts with no query and every switch off', () => {
-    expect(INITIAL_FIND).toEqual({ query: '', caseSensitive: false, regex: false, wholeWord: false });
+    expect(INITIAL_FIND).toEqual({
+      query: '',
+      caseSensitive: false,
+      regex: false,
+      wholeWord: false,
+    });
   });
 
-  it('names the three switches by the engine\'s own option names, in the order the bar draws them: case, regular expression, whole word', () => {
+  it("names the three switches by the engine's own option names, in the order the bar draws them: case, regular expression, whole word", () => {
     expect(FIND_FLAGS).toEqual(['caseSensitive', 'regex', 'wholeWord']);
   });
 
@@ -41,8 +61,16 @@ describe('what the bar holds', () => {
   });
 
   it('gives the engine its three options and not the query: the engine is given the query beside them', () => {
-    expect(optionsOf(input({ query: 'zz', caseSensitive: true, wholeWord: true }))).toEqual({ caseSensitive: true, regex: false, wholeWord: true });
-    expect(Object.keys(optionsOf(input({ query: 'zz' }))).sort()).toEqual(['caseSensitive', 'regex', 'wholeWord']);
+    expect(optionsOf(input({ query: 'zz', caseSensitive: true, wholeWord: true }))).toEqual({
+      caseSensitive: true,
+      regex: false,
+      wholeWord: true,
+    });
+    expect(Object.keys(optionsOf(input({ query: 'zz' }))).sort()).toEqual([
+      'caseSensitive',
+      'regex',
+      'wholeWord',
+    ]);
   });
 });
 
@@ -53,11 +81,42 @@ describe('the guard: a pattern the engine cannot read never reaches it', () => {
     }
   });
 
-  it.each(['a', 'a|b', '^foo$', '\\d+', '[a-z]+', '(a)(b)', 'a{2,3}', '.*', '\\bword\\b', '(?<name>x)', '(?:x)', 'x*?', '\\p{L}', ']', '{', '\\u{61}'])('accepts the pattern %j with the switch on', (query) => {
+  it.each([
+    'a',
+    'a|b',
+    '^foo$',
+    '\\d+',
+    '[a-z]+',
+    '(a)(b)',
+    'a{2,3}',
+    '.*',
+    '\\bword\\b',
+    '(?<name>x)',
+    '(?:x)',
+    'x*?',
+    '\\p{L}',
+    ']',
+    '{',
+    '\\u{61}',
+  ])('accepts the pattern %j with the switch on', (query) => {
     expect(isValid(input({ query, regex: true }))).toBe(true);
   });
 
-  it.each(['(', ')', '[', 'a{2,1}', '*a', '+', '?', '\\', '(?<n>a)(?<n>b)', '(?<', '[b-a]', 'a**', '(?<1a>x)'])('rejects the pattern %j with the switch on', (query) => {
+  it.each([
+    '(',
+    ')',
+    '[',
+    'a{2,1}',
+    '*a',
+    '+',
+    '?',
+    '\\',
+    '(?<n>a)(?<n>b)',
+    '(?<',
+    '[b-a]',
+    'a**',
+    '(?<1a>x)',
+  ])('rejects the pattern %j with the switch on', (query) => {
     expect(isValid(input({ query, regex: true }))).toBe(false);
   });
 
@@ -69,7 +128,9 @@ describe('the guard: a pattern the engine cannot read never reaches it', () => {
   it('judges the query the other switches leave as it is: case and whole word change what matches, not whether the pattern parses', () => {
     expect(isValid(input({ query: '(', regex: true, caseSensitive: true }))).toBe(false);
     expect(isValid(input({ query: '(', regex: true, wholeWord: true }))).toBe(false);
-    expect(isValid(input({ query: 'a+', regex: true, caseSensitive: true, wholeWord: true }))).toBe(true);
+    expect(isValid(input({ query: 'a+', regex: true, caseSensitive: true, wholeWord: true }))).toBe(
+      true,
+    );
   });
 
   it('can be searched when there is a query and it is valid, and not otherwise', () => {
@@ -168,7 +229,11 @@ describe('the words of the count lane when the search cannot be had', () => {
 
   // The lane is 100 px wide at the text size of 12 px and cuts what does not fit with an ellipsis. "Invalid pattern" is the longest of the words the lane was drawn for (about 80 px); "Unavailable" is about 68 px.
   it('keeps every word that is not a count within the length of "Invalid pattern": a longer one would be cut by the lane\'s ellipsis', () => {
-    const words = [countText(undefined, false, '(', false), countText(undefined, true, 'a', true), countText(state(-1, 0), true, 'a')];
+    const words = [
+      countText(undefined, false, '(', false),
+      countText(undefined, true, 'a', true),
+      countText(state(-1, 0), true, 'a'),
+    ];
     expect(words).toEqual(['Invalid pattern', 'Unavailable', 'No results']);
     for (const word of words) {
       expect(word.length, word).toBeLessThanOrEqual('Invalid pattern'.length);
@@ -176,8 +241,17 @@ describe('the words of the count lane when the search cannot be had', () => {
   });
 });
 
-const key = (name: string, init: Partial<KeyEventLike> = {}): KeyEventLike => ({ key: name, code: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init });
-const letter = (name: string, init: Partial<KeyEventLike> = {}): KeyEventLike => key(name.toLowerCase(), { code: `Key${name.toUpperCase()}`, ...init });
+const key = (name: string, init: Partial<KeyEventLike> = {}): KeyEventLike => ({
+  key: name,
+  code: name,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...init,
+});
+const letter = (name: string, init: Partial<KeyEventLike> = {}): KeyEventLike =>
+  key(name.toLowerCase(), { code: `Key${name.toUpperCase()}`, ...init });
 const PLATFORMS = ['mac', 'other'] as const;
 
 describe('the keys the bar takes', () => {
@@ -188,15 +262,20 @@ describe('the keys the bar takes', () => {
     });
 
     it('closes on Shift Escape too (VS Code does), and not on an Escape with Control, Alt or Command, which are chords of something else', () => {
-      expect(barKeyOf(key('Escape', { shiftKey: true }), platform, true)).toEqual({ kind: 'close' });
+      expect(barKeyOf(key('Escape', { shiftKey: true }), platform, true)).toEqual({
+        kind: 'close',
+      });
       expect(barKeyOf(key('Escape', { ctrlKey: true }), platform, true)).toBeUndefined();
       expect(barKeyOf(key('Escape', { altKey: true }), platform, true)).toBeUndefined();
       expect(barKeyOf(key('Escape', { metaKey: true }), platform, true)).toBeUndefined();
     });
 
-    it('steps forward on Enter and back on Shift Enter in the field: the Logs find bar and the design mock do, where VS Code\'s terminal binds them the other way round', () => {
+    it("steps forward on Enter and back on Shift Enter in the field: the Logs find bar and the design mock do, where VS Code's terminal binds them the other way round", () => {
       expect(barKeyOf(key('Enter'), platform, true)).toEqual({ kind: 'step', direction: 'next' });
-      expect(barKeyOf(key('Enter', { shiftKey: true }), platform, true)).toEqual({ kind: 'step', direction: 'previous' });
+      expect(barKeyOf(key('Enter', { shiftKey: true }), platform, true)).toEqual({
+        kind: 'step',
+        direction: 'previous',
+      });
     });
 
     it('leaves Enter on a button to the button: it presses it, and the press steps', () => {
@@ -213,8 +292,14 @@ describe('the keys the bar takes', () => {
     it('steps on F3 and Shift F3, in the field and on a button', () => {
       expect(barKeyOf(key('F3'), platform, true)).toEqual({ kind: 'step', direction: 'next' });
       expect(barKeyOf(key('F3'), platform, false)).toEqual({ kind: 'step', direction: 'next' });
-      expect(barKeyOf(key('F3', { shiftKey: true }), platform, true)).toEqual({ kind: 'step', direction: 'previous' });
-      expect(barKeyOf(key('F3', { shiftKey: true }), platform, false)).toEqual({ kind: 'step', direction: 'previous' });
+      expect(barKeyOf(key('F3', { shiftKey: true }), platform, true)).toEqual({
+        kind: 'step',
+        direction: 'previous',
+      });
+      expect(barKeyOf(key('F3', { shiftKey: true }), platform, false)).toEqual({
+        kind: 'step',
+        direction: 'previous',
+      });
     });
 
     it('lets go of keys that are for typing, for the page, or for a text input', () => {
@@ -235,9 +320,18 @@ describe('the keys the bar takes', () => {
   });
 
   it('steps on Command G and Command Shift G on a Mac, as the terminal does', () => {
-    expect(barKeyOf(letter('g', { metaKey: true }), 'mac', true)).toEqual({ kind: 'step', direction: 'next' });
-    expect(barKeyOf(letter('g', { metaKey: true }), 'mac', false)).toEqual({ kind: 'step', direction: 'next' });
-    expect(barKeyOf(letter('g', { metaKey: true, shiftKey: true }), 'mac', true)).toEqual({ kind: 'step', direction: 'previous' });
+    expect(barKeyOf(letter('g', { metaKey: true }), 'mac', true)).toEqual({
+      kind: 'step',
+      direction: 'next',
+    });
+    expect(barKeyOf(letter('g', { metaKey: true }), 'mac', false)).toEqual({
+      kind: 'step',
+      direction: 'next',
+    });
+    expect(barKeyOf(letter('g', { metaKey: true, shiftKey: true }), 'mac', true)).toEqual({
+      kind: 'step',
+      direction: 'previous',
+    });
   });
 
   it('does not take Command G with Option or Control on a Mac, nor a G with no Command', () => {
@@ -247,7 +341,7 @@ describe('the keys the bar takes', () => {
     expect(barKeyOf(letter('g'), 'mac', true)).toBeUndefined();
   });
 
-  it('does not take Control G or Command G on Windows and Linux: Control G is the shell\'s and Command is the window\'s there', () => {
+  it("does not take Control G or Command G on Windows and Linux: Control G is the shell's and Command is the window's there", () => {
     expect(barKeyOf(letter('g', { ctrlKey: true }), 'other', true)).toBeUndefined();
     expect(barKeyOf(letter('g', { ctrlKey: true, shiftKey: true }), 'other', true)).toBeUndefined();
     expect(barKeyOf(letter('g', { metaKey: true }), 'other', true)).toBeUndefined();
@@ -273,11 +367,15 @@ describe('the find chord in the bar', () => {
   it('is Control F and Control Shift F on Windows and Linux (VS Code and JetBrains bind the first, the written spec the second), in the field and on a button', () => {
     expect(barKeyOf(letter('f', { ctrlKey: true }), 'other', true)).toEqual({ kind: 'find' });
     expect(barKeyOf(letter('f', { ctrlKey: true }), 'other', false)).toEqual({ kind: 'find' });
-    expect(barKeyOf(letter('f', { ctrlKey: true, shiftKey: true }), 'other', true)).toEqual({ kind: 'find' });
-    expect(barKeyOf(letter('f', { ctrlKey: true, shiftKey: true }), 'other', false)).toEqual({ kind: 'find' });
+    expect(barKeyOf(letter('f', { ctrlKey: true, shiftKey: true }), 'other', true)).toEqual({
+      kind: 'find',
+    });
+    expect(barKeyOf(letter('f', { ctrlKey: true, shiftKey: true }), 'other', false)).toEqual({
+      kind: 'find',
+    });
   });
 
-  it('is not Control F on a Mac (the field\'s own move of the cursor), nor Command F on Windows and Linux (the window\'s), nor an F with Option', () => {
+  it("is not Control F on a Mac (the field's own move of the cursor), nor Command F on Windows and Linux (the window's), nor an F with Option", () => {
     expect(barKeyOf(letter('f', { ctrlKey: true }), 'mac', true)).toBeUndefined();
     expect(barKeyOf(letter('f', { metaKey: true }), 'other', true)).toBeUndefined();
     expect(barKeyOf(letter('f', { metaKey: true, altKey: true }), 'mac', true)).toBeUndefined();
@@ -287,16 +385,28 @@ describe('the find chord in the bar', () => {
   });
 
   it('leaves an F that an input method is composing to the input method', () => {
-    expect(barKeyOf(letter('f', { metaKey: true, isComposing: true }), 'mac', true)).toBeUndefined();
+    expect(
+      barKeyOf(letter('f', { metaKey: true, isComposing: true }), 'mac', true),
+    ).toBeUndefined();
     expect(barKeyOf(letter('f', { ctrlKey: true, keyCode: 229 }), 'other', true)).toBeUndefined();
   });
 
   // The bar and the terminal must never disagree about what the chord is: over every combination of the four modifiers, on both platforms, the bar takes the F exactly when the terminal's classifier calls it `find`.
-  it.each(PLATFORMS)('is what the terminal\'s own key rules call a find, for every combination of the modifiers, on %s', (platform) => {
-    for (let bits = 0; bits < 16; bits += 1) {
-      const modifiers = { metaKey: (bits & 1) !== 0, ctrlKey: (bits & 2) !== 0, altKey: (bits & 4) !== 0, shiftKey: (bits & 8) !== 0 };
-      const event = letter('f', modifiers);
-      expect(barKeyOf(event, platform, true)?.kind === 'find', JSON.stringify(modifiers)).toBe(keyOf(event, platform, false) === 'find');
-    }
-  });
+  it.each(PLATFORMS)(
+    "is what the terminal's own key rules call a find, for every combination of the modifiers, on %s",
+    (platform) => {
+      for (let bits = 0; bits < 16; bits += 1) {
+        const modifiers = {
+          metaKey: (bits & 1) !== 0,
+          ctrlKey: (bits & 2) !== 0,
+          altKey: (bits & 4) !== 0,
+          shiftKey: (bits & 8) !== 0,
+        };
+        const event = letter('f', modifiers);
+        expect(barKeyOf(event, platform, true)?.kind === 'find', JSON.stringify(modifiers)).toBe(
+          keyOf(event, platform, false) === 'find',
+        );
+      }
+    },
+  );
 });

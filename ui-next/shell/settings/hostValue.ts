@@ -22,9 +22,11 @@ export type HostValueOptions<T> = {
 };
 
 export function createHostValue<T>(options: HostValueOptions<T>): HostValue<T> {
-  const warn = options.warn ?? ((message: string, error: unknown): void => {
-    console.warn(message, error);
-  });
+  const warn =
+    options.warn ??
+    ((message: string, error: unknown): void => {
+      console.warn(message, error);
+    });
   let current = options.read(undefined);
 
   const start = (): (() => void) => {
@@ -54,11 +56,13 @@ export function createHostValue<T>(options: HostValueOptions<T>): HostValue<T> {
           return;
         }
 
-        stops.push(settings.onChanged((change) => {
-          if (touches(change, options.category)) {
-            void ask(settings);
-          }
-        }));
+        stops.push(
+          settings.onChanged((change) => {
+            if (touches(change, options.category)) {
+              void ask(settings);
+            }
+          }),
+        );
         const reconnect = settings.onReconnect?.(() => {
           void ask(settings);
         });

@@ -1,5 +1,8 @@
 import { Chip, ConfirmDialog, Text } from '@omniviewdev/kit';
-import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
+import type {
+  GraphHistoryConnectionOlderDetails,
+  GraphHistoryOlderDetails,
+} from '@omniviewdev/runtime/models';
 import { CHOICE } from './historyWords';
 import styles from './OlderDetailsChoice.module.css';
 
@@ -26,7 +29,15 @@ export type OlderDetailsChoiceProps = {
   readonly onCancel: () => void;
 };
 
-export function OlderDetailsChoice({ choice, connection, shared, saving, error, onConfirm, onCancel }: OlderDetailsChoiceProps) {
+export function OlderDetailsChoice({
+  choice,
+  connection,
+  shared,
+  saving,
+  error,
+  onConfirm,
+  onCancel,
+}: OlderDetailsChoiceProps) {
   const words = CHOICE[choice.kind];
   const removed = choice.types.reduce((sum, { removed: n }) => sum + n, 0);
   // Stopping a removal that has removed nothing has nothing that stays removed to say.
@@ -45,7 +56,11 @@ export function OlderDetailsChoice({ choice, connection, shared, saving, error, 
               {stays}
             </Text>
           )}
-          <div className={styles.chips} role="group" aria-label={choice.types.map(({ name }) => name).join(', ')}>
+          <div
+            className={styles.chips}
+            role="group"
+            aria-label={choice.types.map(({ name }) => name).join(', ')}
+          >
             {choice.types.map(({ type, name }) => (
               <Chip key={type} icon="shield" tone="neutral">
                 {name}

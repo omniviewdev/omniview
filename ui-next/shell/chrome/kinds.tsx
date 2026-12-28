@@ -60,10 +60,29 @@ function TopFace({ face }: { readonly face: ChromeFace }) {
 }
 
 const STATUS: BarKind = {
-  placement: 'status-bar', toolbar: 'Status items', region: 'Status bar', floor: PATH_FLOOR, glyph: 16, iconOnly: false, group: styles.group, slot: styles.slot, item: styles.item, Face: StatusFace,
+  placement: 'status-bar',
+  toolbar: 'Status items',
+  region: 'Status bar',
+  floor: PATH_FLOOR,
+  glyph: 16,
+  iconOnly: false,
+  group: styles.group,
+  slot: styles.slot,
+  item: styles.item,
+  Face: StatusFace,
 };
 const TOP: BarKind = {
-  placement: 'top-bar', toolbar: 'Top bar items', region: 'Top bar', floor: LANE_KEEP, most: TOP_SHOWN, glyph: 20, iconOnly: true, group: `${styles.group} ${styles.topGroup}`, slot: styles.topSlot, item: styles.topItem, Face: TopFace,
+  placement: 'top-bar',
+  toolbar: 'Top bar items',
+  region: 'Top bar',
+  floor: LANE_KEEP,
+  most: TOP_SHOWN,
+  glyph: 20,
+  iconOnly: true,
+  group: `${styles.group} ${styles.topGroup}`,
+  slot: styles.topSlot,
+  item: styles.topItem,
+  Face: TopFace,
 };
 
 /** The component the host seats in the status bar. */

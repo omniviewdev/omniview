@@ -52,7 +52,10 @@ import type { Activity, Bell, Counts } from './types';
 // once a frame (`TIMING.frame`): the first change of a quiet moment at once, the rest together at its end. `getSnapshot` is always current, before anybody is told.
 
 /** What `restoreNotices` read, handed to the store to start from. */
-export type Restored = { readonly records: readonly PersistedRecord[]; readonly muted: Readonly<Record<string, number>> };
+export type Restored = {
+  readonly records: readonly PersistedRecord[];
+  readonly muted: Readonly<Record<string, number>>;
+};
 
 export type NoticesOptions = NoticesSeam & {
   /** The history to start with: what `restoreNotices` read. */
@@ -64,7 +67,9 @@ export type NoticesOptions = NoticesSeam & {
   /** Hears every failure of a plugin's code. Default: the console. */
   readonly onError?: ErrorHook | undefined;
   /** The bounds of the history: how many finished records, and how old (milliseconds). Defaults: 500 and seven days (S74; the lead's ruling of 2026-11-20 for the owner's decision B7). */
-  readonly history?: { readonly max?: number | undefined; readonly age?: number | undefined } | undefined;
+  readonly history?:
+    | { readonly max?: number | undefined; readonly age?: number | undefined }
+    | undefined;
   /** How long a toast that closes by itself stays, in milliseconds, read each time a toast appears (the person's notification duration). Default: `TIMING.toast`. A value that is not a positive finite number is the default. */
   readonly toastMs?: (() => number) | undefined;
 };
@@ -86,7 +91,11 @@ export type NoticesStore = {
   readonly getSnapshot: () => NoticesState;
   /** Called at most once a frame, after the snapshot changed, and never for a change that changed nothing. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
-  readonly subscribeTo: <T>(select: (state: NoticesState) => T, listener: (value: T, previous: T) => void, equals?: (a: T, b: T) => boolean) => () => void;
+  readonly subscribeTo: <T>(
+    select: (state: NoticesState) => T,
+    listener: (value: T, previous: T) => void,
+    equals?: (a: T, b: T) => boolean,
+  ) => () => void;
   readonly selectors: Selectors;
 
   /** A message from the host itself (`source` names it; default `host`). A plugin gets `forSource`. */
@@ -115,7 +124,10 @@ export type NoticesStore = {
   readonly read: (ids: string | readonly string[]) => number;
   readonly readAll: () => number;
   readonly remove: (id: string) => RemoveResult;
-  readonly clear: (options?: { readonly kind?: Kind | undefined; readonly source?: string | undefined }) => RemoveResult;
+  readonly clear: (options?: {
+    readonly kind?: Kind | undefined;
+    readonly source?: string | undefined;
+  }) => RemoveResult;
   readonly undo: () => boolean;
   /** The pointer or the focus is in the stack, a modal owns the window, or the centre is open. */
   readonly hold: (reason: HoldReason, on: boolean) => boolean;
@@ -133,8 +145,22 @@ export type NoticesStore = {
   readonly dispose: () => void;
 };
 
-type ToastState = { readonly id: string; sticky: boolean; remaining: number | null; since: number; timer: unknown };
-type Stash = { readonly runs: readonly string[]; readonly items: ReadonlyArray<{ readonly rec: Rec; readonly handlers: Handlers | undefined; readonly at: number }>; readonly until: number };
+type ToastState = {
+  readonly id: string;
+  sticky: boolean;
+  remaining: number | null;
+  since: number;
+  timer: unknown;
+};
+type Stash = {
+  readonly runs: readonly string[];
+  readonly items: ReadonlyArray<{
+    readonly rec: Rec;
+    readonly handlers: Handlers | undefined;
+    readonly at: number;
+  }>;
+  readonly until: number;
+};
 
 const RESTART = 'Not available after restart';
 
@@ -155,15 +181,21 @@ const logError: ErrorHook = (error, where) => {
   console.error(`[notices] ${where}`, error);
 };
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'then' in value &&
+  typeof value.then === 'function';
 
-const reuse = <T>(previous: T | undefined, next: T): T => (previous !== undefined && equalPlain(previous, next) ? previous : next);
+const reuse = <T>(previous: T | undefined, next: T): T =>
+  previous !== undefined && equalPlain(previous, next) ? previous : next;
 
 /** The time of a child line of a fold, the same in every locale. */
 const stamp = (time: number): string => new Date(time).toISOString().slice(0, 19).replace('T', ' ');
 
 /** What an error says of itself, for the diagnostics and never the words of a notice. */
-const errorText = (error: unknown): string => (error instanceof Error ? (error.stack ?? error.message) : typeof error === 'string' ? error : '');
+const errorText = (error: unknown): string =>
+  error instanceof Error ? (error.stack ?? error.message) : typeof error === 'string' ? error : '';
 
 export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const scheduler = options.scheduler ?? platformScheduler;
@@ -191,7 +223,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   const muted = new Map<string, number>();
   const retired = new Set<string>();
   const generations = new Map<string, number>();
-  const holds: Record<HoldReason, boolean> = { pointer: false, focus: false, modal: false, center: false, yield: false };
+  const holds: Record<HoldReason, boolean> = {
+    pointer: false,
+    focus: false,
+    modal: false,
+    center: false,
+    yield: false,
+  };
   const rate = createRate({ perSecond: LIMITS.perSecond, perMinute: LIMITS.perMinute });
   const slots = new Map<string, { readonly view: RecordView; readonly value: PageOperationView }>();
   const selects = new Map<string, () => void>();
@@ -231,7 +269,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       return 'Omniview';
     }
 
-    const named = guarded<unknown>(() => options.pluginName?.(source), undefined, `pluginName() of ${source}`);
+    const named = guarded<unknown>(
+      () => options.pluginName?.(source),
+      undefined,
+      `pluginName() of ${source}`,
+    );
     return typeof named === 'string' && named.trim() !== '' ? named.trim() : sentenceCase(source);
   };
 
@@ -250,7 +292,9 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return AVAILABLE;
   };
 
-  const inlineVisible = (origin: { readonly anchor?: string | undefined }): boolean => origin.anchor !== undefined && guarded(() => options.inline?.(origin) === true, false, 'inline()');
+  const inlineVisible = (origin: { readonly anchor?: string | undefined }): boolean =>
+    origin.anchor !== undefined &&
+    guarded(() => options.inline?.(origin) === true, false, 'inline()');
 
   const announce = (text: string, urgent: boolean): void => {
     guarded(() => options.announce?.(text, { urgent }), undefined, 'announce()');
@@ -258,7 +302,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   const isMuted = (source: string): boolean => (muted.get(source) ?? 0) > now();
 
-  const deadReason = (rec: Rec): string => (rec.dead ? (retired.has(rec.source) ? `${nameOf(rec.source)} isn't running.` : RESTART) : '');
+  const deadReason = (rec: Rec): string =>
+    rec.dead ? (retired.has(rec.source) ? `${nameOf(rec.source)} isn't running.` : RESTART) : '';
 
   const handlersOf = (rec: Rec): Handlers => {
     let own = handlers.get(rec.id);
@@ -270,9 +315,19 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return own;
   };
 
-  const handlerView = (rec: Rec): { readonly cancel: boolean; readonly retry: boolean; readonly has: (id: string) => boolean } => {
+  const handlerView = (
+    rec: Rec,
+  ): {
+    readonly cancel: boolean;
+    readonly retry: boolean;
+    readonly has: (id: string) => boolean;
+  } => {
     const own = handlers.get(rec.id);
-    return { cancel: false, retry: own?.retry !== undefined, has: (id) => own?.actions.has(id) === true };
+    return {
+      cancel: false,
+      retry: own?.retry !== undefined,
+      has: (id) => own?.actions.has(id) === true,
+    };
   };
 
   const context: ViewContext = {
@@ -280,8 +335,14 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     muted: isMuted,
     dead: deadReason,
     handlers: handlerView,
-    availability: (route) => guarded(() => availabilityOf(options.availability?.(route)), AVAILABLE, 'availability()'),
-    commandAvailability: (command) => guarded(() => availabilityOf(options.commandAvailability?.(command)), AVAILABLE, 'commandAvailability()'),
+    availability: (route) =>
+      guarded(() => availabilityOf(options.availability?.(route)), AVAILABLE, 'availability()'),
+    commandAvailability: (command) =>
+      guarded(
+        () => availabilityOf(options.commandAvailability?.(command)),
+        AVAILABLE,
+        'commandAvailability()',
+      ),
     current: (route) => guarded(() => options.current?.(route) === true, false, 'current()'),
     counted: () => {
       counters.views += 1;
@@ -292,8 +353,18 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   /** Whether the record carries an action the user can use now (a Retry, a command, the producer's own code, an Open): S77's "a warning with an action". Asked without making a view. */
   const actionOf = (rec: Rec): boolean =>
-    resolveActions({ kind: rec.kind, state: rec.state, cancellation: 'unsupported', target: rec.target, decls: rec.decls, handlers: handlerView(rec), dead: deadReason(rec), availability: context.availability, commandAvailability: context.commandAvailability, current: context.current })
-      .some((action) => action.disabled === '');
+    resolveActions({
+      kind: rec.kind,
+      state: rec.state,
+      cancellation: 'unsupported',
+      target: rec.target,
+      decls: rec.decls,
+      handlers: handlerView(rec),
+      dead: deadReason(rec),
+      availability: context.availability,
+      commandAvailability: context.commandAvailability,
+      current: context.current,
+    }).some((action) => action.disabled === '');
 
   const mark = (): void => {
     dirty = true;
@@ -347,21 +418,37 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   }
 
   const mutedList = (): ReadonlyArray<NoticesState['muted'][number]> =>
-    Object.freeze([...muted].filter(([, until]) => until > now()).map(([source, until]) => Object.freeze({ source, name: nameOf(source), until: until >= FOREVER ? ('forever' as const) : until })));
+    Object.freeze(
+      [...muted]
+        .filter(([, until]) => until > now())
+        .map(([source, until]) =>
+          Object.freeze({
+            source,
+            name: nameOf(source),
+            until: until >= FOREVER ? ('forever' as const) : until,
+          }),
+        ),
+    );
 
   function buildToasts(previous: ToastStack | undefined): ToastStack {
     const suspended = holds.modal || holds.center;
     const paused = suspended || holds.pointer || holds.focus || holds.yield;
     let items: readonly ToastItem[] = [];
     if (!suspended) {
-      const fresh = composeStack(toastList.map((toast) => ({ id: toast.id, sticky: toast.sticky })), (id) => {
-        const rec = recs.get(id);
-        return rec === undefined ? undefined : view(rec);
-      });
-      items = sameItems(previous?.items, fresh.map((item) => {
-        const old = previous?.items.find((candidate) => candidate.key === item.key);
-        return old !== undefined && equalPlain(old, item) ? old : item;
-      }));
+      const fresh = composeStack(
+        toastList.map((toast) => ({ id: toast.id, sticky: toast.sticky })),
+        (id) => {
+          const rec = recs.get(id);
+          return rec === undefined ? undefined : view(rec);
+        },
+      );
+      items = sameItems(
+        previous?.items,
+        fresh.map((item) => {
+          const old = previous?.items.find((candidate) => candidate.key === item.key);
+          return old !== undefined && equalPlain(old, item) ? old : item;
+        }),
+      );
     }
 
     return reuse(previous, Object.freeze({ items, paused, suspended }));
@@ -383,12 +470,37 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     const activity = reuse(previous?.activity, activityOf(active));
     const toasts = buildToasts(previous?.toasts);
     const list = reuse(previous?.muted, mutedList());
-    const undo = stash === undefined ? undefined : reuse(previous?.undo, Object.freeze({ count: stash.items.length + stash.runs.length, until: stash.until }));
-    if (previous?.active === active && previous.recent === recent && previous.counts === counts && previous.bell === bell && previous.activity === activity && previous.toasts === toasts && previous.muted === list && previous.undo === undo) {
+    const undo =
+      stash === undefined
+        ? undefined
+        : reuse(
+            previous?.undo,
+            Object.freeze({ count: stash.items.length + stash.runs.length, until: stash.until }),
+          );
+    if (
+      previous?.active === active &&
+      previous.recent === recent &&
+      previous.counts === counts &&
+      previous.bell === bell &&
+      previous.activity === activity &&
+      previous.toasts === toasts &&
+      previous.muted === list &&
+      previous.undo === undo
+    ) {
       return previous;
     }
 
-    return Object.freeze({ version: NOTICES_VERSION, active, recent, counts, bell, activity, toasts, muted: list, undo });
+    return Object.freeze({
+      version: NOTICES_VERSION,
+      active,
+      recent,
+      counts,
+      bell,
+      activity,
+      toasts,
+      muted: list,
+      undo,
+    });
   }
 
   function getSnapshot(): NoticesState {
@@ -433,10 +545,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       flushTimer = undefined;
       notifyNow();
     } else if (flushTimer === undefined) {
-      flushTimer = scheduler.setTimeout(() => {
-        flushTimer = undefined;
-        act(notifyNow);
-      }, Math.max(0, lastNotify + TIMING.frame - now()));
+      flushTimer = scheduler.setTimeout(
+        () => {
+          flushTimer = undefined;
+          act(notifyNow);
+        },
+        Math.max(0, lastNotify + TIMING.frame - now()),
+      );
     }
   }
 
@@ -472,7 +587,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     mark();
   }
 
-  const paused = (): boolean => holds.pointer || holds.focus || holds.modal || holds.center || holds.yield;
+  const paused = (): boolean =>
+    holds.pointer || holds.focus || holds.modal || holds.center || holds.yield;
 
   function expire(id: string): void {
     const rec = recs.get(id);
@@ -545,12 +661,27 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       touch(rec);
     }
 
-    const policy = rec.toastDismissed || holds.center ? null : toastPolicy(factsOf(rec, actionOf(rec)), { muted, inline });
+    const policy =
+      rec.toastDismissed || holds.center
+        ? null
+        : toastPolicy(factsOf(rec, actionOf(rec)), { muted, inline });
     if (policy === null) {
       dropToast(rec.id);
       if (!repeated && !muted) {
         const words = view(rec);
-        announce(finishText({ kind: rec.kind, state: rec.state, severity: rec.severity, title: words.title, doneTitle: rec.doneTitle, failedHeadline: false, detail: rec.detail, targetLabel: rec.target?.label ?? '' }), urgent(factsOf(rec, false)));
+        announce(
+          finishText({
+            kind: rec.kind,
+            state: rec.state,
+            severity: rec.severity,
+            title: words.title,
+            doneTitle: rec.doneTitle,
+            failedHeadline: false,
+            detail: rec.detail,
+            targetLabel: rec.target?.label ?? '',
+          }),
+          urgent(factsOf(rec, false)),
+        );
       }
 
       return;
@@ -610,7 +741,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       const cutoff = at - historyAge;
       for (const id of [...order].reverse()) {
         const rec = recs.get(id);
-        if (rec !== undefined && !isActive(rec.state) && Math.max(rec.updatedAt, rec.finishedAt ?? 0) < cutoff) {
+        if (
+          rec !== undefined &&
+          !isActive(rec.state) &&
+          Math.max(rec.updatedAt, rec.finishedAt ?? 0) < cutoff
+        ) {
           drop(rec);
         }
       }
@@ -636,7 +771,9 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return `n${String(sequence)}`;
   }
 
-  function newRec(init: Pick<Rec, 'kind' | 'source' | 'initiator' | 'title' | 'state'> & Partial<Rec>): Rec {
+  function newRec(
+    init: Pick<Rec, 'kind' | 'source' | 'initiator' | 'title' | 'state'> & Partial<Rec>,
+  ): Rec {
     const at = now();
     return {
       id: nextId(),
@@ -716,7 +853,22 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         count: 0,
         startedAt: at,
         finishedAt: at,
-        decls: Object.freeze([Object.freeze({ id: 'mute', kind: 'custom' as const, label: 'Mute for 1 hour', route: undefined, reveal: undefined, command: undefined, code: false, primary: false, danger: false, icon: '', disabled: '', builtin: 'mute' as const })]),
+        decls: Object.freeze([
+          Object.freeze({
+            id: 'mute',
+            kind: 'custom' as const,
+            label: 'Mute for 1 hour',
+            route: undefined,
+            reveal: undefined,
+            command: undefined,
+            code: false,
+            primary: false,
+            danger: false,
+            icon: '',
+            disabled: '',
+            builtin: 'mute' as const,
+          }),
+        ]),
         read: isMuted(source),
       });
       rateRows.set(source, row.id);
@@ -737,7 +889,8 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
   // ---------------------------------------------------------------- handles
 
-  const refusedNotice = (reason: string): NoticeHandle => Object.freeze({ id: '', refused: reason, record: undefined, dismiss: () => false });
+  const refusedNotice = (reason: string): NoticeHandle =>
+    Object.freeze({ id: '', refused: reason, record: undefined, dismiss: () => false });
 
   const noticeHandle = (id: string): NoticeHandle => ({
     id,
@@ -792,7 +945,12 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       return noticeHandle(overflow(source, title).id);
     }
 
-    const foldKey = key !== '' ? `k|${source}|${key}` : group !== '' ? `g|${source}|${group}` : `r|${source}|${severity}|${title}|${detail}`;
+    const foldKey =
+      key !== ''
+        ? `k|${source}|${key}`
+        : group !== ''
+          ? `g|${source}|${group}`
+          : `r|${source}|${severity}|${title}|${detail}`;
     const declared = declareActions(input.actions);
     for (const problem of declared.problems) {
       onError(new TypeError(problem), `actions of ${source}`);
@@ -800,7 +958,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
     if (key === '') {
       const target = recs.get(keyIndex.get(foldKey) ?? '');
-      if (target?.kind === 'message' && !isActive(target.state) && at - Math.max(target.updatedAt, target.finishedAt ?? 0) <= TIMING.fold) {
+      if (
+        target?.kind === 'message' &&
+        !isActive(target.state) &&
+        at - Math.max(target.updatedAt, target.finishedAt ?? 0) <= TIMING.fold
+      ) {
         counters.folded += 1;
         if (target.log.length === 0) {
           pushLog(target, childLine(target, target.createdAt));
@@ -891,7 +1053,15 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         drop(had);
       }
 
-      const rec = newRec({ id: `run:${row.id}`, kind: 'message', source, initiator: normInitiator(row.initiator), state: 'succeeded', createdAt: row.at, ...said });
+      const rec = newRec({
+        id: `run:${row.id}`,
+        kind: 'message',
+        source,
+        initiator: normInitiator(row.initiator),
+        state: 'succeeded',
+        createdAt: row.at,
+        ...said,
+      });
       runRecs.set(row.id, rec);
       recs.set(rec.id, rec);
       registerRuns(rec, declared);
@@ -924,7 +1094,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
   /** The list of finished records with the runs among them, the newest first. */
   function withRuns(finished: readonly Rec[]): Rec[] {
     const time = (rec: Rec): number => rec.finishedAt ?? rec.createdAt;
-    return [...finished, ...[...runRecs.values()].filter((rec) => rec.run?.toastOnly !== true)].sort((a, b) => time(b) - time(a));
+    return [
+      ...finished,
+      ...[...runRecs.values()].filter((rec) => rec.run?.toastOnly !== true),
+    ].sort((a, b) => time(b) - time(a));
   }
 
   // ---------------------------------------------------------------- the user
@@ -994,7 +1167,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     post({ ...mapped, ...(diagnostics === '' ? {} : { details: diagnostics }) }, rec.source);
   }
 
-  const refusedRun = (reason: 'missing' | 'none' | 'disabled' | 'unavailable' | 'failed', message: string): RunResult => ({ status: 'refused', reason, message });
+  const refusedRun = (
+    reason: 'missing' | 'none' | 'disabled' | 'unavailable' | 'failed',
+    message: string,
+  ): RunResult => ({ status: 'refused', reason, message });
 
   function run(id: string, actionId: string, how?: ModifierEvent | OpenHow): RunResult {
     const rec = recs.get(id);
@@ -1029,7 +1205,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         const reveal = decl?.reveal;
         const disposition = typeof how === 'string' ? how : dispositionOf(how, { platform });
         try {
-          return { status: 'done', opened: open({ route, ...(reveal === undefined ? {} : { reveal }) }, { how: disposition, source: 'notification' }) };
+          return {
+            status: 'done',
+            opened: open(
+              { route, ...(reveal === undefined ? {} : { reveal }) },
+              { how: disposition, source: 'notification' },
+            ),
+          };
         } catch (error) {
           failedAction(rec, action.label, error, action.id);
           return refusedRun('failed', 'The page could not be opened.');
@@ -1066,7 +1248,14 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       }
 
       try {
-        const out = action.kind === 'retry' ? (callback as () => unknown)() : (callback)({ id: rec.id, action: action.id, event: typeof how === 'object' ? how : undefined });
+        const out =
+          action.kind === 'retry'
+            ? (callback as () => unknown)()
+            : callback({
+                id: rec.id,
+                action: action.id,
+                event: typeof how === 'object' ? how : undefined,
+              });
         if (isThenable(out)) {
           out.then(undefined, (error: unknown) => {
             act(() => {
@@ -1093,7 +1282,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
 
     const runs = list.flatMap(({ run: row }) => (row === undefined || row.asks ? [] : [row.id]));
-    const items = list.filter((rec) => rec.run === undefined).map((rec) => ({ rec, handlers: handlers.get(rec.id), at: order.indexOf(rec.id) })).sort((a, b) => a.at - b.at);
+    const items = list
+      .filter((rec) => rec.run === undefined)
+      .map((rec) => ({ rec, handlers: handlers.get(rec.id), at: order.indexOf(rec.id) }))
+      .sort((a, b) => a.at - b.at);
     for (const { rec } of items) {
       drop(rec);
     }
@@ -1201,10 +1393,13 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     }
 
     if (Number.isFinite(next) && !disposed) {
-      muteTimer = scheduler.setTimeout(() => {
-        muteTimer = undefined;
-        act(expireMutes);
-      }, Math.max(0, next - now()));
+      muteTimer = scheduler.setTimeout(
+        () => {
+          muteTimer = undefined;
+          act(expireMutes);
+        },
+        Math.max(0, next - now()),
+      );
     }
   }
 
@@ -1271,7 +1466,10 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
 
       const toast = toastById.get(rec.id);
       if (toast !== undefined) {
-        const policy = toastPolicy(factsOf(rec, actionOf(rec)), { muted: isMuted(source), inline: inlineVisible(rec.origin) });
+        const policy = toastPolicy(factsOf(rec, actionOf(rec)), {
+          muted: isMuted(source),
+          inline: inlineVisible(rec.origin),
+        });
         if (policy === null) {
           dropToast(rec.id);
         } else {
@@ -1299,7 +1497,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     const source = typeof raw === 'string' ? line(raw, LIMITS.source).toLowerCase() : '';
     if (source === '') {
       const reason = 'A producer is made for a plugin that has an id.';
-      return Object.freeze({ source: '', notify: () => refusedNotice(reason), fromError: () => refusedNotice(reason) });
+      return Object.freeze({
+        source: '',
+        notify: () => refusedNotice(reason),
+        fromError: () => refusedNotice(reason),
+      });
     }
 
     if (source !== 'host') {
@@ -1312,14 +1514,15 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     return Object.freeze({
       source,
       notify: (spec: NoticeInput) => act(() => (live() ? post(spec, source) : refusedNotice(gone))),
-      fromError: (error: unknown, errorContext?: Parameters<Producer['fromError']>[1]) => act(() => {
-        if (!live()) {
-          return refusedNotice(gone);
-        }
+      fromError: (error: unknown, errorContext?: Parameters<Producer['fromError']>[1]) =>
+        act(() => {
+          if (!live()) {
+            return refusedNotice(gone);
+          }
 
-        const spec = noticeFromHostError(error, errorContext);
-        return spec === undefined ? undefined : post(spec, source);
-      }),
+          const spec = noticeFromHostError(error, errorContext);
+          return spec === undefined ? undefined : post(spec, source);
+        }),
     });
   }
 
@@ -1341,7 +1544,11 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       ...(decl.disabled === '' ? {} : { disabled: decl.disabled }),
       ...(decl.builtin === undefined ? {} : { builtin: decl.builtin }),
     }));
-    if (!running && own?.retry !== undefined && !actions.some((action) => action.kind === 'retry')) {
+    if (
+      !running &&
+      own?.retry !== undefined &&
+      !actions.some((action) => action.kind === 'retry')
+    ) {
       actions.unshift({ id: 'retry', kind: 'retry', label: 'Retry' });
     }
 
@@ -1355,7 +1562,16 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       title: rec.title,
       doneTitle: rec.doneTitle,
       detail: running ? '' : rec.detail,
-      ...(rec.target === undefined ? {} : { target: { label: rec.target.label, kind: rec.target.kind, ...(rec.target.route === undefined ? {} : { route: rec.target.route }), ...(rec.target.removed ? { removed: true } : {}) } }),
+      ...(rec.target === undefined
+        ? {}
+        : {
+            target: {
+              label: rec.target.label,
+              kind: rec.target.kind,
+              ...(rec.target.route === undefined ? {} : { route: rec.target.route }),
+              ...(rec.target.removed ? { removed: true } : {}),
+            },
+          }),
       fields: running ? [] : rec.fields,
       actions,
       count: rec.count,
@@ -1383,25 +1599,37 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       doneTitle: saved.doneTitle,
       detail: saved.detail,
       details: '',
-      target: saved.target === undefined ? undefined : Object.freeze({ label: saved.target.label, kind: saved.target.kind, route: saved.target.route, removed: saved.target.removed === true }),
+      target:
+        saved.target === undefined
+          ? undefined
+          : Object.freeze({
+              label: saved.target.label,
+              kind: saved.target.kind,
+              route: saved.target.route,
+              removed: saved.target.removed === true,
+            }),
       state: saved.state,
       raised: saved.raised,
       severity: saved.severity,
       fields: Object.freeze([...saved.fields]),
-      decls: Object.freeze(saved.actions.map((action) => Object.freeze({
-        id: action.id,
-        kind: action.kind,
-        label: action.label,
-        route: action.route,
-        reveal: action.reveal,
-        command: action.command,
-        code: false,
-        primary: action.primary === true,
-        danger: action.danger === true,
-        icon: action.icon ?? '',
-        disabled: action.disabled ?? '',
-        builtin: action.builtin,
-      }))),
+      decls: Object.freeze(
+        saved.actions.map((action) =>
+          Object.freeze({
+            id: action.id,
+            kind: action.kind,
+            label: action.label,
+            route: action.route,
+            reveal: action.reveal,
+            command: action.command,
+            code: false,
+            primary: action.primary === true,
+            danger: action.danger === true,
+            icon: action.icon ?? '',
+            disabled: action.disabled ?? '',
+            builtin: action.builtin,
+          }),
+        ),
+      ),
       foldKind: saved.fold,
       foldKey: '',
       count: saved.count,
@@ -1556,7 +1784,7 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
       },
       pageOperation,
     },
-    notify: (spec) => act(() => post(spec, isPlainObject(spec) ? normSource((spec).source) : 'host')),
+    notify: (spec) => act(() => post(spec, isPlainObject(spec) ? normSource(spec.source) : 'host')),
     forSource,
     drawRuns: (source) => {
       runSource = source;
@@ -1583,64 +1811,86 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
     },
     run,
     dismiss: (id) => act(() => dismiss(id)),
-    dismissToasts: () => act(() => {
-      let count = 0;
-      for (const toast of [...toastList]) {
-        if (dismiss(toast.id)) {
-          count += 1;
+    dismissToasts: () =>
+      act(() => {
+        let count = 0;
+        for (const toast of [...toastList]) {
+          if (dismiss(toast.id)) {
+            count += 1;
+          }
         }
-      }
 
-      return count;
-    }),
+        return count;
+      }),
     dismissInline: (id) => act(() => dismissInline(id)),
-    showSummary: () => act(() => {
-      const summary = getSnapshot().toasts.items.find((item) => item.summary !== undefined);
-      if (summary === undefined) {
-        return false;
-      }
-
-      guarded(() => options.openCenter?.(), undefined, 'openCenter()');
-      return true;
-    }),
-    dismissSummary: () => act(() => {
-      const ids = getSnapshot().toasts.items.find((item) => item.summary?.asks === false)?.summary?.ids ?? [];
-      let count = 0;
-      for (const id of ids) {
-        if (dismiss(id)) {
-          count += 1;
+    showSummary: () =>
+      act(() => {
+        const summary = getSnapshot().toasts.items.find((item) => item.summary !== undefined);
+        if (summary === undefined) {
+          return false;
         }
-      }
 
-      return count;
-    }),
+        guarded(() => options.openCenter?.(), undefined, 'openCenter()');
+        return true;
+      }),
+    dismissSummary: () =>
+      act(() => {
+        const ids =
+          getSnapshot().toasts.items.find((item) => item.summary?.asks === false)?.summary?.ids ??
+          [];
+        let count = 0;
+        for (const id of ids) {
+          if (dismiss(id)) {
+            count += 1;
+          }
+        }
+
+        return count;
+      }),
     read: (ids) => act(() => read(ids)),
     readAll: () => act(() => read([...recs.keys()])),
-    remove: (id) => act(() => {
-      const rec = recs.get(id);
-      return rec === undefined || isActive(rec.state) || rec.run?.asks === true ? { removed: 0, undo: () => false } : takeOut([rec]);
-    }),
-    clear: (clearing = {}) => act(() => takeOut([...recs.values()].filter((rec) => !isActive(rec.state) && rec.run?.asks !== true && rec.run?.toastOnly !== true && (clearing.kind === undefined || rec.kind === clearing.kind) && (clearing.source === undefined || rec.source === clearing.source)))),
+    remove: (id) =>
+      act(() => {
+        const rec = recs.get(id);
+        return rec === undefined || isActive(rec.state) || rec.run?.asks === true
+          ? { removed: 0, undo: () => false }
+          : takeOut([rec]);
+      }),
+    clear: (clearing = {}) =>
+      act(() =>
+        takeOut(
+          [...recs.values()].filter(
+            (rec) =>
+              !isActive(rec.state) &&
+              rec.run?.asks !== true &&
+              rec.run?.toastOnly !== true &&
+              (clearing.kind === undefined || rec.kind === clearing.kind) &&
+              (clearing.source === undefined || rec.source === clearing.source),
+          ),
+        ),
+      ),
     undo: () => act(() => undo()),
-    hold: (reason, on) => act(() => {
-      if (holds[reason] === on) {
-        return false;
-      }
+    hold: (reason, on) =>
+      act(() => {
+        if (holds[reason] === on) {
+          return false;
+        }
 
-      holds[reason] = on;
-      setPaused();
-      return true;
-    }),
+        holds[reason] = on;
+        setPaused();
+        return true;
+      }),
     mute: (source, until) => act(() => mute(source, until)),
     unmute: (source) => act(() => unmute(source)),
-    unmuteAll: () => act(() => {
-      const names = [...muted.keys()];
-      for (const name of names) {
-        unmute(name);
-      }
+    unmuteAll: () =>
+      act(() => {
+        const names = [...muted.keys()];
+        for (const name of names) {
+          unmute(name);
+        }
 
-      return names.length;
-    }),
+        return names.length;
+      }),
     flush: () => {
       act(() => {
         scheduler.clearTimeout(flushTimer);
@@ -1650,11 +1900,25 @@ export function createNoticesStore(options: NoticesOptions = {}): NoticesStore {
         }
       });
     },
-    serialise: () => serialiseNotices(order.map((id) => recs.get(id)).filter((rec): rec is Rec => rec !== undefined).map(persistedOf), muted, now(), historyMax),
+    serialise: () =>
+      serialiseNotices(
+        order
+          .map((id) => recs.get(id))
+          .filter((rec): rec is Rec => rec !== undefined)
+          .map(persistedOf),
+        muted,
+        now(),
+        historyMax,
+      ),
     stats: () => ({ ...counters }),
     dispose: () => {
       disposed = true;
-      for (const timer of [flushTimer, undoTimer, muteTimer, ...toastList.map((toast) => toast.timer)]) {
+      for (const timer of [
+        flushTimer,
+        undoTimer,
+        muteTimer,
+        ...toastList.map((toast) => toast.timer),
+      ]) {
         scheduler.clearTimeout(timer);
       }
 

@@ -18,13 +18,22 @@ export function oneAtATime(client: DatasourcesClient): DatasourcesClient {
 
   return {
     ...client,
-    addBinding: async (about, provider, datasource, values, front) => after([about, provider], async () => client.addBinding(about, provider, datasource, values, front)),
+    addBinding: async (about, provider, datasource, values, front) =>
+      after([about, provider], async () =>
+        client.addBinding(about, provider, datasource, values, front),
+      ),
     settings: async (target) => after([target], async () => client.settings(target)),
     list: async (target) => after([target], async () => client.list(target)),
-    save: async (target, datasource) => after([target], async () => client.save(target, datasource)),
+    save: async (target, datasource) =>
+      after([target], async () => client.save(target, datasource)),
     remove: async (target, id) => after([target], async () => client.remove(target, id)),
-    test: async (target, datasource, signal) => after([target], async () => client.test(target, datasource, signal)),
-    trySource: async (target, datasource, signIn, signal) => after([target], async () => client.trySource(target, datasource, signIn, signal)),
-    setUp: async (target, datasource, signIn, share, signal) => after([target, ...share.map((each) => each.about)], async () => client.setUp(target, datasource, signIn, share, signal)),
+    test: async (target, datasource, signal) =>
+      after([target], async () => client.test(target, datasource, signal)),
+    trySource: async (target, datasource, signIn, signal) =>
+      after([target], async () => client.trySource(target, datasource, signIn, signal)),
+    setUp: async (target, datasource, signIn, share, signal) =>
+      after([target, ...share.map((each) => each.about)], async () =>
+        client.setUp(target, datasource, signIn, share, signal),
+      ),
   };
 }

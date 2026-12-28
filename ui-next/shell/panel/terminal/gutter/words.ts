@@ -56,7 +56,10 @@ export function stateWords(command: CommandFacts): string {
 
 /** The status and the time on one line: `Failed, exit 1, took 2.1 s`. A command that runs has no time yet. */
 export function statusLine(command: CommandFacts): string {
-  const took = command.state === 'running' || command.durationMs === undefined ? '' : durationWords(command.durationMs);
+  const took =
+    command.state === 'running' || command.durationMs === undefined
+      ? ''
+      : durationWords(command.durationMs);
   return took === '' ? stateWords(command) : `${stateWords(command)}, took ${took}`;
 }
 
@@ -71,7 +74,8 @@ export function tipLines(command: CommandFacts): readonly string[] {
 
 /** What a jump says to a person who cannot see where the view went: which command it is among all of them, how it ended, and the line when it is known. */
 export function jumpWords(command: CommandFacts, index: number, count: number): string {
-  const line = command.command === undefined || command.command === '' ? '' : `: ${command.command}`;
+  const line =
+    command.command === undefined || command.command === '' ? '' : `: ${command.command}`;
   return `Command ${String(index + 1)} of ${String(count)}, ${statusLine(command)}${line}`;
 }
 
@@ -87,7 +91,8 @@ export const COULD_NOT_COPY = 'Could not copy the output';
 export const RERUN_RUNNING = 'A command is running';
 export const RERUN_TYPED = 'The command line is typed; press Enter to run it';
 /** The line came from the terminal before a restart: the old shell's proof does not hold for the new one, and its directory may differ, so it is typed and not run. */
-export const RERUN_EARLIER = 'The command line is typed from the terminal before the restart; press Enter to run it';
+export const RERUN_EARLIER =
+  'The command line is typed from the terminal before the restart; press Enter to run it';
 export const RERUN_SENT = 'Running the command again';
 export const NO_LINE = 'The command line is not known';
 export const INPUT_OFF = 'Input is off';

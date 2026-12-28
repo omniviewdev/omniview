@@ -10,7 +10,9 @@ afterEach(teardown);
 
 const bell = (): HTMLElement => screen.getByRole('button', { name: /^Notifications/ });
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Notifications' });
-const rows = (): HTMLElement[] => [...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]')];
+const rows = (): HTMLElement[] => [
+  ...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]'),
+];
 
 async function opened(): Promise<MountedWindow> {
   const m = mountWindow();
@@ -28,10 +30,18 @@ describe('what a notice costs the window', () => {
     const m = await opened();
     m.commits.count = 0;
     act(() => {
-      m.f.store.notify({ title: 'Timed out', detail: 'The cluster did not answer.', severity: 'error', initiator: 'user', source: 'cloud' });
+      m.f.store.notify({
+        title: 'Timed out',
+        detail: 'The cluster did not answer.',
+        severity: 'error',
+        initiator: 'user',
+        source: 'cloud',
+      });
     });
     await m.flush();
-    expect(rows().map((row) => row.querySelector('[data-notices-part="rowTitle"]')?.textContent)).toEqual(['Error: Timed out', 'Success: Snapshot created']);
+    expect(
+      rows().map((row) => row.querySelector('[data-notices-part="rowTitle"]')?.textContent),
+    ).toEqual(['Error: Timed out', 'Success: Snapshot created']);
     expect(bell()).toHaveAccessibleName('Notifications, 2 unread, 1 error');
     expect(m.commits.count).toBe(1);
   });
@@ -54,12 +64,22 @@ describe('what a notice costs the window', () => {
   it('is one commit when the same failure comes again: the row counts it in place', async () => {
     const m = await opened();
     act(() => {
-      m.f.store.notify({ title: 'Timed out', severity: 'error', initiator: 'user', source: 'cloud' });
+      m.f.store.notify({
+        title: 'Timed out',
+        severity: 'error',
+        initiator: 'user',
+        source: 'cloud',
+      });
     });
     await m.flush();
     m.commits.count = 0;
     act(() => {
-      m.f.store.notify({ title: 'Timed out', severity: 'error', initiator: 'user', source: 'cloud' });
+      m.f.store.notify({
+        title: 'Timed out',
+        severity: 'error',
+        initiator: 'user',
+        source: 'cloud',
+      });
     });
     await m.flush();
     expect(rows()).toHaveLength(2);

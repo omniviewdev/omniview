@@ -30,13 +30,22 @@ const plugin = (overrides: Record<string, unknown> = {}): Plugin => {
   return read;
 };
 
-type World = { readonly host: MemoryHost; readonly output: Output; readonly texts: () => string[]; readonly warn: Mock<(message: string, error?: unknown) => void> };
+type World = {
+  readonly host: MemoryHost;
+  readonly output: Output;
+  readonly texts: () => string[];
+  readonly warn: Mock<(message: string, error?: unknown) => void>;
+};
 
 /** An output over a host, listening for the host's output event as the store does for every output. */
 function world(options: { readonly written?: number; readonly generation?: string } = {}): World {
   const host = createMemoryHost([devPlugin({ id: ID })]);
   if (options.written !== undefined) {
-    host.write(ID, Array.from({ length: options.written }, (_, index) => `line ${String(index + 1)}`), { quiet: true });
+    host.write(
+      ID,
+      Array.from({ length: options.written }, (_, index) => `line ${String(index + 1)}`),
+      { quiet: true },
+    );
   }
 
   const warn = vi.fn<(message: string, error?: unknown) => void>();
@@ -55,11 +64,20 @@ function world(options: { readonly written?: number; readonly generation?: strin
       }),
   });
   output.observe(plugin({ generation: options.generation ?? 'g1' }));
-  return { host, output, warn, texts: () => output.getFeed().read(100_000).lines.map((line) => line.text) };
+  return {
+    host,
+    output,
+    warn,
+    texts: () =>
+      output
+        .getFeed()
+        .read(100_000)
+        .lines.map((line) => line.text),
+  };
 }
 
 describe('an output that is read', () => {
-  it('starts from the last lines of the host\'s output, in order, and says its stream is live', async () => {
+  it("starts from the last lines of the host's output, in order, and says its stream is live", async () => {
     const { host, output, texts } = world({ written: 3 });
     const feed = output.getFeed();
     expect(feed.getSnapshot().state).toBe('starting');
@@ -70,7 +88,7 @@ describe('an output that is read', () => {
     expect(feed.getSnapshot().state).toBe('streaming');
   });
 
-  it('reads nothing while nobody reads, and does not listen to the host\'s event', () => {
+  it("reads nothing while nobody reads, and does not listen to the host's event", () => {
     const { host, output } = world({ written: 3 });
     output.deliver([]);
     expect(host.calls).toEqual([]);
@@ -84,7 +102,15 @@ describe('an output that is read', () => {
     host.write(ID, [{ text: '\u001b[31mfailed\u001b[0m', level: 'error' }], { quiet: true });
     output.subscribe(() => undefined);
     await settle();
-    expect(output.getFeed().read(10).lines).toEqual([{ seq: 1, source: '', timestamp: '2026-12-08T10:30:00Z', text: '\u001b[31mfailed\u001b[0m', level: 'error' }]);
+    expect(output.getFeed().read(10).lines).toEqual([
+      {
+        seq: 1,
+        source: '',
+        timestamp: '2026-12-08T10:30:00Z',
+        text: '\u001b[31mfailed\u001b[0m',
+        level: 'error',
+      },
+    ]);
   });
 
   it('holds each line the host says after the last it has, once, and reads nothing more of the host', async () => {
@@ -104,7 +130,10 @@ describe('an output that is read', () => {
     await settle();
     expect(texts()).toHaveLength(3);
     host.emit(host.write(ID, [], { quiet: true }));
-    host.emit([{ seq: 2, timestamp: '', source: 'vite', level: 'info', message: 'line 2', pluginID: ID }, { seq: 3, timestamp: '', source: 'vite', level: 'info', message: 'line 3', pluginID: ID }]);
+    host.emit([
+      { seq: 2, timestamp: '', source: 'vite', level: 'info', message: 'line 2', pluginID: ID },
+      { seq: 3, timestamp: '', source: 'vite', level: 'info', message: 'line 3', pluginID: ID },
+    ]);
     expect(texts()).toEqual([]);
     host.write(ID, ['line 4']);
     expect(texts()).toEqual(['line 4']);
@@ -122,7 +151,7 @@ describe('an output that is read', () => {
     expect(texts()).toEqual(['line 1', 'line 2', 'line 3', 'line 4']);
   });
 
-  it('holds a line once when the event\'s batch begins with one the first read already returned', async () => {
+  it("holds a line once when the event's batch begins with one the first read already returned", async () => {
     const { host, output, texts } = world({ written: 2 });
     const hold = host.hold('tail');
     output.subscribe(() => undefined);
@@ -151,13 +180,17 @@ describe('an output that is read', () => {
     expect(output.getFeed().stats().dropped).toBe(0);
   });
 
-  it('says the lines the host\'s buffer rolled over before they could be read, as dropped, ahead of the first line it has after them', async () => {
+  it("says the lines the host's buffer rolled over before they could be read, as dropped, ahead of the first line it has after them", async () => {
     const { host, output } = world({ written: 2 });
     output.subscribe(() => undefined);
     await settle();
     output.getFeed().read(10);
     // The host keeps 5,000 lines: of the 5,012 it was told, it holds the last 5,000, from the line numbered 13, and the output has line 2.
-    const written = host.write(ID, Array.from({ length: 5010 }, (_, index) => `bulk ${String(index + 1)}`), { quiet: true });
+    const written = host.write(
+      ID,
+      Array.from({ length: 5010 }, (_, index) => `bulk ${String(index + 1)}`),
+      { quiet: true },
+    );
     const last = written.at(-1);
     if (last === undefined) {
       throw new Error('The host wrote nothing.');
@@ -178,10 +211,27 @@ describe('an output that is read', () => {
     output.subscribe(() => undefined);
     await settle();
     texts();
-    host.write(ID, Array.from({ length: PAGE_LINES * 2 + 5 }, (_, index) => `late ${String(index + 1)}`), { quiet: true });
-    host.emit([{ seq: PAGE_LINES * 2 + 6, timestamp: '', source: 'vite', level: 'info', message: 'jump', pluginID: ID }]);
+    host.write(
+      ID,
+      Array.from({ length: PAGE_LINES * 2 + 5 }, (_, index) => `late ${String(index + 1)}`),
+      { quiet: true },
+    );
+    host.emit([
+      {
+        seq: PAGE_LINES * 2 + 6,
+        timestamp: '',
+        source: 'vite',
+        level: 'info',
+        message: 'jump',
+        pluginID: ID,
+      },
+    ]);
     await settle();
-    expect(host.calls.filter((call) => call.startsWith('logs:'))).toEqual([`logs:${ID}:1:${String(PAGE_LINES)}`, `logs:${ID}:${String(PAGE_LINES + 1)}:${String(PAGE_LINES)}`, `logs:${ID}:${String(PAGE_LINES * 2 + 1)}:${String(PAGE_LINES)}`]);
+    expect(host.calls.filter((call) => call.startsWith('logs:'))).toEqual([
+      `logs:${ID}:1:${String(PAGE_LINES)}`,
+      `logs:${ID}:${String(PAGE_LINES + 1)}:${String(PAGE_LINES)}`,
+      `logs:${ID}:${String(PAGE_LINES * 2 + 1)}:${String(PAGE_LINES)}`,
+    ]);
     expect(texts()).toHaveLength(PAGE_LINES * 2 + 5);
   });
 
@@ -214,7 +264,7 @@ describe('an output across development sessions', () => {
     expect(texts()).toEqual(['new 3']);
   });
 
-  it('puts the line where the session began, as the log engine\'s own words', async () => {
+  it("puts the line where the session began, as the log engine's own words", async () => {
     const { host, output } = world({ written: 1 });
     output.subscribe(() => undefined);
     await settle();
@@ -222,7 +272,12 @@ describe('an output across development sessions', () => {
     host.newSession(ID);
     output.observe(plugin({ generation: 'g2' }));
     await settle();
-    expect(output.getFeed().read(10).lines[0]).toMatchObject({ text: RESTARTED, origin: 'system', timestamp: '2026-12-08T11:00:00.000Z', level: 'info' });
+    expect(output.getFeed().read(10).lines[0]).toMatchObject({
+      text: RESTARTED,
+      origin: 'system',
+      timestamp: '2026-12-08T11:00:00.000Z',
+      level: 'info',
+    });
   });
 
   it('recovers the lines of the new session that the event told before the page knew the session was another: they were skipped as lines it had', async () => {
@@ -277,7 +332,7 @@ describe('an output across development sessions', () => {
 });
 
 describe('an output that loses its last reader', () => {
-  it('lets go of the host\'s event, and of the lines it held, and makes a new feed for the next reader, which starts from the last lines again', async () => {
+  it("lets go of the host's event, and of the lines it held, and makes a new feed for the next reader, which starts from the last lines again", async () => {
     const { host, output, texts } = world({ written: 2 });
     const first = output.getFeed();
     const stop = output.subscribe(() => undefined);
@@ -291,7 +346,10 @@ describe('an output that loses its last reader', () => {
     expect(output.getFeed().read(10).lines).toEqual([]);
     output.subscribe(() => undefined);
     await settle();
-    expect(host.calls).toEqual([`tail:${ID}:${String(TAIL_LINES)}`, `tail:${ID}:${String(TAIL_LINES)}`]);
+    expect(host.calls).toEqual([
+      `tail:${ID}:${String(TAIL_LINES)}`,
+      `tail:${ID}:${String(TAIL_LINES)}`,
+    ]);
     expect(texts()).toEqual(['line 1', 'line 2', 'while nobody read']);
   });
 
@@ -320,7 +378,7 @@ describe('an output that loses its last reader', () => {
     expect(host.listening().log).toBe(1);
   });
 
-  it('gives up a read that was under way, and says nothing of it: its answer is not the new reader\'s', async () => {
+  it("gives up a read that was under way, and says nothing of it: its answer is not the new reader's", async () => {
     const { host, output, warn } = world({ written: 2 });
     const hold = host.hold('tail');
     const stop = output.subscribe(() => undefined);
@@ -333,12 +391,15 @@ describe('an output that loses its last reader', () => {
 });
 
 describe('an output that cannot be read', () => {
-  it('says so in its feed, with a sentence of the page\'s own, and tells the host\'s error to the console\'s warn only', async () => {
+  it("says so in its feed, with a sentence of the page's own, and tells the host's error to the console's warn only", async () => {
     const { host, output, warn } = world({ written: 2 });
     host.fail('tail', new Error('plugin not found'));
     output.subscribe(() => undefined);
     await settle();
-    expect(output.getFeed().getSnapshot()).toMatchObject({ state: 'failed', cause: { stage: 'session', message: UNREADABLE } });
+    expect(output.getFeed().getSnapshot()).toMatchObject({
+      state: 'failed',
+      cause: { stage: 'session', message: UNREADABLE },
+    });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(output.getFeed().getSnapshot())).not.toContain('plugin not found');
   });

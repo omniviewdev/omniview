@@ -17,7 +17,11 @@ const open = () => boot({ hostTools: [tool('logs', 'Logs', 20)], plugins: { acme
 describe('a session with a context', () => {
   it('keeps it, normalised, and says it on its tab', () => {
     const h = open();
-    h.store.openSession(session('logs', 'acme', 'worker', { context: { ...CONTEXT, resource: { kind: ' Worker ', name: ' orders-api ' } } }));
+    h.store.openSession(
+      session('logs', 'acme', 'worker', {
+        context: { ...CONTEXT, resource: { kind: ' Worker ', name: ' orders-api ' } },
+      }),
+    );
     expect(h.snapshot().sessions.s1?.context).toEqual(CONTEXT);
     expect(createSelectors().sessionItem(h.snapshot(), 's1')?.context).toEqual(CONTEXT);
   });
@@ -35,7 +39,9 @@ describe('a session with a context', () => {
   it('opens without it when it is not valid, and is a session all the same', () => {
     const h = open();
     const hostile: unknown = { plugin: { id: 'a\nb' }, connection: 'north' };
-    const opened = h.store.openSession(session('logs', 'acme', 'worker', { context: hostile as TabContext }));
+    const opened = h.store.openSession(
+      session('logs', 'acme', 'worker', { context: hostile as TabContext }),
+    );
     expect(opened.status).toBe('done');
     expect(h.snapshot().sessions.s1).not.toHaveProperty('context');
   });
@@ -50,14 +56,37 @@ describe('a session with a context', () => {
   });
 
   it('is read back as none from a panel saved before there was one: the saved document did not change shape', () => {
-    const doc = { version: 1, open: false, height: null, tool: null, active: {}, sessions: [{ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker', scope: '' }] };
+    const doc = {
+      version: 1,
+      open: false,
+      height: null,
+      tool: null,
+      active: {},
+      sessions: [{ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker', scope: '' }],
+    };
     const restored = restorePanel(doc, { now: 5_000_000 });
     expect(restored.ok && restored.repaired).toBe(false);
     expect(restored.ok && restored.state.sessions.s1).not.toHaveProperty('context');
   });
 
   it('is dropped alone when a saved one is damaged: the session is kept, and the repair is told', () => {
-    const doc = { version: 1, open: false, height: null, tool: null, active: {}, sessions: [{ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker', scope: '', context: { plugin: 7, connection: { name: 'north' } } }] };
+    const doc = {
+      version: 1,
+      open: false,
+      height: null,
+      tool: null,
+      active: {},
+      sessions: [
+        {
+          id: 's1',
+          tool: 'logs',
+          plugin: 'acme',
+          title: 'worker',
+          scope: '',
+          context: { plugin: 7, connection: { name: 'north' } },
+        },
+      ],
+    };
     const restored = restorePanel(doc, { now: 5_000_000 });
     expect(restored.ok).toBe(true);
     if (restored.ok) {
@@ -67,7 +96,7 @@ describe('a session with a context', () => {
     }
   });
 
-  it('keeps a tab\'s item, and the context in it, while nothing the tab draws changed: another session changing does not render this one', () => {
+  it("keeps a tab's item, and the context in it, while nothing the tab draws changed: another session changing does not render this one", () => {
     const h = open();
     h.store.openSession(session('logs', 'acme', 'worker', { context: CONTEXT }));
     h.store.openSession(session('logs', 'acme', 'other'));

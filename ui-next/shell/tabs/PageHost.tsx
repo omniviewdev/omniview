@@ -1,6 +1,17 @@
 import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { PanelVisibility } from '@omniviewdev/runtime/api';
-import { Activity, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  Activity,
+  useCallback,
+  useEffect,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
 import { Staying } from '../../page/Staying';
 import { usePageSearchKeys } from '../chords/useKeymap';
@@ -63,7 +74,14 @@ type Slot = {
 type Position = { readonly top: number; readonly left: number };
 
 /** A scroller inside a page, known by what it is and not by which element it is: a page that draws it anew (a collection that reads its data again) is still the page's scroller. */
-type Remembered = Position & { readonly place: string; readonly tag: string; readonly role: string; readonly label: string; readonly view: string; readonly ordinal: number };
+type Remembered = Position & {
+  readonly place: string;
+  readonly tag: string;
+  readonly role: string;
+  readonly label: string;
+  readonly view: string;
+  readonly ordinal: number;
+};
 
 /** How long after a page comes back its scrollers are looked for again (a collection may take its time to draw its rows). */
 const RESTORE_WINDOW_MS = 10_000;
@@ -77,12 +95,32 @@ const AT = '[data-page-layer]:not([data-page-layer="held"])';
 /** What a scroller shows, when it is one element for several views (a view frame's tabs): `data-ov-view`. Each view keeps its own offset, so what one view left is never put back into another. */
 const viewOf = (element: Element): string => element.getAttribute('data-ov-view') ?? '';
 
-const scrollersLike = (root: Element, tag: string, role: string, label: string, view: string): Element[] =>
-  [...root.querySelectorAll(tag)].filter((element) => (element.getAttribute('role') ?? '') === role && (element.getAttribute('aria-label') ?? '') === label && viewOf(element) === view);
+const scrollersLike = (
+  root: Element,
+  tag: string,
+  role: string,
+  label: string,
+  view: string,
+): Element[] =>
+  [...root.querySelectorAll(tag)].filter(
+    (element) =>
+      (element.getAttribute('role') ?? '') === role &&
+      (element.getAttribute('aria-label') ?? '') === label &&
+      viewOf(element) === view,
+  );
 
-function remember(root: Element, element: Element, memory: Map<string, Remembered>, place: string): void {
+function remember(
+  root: Element,
+  element: Element,
+  memory: Map<string, Remembered>,
+  place: string,
+): void {
   // A scroller with nothing to scroll holds no offset: shown again before its content is there, it reports the start, which is not where the person left it.
-  if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth) {
+  if (
+    element.clientHeight > 0 &&
+    element.scrollHeight <= element.clientHeight &&
+    element.scrollWidth <= element.clientWidth
+  ) {
     return;
   }
 
@@ -92,7 +130,16 @@ function remember(root: Element, element: Element, memory: Map<string, Remembere
   const ordinal = scrollersLike(root, element.tagName, role, label, view).indexOf(element);
   const name = JSON.stringify([place, element.tagName, role, label, view, ordinal]);
   memory.delete(name);
-  memory.set(name, { place, tag: element.tagName, role, label, view, ordinal, top: element.scrollTop, left: element.scrollLeft });
+  memory.set(name, {
+    place,
+    tag: element.tagName,
+    role,
+    label,
+    view,
+    ordinal,
+    top: element.scrollTop,
+    left: element.scrollLeft,
+  });
   if (memory.size > MAX_REMEMBERED) {
     memory.delete(memory.keys().next().value!);
   }
@@ -102,19 +149,31 @@ function remember(root: Element, element: Element, memory: Map<string, Remembere
 const written = new WeakMap<Element, Position>();
 
 /** The scrollers a restore is looking for, in the page the tab is at. */
-function restorable(slot: Element, memory: ReadonlyMap<string, Remembered>, place: string): Array<readonly [Remembered, Element]> {
+function restorable(
+  slot: Element,
+  memory: ReadonlyMap<string, Remembered>,
+  place: string,
+): Array<readonly [Remembered, Element]> {
   const root = slot.querySelector(`:scope > ${AT}`);
-  return root === null ? [] : [...memory.values()].filter((saved) => saved.place === place).flatMap((saved) => {
-    const element = scrollersLike(root, saved.tag, saved.role, saved.label, saved.view)[saved.ordinal];
-    return element === undefined ? [] : [[saved, element] as const];
-  });
+  return root === null
+    ? []
+    : [...memory.values()]
+        .filter((saved) => saved.place === place)
+        .flatMap((saved) => {
+          const element = scrollersLike(root, saved.tag, saved.role, saved.label, saved.view)[
+            saved.ordinal
+          ];
+          return element === undefined ? [] : [[saved, element] as const];
+        });
 }
 
 /** Puts back what was left, in each scroller that is at its start, or where a restore left it short because the content could not reach that far yet: one the user has scrolled since is left alone. */
 function restore(slot: Element, memory: ReadonlyMap<string, Remembered>, place: string): void {
   for (const [saved, element] of restorable(slot, memory, place)) {
     const last = written.get(element);
-    const untouched = (element.scrollTop === 0 && element.scrollLeft === 0) || (element.scrollTop === last?.top && element.scrollLeft === last.left);
+    const untouched =
+      (element.scrollTop === 0 && element.scrollLeft === 0) ||
+      (element.scrollTop === last?.top && element.scrollLeft === last.left);
     if (untouched && (saved.top > element.scrollTop || saved.left > element.scrollLeft)) {
       element.scrollTop = saved.top;
       element.scrollLeft = saved.left;
@@ -129,16 +188,24 @@ function restore(slot: Element, memory: ReadonlyMap<string, Remembered>, place: 
  * for a while after the page is shown, as the scrollers appear AND as their content grows to the height the offset needs (a revealed page draws its content at idle priority, so the
  * scroller can be too short to hold the offset when the page is shown: its content is watched for size).
  */
-function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<string, Remembered>, place: string, visible: boolean): void {
+function useScrollRestore(
+  root: RefObject<HTMLDivElement | null>,
+  memory: Map<string, Remembered>,
+  place: string,
+  visible: boolean,
+): void {
   useEffect(() => {
     const element = root.current;
     if (!visible || element === null || memory.size === 0) {
       return undefined;
     }
 
-    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-      restore(element, memory, place);
-    });
+    const sized =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            restore(element, memory, place);
+          });
     const watch = () => {
       for (const [, scroller] of restorable(element, memory, place)) {
         for (const child of scroller.children) {
@@ -167,7 +234,13 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
 }
 
 /** Only the visible slot owns the shared document offset. Its location subscription also covers Back and Forward within the tab. */
-function useDocumentScroll(store: TabsStore, id: TabId, location: Location | undefined, visible: boolean, layout: Slot['layout']) {
+function useDocumentScroll(
+  store: TabsStore,
+  id: TabId,
+  location: Location | undefined,
+  visible: boolean,
+  layout: Slot['layout'],
+) {
   const root = useRef<HTMLDivElement>(null);
   // The view and the step of the history whose offset the region has: a view that replaces its own parameters is at another location of the same place, and stays where it is scrolled.
   const viewAt = useRef<string | undefined>(undefined);
@@ -180,7 +253,10 @@ function useDocumentScroll(store: TabsStore, id: TabId, location: Location | und
 
     const keep = layout === 'document' && location.route.kind !== 'extension-view';
     const saved = keep ? keptScroll(store.getSnapshot().tabs[id]?.pageState) : undefined;
-    const view = location.route.kind === 'extension-view' ? `${String(store.getSnapshot().tabs[id]?.history.index)} ${String(location.generation)} ${location.key}` : undefined;
+    const view =
+      location.route.kind === 'extension-view'
+        ? `${String(store.getSnapshot().tabs[id]?.history.index)} ${String(location.generation)} ${location.key}`
+        : undefined;
     if (view === undefined || view !== viewAt.current) {
       region.scrollTop = saved?.top ?? 0;
       region.scrollLeft = saved?.left ?? 0;
@@ -195,7 +271,10 @@ function useDocumentScroll(store: TabsStore, id: TabId, location: Location | und
       const state = store.getSnapshot();
       const tab = state.tabs[id];
       if (event.target === region && state.active === id && tab?.location === location) {
-        store.setPageState(id, keepScroll(tab.pageState, { top: region.scrollTop, left: region.scrollLeft }));
+        store.setPageState(
+          id,
+          keepScroll(tab.pageState, { top: region.scrollTop, left: region.scrollLeft }),
+        );
       }
     };
 
@@ -213,15 +292,25 @@ function useDocumentScroll(store: TabsStore, id: TabId, location: Location | und
  * nothing waits. Only a staged page can end the hold. Each page is told where it was drawn and whether the tab is still there (`DrawnPage`): the page the tab left keeps its own location, and is not
  * at it.
  */
-function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, release }: PageTab & Pick<Slot, 'renderPage' | 'release'> & {
-  readonly layer: 'held' | 'staged' | 'shown';
-  /** The key the slot draws this page under. */
-  readonly drawnKey: string;
-  /** The layout of a page that waits; none for a page the slot lays out. */
-  readonly layout?: Box | undefined;
-  /** The key of the page the tab is at now. */
-  readonly keyNow: () => string | undefined;
-}) {
+function Layer({
+  layer,
+  drawnKey,
+  id,
+  location,
+  layout,
+  keyNow,
+  renderPage,
+  release,
+}: PageTab &
+  Pick<Slot, 'renderPage' | 'release'> & {
+    readonly layer: 'held' | 'staged' | 'shown';
+    /** The key the slot draws this page under. */
+    readonly drawnKey: string;
+    /** The layout of a page that waits; none for a page the slot lays out. */
+    readonly layout?: Box | undefined;
+    /** The key of the page the tab is at now. */
+    readonly keyNow: () => string | undefined;
+  }) {
   const staged = layer === 'staged';
   const entry = usePageEntry(layer === 'shown', staged);
   useSuspendedModals(entry, layer === 'shown');
@@ -240,12 +329,21 @@ function Layer({ layer, drawnKey, id, location, layout, keyNow, renderPage, rele
     }
   }, [release]);
   return (
-    <div ref={entry} className={styles.layer} data-page-layer={layer} data-layout={layout} inert={layer !== 'shown'} aria-hidden={staged ? true : undefined}>
+    <div
+      ref={entry}
+      className={styles.layer}
+      data-page-layer={layer}
+      data-layout={layout}
+      inert={layer !== 'shown'}
+      aria-hidden={staged ? true : undefined}
+    >
       {/* `/` reaches only the shown layer (`shownLayer`), so a held or staged page draws no hint. */}
       <SearchShortcutProvider keys={layer === 'shown' ? searchKeys : undefined} root={entry}>
         <DrawnPageContext value={drawn}>
           <SettleContext value={report}>
-            <StagedPageContext value={staged}><PageSurfaceContext value={entry}>{renderPage({ id, location })}</PageSurfaceContext></StagedPageContext>
+            <StagedPageContext value={staged}>
+              <PageSurfaceContext value={entry}>{renderPage({ id, location })}</PageSurfaceContext>
+            </StagedPageContext>
           </SettleContext>
         </DrawnPageContext>
       </SearchShortcutProvider>
@@ -296,7 +394,11 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
             data-tab-id={id}
             data-holding={held === null ? undefined : ''}
             onScrollCapture={(event) => {
-              if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
+              if (
+                ordinary &&
+                event.target instanceof Element &&
+                event.target !== event.currentTarget
+              ) {
                 const layer = event.target.closest(AT);
                 if (layer !== null) {
                   remember(layer, event.target, memory, place);
@@ -304,8 +406,29 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
               }
             }}
           >
-            {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
-            <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
+            {held === null ? null : (
+              <Layer
+                key={held.key}
+                layer="held"
+                drawnKey={held.key}
+                id={id}
+                location={held.location}
+                keyNow={keyNow}
+                renderPage={renderPage}
+                release={release}
+              />
+            )}
+            <Layer
+              key={key}
+              layer={held === null ? 'shown' : 'staged'}
+              drawnKey={key}
+              id={id}
+              location={location}
+              layout={held === null ? undefined : layout}
+              keyNow={keyNow}
+              renderPage={renderPage}
+              release={release}
+            />
           </div>
         </Activity>
       </DraftTab>
@@ -323,7 +446,16 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
  */
 const bare = (pages: ReactNode): ReactNode => pages;
 
-export function PageHost({ renderPage, around = bare, empty, layout, prefix, panelId, pageKey, hold }: PageHostProps) {
+export function PageHost({
+  renderPage,
+  around = bare,
+  empty,
+  layout,
+  prefix,
+  panelId,
+  pageKey,
+  hold,
+}: PageHostProps) {
   const store = useTabs();
   const mounted = useMountedIds(store);
   const active = useActiveId(store);
@@ -353,10 +485,34 @@ export function PageHost({ renderPage, around = bare, empty, layout, prefix, pan
       onKeyDownCapture={keep}
     >
       {/* A closed tab leaves through a boundary of its own (`Staying`): the other tabs are not drawn anew for what its page throws. */}
-      {around(<Staying around={around} items={hosted ? mounted.map((id) => ({ key: id, node: <PageSlot id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} /> })) : []} />)}
+      {around(
+        <Staying
+          around={around}
+          items={
+            hosted
+              ? mounted.map((id) => ({
+                  key: id,
+                  node: (
+                    <PageSlot
+                      id={id}
+                      visible={id === active}
+                      layout={box}
+                      held={id === active ? hold.held : null}
+                      release={hold.release}
+                      renderPage={renderPage}
+                      pageKey={pageKey}
+                    />
+                  ),
+                }))
+              : []
+          }
+        />,
+      )}
       {hosted ? null : (
         <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
-          <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>{empty}</SearchShortcutProvider>
+          <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>
+            {empty}
+          </SearchShortcutProvider>
         </div>
       )}
     </div>

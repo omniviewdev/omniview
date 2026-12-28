@@ -29,7 +29,10 @@ const OPEN = MOCK_OPEN_NODES;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const started = Date.now();
 const SHOTS = process.env.SHOTS;
 const ASSETS = process.env.ASSETS;
@@ -81,14 +84,25 @@ const SEED = {
 };
 const OPENS = new Set(['empty', 'list', 'expanded', 'filtered', 'muted', 'menu', 'dots']);
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   // No MOCK_URL: serve the mock here, from a CommonJS copy of its server.js with `root` set to the mock directory.
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-notice-centre-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: '49477' }, stdio: 'ignore' });
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: '49477' },
+    stdio: 'ignore',
+  });
   url = 'http://127.0.0.1:49477/';
   await sleep(1500);
 }
@@ -140,53 +154,170 @@ function check(scene, facts) {
   const open = facts.popover?.open === true;
   if (facts.toasts !== 0) problems.push(`${facts.toasts} toasts stand`);
   if (!facts.bell) problems.push('no bell');
-  if (facts.popover?.ariaLabel !== 'Notifications') problems.push(`popover name ${JSON.stringify(facts.popover?.ariaLabel)}`);
+  if (facts.popover?.ariaLabel !== 'Notifications')
+    problems.push(`popover name ${JSON.stringify(facts.popover?.ariaLabel)}`);
   if (OPENS.has(scene) !== open) problems.push(`popover ${open ? 'open' : 'closed'}`);
-  if (open && facts.title !== 'Notifications') problems.push(`header ${JSON.stringify(facts.title)}`);
-  const wantDot = { closed: null, 'bell-info': 'info', 'bell-warning': 'warning', 'bell-error': 'error' }[scene];
-  if (wantDot !== undefined && facts.bell?.dot !== wantDot) problems.push(`bell dot ${facts.bell?.dot}, not ${wantDot}`);
-  if (wantDot !== undefined && facts.rows.length !== 0) problems.push('rows listed in a closed popover');
+  if (open && facts.title !== 'Notifications')
+    problems.push(`header ${JSON.stringify(facts.title)}`);
+  const wantDot = {
+    closed: null,
+    'bell-info': 'info',
+    'bell-warning': 'warning',
+    'bell-error': 'error',
+  }[scene];
+  if (wantDot !== undefined && facts.bell?.dot !== wantDot)
+    problems.push(`bell dot ${facts.bell?.dot}, not ${wantDot}`);
+  if (wantDot !== undefined && facts.rows.length !== 0)
+    problems.push('rows listed in a closed popover');
   const want = {
-    list: { titles: ['Timed out', 'Signed out', 'Connection added', 'Update available', 'Snapshot created'], unread: [true, true, false, false, false], severities: ['error', 'warning', 'info', 'info', 'success'] },
-    expanded: { titles: ['Timed out', 'Signed out', 'Connection added', 'Update available', 'Snapshot created'], unread: [true, true, false, false, false], severities: ['error', 'warning', 'info', 'info', 'success'] },
-    muted: { titles: ['Timed out', 'Signed out', 'Connection added', 'Update available', 'Snapshot created'], severities: ['error', 'warning', 'info', 'info', 'success'] },
-    filtered: { titles: ['Timed out', 'Connection added'], unread: [true, false], severities: ['error', 'info'] },
-    menu: { titles: ['Timed out', 'Connection added'], unread: [true, false], severities: ['error', 'info'] },
-    dots: { titles: ['Notice 4', 'Notice 3', 'Notice 2', 'Notice 1'], unread: [true, true, true, true], severities: ['error', 'warning', 'success', 'info'] },
+    list: {
+      titles: [
+        'Timed out',
+        'Signed out',
+        'Connection added',
+        'Update available',
+        'Snapshot created',
+      ],
+      unread: [true, true, false, false, false],
+      severities: ['error', 'warning', 'info', 'info', 'success'],
+    },
+    expanded: {
+      titles: [
+        'Timed out',
+        'Signed out',
+        'Connection added',
+        'Update available',
+        'Snapshot created',
+      ],
+      unread: [true, true, false, false, false],
+      severities: ['error', 'warning', 'info', 'info', 'success'],
+    },
+    muted: {
+      titles: [
+        'Timed out',
+        'Signed out',
+        'Connection added',
+        'Update available',
+        'Snapshot created',
+      ],
+      severities: ['error', 'warning', 'info', 'info', 'success'],
+    },
+    filtered: {
+      titles: ['Timed out', 'Connection added'],
+      unread: [true, false],
+      severities: ['error', 'info'],
+    },
+    menu: {
+      titles: ['Timed out', 'Connection added'],
+      unread: [true, false],
+      severities: ['error', 'info'],
+    },
+    dots: {
+      titles: ['Notice 4', 'Notice 3', 'Notice 2', 'Notice 1'],
+      unread: [true, true, true, true],
+      severities: ['error', 'warning', 'success', 'info'],
+    },
   }[scene];
   if (want) {
-    if (!same(rows.map((r) => r.title), want.titles)) problems.push(`titles ${JSON.stringify(rows.map((r) => r.title))}`);
-    if (!same(rows.map((r) => r.severity), want.severities)) problems.push(`severities ${JSON.stringify(rows.map((r) => r.severity))}`);
-    if (want.unread && !same(rows.map((r) => r.unread), want.unread)) problems.push(`unread ${JSON.stringify(rows.map((r) => r.unread))}`);
+    if (
+      !same(
+        rows.map((r) => r.title),
+        want.titles,
+      )
+    )
+      problems.push(`titles ${JSON.stringify(rows.map((r) => r.title))}`);
+    if (
+      !same(
+        rows.map((r) => r.severity),
+        want.severities,
+      )
+    )
+      problems.push(`severities ${JSON.stringify(rows.map((r) => r.severity))}`);
+    if (
+      want.unread &&
+      !same(
+        rows.map((r) => r.unread),
+        want.unread,
+      )
+    )
+      problems.push(`unread ${JSON.stringify(rows.map((r) => r.unread))}`);
   }
   if (['list', 'expanded', 'muted'].includes(scene)) {
-    const messages = ['The cluster did not complete the request in time.', 'Sign in again to continue.', 'prod-east is ready to use.', null, 'It is ready to restore.'];
-    if (!same(rows.map((r) => r.message), messages)) problems.push(`messages ${JSON.stringify(rows.map((r) => r.message))}`);
-    if (!same(facts.labels, ['Recent', 'Today', 'Yesterday'])) problems.push(`labels ${JSON.stringify(facts.labels)}`);
+    const messages = [
+      'The cluster did not complete the request in time.',
+      'Sign in again to continue.',
+      'prod-east is ready to use.',
+      null,
+      'It is ready to restore.',
+    ];
+    if (
+      !same(
+        rows.map((r) => r.message),
+        messages,
+      )
+    )
+      problems.push(`messages ${JSON.stringify(rows.map((r) => r.message))}`);
+    if (!same(facts.labels, ['Recent', 'Today', 'Yesterday']))
+      problems.push(`labels ${JSON.stringify(facts.labels)}`);
   }
   if (scene === 'empty') {
-    if (facts.empty?.title !== 'No notifications') problems.push(`empty title ${JSON.stringify(facts.empty?.title)}`);
-    if (facts.empty?.hint !== 'Messages from plugins and operations you start appear here.') problems.push(`empty hint ${JSON.stringify(facts.empty?.hint)}`);
+    if (facts.empty?.title !== 'No notifications')
+      problems.push(`empty title ${JSON.stringify(facts.empty?.title)}`);
+    if (facts.empty?.hint !== 'Messages from plugins and operations you start appear here.')
+      problems.push(`empty hint ${JSON.stringify(facts.empty?.hint)}`);
     if (rows.length !== 0) problems.push('rows listed');
   }
   if (scene === 'expanded') {
     const first = rows[0];
-    if (!first?.expanded || first.toggleExpanded !== 'true') problems.push('the first row is not expanded');
-    if (first?.kind !== 'operation' || first?.state !== 'failed') problems.push(`first record ${first?.kind} ${first?.state}`);
-    if (!same(first?.actions.map((a) => a.text || a.name).slice(0, 1), ['Retry'])) problems.push(`first row actions ${JSON.stringify(first?.actions.map((a) => a.name))}`);
-    if (!first?.actions.some((a) => /^Dismiss/.test(a.name))) problems.push('no Dismiss on the first row');
+    if (!first?.expanded || first.toggleExpanded !== 'true')
+      problems.push('the first row is not expanded');
+    if (first?.kind !== 'operation' || first?.state !== 'failed')
+      problems.push(`first record ${first?.kind} ${first?.state}`);
+    if (!same(first?.actions.map((a) => a.text || a.name).slice(0, 1), ['Retry']))
+      problems.push(`first row actions ${JSON.stringify(first?.actions.map((a) => a.name))}`);
+    if (!first?.actions.some((a) => /^Dismiss/.test(a.name)))
+      problems.push('no Dismiss on the first row');
   } else if (open && rows.some((r) => r.expanded)) problems.push('a row is expanded');
   if (scene === 'filtered' || scene === 'menu') {
-    if (!same(facts.notes, [{ text: 'P1', button: 'Clear filters' }])) problems.push(`notes ${JSON.stringify(facts.notes)}`);
+    if (!same(facts.notes, [{ text: 'P1', button: 'Clear filters' }]))
+      problems.push(`notes ${JSON.stringify(facts.notes)}`);
   } else if (scene === 'muted') {
-    if (facts.notes.length !== 1 || facts.notes[0].button !== 'Unmute' || !/^P1 is muted until /.test(facts.notes[0].text ?? '')) problems.push(`notes ${JSON.stringify(facts.notes)}`);
-  } else if (open && facts.notes.length !== 0) problems.push(`notes ${JSON.stringify(facts.notes)}`);
+    if (
+      facts.notes.length !== 1 ||
+      facts.notes[0].button !== 'Unmute' ||
+      !/^P1 is muted until /.test(facts.notes[0].text ?? '')
+    )
+      problems.push(`notes ${JSON.stringify(facts.notes)}`);
+  } else if (open && facts.notes.length !== 0)
+    problems.push(`notes ${JSON.stringify(facts.notes)}`);
   if (scene === 'menu') {
     const labels = facts.menu?.items.map((i) => i.label);
     if (!facts.menu) problems.push('no menu');
-    else if (!same(labels, ['All sources', 'P1 (2)', 'P2 (1)', 'P3 (2)', 'Any severity', 'Errors', 'Warnings', 'Success', 'Info', 'Mute P1 for 1 hour', 'Clear filters'])) problems.push(`menu items ${JSON.stringify(labels)}`);
+    else if (
+      !same(labels, [
+        'All sources',
+        'P1 (2)',
+        'P2 (1)',
+        'P3 (2)',
+        'Any severity',
+        'Errors',
+        'Warnings',
+        'Success',
+        'Info',
+        'Mute P1 for 1 hour',
+        'Clear filters',
+      ])
+    )
+      problems.push(`menu items ${JSON.stringify(labels)}`);
   } else if (facts.menu) problems.push('a menu is open');
-  if (open && !facts.tools.map((t) => t.text).join('|').startsWith('Mark all as read|')) problems.push(`tools ${JSON.stringify(facts.tools.map((t) => t.text))}`);
+  if (
+    open &&
+    !facts.tools
+      .map((t) => t.text)
+      .join('|')
+      .startsWith('Mark all as read|')
+  )
+    problems.push(`tools ${JSON.stringify(facts.tools.map((t) => t.text))}`);
   return problems;
 }
 
@@ -217,7 +348,9 @@ const data = {};
 let failed = false;
 try {
   for (const [engineName, engine] of Object.entries(ENGINES)) {
-    const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+    const browser = await engine.launch(
+      engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+    );
     try {
       data[engineName] = {};
       for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
@@ -229,21 +362,47 @@ try {
           const facts = await page.evaluate(FACTS);
           const problems = check(scene, facts);
           const must = ['statusBar', 'bell', 'bellGlyph', 'centre'];
-          if (OPENS.has(scene)) must.push('centreHeader', 'centreTitle', 'centreBar', 'centreSeg', 'centreTools', 'centreBody', 'centreScroll', 'centreFooter');
-          if (['list', 'expanded', 'filtered', 'muted', 'menu', 'dots'].includes(scene)) must.push('centreList', 'row', 'rowToggle', 'rowDismiss', 'rowActions');
-          if (scene === 'empty') must.push('centreEmpty', 'centreEmptyIcon', 'centreEmptyTitle', 'centreEmptyHint');
+          if (OPENS.has(scene))
+            must.push(
+              'centreHeader',
+              'centreTitle',
+              'centreBar',
+              'centreSeg',
+              'centreTools',
+              'centreBody',
+              'centreScroll',
+              'centreFooter',
+            );
+          if (['list', 'expanded', 'filtered', 'muted', 'menu', 'dots'].includes(scene))
+            must.push('centreList', 'row', 'rowToggle', 'rowDismiss', 'rowActions');
+          if (scene === 'empty')
+            must.push('centreEmpty', 'centreEmptyIcon', 'centreEmptyTitle', 'centreEmptyHint');
           if (scene === 'menu') must.push('centreMenu', 'centreMenuItem');
-          if (['filtered', 'muted', 'menu'].includes(scene)) must.push('centreNote', 'centreNoteText', 'centreNoteButton');
+          if (['filtered', 'muted', 'menu'].includes(scene))
+            must.push('centreNote', 'centreNoteText', 'centreNoteButton');
           if (scene.startsWith('bell-')) must.push('bellDot');
-          for (const part of must) if (parts[part].length === 0) problems.push(`part ${part} not found`);
+          for (const part of must)
+            if (parts[part].length === 0) problems.push(`part ${part} not found`);
           if (problems.length > 0) {
             console.log('MISSING', engineName, viewportName, scene, problems.join('; '));
             failed = true;
           }
           data[engineName][viewportName][scene] = { parts, styles, facts };
-          console.log(engineName, viewportName, scene, `${Object.values(parts).filter((rects) => rects.length > 0).length} parts`, problems.length === 0 ? 'ok' : 'FAILED');
-          if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `mock-${scene}-${engineName}-${viewportName}.png`) });
-          if (ASSETS && viewportName === '1440x900') await page.screenshot({ path: path.join(ASSETS, `mock-${scene}-${engineName}-${viewportName}.png`) });
+          console.log(
+            engineName,
+            viewportName,
+            scene,
+            `${Object.values(parts).filter((rects) => rects.length > 0).length} parts`,
+            problems.length === 0 ? 'ok' : 'FAILED',
+          );
+          if (SHOTS)
+            await page.screenshot({
+              path: path.join(SHOTS, `mock-${scene}-${engineName}-${viewportName}.png`),
+            });
+          if (ASSETS && viewportName === '1440x900')
+            await page.screenshot({
+              path: path.join(ASSETS, `mock-${scene}-${engineName}-${viewportName}.png`),
+            });
           await page.context().close();
         }
       }
@@ -256,9 +415,22 @@ try {
   server?.kill();
 }
 
-const note = 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context, on the list page of a connection, the toast gate off, the pointer at (1, 1), read 300 ms after the centre opened (after the menu opened, for scene menu) (no animation). A per-row part lists only the rows that have it (a row with no message has no rowText): align by facts.rows[i].hasMessage. The record times are seeded now ("now" label), the older one 26 h earlier (label "1d ago"; when 26 h ago is not yesterday, yesterday 12:00 is used and the label is "Nh ago" or "1d ago"): the time label width is time dependent. The muted note says "P1 is muted until 10:30 AM" (a fixed clock time tomorrow; the mock\'s own mute is for 1 hour from the click). The Dismiss button of a collapsed row has a box (24x24) and the actions container of its row has opacity 0 until the row is hovered or has focus within: the mock moves focus to the FIRST row when it opens the centre, so the actions of row 0 stand at opacity 1 and every other row at 0 (facts.rows[i].actionsOpacity, focusWithin; styles rowActions#0 and #1). Scene dots is not in the brief: four unread rows, one per severity. Styles are named `<part>` or `<part>#<index>`.';
+const note =
+  'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context, on the list page of a connection, the toast gate off, the pointer at (1, 1), read 300 ms after the centre opened (after the menu opened, for scene menu) (no animation). A per-row part lists only the rows that have it (a row with no message has no rowText): align by facts.rows[i].hasMessage. The record times are seeded now ("now" label), the older one 26 h earlier (label "1d ago"; when 26 h ago is not yesterday, yesterday 12:00 is used and the label is "Nh ago" or "1d ago"): the time label width is time dependent. The muted note says "P1 is muted until 10:30 AM" (a fixed clock time tomorrow; the mock\'s own mute is for 1 hour from the click). The Dismiss button of a collapsed row has a box (24x24) and the actions container of its row has opacity 0 until the row is hovered or has focus within: the mock moves focus to the FIRST row when it opens the centre, so the actions of row 0 stand at opacity 1 and every other row at 0 (facts.rows[i].actionsOpacity, focusWithin; styles rowActions#0 and #1). Scene dots is not in the brief: four unread rows, one per severity. Styles are named `<part>` or `<part>#<index>`.';
 const file = path.join(here, 'mock-notice-centre.json');
 // A reference that failed its own checks is not written: the committed one stays what it was measured as.
-if (!SHOTS && !failed) writeFileSync(file, `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, note, data })}\n`);
-console.log(SHOTS || failed ? (SHOTS ? `wrote screenshots to ${SHOTS}` : 'wrote nothing') : `wrote ${file} ${statSync(file).size} bytes`, Math.round((Date.now() - started) / 1000), 's');
+if (!SHOTS && !failed)
+  writeFileSync(
+    file,
+    `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, note, data })}\n`,
+  );
+console.log(
+  SHOTS || failed
+    ? SHOTS
+      ? `wrote screenshots to ${SHOTS}`
+      : 'wrote nothing'
+    : `wrote ${file} ${statSync(file).size} bytes`,
+  Math.round((Date.now() - started) / 1000),
+  's',
+);
 if (failed) process.exit(1);

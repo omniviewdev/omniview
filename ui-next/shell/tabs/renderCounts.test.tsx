@@ -7,7 +7,11 @@ import { Shell } from '../Shell';
 // The render-count guard of the tab model's one-slice-per-component design (core/tabs/README.md, "One snapshot, one slice each"): a title that changes in one tab renders that tab and
 // nothing else. The hooks the components read the model through are wrapped here to count calls (a call is a render of the component that makes it) and delegate to the real ones.
 
-const counts = vi.hoisted(() => ({ strip: 0, item: new Map<string, number>(), slot: new Map<string, number>() }));
+const counts = vi.hoisted(() => ({
+  strip: 0,
+  item: new Map<string, number>(),
+  slot: new Map<string, number>(),
+}));
 
 vi.mock('./hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof Hooks>();
@@ -31,7 +35,11 @@ vi.mock('./hooks', async (importOriginal) => {
   };
 });
 
-function mount(): { readonly h: Harness; readonly ids: readonly string[]; readonly pageRenders: Map<string, number> } {
+function mount(): {
+  readonly h: Harness;
+  readonly ids: readonly string[];
+  readonly pageRenders: Map<string, number>;
+} {
   const h = boot({ home: false });
   const ids = h.openAll(['alpha', 'beta', 'gamma']);
   h.store.goto(1);
@@ -71,7 +79,9 @@ describe('a title that changes in one tab', () => {
     pageRenders.clear();
 
     act(() => {
-      h.world.retitle('cloud', (route, original) => (route.contribution === 'beta' ? `${original} renamed` : original));
+      h.world.retitle('cloud', (route, original) =>
+        route.contribution === 'beta' ? `${original} renamed` : original,
+      );
       h.world.changed();
     });
 
@@ -86,11 +96,16 @@ describe('a title that changes in one tab', () => {
     const { h } = mount();
 
     act(() => {
-      h.world.retitle('cloud', (route, original) => (route.contribution === 'beta' ? 'Renamed' : original));
+      h.world.retitle('cloud', (route, original) =>
+        route.contribution === 'beta' ? 'Renamed' : original,
+      );
       h.world.changed();
     });
 
-    expect(document.querySelector(`[role="tab"][data-tab-id="${h.ids()[1]}"]`)).toHaveAttribute('aria-label', 'Renamed');
+    expect(document.querySelector(`[role="tab"][data-tab-id="${h.ids()[1]}"]`)).toHaveAttribute(
+      'aria-label',
+      'Renamed',
+    );
   });
 });
 

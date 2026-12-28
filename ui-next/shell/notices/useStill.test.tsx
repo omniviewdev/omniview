@@ -5,9 +5,15 @@ import { layerOf, mount, teardown, toastsOf } from './testing';
 // Toasts are 40 px high here, one above the other from the bottom: jsdom has no layout of its own.
 function lay(): void {
   document.elementsFromPoint = () => [];
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const all = toastsOf().sort((a, b) => Number(a.closest<HTMLElement>('[data-late]') !== null ? 0 : 1) - Number(b.closest<HTMLElement>('[data-late]') !== null ? 0 : 1));
-    return new DOMRect(0, 600 - ((all.length - all.indexOf(this)) * 48), 400, 40);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const all = toastsOf().sort(
+      (a, b) =>
+        Number(a.closest<HTMLElement>('[data-late]') !== null ? 0 : 1) -
+        Number(b.closest<HTMLElement>('[data-late]') !== null ? 0 : 1),
+    );
+    return new DOMRect(0, 600 - (all.length - all.indexOf(this)) * 48, 400, 40);
   });
 }
 
@@ -24,7 +30,8 @@ const press = (name: string) => {
   fireEvent.click(button, { detail: 1 });
 };
 
-const titles = () => toastsOf().map((toast) => toast.querySelector('[data-notices-part="title"]')?.textContent);
+const titles = () =>
+  toastsOf().map((toast) => toast.querySelector('[data-notices-part="title"]')?.textContent);
 
 describe('a press in the stack', () => {
   it('does nothing on a toast that has just come where another stood, and counts once it stands still', async () => {
@@ -71,13 +78,18 @@ describe('a press in the stack', () => {
     await m.flush();
     const layer = layerOf();
     const matches = layer.matches.bind(layer);
-    vi.spyOn(layer, 'matches').mockImplementation((selector) => selector === ':hover' || matches(selector));
+    vi.spyOn(layer, 'matches').mockImplementation(
+      (selector) => selector === ':hover' || matches(selector),
+    );
     act(() => {
       m.f.store.notify({ title: 'Two' });
     });
     await m.flush();
     const [one, two] = toastsOf();
-    expect([one.closest('[data-late]') !== null, two.closest('[data-late]') !== null]).toEqual([false, true]);
+    expect([one.closest('[data-late]') !== null, two.closest('[data-late]') !== null]).toEqual([
+      false,
+      true,
+    ]);
     fireEvent.pointerOut(one, { relatedTarget: document.body });
     expect(document.querySelector('[data-late]')).toBeNull();
   });

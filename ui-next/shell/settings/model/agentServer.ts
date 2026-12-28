@@ -47,4 +47,5 @@ export const MIN_PORT = 1024;
 export const MAX_PORT = 65535;
 
 /** What a client is told to run or to hold, with a placeholder where the token goes. */
-export const claudeCommand = (endpoint: string): string => `claude mcp add --transport http omniview ${endpoint} --header "Authorization: Bearer <token>"`;
+export const claudeCommand = (endpoint: string): string =>
+  `claude mcp add --transport http omniview ${endpoint} --header "Authorization: Bearer <token>"`;

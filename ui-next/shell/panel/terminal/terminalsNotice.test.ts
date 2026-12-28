@@ -9,18 +9,27 @@ import { TERMINAL_TOOL } from './tool';
 // THE FINISHED-COMMAND NOTICE IN THE WINDOW (issue #694 step 6): the Terminal tool tells the window's notices of a command that ran long in a terminal that is not in front, and its Show brings that terminal forward and asks its
 // body to move to the command. Real panel model, real registry, the shell's real notices store; the feeds are fakes.
 
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const long = (id: string, extra: Partial<TerminalFinished> = {}): TerminalFinished => ({ id, exit: 0, durationMs: 45_000, command: 'make test', timeMs: 7, ...extra });
+const long = (id: string, extra: Partial<TerminalFinished> = {}): TerminalFinished => ({
+  id,
+  exit: 0,
+  durationMs: 45_000,
+  command: 'make test',
+  timeMs: 7,
+  ...extra,
+});
 
 function rig(options: Partial<TerminalsOptions> = {}, withNotices = true) {
   const fixture = makeNotices();
   const store = createPanelStore();
   store.registerTool(TERMINAL_TOOL);
-  const terminals = createTerminals(store, { ...(withNotices ? { notices: fixture.store } : {}), ...options });
+  const terminals = createTerminals(store, {
+    ...(withNotices ? { notices: fixture.store } : {}),
+    ...options,
+  });
   terminals.attach();
   const open = (title: string): { readonly id: string; readonly feed: FakeTerminalFeed } => {
     const feed = fakeTerminalFeed();
@@ -36,12 +45,18 @@ describe('a command that finished in a terminal', () => {
     const { open, records, store } = rig();
     const back = open('zsh');
     const front = open('bash');
-    expect(store.selectors.isShown(store.getSnapshot(), front.id), 'the session opened last is the one on screen').toBe(true);
+    expect(
+      store.selectors.isShown(store.getSnapshot(), front.id),
+      'the session opened last is the one on screen',
+    ).toBe(true);
     front.feed.set({ finished: long('c1') });
     expect(records(), 'the terminal the person is looking at').toHaveLength(0);
     back.feed.set({ finished: long('c2') });
     expect(records()).toHaveLength(1);
-    expect(records()[0]).toMatchObject({ title: 'Command finished in zsh', text: 'make test · took 45 s' });
+    expect(records()[0]).toMatchObject({
+      title: 'Command finished in zsh',
+      text: 'make test · took 45 s',
+    });
   });
 
   it('is told when the person is looking at the terminal in a window that is not shown (minimised, another desktop), and not when the panel is closed over it', () => {

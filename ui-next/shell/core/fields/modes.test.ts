@@ -17,11 +17,43 @@ const field = (state: FormState, id: string): FieldState => {
 
 const SETTINGS = schemaOf(
   { id: 'folding', kind: 'boolean', label: 'Folding', default: true },
-  { id: 'lineNumbers', kind: 'select', label: 'Line numbers', default: 'on', options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }, { value: 'relative', label: 'Relative' }, { value: 'interval', label: 'Interval' }] },
-  { id: 'fontSize', kind: 'number', label: 'Font size', default: 11, constraints: { min: 8, max: 32, integer: true } },
+  {
+    id: 'lineNumbers',
+    kind: 'select',
+    label: 'Line numbers',
+    default: 'on',
+    options: [
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' },
+      { value: 'relative', label: 'Relative' },
+      { value: 'interval', label: 'Interval' },
+    ],
+  },
+  {
+    id: 'fontSize',
+    kind: 'number',
+    label: 'Font size',
+    default: 11,
+    constraints: { min: 8, max: 32, integer: true },
+  },
   { id: 'shell', kind: 'text', label: 'Default shell', default: '/bin/zsh' },
-  { id: 'sources', kind: 'multiselect', label: 'Sources', default: ['alpha'], options: [{ value: 'alpha', label: 'Alpha' }, { value: 'beta', label: 'Beta' }] },
-  { id: 'roots', kind: 'list', label: 'Roots', default: ['~/.config/app'], constraints: { item: 'path', absolute: true } },
+  {
+    id: 'sources',
+    kind: 'multiselect',
+    label: 'Sources',
+    default: ['alpha'],
+    options: [
+      { value: 'alpha', label: 'Alpha' },
+      { value: 'beta', label: 'Beta' },
+    ],
+  },
+  {
+    id: 'roots',
+    kind: 'list',
+    label: 'Roots',
+    default: ['~/.config/app'],
+    constraints: { item: 'path', absolute: true },
+  },
   { id: 'inspect', kind: 'boolean', label: 'UI inspection', restart: true },
 );
 
@@ -33,7 +65,11 @@ describe('a value that applies at once: a switch, a choice, several choices, a l
     const result = store.setValue('folding', false);
     expect(result).toMatchObject({ status: 'set' });
     expect(submits).toHaveLength(1);
-    expect(submits[0]).toMatchObject({ mode: 'apply-on-change', values: { folding: false }, changed: ['folding'] });
+    expect(submits[0]).toMatchObject({
+      mode: 'apply-on-change',
+      values: { folding: false },
+      changed: ['folding'],
+    });
     expect(submits[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(await committed(result)).toEqual({ status: 'applied' });
     expect(field(store.getSnapshot(), 'folding')).toMatchObject({ value: false, dirty: false });
@@ -53,7 +89,11 @@ describe('a value that applies at once: a switch, a choice, several choices, a l
     store.setValue('lineNumbers', 'off');
     store.setValue('sources', ['alpha', 'beta']);
     store.setValue('roots', ['~/.config/app', '/etc/app']);
-    expect(submits.map((payload) => payload.values)).toEqual([{ lineNumbers: 'off' }, { sources: ['alpha', 'beta'] }, { roots: ['~/.config/app', '/etc/app'] }]);
+    expect(submits.map((payload) => payload.values)).toEqual([
+      { lineNumbers: 'off' },
+      { sources: ['alpha', 'beta'] },
+      { roots: ['~/.config/app', '/etc/app'] },
+    ]);
   });
 
   it('is not handed over when it is wrong: the list that would break a rule stays in the control with its error and the applied list stays in effect', async () => {
@@ -61,13 +101,20 @@ describe('a value that applies at once: a switch, a choice, several choices, a l
     const result = store.setValue('roots', ['relative/x']);
     expect(await committed(result)).toEqual({ status: 'invalid' });
     expect(submits).toEqual([]);
-    expect(field(store.getSnapshot(), 'roots')).toMatchObject({ value: ['relative/x'], dirty: true, message: { kind: 'error', code: 'path' } });
+    expect(field(store.getSnapshot(), 'roots')).toMatchObject({
+      value: ['relative/x'],
+      dirty: true,
+      message: { kind: 'error', code: 'path' },
+    });
   });
 
   it('keeps one change in flight per field: later changes wait, and only the latest is applied (nothing is applied out of order)', async () => {
     const gates = [deferred<SubmitOutcome>(), deferred<SubmitOutcome>(), deferred<SubmitOutcome>()];
     let at = 0;
-    const { store, submits, clock } = makeForm(SETTINGS, { ...apply, submit: async () => gates[at++]?.promise });
+    const { store, submits, clock } = makeForm(SETTINGS, {
+      ...apply,
+      submit: async () => gates[at++]?.promise,
+    });
     store.setValue('lineNumbers', 'off');
     store.setValue('lineNumbers', 'relative');
     store.setValue('lineNumbers', 'interval');
@@ -77,7 +124,10 @@ describe('a value that applies at once: a switch, a choice, several choices, a l
     expect(submits.map((payload) => payload.values.lineNumbers)).toEqual(['off', 'interval']);
     gates[1]?.resolve({ ok: true });
     await clock.flush();
-    expect(field(store.getSnapshot(), 'lineNumbers')).toMatchObject({ value: 'interval', dirty: false });
+    expect(field(store.getSnapshot(), 'lineNumbers')).toMatchObject({
+      value: 'interval',
+      dirty: false,
+    });
   });
 });
 
@@ -90,7 +140,10 @@ describe('a value that commits on Enter or blur: text, number, path, URL', () =>
     expect(field(store.getSnapshot(), 'shell')).toMatchObject({ value: '/bin/bash', dirty: true });
     expect(await store.commit('shell')).toEqual({ status: 'applied' });
     expect(submits[0]).toMatchObject({ values: { shell: '/bin/bash' }, changed: ['shell'] });
-    expect(field(store.getSnapshot(), 'shell')).toMatchObject({ dirty: false, message: { kind: 'saved', text: 'Saved.' } });
+    expect(field(store.getSnapshot(), 'shell')).toMatchObject({
+      dirty: false,
+      message: { kind: 'saved', text: 'Saved.' },
+    });
     await clock.advance(1999);
     expect(field(store.getSnapshot(), 'shell').message?.kind).toBe('saved');
     await clock.advance(1);
@@ -118,7 +171,11 @@ describe('a value that commits on Enter or blur: text, number, path, URL', () =>
     store.setValue('fontSize', 99);
     expect(await store.commit('fontSize')).toEqual({ status: 'invalid' });
     expect(submits).toEqual([]);
-    expect(field(store.getSnapshot(), 'fontSize')).toMatchObject({ value: 99, dirty: true, message: { kind: 'error', text: 'Out of range. Use a value from 8 to 32.' } });
+    expect(field(store.getSnapshot(), 'fontSize')).toMatchObject({
+      value: 99,
+      dirty: true,
+      message: { kind: 'error', text: 'Out of range. Use a value from 8 to 32.' },
+    });
   });
 
   it('Escape puts the applied value back and clears the error', async () => {
@@ -126,12 +183,22 @@ describe('a value that commits on Enter or blur: text, number, path, URL', () =>
     store.setValue('fontSize', 99);
     await store.commit('fontSize');
     expect(store.revert('fontSize')).toBe(true);
-    expect(field(store.getSnapshot(), 'fontSize')).toMatchObject({ value: 11, dirty: false, issues: [] });
+    expect(field(store.getSnapshot(), 'fontSize')).toMatchObject({
+      value: 11,
+      dirty: false,
+      issues: [],
+    });
     expect(field(store.getSnapshot(), 'fontSize').message).toBeUndefined();
   });
 
   it('what depends on a value follows the APPLIED value, not the text being typed', async () => {
-    const { store } = makeForm(schemaOf({ id: 'name', kind: 'text', default: '' }, { id: 'extra', kind: 'text', visibleWhen: { field: 'name', empty: false } }), apply);
+    const { store } = makeForm(
+      schemaOf(
+        { id: 'name', kind: 'text', default: '' },
+        { id: 'extra', kind: 'text', visibleWhen: { field: 'name', empty: false } },
+      ),
+      apply,
+    );
     store.setValue('name', 'typed');
     expect(field(store.getSnapshot(), 'extra').visible).toBe(false);
     await store.commit('name');
@@ -141,17 +208,36 @@ describe('a value that commits on Enter or blur: text, number, path, URL', () =>
 
 describe('a value the host could not apply', () => {
   it('shows a switch as it is applied when the host refused to turn it, and why', async () => {
-    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
-      throw new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Notifications are off', status: 403, detail: 'Notifications are off in System Settings.' }));
-    } });
+    const { store } = makeForm(SETTINGS, {
+      ...apply,
+      submit: () => {
+        throw new Error(
+          JSON.stringify({
+            type: 'omniview:resource/forbidden',
+            title: 'Notifications are off',
+            status: 403,
+            detail: 'Notifications are off in System Settings.',
+          }),
+        );
+      },
+    });
     await committed(store.setValue('folding', false));
 
     const row = field(store.getSnapshot(), 'folding');
-    expect(row).toMatchObject({ value: true, dirty: false, message: { kind: 'error', text: 'Notifications are off in System Settings.' } });
+    expect(row).toMatchObject({
+      value: true,
+      dirty: false,
+      message: { kind: 'error', text: 'Notifications are off in System Settings.' },
+    });
     expect(row.message?.retry).toBeUndefined();
   });
 
-  const REFUSED = JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Notifications are off', status: 403, detail: 'Notifications are off in System Settings.' });
+  const REFUSED = JSON.stringify({
+    type: 'omniview:resource/forbidden',
+    title: 'Notifications are off',
+    status: 403,
+    detail: 'Notifications are off in System Settings.',
+  });
 
   it('says no reason under a switch that the person has turned back before the host refused', async () => {
     const answer = deferred<SubmitOutcome>();
@@ -168,9 +254,12 @@ describe('a value the host could not apply', () => {
   });
 
   it('drops the reason of a refused switch when another window has turned it', async () => {
-    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
-      throw new Error(REFUSED);
-    } });
+    const { store } = makeForm(SETTINGS, {
+      ...apply,
+      submit: () => {
+        throw new Error(REFUSED);
+      },
+    });
     await committed(store.setValue('folding', false));
     expect(field(store.getSnapshot(), 'folding').message?.kind).toBe('error');
     store.rebase({ folding: false });
@@ -181,9 +270,19 @@ describe('a value the host could not apply', () => {
   });
 
   it('leaves a switch as it was, and says nothing, when the person cancelled the question', async () => {
-    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
-      throw new Error(JSON.stringify({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.' }));
-    } });
+    const { store } = makeForm(SETTINGS, {
+      ...apply,
+      submit: () => {
+        throw new Error(
+          JSON.stringify({
+            type: 'omniview:cancelled',
+            title: 'Cancelled',
+            status: 499,
+            detail: 'The operation was cancelled.',
+          }),
+        );
+      },
+    });
     await committed(store.setValue('folding', false));
 
     const row = field(store.getSnapshot(), 'folding');
@@ -193,31 +292,57 @@ describe('a value the host could not apply', () => {
 
   it('stays in the field, is not applied, and says so with Retry; retry hands it over again', async () => {
     let tries = 0;
-    const { store, submits } = makeForm(SETTINGS, { ...apply, submit: () => {
-      if (++tries === 1) {
-        throw new Error('the store refused the write'); 
-      } 
-    } });
+    const { store, submits } = makeForm(SETTINGS, {
+      ...apply,
+      submit: () => {
+        if (++tries === 1) {
+          throw new Error('the store refused the write');
+        }
+      },
+    });
     store.setValue('shell', '/bin/bash');
     expect(await store.commit('shell')).toEqual({ status: 'failed' });
-    expect(field(store.getSnapshot(), 'shell')).toMatchObject({ value: '/bin/bash', dirty: true, message: { kind: 'error', text: 'Couldn’t save this change. It isn’t applied.', retry: true } });
+    expect(field(store.getSnapshot(), 'shell')).toMatchObject({
+      value: '/bin/bash',
+      dirty: true,
+      message: { kind: 'error', text: 'Couldn’t save this change. It isn’t applied.', retry: true },
+    });
     expect(await store.retry('shell')).toEqual({ status: 'applied' });
     expect(submits).toHaveLength(2);
-    expect(field(store.getSnapshot(), 'shell')).toMatchObject({ dirty: false, message: { kind: 'saved' } });
+    expect(field(store.getSnapshot(), 'shell')).toMatchObject({
+      dirty: false,
+      message: { kind: 'saved' },
+    });
   });
 
   it('says what the host said when it said it as an apperror: its sentence, cleaned and bounded, and never its raw text', async () => {
-    const host = JSON.stringify({ type: 'omniview:validation', title: 'Invalid request', status: 400, detail: 'The shell is not installed.', code: 'INVALID_REQUEST', recovery: 'correctRequest' });
-    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
-      throw new Error(host); 
-    } });
+    const host = JSON.stringify({
+      type: 'omniview:validation',
+      title: 'Invalid request',
+      status: 400,
+      detail: 'The shell is not installed.',
+      code: 'INVALID_REQUEST',
+      recovery: 'correctRequest',
+    });
+    const { store } = makeForm(SETTINGS, {
+      ...apply,
+      submit: () => {
+        throw new Error(host);
+      },
+    });
     store.setValue('shell', '/bin/nope');
     await store.commit('shell');
-    expect(field(store.getSnapshot(), 'shell').message).toMatchObject({ kind: 'error', text: 'The shell is not installed.' });
+    expect(field(store.getSnapshot(), 'shell').message).toMatchObject({
+      kind: 'error',
+      text: 'The shell is not installed.',
+    });
   });
 
   it('a rejection by field says it on that field, and offers no retry: the value is wrong, not the store', async () => {
-    const { store } = makeForm(SETTINGS, { ...apply, submit: (): SubmitOutcome => ({ ok: false, errors: { shell: 'Choose an installed shell.' } }) });
+    const { store } = makeForm(SETTINGS, {
+      ...apply,
+      submit: (): SubmitOutcome => ({ ok: false, errors: { shell: 'Choose an installed shell.' } }),
+    });
     store.setValue('shell', '/bin/nope');
     expect(await store.commit('shell')).toEqual({ status: 'invalid' });
     const message = field(store.getSnapshot(), 'shell').message;
@@ -231,19 +356,24 @@ describe('a value the host could not apply', () => {
 describe('a value the host checks before it is applied', () => {
   const GO = { id: 'go', kind: 'path', label: 'Go path', validate: { remote: 'exe' } };
 
-  const validators = (answer: RemoteResult | 'throw', ms = 300) => (clock: ManualClock) => ({
-    exe: async ({ signal }: { signal: AbortSignal }): Promise<RemoteResult> => {
-      const result = await after(clock, ms, answer, signal);
-      if (result === 'throw') {
-        throw new Error('down');
-      }
+  const validators =
+    (answer: RemoteResult | 'throw', ms = 300) =>
+    (clock: ManualClock) => ({
+      exe: async ({ signal }: { signal: AbortSignal }): Promise<RemoteResult> => {
+        const result = await after(clock, ms, answer, signal);
+        if (result === 'throw') {
+          throw new Error('down');
+        }
 
-      return result;
-    },
-  });
+        return result;
+      },
+    });
 
   it('is applied when the check passes, with what the host said kept in the Saved line', async () => {
-    const { store, submits, clock } = makeForm(schemaOf(GO), { ...apply, validators: validators({ valid: true, message: 'Go 1.24.2' }) });
+    const { store, submits, clock } = makeForm(schemaOf(GO), {
+      ...apply,
+      validators: validators({ valid: true, message: 'Go 1.24.2' }),
+    });
     store.setValue('go', '/usr/local/go/bin/go');
     const done = store.commit('go');
     expect(submits).toEqual([]);
@@ -251,21 +381,34 @@ describe('a value the host checks before it is applied', () => {
     await clock.advance(300);
     expect(await done).toEqual({ status: 'applied' });
     expect(submits).toHaveLength(1);
-    expect(field(store.getSnapshot(), 'go').message).toEqual({ kind: 'saved', text: 'Saved. Go 1.24.2' });
+    expect(field(store.getSnapshot(), 'go').message).toEqual({
+      kind: 'saved',
+      text: 'Saved. Go 1.24.2',
+    });
   });
 
   it('is not applied when the check says it is wrong: the value stays, the applied value stays', async () => {
-    const { store, submits, clock } = makeForm(schemaOf(GO), { ...apply, validators: validators({ valid: false, message: 'Select an existing Go executable file.' }) });
+    const { store, submits, clock } = makeForm(schemaOf(GO), {
+      ...apply,
+      validators: validators({ valid: false, message: 'Select an existing Go executable file.' }),
+    });
     store.setValue('go', '/nope');
     const done = store.commit('go');
     await clock.advance(300);
     expect(await done).toEqual({ status: 'invalid' });
     expect(submits).toEqual([]);
-    expect(field(store.getSnapshot(), 'go')).toMatchObject({ value: '/nope', dirty: true, message: { kind: 'error' } });
+    expect(field(store.getSnapshot(), 'go')).toMatchObject({
+      value: '/nope',
+      dirty: true,
+      message: { kind: 'error' },
+    });
   });
 
   it('is not applied when the check could not be made: "couldn\'t check", with Retry, and the value is not applied (S127)', async () => {
-    const { store, submits, clock } = makeForm(schemaOf(GO), { ...apply, validators: validators('throw') });
+    const { store, submits, clock } = makeForm(schemaOf(GO), {
+      ...apply,
+      validators: validators('throw'),
+    });
     store.setValue('go', '/x');
     const done = store.commit('go');
     await clock.advance(300);
@@ -275,7 +418,10 @@ describe('a value the host checks before it is applied', () => {
   });
 
   it('is replaced when the user commits another value before it answers: the old answer is dropped, "stale"', async () => {
-    const { store, submits, clock } = makeForm(schemaOf(GO), { ...apply, validators: validators({ valid: true }) });
+    const { store, submits, clock } = makeForm(schemaOf(GO), {
+      ...apply,
+      validators: validators({ valid: true }),
+    });
     store.setValue('go', '/one');
     const first = store.commit('go');
     store.setValue('go', '/two');
@@ -287,7 +433,10 @@ describe('a value the host checks before it is applied', () => {
   });
 
   it('Escape drops a check that is running', async () => {
-    const { store, submits, clock } = makeForm(schemaOf(GO), { ...apply, validators: validators({ valid: true }) });
+    const { store, submits, clock } = makeForm(schemaOf(GO), {
+      ...apply,
+      validators: validators({ valid: true }),
+    });
     store.setValue('go', '/x');
     const done = store.commit('go');
     store.revert('go');
@@ -299,21 +448,38 @@ describe('a value the host checks before it is applied', () => {
 });
 
 describe('reset to the default', () => {
-  it('applies the default at once, and skips the check (it is the host\'s own default)', async () => {
+  it("applies the default at once, and skips the check (it is the host's own default)", async () => {
     let asked = 0;
-    const { store, submits } = makeForm(schemaOf({ id: 'shell', kind: 'path', default: '/bin/zsh', validate: { remote: 'exe' } }), { ...apply, initial: { shell: '/bin/bash' }, validators: { exe: () => {
-      asked += 1; return { valid: true }; 
-    } } });
+    const { store, submits } = makeForm(
+      schemaOf({ id: 'shell', kind: 'path', default: '/bin/zsh', validate: { remote: 'exe' } }),
+      {
+        ...apply,
+        initial: { shell: '/bin/bash' },
+        validators: {
+          exe: () => {
+            asked += 1;
+            return { valid: true };
+          },
+        },
+      },
+    );
     expect(field(store.getSnapshot(), 'shell')).toMatchObject({ modified: true, dirty: false });
     const result = store.reset('shell');
     expect(await committed(result)).toEqual({ status: 'applied' });
     expect(asked).toBe(0);
     expect(submits[0]?.values).toEqual({ shell: '/bin/zsh' });
-    expect(field(store.getSnapshot(), 'shell')).toMatchObject({ value: '/bin/zsh', modified: false, dirty: false });
+    expect(field(store.getSnapshot(), 'shell')).toMatchObject({
+      value: '/bin/zsh',
+      modified: false,
+      dirty: false,
+    });
   });
 
   it('is only a change of the draft in a form that is submitted as a whole', () => {
-    const { store, submits } = makeForm(schemaOf({ id: 'shell', kind: 'text', default: '/bin/zsh' }), { initial: { shell: '/bin/bash' } });
+    const { store, submits } = makeForm(
+      schemaOf({ id: 'shell', kind: 'text', default: '/bin/zsh' }),
+      { initial: { shell: '/bin/bash' } },
+    );
     expect(store.reset('shell')).toEqual({ status: 'set' });
     expect(field(store.getSnapshot(), 'shell')).toMatchObject({ value: '/bin/zsh', dirty: true });
     expect(submits).toEqual([]);
@@ -325,7 +491,11 @@ describe('a setting that needs a restart (S129)', () => {
     const { store } = makeForm(SETTINGS, apply);
     const on = store.setValue('inspect', true);
     await committed(on);
-    expect(field(store.getSnapshot(), 'inspect')).toMatchObject({ pendingRestart: true, restart: 'app', message: { kind: 'restart', text: 'Restart required to apply.' } });
+    expect(field(store.getSnapshot(), 'inspect')).toMatchObject({
+      pendingRestart: true,
+      restart: 'app',
+      message: { kind: 'restart', text: 'Restart required to apply.' },
+    });
     expect(store.getSnapshot().pendingRestart).toEqual(['inspect']);
     const off = store.setValue('inspect', false);
     await committed(off);
@@ -342,7 +512,7 @@ describe('a setting that needs a restart (S129)', () => {
 });
 
 describe('what the host says is applied', () => {
-  it('rebase takes the host\'s values as the applied ones: a field with no change of the user\'s follows, one with a draft keeps its draft', () => {
+  it("rebase takes the host's values as the applied ones: a field with no change of the user's follows, one with a draft keeps its draft", () => {
     const { store } = makeForm(SETTINGS, apply);
     store.setValue('shell', '/bin/bash');
     expect(store.rebase({ shell: '/bin/fish', fontSize: 14 })).toBe(true);
@@ -352,7 +522,10 @@ describe('what the host says is applied', () => {
   });
 
   it('the host may answer with the value it applied, which is not always the one it was given (a colour in capitals)', async () => {
-    const { store } = makeForm(schemaOf({ id: 'c', kind: 'color', default: '' }), { ...apply, submit: (): SubmitOutcome => ({ ok: true, values: { c: '#3871E1' } }) });
+    const { store } = makeForm(schemaOf({ id: 'c', kind: 'color', default: '' }), {
+      ...apply,
+      submit: (): SubmitOutcome => ({ ok: true, values: { c: '#3871E1' } }),
+    });
     store.setValue('c', '#3871e1');
     await store.commit('c');
     expect(field(store.getSnapshot(), 'c')).toMatchObject({ value: '#3871E1', dirty: false });
@@ -362,7 +535,11 @@ describe('what the host says is applied', () => {
 describe('what cannot be changed', () => {
   it('a locked field is not handed over, and a form has no submit', async () => {
     const { store, submits } = makeForm(SETTINGS, apply);
-    store.setFormLock({ reason: 'Start the plugin to change this.', source: 'plugin', readonly: false });
+    store.setFormLock({
+      reason: 'Start the plugin to change this.',
+      source: 'plugin',
+      readonly: false,
+    });
     expect(store.setValue('folding', false)).toEqual({ status: 'refused', reason: 'locked' });
     expect(await store.commit('shell')).toEqual({ status: 'refused', reason: 'locked' });
     expect(await store.submit()).toEqual({ status: 'refused', reason: 'mode' });

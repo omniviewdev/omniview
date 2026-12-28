@@ -1,13 +1,41 @@
-import type { Check, ChecksAnswer, CoverageAnswer, Suppression } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type {
+  Check,
+  ChecksAnswer,
+  CoverageAnswer,
+  Suppression,
+} from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { ChecksSettingsApi } from './api';
 
 // The host's checks as the tests of the Checks page need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.
 
 export const checkOf = (over: Partial<Check> = {}): Check => ({
-  id: 'fixture/widget.failed', version: '1.0.0', title: 'Widget has failed', category: 'reliability', maturity: 'stable', enabled: true, severity: 'warning', declaredSeverity: 'warning', type: 'group::v1::Widget', ...over,
+  id: 'fixture/widget.failed',
+  version: '1.0.0',
+  title: 'Widget has failed',
+  category: 'reliability',
+  maturity: 'stable',
+  enabled: true,
+  severity: 'warning',
+  declaredSeverity: 'warning',
+  type: 'group::v1::Widget',
+  ...over,
 });
 
-export const coverageOf = (over: Partial<CoverageAnswer> = {}): CoverageAnswer => ({ off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], notRun: [], ...over });
+export const coverageOf = (over: Partial<CoverageAnswer> = {}): CoverageAnswer => ({
+  off: false,
+  types: [],
+  skipped: [],
+  turnedOff: [],
+  absent: [],
+  dimensions: [],
+  passes: 1,
+  stale: false,
+  rows: [],
+  quarantines: [],
+  sources: [],
+  notRun: [],
+  ...over,
+});
 
 export type Run = { readonly action: string; readonly input: Record<string, unknown> };
 
@@ -73,7 +101,15 @@ export function fakeChecksSettings() {
     },
     openLink: async () => undefined,
     connections: {
-      list: async () => [{ plugin: 'fixture-plugin', connections: [{ id: 'c-1', name: 'North' }, { id: 'c-2', name: 'South' }] }],
+      list: async () => [
+        {
+          plugin: 'fixture-plugin',
+          connections: [
+            { id: 'c-1', name: 'North' },
+            { id: 'c-2', name: 'South' },
+          ],
+        },
+      ],
       onChanged: () => () => undefined,
     },
   };
@@ -84,7 +120,11 @@ export function fakeChecksSettings() {
     saved,
     read,
     listeners,
-    answers(next: { listed?: Partial<ChecksAnswer>; coverage?: Partial<CoverageAnswer>; suppressions?: readonly Suppression[] | Error }): void {
+    answers(next: {
+      listed?: Partial<ChecksAnswer>;
+      coverage?: Partial<CoverageAnswer>;
+      suppressions?: readonly Suppression[] | Error;
+    }): void {
       listed = { ...listed, ...next.listed };
       coverage = { ...coverage, ...next.coverage };
       suppressions = next.suppressions ?? suppressions;

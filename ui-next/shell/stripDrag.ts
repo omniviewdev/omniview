@@ -26,16 +26,30 @@ type DropSlot = TabPlace & { readonly x: number };
  * faces are pinned. A strip that reads right to left is read as its mirror. The marker stands 2 px out from the face before the gap (the one after it, at the start); beside the separator of the pinned tabs the gap
  * is two, one on each side of it (S23), and the side the pointer is on chooses.
  */
-export function dropSlot(pointer: number, faces: ReadonlyArray<{ readonly left: number; readonly right: number }>, from: number, zone: number, rtl: boolean): DropSlot {
+export function dropSlot(
+  pointer: number,
+  faces: ReadonlyArray<{ readonly left: number; readonly right: number }>,
+  from: number,
+  zone: number,
+  rtl: boolean,
+): DropSlot {
   const sign = rtl ? -1 : 1;
-  const spans = faces.map(({ left, right }) => (rtl ? { start: -right, end: -left } : { start: left, end: right }));
+  const spans = faces.map(({ left, right }) =>
+    rtl ? { start: -right, end: -left } : { start: left, end: right },
+  );
   const at = sign * pointer;
   const found = spans.findIndex(({ start, end }) => (start + end) / 2 >= at);
   const gap = found < 0 ? spans.length : found;
   const before = spans[gap - 1];
   const after = spans[gap];
-  const pinned = gap === zone && before !== undefined && after !== undefined ? at < (before.end + after.start) / 2 : undefined;
-  const edge = after !== undefined && (before === undefined || pinned === false) ? after.start - 2 : (before?.end ?? 0) + 2;
+  const pinned =
+    gap === zone && before !== undefined && after !== undefined
+      ? at < (before.end + after.start) / 2
+      : undefined;
+  const edge =
+    after !== undefined && (before === undefined || pinned === false)
+      ? after.start - 2
+      : (before?.end ?? 0) + 2;
   return { to: gap > from ? gap - 1 : gap, x: sign * edge, pinned };
 }
 
@@ -61,7 +75,17 @@ type Press = {
 };
 
 /** The pointer has travelled: what is drawn, and where a release would drop. `away` is the way out the strip was asked for when the pointer went out of it, for as long as it is out. */
-type Drag = { readonly layer: HTMLElement; readonly marker: HTMLElement; readonly ghost: HTMLElement; readonly zone: HTMLElement | undefined; readonly rtl: boolean; out: boolean; away: DragOut | undefined; slot: DropSlot | undefined; frame: number };
+type Drag = {
+  readonly layer: HTMLElement;
+  readonly marker: HTMLElement;
+  readonly ghost: HTMLElement;
+  readonly zone: HTMLElement | undefined;
+  readonly rtl: boolean;
+  out: boolean;
+  away: DragOut | undefined;
+  slot: DropSlot | undefined;
+  frame: number;
+};
 
 /** The layer of a drag: one popover in the window, which the top layer holds over the window without a z-index, with the marker of the place a drop lands and the `parts` that go with it. */
 type Stage = { readonly layer: HTMLElement; readonly marker: HTMLElement };
@@ -81,10 +105,23 @@ function stage(home: HTMLElement, ...parts: HTMLElement[]): Stage {
 }
 
 /** Where a drop at `x` lands among the faces of the strip, and the marker put there (`translate`, in the window's pixels). `face` is the face dragged: a tab from another window has none, and takes a gap among them all. */
-function slotAt(scroller: HTMLElement, box: DOMRect, marker: HTMLElement, x: number, face: Element | undefined, rtl: boolean): DropSlot {
+function slotAt(
+  scroller: HTMLElement,
+  box: DOMRect,
+  marker: HTMLElement,
+  x: number,
+  face: Element | undefined,
+  rtl: boolean,
+): DropSlot {
   const within = (at: number) => Math.min(Math.max(at, box.left), box.right);
   const faces = [...scroller.children];
-  const slot = dropSlot(within(x), faces.map((one) => one.getBoundingClientRect()), face === undefined ? faces.length : faces.indexOf(face), faces.filter((one) => one.hasAttribute('data-pinned')).length, rtl);
+  const slot = dropSlot(
+    within(x),
+    faces.map((one) => one.getBoundingClientRect()),
+    face === undefined ? faces.length : faces.indexOf(face),
+    faces.filter((one) => one.hasAttribute('data-pinned')).length,
+    rtl,
+  );
   marker.style.translate = `${String(within(slot.x))}px ${String(box.top)}px`;
   return slot;
 }
@@ -95,7 +132,11 @@ function outline(page: HTMLElement): HTMLElement {
   const zone = document.createElement('div');
   zone.className = styles.zone;
   zone.hidden = true;
-  Object.assign(zone.style, { translate: `${String(left)}px ${String(top)}px`, inlineSize: `${String(width)}px`, blockSize: `${String(height)}px` });
+  Object.assign(zone.style, {
+    translate: `${String(left)}px ${String(top)}px`,
+    inlineSize: `${String(width)}px`,
+    blockSize: `${String(height)}px`,
+  });
   return zone;
 }
 
@@ -115,7 +156,14 @@ export function stripReceiver(scroller: HTMLElement): TabReceiver {
     }
 
     staged ??= stage(home);
-    return slotAt(scroller, box, staged.marker, at.x, undefined, getComputedStyle(scroller).direction === 'rtl');
+    return slotAt(
+      scroller,
+      box,
+      staged.marker,
+      at.x,
+      undefined,
+      getComputedStyle(scroller).direction === 'rtl',
+    );
   };
 }
 
@@ -123,7 +171,11 @@ export function stripReceiver(scroller: HTMLElement): TabReceiver {
  * Makes the tabs of the strip draggable, and returns the way to stop. A drop asks `onMove` for the tab, the index it takes and, beside the separator of the pinned tabs, the side it is dropped on. When the pointer first goes out of the strip `onDragOut` is asked
  * for the tab's way out, which is told where the pointer is while it is out and how the drag ends there: a release (a drop), or anything else, including the pointer coming back.
  */
-export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: number, pinned?: boolean) => void, onDragOut?: (id: string) => DragOut | undefined): () => void {
+export function bindStripDrag(
+  scroller: HTMLElement,
+  onMove: (id: string, to: number, pinned?: boolean) => void,
+  onDragOut?: (id: string) => DragOut | undefined,
+): () => void {
   let press: Press | undefined;
   let drag: Drag | undefined;
 
@@ -164,7 +216,12 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
     const { x, y } = pressed;
     const below = y - (box.bottom + ROW);
     const wasOut = dragged.out;
-    dragged.out = x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight || (wasOut ? below >= RETURN : below > LEAVE);
+    dragged.out =
+      x < 0 ||
+      y < 0 ||
+      x > window.innerWidth ||
+      y > window.innerHeight ||
+      (wasOut ? below >= RETURN : below > LEAVE);
     dragged.marker.hidden = dragged.out;
     dragged.ghost.style.translate = `${String(x + OFFSET)}px ${String(y + OFFSET)}px`;
     if (dragged.out) {
@@ -204,7 +261,12 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
 
   // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the id its tab holds once. The page is the one the tab controls, where the strip can take a tab out.
   function begin(pressed: Press): Drag {
-    const page = onDragOut === undefined ? null : document.getElementById(pressed.face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '');
+    const page =
+      onDragOut === undefined
+        ? null
+        : document.getElementById(
+            pressed.face.querySelector('[role="tab"]')?.getAttribute('aria-controls') ?? '',
+          );
     const zone = page === null ? undefined : outline(page);
     const ghost = pressed.face.cloneNode(true) as HTMLElement;
     for (const element of ghost.querySelectorAll('[id]')) {
@@ -226,7 +288,17 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
       // There is no such pointer to capture where the events are made up: the drag still follows the events it gets.
     }
 
-    return { layer, marker, ghost, zone, rtl: getComputedStyle(scroller).direction === 'rtl', out: false, away: undefined, slot: undefined, frame: 0 };
+    return {
+      layer,
+      marker,
+      ghost,
+      zone,
+      rtl: getComputedStyle(scroller).direction === 'rtl',
+      out: false,
+      away: undefined,
+      slot: undefined,
+      frame: 0,
+    };
   }
 
   const onPointer = (event: PointerEvent): void => {
@@ -242,7 +314,10 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
     } else {
       pressed.x = event.clientX;
       pressed.y = event.clientY;
-      if (drag === undefined && Math.hypot(pressed.x - pressed.x0, pressed.y - pressed.y0) >= THRESHOLD) {
+      if (
+        drag === undefined &&
+        Math.hypot(pressed.x - pressed.x0, pressed.y - pressed.y0) >= THRESHOLD
+      ) {
         drag = begin(pressed);
       }
 
@@ -261,25 +336,49 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    const tab = event.target instanceof Element ? event.target.closest<HTMLElement>('[role="tab"]') : null;
+    const tab =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('[role="tab"]') : null;
     const id = tab?.dataset.tabId;
-    const face = tab === null ? undefined : [...scroller.children].find((child) => child.contains(tab));
+    const face =
+      tab === null ? undefined : [...scroller.children].find((child) => child.contains(tab));
     const home = scroller.closest<HTMLElement>('[data-shell-part="window"]');
     // The primary button of a mouse or a pen, on a tab and not on its close control. A touch scrolls the strip, and Control with a press is a Mac's secondary button, which opens the tab's menu.
-    if (id === undefined || face === undefined || home === null || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch' || (event.ctrlKey && platformOf(navigator) === 'mac')) {
+    if (
+      id === undefined ||
+      face === undefined ||
+      home === null ||
+      event.button !== 0 ||
+      !event.isPrimary ||
+      event.pointerType === 'touch' ||
+      (event.ctrlKey && platformOf(navigator) === 'mac')
+    ) {
       return;
     }
 
     end();
     const stop = new AbortController();
-    press = { id, face, home, pointerId: event.pointerId, x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY, stop };
+    press = {
+      id,
+      face,
+      home,
+      pointerId: event.pointerId,
+      x0: event.clientX,
+      y0: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      stop,
+    };
     const { signal } = stop;
     window.addEventListener('pointermove', onPointer, { signal });
     window.addEventListener('pointerup', onPointer, { signal });
     window.addEventListener('pointercancel', onPointer, { signal });
-    window.addEventListener('blur', () => {
-      end();
-    }, { signal });
+    window.addEventListener(
+      'blur',
+      () => {
+        end();
+      },
+      { signal },
+    );
     window.addEventListener('keydown', onKey, { signal, capture: true });
   };
 

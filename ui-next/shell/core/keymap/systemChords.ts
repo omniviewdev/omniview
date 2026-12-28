@@ -19,10 +19,14 @@ const MAC: readonly SystemChord[] = [
 ];
 
 /** What the platform keeps for itself, in the chord grammar. */
-export const systemChords = (platform: Platform): readonly SystemChord[] => (platform === 'mac' ? MAC : []);
+export const systemChords = (platform: Platform): readonly SystemChord[] =>
+  platform === 'mac' ? MAC : [];
 
 /** Why the platform keeps this chord, or `undefined` when it does not. Two spellings of one physical chord are the same chord. */
 export function systemConflict(chord: string, platform: Platform): string | undefined {
   const physical = resolveChord(chord, platform);
-  return physical === undefined ? undefined : systemChords(platform).find((held) => resolveChord(held.chord, platform) === physical)?.reason;
+  return physical === undefined
+    ? undefined
+    : systemChords(platform).find((held) => resolveChord(held.chord, platform) === physical)
+        ?.reason;
 }

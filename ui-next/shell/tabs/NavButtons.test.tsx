@@ -17,13 +17,32 @@ function mount() {
   const h = boot({ home: false });
   const [first, second] = h.openAll(['alpha', 'other']);
   h.store.goto(1);
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Page name={location.route.kind === 'extension-view' ? location.route.offer : location.route.contribution} />} empty={null} />);
+  render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={({ location }) => (
+        <Page
+          name={
+            location.route.kind === 'extension-view'
+              ? location.route.offer
+              : location.route.contribution
+          }
+        />
+      )}
+      empty={null}
+    />,
+  );
   return { h, first: first, second: second, user: userEvent.setup() };
 }
 
 const back = () => screen.getByRole('button', { name: 'Back' });
 const forward = () => screen.getByRole('button', { name: 'Forward' });
-const onScreen = () => screen.getAllByText(/^page /).find((element) => element.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none')?.textContent;
+const onScreen = () =>
+  screen
+    .getAllByText(/^page /)
+    .find((element) => element.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none')
+    ?.textContent;
 
 afterEach(() => {
   cleanup();
@@ -34,7 +53,11 @@ describe('the group', () => {
     mount();
 
     const group = screen.getByRole('group', { name: 'Navigation' });
-    expect(within(group).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Back', 'Forward']);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Back', 'Forward']);
   });
 });
 
@@ -86,7 +109,7 @@ describe('with history', () => {
     expect(h.state().tabs[first]?.history.index).toBe(1);
   });
 
-  it('is the history of the tab on screen, never another\'s: a tab switch changes what they say', () => {
+  it("is the history of the tab on screen, never another's: a tab switch changes what they say", () => {
     const { h, first, second } = mount();
     act(() => {
       h.store.navigate(first, cloudPage('beta'));
@@ -104,7 +127,7 @@ describe('with history', () => {
     expect(back()).not.toHaveAttribute('aria-disabled');
   });
 
-  it('leaves the other tab\'s history where it was', async () => {
+  it("leaves the other tab's history where it was", async () => {
     const { h, first, second, user } = mount();
     act(() => {
       h.store.navigate(first, cloudPage('beta'));

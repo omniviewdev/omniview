@@ -14,7 +14,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function rig(options: Partial<TerminalsOptions> = {}, reveal: () => Promise<TerminalReveal> = async () => Promise.resolve({ revealed: true })) {
+function rig(
+  options: Partial<TerminalsOptions> = {},
+  reveal: () => Promise<TerminalReveal> = async () => Promise.resolve({ revealed: true }),
+) {
   const fixture = makeNotices();
   const store = createPanelStore();
   store.registerTool(TERMINAL_TOOL);
@@ -35,30 +38,53 @@ function rig(options: Partial<TerminalsOptions> = {}, reveal: () => Promise<Term
       return reveal();
     },
   });
-  const opened = terminals.sessions.open({ plugin: HOST, id: 'local', title: 'zsh', open: () => feed });
-  return { terminals, session: opened?.id ?? '', copies, reveals, records: () => fixture.store.selectors.recent() };
+  const opened = terminals.sessions.open({
+    plugin: HOST,
+    id: 'local',
+    title: 'zsh',
+    open: () => feed,
+  });
+  return {
+    terminals,
+    session: opened?.id ?? '',
+    copies,
+    reveals,
+    records: () => fixture.store.selectors.recent(),
+  };
 }
 
-describe('the window\'s default', () => {
-  it('reveals the file through the session\'s own feed, with the directory the link was asked with, and copies the path with its position', async () => {
+describe("the window's default", () => {
+  it("reveals the file through the session's own feed, with the directory the link was asked with, and copies the path with its position", async () => {
     const { terminals, session, copies, reveals, records } = rig();
-    await terminals.sessions.openFile({ path: '/work/src/a.go', line: 12, col: 3 }, { session, rowDirectory: '/work' });
+    await terminals.sessions.openFile(
+      { path: '/work/src/a.go', line: 12, col: 3 },
+      { session, rowDirectory: '/work' },
+    );
     expect(reveals).toEqual([['/work', '/work/src/a.go']]);
     expect(copies).toEqual(['/work/src/a.go:12:3']);
     expect(records()).toHaveLength(0);
   });
 
   it('tells the notices what the host refused, in words, and has copied the path all the same', async () => {
-    const { terminals, session, copies, records } = rig({}, async () => Promise.resolve({ revealed: false, reason: 'server-mode' }));
+    const { terminals, session, copies, records } = rig({}, async () =>
+      Promise.resolve({ revealed: false, reason: 'server-mode' }),
+    );
     await terminals.sessions.openFile({ path: '/work/src/a.go' }, { session, rowDirectory: '' });
     expect(copies).toEqual(['/work/src/a.go']);
     expect(records()).toHaveLength(1);
-    expect(records()[0]).toMatchObject({ title: 'Copied path', text: 'Revealing files is not available in the browser.' });
+    expect(records()[0]).toMatchObject({
+      title: 'Copied path',
+      text: 'Revealing files is not available in the browser.',
+    });
   });
 
   it('copies and says nothing for a window that has no notices', async () => {
-    const { terminals, session, copies } = rig({ notices: undefined }, async () => Promise.resolve({ revealed: false, reason: 'server-mode' }));
-    await expect(terminals.sessions.openFile({ path: '/a' }, { session, rowDirectory: '' })).resolves.toBeUndefined();
+    const { terminals, session, copies } = rig({ notices: undefined }, async () =>
+      Promise.resolve({ revealed: false, reason: 'server-mode' }),
+    );
+    await expect(
+      terminals.sessions.openFile({ path: '/a' }, { session, rowDirectory: '' }),
+    ).resolves.toBeUndefined();
     expect(copies).toEqual(['/a']);
   });
 });
@@ -67,8 +93,14 @@ describe('a host that registers `openFile`', () => {
   it('takes over: the terminal calls it with the file and where the click was, and the default does not run', async () => {
     const open = vi.fn<OpenFile>(async () => Promise.resolve());
     const { terminals, session, copies, reveals } = rig({ openFile: open });
-    await terminals.sessions.openFile({ path: '/work/src/a.go', line: 12, col: 3 }, { session, rowDirectory: '/work' });
-    expect(open).toHaveBeenCalledExactlyOnceWith({ path: '/work/src/a.go', line: 12, col: 3 }, { session, rowDirectory: '/work' });
+    await terminals.sessions.openFile(
+      { path: '/work/src/a.go', line: 12, col: 3 },
+      { session, rowDirectory: '/work' },
+    );
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      { path: '/work/src/a.go', line: 12, col: 3 },
+      { session, rowDirectory: '/work' },
+    );
     expect(reveals).toEqual([]);
     expect(copies).toEqual([]);
   });
@@ -80,7 +112,9 @@ describe('a host that registers `openFile`', () => {
         throw new Error('the editor is not there');
       },
     });
-    await expect(terminals.sessions.openFile({ path: '/a' }, { session, rowDirectory: '' })).resolves.toBeUndefined();
+    await expect(
+      terminals.sessions.openFile({ path: '/a' }, { session, rowDirectory: '' }),
+    ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

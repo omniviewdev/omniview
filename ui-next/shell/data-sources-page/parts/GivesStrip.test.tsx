@@ -15,7 +15,10 @@ describe('GivesStrip', () => {
     render(<GivesStrip label="Gives" gives={GIVES} />);
     const items = within(screen.getByRole('list', { name: 'Gives' })).getAllByRole('listitem');
     expect(items.map((item) => item.textContent)).toEqual(['Metrics', 'Logs']);
-    expect(items.map((item) => item.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['chart-column', 'scroll-text']);
+    expect(items.map((item) => item.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual([
+      'chart-column',
+      'scroll-text',
+    ]);
   });
 
   it('keeps the same words for a screen reader and as tips when only the glyphs are drawn', () => {
@@ -27,9 +30,15 @@ describe('GivesStrip', () => {
   });
 
   it('draws a plain box for a glyph it does not know', () => {
-    render(<GivesStrip gives={['constructor', '__proto__', 'no-such-glyph'].map((icon) => ({ icon, label: icon }))} />);
+    render(
+      <GivesStrip
+        gives={['constructor', '__proto__', 'no-such-glyph'].map((icon) => ({ icon, label: icon }))}
+      />,
+    );
     for (const item of screen.getAllByRole('listitem')) {
-      expect(item.querySelector('svg')?.getAttribute('data-ov-glyph'), item.textContent ?? '').toBe('box');
+      expect(item.querySelector('svg')?.getAttribute('data-ov-glyph'), item.textContent ?? '').toBe(
+        'box',
+      );
     }
   });
 

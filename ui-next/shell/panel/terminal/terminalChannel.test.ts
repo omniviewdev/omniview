@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CAPABILITY_KEY, createTerminalChannels, loadTerminalChannels, sessionCapabilityStorage, streamOpener, type CapabilityStorage, type ChannelClient, type ChannelSocket } from './terminalChannel';
+import {
+  CAPABILITY_KEY,
+  createTerminalChannels,
+  loadTerminalChannels,
+  sessionCapabilityStorage,
+  streamOpener,
+  type CapabilityStorage,
+  type ChannelClient,
+  type ChannelSocket,
+} from './terminalChannel';
 import type { ChannelEvents, TerminalChannels } from './channel';
 
 // The terminal channel (docs/ui-next/terminal-channel-protocol.md): the one place that holds the capabilities of the terminals of this page and their streams. What is tested here is the binary framing both ways,
@@ -32,7 +41,8 @@ const joined = (...parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
-const frame = (type: number, ...parts: readonly Uint8Array[]): Uint8Array => joined(Uint8Array.of(type), ...parts);
+const frame = (type: number, ...parts: readonly Uint8Array[]): Uint8Array =>
+  joined(Uint8Array.of(type), ...parts);
 const jsonOf = (value: unknown): Uint8Array => encoder.encode(JSON.stringify(value));
 const bytesOf = (...values: number[]): Uint8Array => Uint8Array.from(values);
 
@@ -45,13 +55,19 @@ class FakeSocket implements ChannelSocket {
   readonly sent: Uint8Array[] = [];
   private readonly listeners = new Map<string, Set<(event: Event) => void>>();
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void {
     const set = this.listeners.get(type) ?? new Set();
     set.add(listener);
     this.listeners.set(type, set);
   }
 
-  removeEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void {
+  removeEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void {
     this.listeners.get(type)?.delete(listener);
   }
 
@@ -79,7 +95,10 @@ class FakeSocket implements ChannelSocket {
   }
 
   deliver(data: Uint8Array): ArrayBuffer {
-    const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+    const buffer = data.buffer.slice(
+      data.byteOffset,
+      data.byteOffset + data.byteLength,
+    ) as ArrayBuffer;
     this.fire('message', new MessageEvent('message', { data: buffer }));
     return buffer;
   }
@@ -133,10 +152,22 @@ type Rig = {
 
 type RigOptions = { readonly saved?: Record<string, string>; readonly writeFails?: Error };
 
-const notFound = (): Error => Object.assign(new Error('not found'), { type: 'omniview:session/not-found', title: 'Not found', status: 404, detail: 'The terminal was not found.' });
+const notFound = (): Error =>
+  Object.assign(new Error('not found'), {
+    type: 'omniview:session/not-found',
+    title: 'Not found',
+    status: 404,
+    detail: 'The terminal was not found.',
+  });
 
 const closeTimeout = (): Error =>
-  Object.assign(new Error('close timed out'), { type: 'omniview:terminal/close-timeout', title: 'Terminal close timed out', status: 504, code: 'CLOSE_TIMEOUT', detail: 'The terminal was ordered to close and was still ending.' });
+  Object.assign(new Error('close timed out'), {
+    type: 'omniview:terminal/close-timeout',
+    title: 'Terminal close timed out',
+    status: 504,
+    code: 'CLOSE_TIMEOUT',
+    detail: 'The terminal was ordered to close and was still ending.',
+  });
 
 function rig(options: RigOptions = {}): Rig {
   const sockets: FakeSocket[] = [];
@@ -147,7 +178,11 @@ function rig(options: RigOptions = {}): Rig {
   const answers: Answers = {
     create: () => ({ id: 't1', cap: CAP, shell: { name: 'zsh' }, limits: {} }),
     fails: {},
-    list: (capabilities) => capabilities.map((cap) => ({ id: cap === CAP ? 't1' : cap === CAP_2 ? 't2' : 't3', shell: { name: 'zsh' } })),
+    list: (capabilities) =>
+      capabilities.map((cap) => ({
+        id: cap === CAP ? 't1' : cap === CAP_2 ? 't2' : 't3',
+        shell: { name: 'zsh' },
+      })),
     busy: { state: 'idle' },
     cwd: { path: '/home/u' },
     resolve: { kind: 'unknown', reason: 'not-found' },
@@ -160,7 +195,19 @@ function rig(options: RigOptions = {}): Rig {
     }
 
     return Promise.resolve(
-      name === 'CreateTerminal' ? answers.create() : name === 'ListChannelTerminals' ? answers.list(args[0] as string[]) : name === 'ChannelTerminalBusy' ? answers.busy : name === 'ChannelTerminalCwd' ? answers.cwd : name === 'ChannelTerminalResolveLink' ? answers.resolve : name === 'ChannelTerminalRevealFile' ? answers.reveal : undefined,
+      name === 'CreateTerminal'
+        ? answers.create()
+        : name === 'ListChannelTerminals'
+          ? answers.list(args[0] as string[])
+          : name === 'ChannelTerminalBusy'
+            ? answers.busy
+            : name === 'ChannelTerminalCwd'
+              ? answers.cwd
+              : name === 'ChannelTerminalResolveLink'
+                ? answers.resolve
+                : name === 'ChannelTerminalRevealFile'
+                  ? answers.reveal
+                  : undefined,
     );
   };
 
@@ -170,8 +217,10 @@ function rig(options: RigOptions = {}): Rig {
     DismissChannelTerminal: async (cap) => call('DismissChannelTerminal', cap),
     ChannelTerminalBusy: async (cap) => call('ChannelTerminalBusy', cap),
     ChannelTerminalCwd: async (cap) => call('ChannelTerminalCwd', cap),
-    ChannelTerminalResolveLink: async (cap, rowDirectory, text) => call('ChannelTerminalResolveLink', cap, rowDirectory, text),
-    ChannelTerminalRevealFile: async (cap, rowDirectory, path) => call('ChannelTerminalRevealFile', cap, rowDirectory, path),
+    ChannelTerminalResolveLink: async (cap, rowDirectory, text) =>
+      call('ChannelTerminalResolveLink', cap, rowDirectory, text),
+    ChannelTerminalRevealFile: async (cap, rowDirectory, path) =>
+      call('ChannelTerminalRevealFile', cap, rowDirectory, path),
     ListChannelTerminals: async (caps) => call('ListChannelTerminals', caps),
   };
   const storage: CapabilityStorage = {
@@ -197,7 +246,17 @@ function rig(options: RigOptions = {}): Rig {
     },
     ...(options.saved === undefined ? {} : { saved: options.saved }),
   };
-  return { channels: createTerminalChannels(deps), sockets, opened, calls, writes, warnings, answers, storage, deps };
+  return {
+    channels: createTerminalChannels(deps),
+    sockets,
+    opened,
+    calls,
+    writes,
+    warnings,
+    answers,
+    storage,
+    deps,
+  };
 }
 
 type Said = Array<readonly [string, ...unknown[]]>;
@@ -273,7 +332,15 @@ const attachJson = (socket: FakeSocket): unknown => {
 };
 
 /** Opens a stream for `t1` and returns it with what it said. */
-function connected(r: Rig, fromOffset?: number, writer?: string): { readonly socket: FakeSocket; readonly said: Said; readonly link: ReturnType<TerminalChannels['connect']> } {
+function connected(
+  r: Rig,
+  fromOffset?: number,
+  writer?: string,
+): {
+  readonly socket: FakeSocket;
+  readonly said: Said;
+  readonly link: ReturnType<TerminalChannels['connect']>;
+} {
   const { said, events } = recorder();
   const link = r.channels.connect('t1', fromOffset, events, writer);
   return { socket: socketOf(r), said, link };
@@ -350,12 +417,19 @@ describe('opening a stream', () => {
     expect(socket.binaryType).toBe('arraybuffer');
   });
 
-  it('says the feed\'s writer in the attach when it has one, and not otherwise', () => {
+  it("says the feed's writer in the attach when it has one, and not otherwise", () => {
     const writer = 'ab'.repeat(16);
     const r = rig({ saved: { t1: CAP } });
     const { socket } = connected(r, 4096, writer);
     socket.open();
-    expect(attachJson(socket)).toEqual({ v: 2, marks: 1, title: 1, cap: CAP, from_offset: 4096, writer });
+    expect(attachJson(socket)).toEqual({
+      v: 2,
+      marks: 1,
+      title: 1,
+      cap: CAP,
+      from_offset: 4096,
+      writer,
+    });
     expect(socket.sent[0]?.length).toBeLessThanOrEqual(1024);
     const none = connected(rig({ saved: { t1: CAP } }));
     none.socket.open();
@@ -469,22 +543,25 @@ describe('a socket that is closing before its close event', () => {
     expect(said.map((one) => one[0])).toEqual(['closed']);
   });
 
-  it.each(['resize', 'ack', 'detach'] as const)('ends the stream as closed once for a %s on it, and sends nothing', (kind) => {
-    const { socket, said, link } = dead();
-    const sent = socket.sent.length;
-    if (kind === 'resize') {
-      link.resize(80, 24);
-    } else if (kind === 'ack') {
-      link.ack(3);
-    } else {
-      link.detach();
-    }
+  it.each(['resize', 'ack', 'detach'] as const)(
+    'ends the stream as closed once for a %s on it, and sends nothing',
+    (kind) => {
+      const { socket, said, link } = dead();
+      const sent = socket.sent.length;
+      if (kind === 'resize') {
+        link.resize(80, 24);
+      } else if (kind === 'ack') {
+        link.ack(3);
+      } else {
+        link.detach();
+      }
 
-    expect(socket.sent).toHaveLength(sent);
-    expect(said.map((one) => one[0])).toEqual(['closed']);
-    socket.drop();
-    expect(said.map((one) => one[0])).toEqual(['closed']);
-  });
+      expect(socket.sent).toHaveLength(sent);
+      expect(said.map((one) => one[0])).toEqual(['closed']);
+      socket.drop();
+      expect(said.map((one) => one[0])).toEqual(['closed']);
+    },
+  );
 
   it('says an input on a stream that is open was sent', () => {
     const r = rig({ saved: { t1: CAP } });
@@ -505,7 +582,14 @@ describe('the frames the host sends', () => {
 
   it('hands ready on parsed and unchecked', () => {
     const { socket, said } = opened();
-    const ready = { v: 1, start: 0, end: 8, lost: 0, size: { cols: 100, rows: 30 }, extra: ['kept'] };
+    const ready = {
+      v: 1,
+      start: 0,
+      end: 8,
+      lost: 0,
+      size: { cols: 100, rows: 30 },
+      extra: ['kept'],
+    };
     socket.deliver(frame(0x81, jsonOf(ready)));
     expect(said).toEqual([['ready', ready]]);
   });
@@ -514,13 +598,15 @@ describe('the frames the host sends', () => {
     const { socket, said } = opened();
     socket.deliver(frame(0x82, u64(0x0102030405), encoder.encode('hi\r\n')));
     socket.deliver(frame(0x82, u64(0), bytesOf(0xff)));
-    expect(said.map(([name, offset, bytes]) => [name, offset, Array.from(bytes as Uint8Array)])).toEqual([
+    expect(
+      said.map(([name, offset, bytes]) => [name, offset, Array.from(bytes as Uint8Array)]),
+    ).toEqual([
       ['output', 0x0102030405, Array.from(encoder.encode('hi\r\n'))],
       ['output', 0, [0xff]],
     ]);
   });
 
-  it('hands on bytes that are the feed\'s to keep: a later message does not change them', () => {
+  it("hands on bytes that are the feed's to keep: a later message does not change them", () => {
     const { socket, said } = opened();
     const buffer = socket.deliver(frame(0x82, u64(0), bytesOf(1, 2, 3)));
     new Uint8Array(buffer).fill(0);
@@ -561,7 +647,10 @@ describe('the frames of protocol version 2', () => {
     socket.deliver(frame(0x87, u64(3)));
     socket.deliver(frame(0x87, u64(70_000)));
     expect(said.map((one) => one[0])).toEqual(['ready', 'applied', 'applied']);
-    expect(said.slice(1)).toEqual([['applied', 3], ['applied', 70_000]]);
+    expect(said.slice(1)).toEqual([
+      ['applied', 3],
+      ['applied', 70_000],
+    ]);
     expect(socket.closed).toBe(0);
   });
 
@@ -605,7 +694,10 @@ describe('the frames of protocol version 2', () => {
       socket.open();
       socket.deliver(frame(0x85));
       socket.deliver(frame(0x84, jsonOf({ reason: 'exited', exit_code: 3, last_offset: 4 })));
-      expect(said).toEqual([['takenOver'], ['ended', { reason: 'exited', exit_code: 3, last_offset: 4 }]]);
+      expect(said).toEqual([
+        ['takenOver'],
+        ['ended', { reason: 'exited', exit_code: 3, last_offset: 4 }],
+      ]);
       expect(socket.closed).toBeGreaterThan(0);
     });
 
@@ -653,7 +745,12 @@ describe('close on the stream (0x06, 0x8a)', () => {
     socket.deliver(frame(0x85));
     socket.deliver(frame(0x8a));
     socket.deliver(frame(0x8a));
-    expect(said.map((one) => one[0])).toEqual(['ready', 'takenOver', 'closeRefused', 'closeRefused']);
+    expect(said.map((one) => one[0])).toEqual([
+      'ready',
+      'takenOver',
+      'closeRefused',
+      'closeRefused',
+    ]);
     expect(socket.closed).toBe(0);
   });
 
@@ -679,48 +776,60 @@ describe('close on the stream (0x06, 0x8a)', () => {
 
 describe('the end of a stream', () => {
   const ends: ReadonlyArray<readonly [string, (socket: FakeSocket) => void]> = [
-    ['ended', (socket) => socket.deliver(frame(0x84, jsonOf({ reason: 'exited', last_offset: 0 })))],
+    [
+      'ended',
+      (socket) => socket.deliver(frame(0x84, jsonOf({ reason: 'exited', last_offset: 0 }))),
+    ],
     ['released', (socket) => socket.deliver(frame(0x88))],
     ['notFound', (socket) => socket.deliver(frame(0x86))],
     ['unsupported', (socket) => socket.deliver(frame(0x89, jsonOf({ v: 2 })))],
-    ['closed', (socket) => {
-      socket.drop(); 
-    }],
+    [
+      'closed',
+      (socket) => {
+        socket.drop();
+      },
+    ],
   ];
 
-  it.each(ends)('is told as %s, once, and nothing is told after it: no frame, no second end, and nothing is sent', (name, end) => {
-    const r = rig({ saved: { t1: CAP } });
-    const { socket, said, link } = connected(r);
-    socket.open();
-    end(socket);
-    const sent = socket.sent.length;
-    expect(said.map((one) => one[0])).toEqual([name]);
-    socket.deliver(frame(0x81, jsonOf({ v: 1 })));
-    socket.deliver(frame(0x82, u64(0), bytesOf(1)));
-    socket.deliver(frame(0x83, u64(0), u64(1)));
-    socket.deliver(frame(0x84, jsonOf({ reason: 'closed' })));
-    socket.deliver(frame(0x85));
-    socket.deliver(frame(0x86));
-    socket.deliver(frame(0x87, u64(1)));
-    socket.deliver(frame(0x88));
-    socket.deliver(frame(0x89, jsonOf({ v: 2 })));
-    socket.drop();
-    socket.fail();
-    link.input(bytesOf(1));
-    link.resize(80, 24);
-    link.ack(1);
-    link.detach();
-    expect(said.map((one) => one[0])).toEqual([name]);
-    expect(socket.sent).toHaveLength(sent);
-  });
+  it.each(ends)(
+    'is told as %s, once, and nothing is told after it: no frame, no second end, and nothing is sent',
+    (name, end) => {
+      const r = rig({ saved: { t1: CAP } });
+      const { socket, said, link } = connected(r);
+      socket.open();
+      end(socket);
+      const sent = socket.sent.length;
+      expect(said.map((one) => one[0])).toEqual([name]);
+      socket.deliver(frame(0x81, jsonOf({ v: 1 })));
+      socket.deliver(frame(0x82, u64(0), bytesOf(1)));
+      socket.deliver(frame(0x83, u64(0), u64(1)));
+      socket.deliver(frame(0x84, jsonOf({ reason: 'closed' })));
+      socket.deliver(frame(0x85));
+      socket.deliver(frame(0x86));
+      socket.deliver(frame(0x87, u64(1)));
+      socket.deliver(frame(0x88));
+      socket.deliver(frame(0x89, jsonOf({ v: 2 })));
+      socket.drop();
+      socket.fail();
+      link.input(bytesOf(1));
+      link.resize(80, 24);
+      link.ack(1);
+      link.detach();
+      expect(said.map((one) => one[0])).toEqual([name]);
+      expect(socket.sent).toHaveLength(sent);
+    },
+  );
 
-  it.each(ends.filter(([name]) => name !== 'closed'))('closes the stream itself after %s', (_name, end) => {
-    const r = rig({ saved: { t1: CAP } });
-    const { socket } = connected(r);
-    socket.open();
-    end(socket);
-    expect(socket.closed).toBeGreaterThan(0);
-  });
+  it.each(ends.filter(([name]) => name !== 'closed'))(
+    'closes the stream itself after %s',
+    (_name, end) => {
+      const r = rig({ saved: { t1: CAP } });
+      const { socket } = connected(r);
+      socket.open();
+      end(socket);
+      expect(socket.closed).toBeGreaterThan(0);
+    },
+  );
 
   it('is closed when the stream fails', () => {
     const r = rig({ saved: { t1: CAP } });
@@ -733,19 +842,28 @@ describe('the end of a stream', () => {
 
   it.each<readonly [string, (socket: FakeSocket) => void]>([
     ['a frame of a type nobody sends', (socket) => socket.deliver(frame(0x99))],
-    ['a frame of a type that is the page\'s', (socket) => socket.deliver(frame(0x02, bytesOf(1)))],
+    ["a frame of a type that is the page's", (socket) => socket.deliver(frame(0x02, bytesOf(1)))],
     ['an empty message', (socket) => socket.deliver(new Uint8Array())],
-    ['an output with no room for its offset', (socket) => socket.deliver(frame(0x82, bytesOf(0, 0, 0)))],
+    [
+      'an output with no room for its offset',
+      (socket) => socket.deliver(frame(0x82, bytesOf(0, 0, 0))),
+    ],
     ['a gap that is too short', (socket) => socket.deliver(frame(0x83, u64(1)))],
     ['an applied that is too short', (socket) => socket.deliver(frame(0x87, bytesOf(0, 0, 0, 3)))],
     ['an applied that is too long', (socket) => socket.deliver(frame(0x87, u64(3), bytesOf(0)))],
     ['an applied that is no safe number', (socket) => socket.deliver(frame(0x87, u64(2 ** 60)))],
-    ['an unsupported that is not JSON', (socket) => socket.deliver(frame(0x89, encoder.encode('{nope')))],
+    [
+      'an unsupported that is not JSON',
+      (socket) => socket.deliver(frame(0x89, encoder.encode('{nope'))),
+    ],
     ['a ready that is not JSON', (socket) => socket.deliver(frame(0x81, encoder.encode('{nope')))],
     ['an ended that is not JSON', (socket) => socket.deliver(frame(0x84, encoder.encode('')))],
-    ['a message that is text', (socket) => {
-      socket.deliverText('hello'); 
-    }],
+    [
+      'a message that is text',
+      (socket) => {
+        socket.deliverText('hello');
+      },
+    ],
   ])('is closed, once, by %s, and the stream is let go', (_name, bad) => {
     const r = rig({ saved: { t1: CAP } });
     const { socket, said } = connected(r);
@@ -806,7 +924,12 @@ describe('a terminal the page holds no capability for', () => {
 
   it('answers every call as the host answers a capability that opens nothing, and does not call the host', async () => {
     const r = rig();
-    for (const call of [r.channels.close('t1'), r.channels.dismiss('t1'), r.channels.busy('t1'), r.channels.cwd('t1')]) {
+    for (const call of [
+      r.channels.close('t1'),
+      r.channels.dismiss('t1'),
+      r.channels.busy('t1'),
+      r.channels.cwd('t1'),
+    ]) {
       const error = await call.then(
         () => undefined,
         (failure: unknown) => failure,
@@ -831,7 +954,12 @@ describe('a terminal the host says is not there', () => {
     await turns();
     expect(again.said).toEqual([['notFound']]);
     expect(r.opened).toEqual(['terminal']);
-    for (const call of [r.channels.close('t1'), r.channels.dismiss('t1'), r.channels.busy('t1'), r.channels.cwd('t1')]) {
+    for (const call of [
+      r.channels.close('t1'),
+      r.channels.dismiss('t1'),
+      r.channels.busy('t1'),
+      r.channels.cwd('t1'),
+    ]) {
       const error = await call.then(
         () => undefined,
         (failure: unknown) => failure,
@@ -885,7 +1013,13 @@ describe('creating a terminal', () => {
 
   it('asks for the shell, directory and environment it was given, and for none of them when it was given none', async () => {
     const r = rig();
-    await r.channels.create('t1', { cols: 80, rows: 24, command: ['/usr/bin/zsh', '-f'], cwd: '/work', env: { A: '1' } });
+    await r.channels.create('t1', {
+      cols: 80,
+      rows: 24,
+      command: ['/usr/bin/zsh', '-f'],
+      cwd: '/work',
+      env: { A: '1' },
+    });
     const [, options, launch] = r.calls[0] ?? [];
     expect(options).toMatchObject({ id: 't1', command: ['/usr/bin/zsh', '-f'] });
     expect(launch).toEqual({ cols: 80, rows: 24, cwd: '/work', env: { A: '1' } });
@@ -893,8 +1027,15 @@ describe('creating a terminal', () => {
 
   it('attaches to the terminal what it was given as params, which the host lists back with it, and nothing when it was given none', async () => {
     const r = rig();
-    await r.channels.create('t1', { cols: 80, rows: 24, params: { tab: 'tab-1', launch: '{"env":{"A":"1"}}' } });
-    expect(r.calls[0]?.[1]).toMatchObject({ id: 't1', params: { tab: 'tab-1', launch: '{"env":{"A":"1"}}' } });
+    await r.channels.create('t1', {
+      cols: 80,
+      rows: 24,
+      params: { tab: 'tab-1', launch: '{"env":{"A":"1"}}' },
+    });
+    expect(r.calls[0]?.[1]).toMatchObject({
+      id: 't1',
+      params: { tab: 'tab-1', launch: '{"env":{"A":"1"}}' },
+    });
     await r.channels.create('t2', { cols: 80, rows: 24 });
     expect(r.calls[1]?.[1]).toMatchObject({ id: 't2', params: {} });
   });
@@ -905,7 +1046,7 @@ describe('creating a terminal', () => {
     expect(r.calls[0]?.[2]).toEqual({ cols: 80, rows: 24 });
   });
 
-  it('answers the host\'s session without the capability, and attaches with the capability afterwards', async () => {
+  it("answers the host's session without the capability, and attaches with the capability afterwards", async () => {
     const r = rig();
     const session = await r.channels.create('t1', { cols: 80, rows: 24 });
     expect(session).toMatchObject({ id: 't1', shell: { name: 'zsh' } });
@@ -932,11 +1073,13 @@ describe('creating a terminal', () => {
     expect(later.said).toEqual([['notFound']]);
   });
 
-  it('rejects with the host\'s error, and keeps nothing, when the host refuses', async () => {
+  it("rejects with the host's error, and keeps nothing, when the host refuses", async () => {
     const r = rig();
     const refusal = new Error('the shell could not start');
     r.answers.fails.CreateTerminal = refusal;
-    await expect(r.channels.create('t1', { cols: 80, rows: 24 })).rejects.toThrow('the shell could not start');
+    await expect(r.channels.create('t1', { cols: 80, rows: 24 })).rejects.toThrow(
+      'the shell could not start',
+    );
     r.channels.connect('t1', undefined, recorder().events);
     await turns();
     expect(r.opened).toEqual([]);
@@ -948,7 +1091,9 @@ describe('the calls that name a terminal', () => {
     const r = rig({ saved: { t1: CAP } });
     await r.channels.close('t1');
     expect(r.calls).toEqual([['CloseChannelTerminal', CAP]]);
-    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toHaveLength(1);
     expect(JSON.parse(r.writes.at(-1) ?? 'null')).toEqual({});
   });
@@ -958,7 +1103,9 @@ describe('the calls that name a terminal', () => {
     r.answers.fails.CloseChannelTerminal = closeTimeout();
     await expect(r.channels.close('t1')).resolves.toBeUndefined();
     expect(JSON.parse(r.writes.at(-1) ?? 'null')).toEqual({});
-    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toEqual([['CloseChannelTerminal', CAP]]);
     expect(r.warnings).toEqual([]);
   });
@@ -975,7 +1122,9 @@ describe('the calls that name a terminal', () => {
     const r = rig({ saved: { t1: CAP } });
     await r.channels.dismiss('t1');
     expect(r.calls).toEqual([['DismissChannelTerminal', CAP]]);
-    await expect(r.channels.dismiss('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.dismiss('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toHaveLength(1);
   });
 
@@ -993,17 +1142,29 @@ describe('the calls that name a terminal', () => {
     const gone = notFound();
     r.answers.fails.CloseChannelTerminal = gone;
     r.answers.fails.DismissChannelTerminal = gone;
-    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
-    await expect(r.channels.dismiss('t2')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
-    await expect(r.channels.busy('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
-    await expect(r.channels.busy('t2')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.close('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
+    await expect(r.channels.dismiss('t2')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
+    await expect(r.channels.busy('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
+    await expect(r.channels.busy('t2')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toHaveLength(2);
   });
 
   it('busy answers what the host answers', async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.busy = { state: 'busy', cause: 'foreground', name: 'sleep' };
-    await expect(r.channels.busy('t1')).resolves.toEqual({ state: 'busy', cause: 'foreground', name: 'sleep' });
+    await expect(r.channels.busy('t1')).resolves.toEqual({
+      state: 'busy',
+      cause: 'foreground',
+      name: 'sleep',
+    });
     expect(r.calls).toEqual([['ChannelTerminalBusy', CAP]]);
   });
 
@@ -1013,13 +1174,18 @@ describe('the calls that name a terminal', () => {
     await expect(r.channels.cwd('t1')).resolves.toEqual({ path: '/usr' });
     r.answers.cwd = { reason: 'query-failed' };
     await expect(r.channels.cwd('t1')).resolves.toEqual({ reason: 'query-failed' });
-    expect(r.calls).toEqual([['ChannelTerminalCwd', CAP], ['ChannelTerminalCwd', CAP]]);
+    expect(r.calls).toEqual([
+      ['ChannelTerminalCwd', CAP],
+      ['ChannelTerminalCwd', CAP],
+    ]);
   });
 
   it('cwd forgets a capability the host refuses, as every call does', async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.fails.ChannelTerminalCwd = notFound();
-    await expect(r.channels.cwd('t1')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.cwd('t1')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     r.calls.length = 0;
     await r.channels.close('t1').catch(() => undefined);
     expect(r.calls).toEqual([]);
@@ -1027,10 +1193,15 @@ describe('the calls that name a terminal', () => {
 });
 
 describe('resolving a link (#696 step 4)', () => {
-  it('asks the host with the capability, the row\'s directory and the text, and answers what the host answers', async () => {
+  it("asks the host with the capability, the row's directory and the text, and answers what the host answers", async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.resolve = { kind: 'file', path: '/work/src/a.go', line: 12, col: 3 };
-    await expect(r.channels.resolveLink('t1', '/work', 'src/a.go:12:3')).resolves.toEqual({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 });
+    await expect(r.channels.resolveLink('t1', '/work', 'src/a.go:12:3')).resolves.toEqual({
+      kind: 'file',
+      path: '/work/src/a.go',
+      line: 12,
+      col: 3,
+    });
     expect(r.calls).toEqual([['ChannelTerminalResolveLink', CAP, '/work', 'src/a.go:12:3']]);
   });
 
@@ -1043,33 +1214,44 @@ describe('resolving a link (#696 step 4)', () => {
   it('forgets a capability the host refuses, as every call does, and names none for an id it holds none for', async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.fails.ChannelTerminalResolveLink = notFound();
-    await expect(r.channels.resolveLink('t1', '', 'a.go')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.resolveLink('t1', '', 'a.go')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     r.calls.length = 0;
-    await expect(r.channels.resolveLink('t9', '', 'a.go')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.resolveLink('t9', '', 'a.go')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toEqual([]);
   });
 });
 
 describe('revealing a file (#696 step 5)', () => {
-  it('asks the host with the capability, the row\'s directory and the path, and answers what the host answers', async () => {
+  it("asks the host with the capability, the row's directory and the path, and answers what the host answers", async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.reveal = { revealed: false, reason: 'server-mode' };
-    await expect(r.channels.revealFile('t1', '/work', '/work/src/a.go')).resolves.toEqual({ revealed: false, reason: 'server-mode' });
+    await expect(r.channels.revealFile('t1', '/work', '/work/src/a.go')).resolves.toEqual({
+      revealed: false,
+      reason: 'server-mode',
+    });
     expect(r.calls).toEqual([['ChannelTerminalRevealFile', CAP, '/work', '/work/src/a.go']]);
   });
 
   it('forgets a capability the host refuses, as every call does, and names none for an id it holds none for', async () => {
     const r = rig({ saved: { t1: CAP } });
     r.answers.fails.ChannelTerminalRevealFile = notFound();
-    await expect(r.channels.revealFile('t1', '', '/a')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.revealFile('t1', '', '/a')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     r.calls.length = 0;
-    await expect(r.channels.revealFile('t9', '', '/a')).rejects.toSatisfy((error: unknown) => r.channels.isGone(error));
+    await expect(r.channels.revealFile('t9', '', '/a')).rejects.toSatisfy((error: unknown) =>
+      r.channels.isGone(error),
+    );
     expect(r.calls).toEqual([]);
   });
 });
 
 describe('listing the terminals', () => {
-  it('asks with the capabilities it holds, in the order it learnt them, and answers what the host listed in the host\'s order', async () => {
+  it("asks with the capabilities it holds, in the order it learnt them, and answers what the host listed in the host's order", async () => {
     const r = rig({ saved: { t1: CAP, t2: CAP_2, t3: CAP_3 } });
     const listed = [
       { id: 't3', shell: { name: 'bash' } },
@@ -1140,7 +1322,7 @@ describe('listing the terminals', () => {
     expect(JSON.parse(r.writes.at(-1) ?? 'null')).toEqual({ t2: CAP_2 });
   });
 
-  it('listed answers the host\'s entry for one terminal, asks with that capability alone, and never opens a stream', async () => {
+  it("listed answers the host's entry for one terminal, asks with that capability alone, and never opens a stream", async () => {
     const r = rig({ saved: { t1: CAP, t2: CAP_2 } });
     await expect(r.channels.listed('t2')).resolves.toMatchObject({ id: 't2' });
     expect(r.calls).toEqual([['ListChannelTerminals', [CAP_2]]]);
@@ -1159,14 +1341,34 @@ describe('listing the terminals', () => {
 });
 
 describe('the errors of the host', () => {
-  const envelope = (type: string, extra: Record<string, unknown> = {}) => ({ type, title: 'Title', status: 404, detail: 'The detail.', ...extra });
+  const envelope = (type: string, extra: Record<string, unknown> = {}) => ({
+    type,
+    title: 'Title',
+    status: 404,
+    detail: 'The detail.',
+    ...extra,
+  });
 
   it('reads them as the runtime does: the sentence, the typed code, the shells tried', () => {
     const { channels } = rig();
-    expect(channels.describe(envelope('omniview:terminal/shell-unavailable', { detail: 'No shell could be started.' }))).toBe('No shell could be started.');
-    expect(channels.codeOf(envelope('omniview:terminal/shell-unavailable', { code: 'SHELL_UNAVAILABLE' }))).toBe('SHELL_UNAVAILABLE');
+    expect(
+      channels.describe(
+        envelope('omniview:terminal/shell-unavailable', { detail: 'No shell could be started.' }),
+      ),
+    ).toBe('No shell could be started.');
+    expect(
+      channels.codeOf(
+        envelope('omniview:terminal/shell-unavailable', { code: 'SHELL_UNAVAILABLE' }),
+      ),
+    ).toBe('SHELL_UNAVAILABLE');
     expect(channels.codeOf(envelope('omniview:terminal/shell-unavailable'))).toBeUndefined();
-    expect(channels.triedOf(envelope('omniview:terminal/shell-unavailable', { tried: [{ source: 'account', path: '/bin/zsh', reason: 'not-found' }] }))).toEqual([{ source: 'account', path: '/bin/zsh', reason: 'not-found' }]);
+    expect(
+      channels.triedOf(
+        envelope('omniview:terminal/shell-unavailable', {
+          tried: [{ source: 'account', path: '/bin/zsh', reason: 'not-found' }],
+        }),
+      ),
+    ).toEqual([{ source: 'account', path: '/bin/zsh', reason: 'not-found' }]);
   });
 
   it('knows the terminal is not there by the type of the answer, and by nothing else', () => {
@@ -1208,14 +1410,17 @@ describe('where the capabilities are kept', () => {
   it('is read by the loader: a terminal a page left is reached by the capability its storage kept', () => {
     const r = rig();
     const stored = JSON.stringify({ t1: CAP, t2: CAP_2 });
-    const channels = loadTerminalChannels({ ...r.deps, storage: { read: () => stored, write: r.storage.write } });
+    const channels = loadTerminalChannels({
+      ...r.deps,
+      storage: { read: () => stored, write: r.storage.write },
+    });
     channels.connect('t2', 3, recorder().events);
     const socket = socketOf(r);
     socket.open();
     expect(attachJson(socket)).toEqual({ v: 2, marks: 1, title: 1, cap: CAP_2, from_offset: 3 });
   });
 
-  it('is the tab\'s sessionStorage under one key, as JSON, and no other place', () => {
+  it("is the tab's sessionStorage under one key, as JSON, and no other place", () => {
     const tab = tabStorage();
     const storage = sessionCapabilityStorage({ sessionStorage: tab });
     expect(CAPABILITY_KEY).toBe('omniview.terminal-capabilities');
@@ -1278,10 +1483,16 @@ describe('where the capabilities are kept', () => {
     ['a list', JSON.stringify([CAP])],
     ['a number', '5'],
     ['entries that are not text', JSON.stringify({ t1: 5, t2: null, t3: { cap: CAP } })],
-    ['capabilities that cannot be one', JSON.stringify({ t1: '', t2: 'has a space', t3: 'x'.repeat(2000) })],
+    [
+      'capabilities that cannot be one',
+      JSON.stringify({ t1: '', t2: 'has a space', t3: 'x'.repeat(2000) }),
+    ],
   ])('starts with no terminals, and says so, for a storage of %s', async (_name, text) => {
     const r = rig();
-    const channels = loadTerminalChannels({ ...r.deps, storage: { read: () => text, write: r.storage.write } });
+    const channels = loadTerminalChannels({
+      ...r.deps,
+      storage: { read: () => text, write: r.storage.write },
+    });
     expect(r.warnings.length).toBeGreaterThan(0);
     for (const id of ['t1', 't2', 't3']) {
       channels.connect(id, undefined, recorder().events);
@@ -1293,7 +1504,10 @@ describe('where the capabilities are kept', () => {
 
   it('keeps the entries of a storage that can be used, and drops those that cannot', async () => {
     const r = rig();
-    const channels = loadTerminalChannels({ ...r.deps, storage: { read: () => JSON.stringify({ t1: CAP, t2: 7 }), write: r.storage.write } });
+    const channels = loadTerminalChannels({
+      ...r.deps,
+      storage: { read: () => JSON.stringify({ t1: CAP, t2: 7 }), write: r.storage.write },
+    });
     channels.connect('t1', undefined, recorder().events);
     channels.connect('t2', undefined, recorder().events);
     await turns();
@@ -1334,13 +1548,23 @@ describe('the capability, which nothing says', () => {
     vi.restoreAllMocks();
   });
 
-  const messageOfError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+  const messageOfError = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
 
-  const echoing = (text: string) => Object.assign(new Error('failed'), { type: 'omniview:internal', title: 'Failed', status: 500, detail: `the call failed for ${text}` });
+  const echoing = (text: string) =>
+    Object.assign(new Error('failed'), {
+      type: 'omniview:internal',
+      title: 'Failed',
+      status: 500,
+      detail: `the call failed for ${text}`,
+    });
 
   it('is in no note, no error and no console text, whatever fails and whatever the place echoes of it', async () => {
     const r = rig({ writeFails: new Error(`cannot save ${JSON.stringify({ t1: CAP })}`) });
-    const broken = loadTerminalChannels({ ...r.deps, storage: { read: () => `{"t1": "${CAP}", "t2": 5, ${CAP}`, write: r.storage.write } });
+    const broken = loadTerminalChannels({
+      ...r.deps,
+      storage: { read: () => `{"t1": "${CAP}", "t2": 5, ${CAP}`, write: r.storage.write },
+    });
     const failing = rig({ writeFails: new Error(`cannot save ${CAP}`) });
     const said: string[] = [];
     failing.answers.fails.ChannelTerminalBusy = echoing(CAP);
@@ -1349,7 +1573,13 @@ describe('the capability, which nothing says', () => {
     failing.answers.fails.ListChannelTerminals = echoing(CAP);
     await failing.channels.create('t1', { cols: 80, rows: 24 });
     failing.answers.fails.ChannelTerminalCwd = echoing(CAP);
-    for (const call of [failing.channels.busy('t1'), failing.channels.cwd('t1'), failing.channels.close('t1'), failing.channels.dismiss('t1'), failing.channels.list()]) {
+    for (const call of [
+      failing.channels.busy('t1'),
+      failing.channels.cwd('t1'),
+      failing.channels.close('t1'),
+      failing.channels.dismiss('t1'),
+      failing.channels.list(),
+    ]) {
       const error = await call.then(
         () => undefined,
         (failure: unknown) => failure,
@@ -1363,7 +1593,14 @@ describe('the capability, which nothing says', () => {
     const { socket } = connected(failing);
     socket.open();
     socket.drop();
-    const everything = JSON.stringify([said, r.warnings, failing.warnings, console_, failing.opened, r.opened]);
+    const everything = JSON.stringify([
+      said,
+      r.warnings,
+      failing.warnings,
+      console_,
+      failing.opened,
+      r.opened,
+    ]);
     expect(everything).not.toContain(CAP);
     expect(everything).not.toContain('CANARY');
     expect(failing.warnings.length).toBeGreaterThan(0);
@@ -1394,7 +1631,10 @@ describe('the stream a page opens', () => {
         opened.push(this);
       }
     }
-    return { opened, scope: { location: { protocol, host: '127.0.0.1:34115' }, WebSocket: FakeWebSocket } };
+    return {
+      opened,
+      scope: { location: { protocol, host: '127.0.0.1:34115' }, WebSocket: FakeWebSocket },
+    };
   };
 
   it('opens the host stream route as a WebSocket of binary frames in a browser, by name, with nothing else in the address', () => {
@@ -1402,19 +1642,29 @@ describe('the stream a page opens', () => {
     const native = vi.fn();
     streamOpener(scope, native)('terminal');
     expect(native).not.toHaveBeenCalled();
-    expect(opened).toEqual([expect.objectContaining({ url: 'ws://127.0.0.1:34115/wails/stream/ws?name=terminal', binaryType: 'arraybuffer' })]);
+    expect(opened).toEqual([
+      expect.objectContaining({
+        url: 'ws://127.0.0.1:34115/wails/stream/ws?name=terminal',
+        binaryType: 'arraybuffer',
+      }),
+    ]);
   });
 
   it('uses a secure WebSocket for a page served over https', () => {
     const { opened, scope } = browser('https:');
     streamOpener(scope, vi.fn())('terminal');
-    expect(opened.map(({ url }) => url)).toEqual(['wss://127.0.0.1:34115/wails/stream/ws?name=terminal']);
+    expect(opened.map(({ url }) => url)).toEqual([
+      'wss://127.0.0.1:34115/wails/stream/ws?name=terminal',
+    ]);
   });
 
   it('uses the runtime stream in the app window', () => {
     const { opened, scope } = browser('wails:');
     const native = vi.fn((): ChannelSocket => new FakeSocket());
-    streamOpener({ ...scope, webkit: { messageHandlers: { external: { postMessage: () => undefined } } } }, native)('terminal');
+    streamOpener(
+      { ...scope, webkit: { messageHandlers: { external: { postMessage: () => undefined } } } },
+      native,
+    )('terminal');
     expect(native).toHaveBeenCalledWith('terminal');
     expect(opened).toEqual([]);
   });
@@ -1437,7 +1687,9 @@ describe('the errors that leave the channel', () => {
       (failure: unknown) => failure,
     );
 
-  const calls: ReadonlyArray<readonly [string, string, (channels: TerminalChannels) => Promise<unknown>]> = [
+  const calls: ReadonlyArray<
+    readonly [string, string, (channels: TerminalChannels) => Promise<unknown>]
+  > = [
     ['close', 'CloseChannelTerminal', async (channels) => channels.close('t1')],
     ['dismiss', 'DismissChannelTerminal', async (channels) => channels.dismiss('t1')],
     ['busy', 'ChannelTerminalBusy', async (channels) => channels.busy('t1')],
@@ -1447,48 +1699,73 @@ describe('the errors that leave the channel', () => {
     ['create', 'CreateTerminal', async (channels) => channels.create('t2', { cols: 80, rows: 24 })],
   ];
 
-  it.each(calls)('%s rejects with an error that holds no capability anywhere: not in its words, its fields, its cause, its text, nor anything logged', async (_name, binding, call) => {
-    const logged: unknown[] = [];
-    for (const method of ['warn', 'error', 'log', 'info', 'debug'] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        logged.push(args);
-      });
-    }
+  it.each(calls)(
+    '%s rejects with an error that holds no capability anywhere: not in its words, its fields, its cause, its text, nor anything logged',
+    async (_name, binding, call) => {
+      const logged: unknown[] = [];
+      for (const method of ['warn', 'error', 'log', 'info', 'debug'] as const) {
+        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+          logged.push(args);
+        });
+      }
 
-    try {
+      try {
+        const r = rig({ saved: { t1: CAP } });
+        r.answers.fails[binding] = echoing();
+        const error = await rejection(call(r.channels));
+        expect(error).toBeInstanceOf(Error);
+        const failure = error as Error;
+        expect(failure.message).not.toContain(CAP);
+        expect(failure.cause).toBeUndefined();
+        const text = JSON.stringify([
+          failure.message,
+          String(error),
+          r.channels.describe(error),
+          Object.getOwnPropertyNames(failure).map(
+            (key) => (failure as unknown as Record<string, unknown>)[key],
+          ),
+          failure.stack ?? '',
+          logged,
+        ]);
+        expect(text).not.toContain(CAP);
+        expect(text).not.toContain('CANARY');
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
+
+  it.each(calls.filter(([name]) => name !== 'create' && name !== 'list' && name !== 'listed'))(
+    '%s keeps what a reader of errors needs: isGone, the code and the shells tried survive the wrapping',
+    async (_name, binding, call) => {
       const r = rig({ saved: { t1: CAP } });
-      r.answers.fails[binding] = echoing();
+      r.answers.fails[binding] = echoing({
+        type: 'omniview:session/not-found',
+        code: 'SHELL_UNAVAILABLE',
+        tried: [{ source: 'account', path: `/bin/${CAP}`, reason: 'not-found' }],
+      });
       const error = await rejection(call(r.channels));
-      expect(error).toBeInstanceOf(Error);
-      const failure = error as Error;
-      expect(failure.message).not.toContain(CAP);
-      expect(failure.cause).toBeUndefined();
-      const text = JSON.stringify([failure.message, String(error), r.channels.describe(error), Object.getOwnPropertyNames(failure).map((key) => (failure as unknown as Record<string, unknown>)[key]), failure.stack ?? '', logged]);
-      expect(text).not.toContain(CAP);
-      expect(text).not.toContain('CANARY');
-    } finally {
-      vi.restoreAllMocks();
-    }
-  });
-
-  it.each(calls.filter(([name]) => name !== 'create' && name !== 'list' && name !== 'listed'))('%s keeps what a reader of errors needs: isGone, the code and the shells tried survive the wrapping', async (_name, binding, call) => {
-    const r = rig({ saved: { t1: CAP } });
-    r.answers.fails[binding] = echoing({ type: 'omniview:session/not-found', code: 'SHELL_UNAVAILABLE', tried: [{ source: 'account', path: `/bin/${CAP}`, reason: 'not-found' }] });
-    const error = await rejection(call(r.channels));
-    expect(r.channels.isGone(error)).toBe(true);
-    expect(r.channels.codeOf(error)).toBe('SHELL_UNAVAILABLE');
-    expect(r.channels.triedOf(error)).toHaveLength(1);
-    expect(JSON.stringify(r.channels.triedOf(error))).not.toContain(CAP);
-    expect(r.channels.describe(error)).not.toContain(CAP);
-    expect(r.channels.describe(error).length).toBeGreaterThan(0);
-  });
+      expect(r.channels.isGone(error)).toBe(true);
+      expect(r.channels.codeOf(error)).toBe('SHELL_UNAVAILABLE');
+      expect(r.channels.triedOf(error)).toHaveLength(1);
+      expect(JSON.stringify(r.channels.triedOf(error))).not.toContain(CAP);
+      expect(r.channels.describe(error)).not.toContain(CAP);
+      expect(r.channels.describe(error).length).toBeGreaterThan(0);
+    },
+  );
 
   it('create keeps the code and the shells tried of a refusal', async () => {
     const r = rig();
-    r.answers.fails.CreateTerminal = echoing({ type: 'omniview:terminal/shell-unavailable', code: 'SHELL_UNAVAILABLE', tried: [{ source: 'account', path: '/bin/zsh', reason: 'not-found' }] });
+    r.answers.fails.CreateTerminal = echoing({
+      type: 'omniview:terminal/shell-unavailable',
+      code: 'SHELL_UNAVAILABLE',
+      tried: [{ source: 'account', path: '/bin/zsh', reason: 'not-found' }],
+    });
     const error = await rejection(r.channels.create('t1', { cols: 80, rows: 24 }));
     expect(r.channels.codeOf(error)).toBe('SHELL_UNAVAILABLE');
-    expect(r.channels.triedOf(error)).toEqual([{ source: 'account', path: '/bin/zsh', reason: 'not-found' }]);
+    expect(r.channels.triedOf(error)).toEqual([
+      { source: 'account', path: '/bin/zsh', reason: 'not-found' },
+    ]);
   });
 });
 
@@ -1502,7 +1779,9 @@ describe('what a mutation of the channel would change', () => {
 
   it('closes the stream for an output whose offset is not a safe integer', () => {
     const { socket, said } = opened();
-    socket.deliver(frame(0x82, Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff), bytesOf(1)));
+    socket.deliver(
+      frame(0x82, Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff), bytesOf(1)),
+    );
     expect(said.map((one) => one[0])).toEqual(['closed']);
   });
 
@@ -1541,9 +1820,15 @@ describe('what a mutation of the channel would change', () => {
   });
 
   it('asks the host for at most 1,024 capabilities at a time, and for all of them', async () => {
-    const saved = Object.fromEntries(Array.from({ length: 2_500 }, (_, index) => [`t${String(index)}`, `cap${String(index).padStart(20, '0')}`]));
+    const saved = Object.fromEntries(
+      Array.from({ length: 2_500 }, (_, index) => [
+        `t${String(index)}`,
+        `cap${String(index).padStart(20, '0')}`,
+      ]),
+    );
     const r = rig({ saved });
-    r.answers.list = (capabilities) => capabilities.map((cap) => ({ id: `t${String(Number(cap.slice(3)))}` }));
+    r.answers.list = (capabilities) =>
+      capabilities.map((cap) => ({ id: `t${String(Number(cap.slice(3)))}` }));
     const answer = await r.channels.list();
     expect(r.calls.map((call) => (call[1] as string[]).length)).toEqual([1024, 1024, 452]);
     expect(answer).toHaveLength(2_500);
@@ -1558,7 +1843,11 @@ describe('what a mutation of the channel would change', () => {
 
   it('does not overwrite a capability it holds with one a slot read later holds, and takes in the others', async () => {
     const r = rig();
-    const channels = loadTerminalChannels({ ...r.deps, saved: { t1: CAP_2 }, storage: { read: () => JSON.stringify({ t1: CAP, t2: CAP_3 }), write: r.storage.write } });
+    const channels = loadTerminalChannels({
+      ...r.deps,
+      saved: { t1: CAP_2 },
+      storage: { read: () => JSON.stringify({ t1: CAP, t2: CAP_3 }), write: r.storage.write },
+    });
     channels.connect('t1', undefined, recorder().events);
     channels.connect('t2', undefined, recorder().events);
     r.sockets[0]?.open();
@@ -1571,7 +1860,11 @@ describe('what a mutation of the channel would change', () => {
     const r = rig({ saved: { t1: CAP } });
     const socket = new FakeSocket();
     socket.readyState = 1;
-    const channels = createTerminalChannels({ ...r.deps, saved: { t1: CAP }, openStream: () => socket });
+    const channels = createTerminalChannels({
+      ...r.deps,
+      saved: { t1: CAP },
+      openStream: () => socket,
+    });
     channels.connect('t1', undefined, recorder().events);
     expect(socket.sent).toHaveLength(1);
     expect(attachJson(socket)).toEqual({ v: 2, marks: 1, title: 1, cap: CAP });

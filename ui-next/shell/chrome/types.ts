@@ -1,4 +1,11 @@
-import type { ColumnChooserColumn, DataTableLayout, IconName, KindTileTone, PopoverWidth, StatusRole } from '@omniviewdev/kit';
+import type {
+  ColumnChooserColumn,
+  DataTableLayout,
+  IconName,
+  KindTileTone,
+  PopoverWidth,
+  StatusRole,
+} from '@omniviewdev/kit';
 import type { ComponentType, ReactNode, RefObject } from 'react';
 
 // What the window's bars ask of their host. The shell knows no plugin and no extension authority: it is given faces and callbacks, as it is given a panel, a palette and notices. The host's item controller (`plugins/host/placements`) makes these from what plugins
@@ -98,7 +105,4 @@ export type ChromeSeat = {
 };
 
 /** What the host gives the shell for its bars, once it has them. A window that has none draws its bars as they were: no element, no width, no gap and no menu. */
-export type ChromeBindings = {
-  readonly statusBar: ChromeSeat;
-  readonly topBar: ChromeSeat;
-};
+export type ChromeBindings = { readonly statusBar: ChromeSeat; readonly topBar: ChromeSeat };

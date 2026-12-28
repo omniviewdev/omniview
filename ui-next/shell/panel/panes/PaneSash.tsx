@@ -21,7 +21,11 @@ type PaneSashProps = {
 
 /** The element of a session's body in the deck: the sash writes to the two beside it and to nothing else. */
 const slotOf = (deck: HTMLElement | null, session: SessionId): HTMLElement | null =>
-  deck === null ? null : ([...deck.querySelectorAll<HTMLElement>(':scope > [data-session-id]')].find((slot) => slot.getAttribute('data-session-id') === session) ?? null);
+  deck === null
+    ? null
+    : ([...deck.querySelectorAll<HTMLElement>(':scope > [data-session-id]')].find(
+        (slot) => slot.getAttribute('data-session-id') === session,
+      ) ?? null);
 
 /**
  * The sash between two panes: a separator with a hit area wider than its line, a Tab stop, a drag (`./sash.ts`: one frame writes the two panes' `flex-grow`, the model is told once on release), the arrow keys (16 px, 64 with Shift), Home
@@ -43,9 +47,19 @@ export function PaneSash({ deck, tool, axis, boundary, sessions, ratios, prefix 
   const [sash] = useState(() =>
     createSash({
       store,
-      place: () => ({ tool: live.get().tool, boundary: live.get().boundary, axis: live.get().axis }),
-      geometry: () => (deck.current === null ? null : measure(deck.current, live.get().axis, live.get().sessions.length)),
-      panes: (at) => [slotOf(deck.current, live.get().sessions[at]), slotOf(deck.current, live.get().sessions[at + 1])],
+      place: () => ({
+        tool: live.get().tool,
+        boundary: live.get().boundary,
+        axis: live.get().axis,
+      }),
+      geometry: () =>
+        deck.current === null
+          ? null
+          : measure(deck.current, live.get().axis, live.get().sessions.length),
+      panes: (at) => [
+        slotOf(deck.current, live.get().sessions[at]),
+        slotOf(deck.current, live.get().sessions[at + 1]),
+      ],
       marked: () => deck.current?.closest<HTMLElement>('[data-shell-part="window"]') ?? null,
     }),
   );
@@ -54,7 +68,13 @@ export function PaneSash({ deck, tool, axis, boundary, sessions, ratios, prefix 
   useLayoutEffect(() => {
     // A drag is of the panes it began on: when the panes before or after the sash change (a close, a split) the drag is cancelled while the old mapping is still in place, so that its preview is taken off the panes it was written to.
     const was = live.get();
-    if (was.tool !== tool || was.axis !== axis || was.boundary !== boundary || was.sessions.length !== sessions.length || was.sessions.some((one, at) => one !== sessions[at])) {
+    if (
+      was.tool !== tool ||
+      was.axis !== axis ||
+      was.boundary !== boundary ||
+      was.sessions.length !== sessions.length ||
+      was.sessions.some((one, at) => one !== sessions[at])
+    ) {
       sash.cancel();
     }
 

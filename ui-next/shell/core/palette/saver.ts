@@ -8,7 +8,10 @@ import type { PaletteState, PersistedPalette } from './types';
 export type { Saver };
 
 export type PaletteSaverOptions = {
-  readonly store: { readonly getSnapshot: () => PaletteState; readonly subscribe: (listener: () => void) => () => void };
+  readonly store: {
+    readonly getSnapshot: () => PaletteState;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   /** Receives the document to save. */
   readonly write: (value: PersistedPalette) => void;
   /** Quiet time after the last change before the write. Default 400 ms. */

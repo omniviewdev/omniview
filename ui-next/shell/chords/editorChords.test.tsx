@@ -12,7 +12,11 @@ afterEach(() => {
 
 /** What runs when the chord a person gave the sidebar's toggle is pressed with the focus on an element of `markup`. */
 async function ran(markup: string): Promise<readonly string[]> {
-  const { bindings } = await memoryBindings({ host: memoryHost(customDocument({ kind: 'command', command: 'host.sidebar.toggle', chord: 'Mod+Shift+Y' })) });
+  const { bindings } = await memoryBindings({
+    host: memoryHost(
+      customDocument({ kind: 'command', command: 'host.sidebar.toggle', chord: 'Mod+Shift+Y' }),
+    ),
+  });
   const commands: string[] = [];
   renderHook(() => {
     useWindowKeymap(bindings);
@@ -33,7 +37,9 @@ async function ran(markup: string): Promise<readonly string[]> {
 
 describe('a chord of the application that no one reserves', () => {
   it('runs in a code editor', async () => {
-    expect(await ran('<div class="monaco-editor"><textarea></textarea></div>')).toEqual(['host.sidebar.toggle']);
+    expect(await ran('<div class="monaco-editor"><textarea></textarea></div>')).toEqual([
+      'host.sidebar.toggle',
+    ]);
   });
 
   it('is left to a plain text field', async () => {

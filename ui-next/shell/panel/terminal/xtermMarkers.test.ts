@@ -9,7 +9,15 @@ import './canvasStandIn';
 // view and the text can be read and set by line.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
@@ -23,7 +31,13 @@ const registered: Terminal[] = [];
 function emulator(scrollback = 100, rows = 24, open = true) {
   const host = document.createElement('div');
   document.body.append(host);
-  const engine = createXtermEngine({ cols: 80, rows, scrollback, appearance: APPEARANCE, screenReaderMode: false });
+  const engine = createXtermEngine({
+    cols: 80,
+    rows,
+    scrollback,
+    appearance: APPEARANCE,
+    screenReaderMode: false,
+  });
   if (open) {
     engine.open(host);
   }
@@ -110,7 +124,7 @@ describe('a marker made where the parse stands', () => {
     expect(gone).toHaveBeenCalledTimes(1);
   });
 
-  it('is gone after a clear, the one on the cursor\'s line too (the emulator keeps that line and disposes every marker)', async () => {
+  it("is gone after a clear, the one on the cursor's line too (the emulator keeps that line and disposes every marker)", async () => {
     const { engine, parsed } = emulator();
     await parsed('old\r\n');
     const old = engine.mark();
@@ -119,9 +133,12 @@ describe('a marker made where the parse stands', () => {
     expect(old?.marker.line()).toBe(1);
     expect(current?.marker.line()).toBe(1);
     engine.clear();
-    expect(engine.cursor().line, 'the cursor\'s line is kept and is the first line now').toBe(0);
+    expect(engine.cursor().line, "the cursor's line is kept and is the first line now").toBe(0);
     expect(old?.marker.line()).toBe(-1);
-    expect(current?.marker.line(), 'the emulator disposes every marker of the buffer, the cursor\'s line too').toBe(-1);
+    expect(
+      current?.marker.line(),
+      "the emulator disposes every marker of the buffer, the cursor's line too",
+    ).toBe(-1);
   });
 
   it('is gone when it is disposed, and a listener added after that is told at once; a listener that was stopped is not told', async () => {
@@ -195,7 +212,10 @@ describe('a decoration', () => {
     expect(first).toBeDefined();
     first?.dispose();
     marker.dispose();
-    expect(engine.decorate(marker, painted), 'a marker that is gone has nothing to decorate').toBeUndefined();
+    expect(
+      engine.decorate(marker, painted),
+      'a marker that is gone has nothing to decorate',
+    ).toBeUndefined();
   });
 });
 
@@ -203,7 +223,9 @@ describe('the view and the text, by line', () => {
   it('reads the text of a range of lines: a wrapped line is one, the end of a line is trimmed, the lines are joined with a line feed', async () => {
     const { engine, parsed } = emulator();
     await parsed(`${'x'.repeat(100)}\r\nsecond   \r\nthird\r\n`);
-    expect(engine.lines(0, 3), 'rows 0 and 1 are one wrapped line').toBe(`${'x'.repeat(100)}\nsecond`);
+    expect(engine.lines(0, 3), 'rows 0 and 1 are one wrapped line').toBe(
+      `${'x'.repeat(100)}\nsecond`,
+    );
     expect(engine.lines(2, 3)).toBe('second');
     expect(engine.lines(3, 4)).toBe('third');
     expect(engine.lines(50, 60), 'a range with no line').toBe('');

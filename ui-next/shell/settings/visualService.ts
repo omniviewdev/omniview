@@ -11,6 +11,9 @@ import type { VisualCatalog, VisualEngineClient, VisualPreview } from './model/v
  */
 export const visualEngine: VisualEngineClient = {
   catalog: async () => (await ResourceVisuals.Catalog()) as unknown as VisualCatalog,
-  preview: async (draft) => (await ResourceVisuals.Preview(draft as unknown as Parameters<typeof ResourceVisuals.Preview>[0])) as unknown as VisualPreview,
+  preview: async (draft) =>
+    (await ResourceVisuals.Preview(
+      draft as unknown as Parameters<typeof ResourceVisuals.Preview>[0],
+    )) as unknown as VisualPreview,
   putAsset: async (name, base64) => ResourceVisuals.PutAsset(name, base64),
 };

@@ -10,18 +10,28 @@ import type { Route, VisualSubject } from './types';
 // the tab then draws its own glyph, which is what a surface with no key always drew.
 
 const ROUTE: Route = { plugin: 'acme', contribution: 'item', params: { name: 'worker' } };
-const KEY = 'res:["omniview.address.v1","acme","north","acme:/items",[["scope","default"]],"orders-api"]';
+const KEY =
+  'res:["omniview.address.v1","acme","north","acme:/items",[["scope","default"]],"orders-api"]';
 
 describe('normaliseSubject', () => {
   it('keeps the three members it knows, trimmed, frozen and in one order, and nothing else', () => {
-    const subject = normaliseSubject({ fallback: ' box ', type: 'type:acme/acme:/items', visual: 'res:a', extra: 'leaks' });
+    const subject = normaliseSubject({
+      fallback: ' box ',
+      type: 'type:acme/acme:/items',
+      visual: 'res:a',
+      extra: 'leaks',
+    });
     expect(subject).toEqual({ visual: 'res:a', type: 'type:acme/acme:/items', fallback: 'box' });
     expect(Object.keys(subject ?? {})).toEqual(['visual', 'type', 'fallback']);
     expect(Object.isFrozen(subject)).toBe(true);
   });
 
   it('drops a member that is not a line within its bound and keeps the others', () => {
-    const subject = normaliseSubject({ visual: `res:${'x'.repeat(SUBJECT_LIMITS.key)}`, type: 'type:p/t', fallback: 'bo\nx' });
+    const subject = normaliseSubject({
+      visual: `res:${'x'.repeat(SUBJECT_LIMITS.key)}`,
+      type: 'type:p/t',
+      fallback: 'bo\nx',
+    });
     expect(subject).toEqual({ type: 'type:p/t' });
     expect(normaliseSubject({ visual: KEY, type: 7, fallback: '' })).toEqual({ visual: KEY });
   });
@@ -41,14 +51,26 @@ describe('normaliseSubject', () => {
   });
 
   it('is nothing for what is not an object and for a subject that holds nothing', () => {
-    for (const input of [undefined, null, 'res:a', 4, ['res:a'], {}, { visual: '  ', type: null }]) {
+    for (const input of [
+      undefined,
+      null,
+      'res:a',
+      4,
+      ['res:a'],
+      {},
+      { visual: '  ', type: null },
+    ]) {
       expect(normaliseSubject(input)).toBeUndefined();
     }
   });
 
   it('compares by member, so a face described again with the same subject is the face it was', () => {
-    expect(sameSubject(normaliseSubject({ visual: 'res:a' }), normaliseSubject({ visual: 'res:a' }))).toBe(true);
-    expect(sameSubject(normaliseSubject({ visual: 'res:a' }), normaliseSubject({ visual: 'res:b' }))).toBe(false);
+    expect(
+      sameSubject(normaliseSubject({ visual: 'res:a' }), normaliseSubject({ visual: 'res:a' })),
+    ).toBe(true);
+    expect(
+      sameSubject(normaliseSubject({ visual: 'res:a' }), normaliseSubject({ visual: 'res:b' })),
+    ).toBe(false);
     expect(sameSubject(undefined, normaliseSubject({ fallback: 'box' }))).toBe(false);
     expect(sameSubject(undefined, undefined)).toBe(true);
   });
@@ -56,25 +78,43 @@ describe('normaliseSubject', () => {
 
 describe('a face with a subject', () => {
   it('carries what the plugin said the page is about, and none when it said nothing or said it badly', () => {
-    expect(faceOf(ROUTE, { title: 'worker', icon: 'box', subject: { visual: 'res:a', fallback: 'server' } }).subject).toEqual({ visual: 'res:a', fallback: 'server' });
+    expect(
+      faceOf(ROUTE, {
+        title: 'worker',
+        icon: 'box',
+        subject: { visual: 'res:a', fallback: 'server' },
+      }).subject,
+    ).toEqual({ visual: 'res:a', fallback: 'server' });
     expect(faceOf(ROUTE, { title: 'worker', icon: 'box' })).not.toHaveProperty('subject');
     const hostile: unknown = { visual: 3 };
-    expect(faceOf(ROUTE, { title: 'worker', icon: 'box', subject: hostile as VisualSubject })).not.toHaveProperty('subject');
+    expect(
+      faceOf(ROUTE, { title: 'worker', icon: 'box', subject: hostile as VisualSubject }),
+    ).not.toHaveProperty('subject');
   });
 
   it('is saved with the tab and comes back with it, repaired the same way', () => {
-    const face = faceOf(ROUTE, { title: 'worker', icon: 'box', subject: { visual: 'res:a', type: 'type:p/t' } });
+    const face = faceOf(ROUTE, {
+      title: 'worker',
+      icon: 'box',
+      subject: { visual: 'res:a', type: 'type:p/t' },
+    });
     const back = savedFace(JSON.parse(JSON.stringify(face)) as unknown, ROUTE);
     expect(back.subject).toEqual({ visual: 'res:a', type: 'type:p/t' });
-    expect(savedFace({ ...face, subject: { visual: 'a\u0000b' } }, ROUTE)).not.toHaveProperty('subject');
+    expect(savedFace({ ...face, subject: { visual: 'a\u0000b' } }, ROUTE)).not.toHaveProperty(
+      'subject',
+    );
   });
 });
 
 describe('a face described again for the same place', () => {
-  const described = (subject: VisualSubject | undefined) => faceOf(ROUTE, { title: 'worker', icon: 'box', subject });
+  const described = (subject: VisualSubject | undefined) =>
+    faceOf(ROUTE, { title: 'worker', icon: 'box', subject });
 
-  it('keeps the resource\'s own key the tab had when the description carries the type alone, and takes the type and the glyph the plugin says now', () => {
-    const now = keepSaid(described({ type: 'type:acme/items', fallback: 'box' }), described({ visual: 'res:a', type: 'type:acme/old', fallback: 'server' }));
+  it("keeps the resource's own key the tab had when the description carries the type alone, and takes the type and the glyph the plugin says now", () => {
+    const now = keepSaid(
+      described({ type: 'type:acme/items', fallback: 'box' }),
+      described({ visual: 'res:a', type: 'type:acme/old', fallback: 'server' }),
+    );
     expect(now.subject).toEqual({ visual: 'res:a', type: 'type:acme/items', fallback: 'box' });
     expect(Object.isFrozen(now)).toBe(true);
   });
@@ -91,9 +131,13 @@ describe('a face described again for the same place', () => {
 });
 
 describe('a tab whose plugin describes its place again', () => {
-  const plugin = (subject: VisualSubject): FixturePlugin => ({ id: 'acme', name: 'Acme', describe: () => ({ title: 'orders-api', icon: 'box', subject }) });
+  const plugin = (subject: VisualSubject): FixturePlugin => ({
+    id: 'acme',
+    name: 'Acme',
+    describe: () => ({ title: 'orders-api', icon: 'box', subject }),
+  });
 
-  it('keeps the resource\'s own key through the refresh: a page publishes it with its frame, and a frame is not saved with the tab', () => {
+  it("keeps the resource's own key through the refresh: a page publishes it with its frame, and a frame is not saved with the tab", () => {
     const h = boot({ home: false });
     h.world.install(plugin({ visual: 'res:a', type: 'type:acme/old' }));
     const id = doneId(h.store.open(dest('acme', 'item'), { how: 'new' }));
@@ -110,19 +154,23 @@ describe('what a page says to tell it from another', () => {
   const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
   type Words = Readonly<Record<string, string | undefined>>;
   const plugin = (words: Words): FixturePlugin => ({
-    id: 'acme', name: 'Acme',
+    id: 'acme',
+    name: 'Acme',
     describe: ({ params }) => {
       const from = textOf(params.from);
       return { title: 'redis', icon: 'box', facets: [from], qualifier: words[from] };
     },
   });
-  const labels = (state: Parameters<typeof identities>[0]) => state.order.map((id) => identities(state, undefined).get(id)?.identity.label);
+  const labels = (state: Parameters<typeof identities>[0]) =>
+    state.order.map((id) => identities(state, undefined).get(id)?.identity.label);
   const said: Words = { 'repo:one': 'Bitnami', 'repo:two': 'Mine' };
 
   function two(words: Words = said) {
     const h = boot({ home: false });
     h.world.install(plugin(words));
-    const ids = ['repo:one', 'repo:two'].map((from) => doneId(h.store.open(dest('acme', 'item', { from }), { how: 'new' })));
+    const ids = ['repo:one', 'repo:two'].map((from) =>
+      doneId(h.store.open(dest('acme', 'item', { from }), { how: 'new' })),
+    );
     return { ...h, ids };
   }
 
@@ -132,8 +180,14 @@ describe('what a page says to tell it from another', () => {
     expect(h.titles()).toEqual(['redis', 'redis']);
     expect(labels(two({}).state())).toEqual(['redis · repo:one', 'redis · repo:two']);
     // The words of one are never compared with an id of the other: they differ also where both are from one place.
-    expect(labels(two({ 'repo:one': 'Bitnami' }).state())).toEqual(['redis · repo:one', 'redis · repo:two']);
-    expect(labels(two({ 'repo:one': 'Bitnami', 'repo:two': 'Bitnami' }).state())).toEqual(['redis · repo:one', 'redis · repo:two']);
+    expect(labels(two({ 'repo:one': 'Bitnami' }).state())).toEqual([
+      'redis · repo:one',
+      'redis · repo:two',
+    ]);
+    expect(labels(two({ 'repo:one': 'Bitnami', 'repo:two': 'Bitnami' }).state())).toEqual([
+      'redis · repo:one',
+      'redis · repo:two',
+    ]);
   });
 
   it('is kept while the page has not said it again: described again, restored, reopened, copied and moved to another window', () => {
@@ -164,8 +218,15 @@ describe('what a page says to tell it from another', () => {
     const h = boot({ home: false });
     let quiet = 'staging';
     h.world.install({
-      id: 'acme', name: 'Acme',
-      describe: ({ params }) => ({ title: 'redis', icon: 'box', scope: { id: textOf(params.at), label: textOf(params.at) }, facets: ['repo:one', textOf(params.at)], qualifier: params.at === quiet ? undefined : 'production mirror' }),
+      id: 'acme',
+      name: 'Acme',
+      describe: ({ params }) => ({
+        title: 'redis',
+        icon: 'box',
+        scope: { id: textOf(params.at), label: textOf(params.at) },
+        facets: ['repo:one', textOf(params.at)],
+        qualifier: params.at === quiet ? undefined : 'production mirror',
+      }),
     });
     ['prod', 'staging'].forEach((at) => h.store.open(dest('acme', 'item', { at }), { how: 'new' }));
     expect(labels(h.state())).toEqual(['redis · prod', 'redis · staging']);
@@ -177,21 +238,48 @@ describe('what a page says to tell it from another', () => {
   it('joins the words with where the tab is open, without the id between them that tells nothing more', () => {
     const h = boot({ home: false });
     h.world.install({
-      id: 'acme', name: 'Acme',
-      describe: ({ params }) => ({ title: 'redis', icon: 'box', facets: [`repo:${textOf(params.from)}`, textOf(params.at)], qualifier: textOf(params.from) }),
+      id: 'acme',
+      name: 'Acme',
+      describe: ({ params }) => ({
+        title: 'redis',
+        icon: 'box',
+        facets: [`repo:${textOf(params.from)}`, textOf(params.at)],
+        qualifier: textOf(params.from),
+      }),
     });
-    [['lab', 'prod'], ['lab', 'staging'], ['mine', 'prod']].forEach(([from = '', at = '']) => h.store.open(dest('acme', 'item', { from, at }), { how: 'new' }));
-    expect(labels(h.state())).toEqual(['redis · lab · prod', 'redis · lab · staging', 'redis · mine · prod']);
+    [
+      ['lab', 'prod'],
+      ['lab', 'staging'],
+      ['mine', 'prod'],
+    ].forEach(([from = '', at = '']) =>
+      h.store.open(dest('acme', 'item', { from, at }), { how: 'new' }),
+    );
+    expect(labels(h.state())).toEqual([
+      'redis · lab · prod',
+      'redis · lab · staging',
+      'redis · mine · prod',
+    ]);
   });
 
   it('does not take the place of the scope in the accessible name', () => {
     const h = boot({ home: false });
     h.world.install({
-      id: 'acme', name: 'Acme',
-      describe: ({ params }) => ({ title: 'redis', icon: 'box', scope: { id: 'prod', label: 'prod' }, facets: [], qualifier: textOf(params.from) }),
+      id: 'acme',
+      name: 'Acme',
+      describe: ({ params }) => ({
+        title: 'redis',
+        icon: 'box',
+        scope: { id: 'prod', label: 'prod' },
+        facets: [],
+        qualifier: textOf(params.from),
+      }),
     });
-    ['production mirror', 'Mine'].forEach((from) => h.store.open(dest('acme', 'item', { from }), { how: 'new' }));
-    expect(h.state().order.map((id) => identities(h.state(), undefined).get(id)?.identity.name)).toEqual(['redis, prod, production mirror', 'redis, prod, Mine']);
+    ['production mirror', 'Mine'].forEach((from) =>
+      h.store.open(dest('acme', 'item', { from }), { how: 'new' }),
+    );
+    expect(
+      h.state().order.map((id) => identities(h.state(), undefined).get(id)?.identity.name),
+    ).toEqual(['redis, prod, production mirror', 'redis, prod, Mine']);
   });
 
   it('goes when the page says that it has none, and is bounded', () => {
@@ -199,6 +287,8 @@ describe('what a page says to tell it from another', () => {
     h.world.install(plugin({ ...said, 'repo:one': '' }));
     h.world.changed();
     expect(labels(h.state())).toEqual(['redis · repo:one', 'redis · repo:two']);
-    expect(faceOf(ROUTE, { title: 'redis', qualifier: 'x'.repeat(500) }).qualifier).toHaveLength(80);
+    expect(faceOf(ROUTE, { title: 'redis', qualifier: 'x'.repeat(500) }).qualifier).toHaveLength(
+      80,
+    );
   });
 });

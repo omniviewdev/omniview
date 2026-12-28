@@ -11,7 +11,13 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, VIEWPORTS, normalizeFont, setContext, sleep } from '../../../packages/kit/probes/probe-lib.mjs';
+import {
+  ENGINES,
+  VIEWPORTS,
+  normalizeFont,
+  setContext,
+  sleep,
+} from '../../../packages/kit/probes/probe-lib.mjs';
 import { MOCK_OPEN } from '../../../packages/kit/probes/mock-screen.mjs';
 import { readSide, readStates } from './lib.mjs';
 import { CONTEXTS, THEME_MAP } from './targets.mjs';
@@ -39,8 +45,15 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
       await setContext(page, { ...context, flavour: 'mock' });
       await sleep(500);
       data[engineName][viewportName][contextName] = await readSide(page, 'mock');
-      const missing = Object.entries(data[engineName][viewportName][contextName]).filter(([, reading]) => reading === null).map(([name]) => name);
-      console.log(engineName, viewportName, contextName, missing.length === 0 ? 'ok' : `MISSING ${missing.join(', ')}`);
+      const missing = Object.entries(data[engineName][viewportName][contextName])
+        .filter(([, reading]) => reading === null)
+        .map(([name]) => name);
+      console.log(
+        engineName,
+        viewportName,
+        contextName,
+        missing.length === 0 ? 'ok' : `MISSING ${missing.join(', ')}`,
+      );
       await page.context().close();
     }
   }
@@ -53,7 +66,13 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
   await sleep(3500);
   await normalizeFont(page, { rootVar: '--int-font-ui' });
   for (const [themeId, mockTheme] of Object.entries(THEME_MAP)) {
-    await page.evaluate((id) => (id === null ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', id)), mockTheme);
+    await page.evaluate(
+      (id) =>
+        id === null
+          ? document.documentElement.removeAttribute('data-theme')
+          : document.documentElement.setAttribute('data-theme', id),
+      mockTheme,
+    );
     await sleep(300);
     themes[engineName][themeId] = await readSide(page, 'mock');
     console.log(engineName, 'theme', themeId, 'ok');
@@ -67,5 +86,8 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
 }
 
 const file = path.join(here, 'mock-shell.json');
-writeFileSync(file, `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, contexts: CONTEXTS, data, themes, states })}\n`);
+writeFileSync(
+  file,
+  `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, contexts: CONTEXTS, data, themes, states })}\n`,
+);
 console.log('wrote', file);

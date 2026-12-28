@@ -5,7 +5,10 @@ import { leaveHandle } from './focus';
 import { usePanel } from './context';
 
 /** The panel's height as the shell's splitter sees it: its top edge, sized against the window's height (`viewport`, read once per gesture). */
-export function panelSplitterModel(store: PanelStore, viewport: () => number = () => window.innerHeight): SplitterModel {
+export function panelSplitterModel(
+  store: PanelStore,
+  viewport: () => number = () => window.innerHeight,
+): SplitterModel {
   return {
     measure: () => {
       const height = viewport();
@@ -15,7 +18,12 @@ export function panelSplitterModel(store: PanelStore, viewport: () => number = (
     commit: (change) => store.resize(change).status === 'done',
     key: (key, shift) => {
       const height = viewport();
-      const answer = heightKey(resolveHeight(store.getSnapshot().height, height), height, key, shift);
+      const answer = heightKey(
+        resolveHeight(store.getSnapshot().height, height),
+        height,
+        key,
+        shift,
+      );
       if (answer === undefined) {
         return false;
       }
@@ -39,9 +47,21 @@ export function panelSplitterModel(store: PanelStore, viewport: () => number = (
  * inline size the drag wrote is removed and the stylesheet's rule (`--_size`, else the default) is the size again. It runs in a layout effect, in the commit that draws the new size, so the
  * panel never shows the old size between the two.
  */
-export function useSplitter(panel: RefObject<HTMLElement | null>, height: number | null, open: boolean): Splitter {
+export function useSplitter(
+  panel: RefObject<HTMLElement | null>,
+  height: number | null,
+  open: boolean,
+): Splitter {
   const { store } = usePanel();
-  const [splitter] = useState(() => createSplitter({ axis: 'y', grow: -1, target: () => panel.current, model: panelSplitterModel(store), onCollapse: leaveHandle }));
+  const [splitter] = useState(() =>
+    createSplitter({
+      axis: 'y',
+      grow: -1,
+      target: () => panel.current,
+      model: panelSplitterModel(store),
+      onCollapse: leaveHandle,
+    }),
+  );
 
   useLayoutEffect(() => {
     splitter.release();

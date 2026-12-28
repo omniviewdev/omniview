@@ -1,7 +1,11 @@
 import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/loader/lifecycle';
+import {
+  STATE_CHANGE_EVENT,
+  UNLOADED_EVENT,
+  type EventSource,
+} from '../../../plugins/loader/lifecycle';
 import { ENDED_EVENT, reasonWords } from './ends';
 import { copyToClipboard } from '../logs/clipboard';
 
@@ -112,7 +116,10 @@ const regained = (listener: () => void): (() => void) => {
 /** The host's error as the runtime reads it: the type says whether the session is not there, the code why the plugin refused, where it said so, and the detail is the public structured cause, which the host has already made safe to show. */
 const explain = (error: unknown): Explained => {
   const read = parseAppError(error);
-  return { gone: read.type === SESSION_NOT_FOUND, text: reasonWords(read.code ?? '') ?? read.detail };
+  return {
+    gone: read.type === SESSION_NOT_FOUND,
+    text: reasonWords(read.code ?? '') ?? read.detail,
+  };
 };
 
 /**

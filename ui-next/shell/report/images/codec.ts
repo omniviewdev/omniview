@@ -1,7 +1,14 @@
 // Decode one file at a time, apply orientation, draw in sRGB, then strip encoder metadata.
 // The unmodified bytes are never kept: the caller holds the finished data URL only.
 
-import { canvasPixels, fitEdge, inspect, MAX_EDGE, MAX_INPUT_BYTES, type ImageMediaType } from './inspect';
+import {
+  canvasPixels,
+  fitEdge,
+  inspect,
+  MAX_EDGE,
+  MAX_INPUT_BYTES,
+  type ImageMediaType,
+} from './inspect';
 
 /** A finished image, as the report holds it and sends it. */
 export type Picture = {
@@ -83,12 +90,22 @@ async function encode(canvas: HTMLCanvasElement, mediaType: ImageMediaType): Pro
   const pixels = canvasPixels(new Uint8Array(await blob.arrayBuffer()), mediaType);
   const clean = pixels.length === blob.size ? blob : new Blob([pixels], { type: mediaType });
   counter += 1;
-  return { id: counter, mediaType, width: canvas.width, height: canvas.height, bytes: clean.size, dataUrl: await toDataUrl(clean) };
+  return {
+    id: counter,
+    mediaType,
+    width: canvas.width,
+    height: canvas.height,
+    bytes: clean.size,
+    dataUrl: await toDataUrl(clean),
+  };
 }
 
 async function bitmapOf(blob: Blob): Promise<ImageBitmap> {
   try {
-    return await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' });
+    return await createImageBitmap(blob, {
+      imageOrientation: 'from-image',
+      colorSpaceConversion: 'default',
+    });
   } catch {
     throw new Error('This image could not be decoded.');
   }
@@ -134,7 +151,10 @@ export const browserCodec: ImageCodec = {
     const blob = await (await fetch(picture.dataUrl)).blob();
     const bitmap = await bitmapOf(blob);
     try {
-      const canvas = canvasOf(Math.max(1, Math.round(bitmap.width * 0.75)), Math.max(1, Math.round(bitmap.height * 0.75)));
+      const canvas = canvasOf(
+        Math.max(1, Math.round(bitmap.width * 0.75)),
+        Math.max(1, Math.round(bitmap.height * 0.75)),
+      );
       context(canvas).drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       return await encode(canvas, picture.mediaType);
     } finally {

@@ -6,7 +6,11 @@
  * The region F6 (step 1) or Shift+F6 (step -1) moves to: the next or previous one in `stops`, wrapping at either end. From focus that sits
  * in none of them it enters the first going forward and the last going back. A region with nothing to focus is not in `stops`: it is skipped.
  */
-export function cycle(stops: readonly string[], current: string | undefined, step: 1 | -1): string | undefined {
+export function cycle(
+  stops: readonly string[],
+  current: string | undefined,
+  step: 1 | -1,
+): string | undefined {
   if (stops.length === 0) {
     return undefined;
   }

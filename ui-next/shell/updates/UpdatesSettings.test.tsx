@@ -10,22 +10,45 @@ import { available, fakeHost, wireStatus } from './testing';
 
 afterEach(cleanup);
 
-const slot = (host: ReturnType<typeof fakeHost>, showFeatures = false): ReactNode => createHostSlots(undefined, undefined, host.client).group('general/updates')!.render({
-  form: { subscribe: () => () => undefined, field: (id: string) => (id === 'developer.show_feature_channels' ? { value: showFeatures } : undefined) },
-} as unknown as PageSlotContext);
+const slot = (host: ReturnType<typeof fakeHost>, showFeatures = false): ReactNode =>
+  createHostSlots(undefined, undefined, host.client)
+    .group('general/updates')!
+    .render({
+      form: {
+        subscribe: () => () => undefined,
+        field: (id: string) =>
+          id === 'developer.show_feature_channels' ? { value: showFeatures } : undefined,
+      },
+    } as unknown as PageSlotContext);
 
-const channel = (name: string, over: Readonly<Record<string, unknown>> = {}) => ({ channel: name, status: 'active', desktopVersion: '', stateExists: false, stateError: '', ...over });
-const onUiNext = (over: Readonly<Record<string, unknown>> = {}) => wireStatus({ channel: 'feature-ui-next', ...over });
+const channel = (name: string, over: Readonly<Record<string, unknown>> = {}) => ({
+  channel: name,
+  status: 'active',
+  desktopVersion: '',
+  stateExists: false,
+  stateError: '',
+  ...over,
+});
+const onUiNext = (over: Readonly<Record<string, unknown>> = {}) =>
+  wireStatus({ channel: 'feature-ui-next', ...over });
 const picker = async () => screen.findByRole('combobox', { name: 'Release channel' });
 const offered = () => screen.getAllByRole('option').map((option) => option.textContent);
 
 /** The host of an app on ui-next, which has Stable (new here) and Nightly (with data). */
 function switchingHost(status = onUiNext()) {
   const host = fakeHost(status);
-  host.held.channels = { current: 'feature-ui-next', error: '', options: [
-    channel('stable'), channel('nightly', { stateExists: true }), channel('feature-ui-next', { desktopVersion: '1.0.0', stateExists: true }),
-    channel('feature-new', { desktopVersion: '2.0.0' }), channel('feature-unbuilt'), channel('feature-old', { status: 'archived', desktopVersion: '0.9.0' }),
-  ] };
+  host.held.channels = {
+    current: 'feature-ui-next',
+    error: '',
+    options: [
+      channel('stable'),
+      channel('nightly', { stateExists: true }),
+      channel('feature-ui-next', { desktopVersion: '1.0.0', stateExists: true }),
+      channel('feature-new', { desktopVersion: '2.0.0' }),
+      channel('feature-unbuilt'),
+      channel('feature-old', { status: 'archived', desktopVersion: '0.9.0' }),
+    ],
+  };
   return host;
 }
 
@@ -62,9 +85,18 @@ describe('the release channel in Settings', () => {
     let sheet = true;
     const updates = createUpdates(host.client, { modalOpen: () => sheet });
     updates.attach({ main: true });
-    render(<UpdatesContext value={{ updates, leave: () => {
-      sheet = false;
-    } }}>{slot(host)}</UpdatesContext>);
+    render(
+      <UpdatesContext
+        value={{
+          updates,
+          leave: () => {
+            sheet = false;
+          },
+        }}
+      >
+        {slot(host)}
+      </UpdatesContext>,
+    );
     const user = userEvent.setup();
     await screen.findByRole('option', { name: 'Stable' });
     expect(await picker()).toHaveValue('feature-ui-next');
@@ -72,16 +104,24 @@ describe('the release channel in Settings', () => {
     expect(screen.queryByRole('button', { name: /switch/ })).toBeNull();
 
     await user.selectOptions(await picker(), 'stable');
-    expect(screen.getByText('This app becomes Stable. The ui-next data stays on this computer.')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Copy my settings, plugins and connections' })).toBeChecked();
-    expect(screen.getByText('Some passwords and tokens are copied; others must be entered again.')).toBeInTheDocument();
+    expect(
+      screen.getByText('This app becomes Stable. The ui-next data stays on this computer.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Copy my settings, plugins and connections' }),
+    ).toBeChecked();
+    expect(
+      screen.getByText('Some passwords and tokens are copied; others must be entered again.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('The Stable build can be older than yours.')).toBeInTheDocument();
     host.client.switchChannel.mockImplementation(async () => {
       host.changed(onUiNext({ state: 'ready', availableVersion: '1.1.0', switchTarget: 'stable' }));
     });
     await user.click(screen.getByRole('button', { name: 'Download and switch to Stable' }));
     expect(host.client.switchChannel).toHaveBeenCalledExactlyOnceWith('stable', true);
-    expect(await screen.findByText('Stable 1.1.0 is ready. Restart to switch.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Stable 1.1.0 is ready. Restart to switch.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).toBeNull();
 
     // The button only opens the dialog, and is named for that: the restart is the dialog's.
@@ -105,25 +145,53 @@ describe('the release channel in Settings', () => {
   });
 
   it('never copies over a channel that has data, and says that its own app may be open', async () => {
-    const host = switchingHost(onUiNext({ installation: { path: '/Applications/Omniview (feature-ui-next).app', manager: 'homebrew', package: 'omniview-feature-ui-next' } }));
+    const host = switchingHost(
+      onUiNext({
+        installation: {
+          path: '/Applications/Omniview (feature-ui-next).app',
+          manager: 'homebrew',
+          package: 'omniview-feature-ui-next',
+        },
+      }),
+    );
     render(slot(host));
     const user = userEvent.setup();
     await screen.findByRole('option', { name: 'Nightly' });
     await user.selectOptions(await picker(), 'nightly');
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getByText('Nightly already has data and opens with it. If Nightly is open as a separate app, quit it first.')).toBeInTheDocument();
-    expect(screen.getByText('Homebrew still lists this app as omniview-feature-ui-next. Its next upgrade brings ui-next back.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nightly already has data and opens with it. If Nightly is open as a separate app, quit it first.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Homebrew still lists this app as omniview-feature-ui-next. Its next upgrade brings ui-next back.',
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Download and switch to Nightly' }));
     expect(host.client.switchChannel).toHaveBeenCalledExactlyOnceWith('nightly', false);
   });
 
   it('names the channel of the cask, which an earlier switch did not change', async () => {
-    const host = switchingHost(onUiNext({ installation: { path: '/Applications/Omniview.app', manager: 'homebrew', package: 'omniview' } }));
+    const host = switchingHost(
+      onUiNext({
+        installation: {
+          path: '/Applications/Omniview.app',
+          manager: 'homebrew',
+          package: 'omniview',
+        },
+      }),
+    );
     render(slot(host));
     const user = userEvent.setup();
     await screen.findByRole('option', { name: 'Nightly' });
     await user.selectOptions(await picker(), 'nightly');
-    expect(screen.getByText('Homebrew still lists this app as omniview. Its next upgrade brings Stable back.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Homebrew still lists this app as omniview. Its next upgrade brings Stable back.',
+      ),
+    ).toBeInTheDocument();
     await user.selectOptions(await picker(), 'stable');
     expect(screen.queryByText(/Homebrew/)).toBeNull();
   });
@@ -133,7 +201,9 @@ describe('the release channel in Settings', () => {
     const user = userEvent.setup();
     await screen.findByRole('option', { name: 'new' });
     await user.selectOptions(await picker(), 'feature-new');
-    expect(screen.getByText('The new build is 2.0.0 and can be older than yours.')).toBeInTheDocument();
+    expect(
+      screen.getByText('The new build is 2.0.0 and can be older than yours.'),
+    ).toBeInTheDocument();
   });
 
   it('offers the other feature channels only when the setting says so, and no archived or unbuilt one', async () => {
@@ -145,13 +215,17 @@ describe('the release channel in Settings', () => {
 
   it('keeps the choice after a switch that failed, and says why', async () => {
     const host = switchingHost();
-    host.client.switchChannel.mockRejectedValue(new Error('channel stable has no release for this platform'));
+    host.client.switchChannel.mockRejectedValue(
+      new Error('channel stable has no release for this platform'),
+    );
     render(slot(host));
     const user = userEvent.setup();
     await screen.findByRole('option', { name: 'Stable' });
     await user.selectOptions(await picker(), 'stable');
     await user.click(screen.getByRole('button', { name: 'Download and switch to Stable' }));
-    expect(await screen.findByText('channel stable has no release for this platform')).toBeInTheDocument();
+    expect(
+      await screen.findByText('channel stable has no release for this platform'),
+    ).toBeInTheDocument();
     expect(await picker()).toHaveValue('stable');
     expect(host.client.listChannels).toHaveBeenCalledTimes(2);
   });
@@ -168,7 +242,10 @@ describe('the release channel in Settings', () => {
   });
 
   it.each([
-    [{ state: 'ready', availableVersion: '1.1.0' }, 'Restart to apply the downloaded update first.'],
+    [
+      { state: 'ready', availableVersion: '1.1.0' },
+      'Restart to apply the downloaded update first.',
+    ],
     [{ state: 'downloading', availableVersion: '1.1.0' }, 'An update is in progress.'],
     [{ installProblem: 'Move Omniview to Applications.' }, 'Move Omniview to Applications.'],
   ])('cannot switch while %o', async (over, reason) => {
@@ -181,16 +258,38 @@ describe('the release channel in Settings', () => {
 
   it('says that the channel was retired', async () => {
     const host = fakeHost(onUiNext());
-    host.held.channels = { current: 'feature-ui-next', error: '', options: [channel('stable'), channel('nightly'), channel('feature-ui-next', { status: 'archived' })] };
+    host.held.channels = {
+      current: 'feature-ui-next',
+      error: '',
+      options: [
+        channel('stable'),
+        channel('nightly'),
+        channel('feature-ui-next', { status: 'archived' }),
+      ],
+    };
     render(slot(host));
-    expect(await screen.findByText('This channel was retired. Switch to Stable to get updates.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('This channel was retired. Switch to Stable to get updates.'),
+    ).toBeInTheDocument();
   });
 
   it('still offers Stable when the feature channels could not be read, and reads them again', async () => {
     const host = fakeHost(onUiNext());
-    host.held.channels = { current: 'feature-ui-next', error: 'load channel index: offline', options: [channel('stable'), channel('nightly'), channel('feature-ui-next', { status: 'archived' })] };
+    host.held.channels = {
+      current: 'feature-ui-next',
+      error: 'load channel index: offline',
+      options: [
+        channel('stable'),
+        channel('nightly'),
+        channel('feature-ui-next', { status: 'archived' }),
+      ],
+    };
     render(slot(host));
-    expect(await screen.findByText('The release channels could not be read. load channel index: offline')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'The release channels could not be read. load channel index: offline',
+      ),
+    ).toBeInTheDocument();
     expect(offered()).toEqual(['Stable', 'Nightly', 'ui-next']);
     expect(screen.queryByText(/retired/)).toBeNull();
     host.held.channels = { ...host.held.channels, error: '' };
@@ -201,7 +300,9 @@ describe('the release channel in Settings', () => {
   });
 
   it('shows the way to a switch that was started before Settings was opened', async () => {
-    const host = switchingHost(onUiNext({ state: 'downloading', availableVersion: '1.1.0', switchTarget: 'stable' }));
+    const host = switchingHost(
+      onUiNext({ state: 'downloading', availableVersion: '1.1.0', switchTarget: 'stable' }),
+    );
     render(slot(host));
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Show progress' }));
     expect(host.client.showUpdates).toHaveBeenCalledExactlyOnceWith(false);

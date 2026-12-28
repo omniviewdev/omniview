@@ -1,12 +1,25 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from 'vitest';
 import type { ResolvedFile } from '../engine';
 import type { TerminalFeedSnapshot } from '../feed';
 import type { ScreenSnapshot } from '../screen';
 import { NO_INPUT } from './terminalMenu';
-import { useTerminalMenu, type TerminalMenuOptions, type TerminalMenuScreen } from './useTerminalMenu';
+import {
+  useTerminalMenu,
+  type TerminalMenuOptions,
+  type TerminalMenuScreen,
+} from './useTerminalMenu';
 
 // The terminal's context menu on the window's menu host: what the hook gives the screen's element and the emulator's input so that the host opens on them, when the program's mouse wins over the menu, what the items do and when they
 // run. The real kit host is mounted (as the kit's own tests do) and the screen is a fake with the members the menu uses; the real screen and a fake emulator are in `hookup.test.tsx`.
@@ -90,7 +103,11 @@ function fakeScreen(): FakeScreen {
   };
 }
 
-type Props = Omit<TerminalMenuOptions, 'screen'> & { readonly fake: FakeScreen | undefined; readonly decorate?: boolean | undefined; readonly id?: string | undefined };
+type Props = Omit<TerminalMenuOptions, 'screen'> & {
+  readonly fake: FakeScreen | undefined;
+  readonly decorate?: boolean | undefined;
+  readonly id?: string | undefined;
+};
 
 /** What the body does with the hook: its attributes on the element the emulator draws in, with the emulator's input inside it. */
 function Terminal({ fake, decorate = true, id = HOST, ...options }: Props): ReactElement {
@@ -121,7 +138,13 @@ type Rig = {
 };
 
 function mount(
-  options: { readonly host?: boolean; readonly strict?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly decorate?: boolean; readonly here?: { readonly available: boolean } } = {},
+  options: {
+    readonly host?: boolean;
+    readonly strict?: boolean;
+    readonly state?: TerminalFeedSnapshot['state'];
+    readonly decorate?: boolean;
+    readonly here?: { readonly available: boolean };
+  } = {},
 ): Rig {
   const fake = fakeScreen();
   const openFind = vi.fn<() => void>();
@@ -159,8 +182,12 @@ function mount(
 function metrics() {
   vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
   vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
-    return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 120) : new DOMRect(100, 60, 60, 24);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(
+    this: Element,
+  ) {
+    return this.getAttribute('role') === 'menu'
+      ? new DOMRect(0, 0, 200, 120)
+      : new DOMRect(100, 60, 60, 24);
   });
 }
 
@@ -191,7 +218,8 @@ const menu = () => page.queryByRole('menu');
 const item = (name: string) => page.getByRole('menuitem', { name });
 const names = () => page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'));
 /** A secondary click on the element, with the pointer where a person's would be. */
-const rightClick = (element: Element, init: MouseEventInit = {}) => fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40, ...init });
+const rightClick = (element: Element, init: MouseEventInit = {}) =>
+  fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40, ...init });
 
 describe('what the hook gives the screen', () => {
   it('is the attributes of a context trigger for the element the emulator draws in, named for what it is', () => {
@@ -203,7 +231,7 @@ describe('what the hook gives the screen', () => {
     expect(host().hasAttribute('aria-haspopup')).toBe(false);
   });
 
-  it('is the same attributes for the emulator\'s input, once, through the screen: the menu host ignores an editor that is not the trigger', () => {
+  it("is the same attributes for the emulator's input, once, through the screen: the menu host ignores an editor that is not the trigger", () => {
     const { fake, host, input } = mount();
     expect(fake.decorateInput).toHaveBeenCalledTimes(1);
     expect(fake.decorateInput).toHaveBeenCalledWith({
@@ -225,26 +253,31 @@ describe('what the hook gives the screen', () => {
     expect(rig.fake.decorateInput).toHaveBeenCalledTimes(1);
   });
 
-  it('is a trigger of its own for each terminal: two bodies share the window\'s one host and no id', () => {
+  it("is a trigger of its own for each terminal: two bodies share the window's one host and no id", () => {
     const first = fakeScreen();
     const second = fakeScreen();
     const openFirst = vi.fn();
     const openSecond = vi.fn();
-    const base: Omit<TerminalMenuOptions, 'screen' | 'openFind'> = { status: { state: 'running' }, copy: vi.fn() };
+    const base: Omit<TerminalMenuOptions, 'screen' | 'openFind'> = {
+      status: { state: 'running' },
+      copy: vi.fn(),
+    };
     render(
       <MenuHost>
         <Terminal {...base} fake={first} id="one" openFind={openFirst} />
         <Terminal {...base} fake={second} id="two" openFind={openSecond} />
       </MenuHost>,
     );
-    expect(page.getByTestId('one').getAttribute('data-ov-menu')).not.toBe(page.getByTestId('two').getAttribute('data-ov-menu'));
+    expect(page.getByTestId('one').getAttribute('data-ov-menu')).not.toBe(
+      page.getByTestId('two').getAttribute('data-ov-menu'),
+    );
     rightClick(page.getByTestId('two'));
     fireEvent.click(item('Find'));
     expect(openSecond).toHaveBeenCalledTimes(1);
     expect(openFirst).not.toHaveBeenCalled();
   });
 
-  it('has nothing to open before the screen is there: the browser\'s own menu is left alone, and nothing is decorated again', () => {
+  it("has nothing to open before the screen is there: the browser's own menu is left alone, and nothing is decorated again", () => {
     const rig = mount();
     rig.rerender({ fake: undefined });
     expect(rig.host().getAttribute('data-ov-menu-mode')).toBe('context');
@@ -275,11 +308,17 @@ describe('opening', () => {
     const { host } = mount();
     rightClick(host());
     const items = page.getAllByRole('menuitem');
-    expect(items.flatMap((entry) => (entry.querySelector('kbd') === null ? [] : [entry.getAttribute('aria-label')]))).toEqual([]);
-    expect(items.map((entry) => entry.textContent)).toEqual(items.map((entry) => entry.getAttribute('aria-label')));
+    expect(
+      items.flatMap((entry) =>
+        entry.querySelector('kbd') === null ? [] : [entry.getAttribute('aria-label')],
+      ),
+    ).toEqual([]);
+    expect(items.map((entry) => entry.textContent)).toEqual(
+      items.map((entry) => entry.getAttribute('aria-label')),
+    );
   });
 
-  it('opens on a secondary click that lands on the emulator\'s input, which the emulator moves under the pointer', () => {
+  it("opens on a secondary click that lands on the emulator's input, which the emulator moves under the pointer", () => {
     const { input } = mount();
     expect(rightClick(input())).toBe(false);
     expect(menu()).toBeInTheDocument();
@@ -288,7 +327,7 @@ describe('opening', () => {
   it.each([
     ['Shift F10', { key: 'F10', shiftKey: true }],
     ['the Menu key', { key: 'ContextMenu' }],
-  ])('opens on %s in the emulator\'s input, with the first item focused', (_name, init) => {
+  ])("opens on %s in the emulator's input, with the first item focused", (_name, init) => {
     const { input } = mount();
     input().focus();
     expect(fireEvent.keyDown(input(), init)).toBe(false);
@@ -296,7 +335,7 @@ describe('opening', () => {
     expect(document.activeElement).toBe(item('Paste'));
   });
 
-  it('would leave the emulator\'s input to the browser\'s own menu without the attributes: that is what the screen is asked to set', () => {
+  it("would leave the emulator's input to the browser's own menu without the attributes: that is what the screen is asked to set", () => {
     const { input } = mount({ decorate: false });
     input().focus();
     expect(rightClick(input())).toBe(true);
@@ -311,8 +350,8 @@ describe('opening', () => {
   });
 });
 
-describe('the program\'s mouse', () => {
-  it('keeps a secondary click for the program while it reports the mouse: the browser\'s menu is stopped and ours does not open', () => {
+describe("the program's mouse", () => {
+  it("keeps a secondary click for the program while it reports the mouse: the browser's menu is stopped and ours does not open", () => {
     const { fake, host } = mount({ host: false });
     fake.report(true);
     expect(rightClick(host())).toBe(false);
@@ -329,7 +368,7 @@ describe('the program\'s mouse', () => {
     expect(rightClick(host(), { shiftKey: true })).toBe(true);
   });
 
-  it('applies to a click that lands on the emulator\'s input as well', () => {
+  it("applies to a click that lands on the emulator's input as well", () => {
     const { fake, input } = mount({ host: false });
     fake.report(true);
     expect(rightClick(input())).toBe(false);
@@ -349,7 +388,7 @@ describe('the program\'s mouse', () => {
     expect(menu()).toBeInTheDocument();
   });
 
-  it('does not stop the keyboard\'s way in: Shift F10 opens the menu whatever the program asked for', () => {
+  it("does not stop the keyboard's way in: Shift F10 opens the menu whatever the program asked for", () => {
     const { fake, input } = mount();
     fake.report(true);
     input().focus();
@@ -419,7 +458,7 @@ describe('the items', () => {
     expect(menu()).toBeInTheDocument();
   });
 
-  it('run the body\'s own copy for Copy: the toolbar\'s button runs it too, so the confirmation is the same', () => {
+  it("run the body's own copy for Copy: the toolbar's button runs it too, so the confirmation is the same", () => {
     const { copy, fake, host } = mount();
     fake.selectQuietly(true);
     rightClick(host());
@@ -432,7 +471,7 @@ describe('the items', () => {
     ['Select all', (rig: Rig) => rig.fake.selectAll],
     ['Clear', (rig: Rig) => rig.fake.clear],
     ['Find', (rig: Rig) => rig.openFind],
-  ])('run %s once, after the focus is back in the terminal\'s input', (name, call) => {
+  ])("run %s once, after the focus is back in the terminal's input", (name, call) => {
     const rig = mount();
     const spy = call(rig);
     let focused: Element | null = null;
@@ -477,7 +516,7 @@ describe('New terminal here', () => {
     expect(names()).not.toContain('New terminal here');
   });
 
-  it('is the last item, after a separator of its own, and runs what it was given, once, after the focus is back in the terminal\'s input', () => {
+  it("is the last item, after a separator of its own, and runs what it was given, once, after the focus is back in the terminal's input", () => {
     const rig = mount({ here: { available: true } });
     let focused: Element | null = null;
     rig.open.mockImplementation(() => {
@@ -599,7 +638,7 @@ describe('Paste', () => {
     expect(item('Paste')).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('pastes nothing when the terminal stops taking input while the clipboard is being read: the read can wait for the person\'s leave, and a paste then has nowhere to go', async () => {
+  it("pastes nothing when the terminal stops taking input while the clipboard is being read: the read can wait for the person's leave, and a paste then has nowhere to go", async () => {
     const text = Promise.withResolvers<string>();
     clipboard(async () => text.promise);
     const rig = mount();
@@ -616,7 +655,7 @@ describe('Paste', () => {
 });
 
 describe('focus', () => {
-  it('goes back to the emulator\'s input when Escape closes the menu a secondary click opened', () => {
+  it("goes back to the emulator's input when Escape closes the menu a secondary click opened", () => {
     const { host, input } = mount();
     input().focus();
     rightClick(host());
@@ -626,7 +665,7 @@ describe('focus', () => {
     expect(document.activeElement).toBe(input());
   });
 
-  it('goes back to the emulator\'s input when Escape closes the menu Shift F10 opened', () => {
+  it("goes back to the emulator's input when Escape closes the menu Shift F10 opened", () => {
     const { input } = mount();
     input().focus();
     fireEvent.keyDown(input(), { key: 'F10', shiftKey: true });
@@ -673,8 +712,11 @@ describe('Open link', () => {
     expect(menu()).toBeNull();
   });
 
-  it('leaves out a link the registry will not follow: the host\'s own server is not offered', () => {
-    const { host } = mountWith([DOCS, 'http://localhost:34115/api'], (uri) => !uri.includes(':34115'));
+  it("leaves out a link the registry will not follow: the host's own server is not offered", () => {
+    const { host } = mountWith(
+      [DOCS, 'http://localhost:34115/api'],
+      (uri) => !uri.includes(':34115'),
+    );
     rightClick(host());
     fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
     expect(names()).toContain(DOCS);
@@ -697,7 +739,13 @@ describe('Open link with file links', () => {
     const open = vi.fn<(file: ResolvedFile) => void>();
     const warm = vi.fn(async () => Promise.resolve());
     const inView = vi.fn(() => files);
-    rig.rerender({ links: { open: vi.fn(), follows: () => true, files: { inView, warm, open, fileManager: 'Finder' } } });
+    rig.rerender({
+      links: {
+        open: vi.fn(),
+        follows: () => true,
+        files: { inView, warm, open, fileManager: 'Finder' },
+      },
+    });
     return { ...rig, open, warm, inView };
   };
 

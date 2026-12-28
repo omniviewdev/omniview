@@ -52,9 +52,21 @@ export type OutputOptions = {
 };
 
 /** A line of the host's output as the kit's feed reads it: its own number, its own time and its level, and no source (one stream, so the view draws no source column). */
-const feedLine = (line: LogLine): LogFeedLine => ({ seq: line.seq, source: '', timestamp: line.timestamp, text: line.text, level: line.level });
+const feedLine = (line: LogLine): LogFeedLine => ({
+  seq: line.seq,
+  source: '',
+  timestamp: line.timestamp,
+  text: line.text,
+  level: line.level,
+});
 
-export function createOutput({ id, client, listen, warn, clock = () => Date.now() }: OutputOptions): Output {
+export function createOutput({
+  id,
+  client,
+  listen,
+  warn,
+  clock = () => Date.now(),
+}: OutputOptions): Output {
   const readers = new Set<() => void>();
   let feed = createPushLogFeed({ state: 'starting' });
   let stopListening: (() => void) | undefined;
@@ -125,7 +137,11 @@ export function createOutput({ id, client, listen, warn, clock = () => Date.now(
     pulled = run;
     const signal = abort?.signal ?? new AbortController().signal;
     try {
-      let page: LogPage = logPageOf(await (cursor === 0 ? client.tail(id, TAIL_LINES, signal) : client.logs(id, cursor, PAGE_LINES, signal)));
+      let page: LogPage = logPageOf(
+        await (cursor === 0
+          ? client.tail(id, TAIL_LINES, signal)
+          : client.logs(id, cursor, PAGE_LINES, signal)),
+      );
       for (;;) {
         if (run !== epoch) {
           return;
@@ -189,7 +205,16 @@ export function createOutput({ id, client, listen, warn, clock = () => Date.now(
     abort = new AbortController();
     pending = [];
     cursor = 0;
-    feed.push([{ seq: 0, source: '', timestamp: new Date(clock()).toISOString(), text: RESTARTED, level: 'info', origin: 'system' }]);
+    feed.push([
+      {
+        seq: 0,
+        source: '',
+        timestamp: new Date(clock()).toISOString(),
+        text: RESTARTED,
+        level: 'info',
+        origin: 'system',
+      },
+    ]);
     feed.setState('starting');
     void pull(epoch);
   };

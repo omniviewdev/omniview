@@ -9,7 +9,13 @@ import styles from './UpdatesDialog.module.css';
 import { channelName, checkedLine, stateSentence } from './words';
 
 /** The end of Settings' group of updates: where the app stands, and the way to the dialog. The Settings window has no shell, so there it follows the host itself and asks the main window. */
-export function UpdatesSettings({ client, form }: { readonly client: UpdateClient; readonly form: FormStore }) {
+export function UpdatesSettings({
+  client,
+  form,
+}: {
+  readonly client: UpdateClient;
+  readonly form: FormStore;
+}) {
   const shell = useContext(UpdatesContext);
   const [own] = useState(() => (shell === undefined ? createUpdates(client) : undefined));
   const updates = shell?.updates ?? own!;
@@ -29,12 +35,24 @@ export function UpdatesSettings({ client, form }: { readonly client: UpdateClien
           <Text>{stateSentence(status)}</Text>
         </>
       )}
-      <Button size="row" onClick={() => {
-        show({ check: true });
-      }}>Check for updates…</Button>
-      {status === undefined || status.state === 'unconfigured' ? null : <ChannelSwitch client={client} status={status} form={form} onShow={() => {
-        show({});
-      }} />}
+      <Button
+        size="row"
+        onClick={() => {
+          show({ check: true });
+        }}
+      >
+        Check for updates…
+      </Button>
+      {status === undefined || status.state === 'unconfigured' ? null : (
+        <ChannelSwitch
+          client={client}
+          status={status}
+          form={form}
+          onShow={() => {
+            show({});
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -9,20 +9,48 @@ export const UNAVAILABLE = 'Information unavailable.';
 
 /** What an item says of its state, for assistive technology and its tooltip: the value it shows, what it says of it and how many (none for 0). The words are the plugin's own. */
 export const describe = (face: ChromeFace | undefined): string =>
-  [face?.text, face?.tip, face?.count === undefined || face.count === 0 ? undefined : String(face.count)].filter((part) => part !== undefined && part !== '').join(', ');
+  [
+    face?.text,
+    face?.tip,
+    face?.count === undefined || face.count === 0 ? undefined : String(face.count),
+  ]
+    .filter((part) => part !== undefined && part !== '')
+    .join(', ');
 
 /** What the popover of an item holds: what a host item draws, else the item's own tip. Nothing when it has neither, and then the item is a mark, never a button that opens nothing. */
 export function popoverContent(entry: ChromeEntry): ReactNode {
-  return entry.content ?? (entry.face?.tip === undefined ? undefined : <span data-ov-prose="data">{entry.face.tip}</span>);
+  return (
+    entry.content ??
+    (entry.face?.tip === undefined ? undefined : <span data-ov-prose="data">{entry.face.tip}</span>)
+  );
 }
 
 /** What makes an item the trigger of the bar's menu (Hide, Customize layout) for a right click and for the menu key: the item is the control that has the focus, so the menu comes back to it. */
-const triggerOf = (menu: string, entry: ChromeEntry) => ({ ...menuTrigger(menu, entry.id, 'context'), 'data-ov-menu-label': `${entry.label} actions` });
+const triggerOf = (menu: string, entry: ChromeEntry) => ({
+  ...menuTrigger(menu, entry.id, 'context'),
+  'data-ov-menu-label': `${entry.label} actions`,
+});
 
 /** An item that failed keeps its place and shows the kit's dash with the host's sentence as its tip. It is a mark: nothing to press. */
-function Failed({ entry, menu, kind }: { readonly entry: ChromeEntry; readonly menu: string; readonly kind: BarKind }) {
+function Failed({
+  entry,
+  menu,
+  kind,
+}: {
+  readonly entry: ChromeEntry;
+  readonly menu: string;
+  readonly kind: BarKind;
+}) {
   return (
-    <span role="img" aria-label={`${entry.label}, ${UNAVAILABLE}`} className={kind.item} data-roving-item="" data-failed="" {...tip(UNAVAILABLE)} {...triggerOf(menu, entry)}>
+    <span
+      role="img"
+      aria-label={`${entry.label}, ${UNAVAILABLE}`}
+      className={kind.item}
+      data-roving-item=""
+      data-failed=""
+      {...tip(UNAVAILABLE)}
+      {...triggerOf(menu, entry)}
+    >
       <MissingValue name={entry.label} reason={UNAVAILABLE} />
     </span>
   );
@@ -33,7 +61,17 @@ function Failed({ entry, menu, kind }: { readonly entry: ChromeEntry; readonly m
  * still a stop of the toolbar, named by its label and its value, so that the keyboard reaches what the eye reads. The plugin's words (the text, the tip) are data: the page's rule about prose does not count them. What the item looks like
  * is the bar's (`kind`): the status bar draws a glyph and a caption in a 24 px target, the top row a glyph with a badge in a 30 px square.
  */
-function Item({ entry, bar, menu, kind }: { readonly entry: ChromeEntry; readonly bar: ChromeBar; readonly menu: string; readonly kind: BarKind }) {
+function Item({
+  entry,
+  bar,
+  menu,
+  kind,
+}: {
+  readonly entry: ChromeEntry;
+  readonly bar: ChromeBar;
+  readonly menu: string;
+  readonly kind: BarKind;
+}) {
   const { face } = entry;
   if (entry.failed || face === undefined) {
     return <Failed entry={entry} menu={menu} kind={kind} />;
@@ -87,7 +125,17 @@ function Item({ entry, bar, menu, kind }: { readonly entry: ChromeEntry; readonl
   }
 
   return (
-    <span role="img" aria-label={tooltip} className={kind.item} data-roving-item="" data-tone={face.tone} data-busy={busy ? 'true' : undefined} data-ov-prose="data" {...tip(tooltip)} {...triggerOf(menu, entry)}>
+    <span
+      role="img"
+      aria-label={tooltip}
+      className={kind.item}
+      data-roving-item=""
+      data-tone={face.tone}
+      data-busy={busy ? 'true' : undefined}
+      data-ov-prose="data"
+      {...tip(tooltip)}
+      {...triggerOf(menu, entry)}
+    >
       <Face face={face} />
     </span>
   );

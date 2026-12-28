@@ -41,35 +41,71 @@ const LINE_MAX = 80;
  * A bind that took the slot off another credential names both, the one it has now and the one it had: it is a replacement, and the person is told which.
  * `builtIn` says that the plugin has no process: a change that waits for no restart is in use at once.
  */
-export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boolean, restart: { readonly code: string } | undefined, replaced?: Replaced, builtIn = false): ChangeOutcome {
+export function outcomeOf(
+  verb: Verb,
+  result: BindAnswer['result'],
+  stopped: boolean,
+  restart: { readonly code: string } | undefined,
+  replaced?: Replaced,
+  builtIn = false,
+): ChangeOutcome {
   const words = BIND.outcome;
-  const swap = verb === 'bind' && replaced !== undefined ? { to: cut(replaced.to), from: cut(replaced.from) } : undefined;
+  const swap =
+    verb === 'bind' && replaced !== undefined
+      ? { to: cut(replaced.to), from: cut(replaced.from) }
+      : undefined;
   if (restart !== undefined) {
     const why = entryOf(REFUSALS, restart.code)?.label ?? words.failed.line;
     // The words end in a full stop or do not: the names follow a sentence, and a stop is not said twice.
-    const named = swap === undefined ? why : words.replaced.failed(why.endsWith('.') ? why.slice(0, -1) : why, swap.to, swap.from);
-    return { severity: 'warning', title: words.failed.title, line: named.length <= LINE_MAX ? named : why };
+    const named =
+      swap === undefined
+        ? why
+        : words.replaced.failed(why.endsWith('.') ? why.slice(0, -1) : why, swap.to, swap.from);
+    return {
+      severity: 'warning',
+      title: words.failed.title,
+      line: named.length <= LINE_MAX ? named : why,
+    };
   }
 
   switch (result) {
     case 'unchanged':
       return { severity: 'info', ...words.unchanged[verb] };
     case 'restarted':
-      return swap === undefined ? { severity: 'success', ...words.restarted[verb] } : { severity: 'success', title: words.replaced.restarted.title, line: words.replaced.restarted.line(swap.to, swap.from) };
+      return swap === undefined
+        ? { severity: 'success', ...words.restarted[verb] }
+        : {
+            severity: 'success',
+            title: words.replaced.restarted.title,
+            line: words.replaced.restarted.line(swap.to, swap.from),
+          };
     case 'next-start':
       if (stopped) {
-        return swap === undefined ? { severity: 'warning', ...words.stopped[verb] } : { severity: 'warning', title: words.replaced.stopped.title, line: words.replaced.stopped.line(swap.to, swap.from) };
+        return swap === undefined
+          ? { severity: 'warning', ...words.stopped[verb] }
+          : {
+              severity: 'warning',
+              title: words.replaced.stopped.title,
+              line: words.replaced.stopped.line(swap.to, swap.from),
+            };
       }
 
-      const [plainly, replacing] = builtIn ? [words.used, words.replaced.used] : [words.next, words.replaced.next];
-      return swap === undefined ? { severity: 'success', ...plainly[verb] } : { severity: 'success', title: replacing.title, line: replacing.line(swap.to, swap.from) };
+      const [plainly, replacing] = builtIn
+        ? [words.used, words.replaced.used]
+        : [words.next, words.replaced.next];
+      return swap === undefined
+        ? { severity: 'success', ...plainly[verb] }
+        : { severity: 'success', title: replacing.title, line: replacing.line(swap.to, swap.from) };
     case 'unknown':
       return { severity: 'info', ...words.saved };
   }
 }
 
 /** The slots of a plugin that take a credential of this type, in the order the plugin declares them. */
-export const slotsFor = <S extends Pick<SlotDeclaration, 'accepts'>>(slots: readonly S[], type: string): readonly S[] => slots.filter((slot) => slot.accepts.includes(type));
+export const slotsFor = <S extends Pick<SlotDeclaration, 'accepts'>>(
+  slots: readonly S[],
+  type: string,
+): readonly S[] => slots.filter((slot) => slot.accepts.includes(type));
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -77,10 +113,22 @@ const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * The credentials of a plugin that a slot takes, by name: the ones the host can read (not a record that is unreadable or damaged, not a binding whose credential is gone) of a type the slot takes. An issued credential is among them, whatever its lease says: a
  * recipe is a credential of the type its issuer makes, and one that needs attention can be bound (it is the person's to fix). The row says where each stands, for the person who chooses.
  */
-export function credentialsFor(rows: readonly Row[], plugin: string, slot: Pick<SlotDeclaration, 'name' | 'accepts'>): readonly Row[] {
+export function credentialsFor(
+  rows: readonly Row[],
+  plugin: string,
+  slot: Pick<SlotDeclaration, 'name' | 'accepts'>,
+): readonly Row[] {
   return rows
-    .filter((row) => row.plugin === plugin && row.form === 'credential' && slot.accepts.includes(row.type))
-    .sort((a, b) => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.id, b.id));
+    .filter(
+      (row) =>
+        row.plugin === plugin && row.form === 'credential' && slot.accepts.includes(row.type),
+    )
+    .sort(
+      (a, b) =>
+        raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        raw(a.label, b.label) ||
+        raw(a.id, b.id),
+    );
 }
 
 /** What a slot of a connection is bound to, by the rows the page holds: the row of the credential (or what stands for one that is gone, or that the host cannot read) and the connection's use of it, which says whether its start was refused. */
@@ -90,13 +138,20 @@ export type Held = { readonly row: Row; readonly use: UsedBy };
  * What a slot of a plugin's connection is bound to NOW, from the rows the page holds: they are kept current by the host's events, so a sheet that says it says what is there, and not what was there when the sheet was opened. A slot that is bound to nothing, and a
  * connection's damaged record of bindings (which has no slot: ask with an empty one), are what the rows say they are.
  */
-export function boundTo(rows: readonly Row[], plugin: string, connection: string, slot: string): Held | undefined {
+export function boundTo(
+  rows: readonly Row[],
+  plugin: string,
+  connection: string,
+  slot: string,
+): Held | undefined {
   for (const row of rows) {
     if (row.plugin !== plugin) {
       continue;
     }
 
-    const use = row.usedBy.find((candidate) => candidate.connection === connection && candidate.slot === slot);
+    const use = row.usedBy.find(
+      (candidate) => candidate.connection === connection && candidate.slot === slot,
+    );
     if (use !== undefined) {
       return { row, use };
     }

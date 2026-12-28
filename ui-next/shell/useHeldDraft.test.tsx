@@ -14,7 +14,11 @@ function Form({ title }: { readonly title: string | undefined }) {
 }
 
 it('keeps a draft held while its page or window is hidden, says its title anew, and lets it go only with the form', () => {
-  const page = (mode: 'visible' | 'hidden', title: string | undefined) => <Activity mode={mode}><Form title={title} /></Activity>;
+  const page = (mode: 'visible' | 'hidden', title: string | undefined) => (
+    <Activity mode={mode}>
+      <Form title={title} />
+    </Activity>
+  );
   const view = render(page('visible', 'Scale web'));
   expect(held()).toEqual(['Scale web']);
   view.rerender(page('hidden', 'Scale web'));
@@ -39,5 +43,9 @@ it('tells the host of a window with no tabs what is typed in it, at the start an
   await report.told();
   hold(undefined);
 
-  expect(send.mock.calls.map(([drafts]) => drafts.map((draft) => draft.title))).toEqual([[], ['Report a problem'], []]);
+  expect(send.mock.calls.map(([drafts]) => drafts.map((draft) => draft.title))).toEqual([
+    [],
+    ['Report a problem'],
+    [],
+  ]);
 });

@@ -37,7 +37,10 @@ export function manualClock(): ManualClock {
       let nextId: number | undefined;
       let nextAt = Number.POSITIVE_INFINITY;
       for (const [id, timer] of timers) {
-        if (timer.at <= until && (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))) {
+        if (
+          timer.at <= until &&
+          (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))
+        ) {
           nextId = id;
           nextAt = timer.at;
         }
@@ -80,7 +83,12 @@ export function manualClock(): ManualClock {
 }
 
 /** A promise that settles after `ms` of the clock, and rejects with an `AbortError` as soon as the signal aborts, as a provider that honours it does. */
-export async function after<T>(clock: ManualClock, ms: number, value: T, signal?: AbortSignal): Promise<T> {
+export async function after<T>(
+  clock: ManualClock,
+  ms: number,
+  value: T,
+  signal?: AbortSignal,
+): Promise<T> {
   await new Promise<void>((resolve, reject) => {
     if (signal?.aborted === true) {
       reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
@@ -114,28 +122,90 @@ export const resource = (id: string, title: string, extra: Partial<Candidate> = 
   title,
   context: 'Deployment · prod-eu',
   icon: 'box',
-  route: { plugin: 'stack', contribution: 'service', params: { name: title, connection: 'prod-eu' } },
+  route: {
+    plugin: 'stack',
+    contribution: 'service',
+    params: { name: title, connection: 'prod-eu' },
+  },
   ...extra,
 });
 
-export const command = (id: string, title: string, extra: Partial<Candidate> = {}): Candidate => ({ id, kind: 'command', title, command: { id }, ...extra });
+export const command = (id: string, title: string, extra: Partial<Candidate> = {}): Candidate => ({
+  id,
+  kind: 'command',
+  title,
+  command: { id },
+  ...extra,
+});
 
 /** `count` candidates that look like a registry's commands: distinct titles of two or three words, a category and keywords. */
 export function commands(count: number): Candidate[] {
-  const verbs = ['Open', 'Close', 'Reopen', 'Toggle', 'Show', 'Hide', 'Refresh', 'Copy', 'Paste', 'Find', 'Clear', 'Reload', 'Pin', 'Move', 'Rename', 'Restart', 'Stop', 'Start', 'Export', 'Import'];
-  const nouns = ['tab', 'window', 'panel', 'sidebar', 'terminal', 'log', 'session', 'view', 'editor', 'task', 'cluster', 'connection', 'plugin', 'setting', 'theme', 'layout', 'shortcut', 'workspace', 'history', 'bookmark'];
+  const verbs = [
+    'Open',
+    'Close',
+    'Reopen',
+    'Toggle',
+    'Show',
+    'Hide',
+    'Refresh',
+    'Copy',
+    'Paste',
+    'Find',
+    'Clear',
+    'Reload',
+    'Pin',
+    'Move',
+    'Rename',
+    'Restart',
+    'Stop',
+    'Start',
+    'Export',
+    'Import',
+  ];
+  const nouns = [
+    'tab',
+    'window',
+    'panel',
+    'sidebar',
+    'terminal',
+    'log',
+    'session',
+    'view',
+    'editor',
+    'task',
+    'cluster',
+    'connection',
+    'plugin',
+    'setting',
+    'theme',
+    'layout',
+    'shortcut',
+    'workspace',
+    'history',
+    'bookmark',
+  ];
   const out: Candidate[] = [];
   for (let index = 0; index < count; index += 1) {
     const verb = verbs[index % verbs.length] ?? 'Open';
     const noun = nouns[Math.floor(index / verbs.length) % nouns.length] ?? 'tab';
     const lap = Math.floor(index / (verbs.length * nouns.length));
-    out.push({ id: `cmd.${String(index)}`, kind: 'command', title: `${verb} ${noun}${lap === 0 ? '' : ` ${String(lap)}`}`, context: noun, keywords: `${verb.toLowerCase()} ${noun} command`, command: { id: `cmd.${String(index)}` } });
+    out.push({
+      id: `cmd.${String(index)}`,
+      kind: 'command',
+      title: `${verb} ${noun}${lap === 0 ? '' : ` ${String(lap)}`}`,
+      context: noun,
+      keywords: `${verb.toLowerCase()} ${noun} command`,
+      command: { id: `cmd.${String(index)}` },
+    });
   }
 
   return out;
 }
 
-export const answer = (rows: readonly Candidate[], extra: Omit<ProviderAnswer, 'rows'> = {}): ProviderAnswer => ({ rows, ...extra });
+export const answer = (
+  rows: readonly Candidate[],
+  extra: Omit<ProviderAnswer, 'rows'> = {},
+): ProviderAnswer => ({ rows, ...extra });
 
 export type Fixture = {
   readonly palette: PaletteStore;
@@ -153,26 +223,41 @@ export type Fixture = {
 /** Open tabs always switch by id. Only ordinary pages also carry a palette destination. */
 export function tabsProvider(f: Fixture): Provider {
   return {
-    id: 'host:tabs', plugin: 'host', pluginName: 'Omniview', title: 'Tabs', section: 'tabs',
+    id: 'host:tabs',
+    plugin: 'host',
+    pluginName: 'Omniview',
+    title: 'Tabs',
+    section: 'tabs',
     match: () => {
       const { order, tabs } = f.tabs.state();
       return order.map((id) => {
         const tab = tabs[id];
         const route = tab?.location.route;
-        return { id, kind: 'tab', title: tab?.face.title ?? '?', tab: id, context: 'Window 1', matchContext: '', route: route?.kind === 'extension-view' ? undefined : route };
+        return {
+          id,
+          kind: 'tab',
+          title: tab?.face.title ?? '?',
+          tab: id,
+          context: 'Window 1',
+          matchContext: '',
+          route: route?.kind === 'extension-view' ? undefined : route,
+        };
       });
     },
   };
 }
 
 /** A palette over a real tab store and a clock the test drives. Nothing is registered: a test registers the providers it needs. */
-export function makePalette(options: Partial<PaletteOptions> & { readonly clock?: ManualClock; readonly tabs?: Harness } = {}): Fixture {
+export function makePalette(
+  options: Partial<PaletteOptions> & { readonly clock?: ManualClock; readonly tabs?: Harness } = {},
+): Fixture {
   const clock = options.clock ?? manualClock();
   const tabs = options.tabs ?? boot({ home: false });
   const announced: string[] = [];
   const errors: Fixture['errors'] = [];
   const ran: Fixture['ran'] = [];
-  const availability = (route: Route): Availability => tabs.world.contributions.availability?.(route) ?? { state: 'available' };
+  const availability = (route: Route): Availability =>
+    tabs.world.contributions.availability?.(route) ?? { state: 'available' };
   const { clock: _clock, tabs: _tabs, ...rest } = options;
   const palette = createPaletteStore({
     open: (destination, openOptions) => tabs.store.open(destination, openOptions),

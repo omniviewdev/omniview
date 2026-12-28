@@ -10,11 +10,20 @@ import type { FieldState, FormState, RemoteRequest, SubmitOutcome } from './type
 const OTHER = 'pw"with\\odd/chars\nand a newline';
 
 /** True when the text holds the secret as it is, or as JSON writes it (quotes, backslashes and line breaks escaped). */
-const holds = (haystack: string, secret: string): boolean => haystack.includes(secret) || haystack.includes(JSON.stringify(secret).slice(1, -1));
+const holds = (haystack: string, secret: string): boolean =>
+  haystack.includes(secret) || haystack.includes(JSON.stringify(secret).slice(1, -1));
 
 /** Everything the model has said, as text: each snapshot it made, the draft it would save, what it announced and reported, its counts. */
 function everything(fixture: Fixture, extra: readonly unknown[] = []): string {
-  return JSON.stringify([fixture.store.getSnapshot(), fixture.store.serialise(), fixture.store.stats(), fixture.seen, fixture.announced, fixture.errors, extra]);
+  return JSON.stringify([
+    fixture.store.getSnapshot(),
+    fixture.store.serialise(),
+    fixture.store.stats(),
+    fixture.seen,
+    fixture.announced,
+    fixture.errors,
+    extra,
+  ]);
 }
 
 function expectClean(fixture: Fixture, extra: readonly unknown[] = []): void {
@@ -48,7 +57,13 @@ describe('what a view may know of a secret', () => {
   it('is whether one is set, and whether the user has typed (or cleared) one: never its value, never a default', () => {
     const fixture = makeForm(FORM, { presence: { token: true } });
     const state = fixture.store.getSnapshot();
-    expect(field(state, 'token')).toMatchObject({ kind: 'secret', sensitive: true, secret: { presence: 'set', changed: false }, dirty: false, modified: true });
+    expect(field(state, 'token')).toMatchObject({
+      kind: 'secret',
+      sensitive: true,
+      secret: { presence: 'set', changed: false },
+      dirty: false,
+      modified: true,
+    });
     expect(field(state, 'again').secret).toEqual({ presence: 'unset', changed: false });
     for (const id of ['token', 'again', 'apiKey', 'pin']) {
       expect(Object.hasOwn(field(state, id), 'value'), id).toBe(false);
@@ -63,7 +78,11 @@ describe('what a view may know of a secret', () => {
     const fixture = makeForm(FORM);
     expect(fixture.store.setValue('token', SENTINEL)).toEqual({ status: 'set' });
     const state = fixture.store.getSnapshot();
-    expect(field(state, 'token')).toMatchObject({ secret: { presence: 'unset', changed: true }, dirty: true, edited: true });
+    expect(field(state, 'token')).toMatchObject({
+      secret: { presence: 'unset', changed: true },
+      dirty: true,
+      edited: true,
+    });
     expect(state.dirtyIds).toEqual(['token']);
     expect(state.dirty).toBe(true);
     expectClean(fixture);
@@ -74,19 +93,28 @@ describe('what a view may know of a secret', () => {
     expect(fixture.store.setValue('token', '')).toEqual({ status: 'noop' });
     fixture.store.setValue('token', 'abc');
     fixture.store.setValue('token', '');
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'unset', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'unset',
+      changed: false,
+    });
     expect(fixture.store.getSnapshot().dirty).toBe(false);
   });
 
   it('says "changed" when the user clears a secret that is saved: that is a change, and the value that clears it is empty', () => {
     const fixture = makeForm(FORM, { presence: { token: true } });
     fixture.store.setValue('token', '');
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'set', changed: true });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'set',
+      changed: true,
+    });
     expect(fixture.store.stats().secrets).toBe(1);
   });
 
   it('takes no secret from anywhere but the user: the applied values, a restored draft and a rebase carry none', () => {
-    const fixture = makeForm(FORM, { initial: { token: SENTINEL, apiKey: SENTINEL, pin: 1234 }, draft: { token: SENTINEL, apiKey: SENTINEL } });
+    const fixture = makeForm(FORM, {
+      initial: { token: SENTINEL, apiKey: SENTINEL, pin: 1234 },
+      draft: { token: SENTINEL, apiKey: SENTINEL },
+    });
     fixture.store.rebase({ token: SENTINEL, apiKey: SENTINEL });
     expect(fixture.store.getSnapshot().dirty).toBe(false);
     expect(fixture.store.stats().secrets).toBe(0);
@@ -98,8 +126,16 @@ describe('what a view may know of a secret', () => {
     fixture.store.setValue('apiKey', SENTINEL);
     fixture.store.setValue('pin', '123456');
     const state = fixture.store.getSnapshot();
-    expect(field(state, 'apiKey')).toMatchObject({ kind: 'text', sensitive: true, secret: { presence: 'unset', changed: true } });
-    expect(field(state, 'pin')).toMatchObject({ kind: 'number', sensitive: true, secret: { presence: 'unset', changed: true } });
+    expect(field(state, 'apiKey')).toMatchObject({
+      kind: 'text',
+      sensitive: true,
+      secret: { presence: 'unset', changed: true },
+    });
+    expect(field(state, 'pin')).toMatchObject({
+      kind: 'number',
+      sensitive: true,
+      secret: { presence: 'unset', changed: true },
+    });
     expectClean(fixture);
     expect(holds(everything(fixture), '123456')).toBe(false);
   });
@@ -136,12 +172,24 @@ describe('what the model says while a secret is held', () => {
     fixture.store.setValue('again', 'qz7-ac');
     await fixture.store.submit();
     expect(JSON.stringify(fixture.store.getSnapshot())).not.toContain('qz7');
-    expect(field(fixture.store.getSnapshot(), 'token').message).toMatchObject({ kind: 'error', code: 'min-length' });
-    expect(field(fixture.store.getSnapshot(), 'again').message).toMatchObject({ kind: 'error', code: 'same-as' });
+    expect(field(fixture.store.getSnapshot(), 'token').message).toMatchObject({
+      kind: 'error',
+      code: 'min-length',
+    });
+    expect(field(fixture.store.getSnapshot(), 'again').message).toMatchObject({
+      kind: 'error',
+      code: 'same-as',
+    });
   });
 
   it('keeps the typed secret when a submit is not valid, because nothing was handed over (VL1: the typed draft stays), and drops it when the host has taken it', async () => {
-    const fixture = makeForm(schemaOf({ id: 'name', kind: 'text', constraints: { required: true } }, { id: 'token', kind: 'secret' }), { send: 'all' });
+    const fixture = makeForm(
+      schemaOf(
+        { id: 'name', kind: 'text', constraints: { required: true } },
+        { id: 'token', kind: 'secret' },
+      ),
+      { send: 'all' },
+    );
     fixture.store.setValue('token', SENTINEL);
     expect(await fixture.store.submit()).toMatchObject({ status: 'invalid' });
     expect(fixture.submits).toEqual([]);
@@ -154,9 +202,13 @@ describe('what the model says while a secret is held', () => {
 
   it('shows no logged value either: what the model reports to the console by default is cleaned of the value', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const fixture = makeForm(FORM, { send: 'all', onError: undefined, submit: () => {
-      throw new Error(`down: ${SENTINEL}`); 
-    } });
+    const fixture = makeForm(FORM, {
+      send: 'all',
+      onError: undefined,
+      submit: () => {
+        throw new Error(`down: ${SENTINEL}`);
+      },
+    });
     let isArmed = true;
     fixture.store.subscribe(() => {
       if (isArmed) {
@@ -175,7 +227,7 @@ describe('what the model says while a secret is held', () => {
   it('reports what a listener threw without the value it was holding, and without the error object itself', () => {
     const fixture = makeForm(FORM);
     fixture.store.subscribe(() => {
-      throw new Error(`listener ${SENTINEL}`); 
+      throw new Error(`listener ${SENTINEL}`);
     });
     fixture.store.setValue('token', SENTINEL);
     expect(fixture.errors).toEqual([{ name: 'Error', message: 'listener •••', where: 'listener' }]);
@@ -193,20 +245,34 @@ describe('what the host says back', () => {
   }
 
   it('may echo the secret in an apperror: it is scrubbed from the title, the sentence, the suggestions, the actions and the fields', async () => {
-    const host = JSON.stringify({ type: 'omniview:validation', title: `Rejected ${SENTINEL}`, status: 400, detail: `Bad token ${SENTINEL} and ${OTHER}`, suggestions: [`Not ${SENTINEL}`], actions: [{ type: 'copy', label: 'Copy', target: SENTINEL }], fields: { token: `The value ${SENTINEL} is wrong.` } });
+    const host = JSON.stringify({
+      type: 'omniview:validation',
+      title: `Rejected ${SENTINEL}`,
+      status: 400,
+      detail: `Bad token ${SENTINEL} and ${OTHER}`,
+      suggestions: [`Not ${SENTINEL}`],
+      actions: [{ type: 'copy', label: 'Copy', target: SENTINEL }],
+      fields: { token: `The value ${SENTINEL} is wrong.` },
+    });
     const fixture = await rejected(() => {
-      throw new Error(host); 
+      throw new Error(host);
     });
     expectClean(fixture);
     expect(fixture.store.getSnapshot().issues[0]?.text).toBe('Bad token ••• and •••');
-    expect(field(fixture.store.getSnapshot(), 'token').message?.text).toBe('The value ••• is wrong.');
+    expect(field(fixture.store.getSnapshot(), 'token').message?.text).toBe(
+      'The value ••• is wrong.',
+    );
   });
 
   it('may echo it in a rejection by field, and in a plain error', async () => {
-    const byField = await rejected((): SubmitOutcome => ({ ok: false, errors: { token: `bad ${SENTINEL}` }, message: `Not saved: ${SENTINEL}` }));
+    const byField = await rejected((): SubmitOutcome => ({
+      ok: false,
+      errors: { token: `bad ${SENTINEL}` },
+      message: `Not saved: ${SENTINEL}`,
+    }));
     expectClean(byField);
     const plain = await rejected(() => {
-      throw new Error(`bad ${SENTINEL}`); 
+      throw new Error(`bad ${SENTINEL}`);
     });
     expectClean(plain);
   });
@@ -225,7 +291,13 @@ describe('what the host says back', () => {
   });
 
   it('scrubs a success the same way: a notice that quotes the secret says "•••" instead', async () => {
-    const fixture = makeForm(FORM, { send: 'all', submit: (): SubmitOutcome => ({ ok: true, notice: { kind: 'info', text: `Saved ${SENTINEL}` } }) });
+    const fixture = makeForm(FORM, {
+      send: 'all',
+      submit: (): SubmitOutcome => ({
+        ok: true,
+        notice: { kind: 'info', text: `Saved ${SENTINEL}` },
+      }),
+    });
     fixture.store.setValue('token', SENTINEL);
     fixture.store.setValue('again', SENTINEL);
     expect(await fixture.store.submit()).toEqual({ status: 'succeeded' });
@@ -238,71 +310,113 @@ describe('what the host says back', () => {
     fixture.store.setValue('token', SENTINEL);
     fixture.store.setValue('again', SENTINEL);
     expect(await fixture.store.submit()).toEqual({ status: 'succeeded' });
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'set', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'set',
+      changed: false,
+    });
     expect(fixture.submits[0]?.changed).toEqual(['token', 'again']);
     expectClean(fixture);
   });
 });
 
-describe('after the host rejects what was typed (the lead\'s ruling: the typed secret is kept in memory, never shown)', () => {
+describe("after the host rejects what was typed (the lead's ruling: the typed secret is kept in memory, never shown)", () => {
   const REJECTIONS: ReadonlyArray<readonly [string, () => never | SubmitOutcome]> = [
-    ['a rejection by field', (): SubmitOutcome => ({ ok: false, errors: { name: 'Taken.' }, message: 'Not saved.' })],
-    ['an error the host sent', () => {
-      throw new Error(JSON.stringify({ type: 'omniview:validation', title: 'Rejected', status: 400, detail: 'Not accepted.' }));
-    }],
-    ['a plain failure', () => {
-      throw new Error('down');
-    }],
+    [
+      'a rejection by field',
+      (): SubmitOutcome => ({ ok: false, errors: { name: 'Taken.' }, message: 'Not saved.' }),
+    ],
+    [
+      'an error the host sent',
+      () => {
+        throw new Error(
+          JSON.stringify({
+            type: 'omniview:validation',
+            title: 'Rejected',
+            status: 400,
+            detail: 'Not accepted.',
+          }),
+        );
+      },
+    ],
+    [
+      'a plain failure',
+      () => {
+        throw new Error('down');
+      },
+    ],
   ];
 
-  it.each(REJECTIONS)('keeps what was typed after %s: the user fixes the rest and sends again without typing it twice, and no output of the model holds it', async (_name, reject) => {
-    let isRejecting = true;
-    const fixture = makeForm(FORM, { send: 'all', submit: () => (isRejecting ? reject() : { ok: true }) });
-    const { store } = fixture;
-    store.setValue('token', SENTINEL);
-    store.setValue('again', SENTINEL);
-    store.setValue('apiKey', OTHER);
-    expect(await store.submit()).toEqual({ status: 'failed' });
-    const state = store.getSnapshot();
-    for (const id of ['token', 'again', 'apiKey']) {
-      expect(field(state, id).secret).toEqual({ presence: 'unset', changed: true });
-    }
+  it.each(REJECTIONS)(
+    'keeps what was typed after %s: the user fixes the rest and sends again without typing it twice, and no output of the model holds it',
+    async (_name, reject) => {
+      let isRejecting = true;
+      const fixture = makeForm(FORM, {
+        send: 'all',
+        submit: () => (isRejecting ? reject() : { ok: true }),
+      });
+      const { store } = fixture;
+      store.setValue('token', SENTINEL);
+      store.setValue('again', SENTINEL);
+      store.setValue('apiKey', OTHER);
+      expect(await store.submit()).toEqual({ status: 'failed' });
+      const state = store.getSnapshot();
+      for (const id of ['token', 'again', 'apiKey']) {
+        expect(field(state, id).secret).toEqual({ presence: 'unset', changed: true });
+      }
 
-    expect(state.dirtyIds).toEqual(expect.arrayContaining(['token', 'again', 'apiKey']));
-    expect(store.stats().secrets).toBe(3);
-    // Held, and in no place the model speaks: the snapshot as JSON, what it would save, what it announced and reported.
-    expect(holds(JSON.stringify(state), SENTINEL)).toBe(false);
-    expect(holds(JSON.stringify(state), OTHER)).toBe(false);
-    expectClean(fixture);
-    // The user fixes the other field and sends again: the host is handed the same secrets, none typed again.
-    isRejecting = false;
-    store.setValue('name', 'api2');
-    expect(await store.submit()).toEqual({ status: 'succeeded' });
-    expect(fixture.submits).toHaveLength(2);
-    expect(fixture.submits[1]?.values).toEqual({ name: 'api2', token: SENTINEL, again: SENTINEL, apiKey: OTHER });
-    expect(field(store.getSnapshot(), 'token').secret).toEqual({ presence: 'set', changed: false });
-    expect(store.stats().secrets).toBe(0);
-    expectClean(fixture);
-  });
+      expect(state.dirtyIds).toEqual(expect.arrayContaining(['token', 'again', 'apiKey']));
+      expect(store.stats().secrets).toBe(3);
+      // Held, and in no place the model speaks: the snapshot as JSON, what it would save, what it announced and reported.
+      expect(holds(JSON.stringify(state), SENTINEL)).toBe(false);
+      expect(holds(JSON.stringify(state), OTHER)).toBe(false);
+      expectClean(fixture);
+      // The user fixes the other field and sends again: the host is handed the same secrets, none typed again.
+      isRejecting = false;
+      store.setValue('name', 'api2');
+      expect(await store.submit()).toEqual({ status: 'succeeded' });
+      expect(fixture.submits).toHaveLength(2);
+      expect(fixture.submits[1]?.values).toEqual({
+        name: 'api2',
+        token: SENTINEL,
+        again: SENTINEL,
+        apiKey: OTHER,
+      });
+      expect(field(store.getSnapshot(), 'token').secret).toEqual({
+        presence: 'set',
+        changed: false,
+      });
+      expect(store.stats().secrets).toBe(0);
+      expectClean(fixture);
+    },
+  );
 
   it('is dropped by a revert: Escape puts the whole form back, and the typed secret goes with the rest', async () => {
-    const fixture = makeForm(FORM, { send: 'all', submit: () => {
-      throw new Error('down');
-    } });
+    const fixture = makeForm(FORM, {
+      send: 'all',
+      submit: () => {
+        throw new Error('down');
+      },
+    });
     fixture.store.setValue('token', SENTINEL);
     fixture.store.setValue('again', SENTINEL);
     await fixture.store.submit();
     expect(fixture.store.stats().secrets).toBe(2);
     expect(fixture.store.revert()).toBe(true);
     expect(fixture.store.stats().secrets).toBe(0);
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'unset', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'unset',
+      changed: false,
+    });
     expectClean(fixture);
   });
 
   it('is dropped when the form is disposed', async () => {
-    const fixture = makeForm(FORM, { send: 'all', submit: () => {
-      throw new Error('down');
-    } });
+    const fixture = makeForm(FORM, {
+      send: 'all',
+      submit: () => {
+        throw new Error('down');
+      },
+    });
     fixture.store.setValue('token', SENTINEL);
     await fixture.store.submit();
     expect(fixture.store.stats().secrets).toBe(1);
@@ -312,9 +426,12 @@ describe('after the host rejects what was typed (the lead\'s ruling: the typed s
   });
 
   it('stays while the tab guard waits: a save that fails keeps it, and discard drops it', async () => {
-    const fixture = makeForm(FORM, { send: 'all', submit: () => {
-      throw new Error('down');
-    } });
+    const fixture = makeForm(FORM, {
+      send: 'all',
+      submit: () => {
+        throw new Error('down');
+      },
+    });
     fixture.store.setValue('token', SENTINEL);
     fixture.store.setValue('again', SENTINEL);
     const guard = fixture.store.draft();
@@ -329,22 +446,31 @@ describe('after the host rejects what was typed (the lead\'s ruling: the typed s
 
   it('is kept in a form that applies on change too, so Retry hands the same secret over again, and it is dropped once the host has taken it', async () => {
     let isDown = true;
-    const fixture = makeForm(FORM, { mode: 'apply-on-change', submit: () => {
-      if (isDown) {
-        throw new Error('down');
-      }
+    const fixture = makeForm(FORM, {
+      mode: 'apply-on-change',
+      submit: () => {
+        if (isDown) {
+          throw new Error('down');
+        }
 
-      return { ok: true };
-    } });
+        return { ok: true };
+      },
+    });
     const { store } = fixture;
     store.setValue('token', SENTINEL);
     expect(await store.commit('token')).toEqual({ status: 'failed' });
-    expect(field(store.getSnapshot(), 'token')).toMatchObject({ secret: { presence: 'unset', changed: true }, message: { kind: 'error', retry: true } });
+    expect(field(store.getSnapshot(), 'token')).toMatchObject({
+      secret: { presence: 'unset', changed: true },
+      message: { kind: 'error', retry: true },
+    });
     expect(store.stats().secrets).toBe(1);
     expectClean(fixture);
     isDown = false;
     expect(await store.retry('token')).toEqual({ status: 'applied' });
-    expect(fixture.submits.map((payload) => payload.values)).toEqual([{ token: SENTINEL }, { token: SENTINEL }]);
+    expect(fixture.submits.map((payload) => payload.values)).toEqual([
+      { token: SENTINEL },
+      { token: SENTINEL },
+    ]);
     expect(field(store.getSnapshot(), 'token').secret).toEqual({ presence: 'set', changed: false });
     expect(store.stats().secrets).toBe(0);
     expectClean(fixture);
@@ -353,10 +479,13 @@ describe('after the host rejects what was typed (the lead\'s ruling: the typed s
   it('does not drop a newer secret that was typed while an older one was being applied: it is the one handed over next', async () => {
     const gate = deferred<SubmitOutcome>();
     let calls = 0;
-    const fixture = makeForm(FORM, { mode: 'apply-on-change', submit: async (): Promise<SubmitOutcome> => {
-      calls += 1;
-      return calls === 1 ? gate.promise : { ok: true };
-    } });
+    const fixture = makeForm(FORM, {
+      mode: 'apply-on-change',
+      submit: async (): Promise<SubmitOutcome> => {
+        calls += 1;
+        return calls === 1 ? gate.promise : { ok: true };
+      },
+    });
     const { store } = fixture;
     store.setValue('token', SENTINEL);
     const first = store.commit('token');
@@ -365,7 +494,10 @@ describe('after the host rejects what was typed (the lead\'s ruling: the typed s
     gate.resolve({ ok: true });
     expect(await first).toEqual({ status: 'applied' });
     expect(await second).toEqual({ status: 'applied' });
-    expect(fixture.submits.map((payload) => payload.values)).toEqual([{ token: SENTINEL }, { token: OTHER }]);
+    expect(fixture.submits.map((payload) => payload.values)).toEqual([
+      { token: SENTINEL },
+      { token: OTHER },
+    ]);
     expect(store.stats().secrets).toBe(0);
     expectClean(fixture);
   });
@@ -379,7 +511,12 @@ describe('where a secret goes', () => {
     fixture.store.setValue('apiKey', OTHER);
     await fixture.store.submit();
     expect(fixture.submits).toHaveLength(1);
-    expect(fixture.submits[0]?.values).toEqual({ name: 'api', token: SENTINEL, again: SENTINEL, apiKey: OTHER });
+    expect(fixture.submits[0]?.values).toEqual({
+      name: 'api',
+      token: SENTINEL,
+      again: SENTINEL,
+      apiKey: OTHER,
+    });
   });
 
   it('is not given to a check or a provider that another field asks for: their `values` are the visible, non-sensitive ones', async () => {
@@ -392,12 +529,18 @@ describe('where a secret goes', () => {
         { id: 'ns', kind: 'select', options: { provider: 'p' } },
       ),
       {
-        validators: { check: (request) => {
-          seen.push(request); return { valid: true }; 
-        } },
-        providers: { p: async (request) => {
-          optionAsked.push(request.values); return Promise.resolve([]); 
-        } },
+        validators: {
+          check: (request) => {
+            seen.push(request);
+            return { valid: true };
+          },
+        },
+        providers: {
+          p: async (request) => {
+            optionAsked.push(request.values);
+            return Promise.resolve([]);
+          },
+        },
       },
     );
     fixture.store.setValue('token', SENTINEL);
@@ -405,15 +548,25 @@ describe('where a secret goes', () => {
     await fixture.store.blur('name');
     fixture.store.queryOptions('ns', '', { immediate: true });
     expect(seen).toHaveLength(1);
-    expect(holds(JSON.stringify([seen.map((request) => request.values), optionAsked]), SENTINEL)).toBe(false);
+    expect(
+      holds(JSON.stringify([seen.map((request) => request.values), optionAsked]), SENTINEL),
+    ).toBe(false);
     expect(Object.keys(seen[0]?.values ?? {})).toEqual(['name']);
   });
 
   it('is never asked of the host: a check declared on a secret is not kept (the schema rule), so no validator can be handed it', async () => {
     const asked: unknown[] = [];
-    const fixture = makeForm(schemaOf({ id: 'token', kind: 'secret', validate: { remote: 'check' } }), { validators: { check: (request) => {
-      asked.push(request); return { valid: true }; 
-    } } });
+    const fixture = makeForm(
+      schemaOf({ id: 'token', kind: 'secret', validate: { remote: 'check' } }),
+      {
+        validators: {
+          check: (request) => {
+            asked.push(request);
+            return { valid: true };
+          },
+        },
+      },
+    );
     fixture.store.setValue('token', SENTINEL);
     await fixture.store.blur('token');
     expect(asked).toEqual([]);
@@ -425,15 +578,21 @@ describe('where a secret goes', () => {
     fixture.store.setValue('name', 'other');
     fixture.store.setValue('token', SENTINEL);
     fixture.store.setValue('apiKey', OTHER);
-    expect(fixture.store.serialise()).toEqual({ version: 1, schema: 'form', values: { name: 'other' } });
+    expect(fixture.store.serialise()).toEqual({
+      version: 1,
+      schema: 'form',
+      values: { name: 'other' },
+    });
   });
 
   it('is part of a condition only as "empty or not": what is shown follows whether a secret is set, and the condition can learn nothing else', () => {
-    const fixture = makeForm(schemaOf(
-      { id: 'token', kind: 'secret' },
-      { id: 'next', kind: 'text', visibleWhen: { field: 'token', empty: false } },
-      { id: 'probe', kind: 'text', visibleWhen: { field: 'token', equals: SENTINEL } },
-    ));
+    const fixture = makeForm(
+      schemaOf(
+        { id: 'token', kind: 'secret' },
+        { id: 'next', kind: 'text', visibleWhen: { field: 'token', empty: false } },
+        { id: 'probe', kind: 'text', visibleWhen: { field: 'token', equals: SENTINEL } },
+      ),
+    );
     expect(field(fixture.store.getSnapshot(), 'next').visible).toBe(false);
     fixture.store.setValue('token', SENTINEL);
     expect(field(fixture.store.getSnapshot(), 'next').visible).toBe(true);
@@ -466,7 +625,10 @@ describe('when a secret is dropped', () => {
     expect(fixture.store.stats().secrets).toBe(1);
     fixture.store.revert();
     expect(fixture.store.stats().secrets).toBe(0);
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'unset', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'unset',
+      changed: false,
+    });
     fixture.store.setValue('name', 'x');
     await fixture.store.submit();
     expect(fixture.submits[0]?.values).not.toHaveProperty('token');
@@ -482,13 +644,29 @@ describe('when a secret is dropped', () => {
   });
 
   it('when the field is hidden: a secret that is not shown is not kept, and is empty when the field comes back', () => {
-    const fixture = makeForm(schemaOf({ id: 'method', kind: 'select', default: 'token', options: [{ value: 'token', label: 'Token' }, { value: 'basic', label: 'Basic' }] }, { id: 'token', kind: 'secret', visibleWhen: { field: 'method', equals: 'token' } }));
+    const fixture = makeForm(
+      schemaOf(
+        {
+          id: 'method',
+          kind: 'select',
+          default: 'token',
+          options: [
+            { value: 'token', label: 'Token' },
+            { value: 'basic', label: 'Basic' },
+          ],
+        },
+        { id: 'token', kind: 'secret', visibleWhen: { field: 'method', equals: 'token' } },
+      ),
+    );
     fixture.store.setValue('token', SENTINEL);
     expect(fixture.store.stats().secrets).toBe(1);
     fixture.store.setValue('method', 'basic');
     expect(fixture.store.stats().secrets).toBe(0);
     fixture.store.setValue('method', 'token');
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'unset', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'unset',
+      changed: false,
+    });
   });
 
   it('on a reset: the default of a secret is nothing, so it clears what is saved', async () => {
@@ -497,7 +675,10 @@ describe('when a secret is dropped', () => {
     expect(result).toMatchObject({ status: 'set' });
     await fixture.clock.flush();
     expect(fixture.submits[0]?.values).toEqual({ token: '' });
-    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({ presence: 'unset', changed: false });
+    expect(field(fixture.store.getSnapshot(), 'token').secret).toEqual({
+      presence: 'unset',
+      changed: false,
+    });
   });
 });
 
@@ -512,7 +693,7 @@ describe('the search for a leak', () => {
     const fixture = makeForm(FORM);
     fixture.announced.push(`leak ${SENTINEL}`);
     expect(() => {
-      expectClean(fixture); 
+      expectClean(fixture);
     }).toThrow(/sentinel was found/);
   });
 });

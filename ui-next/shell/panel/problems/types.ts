@@ -7,7 +7,11 @@ import type { Subject } from '../subject';
 export type Severity = 'fatal' | 'error' | 'warning' | 'info';
 
 /** A finding of a check, by what the host names it with: what a row of one opens. */
-export type FindingRef = { readonly plugin: string; readonly connection: string; readonly id: string };
+export type FindingRef = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly id: string;
+};
 
 export type Condition = {
   /** The host's id of the row: its identity for as long as the problem lasts. */
@@ -39,9 +43,29 @@ export type Condition = {
   readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
   /** With `under`, the head of the problems that are because of it: the count is of those, and `worst` is the worst severity among them where that is worse than its own. */
-  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined; readonly loading?: boolean | undefined } | undefined;
+  readonly group?:
+    | {
+        readonly id: string;
+        readonly count: number;
+        readonly owner: string;
+        readonly things: string;
+        readonly open: boolean;
+        readonly under?: boolean | undefined;
+        readonly worst?: Severity | undefined;
+        readonly loading?: boolean | undefined;
+      }
+    | undefined;
   /** What the problem is because of, or with `part` what it is part of. Said of a row that does not stand under it. `id` is of a cause that is a problem. */
-  readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
+  readonly cause?:
+    | {
+        readonly id?: string | undefined;
+        readonly name: string;
+        readonly label?: string | undefined;
+        readonly probable: boolean;
+        readonly part: boolean;
+        readonly reason?: string | undefined;
+      }
+    | undefined;
   /** Of a cause that draws nothing under it, how many problems of it are rows of the list. */
   readonly inList?: number | undefined;
   /** Of a muted cause, or one that resolved with what was under it: how many, where nothing is listed under it. */
@@ -110,7 +134,10 @@ export type ProblemsSnapshot = {
 };
 
 /** A problem that resolved: the row it was. `resolved` says when (`02:14 – 02:31`, or `by 06:40` where only the latest it can have been is known), and `times` how often where that was more than once. */
-export type ResolvedCondition = Condition & { readonly resolved: string; readonly times?: string | undefined };
+export type ResolvedCondition = Condition & {
+  readonly resolved: string;
+  readonly times?: string | undefined;
+};
 
 /** The times one connection was not read. */
 export type GapLine = {
@@ -176,7 +203,12 @@ export type Coverage = {
   readonly total: number;
   readonly read: number;
   /** The ones that are not, each with what a person can do about it; with no `run` there is nothing to do now. */
-  readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
+  readonly unread: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly state: string;
+    readonly run?: (() => void) | undefined;
+  }>;
   /** The ones that are lost now: not those a person left off, nor those that were never read. */
   readonly lost?: Coverage['unread'] | undefined;
   /** The list of connections is not known. */

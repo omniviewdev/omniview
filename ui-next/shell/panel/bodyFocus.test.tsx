@@ -5,7 +5,14 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PanelStore, Session, ToolInput } from '../core/panel';
 import type { ShellRegistration } from '../registration';
 import { StaticShell } from '../testing';
-import { askBodyFocus, bodyFocusGeneration, keyboardOfBody, pendingBodyFocus, subscribeBodyFocus, takeBodyFocus } from './bodyFocus';
+import {
+  askBodyFocus,
+  bodyFocusGeneration,
+  keyboardOfBody,
+  pendingBodyFocus,
+  subscribeBodyFocus,
+  takeBodyFocus,
+} from './bodyFocus';
 import { hidePanel, showPanel } from './focus';
 import { staticPanel, type StaticPanelOptions, type StaticSession } from './testing';
 
@@ -47,7 +54,10 @@ type FixtureProps = {
 function FixtureBody({ store, session, visible }: FixtureProps) {
   const root = useRef<HTMLDivElement>(null);
   // A body that took its keys through its own API (the emulator) has nothing else to wake it when a press asks for them after it is drawn, so it watches the panel's asks: `TerminalBody` does this through `sessions.subscribeKeyboard`.
-  const subscribe = useMemo(() => (onChange: () => void) => subscribeBodyFocus(store, onChange), [store]);
+  const subscribe = useMemo(
+    () => (onChange: () => void) => subscribeBodyFocus(store, onChange),
+    [store],
+  );
   const asked = useSyncExternalStore(subscribe, () => bodyFocusGeneration(store));
   useEffect(() => {
     const element = root.current;
@@ -64,7 +74,10 @@ function FixtureBody({ store, session, visible }: FixtureProps) {
       data-visible={visible ? 'true' : 'false'}
       {...(session.title === SELF ? { 'data-shell-keyboard': 'own' } : {})}
     >
-      <button type="button" {...(session.title === MARKED ? { 'data-shell-focus': '' } : {})}>{`Work in ${session.title}`}</button>
+      <button
+        type="button"
+        {...(session.title === MARKED ? { 'data-shell-focus': '' } : {})}
+      >{`Work in ${session.title}`}</button>
       <button type="button">{`Elsewhere in ${session.title}`}</button>
     </div>
   );
@@ -72,7 +85,12 @@ function FixtureBody({ store, session, visible }: FixtureProps) {
 
 function mount(options: StaticPanelOptions = {}) {
   const panel = staticPanel({ tools: [TERMINAL, LOGS], ...options });
-  const bindings = { ...panel, renderBody: (session: Session, visible: boolean) => <FixtureBody store={panel.store} session={session} visible={visible} /> };
+  const bindings = {
+    ...panel,
+    renderBody: (session: Session, visible: boolean) => (
+      <FixtureBody store={panel.store} session={session} visible={visible} />
+    ),
+  };
   render(
     <StaticShell registration={registration} panel={bindings}>
       <button type="button">Inside the page</button>
@@ -91,8 +109,10 @@ const inPage = () => screen.getByRole('button', { name: 'Inside the page' });
 const typing = () => screen.getByRole('searchbox', { name: 'Type in the page' });
 const tab = (name: string): HTMLElement => screen.getByRole('tab', { name });
 /** A body's keyboard control, whether its slot is on screen or not: a hidden slot is still in the document, and takes no focus. */
-const work = (title: string): HTMLElement => screen.getByRole('button', { name: `Work in ${title}`, hidden: true });
-const elsewhere = (title: string): HTMLElement => screen.getByRole('button', { name: `Elsewhere in ${title}`, hidden: true });
+const work = (title: string): HTMLElement =>
+  screen.getByRole('button', { name: `Work in ${title}`, hidden: true });
+const elsewhere = (title: string): HTMLElement =>
+  screen.getByRole('button', { name: `Elsewhere in ${title}`, hidden: true });
 
 const idOf = (store: PanelStore, title: string): string => {
   const found = Object.values(store.getSnapshot().sessions).find((one) => one.title === title);
@@ -105,7 +125,10 @@ const idOf = (store: PanelStore, title: string): string => {
 
 describe('the keyboard when a body comes on screen', () => {
   it('goes into a body that is drawn already when a press asks for its keys again', async () => {
-    const { store, user } = mount({ open: true, sessions: [{ tool: 'terminal', title: SELF, state: 'running' }, zsh()] });
+    const { store, user } = mount({
+      open: true,
+      sessions: [{ tool: 'terminal', title: SELF, state: 'running' }, zsh()],
+    });
     const ownId = idOf(store, SELF);
 
     // The panel will not reach into a body that serves its own keyboard: an ask is served by the body, and a body that is drawn already is woken by the ask alone.
@@ -193,7 +216,7 @@ describe('the keyboard when a body comes on screen', () => {
     expect(elsewhere(MARKED)).not.toHaveFocus();
   });
 
-  it('goes into a session\'s body when its tab is clicked', async () => {
+  it("goes into a session's body when its tab is clicked", async () => {
     const { store, user } = mount({ open: true, sessions: three() });
     await user.click(tab(MARKED));
     await waitFor(() => {

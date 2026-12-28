@@ -4,7 +4,10 @@ import { LIMITS, type Scheduler } from './types';
 // is aborted if it runs, and its answer is NEVER delivered, whether or not its code honours the signal), at most `inFlight` run at once and the rest wait in the order they were asked,
 // and one that has not answered in time has failed. The palette's runner (`../palette/runner.ts`) is the model; this one knows nothing of what it runs.
 
-export type Outcome<T> = { readonly status: 'done'; readonly value: T } | { readonly status: 'failed'; readonly error: unknown } | { readonly status: 'timeout' };
+export type Outcome<T> =
+  | { readonly status: 'done'; readonly value: T }
+  | { readonly status: 'failed'; readonly error: unknown }
+  | { readonly status: 'timeout' };
 
 export type Request<T> = {
   /** Quiet time before it starts; a request with no delay starts at once. */
@@ -170,7 +173,14 @@ export function createRunner(options: RunnerOptions): Runner {
   return {
     run: <T>(key: string, request: Request<T>) => {
       cancel(key);
-      const entry: Entry = { key, request: request as unknown as Request<never>, state: 'waiting', timer: undefined, guard: undefined, controller: undefined };
+      const entry: Entry = {
+        key,
+        request: request as unknown as Request<never>,
+        state: 'waiting',
+        timer: undefined,
+        guard: undefined,
+        controller: undefined,
+      };
       entries.set(key, entry);
       if (request.delay <= 0) {
         enqueue(entry);

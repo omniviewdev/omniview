@@ -2,8 +2,16 @@
 
 /** What a page elsewhere in the window asks of this one: to add a source for a connection and go back after, or to open one. */
 export type Ask =
-  | { readonly kind: 'add'; readonly about: { readonly plugin: string; readonly connection: string }; readonly back: () => void }
-  | { readonly kind: 'open'; readonly target: { readonly plugin: string; readonly connection: string }; readonly id: string };
+  | {
+      readonly kind: 'add';
+      readonly about: { readonly plugin: string; readonly connection: string };
+      readonly back: () => void;
+    }
+  | {
+      readonly kind: 'open';
+      readonly target: { readonly plugin: string; readonly connection: string };
+      readonly id: string;
+    };
 
 let asked: Ask | undefined;
 const heard = new Set<() => void>();

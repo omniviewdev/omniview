@@ -40,7 +40,12 @@ function mount(options: { readonly open?: boolean } = {}) {
   const loader = fakeEngineLoader();
   const terminals = createTerminals(base, { load: loader.load });
   stops.push(terminals.sessions.attach());
-  const panel = staticPanel({ store: terminals.store, tools: [TERMINAL_TOOL], renderBody: terminals.bodyOf, open: options.open === true });
+  const panel = staticPanel({
+    store: terminals.store,
+    tools: [TERMINAL_TOOL],
+    renderBody: terminals.bodyOf,
+    open: options.open === true,
+  });
   render(
     <StaticShell registration={registration} panel={panel}>
       <button type="button">Inside the page</button>
@@ -51,7 +56,16 @@ function mount(options: { readonly open?: boolean } = {}) {
   const make = (title: string, focus = false): string => {
     let id = '';
     act(() => {
-      id = terminals.sessions.open({ plugin: HOST, id: title, title, open: () => fakeTerminalFeed({ busy: async () => Promise.resolve({ state: 'idle' }) }) }, focus ? { focus: true } : {})?.id ?? '';
+      id =
+        terminals.sessions.open(
+          {
+            plugin: HOST,
+            id: title,
+            title,
+            open: () => fakeTerminalFeed({ busy: async () => Promise.resolve({ state: 'idle' }) }),
+          },
+          focus ? { focus: true } : {},
+        )?.id ?? '';
     });
 
     return id;
@@ -61,7 +75,8 @@ function mount(options: { readonly open?: boolean } = {}) {
 }
 
 /** How many times the emulators so far were given the keyboard. */
-const taken = (loader: FakeEngineLoader): number => loader.engines.reduce((total, engine) => total + engine.focuses(), 0);
+const taken = (loader: FakeEngineLoader): number =>
+  loader.engines.reduce((total, engine) => total + engine.focuses(), 0);
 
 const tab = (name: string): HTMLElement => screen.getByRole('tab', { name });
 const inPage = () => screen.getByRole('button', { name: 'Inside the page' });
@@ -110,26 +125,33 @@ describe('the keyboard when a terminal opens', () => {
     expect(tab('one')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it.each(['page', 'panel'])('does not take keys back after a move to another %s control while connecting', async (where) => {
-    const { terminals, loader } = mount({ open: true });
-    const feed = fakeTerminalFeed({ state: 'starting' });
-    act(() => {
-      terminals.sessions.open({ plugin: HOST, id: 'slow', title: 'slow', open: () => feed }, { focus: true });
-    });
-    await waitFor(() => {
-      expect(loader.engines).toHaveLength(1); 
-    });
-    const destination = where === 'page' ? inPage() : screen.getByRole('button', { name: 'Hide panel' });
-    act(() => {
-      destination.focus(); 
-    });
-    await act(async () => {
-      feed.set({ state: 'running' });
-      await Promise.resolve();
-    });
-    expect(destination).toHaveFocus();
-    expect(taken(loader)).toBe(0);
-  });
+  it.each(['page', 'panel'])(
+    'does not take keys back after a move to another %s control while connecting',
+    async (where) => {
+      const { terminals, loader } = mount({ open: true });
+      const feed = fakeTerminalFeed({ state: 'starting' });
+      act(() => {
+        terminals.sessions.open(
+          { plugin: HOST, id: 'slow', title: 'slow', open: () => feed },
+          { focus: true },
+        );
+      });
+      await waitFor(() => {
+        expect(loader.engines).toHaveLength(1);
+      });
+      const destination =
+        where === 'page' ? inPage() : screen.getByRole('button', { name: 'Hide panel' });
+      act(() => {
+        destination.focus();
+      });
+      await act(async () => {
+        feed.set({ state: 'running' });
+        await Promise.resolve();
+      });
+      expect(destination).toHaveFocus();
+      expect(taken(loader)).toBe(0);
+    },
+  );
 
   it('is not taken by a terminal that arrives with no press behind it, nor by the model showing the panel', async () => {
     const { base, loader, make, user } = mount({ open: true });
