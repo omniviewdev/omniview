@@ -177,6 +177,53 @@ describe('a list the host refuses while a connection is changing', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
   });
 
+  it('waits no longer once the list of a later read has landed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const first = watch(world.store.refresh());
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    const later = world.store.changed();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await later;
+    await flush();
+
+    expect(first.isDone()).toBe(true);
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('takes the list of its second ask over that of a read begun before that ask and answered after it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    void world.store.changed();
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[3].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('asks no more once the window has left', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    world.reads[0].reject(wails(CHANGING));
+    await flush();
+    detach();
+    await flush();
+
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(world.reads).toHaveLength(1);
+  });
+
   it('is said to have failed where the host goes on refusing it', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });

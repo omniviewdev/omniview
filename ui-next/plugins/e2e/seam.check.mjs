@@ -1045,11 +1045,14 @@ const PAGE_LABELS = new WeakMap();
  */
 const REFUSED_ON_PURPOSE = new Set();
 const VERIFIED_EXTENSION_COMMAND_REFUSALS = new WeakMap();
+/** When each page last read the list of connections (`watchRequests`). */
+const listReadAt = new WeakMap();
+const asksForList = (asked) => asked.includes(`"methodName":"${RESOURCE_SERVICE}.GetAllConnectionStates"`) || asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'GetAllConnectionStates'))},`);
 const RUNTIME_ALLOW = [
   {
     phases: ['extensions'],
-    reason: "scenario x replaces the plugin while a window is open: the host refuses a read of the list of connections that falls inside the change (503 UNAVAILABLE, `Connection configuration is changing.`), and the window asks again by itself (connections/store.ts)",
-    test: (failure) => failure.status === 503 && (failure.asked.includes(`"methodName":"${RESOURCE_SERVICE}.GetAllConnectionStates"`) || failure.asked.includes(`"methodID":${String(methodIdOf(RESOURCE_SERVICE, 'GetAllConnectionStates'))},`)) && failure.answered.includes('Connection configuration is changing.'),
+    reason: "scenario x replaces the plugin while a window is open: the host refuses a read of the list of connections that falls inside the change (503 UNAVAILABLE in the body, 422 on the wire: `Connection configuration is changing.`), and the window asks again by itself (connections/store.ts). The same page has to have read the list after it",
+    test: (failure) => failure.status === 422 && asksForList(failure.asked) && failure.answered.includes('Connection configuration is changing.') && (listReadAt.get(failure.page) ?? 0) > failure.at,
   },
   {
     phases: null,
@@ -1140,8 +1143,12 @@ const RUNTIME_ALLOW = [
 function watchRequests(page) {
   phasePages.push(page);
   page.on('response', (response) => {
-    if (response.status() < 400) return;
     const request = response.request();
+    if (response.status() < 400) {
+      if (asksForList(request.postData() ?? '')) listReadAt.set(page, Date.now());
+      return;
+    }
+
     const failure = { page, label: PAGE_LABELS.get(page) ?? 'a page opened with browser.newPage', phase: currentPhase, at: Date.now(), intoPhaseMs: Date.now() - currentPhaseStartedAt, status: response.status(), method: request.method(), path: new URL(response.url()).pathname, asked: scrubbed(String(request.postData() ?? '')).slice(0, 400), answered: '' };
     failedRequests.push(failure);
     pendingBodies.push(
