@@ -6,7 +6,7 @@ import type PluginSectionView from './PluginSection';
 import { BUSY_STATES, type Updates, type UpdatesSnapshot } from './store';
 import type { PluginUpdate, UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
-import { bytesOf, channelName, checkedLine, percentOf, publishedDay, stateSentence } from './words';
+import { bytesOf, channelName, checkedLine, percentOf, publishedDay, RESTART_TO_SWITCH, stateSentence } from './words';
 
 export const UPDATES_TITLE = 'Software update';
 /** How many changes are listed before `Show all`. */
@@ -56,6 +56,7 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
     } }, cancel: close };
   }
 
+  const restartLabel = status.switchTarget === '' ? 'Restart to update' : RESTART_TO_SWITCH;
   switch (status.state) {
     case 'unconfigured':
       return { cancel: close };
@@ -64,14 +65,14 @@ function footerOf(updates: Updates, { status, checking, restart, error }: Update
     case 'verifying':
     case 'installing':
       return {
-        primary: { label: 'Restart to update', disabledReason: 'The update is not ready yet.', onSelect: () => undefined },
+        primary: { label: restartLabel, disabledReason: 'The update is not ready yet.', onSelect: () => undefined },
         secondary: status.state === 'downloading' ? [{ label: 'Cancel download', onSelect: () => {
           void updates.cancel();
         } }] : undefined,
         cancel: close,
       };
     case 'ready':
-      return { primary: { label: 'Restart to update', busy: restart.phase === 'reading', onSelect: () => {
+      return { primary: { label: restartLabel, busy: restart.phase === 'reading', onSelect: () => {
         void updates.restart();
       } }, cancel: later };
     case 'available':
@@ -112,7 +113,7 @@ function Found({ updates, status, disabled }: { readonly updates: Updates; reado
   return (
     <>
       <Text as="p" variant="title">{`${status.version} → ${status.availableVersion}`}</Text>
-      <Text tone="muted">{[`${channelName(status.channel)} channel`, published === '' ? '' : `Published ${published}`, packageSize(status.size)].filter(Boolean).join(' · ')}</Text>
+      <Text tone="muted">{[`${channelName(status.switchTarget || status.channel)} channel`, published === '' ? '' : `Published ${published}`, packageSize(status.size)].filter(Boolean).join(' · ')}</Text>
       {status.changes.length === 0 ? null : (
         <section className={styles.news} aria-label="What’s new">
           <Text as="h3" variant="title">What’s new</Text>
@@ -168,7 +169,7 @@ function sentenceOf({ status, checking, restart }: UpdatesSnapshot): string {
       case 'installing':
         return 'Preparing the update.';
       case 'ready':
-        return 'The update is ready. Restart to update.';
+        return status.switchTarget === '' ? 'The update is ready. Restart to update.' : stateSentence(status);
       default:
     }
   }

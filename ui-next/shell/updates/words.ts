@@ -2,6 +2,9 @@ import { packageSize } from '../plugins-page/ReleasePanels';
 import { BUSY_STATES } from './store';
 import type { DownloadProgress, UpdateStatus } from './types';
 
+/** The verb of a restart that puts another channel in this app's place. */
+export const RESTART_TO_SWITCH = 'Restart to switch';
+
 export function channelName(channel: string): string {
   if (channel === 'stable') {
     return 'Stable';
@@ -70,7 +73,7 @@ export function stateSentence(status: UpdateStatus): string {
     case 'installing':
       return `Preparing Omniview ${status.availableVersion}.`;
     case 'ready':
-      return `Omniview ${status.availableVersion} is ready. Restart to update.`;
+      return status.switchTarget === '' ? `Omniview ${status.availableVersion} is ready. Restart to update.` : `${channelName(status.switchTarget)} ${status.availableVersion} is ready. ${RESTART_TO_SWITCH}.`;
     default:
       if (status.unpublished) {
         return `No release is published on the ${channelName(status.channel)} channel yet.`;

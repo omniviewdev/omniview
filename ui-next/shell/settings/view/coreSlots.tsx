@@ -184,7 +184,7 @@ export function createHostSlots(
   });
   slots.registerPolicy({ id: 'host:privacy-level', fields: [LEVEL_FIELD], useRules: () => usePrivacyRules() });
   slots.registerResolver(createPluginSlotResolver(views));
-  slots.registerGroup({ id: 'general/updates', render: () => <UpdatesSettings client={updates} /> });
+  slots.registerGroup({ id: 'general/updates', render: ({ form }) => <UpdatesSettings client={updates} form={form} /> });
   slots.registerGroup({ id: 'appearance/theme', render: () => <ThemeActions /> });
   slots.registerGroup({
     id: 'appearance/opacity',

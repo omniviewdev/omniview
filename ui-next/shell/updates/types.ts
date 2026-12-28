@@ -10,6 +10,8 @@ export type UpdateStatus = {
   readonly availableVersion: string;
   readonly error: string;
   readonly channel: string;
+  /** The channel the app is being switched to, or "": the update that is told of is then that channel's. */
+  readonly switchTarget: string;
   readonly canceled: boolean;
   readonly releaseUrl: string;
   readonly lastCheckedAt: string;
@@ -25,6 +27,11 @@ export type UpdateStatus = {
   readonly installation: Installation;
   readonly installProblem: string;
 };
+
+/** A release channel the app can follow. `stateExists` says that it has data on this computer already; `stateError` that this could not be told. */
+export type ChannelOption = { readonly channel: string; readonly status: string; readonly desktopVersion: string; readonly stateExists: boolean; readonly stateError: string };
+/** `error` says why the feature channels could not be read; Stable and Nightly are listed all the same. */
+export type ChannelList = { readonly current: string; readonly options: readonly ChannelOption[]; readonly error: string };
 
 export type Change = { readonly sha: string; readonly subject: string };
 export type Installation = { readonly path: string; readonly manager: string; readonly package: string };
@@ -50,6 +57,9 @@ export type UpdateClient = {
   readonly cancel: () => Promise<unknown>;
   readonly activeWork: () => Promise<unknown>;
   readonly restart: (despiteActiveWork: boolean) => Promise<unknown>;
+  readonly listChannels: () => Promise<unknown>;
+  /** Downloads the newest release of another channel, which a restart then puts in this app's place. Ends when the download does. */
+  readonly switchChannel: (target: string, copyCurrentData: boolean) => Promise<unknown>;
   /** Focuses the main window, which opens its update dialog. */
   readonly showUpdates: (check: boolean) => Promise<unknown>;
   readonly pluginUpdates: () => Promise<unknown>;
@@ -74,6 +84,7 @@ export function parseStatus(value: unknown): UpdateStatus {
     availableVersion: text(wire.availableVersion),
     error: text(wire.error),
     channel: text(wire.channel),
+    switchTarget: text(wire.switchTarget),
     canceled: wire.canceled === true,
     releaseUrl: text(wire.releaseUrl),
     lastCheckedAt: text(wire.lastCheckedAt),
@@ -97,6 +108,15 @@ export function parsePluginUpdates(value: unknown): PluginUpdates {
     applied: list(wire.applied, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), fromVersion: text(item.fromVersion), version: text(item.version) })),
     failed: list(wire.failed, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), message: text(item.message) })),
     blocked: list(wire.blocked, (item) => ({ pluginID: text(item.pluginID), name: text(item.name), version: text(item.version), message: text(item.message) })),
+  };
+}
+
+export function parseChannels(value: unknown): ChannelList {
+  const wire = record(value);
+  return {
+    current: text(wire.current),
+    options: list(wire.options, (item) => ({ channel: text(item.channel), status: text(item.status), desktopVersion: text(item.desktopVersion), stateExists: item.stateExists === true, stateError: text(item.stateError) })),
+    error: text(wire.error),
   };
 }
 

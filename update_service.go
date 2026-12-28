@@ -666,11 +666,15 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	// The updater now holds the target channel's release. A switch that fails leaves no release to offer: the one known
 	// before can no longer be downloaded without another check.
 	downloaded := s.offer(release)
+	// Said from here on, so that the download is shown as the other channel's.
+	s.mu.Lock()
+	s.switchTarget = target
+	s.mu.Unlock()
 	defer func() {
 		if err != nil {
 			s.mu.Lock()
 			var none availableUpdate
-			s.available, s.ready = none, false
+			s.available, s.ready, s.switchTarget = none, false, ""
 			s.mu.Unlock()
 		}
 	}()
@@ -693,9 +697,6 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 			return err
 		}
 	}
-	s.mu.Lock()
-	s.switchTarget = target
-	s.mu.Unlock()
 	return nil
 }
 

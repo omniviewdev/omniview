@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -466,6 +467,12 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	_, provider, requests := newSignedFeedFixture(t, version, "stable", root)
 	u := newTestUpdater(t, provider, "1.0.0")
 	s := &UpdateService{updater: u, provider: provider, configured: true, channel: "stable", root: root}
+	var downloading []string
+	s.emit = func(name string, data any) {
+		if status, ok := data.(UpdateStatus); ok && name == updateStatusChangedEvent && status.State == string(wailsupdater.StateDownloading) {
+			downloading = append(downloading, status.SwitchTarget)
+		}
+	}
 	list := s.ListChannels()
 	if len(list.Options) != 3 || list.Options[2].Channel != "feature-abc" || list.Options[2].DesktopVersion == "" {
 		t.Fatalf("ListChannels: %+v", list)
@@ -492,6 +499,12 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	requests.failDownload.Store(true)
 	if err := s.SwitchChannel("nightly", true); err == nil {
 		t.Fatal("failed download succeeded")
+	}
+	if got := s.Status(); got.SwitchTarget != "" || got.AvailableVersion != "" {
+		t.Fatalf("failed download left the switch: %+v", got)
+	}
+	if !slices.Equal(downloading, []string{"nightly"}) {
+		t.Fatalf("switch targets said while downloading: %q", downloading)
 	}
 	if _, err := os.Lstat(filepath.Join(home, ".omniview-nightly")); !os.IsNotExist(err) {
 		t.Fatalf("failed download left seed target: %v", err)
