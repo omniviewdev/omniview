@@ -53,7 +53,7 @@ func newGrantApprover(window *actions.Broker, asker func(context.Context) (invoc
 	return &GrantApprover{
 		questionGate: newQuestionGate(window), asker: asker,
 		watch: func(string, string, func()) func() { return func() {} },
-		about: func(context.Context, *plugin.GrantRequest) error { return nil },
+		about: func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnread },
 		wired: false,
 	}
 }

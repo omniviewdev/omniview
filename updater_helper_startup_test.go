@@ -1,11 +1,17 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdaterHelperRunsBeforeProfileResolution(t *testing.T) {
@@ -32,4 +38,27 @@ func TestUpdaterHelperRunsBeforeProfileResolution(t *testing.T) {
 	if err != nil || !strings.Contains(string(status), "missing helper target") {
 		t.Fatalf("helper status = %q, error = %v", status, err)
 	}
+}
+
+// A service that nothing was wired into refuses every restart, so no update would ever be restarted into.
+func TestMainWiresTheUpdateService(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
+	require.NoError(t, err)
+	var wired []string
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok || function.Recv != nil || function.Name.Name != "main" {
+			continue
+		}
+		for _, statement := range function.Body.List {
+			expression, isExpression := statement.(*ast.ExprStmt)
+			if !isExpression {
+				continue
+			}
+			if call, isCall := expression.X.(*ast.CallExpr); isCall && types.ExprString(call.Fun) == "update.Wire" {
+				wired = append(wired, types.ExprString(call.Args[0]))
+			}
+		}
+	}
+	require.Equal(t, []string{"updateService"}, wired, "main must call update.Wire once, on the service it registers")
 }

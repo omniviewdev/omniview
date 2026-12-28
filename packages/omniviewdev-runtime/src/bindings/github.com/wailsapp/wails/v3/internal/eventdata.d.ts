@@ -7,9 +7,6 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as main$0 from "../../../../omniviewdev/omniview/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -29,6 +26,9 @@ import type * as resource$0 from "../../../../omniviewdev/omniview/backend/pkg/p
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as settings$0 from "../../../../omniviewdev/omniview/backend/pkg/settings/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as update$0 from "../../../../omniviewdev/omniview/backend/pkg/update/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as viewdata$0 from "../../../../omniviewdev/omniview/backend/pkg/viewdata/models.js";
@@ -121,8 +121,8 @@ declare module "@wailsio/runtime" {
             "telemetry/level": telemetry$0.LevelState;
             "telemetry/ping": telemetry$0.Ping;
             "themes/changed": string;
-            "update/open": main$0.UpdateOpenRequest;
-            "update/status_changed": main$0.UpdateStatus;
+            "update/open": update$0.UpdateOpenRequest;
+            "update/status_changed": update$0.UpdateStatus;
             "viewdata/batch": viewdata$0.Batch;
             "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;

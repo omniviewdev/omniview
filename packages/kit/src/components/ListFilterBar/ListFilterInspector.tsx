@@ -1,5 +1,13 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import commandStyles from '../../shared/command.module.css';
 import { usePending } from '../../shared/pending';
 import { focusSearch } from '../../shared/entry';
@@ -10,8 +18,22 @@ import { IconButton } from '../IconButton';
 import { SearchField } from '../SearchField';
 import { FieldFace, useFieldSummary, type RefreshSelections } from './FieldSummary';
 import {
-  ADD, CLEAR, CLOSE, SEARCH, SECTION, FilterSection, expansion, focusHeading, headingFor, matchingFields, plainKey, useCapacity,
-  useFilterModel, useSelectionRefresh, type ListFilterBarField, type ListFilterBarProps,
+  ADD,
+  CLEAR,
+  CLOSE,
+  SEARCH,
+  SECTION,
+  FilterSection,
+  expansion,
+  focusHeading,
+  headingFor,
+  matchingFields,
+  plainKey,
+  useFilterModel,
+  useSelectionRefresh,
+  type ElementRef,
+  type ListFilterBarField,
+  type ListFilterBarProps,
 } from './ListFilterBar';
 import barStyles from './ListFilterBar.module.css';
 import styles from './ListFilterInspector.module.css';
@@ -43,7 +65,63 @@ const CATALOG_FOLD = 8;
 const CLEAR_ALL = 'Clear all';
 const NO_EXPANDED: ReadonlySet<string> = new Set();
 
-function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, onRemove }: {
+/**
+ * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest), and `atLeast` however narrow, which then shrink.
+ * The lane and both measures are as wide as they are whatever is drawn from the answer, so it cannot feed back.
+ */
+function useNamed(
+  lane: ElementRef<HTMLDivElement>,
+  least: ElementRef<HTMLSpanElement>,
+  more: ElementRef<HTMLSpanElement>,
+  count: number,
+  atLeast: number,
+): number {
+  const [named, setNamed] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const slots = lane.current!;
+    const chip = least.current!;
+    const overflow = more.current!;
+    const update = () => {
+      // The chip's measure is one stride: a chip and the gap after it.
+      const stride = chip.getBoundingClientRect().width;
+      if (stride > 0) {
+        const gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0;
+        const width = slots.getBoundingClientRect().width;
+        setNamed(
+          count * stride <= width + gap
+            ? count
+            : Math.max(
+                atLeast,
+                Math.floor((width - overflow.getBoundingClientRect().width) / stride),
+              ),
+        );
+      }
+    };
+
+    update();
+    // An observation comes after layout and before paint: the lane is redrawn in that same frame.
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => {
+            flushSync(update);
+          });
+    observer?.observe(slots);
+    observer?.observe(chip);
+    observer?.observe(overflow);
+    return () => observer?.disconnect();
+  }, [lane, least, more, count, atLeast]);
+  return named;
+}
+
+function ActiveChip({
+  field,
+  inspectorId,
+  refreshSelections,
+  pending,
+  onEdit,
+  onRemove,
+}: {
   readonly field: ListFilterBarField;
   readonly inspectorId: string | undefined;
   readonly refreshSelections: RefreshSelections;
@@ -52,7 +130,12 @@ function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, on
   readonly onRemove: (id: string) => void;
 }) {
   const { id, label } = field;
-  const { selection, description, descriptionId, card, recheck } = useFieldSummary(field, true, refreshSelections, inspectorId);
+  const { selection, description, descriptionId, card, recheck } = useFieldSummary(
+    field,
+    true,
+    refreshSelections,
+    inspectorId,
+  );
   const remove = `Remove ${label} filter`;
   return (
     <span className={barStyles.chip} data-ov-chip={id}>
@@ -86,7 +169,11 @@ function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, on
         }}
       >
         <FieldFace field={field} selection={selection} />
-        {descriptionId === undefined ? null : <span id={descriptionId} hidden>{description}</span>}
+        {descriptionId === undefined ? null : (
+          <span id={descriptionId} hidden>
+            {description}
+          </span>
+        )}
       </button>
       <IconButton
         data-ov-tip={remove}
@@ -105,7 +192,28 @@ function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, on
   );
 }
 
-function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active, summary, message, refreshSelections, onQuery, onToggle, onPin, onCustomize, onAdding, onRemove, onClearAll, onClose, renderEditor }: {
+function Inspector({
+  id,
+  state,
+  fields,
+  byId,
+  primary,
+  pinned,
+  pinOrder,
+  active,
+  summary,
+  message,
+  refreshSelections,
+  onQuery,
+  onToggle,
+  onPin,
+  onCustomize,
+  onAdding,
+  onRemove,
+  onClearAll,
+  onClose,
+  renderEditor,
+}: {
   readonly id: string;
   readonly state: InspectorState;
   readonly fields: readonly ListFilterBarField[];
@@ -137,7 +245,13 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
 
   const rows = useMemo(() => {
     const list: Array<
-      | { readonly kind: 'group'; readonly key: string; readonly title: string; readonly count?: number; readonly customize?: boolean }
+      | {
+          readonly kind: 'group';
+          readonly key: string;
+          readonly title: string;
+          readonly count?: number;
+          readonly customize?: boolean;
+        }
       | { readonly kind: 'field'; readonly field: ListFilterBarField }
       | { readonly kind: 'pins'; readonly matches: readonly ListFilterBarField[] }
       | { readonly kind: 'add'; readonly count: number; readonly first: string }
@@ -151,7 +265,12 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
     if (needle !== '') {
       const matches = matchingFields(fields, needle, undefined);
       if (matches.length > 0) {
-        list.push({ kind: 'group', key: 'matches', title: 'Matching fields', count: matches.length });
+        list.push({
+          kind: 'group',
+          key: 'matches',
+          title: 'Matching fields',
+          count: matches.length,
+        });
       }
 
       for (const field of matches) {
@@ -163,14 +282,23 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
 
     const conditions = active.filter((entry) => !pinned.has(entry));
     const taken = new Set([...pinOrder, ...conditions]);
-    const rest = matchingFields(fields.filter((field) => !taken.has(field.id)), '', preferred !== undefined && !taken.has(preferred.id) ? preferred : undefined);
+    const rest = matchingFields(
+      fields.filter((field) => !taken.has(field.id)),
+      '',
+      preferred !== undefined && !taken.has(preferred.id) ? preferred : undefined,
+    );
     list.push({ kind: 'group', key: 'quick', title: 'Quick filters', customize: true });
     for (const entry of pinOrder) {
       list.push({ kind: 'field', field: byId.get(entry)! });
     }
 
     if (conditions.length > 0) {
-      list.push({ kind: 'group', key: 'conditions', title: 'Conditions', count: conditions.length });
+      list.push({
+        kind: 'group',
+        key: 'conditions',
+        title: 'Conditions',
+        count: conditions.length,
+      });
       for (const entry of conditions) {
         list.push({ kind: 'field', field: byId.get(entry)! });
       }
@@ -214,7 +342,10 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
     const { key, target } = event;
     const list = body.current!;
     const headings = Array.from(list.querySelectorAll<HTMLButtonElement>(SECTION));
-    if (target === search.current?.querySelector('input') && (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter')) {
+    if (
+      target === search.current?.querySelector('input') &&
+      (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter')
+    ) {
       event.preventDefault();
       const first = key === 'ArrowUp' ? headings.at(-1) : headings.at(0);
       if (first !== undefined && (key !== 'Enter' || !event.repeat)) {
@@ -224,11 +355,19 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
           focusHeading(list, first);
         }
       }
-    } else if (target instanceof HTMLButtonElement && target.matches(SECTION) && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+    } else if (
+      target instanceof HTMLButtonElement &&
+      target.matches(SECTION) &&
+      ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)
+    ) {
       event.preventDefault();
       const index = headings.indexOf(target);
-      const next = key === 'Home' ? 0 : key === 'End' ? headings.length - 1
-        : (index + (key === 'ArrowUp' ? -1 : 1) + headings.length) % headings.length;
+      const next =
+        key === 'Home'
+          ? 0
+          : key === 'End'
+            ? headings.length - 1
+            : (index + (key === 'ArrowUp' ? -1 : 1) + headings.length) % headings.length;
       focusHeading(list, headings.at(next)!);
     }
   };
@@ -259,10 +398,14 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
     >
       <div className={styles.head}>
         <div ref={search} className={styles.find}>
-          <SearchField label={SEARCH} value={query} onValueChange={(next) => {
-            onQuery(next);
-            body.current!.scrollTop = 0;
-          }} />
+          <SearchField
+            label={SEARCH}
+            value={query}
+            onValueChange={(next) => {
+              onQuery(next);
+              body.current!.scrollTop = 0;
+            }}
+          />
         </div>
         <button
           type="button"
@@ -277,82 +420,106 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
           <Icon name="close" size={12} />
         </button>
       </div>
-      {message === undefined ? null : <p className={styles.message} role="alert">{message}</p>}
+      {message === undefined ? null : (
+        <p className={styles.message} role="alert">
+          {message}
+        </p>
+      )}
       <div ref={body} className={styles.body}>
-        {empty ? <p className={barStyles.empty} role="status">No matching filter fields</p> : null}
-        {rows.map((row) => row.kind === 'add' ? (
-          <button
-            key="add"
-            type="button"
-            tabIndex={0}
-            className={commandStyles.root}
-            data-ov-variant="ghost"
-            data-ov-size="compact"
-            data-ov-add-condition=""
-            onClick={() => {
-              onAdding(row.first);
-            }}
-          >
-            <Icon name="plus" size={12} />
-            {`Add condition · ${row.count} fields`}
-          </button>
-        ) : row.kind === 'pins' ? (
-          <div key="pins" className={styles.pins} role="group" aria-label="Quick filters">
-            {row.matches.length === 0 ? <p className={barStyles.empty} role="status">No matching filter fields</p> : null}
-            {row.matches.map((field) => (
-              <Checkbox
-                key={field.id}
-                label={field.label}
-                checked={pinned.has(field.id)}
-                onCheckedChange={() => {
-                  onPin(field.id);
-                }}
-              />
-            ))}
-          </div>
-        ) : row.kind === 'group' ? (
-          <h2 key={`group:${row.key}`} className={styles.group}>
-            <span>{row.title}{row.count === undefined ? '' : ` · ${row.count}`}</span>
-            {row.customize === true ? (
-              <button
-                type="button"
-                tabIndex={0}
-                className={commandStyles.root}
-                data-ov-variant="ghost"
-                data-ov-size="compact"
-                aria-pressed={customizing}
-                onClick={onCustomize}
-              >
-                {customizing ? 'Done' : 'Customize'}
-              </button>
-            ) : null}
-          </h2>
-        ) : (
-          <FilterSection
-            key={`field:${row.field.id}`}
-            field={row.field}
-            panelId={id}
-            pinTarget="quick"
-            pinned={pinned.has(row.field.id)}
-            expanded={expanded.has(row.field.id)}
-            refreshSelections={refreshSelections}
-            onToggle={() => {
-              onToggle(row.field.id);
-            }}
-            onPin={() => {
-              onPin(row.field.id);
-            }}
-            onRemove={onRemove}
-            renderEditor={renderEditor}
-          />
-        ))}
+        {empty ? (
+          <p className={barStyles.empty} role="status">
+            No matching filter fields
+          </p>
+        ) : null}
+        {rows.map((row) =>
+          row.kind === 'add' ? (
+            <button
+              key="add"
+              type="button"
+              tabIndex={0}
+              className={commandStyles.root}
+              data-ov-variant="ghost"
+              data-ov-size="compact"
+              data-ov-add-condition=""
+              onClick={() => {
+                onAdding(row.first);
+              }}
+            >
+              <Icon name="plus" size={12} />
+              {`Add condition · ${row.count} fields`}
+            </button>
+          ) : row.kind === 'pins' ? (
+            <div key="pins" className={styles.pins} role="group" aria-label="Quick filters">
+              {row.matches.length === 0 ? (
+                <p className={barStyles.empty} role="status">
+                  No matching filter fields
+                </p>
+              ) : null}
+              {row.matches.map((field) => (
+                <Checkbox
+                  key={field.id}
+                  label={field.label}
+                  checked={pinned.has(field.id)}
+                  onCheckedChange={() => {
+                    onPin(field.id);
+                  }}
+                />
+              ))}
+            </div>
+          ) : row.kind === 'group' ? (
+            <h2 key={`group:${row.key}`} className={styles.group}>
+              <span>
+                {row.title}
+                {row.count === undefined ? '' : ` · ${row.count}`}
+              </span>
+              {row.customize === true ? (
+                <button
+                  type="button"
+                  tabIndex={0}
+                  className={commandStyles.root}
+                  data-ov-variant="ghost"
+                  data-ov-size="compact"
+                  aria-pressed={customizing}
+                  onClick={onCustomize}
+                >
+                  {customizing ? 'Done' : 'Customize'}
+                </button>
+              ) : null}
+            </h2>
+          ) : (
+            <FilterSection
+              key={`field:${row.field.id}`}
+              field={row.field}
+              panelId={id}
+              pinTarget="quick"
+              pinned={pinned.has(row.field.id)}
+              expanded={expanded.has(row.field.id)}
+              refreshSelections={refreshSelections}
+              onToggle={() => {
+                onToggle(row.field.id);
+              }}
+              onPin={() => {
+                onPin(row.field.id);
+              }}
+              onRemove={onRemove}
+              renderEditor={renderEditor}
+            />
+          ),
+        )}
         {noPins ? <p className={styles.note}>Use Customize to pin quick filters.</p> : null}
       </div>
       {summary != null || active.length > 0 ? (
         <div className={styles.foot}>
           <span role="status">{summary}</span>
           {active.length > 0 ? (
-            <button type="button" tabIndex={0} className={commandStyles.root} data-ov-variant="ghost" data-ov-size="compact" onClick={onClearAll}>
+            <button
+              type="button"
+              tabIndex={0}
+              className={commandStyles.root}
+              data-ov-variant="ghost"
+              data-ov-size="compact"
+              onClick={onClearAll}
+            >
               {CLEAR_ALL}
             </button>
           ) : null}
@@ -368,22 +535,62 @@ function Inspector({ id, state, fields, byId, primary, pinned, pinOrder, active,
  */
 export function ListFilterInspector(props: ListFilterInspectorProps) {
   'use no memo';
-  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, onClearFields, panelMessage, pending: ownPending, end, container, summary, open, onOpen, onClose } = props;
+  const {
+    label,
+    search,
+    fields,
+    primary,
+    pinned,
+    onPinnedChange,
+    appliedOrder,
+    renderEditor,
+    onRemoveField,
+    onClear,
+    onClearFields,
+    panelMessage,
+    pending: ownPending,
+    end,
+    container,
+    summary,
+    open,
+    onOpen,
+    onClose,
+  } = props;
   const unavailable = usePending(ownPending);
   const literal = useRef<HTMLDivElement>(null);
   const facets = useRef<HTMLDivElement>(null);
-  const unit = useRef<HTMLSpanElement>(null);
+  const least = useRef<HTMLSpanElement>(null);
+  const more = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const inspectorId = useId();
   const statusId = useId();
-  const [state, setState] = useState<InspectorState>({ query: '', expanded: NO_EXPANDED, focus: { id: null }, customizing: false, adding: false });
+  const [state, setState] = useState<InspectorState>({
+    query: '',
+    expanded: NO_EXPANDED,
+    focus: { id: null },
+    customizing: false,
+    adding: false,
+  });
   const refreshSelections = useSelectionRefresh();
   const { byId, pins, applied, active } = useFilterModel(fields, pinned, appliedOrder);
   const pinOrder = useMemo(() => Array.from(pins), [pins]);
-  const capacity = useCapacity(facets, unit);
-  const shown = active.length <= capacity ? active : active.slice(0, Math.max(0, capacity - 1));
-  const hidden = active.length - shown.length;
   const visible = open && !unavailable && container !== null;
+  // Closed, one filter in force is always named; the open inspector names them all, and the lane only what fits.
+  const named = useNamed(facets, least, more, active.length, visible ? 0 : 1);
+  const shown = named < active.length ? active.slice(0, named) : active;
+  const hidden = shown.length === 0 ? 0 : active.length - shown.length;
+
+  // What has the focus in the lane. A chip or "+n" that folds away leaves it on Filter.
+  const held = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const focused = held.current;
+    if (focused !== null && !focused.isConnected) {
+      held.current = null;
+      if (focused.ownerDocument.activeElement === focused.ownerDocument.body) {
+        toggle.current?.focus({ preventScroll: true });
+      }
+    }
+  });
 
   // The collection started loading: its editors and removal controls are not available.
   useLayoutEffect(() => {
@@ -397,7 +604,13 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
       return;
     }
 
-    setState({ query: '', expanded: NO_EXPANDED, focus: { id: null }, customizing: false, adding: false });
+    setState({
+      query: '',
+      expanded: NO_EXPANDED,
+      focus: { id: null },
+      customizing: false,
+      adding: false,
+    });
     onOpen();
   };
 
@@ -410,7 +623,8 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
       ...previous,
       query: '',
       customizing: false,
-      expanded: id === null ? NO_EXPANDED : expansion(open ? previous.expanded : NO_EXPANDED, id, false),
+      expanded:
+        id === null ? NO_EXPANDED : expansion(open ? previous.expanded : NO_EXPANDED, id, false),
       focus: { id },
     }));
     onOpen();
@@ -422,7 +636,9 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
   };
 
   const removeFrom = (id: string) => {
-    const chips = Array.from(facets.current!.querySelectorAll<HTMLElement>('[data-ov-filter-field]'));
+    const chips = Array.from(
+      facets.current!.querySelectorAll<HTMLElement>('[data-ov-filter-field]'),
+    );
     const index = chips.findIndex((chip) => chip.dataset.ovFilterField === id);
     const target = chips.at(index + 1) ?? (index > 0 ? chips.at(index - 1) : undefined);
     (target ?? toggle.current)?.focus({ preventScroll: true });
@@ -433,12 +649,15 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
     <>
       <div
         {...dataAttributes(props)}
-        className={barStyles.root}
+        className={`${barStyles.root} ${styles.lane}`}
         role="group"
         aria-label={label}
         data-ov-part="list-filter-bar"
+        data-ov-open={visible ? '' : undefined}
       >
-        <div ref={literal} className={barStyles.search} data-ov-search-lane="">{search}</div>
+        <div ref={literal} className={barStyles.search} data-ov-search-lane="">
+          {search}
+        </div>
         <button
           data-ov-tip={ADD}
           ref={toggle}
@@ -467,9 +686,28 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
         >
           <Icon name="sliders-horizontal" size={12} />
           <span className={barStyles.addText}>Filter</span>
-          {applied > 0 ? <span className={styles.count} aria-hidden="true">{applied}</span> : null}
+          {/* While the inspector is open the count keeps its place at none, so that the first tick moves nothing. */}
+          {applied > 0 || visible ? (
+            <span
+              className={styles.count}
+              data-ov-none={applied === 0 ? '' : undefined}
+              aria-hidden="true"
+            >
+              {applied}
+            </span>
+          ) : null}
         </button>
-        <div ref={facets} className={`${barStyles.facets} ${styles.activeLane}`}>
+        <div
+          ref={facets}
+          className={`${barStyles.facets} ${styles.activeLane}`}
+          data-ov-floor={visible || applied === 0 ? undefined : applied === 1 ? 'chip' : 'more'}
+          onFocus={(event) => {
+            held.current = event.target;
+          }}
+          onBlur={() => {
+            held.current = null;
+          }}
+        >
           {shown.map((id) => (
             <ActiveChip
               key={id}
@@ -481,7 +719,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
               onRemove={removeFrom}
             />
           ))}
-          {hidden > 0 && capacity > 0 ? (
+          {hidden > 0 ? (
             <button
               type="button"
               tabIndex={0}
@@ -497,7 +735,14 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
               {`+${hidden}`}
             </button>
           ) : null}
-          <span ref={unit} className={barStyles.unit} aria-hidden="true" />
+          <span ref={least} className={`${barStyles.unit} ${styles.least}`} aria-hidden="true" />
+          <span
+            ref={more}
+            className={`${commandStyles.root} ${barStyles.overflow} ${styles.more}`}
+            data-ov-size="compact"
+            data-count={`+${active.length}`}
+            aria-hidden="true"
+          />
         </div>
         <div className={barStyles.clearSlot}>
           {applied === 0 ? null : (
@@ -525,53 +770,79 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
             {end}
           </div>
         )}
-        {applied === 0 ? null : <span id={statusId} hidden>{`${applied} active ${applied === 1 ? 'filter' : 'filters'}`}</span>}
+        {applied === 0 ? null : (
+          <span
+            id={statusId}
+            hidden
+          >{`${applied} active ${applied === 1 ? 'filter' : 'filters'}`}</span>
+        )}
       </div>
-      {visible ? createPortal(
-        <Inspector
-          id={inspectorId}
-          state={state}
-          fields={fields}
-          byId={byId}
-          primary={primary}
-          pinned={pins}
-          pinOrder={pinOrder}
-          active={active}
-          summary={summary}
-          message={panelMessage}
-          refreshSelections={refreshSelections}
-          onQuery={(query) => {
-            setState((previous) => ({ ...previous, query }));
-          }}
-          onToggle={(id) => {
-            setState((previous) => ({ ...previous, expanded: expansion(previous.expanded, id, true), focus: { id } }));
-          }}
-          onPin={(id) => {
-            if (!state.customizing) {
-              setState((previous) => ({ ...previous, adding: previous.adding || pins.has(id), focus: { id } }));
-            }
+      {visible
+        ? createPortal(
+            <Inspector
+              id={inspectorId}
+              state={state}
+              fields={fields}
+              byId={byId}
+              primary={primary}
+              pinned={pins}
+              pinOrder={pinOrder}
+              active={active}
+              summary={summary}
+              message={panelMessage}
+              refreshSelections={refreshSelections}
+              onQuery={(query) => {
+                setState((previous) => ({ ...previous, query }));
+              }}
+              onToggle={(id) => {
+                setState((previous) => ({
+                  ...previous,
+                  expanded: expansion(previous.expanded, id, true),
+                  focus: { id },
+                }));
+              }}
+              onPin={(id) => {
+                if (!state.customizing) {
+                  setState((previous) => ({
+                    ...previous,
+                    adding: previous.adding || pins.has(id),
+                    focus: { id },
+                  }));
+                }
 
-            onPinnedChange(pins.has(id) ? pinned.filter((entry) => entry !== id) : [...pinned, id]);
-          }}
-          onCustomize={() => {
-            setState((previous) => ({ ...previous, query: '', customizing: !previous.customizing, focus: { id: null } }));
-          }}
-          onAdding={(first) => {
-            setState((previous) => ({ ...previous, adding: true, focus: { id: first } }));
-          }}
-          onRemove={(id) => {
-            setState((previous) => ({ ...previous, adding: previous.adding || !pins.has(id), focus: { id } }));
-            onRemoveField(id);
-          }}
-          onClearAll={() => {
-            (onClearFields ?? onClear)();
-            setState((previous) => ({ ...previous, focus: { id: null } }));
-          }}
-          onClose={close}
-          renderEditor={renderEditor}
-        />,
-        container,
-      ) : null}
+                onPinnedChange(
+                  pins.has(id) ? pinned.filter((entry) => entry !== id) : [...pinned, id],
+                );
+              }}
+              onCustomize={() => {
+                setState((previous) => ({
+                  ...previous,
+                  query: '',
+                  customizing: !previous.customizing,
+                  focus: { id: null },
+                }));
+              }}
+              onAdding={(first) => {
+                setState((previous) => ({ ...previous, adding: true, focus: { id: first } }));
+              }}
+              onRemove={(id) => {
+                setState((previous) => ({
+                  ...previous,
+                  adding: previous.adding || !pins.has(id),
+                  focus: { id },
+                }));
+                onRemoveField(id);
+              }}
+              onClearAll={() => {
+                (onClearFields ?? onClear)();
+                setState((previous) => ({ ...previous, focus: { id: null } }));
+              }}
+              onClose={close}
+              renderEditor={renderEditor}
+            />,
+            container,
+          )
+        : null}
     </>
   );
 }

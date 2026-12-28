@@ -29,7 +29,11 @@ const PINS = ['state', 'node', 'labels', 'annotations'];
 const NONE: readonly string[] = [];
 type Selection = Readonly<Record<string, readonly string[]>>;
 
-function Editor({ field, selected, onChange }: {
+function Editor({
+  field,
+  selected,
+  onChange,
+}: {
   readonly field: ListFilterBarField;
   readonly selected: readonly string[];
   readonly onChange: (values: readonly string[]) => void;
@@ -44,7 +48,11 @@ function Editor({ field, selected, onChange }: {
             type="checkbox"
             checked={selected.includes(option)}
             onChange={(event) => {
-              onChange(event.target.checked ? [...selected, option] : selected.filter((value) => value !== option));
+              onChange(
+                event.target.checked
+                  ? [...selected, option]
+                  : selected.filter((value) => value !== option),
+              );
             }}
           />
           {option}
@@ -54,11 +62,19 @@ function Editor({ field, selected, onChange }: {
   );
 }
 
-function Harness({ fields = FIELDS, primary, initial = {}, pins, panelMessage }: {
+function Harness({
+  fields = FIELDS,
+  primary,
+  initial = {},
+  pins,
+  panelMessage,
+}: {
   readonly fields?: readonly ListFilterBarField[];
   readonly primary?: string | undefined;
   readonly initial?: Selection;
-  readonly pins?: { readonly ids: readonly string[]; readonly onChange: (ids: readonly string[]) => void } | undefined;
+  readonly pins?:
+    | { readonly ids: readonly string[]; readonly onChange: (ids: readonly string[]) => void }
+    | undefined;
   readonly panelMessage?: string | undefined;
 }) {
   const [text, setText] = useState('');
@@ -81,10 +97,14 @@ function Harness({ fields = FIELDS, primary, initial = {}, pins, panelMessage }:
         search={<SearchField label="Search items" value={text} onValueChange={setText} />}
         fields={fields.map((field): ListFilterBarField => {
           const values = applied[field.id];
-          return values === undefined ? field : {
-            ...field,
-            readSelection: () => ({ rules: [{ op: 'anyOf', values: values.map((label) => ({ label })) }] }),
-          };
+          return values === undefined
+            ? field
+            : {
+                ...field,
+                readSelection: () => ({
+                  rules: [{ op: 'anyOf', values: values.map((label) => ({ label })) }],
+                }),
+              };
         })}
         primary={primary}
         pinned={pins?.ids ?? pinned}
@@ -117,15 +137,20 @@ const bar = () => screen.getByRole('group', { name: 'Search and filter items' })
 const dialog = () => screen.getByRole('dialog', { name: 'Filter fields' });
 const add = () => screen.getByRole('button', { name: 'Add filter' });
 const literal = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search items' });
-const search = () => within(dialog()).getByRole<HTMLInputElement>('searchbox', { name: 'Search filter fields' });
+const search = () =>
+  within(dialog()).getByRole<HTMLInputElement>('searchbox', { name: 'Search filter fields' });
 const section = (name: string) => within(dialog()).getByRole('button', { name });
-const draft = (field: string) => within(dialog()).getByRole<HTMLInputElement>('searchbox', { name: `Draft for ${field}` });
-const row = () => Array.from(bar().querySelectorAll<HTMLButtonElement>('button[data-ov-filter-field]'));
+const draft = (field: string) =>
+  within(dialog()).getByRole<HTMLInputElement>('searchbox', { name: `Draft for ${field}` });
+const row = () =>
+  Array.from(bar().querySelectorAll<HTMLButtonElement>('button[data-ov-filter-field]'));
 const trigger = (id: string) => row().find((button) => button.dataset.ovFilterField === id)!;
 const rowIds = () => row().map((button) => button.dataset.ovFilterField);
 
 function mockFacetLane(width: number) {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+    this: HTMLElement,
+  ) {
     const isProbe = this.tagName === 'SPAN';
     const lane = isProbe ? this.parentElement : this;
     if (lane?.previousElementSibling?.getAttribute('data-ov-part') !== 'add-filter') {
@@ -166,8 +191,15 @@ describe('ListFilterBar', () => {
     row().forEach((button, index) => {
       expect(button).toBe(original[index]);
     });
-    expect(within(bar()).getAllByRole('button', { name: 'Labels tier=backend', description: /tier=backend/ })).toContain(trigger('labels'));
-    expect(within(bar()).getAllByRole('button', { name: 'Annotations managed', description: /managed/ })).toContain(trigger('annotations'));
+    expect(
+      within(bar()).getAllByRole('button', {
+        name: 'Labels tier=backend',
+        description: /tier=backend/,
+      }),
+    ).toContain(trigger('labels'));
+    expect(
+      within(bar()).getAllByRole('button', { name: 'Annotations managed', description: /managed/ }),
+    ).toContain(trigger('annotations'));
     expect(draft('Node')).toBe(node);
     expect(node.value).toBe('Worker');
 
@@ -204,7 +236,9 @@ describe('ListFilterBar', () => {
     fireEvent.click(section('Unpin Owner from toolbar'));
     expect(rowIds()).toEqual([...PINS, 'region', 'owner']);
     expect(trigger('owner')).toBe(owner);
-    expect(within(bar()).getAllByRole('button', { name: 'Owner Team A', description: /Team A/ })).toContain(trigger('owner'));
+    expect(
+      within(bar()).getAllByRole('button', { name: 'Owner Team A', description: /Team A/ }),
+    ).toContain(trigger('owner'));
     expect(within(panel).getByRole('checkbox', { name: 'Team A', checked: true })).toBeTruthy();
 
     const remove = section('Remove Owner filter');
@@ -233,7 +267,11 @@ describe('ListFilterBar', () => {
     const resize = new Set<() => void>();
     vi.stubGlobal('ResizeObserver', function ResizeObserver(callback: () => void) {
       resize.add(callback);
-      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => resize.delete(callback) };
+      return {
+        observe: () => undefined,
+        unobserve: () => undefined,
+        disconnect: () => resize.delete(callback),
+      };
     });
     render(<Harness />);
     const lane = add().nextElementSibling as HTMLElement;
@@ -247,13 +285,16 @@ describe('ListFilterBar', () => {
   });
 
   it('keeps the same visible facet when a one-slot pane remounts after unpinning an applied field', () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: HTMLElement,
+    ) {
       if (this.previousElementSibling?.getAttribute('data-ov-part') === 'add-filter') {
         return new DOMRect(0, 0, 120, 28);
       }
 
       return this.tagName === 'SPAN' && this.getAttribute('aria-hidden') === 'true'
-        ? new DOMRect(0, 0, 100, 0) : new DOMRect();
+        ? new DOMRect(0, 0, 100, 0)
+        : new DOMRect();
     });
 
     function Page() {
@@ -261,10 +302,19 @@ describe('ListFilterBar', () => {
       const [visit, setVisit] = useState(0);
       return (
         <>
-          <Harness key={visit} initial={{ state: ['Running'] }} pins={{ ids: pinned, onChange: setPinned }} />
-          <button type="button" onClick={() => {
-            setVisit((previous) => previous + 1);
-          }}>Reopen page</button>
+          <Harness
+            key={visit}
+            initial={{ state: ['Running'] }}
+            pins={{ ids: pinned, onChange: setPinned }}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setVisit((previous) => previous + 1);
+            }}
+          >
+            Reopen page
+          </button>
         </>
       );
     }
@@ -309,7 +359,9 @@ describe('ListFilterBar', () => {
     const labels = section('Labels');
     fireEvent.click(labels);
 
-    const headings = within(dialog()).getAllByRole('button', { name: /^(State|Node|Labels|Annotations)$/ });
+    const headings = within(dialog()).getAllByRole('button', {
+      name: /^(State|Node|Labels|Annotations)$/,
+    });
     expect(headings.slice(0, 2)).toEqual([section('Node'), labels]);
     expect(document.activeElement).toBe(labels);
     expect(draft('Node')).toBe(node);
@@ -317,10 +369,15 @@ describe('ListFilterBar', () => {
   });
 
   it('opens the primary field on empty discovery but keeps catalog ranking for typed discovery', () => {
-    render(<Harness primary="state" fields={[
-      { id: 'node', label: 'Node', aliases: ['source'] },
-      { id: 'state', label: 'State', aliases: ['source'] },
-    ]} />);
+    render(
+      <Harness
+        primary="state"
+        fields={[
+          { id: 'node', label: 'Node', aliases: ['source'] },
+          { id: 'state', label: 'State', aliases: ['source'] },
+        ]}
+      />,
+    );
     fireEvent.click(trigger('node'));
     fireEvent.keyDown(add(), { key: 'ArrowDown' });
     const input = search();
@@ -333,24 +390,30 @@ describe('ListFilterBar', () => {
     expect(document.activeElement).toBe(section('Node'));
   });
 
-  it.each(['catalog', 'editor'] as const)('dismisses the panel on Escape from a nonempty %s search but not during composition', (from) => {
-    render(<Harness />);
-    const opener = from === 'catalog' ? add() : trigger('node');
-    fireEvent.click(opener);
-    const input = from === 'catalog' ? search() : draft('Node');
-    fireEvent.change(input, { target: { value: 'Worker' } });
-    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
-    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
-    expect(input.value).toBe('Worker');
-    expect(dialog().contains(input)).toBe(true);
+  it.each(['catalog', 'editor'] as const)(
+    'dismisses the panel on Escape from a nonempty %s search but not during composition',
+    (from) => {
+      render(<Harness />);
+      const opener = from === 'catalog' ? add() : trigger('node');
+      fireEvent.click(opener);
+      const input = from === 'catalog' ? search() : draft('Node');
+      fireEvent.change(input, { target: { value: 'Worker' } });
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+      fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+      expect(input.value).toBe('Worker');
+      expect(dialog().contains(input)).toBe(true);
 
-    fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
-    expect(document.activeElement).toBe(opener);
-  });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    },
+  );
 
   it('finds an alias past a large catalog without interrupting composition or unmounting a different open editor', () => {
-    const filler = Array.from({ length: 64 }, (_, index) => ({ id: `extra-${index}`, label: `Extra ${index}` }));
+    const filler = Array.from({ length: 64 }, (_, index) => ({
+      id: `extra-${index}`,
+      label: `Extra ${index}`,
+    }));
     render(<Harness fields={[...filler, ...FIELDS]} />);
     fireEvent.keyDown(add(), { key: 'ArrowDown' });
     const input = search();
@@ -406,20 +469,29 @@ describe('ListFilterBar', () => {
   it('retains the open editor through a narrow fold and falls back to Filter when the opener folded', () => {
     let laneWidth = 365;
     const resize = new Set<() => void>();
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(
+      this: Element,
+    ) {
       return this === document.documentElement ? 1440 : Math.round(laneWidth / 0.8);
     });
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: HTMLElement,
+    ) {
       if (this.previousElementSibling?.getAttribute('data-ov-part') === 'add-filter') {
         return new DOMRect(0, 0, laneWidth, 28);
       }
 
       return this.tagName === 'SPAN' && this.getAttribute('aria-hidden') === 'true'
-        ? new DOMRect(0, 0, 80, 0) : new DOMRect();
+        ? new DOMRect(0, 0, 80, 0)
+        : new DOMRect();
     });
     vi.stubGlobal('ResizeObserver', function ResizeObserver(callback: () => void) {
       resize.add(callback);
-      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => resize.delete(callback) };
+      return {
+        observe: () => undefined,
+        unobserve: () => undefined,
+        disconnect: () => resize.delete(callback),
+      };
     });
 
     render(<Harness initial={{ node: ['Worker 01'] }} />);
@@ -448,7 +520,9 @@ describe('ListFilterBar', () => {
     expect(dialog()).toBe(panel);
     expect(document.activeElement).toBe(node);
     expect(node.value).toBe('Worker');
-    expect(add()).toBe(screen.getByRole('button', { name: 'Add filter', description: '1 active filter' }));
+    expect(add()).toBe(
+      screen.getByRole('button', { name: 'Add filter', description: '1 active filter' }),
+    );
     fireEvent.keyDown(node, { key: 'Escape' });
     expect(document.activeElement).toBe(add());
   });
@@ -460,7 +534,9 @@ describe('ListFilterBar', () => {
     const rowBottom = 124;
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
     vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: HTMLElement,
+    ) {
       if (this.hasAttribute('data-ov-view')) {
         return new DOMRect(paneLeft, 28, paneWidth, paneBottom - 28);
       }
@@ -486,7 +562,10 @@ describe('ListFilterBar', () => {
     );
     fireEvent.click(add());
     const panel = dialog();
-    const bounds = () => ['--_x', '--_edge', '--_width', '--_height'].map((key) => Number.parseFloat(panel.style.getPropertyValue(key)));
+    const bounds = () =>
+      ['--_x', '--_edge', '--_width', '--_height'].map((key) =>
+        Number.parseFloat(panel.style.getPropertyValue(key)),
+      );
     const original = bounds();
     const [left, top, width, height] = original as [number, number, number, number];
     expect(left).toBeGreaterThanOrEqual(paneLeft);
@@ -501,11 +580,18 @@ describe('ListFilterBar', () => {
 
   it('keeps the panel in the visible viewport and follows both viewport pan and resize', () => {
     const layoutHeight = 900;
-    const visual = Object.assign(new EventTarget(), { offsetLeft: 420, offsetTop: 100, width: 440, height: 420 });
+    const visual = Object.assign(new EventTarget(), {
+      offsetLeft: 420,
+      offsetTop: 100,
+      width: 440,
+      height: 420,
+    });
     vi.stubGlobal('visualViewport', visual);
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
     vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(layoutHeight);
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+      this: HTMLElement,
+    ) {
       if (this.dataset.ovPart === 'list-filter-bar') {
         return new DOMRect(196, 260, 990, 28);
       }
@@ -574,7 +660,9 @@ describe('ListFilterBar', () => {
     });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(input.value).toBe('');
-    expect(trigger('node')).toBe(screen.getByRole('button', { name: 'Node Worker 01', description: /Worker 01/ }));
+    expect(trigger('node')).toBe(
+      screen.getByRole('button', { name: 'Node Worker 01', description: /Worker 01/ }),
+    );
     fireEvent.change(input, { target: { value: 'core' } });
     fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
     expect(input.value).toBe('');
@@ -606,7 +694,10 @@ describe('ListFilterBar previews', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     const matches = Element.prototype.matches;
-    vi.spyOn(Element.prototype, 'matches').mockImplementation(function match(this: Element, selector) {
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function match(
+      this: Element,
+      selector,
+    ) {
       if (selector === ':focus-visible') {
         return this === document.activeElement;
       }
@@ -645,25 +736,48 @@ describe('ListFilterBar previews', () => {
     const opaque = '  A=B, x · “Y”\nNext line  ';
     const long = `Path/${'mixedCase/'.repeat(18)}end`;
     const description = 'Find items associated with these identifiers.';
-    render(previewFixture([{
-      id: 'node',
-      label: 'Node',
-      description,
-      readSelection: () => ({ rules: [{ op: 'anyOf', values: [{ label: opaque }, { label: '' }, { label: 'Empty string' }, { label: long }] }] }),
-    }]));
+    render(
+      previewFixture([
+        {
+          id: 'node',
+          label: 'Node',
+          description,
+          readSelection: () => ({
+            rules: [
+              {
+                op: 'anyOf',
+                values: [
+                  { label: opaque },
+                  { label: '' },
+                  { label: 'Empty string' },
+                  { label: long },
+                ],
+              },
+            ],
+          }),
+        },
+      ]),
+    );
     const button = screen.getByRole('button', {
       name: /^Node A=B, x · “Y”\\nNext line \+3$/,
-      description: /Find items associated with these identifiers.*4 values.*Empty string \(zero characters\).*Literal text: Empty string/s,
+      description:
+        /Find items associated with these identifiers.*4 values.*Empty string \(zero characters\).*Literal text: Empty string/s,
     });
-    expect(within(button).getByText('  A=B, x · “Y”\\nNext line  ', { normalizer: (text) => text })).toBeTruthy();
+    expect(
+      within(button).getByText('  A=B, x · “Y”\\nNext line  ', { normalizer: (text) => text }),
+    ).toBeTruthy();
     expect(within(button).getByText('+3')).toBeTruthy();
     focusForPreview(button);
     const card = within(screen.getByRole('dialog', { name: 'Node details' }));
     expect(card.getByText(description)).toBeTruthy();
     const values = within(card.getByRole('list', { name: 'Values' }));
-    expect(values.getByText(opaque, { normalizer: (text) => text }).closest('bdi')?.textContent).toBe(opaque);
+    expect(
+      values.getByText(opaque, { normalizer: (text) => text }).closest('bdi')?.textContent,
+    ).toBe(opaque);
     expect(values.getByText(long)).toBeTruthy();
-    const empties = values.getAllByText('Empty string').map((label) => within(label.closest('li')!));
+    const empties = values
+      .getAllByText('Empty string')
+      .map((label) => within(label.closest('li')!));
     expect(empties.at(0)!.getByText('Zero characters:')).toBeTruthy();
     expect(empties.at(1)!.getByText('Literal text:')).toBeTruthy();
     expect(document.activeElement).toBe(button);
@@ -672,14 +786,25 @@ describe('ListFilterBar previews', () => {
   it('selects glyphs from the literal token rather than its compact spelling', () => {
     const booleanWord = '\nYes';
     const status = 'Waiting\n';
-    render(previewFixture([{
-      id: 'state',
-      label: 'State',
-      readSelection: () => ({ rules: [{
-        op: 'anyOf',
-        values: [{ label: booleanWord, visual: { role: 'healthy' } }, { label: status, visual: { role: 'progress', queued: true } }],
-      }] }),
-    }]));
+    render(
+      previewFixture([
+        {
+          id: 'state',
+          label: 'State',
+          readSelection: () => ({
+            rules: [
+              {
+                op: 'anyOf',
+                values: [
+                  { label: booleanWord, visual: { role: 'healthy' } },
+                  { label: status, visual: { role: 'progress', queued: true } },
+                ],
+              },
+            ],
+          }),
+        },
+      ]),
+    );
     const rawText = { normalizer: (text: string) => text };
     const button = trigger('state');
     const compact = within(button).getByText('\\nYes', rawText).closest('bdi')!;
@@ -698,12 +823,30 @@ describe('ListFilterBar previews', () => {
     const field: ListFilterBarField = {
       id: 'state',
       label: 'State',
-      readSelection: () => ({ rules: [{ op: 'anyOf', values: [{
-        label: 'Failed again',
-        visual: { role: 'error', refinement: { owner: 'atlas', id: 'startup', refines: 'status-error', defaults: { dark } } },
-      }] }] }),
+      readSelection: () => ({
+        rules: [
+          {
+            op: 'anyOf',
+            values: [
+              {
+                label: 'Failed again',
+                visual: {
+                  role: 'error',
+                  refinement: {
+                    owner: 'atlas',
+                    id: 'startup',
+                    refines: 'status-error',
+                    defaults: { dark },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      }),
     };
-    const paint = (element: HTMLElement) => within(element).getByText('Failed again').style.getPropertyValue('--_status-refinement');
+    const paint = (element: HTMLElement) =>
+      within(element).getByText('Failed again').style.getPropertyValue('--_status-refinement');
     render(previewFixture([field]));
     const button = trigger('state');
     expect(paint(button)).toContain('#112233');
@@ -719,9 +862,21 @@ describe('ListFilterBar previews', () => {
     const field: ListFilterBarField = {
       id: 'plugin',
       label: 'Plugin',
-      readSelection: () => ({ rules: [{ op: 'anyOf', values: [{ label: 'Atlas', visual: { icon: 'puzzle', tone: 'teal', image } }] }] }),
+      readSelection: () => ({
+        rules: [
+          {
+            op: 'anyOf',
+            values: [{ label: 'Atlas', visual: { icon: 'puzzle', tone: 'teal', image } }],
+          },
+        ],
+      }),
     };
-    const sourceOf = (element: HTMLElement) => within(element).getByText('Atlas').closest('[data-ov-part="facet-label"]')?.querySelector('img')?.getAttribute('src');
+    const sourceOf = (element: HTMLElement) =>
+      within(element)
+        .getByText('Atlas')
+        .closest('[data-ov-part="facet-label"]')
+        ?.querySelector('img')
+        ?.getAttribute('src');
     render(previewFixture([field]));
     const button = trigger('plugin');
     expect(sourceOf(button)).toBe('/_/plugins/atlas/icon?v=1');
@@ -730,20 +885,32 @@ describe('ListFilterBar previews', () => {
     // The source now says another image: the card reads it fresh, and the chip is brought up to date with the card.
     image = '/_/plugins/atlas/icon?v=2';
     focusForPreview(button);
-    expect(sourceOf(screen.getByRole('dialog', { name: 'Plugin details' }))).toBe('/_/plugins/atlas/icon?v=2');
+    expect(sourceOf(screen.getByRole('dialog', { name: 'Plugin details' }))).toBe(
+      '/_/plugins/atlas/icon?v=2',
+    );
     expect(sourceOf(trigger('plugin'))).toBe('/_/plugins/atlas/icon?v=2');
   });
 
   it('keeps each key and condition together and opens the editor on Down from a focused preview', () => {
-    render(previewFixture([{
-      id: 'labels',
-      label: 'Labels',
-      readSelection: () => ({ rules: [
-        { key: 'owner,scope=x', op: 'present' },
-        { key: 'environment', op: 'missing' },
-        { key: 'tier', op: 'anyOf', values: [{ label: 'A=B, C', visual: { role: 'error' } }] },
-      ] }),
-    }]));
+    render(
+      previewFixture([
+        {
+          id: 'labels',
+          label: 'Labels',
+          readSelection: () => ({
+            rules: [
+              { key: 'owner,scope=x', op: 'present' },
+              { key: 'environment', op: 'missing' },
+              {
+                key: 'tier',
+                op: 'anyOf',
+                values: [{ label: 'A=B, C', visual: { role: 'error' } }],
+              },
+            ],
+          }),
+        },
+      ]),
+    );
     const name = 'Labels Present owner,scope=x +2';
     const button = screen.getByRole('button', { name, description: /3 conditions/ });
     expect(within(button).getByText('Present')).toBeTruthy();
@@ -778,13 +945,20 @@ describe('ListFilterBar previews', () => {
 
   it('refreshes the focused trigger before preview and replaces an open preview after a policy publication', () => {
     let allowed = true;
-    const publishedFields = (): readonly ListFilterBarField[] => [{
-      id: 'labels',
-      label: 'Labels',
-      readSelection: () => allowed
-        ? { rules: [{ key: 'restricted key', op: 'anyOf', values: [{ label: 'Restricted operand' }] }] }
-        : { withheld: 1 },
-    }];
+    const publishedFields = (): readonly ListFilterBarField[] => [
+      {
+        id: 'labels',
+        label: 'Labels',
+        readSelection: () =>
+          allowed
+            ? {
+                rules: [
+                  { key: 'restricted key', op: 'anyOf', values: [{ label: 'Restricted operand' }] },
+                ],
+              }
+            : { withheld: 1 },
+      },
+    ];
     const { rerender } = render(previewFixture(publishedFields()));
     const button = screen.getByRole('button', { name: 'Labels Restricted operand' });
     allowed = false;
@@ -792,7 +966,9 @@ describe('ListFilterBar previews', () => {
       button.focus();
     });
     expect(within(button).queryByText('Restricted operand')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' })).toBe(button);
+    expect(
+      screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' }),
+    ).toBe(button);
     advancePreview();
     const card = within(screen.getByRole('dialog', { name: 'Labels details' }));
     expect(card.getByText('1 selection withheld')).toBeTruthy();
@@ -807,7 +983,9 @@ describe('ListFilterBar previews', () => {
     expect(card.getByText('1 selection withheld')).toBeTruthy();
     expect(card.queryByText('restricted key')).toBeNull();
     expect(card.queryByText('Restricted operand')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' })).toBe(button);
+    expect(
+      screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' }),
+    ).toBe(button);
 
     rerender(previewFixture([]));
     expect(screen.queryByRole('dialog', { name: 'Labels details' })).toBeNull();
@@ -815,19 +993,25 @@ describe('ListFilterBar previews', () => {
 
   it('refreshes on pointer entry and removes stale operands from the trigger when a pending preview detects revocation', () => {
     let allowed = true;
-    const publishedFields = (): readonly ListFilterBarField[] => [{
-      id: 'labels',
-      label: 'Labels',
-      readSelection: () => allowed
-        ? { rules: [{ key: 'Restricted key', op: 'present' }] }
-        : { withheld: 1 },
-    }];
+    const publishedFields = (): readonly ListFilterBarField[] => [
+      {
+        id: 'labels',
+        label: 'Labels',
+        readSelection: () =>
+          allowed ? { rules: [{ key: 'Restricted key', op: 'present' }] } : { withheld: 1 },
+      },
+    ];
     const { rerender } = render(previewFixture(publishedFields()));
-    const button = screen.getByRole('button', { name: 'Labels Present Restricted key', description: /Restricted key/ });
+    const button = screen.getByRole('button', {
+      name: 'Labels Present Restricted key',
+      description: /Restricted key/,
+    });
     allowed = false;
     fireEvent.pointerOver(button, { pointerType: 'mouse' });
     expect(within(button).queryByText('Restricted key')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' })).toBe(button);
+    expect(
+      screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' }),
+    ).toBe(button);
     fireEvent.pointerOut(button);
 
     allowed = true;
@@ -840,64 +1024,85 @@ describe('ListFilterBar previews', () => {
     expect(card.getByText('1 selection withheld')).toBeTruthy();
     expect(card.queryByText('Restricted key')).toBeNull();
     expect(within(button).queryByText('Restricted key')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' })).toBe(button);
+    expect(
+      screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' }),
+    ).toBe(button);
   });
 
-  it.each(['focus', 'pointer', 'delayed preview'] as const)('retires a withdrawn rule on %s while other rules stay readable', (entry) => {
-    let keys = ['Restricted key', 'Public key'];
-    render(previewFixture([{
-      id: 'labels',
-      label: 'Labels',
-      readSelection: () => ({ rules: keys.map((key) => ({ key, op: 'present' })) }),
-    }]));
-    const button = screen.getByRole('button', { name: 'Labels Present Restricted key +1', description: /Restricted key/ });
-
-    if (entry === 'delayed preview') {
-      fireEvent.pointerOver(button, { pointerType: 'mouse' });
-    }
-
-    keys = ['Public key'];
-    if (entry === 'focus') {
-      act(() => {
-        button.focus();
+  it.each(['focus', 'pointer', 'delayed preview'] as const)(
+    'retires a withdrawn rule on %s while other rules stay readable',
+    (entry) => {
+      let keys = ['Restricted key', 'Public key'];
+      render(
+        previewFixture([
+          {
+            id: 'labels',
+            label: 'Labels',
+            readSelection: () => ({ rules: keys.map((key) => ({ key, op: 'present' })) }),
+          },
+        ]),
+      );
+      const button = screen.getByRole('button', {
+        name: 'Labels Present Restricted key +1',
+        description: /Restricted key/,
       });
-    } else if (entry === 'pointer') {
-      fireEvent.pointerOver(button, { pointerType: 'mouse' });
-    }
 
-    const readable = { name: 'Labels Present Public key', description: 'Key Literal text: Public key. Present' };
-    if (entry !== 'delayed preview') {
+      if (entry === 'delayed preview') {
+        fireEvent.pointerOver(button, { pointerType: 'mouse' });
+      }
+
+      keys = ['Public key'];
+      if (entry === 'focus') {
+        act(() => {
+          button.focus();
+        });
+      } else if (entry === 'pointer') {
+        fireEvent.pointerOver(button, { pointerType: 'mouse' });
+      }
+
+      const readable = {
+        name: 'Labels Present Public key',
+        description: 'Key Literal text: Public key. Present',
+      };
+      if (entry !== 'delayed preview') {
+        expect(screen.getByRole('button', readable)).toBe(button);
+      }
+
+      advancePreview();
       expect(screen.getByRole('button', readable)).toBe(button);
-    }
-
-    advancePreview();
-    expect(screen.getByRole('button', readable)).toBe(button);
-    const card = within(screen.getByRole('dialog', { name: 'Labels details' }));
-    expect(card.getByText('Public key')).toBeTruthy();
-    expect(card.queryByText('Restricted key')).toBeNull();
-  });
+      const card = within(screen.getByRole('dialog', { name: 'Labels details' }));
+      expect(card.getByText('Public key')).toBeTruthy();
+      expect(card.queryByText('Restricted key')).toBeNull();
+    },
+  );
 
   it('retires prior results when focus observes a denied read that a later render cannot repeat', () => {
-    const read = vi.fn<NonNullable<ListFilterBarField['readSelection']>>().mockReturnValue({
-      rules: [{ key: 'Previously readable key', op: 'present' }],
-    });
+    const read = vi
+      .fn<NonNullable<ListFilterBarField['readSelection']>>()
+      .mockReturnValue({ rules: [{ key: 'Previously readable key', op: 'present' }] });
     function Owner() {
       const [actionAvailable, setActionAvailable] = useState(true);
       return (
         <>
-          <Harness fields={[{
-            id: 'labels',
-            label: 'Labels',
-            readSelection: () => {
-              const result = read();
-              return 'withheld' in result ? {
-                ...result,
-                onWithheld: () => {
-                  setActionAvailable(false);
+          <Harness
+            fields={[
+              {
+                id: 'labels',
+                label: 'Labels',
+                readSelection: () => {
+                  const result = read();
+                  return 'withheld' in result
+                    ? {
+                        ...result,
+                        onWithheld: () => {
+                          setActionAvailable(false);
+                        },
+                      }
+                    : result;
                 },
-              } : result;
-            },
-          }]} />
+              },
+            ]}
+          />
           {actionAvailable ? <button type="button">Act on prior result</button> : null}
         </>
       );
@@ -912,32 +1117,47 @@ describe('ListFilterBar previews', () => {
     expect(screen.queryByRole('button', { name: 'Act on prior result' })).toBeNull();
   });
 
-  it.each(['section', 'toolbar'] as const)('keeps drafts when pressing inside its %s preview, but not an unrelated preview', (source) => {
-    render(
-      <HoverCardHost render={() => ({ label: 'Other details', content: <p>Unrelated text</p> })}>
-        <Harness fields={[
-          { id: 'node', label: 'Node' },
-          { id: 'labels', label: 'Labels', readSelection: () => ({ rules: [{ key: 'owner', op: 'present' }] }) },
-        ]} />
-        <button type="button" {...hoverCard('outside')}>Outside preview</button>
-      </HoverCardHost>,
-    );
-    fireEvent.click(add());
-    fireEvent.click(section('Node'));
-    const node = draft('Node');
-    fireEvent.change(node, { target: { value: 'Keep this draft' } });
-    focusForPreview(source === 'section' ? section('Labels Present owner') : trigger('labels'));
-    const card = screen.getByRole('dialog', { name: 'Labels details' });
-    fireEvent.pointerDown(within(card).getByText('owner'));
-    fireEvent.pointerDown(card);
-    expect(draft('Node')).toBe(node);
-    expect(node.value).toBe('Keep this draft');
+  it.each(['section', 'toolbar'] as const)(
+    'keeps drafts when pressing inside its %s preview, but not an unrelated preview',
+    (source) => {
+      render(
+        <HoverCardHost render={() => ({ label: 'Other details', content: <p>Unrelated text</p> })}>
+          <Harness
+            fields={[
+              { id: 'node', label: 'Node' },
+              {
+                id: 'labels',
+                label: 'Labels',
+                readSelection: () => ({ rules: [{ key: 'owner', op: 'present' }] }),
+              },
+            ]}
+          />
+          <button type="button" {...hoverCard('outside')}>
+            Outside preview
+          </button>
+        </HoverCardHost>,
+      );
+      fireEvent.click(add());
+      fireEvent.click(section('Node'));
+      const node = draft('Node');
+      fireEvent.change(node, { target: { value: 'Keep this draft' } });
+      focusForPreview(source === 'section' ? section('Labels Present owner') : trigger('labels'));
+      const card = screen.getByRole('dialog', { name: 'Labels details' });
+      fireEvent.pointerDown(within(card).getByText('owner'));
+      fireEvent.pointerDown(card);
+      expect(draft('Node')).toBe(node);
+      expect(node.value).toBe('Keep this draft');
 
-    fireEvent.pointerOver(screen.getByRole('button', { name: 'Outside preview' }), { pointerType: 'mouse' });
-    advancePreview();
-    fireEvent.pointerDown(within(screen.getByRole('dialog', { name: 'Other details' })).getByText('Unrelated text'));
-    expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
-  });
+      fireEvent.pointerOver(screen.getByRole('button', { name: 'Outside preview' }), {
+        pointerType: 'mouse',
+      });
+      advancePreview();
+      fireEvent.pointerDown(
+        within(screen.getByRole('dialog', { name: 'Other details' })).getByText('Unrelated text'),
+      );
+      expect(screen.queryByRole('dialog', { name: 'Filter fields' })).toBeNull();
+    },
+  );
 
   it('discloses clipped plain field names without adding a tooltip under a rich preview', () => {
     const plain = 'A long plain field label';
@@ -945,14 +1165,18 @@ describe('ListFilterBar previews', () => {
     render(
       <HoverCardHost>
         <TooltipHost />
-        <Harness fields={[
-          { id: 'node', label: plain },
-          { id: 'state', label: rich, description: 'Full description' },
-        ]} />
+        <Harness
+          fields={[
+            { id: 'node', label: plain },
+            { id: 'state', label: rich, description: 'Full description' },
+          ]}
+        />
       </HoverCardHost>,
     );
     const clipped = (label: string) => {
-      const text = within(screen.getByRole('button', { name: label })).getByText(label).parentElement!;
+      const text = within(screen.getByRole('button', { name: label })).getByText(
+        label,
+      ).parentElement!;
       text.style.overflow = 'hidden';
       Object.defineProperties(text, { clientWidth: { value: 40 }, scrollWidth: { value: 180 } });
       return text;
@@ -966,66 +1190,113 @@ describe('ListFilterBar previews', () => {
     fireEvent.pointerOut(plainTrigger);
     fireEvent.pointerOver(richTrigger, { pointerType: 'mouse' });
     advancePreview();
-    expect(within(screen.getByRole('dialog', { name: `${rich} details` })).getByText('Full description')).toBeTruthy();
+    expect(
+      within(screen.getByRole('dialog', { name: `${rich} details` })).getByText('Full description'),
+    ).toBeTruthy();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
 
 const EXAMPLE_MATRIX = [
-  { name: 'Default', lane: 208, facets: ['State', 'Node'], state: 'State', applied: 0, failed: false },
-  { name: 'WithEnd', lane: 208, facets: ['State', 'Node'], state: 'State', applied: 0, failed: false },
+  {
+    name: 'Default',
+    lane: 208,
+    facets: ['State', 'Node'],
+    state: 'State',
+    applied: 0,
+    failed: false,
+  },
+  {
+    name: 'WithEnd',
+    lane: 208,
+    facets: ['State', 'Node'],
+    state: 'State',
+    applied: 0,
+    failed: false,
+  },
   { name: 'NarrowApplied', lane: 48, facets: [], state: 'State Failed', applied: 2, failed: true },
-  { name: 'LoadedOnly', lane: 208, facets: ['State Running +1', 'Node'], state: 'State Running +1', applied: 1, failed: true },
+  {
+    name: 'LoadedOnly',
+    lane: 208,
+    facets: ['State Running +1', 'Node'],
+    state: 'State Running +1',
+    applied: 1,
+    failed: true,
+  },
 ] as const;
 
 const INSPECTOR_EXAMPLES = ['Inspector', 'InspectorCollapsed', 'InspectorPending'] as const;
 
 describe('ListFilterBar examples: the a11y matrix', () => {
   it('has one row for every example', () => {
-    expect([...EXAMPLE_MATRIX.map(({ name }) => name), 'Pending', ...INSPECTOR_EXAMPLES].sort()).toEqual(Object.keys(examples).sort());
+    expect(
+      [...EXAMPLE_MATRIX.map(({ name }) => name), 'Pending', ...INSPECTOR_EXAMPLES].sort(),
+    ).toEqual(Object.keys(examples).sort());
   });
 
-  it.each(INSPECTOR_EXAMPLES)('%s: exposes the dock and its controls to assistive technology', async (name) => {
-    mockFacetLane(name === 'InspectorCollapsed' ? 120 : 420);
-    const Example = examples[name];
-    const { container } = render(<Example />);
-    const toggle = within(bar()).getByRole('button', { name: 'Add filter' });
-    if (name === 'InspectorPending') {
-      expect(toggle.getAttribute('aria-disabled')).toBe('true');
-    } else if (name === 'InspectorCollapsed') {
-      expect(toggle.hasAttribute('aria-controls')).toBe(false);
-      expect(within(bar()).getByRole('button', { name: /more active filters/ })).toBeTruthy();
-    } else {
-      expect(toggle.getAttribute('aria-controls')).toBe(dialog().id);
+  it.each(INSPECTOR_EXAMPLES)(
+    '%s: exposes the dock and its controls to assistive technology',
+    async (name) => {
+      mockFacetLane(name === 'InspectorCollapsed' ? 120 : 420);
+      const Example = examples[name];
+      const { container } = render(<Example />);
+      const toggle = within(bar()).getByRole('button', { name: 'Add filter' });
+      if (name === 'InspectorPending') {
+        expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      } else if (name === 'InspectorCollapsed') {
+        expect(toggle.hasAttribute('aria-controls')).toBe(false);
+        expect(within(bar()).getByRole('button', { name: /more active filters/ })).toBeTruthy();
+      } else {
+        expect(toggle.getAttribute('aria-controls')).toBe(dialog().id);
+        fireEvent.keyDown(search(), { key: 'Enter' });
+        expect(
+          within(dialog()).getByRole('checkbox', { name: 'Failed', checked: true }),
+        ).toBeTruthy();
+      }
+
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(result.violations.map(({ id }) => id)).toEqual([]);
+    },
+  );
+
+  it.each(EXAMPLE_MATRIX)(
+    '$name: names filters and gives keyboard access to choices',
+    async ({ name, lane, facets, state, applied, failed }) => {
+      mockFacetLane(lane);
+      const Example = examples[name];
+      const { container } = render(<Example />);
+      expect(literal().tabIndex).toBe(0);
+      expect(row()).toEqual(
+        facets.map((label) => within(bar()).getByRole('button', { name: label, expanded: false })),
+      );
+      const filter = within(bar()).getByRole('button', {
+        name: 'Add filter',
+        expanded: false,
+        ...(applied === 0
+          ? {}
+          : { description: `${applied} active ${applied === 1 ? 'filter' : 'filters'}` }),
+      });
+      fireEvent.keyDown(filter, { key: 'ArrowDown' });
+      expect(filter.getAttribute('aria-controls')).toBe(dialog().id);
+      expect(document.activeElement).toBe(search());
       fireEvent.keyDown(search(), { key: 'Enter' });
-      expect(within(dialog()).getByRole('checkbox', { name: 'Failed', checked: true })).toBeTruthy();
-    }
+      expect(document.activeElement).toBe(section(state));
+      expect(
+        within(dialog()).getByRole('checkbox', { name: 'Failed', checked: failed }).tabIndex,
+      ).toBe(0);
 
-    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-    expect(result.violations.map(({ id }) => id)).toEqual([]);
-  });
-
-  it.each(EXAMPLE_MATRIX)('$name: names filters and gives keyboard access to choices', async ({ name, lane, facets, state, applied, failed }) => {
-    mockFacetLane(lane);
-    const Example = examples[name];
-    const { container } = render(<Example />);
-    expect(literal().tabIndex).toBe(0);
-    expect(row()).toEqual(facets.map((label) => within(bar()).getByRole('button', { name: label, expanded: false })));
-    const filter = within(bar()).getByRole('button', {
-      name: 'Add filter',
-      expanded: false,
-      ...(applied === 0 ? {} : { description: `${applied} active ${applied === 1 ? 'filter' : 'filters'}` }),
-    });
-    fireEvent.keyDown(filter, { key: 'ArrowDown' });
-    expect(filter.getAttribute('aria-controls')).toBe(dialog().id);
-    expect(document.activeElement).toBe(search());
-    fireEvent.keyDown(search(), { key: 'Enter' });
-    expect(document.activeElement).toBe(section(state));
-    expect(within(dialog()).getByRole('checkbox', { name: 'Failed', checked: failed }).tabIndex).toBe(0);
-
-    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-    expect(result.violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
-  });
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 it('keeps a selected loaded count when the draft narrows suggestions', () => {
@@ -1034,7 +1305,9 @@ it('keeps a selected loaded count when the draft narrows suggestions', () => {
   const editor = within(dialog());
   fireEvent.click(editor.getByRole('checkbox', { name: 'worker-01' }));
   expect(editor.getByRole('checkbox', { name: 'worker-02', checked: false })).toBeTruthy();
-  fireEvent.change(editor.getByRole('searchbox', { name: 'Search node values' }), { target: { value: 'zz' } });
+  fireEvent.change(editor.getByRole('searchbox', { name: 'Search node values' }), {
+    target: { value: 'zz' },
+  });
   expect(editor.queryByRole('checkbox', { name: 'worker-02' })).toBeNull();
   const selected = editor.getByRole('checkbox', { name: 'worker-01', checked: true });
   expect(within(selected.closest('label')!.parentElement!).getByText('2 loaded')).toBeTruthy();
@@ -1044,7 +1317,14 @@ describe('a pending bar', () => {
   const pendingBar = (pending: boolean) => (
     <ListFilterBar
       label="Search and filter items"
-      search={<SearchField label="Search items" value="" onValueChange={() => undefined} pending={pending} />}
+      search={
+        <SearchField
+          label="Search items"
+          value=""
+          onValueChange={() => undefined}
+          pending={pending}
+        />
+      }
       fields={FIELDS}
       pinned={PINS}
       onPinnedChange={() => undefined}
@@ -1063,7 +1343,9 @@ describe('a pending bar', () => {
     expect(add.tabIndex).toBe(0);
     fireEvent.click(add);
     fireEvent.keyDown(add, { key: 'ArrowDown' });
-    const facet = screen.getAllByRole('button').find((button) => button.hasAttribute('data-ov-filter-field'))!;
+    const facet = screen
+      .getAllByRole('button')
+      .find((button) => button.hasAttribute('data-ov-filter-field'))!;
     expect(facet.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(facet);
     fireEvent.keyDown(facet, { key: 'ArrowDown' });
@@ -1086,7 +1368,18 @@ it('is pending inside a DataView that is loading, with no prop, and opens its pa
   const view = (state: 'loading' | 'ready') => (
     <DataView
       label="Items"
-      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={() => undefined} onClear={() => undefined} />}
+      toolbar={
+        <ListFilterBar
+          label="Search and filter items"
+          search={<SearchField label="Search items" value="" onValueChange={() => undefined} />}
+          fields={FIELDS}
+          pinned={PINS}
+          onPinnedChange={() => undefined}
+          renderEditor={() => <div>editor</div>}
+          onRemoveField={() => undefined}
+          onClear={() => undefined}
+        />
+      }
       table={{ rows: [], getRowKey: () => '', columns: [] }}
       footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
       state={{ kind: state }}
@@ -1110,7 +1403,27 @@ it('dismisses an open panel when the collection starts loading, and removes or c
   const bar = (state: 'loading' | 'ready') => (
     <DataView
       label="Items"
-      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS.map((field) => field.id === 'state' ? { ...field, readSelection: () => ({ rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }] }) } : field)} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={onRemove} onClear={onClear} />}
+      toolbar={
+        <ListFilterBar
+          label="Search and filter items"
+          search={<SearchField label="Search items" value="" onValueChange={() => undefined} />}
+          fields={FIELDS.map((field) =>
+            field.id === 'state'
+              ? {
+                  ...field,
+                  readSelection: () => ({
+                    rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }],
+                  }),
+                }
+              : field,
+          )}
+          pinned={PINS}
+          onPinnedChange={() => undefined}
+          renderEditor={() => <div>editor</div>}
+          onRemoveField={onRemove}
+          onClear={onClear}
+        />
+      }
       table={{ rows: [], getRowKey: () => '', columns: [] }}
       footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
       state={{ kind: state }}
@@ -1121,7 +1434,9 @@ it('dismisses an open panel when the collection starts loading, and removes or c
   expect(screen.getByRole('dialog')).toBeTruthy();
   rerender(bar('loading'));
   expect(screen.queryByRole('dialog')).toBeNull();
-  const facet = screen.getAllByRole('button').find((button) => button.getAttribute('data-ov-filter-field') === 'state')!;
+  const facet = screen
+    .getAllByRole('button')
+    .find((button) => button.getAttribute('data-ov-filter-field') === 'state')!;
   fireEvent.keyDown(facet, { key: 'Delete' });
   fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
   expect(onRemove).not.toHaveBeenCalled();
@@ -1134,6 +1449,10 @@ it('dismisses an open panel when the collection starts loading, and removes or c
 it('draws the Pending example with its filters unavailable and its search editable', () => {
   mockFacetLane(300);
   render(<examples.Pending />);
-  expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
-  expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('aria-busy')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe(
+    'true',
+  );
+  expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('aria-busy')).toBe(
+    'true',
+  );
 });

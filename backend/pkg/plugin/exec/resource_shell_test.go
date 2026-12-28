@@ -179,7 +179,7 @@ func newShellTest(t *testing.T) *shellTest {
 	f.ctrl.resourceClient = r
 	f.ctrl.startTerminals(t.Context())
 	f.ctrl.handlerMap[fixturePlugin] = map[string]sdkexec.Handler{"thing": {
-		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}},
+		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}, LabelSelector: "target"},
 	}}
 	streamCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
