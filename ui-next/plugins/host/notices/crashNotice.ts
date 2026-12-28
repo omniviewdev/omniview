@@ -9,20 +9,44 @@ import type { NoticesStore } from '../../../shell';
 // Several reports are one notice with a count. Review and Report a problem open the report window on the crash tab with the newest report preselected. Send sends the summary only. The notice has no text of a report.
 
 export const CRASH_NOTICES = {
-  quit: { title: 'Omniview quit unexpectedly last time.', report: 'Report a problem…', dismiss: 'Dismiss', key: 'crash/quit' },
-  ask: { title: 'Omniview quit unexpectedly. Send a crash report?', review: 'Review…', send: 'Send', skip: 'Don’t send', key: 'crash/ask' },
+  quit: {
+    title: 'Omniview quit unexpectedly last time.',
+    report: 'Report a problem…',
+    dismiss: 'Dismiss',
+    key: 'crash/quit',
+  },
+  ask: {
+    title: 'Omniview quit unexpectedly. Send a crash report?',
+    review: 'Review…',
+    send: 'Send',
+    skip: 'Don’t send',
+    key: 'crash/ask',
+  },
   loop: {
     title: 'Omniview keeps quitting unexpectedly',
-    detail: 'It stopped three times within minutes of starting. Starting without plugins helps tell if one of them is the cause.',
+    detail:
+      'It stopped three times within minutes of starting. Starting without plugins helps tell if one of them is the cause.',
     safe: 'Start without plugins',
     report: 'Report a problem…',
     dismiss: 'Dismiss',
     key: 'crash/loop',
   },
   sent: { title: 'Crash report sent. Thank you.', key: 'crash/sent' },
-  kept: { title: 'The crash report is kept for now.', detail: 'Omniview offers to send it again the next time it starts.', key: 'crash/kept' },
-  failed: { title: 'The crash report could not be sent.', detail: 'Omniview kept it.', key: 'crash/failed' },
-  safeNext: { title: 'Omniview starts without plugins next time.', detail: 'Plugins come back the launch after.', key: 'crash/safe-next' },
+  kept: {
+    title: 'The crash report is kept for now.',
+    detail: 'Omniview offers to send it again the next time it starts.',
+    key: 'crash/kept',
+  },
+  failed: {
+    title: 'The crash report could not be sent.',
+    detail: 'Omniview kept it.',
+    key: 'crash/failed',
+  },
+  safeNext: {
+    title: 'Omniview starts without plugins next time.',
+    detail: 'Plugins come back the launch after.',
+    key: 'crash/safe-next',
+  },
 } as const;
 
 /** What the host says: the kind, how many reports, and their ids, newest first. */
@@ -65,8 +89,14 @@ export function crashNoticeOf(data: unknown): CrashNoticeData | undefined {
     return undefined;
   }
 
-  const list = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : [];
-  return { kind, count: typeof count === 'number' && count > 0 ? Math.floor(count) : Math.max(list.length, 1), ids: list };
+  const list = Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === 'string' && id !== '')
+    : [];
+  return {
+    kind,
+    count: typeof count === 'number' && count > 0 ? Math.floor(count) : Math.max(list.length, 1),
+    ids: list,
+  };
 }
 
 /** "3 crash reports", or "a crash report". */
@@ -112,7 +142,13 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
   const reportAction = { id: 'report', label: CRASH_NOTICES.quit.report, run: open };
 
   function fail(): void {
-    say({ title: CRASH_NOTICES.failed.title, detail: CRASH_NOTICES.failed.detail, severity: 'warning', key: CRASH_NOTICES.failed.key, actions: [reportAction] });
+    say({
+      title: CRASH_NOTICES.failed.title,
+      detail: CRASH_NOTICES.failed.detail,
+      severity: 'warning',
+      key: CRASH_NOTICES.failed.key,
+      actions: [reportAction],
+    });
   }
 
   if (notice.kind === 'quit') {
@@ -123,42 +159,78 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
       initiator: 'system',
       key: CRASH_NOTICES.quit.key,
       actions: [
-        { id: 'report', label: CRASH_NOTICES.quit.report, primary: true, run: () => {
-          open();
-          handle.dismiss();
-        } },
-        { id: 'dismiss', label: CRASH_NOTICES.quit.dismiss, run: () => {
-          host.dismiss(notice.ids).catch(fail);
-          handle.dismiss();
-        } },
+        {
+          id: 'report',
+          label: CRASH_NOTICES.quit.report,
+          primary: true,
+          run: () => {
+            open();
+            handle.dismiss();
+          },
+        },
+        {
+          id: 'dismiss',
+          label: CRASH_NOTICES.quit.dismiss,
+          run: () => {
+            host.dismiss(notice.ids).catch(fail);
+            handle.dismiss();
+          },
+        },
       ],
     });
   } else if (notice.kind === 'ask') {
     const handle = notices.notify({
-      title: notice.count > 1 ? `Omniview quit unexpectedly. Send ${reports(notice.count)}?` : CRASH_NOTICES.ask.title,
-      detail: 'Only a short technical summary is sent, with the ID of this installation. It has no crash text and no text of your work.',
+      title:
+        notice.count > 1
+          ? `Omniview quit unexpectedly. Send ${reports(notice.count)}?`
+          : CRASH_NOTICES.ask.title,
+      detail:
+        'Only a short technical summary is sent, with the ID of this installation. It has no crash text and no text of your work.',
       severity: 'warning',
       initiator: 'system',
       key: CRASH_NOTICES.ask.key,
       actions: [
-        { id: 'review', label: CRASH_NOTICES.ask.review, primary: true, run: () => {
-          open();
-          handle.dismiss();
-        } },
-        { id: 'send', label: CRASH_NOTICES.ask.send, run: () => {
-          handle.dismiss();
-          host.send(notice.ids).then((result) => {
-            if (result.sent + result.coalesced > 0) {
-              say({ title: CRASH_NOTICES.sent.title, severity: 'success', key: CRASH_NOTICES.sent.key });
-            } else {
-              say({ title: CRASH_NOTICES.kept.title, detail: CRASH_NOTICES.kept.detail, severity: 'info', key: CRASH_NOTICES.kept.key, actions: [reportAction] });
-            }
-          }, fail);
-        } },
-        { id: 'skip', label: CRASH_NOTICES.ask.skip, run: () => {
-          host.dismiss(notice.ids).catch(fail);
-          handle.dismiss();
-        } },
+        {
+          id: 'review',
+          label: CRASH_NOTICES.ask.review,
+          primary: true,
+          run: () => {
+            open();
+            handle.dismiss();
+          },
+        },
+        {
+          id: 'send',
+          label: CRASH_NOTICES.ask.send,
+          run: () => {
+            handle.dismiss();
+            host.send(notice.ids).then((result) => {
+              if (result.sent + result.coalesced > 0) {
+                say({
+                  title: CRASH_NOTICES.sent.title,
+                  severity: 'success',
+                  key: CRASH_NOTICES.sent.key,
+                });
+              } else {
+                say({
+                  title: CRASH_NOTICES.kept.title,
+                  detail: CRASH_NOTICES.kept.detail,
+                  severity: 'info',
+                  key: CRASH_NOTICES.kept.key,
+                  actions: [reportAction],
+                });
+              }
+            }, fail);
+          },
+        },
+        {
+          id: 'skip',
+          label: CRASH_NOTICES.ask.skip,
+          run: () => {
+            host.dismiss(notice.ids).catch(fail);
+            handle.dismiss();
+          },
+        },
       ],
     });
   } else {
@@ -169,20 +241,38 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
       initiator: 'system',
       key: CRASH_NOTICES.loop.key,
       actions: [
-        { id: 'safe', label: CRASH_NOTICES.loop.safe, primary: true, run: () => {
-          host.startWithoutPlugins().then(() => {
-            say({ title: CRASH_NOTICES.safeNext.title, detail: CRASH_NOTICES.safeNext.detail, severity: 'info', key: CRASH_NOTICES.safeNext.key });
-          }, fail);
-          handle.dismiss();
-        } },
-        { id: 'report', label: CRASH_NOTICES.loop.report, run: () => {
-          open();
-          handle.dismiss();
-        } },
-        { id: 'dismiss', label: CRASH_NOTICES.loop.dismiss, run: () => {
-          host.acknowledge().catch(fail);
-          handle.dismiss();
-        } },
+        {
+          id: 'safe',
+          label: CRASH_NOTICES.loop.safe,
+          primary: true,
+          run: () => {
+            host.startWithoutPlugins().then(() => {
+              say({
+                title: CRASH_NOTICES.safeNext.title,
+                detail: CRASH_NOTICES.safeNext.detail,
+                severity: 'info',
+                key: CRASH_NOTICES.safeNext.key,
+              });
+            }, fail);
+            handle.dismiss();
+          },
+        },
+        {
+          id: 'report',
+          label: CRASH_NOTICES.loop.report,
+          run: () => {
+            open();
+            handle.dismiss();
+          },
+        },
+        {
+          id: 'dismiss',
+          label: CRASH_NOTICES.loop.dismiss,
+          run: () => {
+            host.acknowledge().catch(fail);
+            handle.dismiss();
+          },
+        },
       ],
     });
   }

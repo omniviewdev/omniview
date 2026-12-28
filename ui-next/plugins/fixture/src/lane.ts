@@ -8,5 +8,12 @@ import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 export function laneOf(connection: string | undefined): readonly ShellScopeFace[] {
   return connection === undefined
     ? [{ label: 'Scope', icon: 'server', text: 'none' }]
-    : [{ label: 'Connection', icon: 'server', text: connection.replace(/-[0-9a-f]{10}$/, ''), role: 'connection' }];
+    : [
+        {
+          label: 'Connection',
+          icon: 'server',
+          text: connection.replace(/-[0-9a-f]{10}$/, ''),
+          role: 'connection',
+        },
+      ];
 }

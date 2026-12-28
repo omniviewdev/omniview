@@ -15,8 +15,19 @@ vi.mock('./graphReads', async (original) => {
 });
 
 it('loads the reads again after a load that failed', async () => {
-  const catalog = vi.fn<PageGraphSource['reads']['catalog']>(() => Object.assign(Promise.resolve({} as never), { cancel: () => undefined }) as Cancellable<never>);
-  const graph = pageGraphsOf({ reads: { catalog } as unknown as PageGraphSource['reads'], authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() } }, () => ({ ok: true }))('acme');
+  const catalog = vi.fn<PageGraphSource['reads']['catalog']>(
+    () =>
+      Object.assign(Promise.resolve({} as never), {
+        cancel: () => undefined,
+      }) as Cancellable<never>,
+  );
+  const graph = pageGraphsOf(
+    {
+      reads: { catalog } as unknown as PageGraphSource['reads'],
+      authority: { resolve: vi.fn<PageGraphSource['authority']['resolve']>() },
+    },
+    () => ({ ok: true }),
+  )('acme');
   const request = { target: { pluginID: 'acme', route: { connection: 'north' } } };
 
   await expect(graph.catalog(request)).rejects.toThrow();

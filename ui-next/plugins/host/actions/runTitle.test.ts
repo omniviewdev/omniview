@@ -8,17 +8,42 @@ const PLUGIN = 'example';
 const target: ActionTargetV1 = {
   pluginID: PLUGIN,
   route: { connection: 'a' },
-  reference: { address: { provider: PLUGIN, authority: 'one', type: 'widget', scope: [], id: 'one' } },
+  reference: {
+    address: { provider: PLUGIN, authority: 'one', type: 'widget', scope: [], id: 'one' },
+  },
 };
 
-function descriptor(id: string, label: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor {
-  return { id, label, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write', ...patch };
+function descriptor(
+  id: string,
+  label: string,
+  patch: Partial<ActionDescriptor> = {},
+): ActionDescriptor {
+  return {
+    id,
+    label,
+    description: '',
+    icon: '',
+    scope: 'instance',
+    streaming: false,
+    effect: 'write',
+    ...patch,
+  };
 }
 
-const run = (actionID: string, role: TitledRun['role'] = 'target'): TitledRun => ({ actionID, role });
+const run = (actionID: string, role: TitledRun['role'] = 'target'): TitledRun => ({
+  actionID,
+  role,
+});
 
-function storeOf(load: () => Promise<readonly ActionDescriptor[]>, hostList?: readonly ActionDescriptor[]) {
-  return createActionStore(load, undefined, hostList === undefined ? undefined : async () => ({ revision: 1, actions: hostList }));
+function storeOf(
+  load: () => Promise<readonly ActionDescriptor[]>,
+  hostList?: readonly ActionDescriptor[],
+) {
+  return createActionStore(
+    load,
+    undefined,
+    hostList === undefined ? undefined : async () => ({ revision: 1, actions: hostList }),
+  );
 }
 
 /** The store observes a read two turns after it is answered. */
@@ -28,10 +53,16 @@ async function settled(): Promise<void> {
 }
 
 describe('the title of a run', () => {
-  const title = (store: ActionStore, titled: TitledRun) => runTitle(store, PLUGIN, 'a', 'widget', titled);
+  const title = (store: ActionStore, titled: TitledRun) =>
+    runTitle(store, PLUGIN, 'a', 'widget', titled);
 
-  it('is the label of the type\'s catalog, a hidden, page or agents\' action included', async () => {
-    const store = storeOf(async () => [descriptor('scale', 'Scale'), descriptor('tidy', 'Tidy', { hidden: true }), descriptor('restart', 'Restart', { presentation: { agentOnly: true } }), descriptor('open', 'Open', { effect: 'open-ui' })]);
+  it("is the label of the type's catalog, a hidden, page or agents' action included", async () => {
+    const store = storeOf(async () => [
+      descriptor('scale', 'Scale'),
+      descriptor('tidy', 'Tidy', { hidden: true }),
+      descriptor('restart', 'Restart', { presentation: { agentOnly: true } }),
+      descriptor('open', 'Open', { effect: 'open-ui' }),
+    ]);
     store.retain(target);
     await settled();
 
@@ -69,7 +100,11 @@ describe('the title of a run', () => {
 
   it('is none for a blank label, so that the id is shown, and is bounded', async () => {
     const store = storeOf(
-      async () => [descriptor('blank', ' \n '), descriptor('long', 'é'.repeat(5000)), descriptor('wide', '𝒜'.repeat(5000))],
+      async () => [
+        descriptor('blank', ' \n '),
+        descriptor('long', 'é'.repeat(5000)),
+        descriptor('wide', '𝒜'.repeat(5000)),
+      ],
       [descriptor(HOST_DELETE_ENTRY, '')],
     );
     store.retain(target);
@@ -82,7 +117,7 @@ describe('the title of a run', () => {
     expect(title(store, run('wide'))).toEqual({ title: `${'𝒜'.repeat(200)}…` });
   });
 
-  it('of a host action is the host entry\'s, removed only from a host list that was read', async () => {
+  it("of a host action is the host entry's, removed only from a host list that was read", async () => {
     const store = storeOf(async () => [], [descriptor(HOST_DELETE_ENTRY, 'Delete')]);
     expect(title(store, run(HOST_DELETE_ENTRY, 'affected'))).toBeUndefined();
     store.readHost();

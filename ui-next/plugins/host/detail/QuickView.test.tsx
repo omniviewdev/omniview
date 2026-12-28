@@ -6,15 +6,23 @@ import { QuickView } from './QuickView';
 
 // The panel of a quick view (LH4c): the page's own primary command is held to the quick view on screen, so a press that finds it replaced or dropped calls nothing; every part of the record reaches the panel.
 
-const view = (live: () => boolean, panel: QuickViewHeld['record']['panel']): QuickViewHeld => ({ live, close: vi.fn(), record: { panel, onClose: undefined } });
+const view = (live: () => boolean, panel: QuickViewHeld['record']['panel']): QuickViewHeld => ({
+  live,
+  close: vi.fn(),
+  record: { panel, onClose: undefined },
+});
 
 afterEach(cleanup);
 
-describe('the quick view\'s panel', () => {
-  it('calls the page\'s primary command only while its quick view is the one on screen', async () => {
+describe("the quick view's panel", () => {
+  it("calls the page's primary command only while its quick view is the one on screen", async () => {
     const onSelect = vi.fn();
     let onScreen = true;
-    render(<QuickView view={view(() => onScreen, { title: 'Widget alpha', primary: { label: 'Open', onSelect } })} />);
+    render(
+      <QuickView
+        view={view(() => onScreen, { title: 'Widget alpha', primary: { label: 'Open', onSelect } })}
+      />,
+    );
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Open' }));
@@ -48,7 +56,10 @@ describe('the quick view\'s panel', () => {
     expect(screen.getByText('w-1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy ID' })).toBeInTheDocument();
     expect(screen.getByText('Careful.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'More actions' })).toHaveAttribute('data-ov-menu-key', 'k');
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveAttribute(
+      'data-ov-menu-key',
+      'k',
+    );
     const primary = screen.getByRole('button', { name: 'Open' });
     expect(primary).toHaveAttribute('aria-disabled', 'true');
     expect(primary).toHaveAttribute('aria-busy', 'true');

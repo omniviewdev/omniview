@@ -1,6 +1,15 @@
 import { Button, Stack, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, PanelHostV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  FrameV1,
+  ListPageV1,
+  ListPageViewV1,
+  ListSource,
+  PanelHostV1,
+  PortForwardRequestV1,
+  PortForwardSessionV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import {
   AGAIN_LABEL,
@@ -87,13 +96,19 @@ export function targetsFrame(connection: Pick<PageConnection, 'named' | 'pending
   };
 }
 
-const NOT_IN_A_CONNECTION: Pick<PageConnection, 'named' | 'pending'> = { named: undefined, pending: false };
+const NOT_IN_A_CONNECTION: Pick<PageConnection, 'named' | 'pending'> = {
+  named: undefined,
+  pending: false,
+};
 
 /**
  * The connection the frame says. The plugin chooses the first of its connections for a route that names none (connection.ts), which a page open in no connection must not say: the host gave it no handle for that very
  * reason, and a lane that said `harbor` beside words that say the page is open in none would contradict itself.
  */
-export function frameConnectionOf(route: string | undefined, chosen: Pick<PageConnection, 'named' | 'pending'>): Pick<PageConnection, 'named' | 'pending'> {
+export function frameConnectionOf(
+  route: string | undefined,
+  chosen: Pick<PageConnection, 'named' | 'pending'>,
+): Pick<PageConnection, 'named' | 'pending'> {
   return route === undefined ? NOT_IN_A_CONNECTION : chosen;
 }
 
@@ -124,7 +139,8 @@ export function ForwardControl({ access }: { readonly access: ForwardAccess }) {
   const [last, setLast] = useState<PortForwardSessionV1 | undefined>(undefined);
   const [held, setHeld] = useState<readonly PortForwardSessionV1[]>([]);
   const lapse = useRef<number | undefined>(undefined);
-  const pending: ForwardAction | undefined = outcome.kind === 'pending' ? outcome.action : outcome.kind === 'waiting' ? 'lapsed' : undefined;
+  const pending: ForwardAction | undefined =
+    outcome.kind === 'pending' ? outcome.action : outcome.kind === 'waiting' ? 'lapsed' : undefined;
 
   // A page that goes asks nothing after it: the wait of the fourth button ends with the page.
   useEffect(
@@ -149,7 +165,12 @@ export function ForwardControl({ access }: { readonly access: ForwardAccess }) {
     try {
       const answer = await ports.forward(request);
       adopt([answer]);
-      setOutcome({ kind: 'started', sessionId: answer.sessionId, localHost: answer.localHost ?? FORWARD_HOST, localPort: answer.localPort });
+      setOutcome({
+        kind: 'started',
+        sessionId: answer.sessionId,
+        localHost: answer.localHost ?? FORWARD_HOST,
+        localPort: answer.localPort,
+      });
     } catch (error: unknown) {
       setOutcome({ kind: 'refused', ...refusalOf(error, START_FALLBACK) });
     }
@@ -182,7 +203,11 @@ export function ForwardControl({ access }: { readonly access: ForwardAccess }) {
     const results = await Promise.allSettled(stopping.map(async (answer) => answer.stop()));
     const refused = stopping.filter((_, index) => results[index]?.status === 'rejected');
     setHeld(refused);
-    setOutcome({ kind: 'stopped-all', stopped: stopping.length - refused.length, of: stopping.length });
+    setOutcome({
+      kind: 'stopped-all',
+      stopped: stopping.length - refused.length,
+      of: stopping.length,
+    });
   };
 
   /** Waits `LAPSE_MS`, longer than the user action that made the press lasts, and then asks one forward as the first button does. The call is made from the timer, which is the page's: it is cleared with the page. */
@@ -200,7 +225,10 @@ export function ForwardControl({ access }: { readonly access: ForwardAccess }) {
       return WHY_NOT[access.kind];
     }
 
-    if (((action === 'stop' || action === 'again') && last === undefined) || (action === 'stop-all' && held.length === 0)) {
+    if (
+      ((action === 'stop' || action === 'again') && last === undefined) ||
+      (action === 'stop-all' && held.length === 0)
+    ) {
       return NO_FORWARD_WORDS;
     }
 
@@ -272,10 +300,30 @@ export function ForwardControl({ access }: { readonly access: ForwardAccess }) {
 }
 
 const COLUMNS: ReadonlyArray<DataTableColumn<TargetRow>> = [
-  { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Text>{row.name}</Text>, sortKey: (row) => row.name },
-  { id: 'port', header: 'Port', fit: 'fixed', width: 96, cell: (row) => <Text tone="muted">{`:${String(row.port)}/TCP`}</Text> },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'flex',
+    width: 160,
+    text: (row) => row.name,
+    cell: (row) => <Text>{row.name}</Text>,
+    sortKey: (row) => row.name,
+  },
+  {
+    id: 'port',
+    header: 'Port',
+    fit: 'fixed',
+    width: 96,
+    cell: (row) => <Text tone="muted">{`:${String(row.port)}/TCP`}</Text>,
+  },
   // A fixed cell is not clipped, and it is wide enough for the seven buttons; what the page says of the last call runs on past them.
-  { id: 'forward', header: 'Forward', fit: 'fixed', width: 1480, cell: (row) => <ForwardControl access={row.access} /> },
+  {
+    id: 'forward',
+    header: 'Forward',
+    fit: 'fixed',
+    width: 1480,
+    cell: (row) => <ForwardControl access={row.access} />,
+  },
 ];
 
 const refreshNothing = async (): Promise<void> => undefined;
@@ -285,7 +333,13 @@ function useTargets({ plugin, route, panel }: ContextV1): ListPageViewV1<TargetR
   const inConnection = route.connection !== undefined;
   const ports = panel?.ports;
   const source = useMemo<ListSource<TargetRow>>(
-    () => ({ state: { kind: 'ready' }, rows: targetsOf(accessOf(ports, inConnection)), complete: true, refreshing: false, refresh: refreshNothing }),
+    () => ({
+      state: { kind: 'ready' },
+      rows: targetsOf(accessOf(ports, inConnection)),
+      complete: true,
+      refreshing: false,
+      refresh: refreshNothing,
+    }),
     [ports, inConnection],
   );
   return { frame: targetsFrame(frameConnectionOf(route.connection, chosen)), source };

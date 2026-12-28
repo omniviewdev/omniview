@@ -2,7 +2,10 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 
 /** Who says a title in a view, each by a name of its own (`host/pages/ViewTitles.tsx`). */
-export type TitleCallers = { readonly set: (caller: symbol, title: unknown) => void; readonly leave: (caller: symbol) => void };
+export type TitleCallers = {
+  readonly set: (caller: symbol, title: unknown) => void;
+  readonly leave: (caller: symbol) => void;
+};
 
 /** Told what the view drawn under it says its tab shows: the host's, for a view that is a tab of its own, and nothing anywhere else. */
 export const ViewTitleContext = createContext<TitleCallers | undefined>(undefined);
@@ -22,8 +25,16 @@ function wordsOf(title: Runtime.ViewTitle | null | undefined): string | undefine
       return JSON.stringify({ words: title.words });
     }
 
-    const { plugin, connection, reference: { address: { provider, type, id, scope } } } = title.resource;
-    return JSON.stringify({ resource: { plugin, connection, reference: { address: { provider, type, id, scope } } } });
+    const {
+      plugin,
+      connection,
+      reference: {
+        address: { provider, type, id, scope },
+      },
+    } = title.resource;
+    return JSON.stringify({
+      resource: { plugin, connection, reference: { address: { provider, type, id, scope } } },
+    });
   } catch {
     return undefined;
   }
@@ -37,7 +48,10 @@ export const useViewTitle: typeof Runtime.useViewTitle = (title) => {
   useLayoutEffect(() => {
     say?.set(caller, words === undefined ? undefined : JSON.parse(words));
   }, [say, words, caller]);
-  useLayoutEffect(() => () => {
-    say?.leave(caller);
-  }, [say, caller]);
+  useLayoutEffect(
+    () => () => {
+      say?.leave(caller);
+    },
+    [say, caller],
+  );
 };

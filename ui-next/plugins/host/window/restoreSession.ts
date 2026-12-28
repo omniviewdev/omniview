@@ -14,10 +14,15 @@ export type RestoreSessionOptions = {
 };
 
 /** Only an explicit `false` of the host's setting turns the restore off. */
-export async function readRestoreSession(snapshot: () => Promise<HostSnapshot> = async () => SettingsService.GetSnapshot(HOST_SCOPE), options: RestoreSessionOptions = {}): Promise<boolean> {
-  const warn = options.warn ?? ((message: string, error: unknown): void => {
-    console.warn(message, error);
-  });
+export async function readRestoreSession(
+  snapshot: () => Promise<HostSnapshot> = async () => SettingsService.GetSnapshot(HOST_SCOPE),
+  options: RestoreSessionOptions = {},
+): Promise<boolean> {
+  const warn =
+    options.warn ??
+    ((message: string, error: unknown): void => {
+      console.warn(message, error);
+    });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => {
@@ -28,7 +33,10 @@ export async function readRestoreSession(snapshot: () => Promise<HostSnapshot> =
     const answer = await Promise.race([snapshot(), late]);
     return answer?.categories.general?.settings.restoreSession?.value !== false;
   } catch (error) {
-    warn('[session] the setting that decides whether the tabs come back could not be read; they come back', error);
+    warn(
+      '[session] the setting that decides whether the tabs come back could not be read; they come back',
+      error,
+    );
     return true;
   } finally {
     clearTimeout(timer);

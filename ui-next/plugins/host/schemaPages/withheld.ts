@@ -10,13 +10,18 @@ export const WITHHELD = '(write-only, not shown)';
 export const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 
 /** The places as a tree of steps: what is here, and what lies under a field, any item and any member a schema does not name. */
-type Place = { marked: boolean; readonly fields: Map<string, Place>; item?: Place; readonly members: Map<string, { readonly except: ReadonlySet<string>; readonly place: Place }> };
+type Place = {
+  marked: boolean;
+  readonly fields: Map<string, Place>;
+  item?: Place;
+  readonly members: Map<string, { readonly except: ReadonlySet<string>; readonly place: Place }>;
+};
 
 const emptyPlace = (): Place => ({ marked: false, fields: new Map(), members: new Map() });
 
 function stepInto(place: Place, { Kind, Name, Except }: WriteOnlyStep): Place {
   if (Kind === 'item') {
-    return place.item ??= emptyPlace();
+    return (place.item ??= emptyPlace());
   }
 
   if (Kind === 'mapValue') {
@@ -60,13 +65,24 @@ export function withheldOf(verdict: WriteOnlyValues): Withheld {
 const ALL: readonly Place[] = [{ marked: true, fields: new Map(), members: new Map() }];
 
 /** The places of the member `name`, or of an item, of `value`, which lies at `places`. */
-const under = (places: readonly Place[], value: Value, name: string): readonly Place[] => (places.some((place) => place.marked) ? ALL : places
-  .flatMap((place) => (value.kind === 'list'
-    ? [place.item]
-    : [place.fields.get(name), ...[...place.members.values()].filter(({ except }) => !except.has(name)).map((members) => members.place)]))
-  .filter((place) => place !== undefined));
+const under = (places: readonly Place[], value: Value, name: string): readonly Place[] =>
+  places.some((place) => place.marked)
+    ? ALL
+    : places
+        .flatMap((place) =>
+          value.kind === 'list'
+            ? [place.item]
+            : [
+                place.fields.get(name),
+                ...[...place.members.values()]
+                  .filter(({ except }) => !except.has(name))
+                  .map((members) => members.place),
+              ],
+        )
+        .filter((place) => place !== undefined);
 
-const member = (map: Readonly<Record<string, Value>>, name: string): Value | undefined => (Object.hasOwn(map, name) ? map[name] : undefined);
+const member = (map: Readonly<Record<string, Value>>, name: string): Value | undefined =>
+  Object.hasOwn(map, name) ? map[name] : undefined;
 
 export type Held = {
   /** The record as it may be drawn. */
@@ -78,7 +94,12 @@ export type Held = {
 /**
  * `value`, which lies at `places`, with each write-only value replaced by `shown`, or, with none given, left out of the map or the list that holds it. A null is no value, and stays.
  */
-function cut(places: readonly Place[], value: Value, shown: Value | undefined, held: () => void): Value | undefined {
+function cut(
+  places: readonly Place[],
+  value: Value,
+  shown: Value | undefined,
+  held: () => void,
+): Value | undefined {
   if (places.length === 0 || value.kind === 'null') {
     return value;
   }
@@ -89,23 +110,34 @@ function cut(places: readonly Place[], value: Value, shown: Value | undefined, h
   }
 
   if (value.kind === 'map') {
-    const entries = Object.entries(value.value).flatMap(([name, item]): ReadonlyArray<readonly [string, Value]> => {
-      const kept = cut(under(places, value, name), item, shown, held);
-      return kept === undefined ? [] : [[name, kept]];
-    });
+    const entries = Object.entries(value.value).flatMap(
+      ([name, item]): ReadonlyArray<readonly [string, Value]> => {
+        const kept = cut(under(places, value, name), item, shown, held);
+        return kept === undefined ? [] : [[name, kept]];
+      },
+    );
     return { kind: 'map', value: Object.fromEntries(entries) };
   }
 
   if (value.kind === 'list') {
     const items = under(places, value, '');
-    return { kind: 'list', value: value.value.map((item) => cut(items, item, shown, held)).filter((item) => item !== undefined) };
+    return {
+      kind: 'list',
+      value: value.value
+        .map((item) => cut(items, item, shown, held))
+        .filter((item) => item !== undefined),
+    };
   }
 
   return value;
 }
 
 /** A record with `shown` in the place of each write-only value it holds, or without them where `shown` is not given. */
-export function withholdWriteOnly(body: Value, { everything, root }: Withheld, shown?: Value): Held {
+export function withholdWriteOnly(
+  body: Value,
+  { everything, root }: Withheld,
+  shown?: Value,
+): Held {
   let held = false;
   const mark = () => {
     held = true;
@@ -119,10 +151,12 @@ export function withholdWriteOnly(body: Value, { everything, root }: Withheld, s
     return { body: shown ?? { kind: 'null' }, held: body.kind !== 'null' };
   }
 
-  const entries = Object.entries(body.value).flatMap(([name, item]): ReadonlyArray<readonly [string, Value]> => {
-    const kept = cut(ALL, item, shown, mark);
-    return kept === undefined ? [] : [[name, kept]];
-  });
+  const entries = Object.entries(body.value).flatMap(
+    ([name, item]): ReadonlyArray<readonly [string, Value]> => {
+      const kept = cut(ALL, item, shown, mark);
+      return kept === undefined ? [] : [[name, kept]];
+    },
+  );
   return { body: { kind: 'map', value: Object.fromEntries(entries) }, held };
 }
 
@@ -138,15 +172,25 @@ function holds(places: readonly Place[], value: Value): boolean {
 export type WrittenOver = { readonly path: readonly string[]; readonly stored?: true };
 
 /** A value a person types: not a map, a list or a null. */
-const leaf = (value: Value): boolean => value.kind !== 'map' && value.kind !== 'list' && value.kind !== 'null';
+const leaf = (value: Value): boolean =>
+  value.kind !== 'map' && value.kind !== 'list' && value.kind !== 'null';
 
 /**
  * The edits as they may be put onto `latest`. A value that is not shown is changed only by a new value typed at its own place: an object that holds one is changed one typed member at a time, a field left empty keeps what is stored, and a change that
  * would write over one otherwise is the first of the answer's failures. `declared` says whether a schema names the member at a path, so that a name that a person adds, and that is stored already, is not taken for a field of the form.
  */
-export function keepingWithheld(edits: readonly Edit[], latest: Value, { everything, root }: Withheld, declared: (path: readonly string[]) => boolean): readonly Edit[] | WrittenOver {
+export function keepingWithheld(
+  edits: readonly Edit[],
+  latest: Value,
+  { everything, root }: Withheld,
+  declared: (path: readonly string[]) => boolean,
+): readonly Edit[] | WrittenOver {
   const kept: Edit[] = [];
-  const keep = (edit: Edit, places: readonly Place[], stored: Value | undefined): WrittenOver | undefined => {
+  const keep = (
+    edit: Edit,
+    places: readonly Place[],
+    stored: Value | undefined,
+  ): WrittenOver | undefined => {
     const { path, value } = edit;
     if (stored === undefined || stored.kind === 'null' || !holds(places, stored)) {
       kept.push(edit);
@@ -155,7 +199,11 @@ export function keepingWithheld(edits: readonly Edit[], latest: Value, { everyth
 
     if (value !== undefined && stored.kind === 'map' && value.kind === 'map') {
       for (const [name, next] of Object.entries(value.value)) {
-        const failure = keep({ path: [...path, name], value: next }, under(places, stored, name), member(stored.value, name));
+        const failure = keep(
+          { path: [...path, name], value: next },
+          under(places, stored, name),
+          member(stored.value, name),
+        );
         if (failure !== undefined) {
           return failure;
         }
@@ -164,11 +212,16 @@ export function keepingWithheld(edits: readonly Edit[], latest: Value, { everyth
       return undefined;
     }
 
-    if (value === undefined || !places.some((place) => place.marked) || !leaf(stored) || !leaf(value) && value.kind !== 'null') {
+    if (
+      value === undefined ||
+      !places.some((place) => place.marked) ||
+      !leaf(stored) ||
+      (!leaf(value) && value.kind !== 'null')
+    ) {
       return { path };
     }
 
-    if (value.kind === 'null' || value.kind === 'string' && value.value === '') {
+    if (value.kind === 'null' || (value.kind === 'string' && value.value === '')) {
       return undefined;
     }
 
@@ -185,7 +238,12 @@ export function keepingWithheld(edits: readonly Edit[], latest: Value, { everyth
     let places = root;
     for (const name of edit.path) {
       places = stored === undefined ? [] : under(places, stored, name);
-      stored = stored?.kind === 'map' ? member(stored.value, name) : stored?.kind === 'list' ? stored.value[Number(name)] : undefined;
+      stored =
+        stored?.kind === 'map'
+          ? member(stored.value, name)
+          : stored?.kind === 'list'
+            ? stored.value[Number(name)]
+            : undefined;
     }
 
     const failure = everything ? { path: edit.path } : keep(edit, places, stored);

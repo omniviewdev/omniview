@@ -1,5 +1,8 @@
 import type { ActionQuestion } from '../../../../packages/omniviewdev-runtime/src/action/host';
-import type { ActionRequest, PluginActionRequest } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type {
+  ActionRequest,
+  PluginActionRequest,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { changedPage, shown, type ActionDialog, type Asked } from './run';
 import type { ActionItemV1 } from './types';
@@ -29,7 +32,10 @@ export type QuestionSeat = {
 };
 
 /** What the dialog shows of a question, beside what it is about. */
-type Drawn = Pick<Extract<ActionDialog, { readonly kind: 'question' }>, 'question' | 'reading' | 'pressed' | 'notice' | 'mount'>;
+type Drawn = Pick<
+  Extract<ActionDialog, { readonly kind: 'question' }>,
+  'question' | 'reading' | 'pressed' | 'notice' | 'mount'
+>;
 
 /** A question that the dialog of a run can be asked, more than once. */
 export type Standing = {
@@ -45,7 +51,10 @@ export type Standing = {
 const READING: ActionQuestion = { id: '', title: '', label: 'Delete', destructive: true };
 
 /** While a question cannot be approved it stands with the reason said, and only leaves as a no. */
-export function standQuestion(seat: QuestionSeat, { about, stands, why, follows }: Asked): Standing {
+export function standQuestion(
+  seat: QuestionSeat,
+  { about, stands, why, follows }: Asked,
+): Standing {
   const { id, signal, show } = seat;
   let drawn: Drawn | undefined;
   let heard: (yes: boolean, typed: string | undefined) => void = () => undefined;
@@ -110,15 +119,16 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
     }
   };
 
-  const put = async (next: Drawn) => new Promise<boolean>(resolve => {
-    stand();
-    heard = yes => {
-      leave();
-      resolve(yes);
-    };
+  const put = async (next: Drawn) =>
+    new Promise<boolean>((resolve) => {
+      stand();
+      heard = (yes) => {
+        leave();
+        resolve(yes);
+      };
 
-    draw(next);
-  });
+      draw(next);
+    });
 
   return {
     open: () => {
@@ -143,7 +153,7 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
 
       draw({ question: READING, mount: 'early', reading: true, pressed: false });
     },
-    ask: async question => {
+    ask: async (question) => {
       const first = !asked;
       asked = true;
       clearTimeout(deadline);
@@ -163,7 +173,11 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
 
       // The yes given early stands for what was shown. What depends on it is a courtesy to who waits for it; another word to type, or a warning the host marks, asks again.
       const given = early;
-      if (given !== undefined && !question.warning && (!question.typedName || question.typedName === given.typed)) {
+      if (
+        given !== undefined &&
+        !question.warning &&
+        (!question.typedName || question.typedName === given.typed)
+      ) {
         // As any unsent write, it waits for a window out of sight to show. What happens meanwhile takes the yes back.
         await shown(signal).catch(() => undefined);
         if (signal.aborted || closed()) {
@@ -177,17 +191,37 @@ export function standQuestion(seat: QuestionSeat, { about, stands, why, follows 
       }
 
       early = undefined;
-      return put({ question, mount: 'early', pressed: false, notice: given === undefined ? undefined : 'This was not known when you pressed Delete.' });
+      return put({
+        question,
+        mount: 'early',
+        pressed: false,
+        notice: given === undefined ? undefined : 'This was not known when you pressed Delete.',
+      });
     },
     close: leave,
   };
 }
 
 /** A page's request as its question says what it is on. */
-export function itemOfRequest(pluginID: string, request: ActionRequest | PluginActionRequest, question: ActionQuestion): ActionItemV1 {
+export function itemOfRequest(
+  pluginID: string,
+  request: ActionRequest | PluginActionRequest,
+  question: ActionQuestion,
+): ActionItemV1 {
   const { route, action, expectedDescriptor, reference, typeTarget } = request;
   return {
-    ref: { action, target: { pluginID, route, ...(reference === undefined ? { typeTarget } : { reference }) } },
-    descriptor: expectedDescriptor ?? { id: action, label: question.label, description: '', icon: '', scope: 'instance', streaming: false, effect: question.destructive === true ? 'destructive' : 'write' },
+    ref: {
+      action,
+      target: { pluginID, route, ...(reference === undefined ? { typeTarget } : { reference }) },
+    },
+    descriptor: expectedDescriptor ?? {
+      id: action,
+      label: question.label,
+      description: '',
+      icon: '',
+      scope: 'instance',
+      streaming: false,
+      effect: question.destructive === true ? 'destructive' : 'write',
+    },
   };
 }

@@ -12,10 +12,12 @@ vi.mock('./ServesFollowers', () => {
     throw new Error('chunk lost');
   }
 
-  return { default: () => {
-    chunk.drawn++;
-    return null;
-  } };
+  return {
+    default: () => {
+      chunk.drawn++;
+      return null;
+    },
+  };
 });
 
 // A second reader of the same chunk, asked after the gate's and behind a boundary: when it has failed, so has the gate's.
@@ -33,7 +35,13 @@ class Failed extends Component<{ readonly children: ReactElement }, { readonly f
 }
 
 const unloaded = vi.fn();
-const asking = (asks: boolean) => ({ subscribeSlots: () => () => undefined, asks: () => asks, loads: () => 0, servedUnloaded: unloaded }) as unknown as ExtensionAuthority;
+const asking = (asks: boolean) =>
+  ({
+    subscribeSlots: () => () => undefined,
+    asks: () => asks,
+    loads: () => 0,
+    servedUnloaded: unloaded,
+  }) as unknown as ExtensionAuthority;
 
 describe('the followers of what placements ask of catalogs', () => {
   it('are loaded only when something asks, and take nothing with them when they fail', async () => {
@@ -42,11 +50,17 @@ describe('the followers of what placements ask of catalogs', () => {
     quiet.unmount();
 
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    render(<>
-      <ServesGate authority={asking(true)} />
-      <Failed><Suspense fallback={null}><Probe authority={asking(true)} /></Suspense></Failed>
-      <p>the window</p>
-    </>);
+    render(
+      <>
+        <ServesGate authority={asking(true)} />
+        <Failed>
+          <Suspense fallback={null}>
+            <Probe authority={asking(true)} />
+          </Suspense>
+        </Failed>
+        <p>the window</p>
+      </>,
+    );
     expect(await screen.findByText('the chunk failed')).toBeTruthy();
     expect(screen.getByText('the window')).toBeTruthy();
     // What waits for them is told that they will not come.
@@ -57,14 +71,56 @@ describe('the followers of what placements ask of catalogs', () => {
   it('that did not load leave what was asked unread, and are loaded again on Retry', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const authority = new ExtensionAuthority();
-    const item = { id: 'pulse', label: 'Pulse', kind: 'item', protocol: 'host/status-item@1', requests: [] };
-    await authority.replaceSources([{ id: 'peer', generation: 'one', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [item],
-      bindings: [{ offer: 'pulse', target: 'host/status-bar', when: [{ serves: [{ provider: 'acme', type: 'acme:cogs/*' }] }] }] }) }]);
-    authority.setPlacement({}, { point: 'host/status-bar', owner: 'host', placement: 'status-bar', ready: true, visible: true, visit: {}, subject: 'host', context: { plugin: 'owner', connection: 'c1' } });
-    const said = () => labelOf('host/status-bar', { live: new Map(authority.slots().map((slot) => [slot.point, slot])), catalogue: authority.catalogue(), name: (plugin) => plugin, connection: (_plugin, connection) => connection }).fill;
+    const item = {
+      id: 'pulse',
+      label: 'Pulse',
+      kind: 'item',
+      protocol: 'host/status-item@1',
+      requests: [],
+    };
+    await authority.replaceSources([
+      {
+        id: 'peer',
+        generation: 'one',
+        ordinaryReady: true,
+        manifest: JSON.stringify({
+          schemaVersion: 2,
+          id: 'peer',
+          points: [],
+          offers: [item],
+          bindings: [
+            {
+              offer: 'pulse',
+              target: 'host/status-bar',
+              when: [{ serves: [{ provider: 'acme', type: 'acme:cogs/*' }] }],
+            },
+          ],
+        }),
+      },
+    ]);
+    authority.setPlacement(
+      {},
+      {
+        point: 'host/status-bar',
+        owner: 'host',
+        placement: 'status-bar',
+        ready: true,
+        visible: true,
+        visit: {},
+        subject: 'host',
+        context: { plugin: 'owner', connection: 'c1' },
+      },
+    );
+    const said = () =>
+      labelOf('host/status-bar', {
+        live: new Map(authority.slots().map((slot) => [slot.point, slot])),
+        catalogue: authority.catalogue(),
+        name: (plugin) => plugin,
+        connection: (_plugin, connection) => connection,
+      }).fill;
     render(<ServesGate authority={authority} />);
     await waitFor(() => {
-      expect(said()).toBe('Couldn\'t read what c1 serves.');
+      expect(said()).toBe("Couldn't read what c1 serves.");
     });
     chunk.lost = false;
     act(() => {

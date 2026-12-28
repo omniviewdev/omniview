@@ -12,26 +12,73 @@ import { SharingPanel } from './SharingItem';
 // What the status item's popover says of what was sent, and the two things a person can do in it.
 
 /** The source of axe-core, from the kit package that depends on it (the root has none). */
-const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE = readFileSync(
+  createRequire(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../packages/kit/package.json',
+    ),
+  ).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
 
-type Axe = { readonly run: (node: Element, options: unknown) => Promise<{ readonly violations: readonly unknown[] }> };
+type Axe = {
+  readonly run: (
+    node: Element,
+    options: unknown,
+  ) => Promise<{ readonly violations: readonly unknown[] }>;
+};
 
 afterEach(cleanup);
 
-const address = (id: string) => ({ provider: 'acme', authority: 'native', type: 'widgets', scope: [], id });
+const address = (id: string) => ({
+  provider: 'acme',
+  authority: 'native',
+  type: 'widgets',
+  scope: [],
+  id,
+});
 
 const record: PageContextV1 = {
   v: 1,
   visit: 1,
-  page: { plugin: 'acme', contribution: 'sprocket', kind: 'detail', title: '<img src=x> alpha', crumbs: [] },
+  page: {
+    plugin: 'acme',
+    contribution: 'sprocket',
+    kind: 'detail',
+    title: '<img src=x> alpha',
+    crumbs: [],
+  },
   connection: 'north',
-  subject: { kind: 'resource', route: { connection: 'north' }, reference: { address: address('a') }, label: 'Sprocket <b>A</b>' },
-  focus: { kind: 'resource', route: { connection: 'north' }, reference: { address: address('unnamed-b') } },
-  selection: { count: 40, subjects: [{ kind: 'resource', route: { connection: 'north' }, reference: { address: address('c') }, label: 'Sprocket C' }] },
+  subject: {
+    kind: 'resource',
+    route: { connection: 'north' },
+    reference: { address: address('a') },
+    label: 'Sprocket <b>A</b>',
+  },
+  focus: {
+    kind: 'resource',
+    route: { connection: 'north' },
+    reference: { address: address('unnamed-b') },
+  },
+  selection: {
+    count: 40,
+    subjects: [
+      {
+        kind: 'resource',
+        route: { connection: 'north' },
+        reference: { address: address('c') },
+        label: 'Sprocket C',
+      },
+    ],
+  },
   unsaved: false,
 };
 
-const shared: PageShared = { sharing: 'selection', sent: { record: JSON.stringify(record), at: Date.UTC(2026, 2, 1, 10) } };
+const shared: PageShared = {
+  sharing: 'selection',
+  sent: { record: JSON.stringify(record), at: Date.UTC(2026, 2, 1, 10) },
+};
 
 function draw(value: PageShared = shared, stop = vi.fn(async () => undefined), change = vi.fn()) {
   const view = render(<SharingPanel shared={value} stop={stop} change={change} />);
@@ -42,7 +89,11 @@ describe('the popover of what is shared', () => {
   it('says how much is shared, and the title and subject labels of what was sent, as text', () => {
     const { container } = draw();
 
-    expect(screen.getByText('Agents can be told the page you have open and what you have selected on it.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Agents can be told the page you have open and what you have selected on it.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('<img src=x> alpha')).toBeInTheDocument();
     expect(screen.getByText('Sprocket <b>A</b>')).toBeInTheDocument();
     expect(screen.getByText('unnamed-b')).toBeInTheDocument();
@@ -50,8 +101,14 @@ describe('the popover of what is shared', () => {
     expect(screen.getByText('40 selected')).toBeInTheDocument();
     expect(screen.getByText(/^Last given to Omniview at /)).toBeInTheDocument();
     expect(container.querySelector('img, b')).toBeNull();
-    expect(screen.getByText('Among other details, this is what this window sent, not what an agent may see.')).toBeInTheDocument();
-    expect(screen.getByText('Stopping does not take back what an agent has already read.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Among other details, this is what this window sent, not what an agent may see.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Stopping does not take back what an agent has already read.'),
+    ).toBeInTheDocument();
   });
 
   it('says that nothing was sent', () => {
@@ -64,7 +121,10 @@ describe('the popover of what is shared', () => {
 
   it('stops sharing once for a press, and leads to the setting, by the keyboard', async () => {
     const answer = Promise.withResolvers<undefined>();
-    const { stop, change } = draw(shared, vi.fn(async () => answer.promise));
+    const { stop, change } = draw(
+      shared,
+      vi.fn(async () => answer.promise),
+    );
     const user = userEvent.setup();
 
     await user.tab();
@@ -80,9 +140,12 @@ describe('the popover of what is shared', () => {
   });
 
   it('keeps the button and says so when the host does not stop', async () => {
-    draw(shared, vi.fn(async () => {
-      throw new Error('not saved');
-    }));
+    draw(
+      shared,
+      vi.fn(async () => {
+        throw new Error('not saved');
+      }),
+    );
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Stop sharing' }));
@@ -95,7 +158,9 @@ describe('the popover of what is shared', () => {
     const { container } = draw();
     new Function('window', AXE)(window);
 
-    const { violations } = await (Reflect.get(window, 'axe') as Axe).run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    const { violations } = await (Reflect.get(window, 'axe') as Axe).run(container, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
 
     expect(violations).toEqual([]);
   });

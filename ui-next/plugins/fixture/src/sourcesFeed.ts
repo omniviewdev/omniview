@@ -1,4 +1,10 @@
-import type { LogFeedBatch, LogFeedLevel, LogFeedLine, LogFeedSourceState, LogFeedStats } from '@omniviewdev/kit';
+import type {
+  LogFeedBatch,
+  LogFeedLevel,
+  LogFeedLine,
+  LogFeedSourceState,
+  LogFeedStats,
+} from '@omniviewdev/kit';
 import type {
   LogFacetV1,
   LogFacetValuePageV1,
@@ -159,12 +165,16 @@ type Entry = {
 
 type Failure = { readonly code: string; readonly message: string };
 
-const same = (a: LogSourceSelectionV1, b: LogSourceSelectionV1): boolean => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: LogSourceSelectionV1, b: LogSourceSelectionV1): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
 const clean = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const hasText = (entry: Entry, text: string): boolean => {
   const wanted = text.trim().toLowerCase();
-  return wanted === '' || [entry.id, ...Object.values(entry.labels)].join('\n').toLowerCase().includes(wanted);
+  return (
+    wanted === '' ||
+    [entry.id, ...Object.values(entry.labels)].join('\n').toLowerCase().includes(wanted)
+  );
 };
 
 const hasValue = (entry: Entry, filter: LogSourceFilterV1): boolean => {
@@ -173,7 +183,10 @@ const hasValue = (entry: Entry, filter: LogSourceFilterV1): boolean => {
   return filter.not === true ? !has : has;
 };
 
-const covers = (rule: LogSourceRuleV1, entry: Entry): boolean => (rule.defaultsOnly !== true || entry.default) && hasText(entry, rule.text ?? '') && (rule.where ?? []).every((filter) => hasValue(entry, filter));
+const covers = (rule: LogSourceRuleV1, entry: Entry): boolean =>
+  (rule.defaultsOnly !== true || entry.default) &&
+  hasText(entry, rule.text ?? '') &&
+  (rule.where ?? []).every((filter) => hasValue(entry, filter));
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -201,11 +214,15 @@ export class SourcesFeed {
   private failureCount = 0;
   private endMessage: string | undefined;
   private summary: LogFeedSummaryV1;
-  private stalled: { readonly failureClass: string; readonly failed: number; readonly message: string } | undefined;
+  private stalled:
+    | { readonly failureClass: string; readonly failed: number; readonly message: string }
+    | undefined;
   private listed: readonly LogFeedSourceV1[] = [];
   /** Counts the changes of what the status says beyond the kit's own: the snapshot is the same object until it changes. */
   private version = 0;
-  private snapshot: { readonly base: unknown; readonly version: number; readonly value: LogFeedSnapshotV1 } | undefined;
+  private snapshot:
+    | { readonly base: unknown; readonly version: number; readonly value: LogFeedSnapshotV1 }
+    | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private readonly flips = new Set<ReturnType<typeof setTimeout>>();
   private closed = false;
@@ -215,11 +232,23 @@ export class SourcesFeed {
   constructor(
     private readonly spec: SourcesSpec,
     private readonly control: SourcesControl,
-    opened: { readonly selection?: LogSourceSelectionV1 | undefined; readonly limit?: number | undefined; readonly previous?: boolean | undefined; readonly read?: number | undefined; readonly starting?: boolean | undefined } = {},
+    opened: {
+      readonly selection?: LogSourceSelectionV1 | undefined;
+      readonly limit?: number | undefined;
+      readonly previous?: boolean | undefined;
+      readonly read?: number | undefined;
+      readonly starting?: boolean | undefined;
+    } = {},
   ) {
     this.random = seeded(spec.seed);
     this.tag = opened.read === undefined ? undefined : `[read ${String(opened.read)}]`;
-    const lacking = new Set(opened.previous === true ? (control.noPrevious() ? spec.units.flatMap((unit) => spec.parts.map((part) => `${unit}/${part}`)) : (spec.withoutPrevious ?? [])) : []);
+    const lacking = new Set(
+      opened.previous === true
+        ? control.noPrevious()
+          ? spec.units.flatMap((unit) => spec.parts.map((part) => `${unit}/${part}`))
+          : (spec.withoutPrevious ?? [])
+        : [],
+    );
     const failed = new Set(spec.failed);
     const ended = new Set(spec.ended);
     const pending = new Set(spec.pending);
@@ -233,7 +262,15 @@ export class SourcesFeed {
           rank,
           default: !spec.optional.includes(part),
           lag: (rank * 37) % 90,
-          fate: lacking.has(id) ? 'none' : failed.has(id) ? 'failed' : ended.has(id) ? 'ended' : pending.has(id) ? 'pending' : 'open',
+          fate: lacking.has(id)
+            ? 'none'
+            : failed.has(id)
+              ? 'failed'
+              : ended.has(id)
+                ? 'ended'
+                : pending.has(id)
+                  ? 'pending'
+                  : 'open',
           state: 'available',
           message: undefined,
           code: undefined,
@@ -250,9 +287,17 @@ export class SourcesFeed {
     }
 
     this.sorted = [...this.entries].sort((a, b) => compare(a.id, b.id));
-    this.selection = clean(opened.selection ?? { rules: [{ defaultsOnly: true }], include: [], exclude: [] });
+    this.selection = clean(
+      opened.selection ?? { rules: [{ defaultsOnly: true }], include: [], exclude: [] },
+    );
     this.limit = this.clamp(opened.limit ?? spec.limit);
-    this.base = new SyntheticFeed({ rate: 0, seed: spec.seed, dimensions: DIMENSIONS, marked: false, ...(opened.starting === true ? { state: 'starting' as const } : {}) });
+    this.base = new SyntheticFeed({
+      rate: 0,
+      seed: spec.seed,
+      dimensions: DIMENSIONS,
+      marked: false,
+      ...(opened.starting === true ? { state: 'starting' as const } : {}),
+    });
     this.summary = this.count();
     this.sources = {
       list: async (query, cursor, signal) => this.list(query, cursor, signal),
@@ -347,7 +392,10 @@ export class SourcesFeed {
       return;
     }
 
-    this.failures.set(id, { code: failure.code ?? FAILURE.code, message: failure.message ?? FAILURE.message });
+    this.failures.set(id, {
+      code: failure.code ?? FAILURE.code,
+      message: failure.message ?? FAILURE.message,
+    });
     this.apply();
   }
 
@@ -370,17 +418,32 @@ export class SourcesFeed {
   /** Writes lines a check chose, at once and in the order it gave. */
   write(lines: readonly FixtureLine[]): void {
     const now = Date.now();
-    this.base.push(lines.map((line) => this.make(line.source, now + (line.at ?? 0), line.text, { level: line.level, replay: line.replay })));
+    this.base.push(
+      lines.map((line) =>
+        this.make(line.source, now + (line.at ?? 0), line.text, {
+          level: line.level,
+          replay: line.replay,
+        }),
+      ),
+    );
   }
 
   // ---- the scheduler ----
 
   private clamp(limit: number): number {
-    return Math.min(this.spec.ceiling, Math.max(1, Math.floor(Number.isFinite(limit) ? limit : this.spec.limit)));
+    return Math.min(
+      this.spec.ceiling,
+      Math.max(1, Math.floor(Number.isFinite(limit) ? limit : this.spec.limit)),
+    );
   }
 
   private isSelected(entry: Entry): boolean {
-    return !this.removed.has(entry.id) && !this.selection.exclude.includes(entry.id) && (this.selection.include.includes(entry.id) || this.selection.rules.some((rule) => covers(rule, entry)));
+    return (
+      !this.removed.has(entry.id) &&
+      !this.selection.exclude.includes(entry.id) &&
+      (this.selection.include.includes(entry.id) ||
+        this.selection.rules.some((rule) => covers(rule, entry)))
+    );
   }
 
   /**
@@ -404,7 +467,12 @@ export class SourcesFeed {
     let slots = this.limit;
     for (const entry of picked) {
       entry.pinned = named.has(entry.id);
-      const failure = entry.fate === 'none' ? undefined : this.control.stalled() ? FAILURE : (this.failures.get(entry.id) ?? (entry.fate === 'failed' ? FAILURE : undefined));
+      const failure =
+        entry.fate === 'none'
+          ? undefined
+          : this.control.stalled()
+            ? FAILURE
+            : (this.failures.get(entry.id) ?? (entry.fate === 'failed' ? FAILURE : undefined));
       if (entry.fate === 'none') {
         entry.state = 'ended';
         entry.message = NO_PREVIOUS_MESSAGE;
@@ -449,10 +517,17 @@ export class SourcesFeed {
         this.failureCount += 1;
         entry.failedAt = this.failureCount;
         if (entry.started) {
-          lines.push(this.make(entry.id, now, `failed: ${entry.message ?? FAILURE.message}`, { level: 'error', origin: 'system' }));
+          lines.push(
+            this.make(entry.id, now, `failed: ${entry.message ?? FAILURE.message}`, {
+              level: 'error',
+              origin: 'system',
+            }),
+          );
         }
       } else if (entry.state === 'removed' && entry.started) {
-        lines.push(this.make(entry.id, now, 'removed from the catalog', { level: 'info', origin: 'system' }));
+        lines.push(
+          this.make(entry.id, now, 'removed from the catalog', { level: 'info', origin: 'system' }),
+        );
       }
 
       if (entry.state !== 'streaming') {
@@ -477,20 +552,34 @@ export class SourcesFeed {
     }
 
     entry.replay = 'replaying';
-    const timer = setTimeout(() => {
-      this.flips.delete(timer);
-      if (entry.state === 'streaming' && entry.replay === 'replaying') {
-        entry.replay = 'live';
-        this.changed();
-      }
-    }, REPLAY_MS + REPLAY_STEP_MS * order);
+    const timer = setTimeout(
+      () => {
+        this.flips.delete(timer);
+        if (entry.state === 'streaming' && entry.replay === 'replaying') {
+          entry.replay = 'live';
+          this.changed();
+        }
+      },
+      REPLAY_MS + REPLAY_STEP_MS * order,
+    );
     this.flips.add(timer);
     return this.replayOf(entry, now);
   }
 
   /** The lines a source held when it was opened: older than any it writes after, flagged as a replay. */
   private replayOf(entry: Entry, now: number): readonly LogFeedLine[] {
-    return Array.from({ length: REPLAY_LINES }, (_, index) => this.make(entry.id, now - (REPLAY_LINES - index) * REPLAY_GAP_MS, this.tagged(`earlier ${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)}`), { level: this.tag === undefined ? 'info' : (READ_LEVELS[index % READ_LEVELS.length] ?? 'info'), replay: true }));
+    return Array.from({ length: REPLAY_LINES }, (_, index) =>
+      this.make(
+        entry.id,
+        now - (REPLAY_LINES - index) * REPLAY_GAP_MS,
+        this.tagged(`earlier ${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)}`),
+        {
+          level:
+            this.tag === undefined ? 'info' : (READ_LEVELS[index % READ_LEVELS.length] ?? 'info'),
+          replay: true,
+        },
+      ),
+    );
   }
 
   /** A tick of the writers: each source that streams may write a line, stamped with its own clock, which is behind the page's by its lag. */
@@ -500,8 +589,18 @@ export class SourcesFeed {
     for (const entry of this.entries) {
       if (entry.state === 'streaming' && entry.replay === 'live' && this.random() < RATE) {
         const roll = this.random();
-        const level: LogFeedLevel = roll < 0.7 ? 'info' : roll < 0.85 ? 'warn' : roll < 0.92 ? 'error' : 'debug';
-        lines.push(this.make(entry.id, now - entry.lag, this.tagged(`${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)} in ${String(Math.floor(this.random() * 90) + 2)}ms`), { level }));
+        const level: LogFeedLevel =
+          roll < 0.7 ? 'info' : roll < 0.85 ? 'warn' : roll < 0.92 ? 'error' : 'debug';
+        lines.push(
+          this.make(
+            entry.id,
+            now - entry.lag,
+            this.tagged(
+              `${this.pick(NOUNS)} ${this.hex()} ${this.pick(VERBS)} in ${String(Math.floor(this.random() * 90) + 2)}ms`,
+            ),
+            { level },
+          ),
+        );
       }
     }
 
@@ -525,16 +624,36 @@ export class SourcesFeed {
   }
 
   /** A line of a source: numbered by the feed, stamped at `at`. */
-  private make(source: string, at: number, text: string, extra: { readonly level?: LogFeedLevel | undefined; readonly replay?: boolean | undefined; readonly origin?: 'system' | undefined } = {}): LogFeedLine {
+  private make(
+    source: string,
+    at: number,
+    text: string,
+    extra: {
+      readonly level?: LogFeedLevel | undefined;
+      readonly replay?: boolean | undefined;
+      readonly origin?: 'system' | undefined;
+    } = {},
+  ): LogFeedLine {
     const made = this.base.line(text, extra.level, source);
-    return { ...made, timestamp: new Date(at).toISOString(), ...(extra.replay === true ? { replay: true } : {}), ...(extra.origin === undefined ? {} : { origin: extra.origin }) };
+    return {
+      ...made,
+      timestamp: new Date(at).toISOString(),
+      ...(extra.replay === true ? { replay: true } : {}),
+      ...(extra.origin === undefined ? {} : { origin: extra.origin }),
+    };
   }
 
   // ---- what the status says ----
 
   /** The counts of the sources as they stand, and what makes the session stall: every selected source failed and none waits or is not openable yet. */
   private count(): LogFeedSummaryV1 {
-    const tally: Record<string, number> = { streaming: 0, waiting: 0, pending: 0, failed: 0, ended: 0 };
+    const tally: Record<string, number> = {
+      streaming: 0,
+      waiting: 0,
+      pending: 0,
+      failed: 0,
+      ended: 0,
+    };
     let failed: Entry | undefined;
     let latest: Entry | undefined;
     for (const entry of this.entries) {
@@ -549,9 +668,20 @@ export class SourcesFeed {
       }
     }
 
-    const selected = (tally.streaming ?? 0) + (tally.waiting ?? 0) + (tally.pending ?? 0) + (tally.failed ?? 0) + (tally.ended ?? 0);
+    const selected =
+      (tally.streaming ?? 0) +
+      (tally.waiting ?? 0) +
+      (tally.pending ?? 0) +
+      (tally.failed ?? 0) +
+      (tally.ended ?? 0);
     const failureClass = latest?.code ?? '';
-    this.stalled = failed !== undefined && (tally.streaming ?? 0) === 0 && (tally.waiting ?? 0) === 0 && (tally.pending ?? 0) === 0 ? { failureClass, failed: tally.failed ?? 0, message: failed.message ?? FAILURE.message } : undefined;
+    this.stalled =
+      failed !== undefined &&
+      (tally.streaming ?? 0) === 0 &&
+      (tally.waiting ?? 0) === 0 &&
+      (tally.pending ?? 0) === 0
+        ? { failureClass, failed: tally.failed ?? 0, message: failed.message ?? FAILURE.message }
+        : undefined;
     return {
       total: this.entries.length - this.removed.size,
       selected,
@@ -587,7 +717,10 @@ export class SourcesFeed {
     shown.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.rank - b.rank);
     const listed = whole ? shown : shown.slice(0, this.limit + EXTRA);
     // A source that is gone from the catalog stays listed, as removed, while the log may hold its lines.
-    return [...listed, ...this.entries.filter((entry) => entry.state === 'removed' && entry.started)].map(of);
+    return [
+      ...listed,
+      ...this.entries.filter((entry) => entry.state === 'removed' && entry.started),
+    ].map(of);
   }
 
   /** A change of the states, the counts or the listing: the status is new, and the listeners are told. */
@@ -601,8 +734,17 @@ export class SourcesFeed {
 
   // ---- the calls of the catalog ----
 
-  private record(call: FixtureCatalogCall['call'], asked: Readonly<Record<string, unknown>>, signal: AbortSignal | undefined): FixtureCatalogCall {
-    const entry: FixtureCatalogCall = { call, asked: clean(asked), answered: false, aborted: false };
+  private record(
+    call: FixtureCatalogCall['call'],
+    asked: Readonly<Record<string, unknown>>,
+    signal: AbortSignal | undefined,
+  ): FixtureCatalogCall {
+    const entry: FixtureCatalogCall = {
+      call,
+      asked: clean(asked),
+      answered: false,
+      aborted: false,
+    };
     this.control.calls.push(entry);
     signal?.addEventListener(
       'abort',
@@ -645,7 +787,10 @@ export class SourcesFeed {
   }
 
   private matches(entry: Entry, query: LogSourceQueryV1, except: string | undefined): boolean {
-    if (!hasText(entry, query.text ?? '') || !(query.where ?? []).every((filter) => filter.key === except || hasValue(entry, filter))) {
+    if (
+      !hasText(entry, query.text ?? '') ||
+      !(query.where ?? []).every((filter) => filter.key === except || hasValue(entry, filter))
+    ) {
       return false;
     }
 
@@ -680,17 +825,28 @@ export class SourcesFeed {
     }
 
     const values = [...counts].sort((a, b) => b[1] - a[1] || compare(a[0], b[0]));
-    return { key, values: values.slice(0, FACET_VALUES).map(([value, count]) => ({ value, count })), more: values.length > FACET_VALUES };
+    return {
+      key,
+      values: values.slice(0, FACET_VALUES).map(([value, count]) => ({ value, count })),
+      more: values.length > FACET_VALUES,
+    };
   }
 
-  private async list(query: LogSourceQueryV1, cursor: string | undefined, signal: AbortSignal | undefined): Promise<LogSourcePageV1> {
+  private async list(
+    query: LogSourceQueryV1,
+    cursor: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<LogSourcePageV1> {
     const made = this.record('list', { query, cursor }, signal);
     const slow = this.control.takeSlow();
     await this.wait(slow.ms, signal, slow.deaf);
     made.answered = true;
     const found = this.sorted.filter((entry) => this.matches(entry, query, undefined));
     const asked = query.limit ?? this.spec.page;
-    const size = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number.isFinite(asked) ? asked : this.spec.page)));
+    const size = Math.min(
+      MAX_PAGE,
+      Math.max(1, Math.floor(Number.isFinite(asked) ? asked : this.spec.page)),
+    );
     let from = 0;
     if (cursor !== undefined) {
       const after = this.keyOf(cursor);
@@ -700,9 +856,23 @@ export class SourcesFeed {
 
     const rows = found.slice(from, from + size);
     const last = rows.at(-1);
-    const next = last !== undefined && from + size < found.length ? JSON.stringify([last.id, last.id]) : undefined;
-    const page: LogSourcePageV1 = { sources: rows.map((entry) => this.row(entry)), next, revision: this.revision };
-    return cursor === undefined ? { ...page, total: this.entries.length - this.removed.size, matching: found.length, facets: DIMENSIONS.map((dimension) => this.facetOf(dimension.key, query)) } : page;
+    const next =
+      last !== undefined && from + size < found.length
+        ? JSON.stringify([last.id, last.id])
+        : undefined;
+    const page: LogSourcePageV1 = {
+      sources: rows.map((entry) => this.row(entry)),
+      next,
+      revision: this.revision,
+    };
+    return cursor === undefined
+      ? {
+          ...page,
+          total: this.entries.length - this.removed.size,
+          matching: found.length,
+          facets: DIMENSIONS.map((dimension) => this.facetOf(dimension.key, query)),
+        }
+      : page;
   }
 
   /** The id a cursor leads on from: the cursor is the (label, id) of the last row of a page, and a label is an id here. */
@@ -719,14 +889,23 @@ export class SourcesFeed {
     throw new Error('The cursor is not one this feed gave.');
   }
 
-  private async facetValues(key: string, text: string, cursor: string | undefined, signal: AbortSignal | undefined): Promise<LogFacetValuePageV1> {
+  private async facetValues(
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<LogFacetValuePageV1> {
     const made = this.record('facetValues', { key, text, cursor }, signal);
     await this.wait(0, signal);
     made.answered = true;
     const counts = new Map<string, number>();
     for (const entry of this.entries) {
       const value = entry.labels[key];
-      if (value !== undefined && !this.removed.has(entry.id) && value.toLowerCase().includes(text.trim().toLowerCase())) {
+      if (
+        value !== undefined &&
+        !this.removed.has(entry.id) &&
+        value.toLowerCase().includes(text.trim().toLowerCase())
+      ) {
         counts.set(value, (counts.get(value) ?? 0) + 1);
       }
     }
@@ -737,10 +916,19 @@ export class SourcesFeed {
     const rest = from < 0 ? [] : values.slice(from);
     const page = rest.slice(0, FACET_VALUES);
     const last = page.at(-1);
-    return { values: page.map(([value, count]) => ({ value, count })), next: last !== undefined && rest.length > FACET_VALUES ? JSON.stringify([last[0], last[0]]) : undefined };
+    return {
+      values: page.map(([value, count]) => ({ value, count })),
+      next:
+        last !== undefined && rest.length > FACET_VALUES
+          ? JSON.stringify([last[0], last[0]])
+          : undefined,
+    };
   }
 
-  private async select(selection: LogSourceSelectionV1, limit: number | undefined): Promise<LogSelectionResultV1> {
+  private async select(
+    selection: LogSourceSelectionV1,
+    limit: number | undefined,
+  ): Promise<LogSelectionResultV1> {
     const made = this.record('select', { selection, limit }, undefined);
     await this.wait(0, undefined);
     made.answered = true;

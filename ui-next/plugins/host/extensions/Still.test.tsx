@@ -45,51 +45,75 @@ function window() {
     }
   };
 
-  return { authority, goes: (plugin: string) => {
-    act(() => {
-      take(plugin);
-    });
-  }, crashes: (plugin: string) => {
-    // The window hears that the build went and that the host starts it again before anything is drawn.
-    act(() => {
-      take(plugin);
-      said(true);
-    });
-  }, runs: () => {
-    act(() => {
-      said(false);
-    });
-  } };
+  return {
+    authority,
+    goes: (plugin: string) => {
+      act(() => {
+        take(plugin);
+      });
+    },
+    crashes: (plugin: string) => {
+      // The window hears that the build went and that the host starts it again before anything is drawn.
+      act(() => {
+        take(plugin);
+        said(true);
+      });
+    },
+    runs: () => {
+      act(() => {
+        said(false);
+      });
+    },
+  };
 }
 
 it('covers a secret that was revealed in the picture it keeps of a view', async () => {
   const { authority, goes } = window();
-  render(<Still authority={authority} plugin="peer">
-    <SensitiveValue label="Token" resetKey="token" reveal={async () => 'tok-9f2c'} />
-    <SecretInput label="Key" presence="unset" changed={false} onValueChange={() => undefined} />
-  </Still>);
+  render(
+    <Still authority={authority} plugin="peer">
+      <SensitiveValue label="Token" resetKey="token" reveal={async () => 'tok-9f2c'} />
+      <SecretInput label="Key" presence="unset" changed={false} onValueChange={() => undefined} />
+    </Still>,
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Reveal Token' }));
   expect(await screen.findByText('tok-9f2c')).toBeVisible();
   await userEvent.type(screen.getByLabelText('Key'), 'typed-secret');
   goes('peer');
   const picture = document.querySelector('[data-still]')!;
   expect(picture.textContent).not.toContain('tok-9f2c');
-  expect([...picture.querySelectorAll('input, textarea')].map(field => (field as HTMLInputElement).value)).toEqual(['']);
+  expect(
+    [...picture.querySelectorAll('input, textarea')].map(
+      (field) => (field as HTMLInputElement).value,
+    ),
+  ).toEqual(['']);
 });
 
 it('brings what comes in within the picture to its end, and leaves what has no end', () => {
   const finish = vi.fn();
-  const animations = [1200, Infinity].map((endTime) => ({ effect: { getComputedTiming: () => ({ endTime }) }, finish: finish.bind(undefined, endTime) }));
-  vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue(animations as unknown as Animation[]);
+  const animations = [1200, Infinity].map((endTime) => ({
+    effect: { getComputedTiming: () => ({ endTime }) },
+    finish: finish.bind(undefined, endTime),
+  }));
+  vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue(
+    animations as unknown as Animation[],
+  );
   const { authority, goes } = window();
-  render(<Still authority={authority} plugin="peer"><p>Usage</p></Still>);
+  render(
+    <Still authority={authority} plugin="peer">
+      <p>Usage</p>
+    </Still>,
+  );
   goes('peer');
   expect(finish.mock.calls).toEqual([[1200]]);
 });
 
 it('keeps no picture of one thing for the next that passes through its place', () => {
   const { authority, goes } = window();
-  const place = (shows: string) => <Still authority={authority} plugin="peer" shows={shows}><p>{shows}</p></Still>;
+  const place = (shows: string) => (
+    <Still authority={authority} plugin="peer" shows={shows}>
+      <p>{shows}</p>
+    </Still>
+  );
   const { rerender } = render(place('first'));
   goes('peer');
   expect(document.querySelector('[data-still]')?.textContent).toBe('first');
@@ -103,9 +127,13 @@ it('has the picture in the page before the view under it is heard of as gone', (
   const seen: Array<string | null | undefined> = [];
   function View() {
     const [gone, setGone] = useState(false);
-    useEffect(() => authority.subscribeLeaving(() => {
-      setGone(true);
-    }), []);
+    useEffect(
+      () =>
+        authority.subscribeLeaving(() => {
+          setGone(true);
+        }),
+      [],
+    );
     useLayoutEffect(() => {
       if (gone) {
         seen.push(document.querySelector('[data-still]')?.textContent);
@@ -114,14 +142,22 @@ it('has the picture in the page before the view under it is heard of as gone', (
     return gone ? null : <p>a tall view</p>;
   }
 
-  render(<Still authority={authority} plugin="peer"><View /></Still>);
+  render(
+    <Still authority={authority} plugin="peer">
+      <View />
+    </Still>,
+  );
   goes('peer');
   expect(seen).toEqual(['a tall view']);
 });
 
 it('takes a picture at an update that follows a crash', () => {
   const { authority, goes, crashes, runs } = window();
-  render(<Still authority={authority} plugin="peer"><p>view</p></Still>);
+  render(
+    <Still authority={authority} plugin="peer">
+      <p>view</p>
+    </Still>,
+  );
   crashes('peer');
   expect(document.querySelector('[data-still]')).toBeNull();
   runs();
@@ -131,7 +167,13 @@ it('takes a picture at an update that follows a crash', () => {
 
 it('leaves what is around the place scrolled where it was, where that is cut before the picture stands', () => {
   const { authority, goes } = window();
-  render(<div data-testid="around"><Still authority={authority} plugin="peer"><p>Rows</p></Still></div>);
+  render(
+    <div data-testid="around">
+      <Still authority={authority} plugin="peer">
+        <p>Rows</p>
+      </Still>
+    </div>,
+  );
   const around = screen.getByTestId('around');
   // jsdom lays nothing out: the offset is a plain value.
   Object.defineProperty(around, 'scrollTop', { configurable: true, writable: true, value: 222 });

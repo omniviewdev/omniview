@@ -37,9 +37,13 @@ export class PageFrames extends Published<PageFrame> {
   generation = (key: string): number => this.open().get(key) ?? 0;
 
   /** Tells `listener` after a change of the set of routes the open tabs are at, and after no other change of the tabs: not a title, a scroll, a reorder, or one of two tabs at a route closing. Answers the function that stops it. */
-  subscribeOpen = (listener: () => void): (() => void) => this.tabs?.subscribeTo(() => this.open(), () => {
-    listener();
-  }) ?? (() => undefined);
+  subscribeOpen = (listener: () => void): (() => void) =>
+    this.tabs?.subscribeTo(
+      () => this.open(),
+      () => {
+        listener();
+      },
+    ) ?? (() => undefined);
 
   /** Holds the frame of a route an open tab is at. A frame for any other route is refused: nobody is told, and the answer is false. */
   override publish(key: string, value: PageFrame): boolean {

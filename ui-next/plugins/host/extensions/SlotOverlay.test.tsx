@@ -1,8 +1,17 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import type {
+  ExtensionEdge,
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+import {
+  ExtensionAuthority,
+  type ExtensionOutlet,
+  type ExtensionSource,
+} from './extensionAuthority';
 import { VIEW_NODE_PREFIX } from '../pages/sidebarMount';
 import { SlotOverlay } from './SlotOverlay';
 import { SlotOverlayGate } from './SlotOverlayGate';
@@ -25,28 +34,68 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function getClientRects(this: Element) {
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function getClientRects(
+    this: Element,
+  ) {
     // An element in a hidden one has no box, as in a browser.
-    return (this.closest('[hidden], .collapsed') === null ? [rectOf(this)] : []) as unknown as DOMRectList;
+    return (this.closest('[hidden], .collapsed') === null
+      ? [rectOf(this)]
+      : []) as unknown as DOMRectList;
   });
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
-    return rectOf(this);
-  });
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function getBoundingClientRect(this: Element) {
+      return rectOf(this);
+    },
+  );
   // jsdom has no scrolling into view.
   Element.prototype.scrollIntoView = vi.fn();
 });
 
 const point = 'owner/tabs';
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
-const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' } } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
+const tabs = {
+  ...definition,
+  id: 'tabs',
+  placement: 'detail-tab',
+  label: 'Detail tabs',
+  contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' },
+} as const satisfies ExtensionPoint;
+const detail = {
+  ...definition,
+  id: 'detail',
+  label: 'Detail',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
 
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  name: string,
+): ExtensionSource {
   const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
-  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
+  return {
+    id,
+    generation: 'one',
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+    name,
+  };
 }
 
-const outlet = (): ExtensionOutlet => ({ point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'item', connection: 'west', visit: {}, scopeKey: 'k', context: { kind: 'item' } });
+const outlet = (): ExtensionOutlet => ({
+  point,
+  owner: 'owner',
+  placement: 'detail-tab',
+  ready: true,
+  visible: true,
+  subject: 'item',
+  connection: 'west',
+  visit: {},
+  scopeKey: 'k',
+  context: { kind: 'item' },
+});
 const mark = (points: string, parent: Element = document.body): HTMLElement => {
   const element = document.createElement('div');
   element.setAttribute('data-extension-slot', points);
@@ -55,24 +104,44 @@ const mark = (points: string, parent: Element = document.body): HTMLElement => {
 };
 
 const owner = source('owner', [tabs], [], [], 'Owner');
-const withPeer = [owner, source('peer', [], [detail], [{ offer: 'detail', target: point }], 'Peer')];
+const withPeer = [
+  owner,
+  source('peer', [], [detail], [{ offer: 'detail', target: point }], 'Peer'),
+];
 
 /** How the window says a plugin: the name its manifest gave it. */
-const called = (authority: ExtensionAuthority) => (plugin: string): string => authority.sourceName(plugin) ?? plugin;
+const called =
+  (authority: ExtensionAuthority) =>
+  (plugin: string): string =>
+    authority.sourceName(plugin) ?? plugin;
 const connectionKey = (_: string, connection: string): string => connection;
 
 /** The overlay drawn over an authority that holds `sources`, on or off, saying a plugin by `name` (by default, the name its manifest gave it). */
-async function drawn(sources: readonly ExtensionSource[] = [owner], on = true, name?: (plugin: string) => string) {
+async function drawn(
+  sources: readonly ExtensionSource[] = [owner],
+  on = true,
+  name?: (plugin: string) => string,
+) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(sources);
   const slots = createSlotSwitch();
   slots.set(on);
-  const view = render(<SlotOverlay slots={slots} authority={authority} name={name ?? called(authority)} connection={connectionKey} />);
+  const view = render(
+    <SlotOverlay
+      slots={slots}
+      authority={authority}
+      name={name ?? called(authority)}
+      connection={connectionKey}
+    />,
+  );
   return { authority, slots, view };
 }
 
 const legend = () => screen.getByRole('region', { name: 'Extension slots' });
-const expand = async () => userEvent.setup().click(within(legend()).getByRole('button', { name: /^Extension slots · \d+$/ }));
+const expand = async () =>
+  userEvent
+    .setup()
+    .click(within(legend()).getByRole('button', { name: /^Extension slots · \d+$/ }));
 const rowOf = (n: number) => legend().querySelector<HTMLElement>(`[data-ext-row="${String(n)}"]`)!;
 
 /** The window's next frame, which is when the layer measures a place that has come, gone or moved. */
@@ -140,7 +209,9 @@ describe('the layer', () => {
     authority.subscribePoint(point, () => undefined);
     await frame();
     await expand();
-    expect(within(rowOf(1)).getByText('No running plugin declares this point.')).toBeInTheDocument();
+    expect(
+      within(rowOf(1)).getByText('No running plugin declares this point.'),
+    ).toBeInTheDocument();
     const rows = [...legend().querySelectorAll('li > button')];
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveAttribute('data-ext-row', '1');
@@ -152,7 +223,9 @@ describe('the layer', () => {
   it('follows the live slots: a page that places a point after the overlay is on is listed', async () => {
     const { authority } = await drawn();
     await expand();
-    expect(within(legend()).getByText('No page on this window has a place plugins may extend.')).toBeInTheDocument();
+    expect(
+      within(legend()).getByText('No page on this window has a place plugins may extend.'),
+    ).toBeInTheDocument();
     await act(async () => {
       authority.subscribePoint(point, () => undefined);
       await Promise.resolve();
@@ -207,7 +280,9 @@ describe('the layer', () => {
     const { authority, view } = await drawn();
     const boxes = [...view.container.querySelectorAll<HTMLElement>('[data-ext-box]')];
     expect(boxes.map((box) => box.getAttribute('data-ext-points'))).toEqual([point]);
-    expect(['--_x', '--_y', '--_w', '--_h'].map((name) => boxes[0]?.style.getPropertyValue(name))).toEqual(['250px', '150px', '50px', '50px']);
+    expect(
+      ['--_x', '--_y', '--_w', '--_h'].map((name) => boxes[0]?.style.getPropertyValue(name)),
+    ).toEqual(['250px', '150px', '50px', '50px']);
     authority.dispose();
   });
 
@@ -216,7 +291,9 @@ describe('the layer', () => {
     mark(point);
     await frame();
     await expand();
-    expect(within(rowOf(1)).getByText('No running plugin declares this point.')).toBeInTheDocument();
+    expect(
+      within(rowOf(1)).getByText('No running plugin declares this point.'),
+    ).toBeInTheDocument();
     await act(async () => {
       await authority.replaceSources([owner]);
       await Promise.resolve();
@@ -228,9 +305,28 @@ describe('the layer', () => {
 
   /** A menu point of the owner and an extension of the peer at it: who could fill a place that names the owner, since no page placed it. */
   const fillers = (): readonly ExtensionSource[] => {
-    const menu = { ...definition, protocol: 'owner/action@1', kind: 'menu', id: 'actions', placement: 'context-menu', label: 'Actions', contract: { package: '@unit/points', version: '1.2.0', export: 'actions' } } as const satisfies ExtensionPoint;
-    const note = { ...definition, protocol: 'owner/action@1', kind: 'menu', id: 'note', label: 'Note', requests: ['kind'], action: { kind: 'info' } } as const satisfies ExtensionOffer;
-    return [source('owner', [menu], [], [], 'Owner'), source('peer', [], [note], [{ offer: 'note', target: 'owner/actions' }], 'Peer')];
+    const menu = {
+      ...definition,
+      protocol: 'owner/action@1',
+      kind: 'menu',
+      id: 'actions',
+      placement: 'context-menu',
+      label: 'Actions',
+      contract: { package: '@unit/points', version: '1.2.0', export: 'actions' },
+    } as const satisfies ExtensionPoint;
+    const note = {
+      ...definition,
+      protocol: 'owner/action@1',
+      kind: 'menu',
+      id: 'note',
+      label: 'Note',
+      requests: ['kind'],
+      action: { kind: 'info' },
+    } as const satisfies ExtensionOffer;
+    return [
+      source('owner', [menu], [], [], 'Owner'),
+      source('peer', [], [note], [{ offer: 'note', target: 'owner/actions' }], 'Peer'),
+    ];
   };
 
   it('follows the catalogue: who could fill a place that no page placed changes when an extension is turned off', async () => {
@@ -260,7 +356,15 @@ describe('the layer', () => {
   it('is loaded when the switch is turned on, by the gate the window draws it through', async () => {
     const authority = new ExtensionAuthority();
     const slots = createSlotSwitch();
-    render(<SlotOverlayGate slots={slots} authority={authority} name={called(authority)} connection={connectionKey} onUnloaded={() => undefined} />);
+    render(
+      <SlotOverlayGate
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+        onUnloaded={() => undefined}
+      />,
+    );
     expect(screen.queryByRole('region', { name: 'Extension slots' })).toBeNull();
     act(() => {
       slots.set(true);
@@ -272,7 +376,14 @@ describe('the layer', () => {
   it('has nothing to show where the window has no extension authority', () => {
     const slots = createSlotSwitch();
     slots.set(true);
-    const { container } = render(<SlotOverlay slots={slots} authority={null} name={(plugin) => plugin} connection={connectionKey} />);
+    const { container } = render(
+      <SlotOverlay
+        slots={slots}
+        authority={null}
+        name={(plugin) => plugin}
+        connection={connectionKey}
+      />,
+    );
     expect(container).toBeEmptyDOMElement();
   });
 });
@@ -284,11 +395,17 @@ describe('the legend', () => {
     mark(point);
     await frame();
     const user = userEvent.setup();
-    expect(within(legend()).getByRole('button', { name: 'Extension slots · 1' })).toBeInTheDocument();
+    expect(
+      within(legend()).getByRole('button', { name: 'Extension slots · 1' }),
+    ).toBeInTheDocument();
     expect(within(legend()).queryByRole('heading')).toBeNull();
     await user.click(within(legend()).getByRole('button', { name: 'Extension slots · 1' }));
-    expect(within(legend()).getByRole('heading', { name: 'Extension slots · 1' })).toBeInTheDocument();
-    expect(within(legend()).getByRole('region', { name: 'Places plugins may extend' })).toHaveAttribute('tabindex', '0');
+    expect(
+      within(legend()).getByRole('heading', { name: 'Extension slots · 1' }),
+    ).toBeInTheDocument();
+    expect(
+      within(legend()).getByRole('region', { name: 'Places plugins may extend' }),
+    ).toHaveAttribute('tabindex', '0');
     await user.click(within(legend()).getByRole('button', { name: 'Hide' }));
     expect(slots.on).toBe(true);
     expect(within(legend()).queryByRole('heading')).toBeNull();
@@ -415,57 +532,78 @@ describe('what it holds', () => {
   /** The observers and the listeners of the page that exist now, counted as they are made and as they end. */
   function counting() {
     const observers = { resize: 0, mutation: 0, observed: [] as Node[] };
-    vi.stubGlobal('ResizeObserver', class {
-      constructor() {
-        observers.resize += 1;
-      }
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor() {
+          observers.resize += 1;
+        }
 
-      observe(): void {
-        // Counted at its construction and its end.
-      }
+        observe(): void {
+          // Counted at its construction and its end.
+        }
 
-      unobserve(): void {
-        // Counted at its construction and its end.
-      }
+        unobserve(): void {
+          // Counted at its construction and its end.
+        }
 
-      disconnect(): void {
-        observers.resize -= 1;
-      }
-    });
+        disconnect(): void {
+          observers.resize -= 1;
+        }
+      },
+    );
     const Native = MutationObserver;
-    vi.stubGlobal('MutationObserver', class extends Native {
-      constructor(callback: MutationCallback) {
-        super(callback);
-        observers.mutation += 1;
-      }
+    vi.stubGlobal(
+      'MutationObserver',
+      class extends Native {
+        constructor(callback: MutationCallback) {
+          super(callback);
+          observers.mutation += 1;
+        }
 
-      override observe(target: Node, options?: MutationObserverInit): void {
-        observers.observed.push(target);
-        super.observe(target, options);
-      }
+        override observe(target: Node, options?: MutationObserverInit): void {
+          observers.observed.push(target);
+          super.observe(target, options);
+        }
 
-      override disconnect(): void {
-        observers.mutation -= 1;
-        super.disconnect();
-      }
-    });
+        override disconnect(): void {
+          observers.mutation -= 1;
+          super.disconnect();
+        }
+      },
+    );
     const open = new Map<string, number>();
     for (const target of [window, document]) {
-      const [add, remove] = [target.addEventListener.bind(target), target.removeEventListener.bind(target)];
-      vi.spyOn(target, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
-        if (['resize', 'scroll', 'keydown', 'focusin'].includes(type)) {
-          open.set(type, (open.get(type) ?? 0) + 1);
-        }
+      const [add, remove] = [
+        target.addEventListener.bind(target),
+        target.removeEventListener.bind(target),
+      ];
+      vi.spyOn(target, 'addEventListener').mockImplementation(
+        (
+          type: string,
+          listener: EventListenerOrEventListenerObject,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
+          if (['resize', 'scroll', 'keydown', 'focusin'].includes(type)) {
+            open.set(type, (open.get(type) ?? 0) + 1);
+          }
 
-        add(type, listener, options);
-      });
-      vi.spyOn(target, 'removeEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
-        if (['resize', 'scroll', 'keydown', 'focusin'].includes(type)) {
-          open.set(type, (open.get(type) ?? 0) - 1);
-        }
+          add(type, listener, options);
+        },
+      );
+      vi.spyOn(target, 'removeEventListener').mockImplementation(
+        (
+          type: string,
+          listener: EventListenerOrEventListenerObject,
+          options?: boolean | EventListenerOptions,
+        ) => {
+          if (['resize', 'scroll', 'keydown', 'focusin'].includes(type)) {
+            open.set(type, (open.get(type) ?? 0) - 1);
+          }
 
-        remove(type, listener, options);
-      });
+          remove(type, listener, options);
+        },
+      );
     }
 
     return { observers, listeners: () => [...open].filter(([, n]) => n !== 0) };
@@ -477,7 +615,14 @@ describe('what it holds', () => {
     await authority.replaceSources([owner]);
     const catalogue = vi.spyOn(authority, 'catalogue');
     const slots = createSlotSwitch();
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    render(
+      <SlotOverlay
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+      />,
+    );
     expect(held.observers).toMatchObject({ resize: 0, mutation: 0 });
     expect(held.listeners()).toEqual([]);
     expect(catalogue).not.toHaveBeenCalled();
@@ -485,7 +630,12 @@ describe('what it holds', () => {
       slots.set(true);
     });
     expect(held.observers.mutation).toBe(1);
-    expect(held.listeners().map(([type]) => type).toSorted()).toEqual(['focusin', 'keydown', 'resize', 'scroll']);
+    expect(
+      held
+        .listeners()
+        .map(([type]) => type)
+        .toSorted(),
+    ).toEqual(['focusin', 'keydown', 'resize', 'scroll']);
     expect(catalogue).toHaveBeenCalled();
     act(() => {
       slots.set(false);
@@ -510,7 +660,14 @@ describe('what it holds', () => {
     });
     const subscribeCatalogue = vi.spyOn(authority, 'subscribeCatalogue');
     const slots = createSlotSwitch();
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    render(
+      <SlotOverlay
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+      />,
+    );
     expect(live).toBe(0);
     act(() => {
       slots.set(true);
@@ -536,12 +693,26 @@ describe('what it holds', () => {
     });
     const slots = createSlotSwitch();
     slots.set(true);
-    const { unmount } = render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    const { unmount } = render(
+      <SlotOverlay
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+      />,
+    );
     expect(held.observers.observed).toEqual(panes);
     unmount();
     document.body.replaceChildren();
     held.observers.observed.length = 0;
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    render(
+      <SlotOverlay
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+      />,
+    );
     expect(held.observers.observed).toEqual([document.body]);
     authority.dispose();
   });
@@ -554,7 +725,14 @@ describe('what it holds', () => {
     document.body.append(island);
     const slots = createSlotSwitch();
     slots.set(true);
-    render(<SlotOverlay slots={slots} authority={authority} name={called(authority)} connection={connectionKey} />);
+    render(
+      <SlotOverlay
+        slots={slots}
+        authority={authority}
+        name={called(authority)}
+        connection={connectionKey}
+      />,
+    );
     const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
     const settle = async () => {
       await act(async () => {
@@ -579,7 +757,11 @@ describe('what it holds', () => {
 describe('where the places are', () => {
   it('finds the group of the sidebar by its node ID, which says its point, and not the leaves of the group', async () => {
     const { authority, view } = await drawn();
-    for (const id of [`${VIEW_NODE_PREFIX}${point}`, `${VIEW_NODE_PREFIX}${point}/peer/detail`, 'browse']) {
+    for (const id of [
+      `${VIEW_NODE_PREFIX}${point}`,
+      `${VIEW_NODE_PREFIX}${point}/peer/detail`,
+      'browse',
+    ]) {
       const row = document.createElement('li');
       row.setAttribute('role', 'treeitem');
       row.setAttribute('data-id', id);
@@ -587,16 +769,31 @@ describe('where the places are', () => {
     }
 
     await frame();
-    expect([...view.container.querySelectorAll('[data-ext-box]')].map((box) => box.getAttribute('data-ext-points'))).toEqual([point]);
+    expect(
+      [...view.container.querySelectorAll('[data-ext-box]')].map((box) =>
+        box.getAttribute('data-ext-points'),
+      ),
+    ).toEqual([point]);
     authority.dispose();
   });
 
   it('says a menu whose point the page chooses when it opens by the menu points of the plugin it is marked with', async () => {
-    const menu = { ...definition, protocol: 'owner/action@1', kind: 'menu', id: 'actions', placement: 'context-menu', label: 'Actions', contract: { package: '@unit/points', version: '1.2.0', export: 'actions' } } as const satisfies ExtensionPoint;
+    const menu = {
+      ...definition,
+      protocol: 'owner/action@1',
+      kind: 'menu',
+      id: 'actions',
+      placement: 'context-menu',
+      label: 'Actions',
+      contract: { package: '@unit/points', version: '1.2.0', export: 'actions' },
+    } as const satisfies ExtensionPoint;
     const { authority, view } = await drawn([source('owner', [menu], [], [], 'Owner')]);
     mark('owner');
     await frame();
-    expect(view.container.querySelector('[data-ext-box]')).toHaveAttribute('data-ext-points', 'owner');
+    expect(view.container.querySelector('[data-ext-box]')).toHaveAttribute(
+      'data-ext-points',
+      'owner',
+    );
     await expand();
     expect(within(rowOf(1)).getByText('owner/actions')).toBeInTheDocument();
     expect(within(rowOf(1)).getByText('Menu · Actions')).toBeInTheDocument();
@@ -610,15 +807,26 @@ describe('where the places are', () => {
     }
 
     await frame();
-    const badges = [...view.container.querySelectorAll<HTMLElement>('[data-ext-badge]')].map((badge) => {
-      const read = (name: string) => Number.parseInt(badge.style.getPropertyValue(name), 10);
-      return { x: read('--_x'), y: read('--_y'), width: read('--_w'), height: 16 };
-    });
+    const badges = [...view.container.querySelectorAll<HTMLElement>('[data-ext-badge]')].map(
+      (badge) => {
+        const read = (name: string) => Number.parseInt(badge.style.getPropertyValue(name), 10);
+        return { x: read('--_x'), y: read('--_y'), width: read('--_w'), height: 16 };
+      },
+    );
     expect(badges).toHaveLength(300);
     const pill = { x: 12, y: 768 - 32 - 12 - 32, width: 232, height: 32 };
-    const overlap = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const overlap = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ): boolean =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     for (const [i, badge] of badges.entries()) {
-      expect(badge.x >= 0 && badge.y >= 0 && badge.x + badge.width <= 1024 && badge.y + badge.height <= 768).toBe(true);
+      expect(
+        badge.x >= 0 &&
+          badge.y >= 0 &&
+          badge.x + badge.width <= 1024 &&
+          badge.y + badge.height <= 768,
+      ).toBe(true);
       expect(overlap(badge, pill)).toBe(false);
       for (const other of badges.slice(i + 1)) {
         expect(overlap(badge, other)).toBe(false);

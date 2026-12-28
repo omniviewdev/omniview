@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPaletteStore, type PaletteSeam } from '../../../shell';
-import { observedResourceSource, observedResourceTransport, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
+import {
+  observedResourceSource,
+  observedResourceTransport,
+  refreshObservedResources,
+  type ObservedRankingContextSource,
+  type ObservedResourceTransport,
+} from './resourceSearch';
 import { deferred } from '../scopes/testing';
 
 // The palette's observed resources ask the host again when the host says that the index they search changed, and on no clock. The host says it with a bare event (`resource/estate-inventory/changed`), at most once in 250 ms for a
@@ -41,8 +47,17 @@ const hear = (event: HostEvent): void => {
   }
 };
 
-const opened: PaletteSeam['open'] = () => ({ status: 'done', id: 't1', change: 'created', focused: true });
-const context: ObservedRankingContextSource = { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined };
+const opened: PaletteSeam['open'] = () => ({
+  status: 'done',
+  id: 't1',
+  change: 'created',
+  focused: true,
+});
+const context: ObservedRankingContextSource = {
+  read: () => undefined,
+  kindHints: () => undefined,
+  subscribe: () => () => undefined,
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -55,7 +70,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the host\'s event, as the transport hears it', () => {
+describe("the host's event, as the transport hears it", () => {
   it('tells the listener of each event the host emitted, and of none that a window or a plugin emitted', () => {
     const listener = vi.fn();
     const stop = observedResourceTransport.changed(listener);
@@ -87,14 +102,19 @@ describe('the host\'s event, as the transport hears it', () => {
 
 /** The palette over the real observed-resource source, with the host's event as a test sends it: `emit` is heard by every listener that is on. */
 function palette() {
-  const search = vi.fn<ObservedResourceTransport['search']>(async () => ({ hits: [], nameWordCount: 1 }));
+  const search = vi.fn<ObservedResourceTransport['search']>(async () => ({
+    hits: [],
+    nameWordCount: 1,
+  }));
   const transport: ObservedResourceTransport = {
     search,
     resolve: async () => undefined,
     changed: observedResourceTransport.changed,
   };
   const store = createPaletteStore({ open: opened, onError: () => undefined });
-  expect(store.registerProvider(observedResourceSource(transport, context))).toMatchObject({ ok: true });
+  expect(store.registerProvider(observedResourceSource(transport, context))).toMatchObject({
+    ok: true,
+  });
   return {
     search,
     store,

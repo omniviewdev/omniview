@@ -8,10 +8,13 @@ type AgeFormatter = Parameters<typeof useAge>[1];
 /** Changes once: at the instant an object that was asked to go has taken long. */
 const turnsLong: AgeFormatter = (asked, now) => {
   const turns = asked.getTime() + STUCK_LEAVING_MS;
-  return now >= turns ? { text: 'long', changesAt: Number.POSITIVE_INFINITY } : { text: 'short', changesAt: turns };
+  return now >= turns
+    ? { text: 'long', changesAt: Number.POSITIVE_INFINITY }
+    : { text: 'short', changesAt: turns };
 };
 
-export const useLeavingLong = (since: number | undefined): boolean => useAge(since, turnsLong) === 'long';
+export const useLeavingLong = (since: number | undefined): boolean =>
+  useAge(since, turnsLong) === 'long';
 
 /** For how long, to follow the word; nothing while this computer's clock is still before the time, as a cluster's clock may be ahead of it. */
 export const forHowLong: AgeFormatter = (asked, now) => {

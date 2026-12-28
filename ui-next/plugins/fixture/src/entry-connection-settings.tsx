@@ -7,6 +7,12 @@ import { contributionV1 as connections } from './entry-connections';
 
 export const contributionV1 = {
   ...connections,
-  sidebar: { ...connections.sidebar, nodes: [...connections.sidebar.nodes, { id: 'connection-settings', label: 'Connection settings', icon: 'settings' }] },
+  sidebar: {
+    ...connections.sidebar,
+    nodes: [
+      ...connections.sidebar.nodes,
+      { id: 'connection-settings', label: 'Connection settings', icon: 'settings' },
+    ],
+  },
   pages: { ...connections.pages, 'connection-settings': connectionSettingsPage },
 } satisfies ContributionV1;

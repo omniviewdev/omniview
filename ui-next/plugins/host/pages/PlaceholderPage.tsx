@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import type { ListPageDefinition, ListSource, ListSourceState } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ListPageDefinition,
+  ListSource,
+  ListSourceState,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from '../../../page';
 
 // The page the host draws when it has no page of a plugin to draw: the plugin's interface is loading, did not load, or its page failed. It is the list page over a source with no rows, so the
@@ -11,7 +15,14 @@ const NO_ROWS: readonly never[] = [];
 
 /** A list page with nothing to list under a title: its columns are never drawn, because the body is a state. */
 function stub(title: string): ListPageDefinition<never> {
-  return { title, nouns: { one: title, other: title }, columns: [], lines: 1, getRowKey: () => '', searchText: () => '' };
+  return {
+    title,
+    nouns: { one: title, other: title },
+    columns: [],
+    lines: 1,
+    getRowKey: () => '',
+    searchText: () => '',
+  };
 }
 
 export type PlaceholderPageProps = {
@@ -31,6 +42,12 @@ export function PlaceholderPage({ title, state, empty = false }: PlaceholderPage
     }
   };
 
-  const source: ListSource<never> = { state, rows: NO_ROWS, complete: empty, refreshing: false, refresh };
+  const source: ListSource<never> = {
+    state,
+    rows: NO_ROWS,
+    complete: empty,
+    refreshing: false,
+    refresh,
+  };
   return <ListPage definition={definition} source={source} searchable={false} />;
 }

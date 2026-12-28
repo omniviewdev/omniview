@@ -7,28 +7,44 @@ import { pluginOf } from './extensionDeclarations';
 // was, and is the contributor's failure. A boundary that leaves with the view catches nothing of its cleanup: the next one up is the owner's page, which would be taken down under the owner's name.
 
 /** The views that were told to leave a moment ago, by authority. */
-const left = new WeakMap<ExtensionAuthority, ReadonlyArray<{ readonly binding: ExtensionBinding; readonly at: number }>>();
+const left = new WeakMap<
+  ExtensionAuthority,
+  ReadonlyArray<{ readonly binding: ExtensionBinding; readonly at: number }>
+>();
 
 /** How long after a view was told to leave a failure is taken to be of its leaving. */
 const LEAVING_MS = 1_000;
 
 export function leaving(authority: ExtensionAuthority, binding: ExtensionBinding): void {
   const at = performance.now();
-  left.set(authority, [...(left.get(authority) ?? []).filter(one => at - one.at < LEAVING_MS && one.binding.offer !== binding.offer), { binding, at }]);
+  left.set(authority, [
+    ...(left.get(authority) ?? []).filter(
+      (one) => at - one.at < LEAVING_MS && one.binding.offer !== binding.offer,
+    ),
+    { binding, at },
+  ]);
 }
 
 /**
  * Whose a failure is that a boundary caught: the view of its own place (`held`) where that one left just now, else the one view that left just now, else the view that stands there (`binding`). Nobody where that cannot be told: a plugin is not said to
  * have failed for what another threw.
  */
-function blamed(authority: ExtensionAuthority, held: ExtensionBinding | undefined, binding: ExtensionBinding | undefined): ExtensionBinding | undefined {
+function blamed(
+  authority: ExtensionAuthority,
+  held: ExtensionBinding | undefined,
+  binding: ExtensionBinding | undefined,
+): ExtensionBinding | undefined {
   const now = performance.now();
-  const gone = (left.get(authority) ?? []).filter(one => now - one.at < LEAVING_MS);
+  const gone = (left.get(authority) ?? []).filter((one) => now - one.at < LEAVING_MS);
   if (gone.length === 0) {
     return binding;
   }
 
-  return gone.some(one => one.binding.offer === held?.offer) ? held : gone.length === 1 ? gone[0].binding : undefined;
+  return gone.some((one) => one.binding.offer === held?.offer)
+    ? held
+    : gone.length === 1
+      ? gone[0].binding
+      : undefined;
 }
 
 /** The most failures of one place in a moment that are drawn again: a person cannot close and open a panel that often, and what fails as it is drawn would loop. */
@@ -48,7 +64,15 @@ function counted(): () => boolean {
 }
 
 /** Draws what stands now again, at once, for each failure; what keeps failing is left out. */
-function Again({ failure, retry, again }: { readonly failure: number; readonly retry: () => void; readonly again: () => boolean }): null {
+function Again({
+  failure,
+  retry,
+  again,
+}: {
+  readonly failure: number;
+  readonly retry: () => void;
+  readonly again: () => boolean;
+}): null {
   useLayoutEffect(() => {
     if (again()) {
       retry();
@@ -57,7 +81,15 @@ function Again({ failure, retry, again }: { readonly failure: number; readonly r
   return null;
 }
 
-export function ViewStays({ authority, binding, children }: { readonly authority: ExtensionAuthority; readonly binding?: ExtensionBinding | undefined; readonly children: ReactNode }) {
+export function ViewStays({
+  authority,
+  binding,
+  children,
+}: {
+  readonly authority: ExtensionAuthority;
+  readonly binding?: ExtensionBinding | undefined;
+  readonly children: ReactNode;
+}) {
   // Kept while the view that had it is gone.
   const [held, setHeld] = useState(binding);
   if (binding !== undefined && binding !== held) {
@@ -68,15 +100,23 @@ export function ViewStays({ authority, binding, children }: { readonly authority
   // Counted, and not told apart by what was thrown: two views may throw the same object.
   const [failures, setFailures] = useState(0);
   return (
-    <PlacementBoundary placement="contributed view" plugin={held && pluginOf(held.offer)} onError={error => {
-      setFailures(count => count + 1);
-      const whose = blamed(authority, held, binding);
-      if (whose === undefined) {
-        console.error('[extensions] a view failed as it left, and no plugin is named for it', error);
-      } else {
-        authority.diagnostics.failed(whose, 'render', error);
-      }
-    }} fallback={retry => <Again failure={failures} retry={retry} again={again} />}>
+    <PlacementBoundary
+      placement="contributed view"
+      plugin={held && pluginOf(held.offer)}
+      onError={(error) => {
+        setFailures((count) => count + 1);
+        const whose = blamed(authority, held, binding);
+        if (whose === undefined) {
+          console.error(
+            '[extensions] a view failed as it left, and no plugin is named for it',
+            error,
+          );
+        } else {
+          authority.diagnostics.failed(whose, 'render', error);
+        }
+      }}
+      fallback={(retry) => <Again failure={failures} retry={retry} again={again} />}
+    >
       {children}
     </PlacementBoundary>
   );

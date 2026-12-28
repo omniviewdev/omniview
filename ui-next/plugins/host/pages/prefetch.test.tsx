@@ -3,17 +3,32 @@ import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '../../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { createPrefetcher, INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, MAX_PREFETCHES, PREFETCH_RELEASE_MS, PrefetchHost, routeKeyOf, type Prefetcher } from './prefetch';
+import {
+  createPrefetcher,
+  INTENT_DEBOUNCE_MS,
+  INTENT_DWELL_MS,
+  INTENT_LIFETIME_MS,
+  MAX_PREFETCHES,
+  PREFETCH_RELEASE_MS,
+  PrefetchHost,
+  routeKeyOf,
+  type Prefetcher,
+} from './prefetch';
 
 // The prefetcher decides WHEN a page's warm-up runs: a person's intent (the pointer rests, the keyboard focuses, a palette row is highlighted, a link is hovered) must last a moment before anything is read, at most two warm-ups
 // are held, and one is let go two seconds after the intent ends. The host (`PrefetchHost`) mounts the page's own `usePrefetch` for each request in a slot that draws nothing and contains whatever the hook does wrong.
 
-const route = (page: string, params: Record<string, string> = {}): Route => ({ plugin: 'acme', contribution: page, params });
+const route = (page: string, params: Record<string, string> = {}): Route => ({
+  plugin: 'acme',
+  contribution: page,
+  params,
+});
 const widgets = route('widgets');
 const gadgets = route('gadgets');
 const gizmos = route('gizmos');
 
-const keys = (prefetcher: Prefetcher): string[] => prefetcher.getSnapshot().map((request) => request.route.contribution);
+const keys = (prefetcher: Prefetcher): string[] =>
+  prefetcher.getSnapshot().map((request) => request.route.contribution);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -176,7 +191,9 @@ describe('the prefetcher: how long a warm-up is held', () => {
 
   it('does not warm a route whose page is on screen or in a kept-alive tab, and asks the host at the time the dwell ends', () => {
     let mounted = false;
-    const prefetcher = createPrefetcher({ mounted: (key) => mounted && key === routeKeyOf(widgets) });
+    const prefetcher = createPrefetcher({
+      mounted: (key) => mounted && key === routeKeyOf(widgets),
+    });
 
     prefetcher.intent('row', widgets, 'pointer', 'on');
     mounted = true;
@@ -193,7 +210,10 @@ describe('the prefetcher: how long a warm-up is held', () => {
 
   it('does not warm while the document is hidden, nor a route the host does not admit (no hook, plugin not ready, not connected)', () => {
     let hidden = true;
-    const prefetcher = createPrefetcher({ hidden: () => hidden, eligible: (candidate) => candidate.contribution !== 'gadgets' });
+    const prefetcher = createPrefetcher({
+      hidden: () => hidden,
+      eligible: (candidate) => candidate.contribution !== 'gadgets',
+    });
 
     prefetcher.intent('a', widgets, 'pointer', 'on');
     vi.advanceTimersByTime(INTENT_DWELL_MS);
@@ -238,9 +258,15 @@ describe('the prefetcher: how long a warm-up is held', () => {
   });
 
   it('names one route by one key, whatever the order its parameters were written in', () => {
-    expect(routeKeyOf(route('item', { name: 'a', space: 'b' }))).toBe(routeKeyOf(route('item', { space: 'b', name: 'a' })));
-    expect(routeKeyOf(route('item', { name: 'a' }))).not.toBe(routeKeyOf(route('item', { name: 'b' })));
-    expect(routeKeyOf(route('item'))).not.toBe(routeKeyOf({ plugin: 'other', contribution: 'item', params: {} }));
+    expect(routeKeyOf(route('item', { name: 'a', space: 'b' }))).toBe(
+      routeKeyOf(route('item', { space: 'b', name: 'a' })),
+    );
+    expect(routeKeyOf(route('item', { name: 'a' }))).not.toBe(
+      routeKeyOf(route('item', { name: 'b' })),
+    );
+    expect(routeKeyOf(route('item'))).not.toBe(
+      routeKeyOf({ plugin: 'other', contribution: 'item', params: {} }),
+    );
   });
 });
 
@@ -334,13 +360,25 @@ describe('the prefetcher: an intent that never ends', () => {
 describe('PrefetchHost', () => {
   const contextOf = (page: string): ContextV1 => ({ plugin: 'acme', route: { page, params: {} } });
 
-  function draw(prefetcher: Prefetcher, hooks: Record<string, (context: ContextV1) => void>, Scope?: (props: { children: ReactNode }) => ReactNode) {
+  function draw(
+    prefetcher: Prefetcher,
+    hooks: Record<string, (context: ContextV1) => void>,
+    Scope?: (props: { children: ReactNode }) => ReactNode,
+  ) {
     const resolve = (candidate: Route) => {
       const usePrefetch = hooks[candidate.contribution];
-      return usePrefetch === undefined ? undefined : { usePrefetch, context: contextOf(candidate.contribution) };
+      return usePrefetch === undefined
+        ? undefined
+        : { usePrefetch, context: contextOf(candidate.contribution) };
     };
 
-    return render(Scope === undefined ? <PrefetchHost prefetcher={prefetcher} resolve={resolve} /> : <PrefetchHost prefetcher={prefetcher} resolve={resolve} Scope={Scope} />);
+    return render(
+      Scope === undefined ? (
+        <PrefetchHost prefetcher={prefetcher} resolve={resolve} />
+      ) : (
+        <PrefetchHost prefetcher={prefetcher} resolve={resolve} Scope={Scope} />
+      ),
+    );
   }
 
   const warm = (prefetcher: Prefetcher, ...routes: Route[]) => {
@@ -353,7 +391,7 @@ describe('PrefetchHost', () => {
     });
   };
 
-  it('mounts the page\'s hook once with the context the host built, draws nothing, and unmounts it when the slot is released', () => {
+  it("mounts the page's hook once with the context the host built, draws nothing, and unmounts it when the slot is released", () => {
     const prefetcher = createPrefetcher();
     const seen: ContextV1[] = [];
     const left = vi.fn();

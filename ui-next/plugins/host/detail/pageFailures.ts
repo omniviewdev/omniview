@@ -1,4 +1,9 @@
-import type { MenuItem, PageHeaderCommand, PageHeaderCommands, PageHeaderMenuItem } from '@omniviewdev/kit';
+import type {
+  MenuItem,
+  PageHeaderCommand,
+  PageHeaderCommands,
+  PageHeaderMenuItem,
+} from '@omniviewdev/kit';
 import { useCallback, useMemo } from 'react';
 import { useNotices } from '../../../shell';
 import { failureNotice } from '../notices/notices';
@@ -10,7 +15,11 @@ import { failureNotice } from '../notices/notices';
 // page's own words (a stale view with a Retry): it is not wrapped, and a passive refresh failure is never a toast (S85).
 
 /** What the host is told when a command failed: the error, a way to run the same command again, and what the command is called. */
-export type CommandFailure = (error: unknown, retry: () => void, command: { readonly id: string; readonly label: string }) => void;
+export type CommandFailure = (
+  error: unknown,
+  retry: () => void,
+  command: { readonly id: string; readonly label: string },
+) => void;
 
 // The contract types `onSelect` as returning nothing, and a plugin's handler may return a promise anyway: what it answers is read as unknown.
 type Guardable = { readonly id: string; readonly label: string; readonly onSelect: () => unknown };
@@ -18,9 +27,17 @@ type ProtectCommand = <TCommand extends Guardable>(command: TCommand) => TComman
 /** Capture the origin at invocation, then check it again for any Retry. Undefined refuses the invocation. */
 type CaptureCommand = () => (() => boolean) | undefined;
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'then' in value &&
+  typeof value.then === 'function';
 
-function commandRunner(command: Guardable, failed: CommandFailure, current?: () => boolean): () => void {
+function commandRunner(
+  command: Guardable,
+  failed: CommandFailure,
+  current?: () => boolean,
+): () => void {
   const run = (): void => {
     if (current?.() === false) {
       return;
@@ -48,13 +65,20 @@ function commandRunner(command: Guardable, failed: CommandFailure, current?: () 
   return run;
 }
 
-function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFailure, capture: CaptureCommand | undefined): TCommand {
-  const onSelect = capture === undefined ? commandRunner(command, failed) : () => {
-    const current = capture();
-    if (current !== undefined) {
-      commandRunner(command, failed, current)();
-    }
-  };
+function guard<TCommand extends Guardable>(
+  command: TCommand,
+  failed: CommandFailure,
+  capture: CaptureCommand | undefined,
+): TCommand {
+  const onSelect =
+    capture === undefined
+      ? commandRunner(command, failed)
+      : () => {
+          const current = capture();
+          if (current !== undefined) {
+            commandRunner(command, failed, current)();
+          }
+        };
 
   return { ...command, onSelect };
 }
@@ -79,27 +103,39 @@ function guardItems(items: readonly MenuItem[], protect: ProtectCommand): readon
 /** A command with its `onSelect` guarded and, when it has targets, the action of each of them. */
 function guardCommand(command: PageHeaderCommand, protect: ProtectCommand): PageHeaderCommand {
   const guarded = protect(command);
-  return command.menu === undefined ? guarded : { ...guarded, menu: guardItems(command.menu, protect) };
+  return command.menu === undefined
+    ? guarded
+    : { ...guarded, menu: guardItems(command.menu, protect) };
 }
 
 /** An entry of the overflow menu: the entry that runs is guarded, and the one that opens a submenu has no callback of its own, so its items are. */
 function guardEntry(entry: PageHeaderMenuItem, protect: ProtectCommand): PageHeaderMenuItem {
-  return entry.items === undefined ? protect(entry) : { ...entry, items: guardItems(entry.items, protect) };
+  return entry.items === undefined
+    ? protect(entry)
+    : { ...entry, items: guardItems(entry.items, protect) };
 }
 
 /** The commands of a header with every callback a person can press guarded: the `onSelect` of the primary, the secondary ones, the danger one and the overflow menu, and the action of each target in a command's menu or a submenu entry. Nothing in, nothing out. */
-export function guardCommands(commands: Omit<PageHeaderCommands, 'utility'> | undefined, failed: CommandFailure, capture?: CaptureCommand): Omit<PageHeaderCommands, 'utility'> | undefined {
+export function guardCommands(
+  commands: Omit<PageHeaderCommands, 'utility'> | undefined,
+  failed: CommandFailure,
+  capture?: CaptureCommand,
+): Omit<PageHeaderCommands, 'utility'> | undefined {
   if (commands === undefined) {
     return undefined;
   }
 
-  const protect: ProtectCommand = command => guard(command, failed, capture);
+  const protect: ProtectCommand = (command) => guard(command, failed, capture);
   return {
     ...commands,
     ...(commands.primary === undefined ? {} : { primary: guardCommand(commands.primary, protect) }),
-    ...(commands.secondary === undefined ? {} : { secondary: commands.secondary.map((command) => guardCommand(command, protect)) }),
+    ...(commands.secondary === undefined
+      ? {}
+      : { secondary: commands.secondary.map((command) => guardCommand(command, protect)) }),
     ...(commands.danger === undefined ? {} : { danger: guardCommand(commands.danger, protect) }),
-    ...(commands.menu === undefined ? {} : { menu: commands.menu.map((entry) => guardEntry(entry, protect)) }),
+    ...(commands.menu === undefined
+      ? {}
+      : { menu: commands.menu.map((entry) => guardEntry(entry, protect)) }),
   };
 }
 
@@ -119,28 +155,46 @@ let nextSelectionRun = 0;
 /** Selection commands rerun through their current selection and visit guards, if those still hold. */
 export function useRunPageCommand(plugin: string) {
   const { store } = useNotices();
-  return useCallback((command: Guardable, canRetry: () => boolean) => {
-    const group = `selection-command:${++nextSelectionRun}`;
-    commandRunner(command, (error, retry) => {
-      if (!canRetry()) {
-        failureNotice(store, plugin, error, undefined, `${group}:retired`);
-        return;
-      }
-
-      failureNotice(store, plugin, error, () => {
+  return useCallback(
+    (command: Guardable, canRetry: () => boolean) => {
+      const group = `selection-command:${++nextSelectionRun}`;
+      commandRunner(command, (error, retry) => {
         if (!canRetry()) {
-          const detail = 'The selection is no longer current. Select the rows again.';
-          throw Object.assign(new Error(detail), { type: 'omniview:selection/changed', title: 'Selection changed', status: 409, detail });
+          failureNotice(store, plugin, error, undefined, `${group}:retired`);
+          return;
         }
 
-        retry();
-      }, group);
-    })();
-  }, [store, plugin]);
+        failureNotice(
+          store,
+          plugin,
+          error,
+          () => {
+            if (!canRetry()) {
+              const detail = 'The selection is no longer current. Select the rows again.';
+              throw Object.assign(new Error(detail), {
+                type: 'omniview:selection/changed',
+                title: 'Selection changed',
+                status: 409,
+                detail,
+              });
+            }
+
+            retry();
+          },
+          group,
+        );
+      })();
+    },
+    [store, plugin],
+  );
 }
 
 /** Guard only the commands; copying the whole view could invoke getters in an unrelated extension outlet. */
-export function useGuardedHeader(commands: Omit<PageHeaderCommands, 'utility'> | undefined, plugin: string, capture?: CaptureCommand) {
+export function useGuardedHeader(
+  commands: Omit<PageHeaderCommands, 'utility'> | undefined,
+  plugin: string,
+  capture?: CaptureCommand,
+) {
   const failed = usePageFailures(plugin);
   return useMemo(() => guardCommands(commands, failed, capture), [commands, failed, capture]);
 }

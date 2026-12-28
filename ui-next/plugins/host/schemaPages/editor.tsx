@@ -1,6 +1,24 @@
-import { exactBody, type HostRecord, type ResourceType, type Value } from '@omniviewdev/runtime/ui/v2';
+import {
+  exactBody,
+  type HostRecord,
+  type ResourceType,
+  type Value,
+} from '@omniviewdev/runtime/ui/v2';
 import { FormActions, LoadingRegion, Notice, Sheet } from '@omniviewdev/kit';
-import { createContext, lazy, Suspense, useCallback, useContext, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { lastingTabDraft } from '../../../shell/core/drafts';
 import type { TabId, TabsStore } from '../../../shell/core/tabs';
@@ -33,7 +51,13 @@ export type EditTarget = {
   readonly base: HostRecord;
 };
 
-type Came = { readonly kind: 'saved'; /** The revision the write was fenced by. */ readonly from: string; readonly elsewise: (stored: Value) => string | undefined } | { readonly kind: 'unsure' };
+type Came =
+  | {
+      readonly kind: 'saved';
+      /** The revision the write was fenced by. */ readonly from: string;
+      readonly elsewise: (stored: Value) => string | undefined;
+    }
+  | { readonly kind: 'unsure' };
 
 export type ObjectEditor = {
   /** What of the last edit stays to be said: that it may have been saved, or that the server holds something else than was sent. */
@@ -57,7 +81,11 @@ export function useObjectEditor(): ObjectEditor {
 }
 
 /** The tab the page of the object is drawn in. */
-export type EditorTab = { readonly store: TabsStore; readonly id: TabId; readonly location: PageTab['location'] };
+export type EditorTab = {
+  readonly store: TabsStore;
+  readonly id: TabId;
+  readonly location: PageTab['location'];
+};
 
 /**
  * The draft of the sheet is the tab's (`flags.unsaved`), which the page does not know of: marked while it is there, and taken back once. A plugin that is loaded anew takes the marks of its tabs;
@@ -114,7 +142,18 @@ function Unloaded({ name, onClose, retry }: PartProps) {
   };
 
   return (
-    <Sheet title="Editor not opened" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Close editor', onSelect: close }} primary={{ label: 'Try again', onSelect: retry }} autoFocus="cancel" />}>
+    <Sheet
+      title="Editor not opened"
+      size="narrow"
+      onClose={close}
+      footer={
+        <FormActions
+          cancel={{ label: 'Close editor', onSelect: close }}
+          primary={{ label: 'Try again', onSelect: retry }}
+          autoFocus="cancel"
+        />
+      }
+    >
       <Notice tone="error" live="alert">{`${name} cannot be edited now.`}</Notice>
     </Sheet>
   );
@@ -123,7 +162,12 @@ function Unloaded({ name, onClose, retry }: PartProps) {
 /** What stands while the editor loads: that it is coming, and the way to call it off. */
 function Coming({ onClose }: { readonly onClose: () => void }) {
   return (
-    <Sheet title="Opening editor" size="narrow" onClose={onClose} footer={<FormActions cancel={{ label: 'Cancel', onSelect: onClose }} autoFocus="cancel" />}>
+    <Sheet
+      title="Opening editor"
+      size="narrow"
+      onClose={onClose}
+      footer={<FormActions cancel={{ label: 'Cancel', onSelect: onClose }} autoFocus="cancel" />}
+    >
       <LoadingRegion label="Loading the editor" />
     </Sheet>
   );
@@ -131,7 +175,14 @@ function Coming({ onClose }: { readonly onClose: () => void }) {
 
 // The editor, its draft and its form load with the first edit: nothing of a dialog is in the entry but what opens it.
 const loadEditor = lazyPart(async () => import('./edit'));
-const editPart = () => lazy(componentOf<typeof EditModule, ComponentType<PartProps>>(loadEditor, module => module.EditSheet, Unloaded));
+const editPart = () =>
+  lazy(
+    componentOf<typeof EditModule, ComponentType<PartProps>>(
+      loadEditor,
+      (module) => module.EditSheet,
+      Unloaded,
+    ),
+  );
 let shared = editPart();
 
 /** Asked where Edit is offered, so that the editor is there when it is chosen. A load that failed is asked for anew by the next. */
@@ -139,7 +190,13 @@ export async function preloadEditor(): Promise<void> {
   await loadEditor().catch(() => undefined);
 }
 
-export function ObjectEditorHold({ children, tab }: { readonly children: ReactNode; readonly tab?: EditorTab | undefined }) {
+export function ObjectEditorHold({
+  children,
+  tab,
+}: {
+  readonly children: ReactNode;
+  readonly tab?: EditorTab | undefined;
+}) {
   const [live, setLive] = useState<LiveObject>();
   // The type as the page last read it: what the draft is drawn by while the page is away.
   const [seen, setSeen] = useState<ResourceType>();
@@ -152,36 +209,58 @@ export function ObjectEditorHold({ children, tab }: { readonly children: ReactNo
   // The editor's part is the module's, held in state so that a new one is drawn.
   const [EditSheet, setEditSheet] = useState(() => shared);
   // Only a read at another revision is of the object with the write in it: the write was fenced, so nothing else is between the two.
-  const fresh = came?.kind === 'saved' && live?.record !== undefined && live.record.record.sourceRevision !== came.from;
+  const fresh =
+    came?.kind === 'saved' &&
+    live?.record !== undefined &&
+    live.record.record.sourceRevision !== came.from;
   const held = came?.kind === 'saved' && !fresh && !released;
-  const elsewise = came?.kind === 'saved' && fresh ? came.elsewise(exactBody(live.record.record)) : undefined;
-  const sentence = came?.kind === 'unsure' ? UNSURE : elsewise === undefined ? undefined : `The server stored something else: ${elsewise}.`;
+  const elsewise =
+    came?.kind === 'saved' && fresh ? came.elsewise(exactBody(live.record.record)) : undefined;
+  const sentence =
+    came?.kind === 'unsure'
+      ? UNSURE
+      : elsewise === undefined
+        ? undefined
+        : `The server stored something else: ${elsewise}.`;
   const notices = useMaybeNotices();
-  const editor = useMemo<ObjectEditor>(() => ({
-    came: sentence,
-    held,
-    open: (target) => {
-      setCame(undefined);
-      setReleased(false);
-      setDrafted(false);
-      setEditing(target);
-    },
-    read: (next) => {
-      setLive(next);
-      if (next !== undefined) {
-        setSeen(next.type);
-      }
-    },
-  }), [sentence, held]);
+  const editor = useMemo<ObjectEditor>(
+    () => ({
+      came: sentence,
+      held,
+      open: (target) => {
+        setCame(undefined);
+        setReleased(false);
+        setDrafted(false);
+        setEditing(target);
+      },
+      read: (next) => {
+        setLive(next);
+        if (next !== undefined) {
+          setSeen(next.type);
+        }
+      },
+    }),
+    [sentence, held],
+  );
 
   return (
     <Context.Provider value={editor}>
       {children}
       {editing === undefined ? null : (
-        <PlacementBoundary placement="object edit" resetKey={editing.base.record.reference.incarnation ?? ''} fallback={() => null}>
-          <Suspense fallback={<Coming onClose={() => {
-            setEditing(undefined);
-          }} />}>
+        <PlacementBoundary
+          placement="object edit"
+          resetKey={editing.base.record.reference.incarnation ?? ''}
+          fallback={() => null}
+        >
+          <Suspense
+            fallback={
+              <Coming
+                onClose={() => {
+                  setEditing(undefined);
+                }}
+              />
+            }
+          >
             <EditSheet
               retry={() => {
                 shared = editPart();

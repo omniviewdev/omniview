@@ -8,30 +8,80 @@ import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
 import { DrawnPageContext, type DrawnPage } from '../../../shell/tabs/drawn';
 import { acme } from '../../testing';
-import { createPageContext, PageContextSourceContext, usePageContext, type PageContextSource, type UsePageContext } from '../context/context';
+import {
+  createPageContext,
+  PageContextSourceContext,
+  usePageContext,
+  type PageContextSource,
+  type UsePageContext,
+} from '../context/context';
 import type { PluginEntry } from '../../loader/pluginStore';
 
 // What a page may write, through the hook and the place the page host draws it in (`DrawnPage`): the page the tab left is held on screen while the next one loads, and it must not write into the page the tab moved to.
 
 const overview = (): PageV1 => ({ kind: 'overview' }) as unknown as PageV1;
-const entry: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: acme({ pages: { ...acme().pages, board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: () => null }, summary: overview() } }) };
-const plugins = { getSnapshot: () => [entry] as readonly PluginEntry[], subscribe: () => () => undefined };
-const route = (contribution: string): Route => ({ plugin: 'acme', contribution, params: { connection: 'north' } });
-const focus = (id: string): SubjectV1 => ({ kind: 'resource', route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'native', type: 'widgets', scope: [], id } } });
+const entry: PluginEntry = {
+  id: 'acme',
+  name: 'Acme',
+  phase: 'ready',
+  generation: 'first',
+  contribution: acme({
+    pages: {
+      ...acme().pages,
+      board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: () => null },
+      summary: overview(),
+    },
+  }),
+};
+const plugins = {
+  getSnapshot: () => [entry] as readonly PluginEntry[],
+  subscribe: () => () => undefined,
+};
+const route = (contribution: string): Route => ({
+  plugin: 'acme',
+  contribution,
+  params: { connection: 'north' },
+});
+const focus = (id: string): SubjectV1 => ({
+  kind: 'resource',
+  route: { connection: 'north' },
+  reference: { address: { provider: 'acme', authority: 'native', type: 'widgets', scope: [], id } },
+});
 
 function scene() {
-  const tabs = createTabsStore({ contributions: { describe: (next) => ({ title: next.contribution }), availability: () => ({ state: 'available' }) } });
+  const tabs = createTabsStore({
+    contributions: {
+      describe: (next) => ({ title: next.contribution }),
+      availability: () => ({ state: 'available' }),
+    },
+  });
   const parts = createTabContextStore();
   parts.attach(tabs);
-  const source: PageContextSource = createPageContext({ tabs, plugins, connections: undefined, scopes: undefined, parts, panel: boot().store, actions: () => undefined });
+  const source: PageContextSource = createPageContext({
+    tabs,
+    plugins,
+    connections: undefined,
+    scopes: undefined,
+    parts,
+    panel: boot().store,
+    actions: () => undefined,
+  });
   const open = (contribution: string) => {
     tabs.open({ route: route(contribution) }, { how: 'new' });
     return tabs.getSnapshot().active ?? '';
   };
 
   /** A page drawn for the place the tab is at now, as the page host draws one. */
-  const draw = (id: string, children: ReactNode, location = tabs.getSnapshot().tabs[id].location): DrawnPage => {
-    const drawn: DrawnPage = { id, location, current: () => tabs.getSnapshot().tabs[id]?.location.key === location.key };
+  const draw = (
+    id: string,
+    children: ReactNode,
+    location = tabs.getSnapshot().tabs[id].location,
+  ): DrawnPage => {
+    const drawn: DrawnPage = {
+      id,
+      location,
+      current: () => tabs.getSnapshot().tabs[id]?.location.key === location.key,
+    };
     render(
       <PageContextSourceContext value={source}>
         <DrawnPageContext value={drawn}>{children}</DrawnPageContext>

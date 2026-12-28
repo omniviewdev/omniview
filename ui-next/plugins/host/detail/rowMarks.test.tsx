@@ -12,29 +12,48 @@ const wire = vi.hoisted(() => ({
   reconnected: new Set<() => void>(),
 }));
 
-vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service', () => ({
-  Marks: async (request: string) => {
-    const { rows } = JSON.parse(request) as { rows: Array<{ key: string }> };
-    if (rows.length > 0) {
-      wire.calls.push(rows.map(({ key }) => key));
-    }
+vi.mock(
+  '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service',
+  () => ({
+    Marks: async (request: string) => {
+      const { rows } = JSON.parse(request) as { rows: Array<{ key: string }> };
+      if (rows.length > 0) {
+        wire.calls.push(rows.map(({ key }) => key));
+      }
 
-    if (wire.failing) {
-      throw new Error('refused');
-    }
+      if (wire.failing) {
+        throw new Error('refused');
+      }
 
-    return { why: '', rows: rows.map(() => ({ worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0, snoozed: 0, snoozedUntil: '', suppressed: 0, causes: null })) };
-  },
-}));
+      return {
+        why: '',
+        rows: rows.map(() => ({
+          worst: '',
+          open: 0,
+          titles: [],
+          why: '',
+          unjudged: 0,
+          unconfirmed: 0,
+          snoozed: 0,
+          snoozedUntil: '',
+          suppressed: 0,
+          causes: null,
+        })),
+      };
+    },
+  }),
+);
 
 vi.mock('@omniviewdev/runtime/runtime', () => ({
-  Events: { On: (name: string, handler: () => void) => {
-    if (name === 'checks:findings') {
-      wire.findings.add(handler);
-    }
+  Events: {
+    On: (name: string, handler: () => void) => {
+      if (name === 'checks:findings') {
+        wire.findings.add(handler);
+      }
 
-    return () => wire.findings.delete(handler);
-  } },
+      return () => wire.findings.delete(handler);
+    },
+  },
   onEventsReconnect: (handler: () => void) => {
     wire.reconnected.add(handler);
     return () => wire.reconnected.delete(handler);
@@ -43,15 +62,19 @@ vi.mock('@omniviewdev/runtime/runtime', () => ({
 
 let rows: readonly string[] = [];
 const moved = new Set<() => void>();
-const drawn = { rows: () => rows, subscribe: (heard: () => void) => {
-  moved.add(heard);
-  return () => moved.delete(heard);
-} } as unknown as DrawnRows<string>;
+const drawn = {
+  rows: () => rows,
+  subscribe: (heard: () => void) => {
+    moved.add(heard);
+    return () => moved.delete(heard);
+  },
+} as unknown as DrawnRows<string>;
 let follower: MarksFollower<string> | undefined;
 
-const settle = async () => new Promise((done) => {
-  setTimeout(done, 20);
-});
+const settle = async () =>
+  new Promise((done) => {
+    setTimeout(done, 20);
+  });
 const draw = async (next: readonly string[]) => {
   rows = next;
   for (const heard of moved) {
@@ -73,8 +96,17 @@ beforeEach(async () => {
   wire.calls.length = 0;
   wire.failing = false;
   rows = [];
-  const list = { pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', drawn,
-    recordOf: (row: string) => ({ addressKey: row, route: { connection: 'north' }, record: { reference: {} } }) } as unknown as MarkedList<string>;
+  const list = {
+    pluginID: 'acme',
+    readIn: 'north',
+    resourceType: 'type:acme/res:/widgets',
+    drawn,
+    recordOf: (row: string) => ({
+      addressKey: row,
+      route: { connection: 'north' },
+      record: { reference: {} },
+    }),
+  } as unknown as MarkedList<string>;
   follower = followMarks({ current: list }, () => undefined);
   follower.columns(true, drawn);
   await settle();
