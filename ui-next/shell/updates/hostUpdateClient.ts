@@ -9,7 +9,7 @@
  */
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import * as UpdateBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/updateservice';
+import * as UpdateBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/update/updateservice';
 import { openExternal } from '../openExternal';
 import type { UpdateClient } from './types';
 
