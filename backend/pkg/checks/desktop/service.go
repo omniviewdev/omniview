@@ -64,6 +64,8 @@ type Config struct {
 	Fixes Fixes
 	// Press follows a press that fixes several findings: its window is told how far it is, and may stop it.
 	Press func(ctx context.Context, pluginID, token string) (context.Context, func(), error)
+	// Snoozed says that a person has put a finding away: a fix of several leaves it out. Without it none is.
+	Snoozed func(pluginID, connection, finding string) bool
 	// Health says what the checks say of the rows of a list. Without it [Service.Marks] answers nothing.
 	Health Health
 }

@@ -781,6 +781,11 @@ type batchTally struct {
 	stopped   bool
 	// own says that the person stopped the run by the run's own Cancel, which the record does not say (`stoppedByPerson`).
 	own bool
+	// ofFixes is a fix of several findings, whose record says fixed, refused, left out and not tried: left is how many the
+	// question left out, and said what is said of them. It does not end green while one is not fixed.
+	ofFixes bool
+	left    int
+	said    []string
 	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
@@ -804,13 +809,17 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	// Where some failed, the headline says how many of how many, and the run lists each: neither that number nor the rest that succeeded is said again. The others are said, and where none failed, all.
+	succeeded, denied, skipped := "succeeded", "denied", "skipped"
+	if t.ofFixes {
+		succeeded, denied, skipped = "fixed", "refused", "not tried"
+	}
 	var counts []string
 	for _, count := range []struct {
 		n        int
 		word     string
 		headline bool
-	}{{t.succeeded, "succeeded", true}, {t.failed, "failed", true}, {t.denied, "denied", false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, "skipped", false}} {
-		if count.n > 0 && (!count.headline || t.failed == 0) {
+	}{{t.succeeded, succeeded, true}, {t.failed, "failed", true}, {t.denied, denied, false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, skipped, false}, {t.left, "left out", false}} {
+		if count.n > 0 && (!count.headline || t.failed == 0 || t.ofFixes) {
 			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
 		}
 	}
@@ -825,6 +834,7 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	if t.goesOn > 0 {
 		said = append(said, fmt.Sprintf("%d still running when the batch ended.", t.goesOn))
 	}
+	said = append(said, t.said...)
 	return resourcev2.ActivityPresentation{
 		Title: title, Message: strings.Join(said, " "),
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
@@ -839,7 +849,7 @@ func (t batchTally) finish(parent Recording, title string) {
 		event = sdkaction.EventUnknown
 	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
 		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
+	case t.failed+t.denied+t.unknown > 0 || (t.left > 0 || len(t.said) > 0) && !byPerson || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled

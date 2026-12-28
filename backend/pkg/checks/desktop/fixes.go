@@ -24,7 +24,7 @@ type Fixes interface {
 	Offers(ctx context.Context, f fix.Finding) (fix.Answer, error)
 	PreviewFix(ctx context.Context, f fix.Finding, fixID string) (fix.Previewed, error)
 	ApplyFix(ctx context.Context, f fix.Finding, fixID, offerHash string) (fix.Applied, error)
-	ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string) (fix.Several, error)
+	ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string, aside fix.Aside) (fix.Several, error)
 	Rollback(ctx context.Context, plugin, connection, runID string) (fix.Applied, error)
 	Runs(ctx context.Context, f fix.Finding) ([]fix.Run, error)
 	UnderWay(ctx context.Context, f fix.Finding) (fix.State, error)
@@ -190,7 +190,7 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 		if !answer.Offers[i].Bulk || answer.Offers[i].Hash == "" {
 			continue
 		}
-		if all := s.firing(in); len(all) > 1 {
+		if all, _ := s.firing(in); len(all) > 1 {
 			out.Fixes[i].Several, out.Fixes[i].Firing = min(len(all), actions.MaxFixes), len(all)
 		}
 	}
@@ -214,22 +214,30 @@ func (s *Service) stepsOf(in findingRequest, out *OffersAnswer) {
 	}
 }
 
-// firing are the findings that fire now of the check of one finding, on its connection, that one first. It is nil where
-// the finding is not held, or does not fire.
-func (s *Service) firing(in findingRequest) []fix.Chosen {
+// firing are the findings that fire now of the check of one finding, on its connection, that one first, and apart from
+// them those that a person has snoozed. Both are nil where the finding is not held, or does not fire.
+func (s *Service) firing(in findingRequest) ([]fix.Chosen, []fix.Chosen) {
+	var chosen, snoozed []fix.Chosen
 	_, named, of, err := s.detail(in)
 	if err != nil || !fires(named) {
-		return nil
+		return nil, nil
 	}
-	chosen := []fix.Chosen{chosenOf(in, named)}
+	add := func(f *checks.Finding) {
+		if s.config.Snoozed != nil && s.config.Snoozed(in.Plugin, in.Connection, f.ID) {
+			snoozed = append(snoozed, chosenOf(in, f))
+		} else {
+			chosen = append(chosen, chosenOf(in, f))
+		}
+	}
+	add(named)
 	var query checks.Query
 	query.Connection, query.Check = of.ID, named.Check
 	for f := range s.config.Engine.Findings(query).All() {
 		if f.ID != named.ID && f.Plugin == named.Plugin && fires(f) {
-			chosen = append(chosen, chosenOf(in, f))
+			add(f)
 		}
 	}
-	return chosen
+	return chosen, snoozed
 }
 
 // fires says that a finding is one that a fix of several takes: open, and read now. One that is suppressed was put aside.
@@ -248,7 +256,10 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 	if err != nil {
 		return nil, err
 	}
-	chosen := s.firing(findingRequest{Plugin: in.Plugin, Connection: in.Connection, ID: in.ID})
+	chosen, snoozed := s.firing(findingRequest{Plugin: in.Plugin, Connection: in.Connection, ID: in.ID})
+	if len(chosen) == 0 && len(snoozed) > 0 {
+		return &ApplyAllAnswer{Record: "", Message: "Nothing can be fixed now. What fires is snoozed."}, nil
+	}
 	if len(chosen) == 0 {
 		return nil, refusal(codeNotFound, "The finding does not fire now.")
 	}
@@ -257,7 +268,8 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 		return nil, fixError(err)
 	}
 	defer done()
-	several, err := s.config.Fixes.ApplyFixes(press, chosen[:min(len(chosen), actions.MaxFixes)], in.Fix)
+	several, err := s.config.Fixes.ApplyFixes(press, chosen[:min(len(chosen), actions.MaxFixes)], in.Fix,
+		fix.Aside{Snoozed: snoozed, Beyond: max(0, len(chosen)-actions.MaxFixes)})
 	if err != nil {
 		// A press that its person stopped before anything was written is over: there is no failure to tell of.
 		if actions.PressStopped(press) {

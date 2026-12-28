@@ -28,6 +28,7 @@ const (
 	tooManyToList  = "It would change more than can be listed."
 	fixesAskedMore = "They kept changing. Choose it again."
 	deniedFix      = "The provider does not allow this action on it."
+	windowGone     = "The window that asked was closed, so the rest were not tried."
 )
 
 // FixMember is one finding's run of a [Hub.RunFixes].
@@ -78,7 +79,9 @@ type fixPass struct {
 // RunFixes asks once about several fixes of one action on one connection, and runs those that the person said yes to,
 // one after another. A member whose dry run fails is left out and named; after the yes each is made and previewed again,
 // and where anything differs the person is asked again.
-func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (FixesOutcome, error) {
+// said are lines of the host's about findings that are not among the pass: the question says them before its list, and
+// the record at its end.
+func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said ...string) (FixesOutcome, error) {
 	var outcome FixesOutcome
 	window := windowOf(ctx)
 	ctx = context.WithValue(ctx, approvedKey{}, false)
@@ -91,10 +94,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 			return outcome, err
 		}
 		if len(pass.targets) == 0 {
-			outcome.Message = noFixesToRun
-			if len(pass.left) == 1 {
-				outcome.Message += " " + pass.left[0].Reason
-			}
+			outcome.Message = nothingToFix(pass.left, said)
 			return outcome, nil
 		}
 		planProgress(ctx, 0, 0)
@@ -103,7 +103,8 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 				return outcome, err
 			}
 		}
-		record, err := h.askAndFix(asking, window, plugin, build, pass, round > 0, round != maxPlanRounds-1)
+		record, message, err := h.askAndFix(asking, window, plugin, build, pass, said, round > 0, round != maxPlanRounds-1)
+		outcome.Message = message
 		if record != "" {
 			outcome.Record = record
 		}
@@ -189,13 +190,28 @@ func (h *Hub) whyLeft(plugin string, failed error) string {
 	if !quoted {
 		return why
 	}
-	name := plugin
+	return pluginSaid(h.shownName(plugin), words)
+}
+
+// shownName is the name of a plugin as a person reads it, its id where it has none.
+func (h *Hub) shownName(plugin string) string {
 	if h.pluginNames != nil {
 		if named, shown := apperror.PublicText(h.pluginNames(plugin), subjectLabelRunes); shown {
-			name = named
+			return named
 		}
 	}
-	return pluginSaid(name, words)
+	return plugin
+}
+
+// nothingToFix says that nothing was asked about, and each reason why.
+func nothingToFix(left []access.PlannedLeft, said []string) string {
+	why := []string{noFixesToRun}
+	for _, one := range left {
+		if !slices.Contains(why, one.Reason) {
+			why = append(why, one.Reason)
+		}
+	}
+	return strings.Join(append(why, said...), " ")
 }
 
 // fixRequests holds the members to one action on one connection and type, each on another object.
@@ -262,9 +278,13 @@ func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMembe
 	if err != nil {
 		return err
 	}
-	notes := make([]string, len(fix.reason.Notes))
-	for i, note := range fix.reason.Notes {
-		notes[i] = note.Text
+	notes := make([]string, 0, len(fix.reason.Notes)+len(fix.reason.Warnings))
+	for _, note := range fix.reason.Notes {
+		notes = append(notes, note.Text)
+	}
+	// What the dry run warns of stands at its own object: one list of all would not say which rolls out what.
+	for _, warning := range fix.reason.Warnings {
+		notes = append(notes, pluginSaid(h.shownName(plugin), warning))
 	}
 	address := action.Request.Reference.Address
 	pass.targets = append(pass.targets, fixTarget{
@@ -288,12 +308,13 @@ func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMembe
 
 // askAndFix asks about one pass and writes it. asking ends what is done before the writes.
 func (h *Hub) askAndFix(
-	asking, window context.Context, plugin string, build FixPass, pass *fixPass, again, more bool,
-) (string, error) {
+	asking, window context.Context, plugin string, build FixPass, pass *fixPass, said []string, again, more bool,
+) (string, string, error) {
 	confirmation, requests := fixQuestion(pass, again)
+	confirmation.Planned.Dangers = said
 	admitted, err := h.admitBulkChild(asking, plugin, requests[0])
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	origins := make([]*access.Origin, len(pass.targets))
 	for i := range pass.targets {
@@ -303,7 +324,7 @@ func (h *Hub) askAndFix(
 	// The question ends with the plugin's process.
 	parent, children, approval, err := h.confirmBatch(admitted, pass.pin.key.stamp.Generation, confirmation, requests, nil)
 	if parent == nil {
-		return "", err
+		return "", "", err
 	}
 	record := parent.Current().ID
 	if err != nil {
@@ -311,7 +332,7 @@ func (h *Hub) askAndFix(
 		if ask := pageAskIn(asking); ask != nil && ask.held.Load() > 0 {
 			err = pagePaused(ask)
 		}
-		return record, err
+		return record, "", err
 	}
 	defer approval.end()
 	// What is made again has its own time: a person who reads many objects may have taken most of the question's.
@@ -320,7 +341,8 @@ func (h *Hub) askAndFix(
 	approval.ctx = after
 	// The yes was to what was shown: each is made and previewed again, and the writes are those of the second.
 	now, err := h.fixesPass(approval.ctx, plugin, build)
-	if err == nil && !sameFixes(pass, now) {
+	// Another system behind the connection, or another binding of it, may read the same: the yes was not to it.
+	if err == nil && (!sameFixes(pass, now) || !sameSource(pass.pin.key.stamp, now.pin.key.stamp, &requests[0])) {
 		err = errPlanMoved
 	}
 	var writeCtx context.Context
@@ -333,14 +355,14 @@ func (h *Hub) askAndFix(
 		} else {
 			finishBatchRefusal(approval.ctx, parent, children, err)
 		}
-		return record, err
+		return record, "", err
 	}
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
 	defer context.AfterFunc(asking, cancel)()
 	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
-	h.writeFixes(writeCtx, window, plugin, now, approval, parent, children)
-	return record, nil
+	message := h.writeFixes(writeCtx, window, plugin, now, said, approval, parent, children)
+	return record, message, nil
 }
 
 // fixQuestion is the question about a pass, which has at least one target.
@@ -356,11 +378,6 @@ func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.A
 	for i := range pass.targets {
 		target := &pass.targets[i]
 		planned.Targets[i], requests[i] = target.shown, target.request
-		for _, warning := range target.fix.reason.Warnings {
-			if !slices.Contains(planned.Warnings, warning) {
-				planned.Warnings = append(planned.Warnings, warning)
-			}
-		}
 	}
 	name := first.request.Reference.Address.ID
 	if len(requests) > 1 {
@@ -409,13 +426,21 @@ func sameFixes(first, now *fixPass) bool {
 
 // writeFixes writes each member of the pass that the yes holds for, in order, and records what became of it.
 func (h *Hub) writeFixes(
-	ctx, window context.Context, plugin string, pass *fixPass, approval *batchApproval, parent Recording, children []Recording,
-) {
+	ctx, window context.Context, plugin string, pass *fixPass, said []string, approval *batchApproval, parent Recording,
+	children []Recording,
+) string {
 	var tally batchTally
+	name := objectNames(pass)
+	tally.ofFixes, tally.left, tally.said = true, len(pass.left), append(leftWords(pass.left, name), said...)
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
 	stop := false
 	for i, child := range children {
-		if i >= len(pass.targets) || stop || ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil {
+		// A window that is gone admits no further write: those are not tried, and are no runs that failed.
+		gone := approval.principal.WindowLifetime().Err() != nil
+		if gone && !slices.Contains(tally.said, windowGone) {
+			tally.said = append(tally.said, windowGone)
+		}
+		if i >= len(pass.targets) || stop || gone || ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -439,10 +464,53 @@ func (h *Hub) writeFixes(
 			snapshot, sent = h.runBulkChild(member, plugin, request, target.request.ExpectedRevision, child, pass.pin, approval)
 		}
 		target.member.Observer(snapshot)
-		stop = countMember(&tally, &reasons, child, target.request.Reference.Address.ID, snapshot, sent)
+		countMember(&tally, &reasons, child, name(target.shown.ID, target.shown.Scope), snapshot, sent)
+		// Each is tried: an answer that was lost is its member's own. A connection that is gone ends the rest.
+		stop = snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
 	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	tally.finish(parent, parent.Current().Presentation.Title)
+	return tally.presentation(parent.Current().Presentation.Title).Message
+}
+
+// objectNames names the objects of a pass in its record: with their scope where they stand in more than one, so that
+// two of one name are told apart.
+func objectNames(pass *fixPass) func(id string, scope []string) string {
+	seen := map[string]bool{}
+	for i := range pass.targets {
+		seen[strings.Join(pass.targets[i].shown.Scope, ",")] = true
+	}
+	for _, one := range pass.left {
+		seen[strings.Join(one.Scope, ",")] = true
+	}
+	several := len(seen) > 1
+	return func(id string, scope []string) string {
+		if !several || len(scope) == 0 {
+			return id
+		}
+		values := make([]string, len(scope))
+		for i, part := range scope {
+			_, values[i], _ = strings.Cut(part, "=")
+		}
+		return id + " (" + strings.Join(values, ", ") + ")"
+	}
+}
+
+// leftWords says each reason that findings were left out for, with the objects it is of.
+func leftWords(left []access.PlannedLeft, name func(id string, scope []string) string) []string {
+	var reasons []string
+	names := map[string][]string{}
+	for _, one := range left {
+		if names[one.Reason] == nil {
+			reasons = append(reasons, one.Reason)
+		}
+		names[one.Reason] = append(names[one.Reason], name(one.ID, one.Scope))
+	}
+	said := make([]string, len(reasons))
+	for i, reason := range reasons {
+		said[i] = "Left out, " + strings.Join(names[reason], ", ") + ": " + reason
+	}
+	return said
 }

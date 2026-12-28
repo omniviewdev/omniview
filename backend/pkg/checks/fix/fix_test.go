@@ -142,7 +142,7 @@ func (r *rig) RunFix(_ context.Context, _ string, request resourcev2.ActionReque
 	return r.record, r.refusal
 }
 
-func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass) (actions.FixesOutcome, error) {
+func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass, _ ...string) (actions.FixesOutcome, error) {
 	return r.several(ctx, build)
 }
 

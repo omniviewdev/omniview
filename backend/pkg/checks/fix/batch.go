@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -36,6 +37,7 @@ const (
 	skippedPreview   = "What it would change cannot be previewed."
 	skippedSameTwice = "Another finding of the same object was chosen."
 	skippedFull      = "Too many fixes are under way."
+	skippedSnoozed   = "It is snoozed."
 )
 
 // skippedWhy is the sentence about a fix that cannot be offered for a reason.
@@ -64,10 +66,32 @@ type held struct {
 	began bool
 }
 
+// Aside is what of a check fires and is not among the chosen findings of a fix of several.
+type Aside struct {
+	// Snoozed are the findings that a person put away.
+	Snoozed []Chosen
+	// Beyond is how many more fire than one question takes.
+	Beyond int
+}
+
+// said are the host's lines about them.
+func (a Aside) said() []string {
+	var said []string
+	if n := len(a.Snoozed); n == 1 {
+		said = append(said, "1 finding is snoozed and is not fixed.")
+	} else if n > 1 {
+		said = append(said, strconv.Itoa(n)+" findings are snoozed and are not fixed.")
+	}
+	if a.Beyond > 0 {
+		said = append(said, strconv.Itoa(a.Beyond)+" more that fire are not in this question. Choose it again for them.")
+	}
+	return said
+}
+
 // ApplyFixes applies one fix of several findings of one check on one connection with one question. Each finding is
 // judged and its offer made as an apply makes it, before the question and again after the yes; one whose fix cannot run
 // is left out and named. Each runs, is remembered, verified and rolled back as a fix of its own.
-func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID string) (Several, error) {
+func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID string, aside Aside) (Several, error) {
 	if len(chosen) == 0 || len(chosen) > actions.MaxFixes {
 		return Several{}, resourcev2.NewError("INVALID_REQUEST", "A fix of several names from 1 to 64 findings.")
 	}
@@ -97,9 +121,12 @@ func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID str
 			}
 		}
 	}()
+	for _, one := range aside.Snoozed[:min(len(aside.Snoozed), actions.MaxFixes)] {
+		busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: skippedSnoozed})
+	}
 	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context) ([]actions.FixMember, []actions.FixSkipped, error) {
 		return c.members(ctx, runs, busy)
-	})
+	}, aside.said()...)
 	return Several{Record: outcome.Record, Message: outcome.Message}, err
 }
 

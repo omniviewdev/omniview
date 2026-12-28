@@ -205,6 +205,22 @@ describe('a fix of every finding of the check', () => {
     });
   });
 
+  it('says after the run what became of the findings', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    findings.appliesAll({ record: 'batch-1', message: '2 fixed, 1 left out.' });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+    expect(await within(screen.getByRole('dialog')).findByText('2 fixed, 1 left out.')).toBeVisible();
+    // The finding that was looked at is fixed and clears: what became of the others still stands.
+    act(() => {
+      findings.holds(fixed({ finding: cleared }));
+    });
+    await screen.findByText('The finding cleared.');
+    expect(screen.getByText('2 fixed, 1 left out.')).toBeInTheDocument();
+  });
+
   it('keeps its progress and Stop while the finding reads as running, not firing or cleared', async () => {
     const findings = fakeFindingService(fixed());
     findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });

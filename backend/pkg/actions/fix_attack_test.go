@@ -1,0 +1,127 @@
+package actions
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+func batchRecord(t *testing.T, r *batchFixRig, id string) (string, string) {
+	t.Helper()
+	for _, row := range r.service.Snapshot().Records {
+		if row.ID == id {
+			return row.Task.State, row.Presentation.Message
+		}
+	}
+	t.Fatal("no record of the run")
+	return "", ""
+}
+
+func TestAWarningOfADryRunStandsAtItsOwnObject(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	answer := r.plugin.preview
+	r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		preview, err := answer(ctx, request)
+		if request.Reference.Address.ID == "two" {
+			preview.Warnings = []string{"Starts a rollout of web 1.3"}
+		}
+		return preview, err
+	}
+
+	_, err := r.run()
+
+	require.NoError(t, err)
+	planned := r.asked[0].Planned
+	assert.Empty(t, planned.Warnings)
+	assert.NotContains(t, planned.Targets[0].Notes, pipelineGuardPlugin+" says: “Starts a rollout of web 1.3”")
+	assert.Contains(t, planned.Targets[1].Notes, pipelineGuardPlugin+" says: “Starts a rollout of web 1.3”")
+}
+
+// The objects of another system may read the same: the yes was to the one that the connection had then.
+func TestAYesIsNotCarriedToAnotherSystemBehindTheConnection(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	asked := 0
+	r.hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) {
+		if asked++; asked == 1 {
+			r.catalog.Stamp.Epoch++
+			return true, nil
+		}
+		return false, nil
+	})))
+
+	_, _ = r.run()
+
+	assert.Equal(t, 2, asked)
+	assert.Zero(t, r.plugin.writes)
+}
+
+func TestOneLostAnswerDoesNotStopTheRest(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	r.plugin.fail = &resourcev2.ResourceOperationError{Code: "ACTIVITY_OBSERVATION_LOST", Message: "No answer."}
+
+	outcome, err := r.run()
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, r.plugin.writes)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.Contains(t, message, "3 unknown")
+}
+
+func TestARunThatLeftAFindingOutSaysSoAndDoesNotEndGreen(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	answer := r.plugin.preview
+	r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		if request.Reference.Address.ID == "two" {
+			return sdkaction.Preview{Blockers: []string{"Denied."}}, nil
+		}
+		return answer(ctx, request)
+	}
+
+	outcome, err := r.run()
+
+	require.NoError(t, err)
+	state, message := batchRecord(t, r, outcome.Record)
+	assert.Equal(t, string(sdkaction.OutcomeFailed), state)
+	assert.Contains(t, message, "2 fixed, 1 left out.")
+	assert.Contains(t, message, "Left out, two: "+pipelineGuardPlugin+" says: “Denied.”")
+	assert.Equal(t, message, outcome.Message)
+}
+
+func TestWhereNothingCanBeFixedEachReasonIsSaid(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	r.plugin.preview = func(_ context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Blockers: []string{"Held " + request.Reference.Address.ID + "."}}, nil
+	}
+
+	outcome, err := r.run()
+
+	require.NoError(t, err)
+	assert.Contains(t, outcome.Message, "Held one.")
+	assert.Contains(t, outcome.Message, "Held two.")
+}
+
+// Two objects of one name in two places: the record says which one was left.
+func TestTheRecordNamesAnObjectWithItsPlaceWhereSeveralPlacesAreFixed(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+		members, skipped, err := r.pass(ctx)
+		reference := members[0].Request.Reference
+		reference.Address.ID = "two"
+		reference.Address.Scope = slices.Clone(reference.Address.Scope)
+		reference.Address.Scope[0].Value = "elsewhere"
+		return members, append(skipped, FixSkipped{Reference: reference, Reason: "Held."}), err
+	}
+
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+
+	require.NoError(t, err)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.Contains(t, message, "Left out, two (elsewhere): Held.")
+}

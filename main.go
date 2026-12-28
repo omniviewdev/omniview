@@ -1362,6 +1362,9 @@ func main() {
 		Press: func(ctx context.Context, pluginID, token string) (context.Context, func(), error) {
 			return actions.FollowPress(ctx, actionService, pluginID, token)
 		},
+		Snoozed: func(pluginID, connection, finding string) bool {
+			return problemsource.Snoozed(problemList, pluginID, connection, finding, time.Now())
+		},
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)

@@ -62,7 +62,7 @@ func TestEachFindingOfSeveralIsARunOfItsOwn(t *testing.T) {
 		}
 	}
 
-	several, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+	several, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	assert.Equal(t, "batch-1", several.Record)
@@ -81,11 +81,11 @@ func TestAFindingOfSeveralThatHasARunUnderWayIsLeftOutAndNamed(t *testing.T) {
 	b := newBulk(t)
 	c := b.coordinator()
 	b.yes = func(members []actions.FixMember) { members[0].Began("record-one") }
-	_, err := c.ApplyFixes(window(t), chosen("finding-1"), "resume")
+	_, err := c.ApplyFixes(window(t), chosen("finding-1"), "resume", fix.Aside{})
 	require.NoError(t, err)
 
 	b.yes = func([]actions.FixMember) {}
-	_, err = c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+	_, err = c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	require.Len(t, b.members, 1)
@@ -100,7 +100,7 @@ func TestAQuestionThatIsRefusedLeavesNoRunOfAnyFinding(t *testing.T) {
 	b := newBulk(t)
 	c := b.coordinator()
 
-	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	for _, one := range chosen("finding-1", "finding-2") {
@@ -129,7 +129,7 @@ func TestAFindingOfSeveralWhoseFixCannotRunIsLeftOutAndSaysWhy(t *testing.T) {
 			b := newBulk(t)
 			one.change(b)
 
-			_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+			_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
 
 			require.NoError(t, err)
 			assert.Empty(t, b.members)
@@ -150,7 +150,7 @@ func TestSeveralFindingsAreOfOneConnectionEachOnceAndNoMoreThanAQuestionHolds(t 
 		many[i] = "finding-" + string(rune('a'+i%26)) + string(rune('a'+i/26))
 	}
 	for name, of := range map[string][]fix.Chosen{"none": nil, "twice": twice, "two connections": apart, "too many": chosen(many...)} {
-		_, err := c.ApplyFixes(window(t), of, "resume")
+		_, err := c.ApplyFixes(window(t), of, "resume", fix.Aside{})
 
 		assert.Error(t, err, name)
 	}
@@ -167,7 +167,7 @@ func TestAFindingOfSeveralIsJudgedAgainJustBeforeItsWrite(t *testing.T) {
 		refused = members[1].Run.Fence(t.Context())
 	}
 
-	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	require.ErrorContains(t, refused, "The check does not fire on it now.")
@@ -182,7 +182,7 @@ func TestOfTwoFindingsOfOneObjectTheFirstIsFixed(t *testing.T) {
 		return "one"
 	}
 
-	_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2", "finding-3"), "resume")
+	_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2", "finding-3"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	require.Len(t, b.members, 2)
@@ -205,10 +205,10 @@ func TestWhatDoesNotFitAmongTheRunsUnderWayIsLeftOutAndNamed(t *testing.T) {
 	for i := range ids {
 		ids[i] = "finding-" + strconv.Itoa(i)
 	}
-	_, err := c.ApplyFixes(window(t), chosen(ids...), "resume")
+	_, err := c.ApplyFixes(window(t), chosen(ids...), "resume", fix.Aside{})
 	require.NoError(t, err)
 
-	_, err = c.ApplyFixes(window(t), chosen("next-1", "next-2", "next-3"), "resume")
+	_, err = c.ApplyFixes(window(t), chosen("next-1", "next-2", "next-3"), "resume", fix.Aside{})
 
 	require.NoError(t, err)
 	require.Len(t, b.members, 1)

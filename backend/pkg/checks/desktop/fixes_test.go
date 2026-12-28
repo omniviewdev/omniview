@@ -27,6 +27,7 @@ import (
 type fixer struct {
 	// runsRead counts the reads of runs, each of which can judge a finding.
 	runsRead int
+	aside    fix.Aside
 	mu       sync.Mutex
 	asked    []string
 	offers   fix.Answer
@@ -53,7 +54,8 @@ func (f *fixer) PreviewFix(ctx context.Context, of fix.Finding, fixID string) (f
 	return f.preview, f.err
 }
 
-func (f *fixer) ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string) (fix.Several, error) {
+func (f *fixer) ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string, aside fix.Aside) (fix.Several, error) {
+	f.aside = aside
 	ids := make([]string, len(chosen))
 	for i, one := range chosen {
 		ids[i] = one.Finding.ID
@@ -404,6 +406,29 @@ func TestAFixOfEveryFindingOfACheckTakesTheFiringOnes(t *testing.T) {
 		last := strings.Fields(r.fixes.asked[len(r.fixes.asked)-1])
 		require.Len(t, last, 6, "the method, the fix, three findings and who asks")
 		assert.Equal(t, []string{"applyAll", "restart", id}, last[:3], "the finding that was looked at comes first")
+	})
+}
+
+// A snoozed finding was put away: the button does not count it, and a fix of several is told of it apart.
+func TestASnoozedFindingIsNotFixedWithTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.offers = fix.Answer{State: checks.JudgeFires, Offers: []fix.Offer{{ID: "restart", Kind: fix.KindAction, Hash: "abc", Bulk: true}}}
+		r.connect(t, "one", 3)
+		listed := r.list(t, nil)
+		require.Len(t, listed.Findings, 3)
+		r.snoozed = listed.Findings[0].ID
+		of := `{"plugin":"` + plugin + `","connection":"one","id":"` + listed.Findings[1].ID + `"`
+
+		offers, err := r.service.Offers(context.Background(), of+`}`)
+		require.NoError(t, err)
+		assert.Equal(t, 2, offers.Fixes[0].Several)
+
+		_, err = r.service.ApplyFixAll(context.Background(), of+`,"fix":"restart","token":"press-1"}`)
+		require.NoError(t, err)
+		assert.NotContains(t, r.fixes.asked[len(r.fixes.asked)-1], r.snoozed)
+		require.Len(t, r.fixes.aside.Snoozed, 1)
+		assert.Equal(t, r.snoozed, r.fixes.aside.Snoozed[0].Finding.ID)
 	})
 }
 

@@ -225,7 +225,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       if (current()) {
         // What was said of a press is of the finding as it then stood, but that an apply ran nothing stays true.
         const turned = absent !== snapshot.absent || explanation?.detail.finding.state !== snapshot.explanation?.detail.finding.state;
-        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes, failed: false, ...(turned && absent === undefined && explanation?.detail.finding.state === 'resolved' && snapshot.said?.notRun !== true ? { said: undefined } : {}) });
+        publish({ explanation: explanation ?? snapshot.explanation, absent, problem, suppression, typeUnread, fixes, failed: false, ...(turned && absent === undefined && explanation?.detail.finding.state === 'resolved' && snapshot.said?.notRun !== true && snapshot.said?.at.startsWith('all:') !== true ? { said: undefined } : {}) });
       }
     },
     () => {
@@ -370,9 +370,9 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
         publish({ writing: undefined });
       }
 
-      // Where nothing was asked about, the host says why.
+      // Where nothing was asked about, the host says why; after a run, what became of the findings.
       const words = answer?.message ?? '';
-      publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: 'warning', words, notRun: true } });
+      publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: 'warning', words, notRun: (answer?.record ?? '') === '' } });
     }),
     stopAll: () => {
       void Promise.resolve(stopPress?.()).catch(() => {

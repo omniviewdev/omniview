@@ -100,7 +100,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
       )}
       {several < 2 || (offer.reason ?? '') !== '' || running === all ? null : (
         <div>
-          <Button size="compact" {...out(running, all)} onClick={() => {
+          <Button size="compact" description="Every finding of this check on the whole connection" {...out(running, all)} onClick={() => {
             void view.applyAll(offer.id);
           }}>
             {firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}

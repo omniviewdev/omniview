@@ -142,8 +142,8 @@ func (l ledger) mayArrive(next *entry) bool {
 	})
 }
 
-// No run that is remembered gives way to a reserved one yet: what is asked may be declined.
 // reserve holds the finding for one run, where the connection holds fewer than most live ones.
+// No run that is remembered gives way to a reserved one yet: what is asked may be declined.
 func (l *ledger) reserve(f Finding, fixID string, most int) (*entry, error) {
 	if l.live(f) != nil {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")

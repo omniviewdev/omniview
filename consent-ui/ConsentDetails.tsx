@@ -461,7 +461,8 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
       <p>
         {targets.length === 1 ? '1 object' : `${String(targets.length)} objects`}
         {changed === 1 ? ', 1 change' : `, ${String(changed)} changes`}
-        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.' : '. Each is tried, also where another is not written.')}
+        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.'
+          : ofHost === true ? '. Each is tried, also where another is not written. If the connection is lost, the rest are not tried.' : '. Each is tried, also where another is not written.')}
       </p>
       {removed > 0 && <p><strong>{`Removes ${removed === 1 ? '1 value' : `${String(removed)} values`} on ${losing === 1 ? '1 object' : `${String(losing)} objects`}`}</strong></p>}
       <ol aria-label="Objects">

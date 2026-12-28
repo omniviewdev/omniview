@@ -74,7 +74,7 @@ describe('a question about a plan', () => {
   it('says every namespace that the host\'s list of several writes into, not that of the first alone', async () => {
     const targets = [['cart', 'shop'], ['invoices', 'billing'], ['checkout', 'shop']].map(([id, namespace]) => ({ kind: 'Deployment', id, scope: [`namespace=${namespace}`], chosen: true }));
     ask({
-      planned: { ...planned, targets, left: [], ofHost: true },
+      planned: { ...planned, targets, left: [], ofHost: true, stops: undefined },
       subject: { name: '3 Deployments', kind: 'Deployment', meta: 'prod' },
       target: { ...question.target, Scope: { 'resource-scope': '[{"dimension":"namespace","value":"shop"}]' } },
       borrowed: undefined,
@@ -82,6 +82,7 @@ describe('a question about a plan', () => {
     });
     await screen.findByRole('region', { name: 'What changes' });
     expect(screen.getByText('Namespace').closest('div')).toHaveTextContent(/shop\W*billing/);
+    expect(screen.getByText(/If the connection is lost, the rest are not tried/)).toBeVisible();
   });
 
   it('says first that it takes the place of a question whose plan no longer held, and nothing of that on the first', async () => {
