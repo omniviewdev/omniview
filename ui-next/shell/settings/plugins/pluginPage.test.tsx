@@ -16,11 +16,26 @@ function Page({ settings }: SettingsPagePropsV1) {
   return <p>the plugin&apos;s page</p>;
 }
 
-const exports = { extensionRegistrations: [{ extensionPointId: SETTINGS_PAGE_V1_POINT_ID, registration: { value: { schemaVersion: 1, id: 'p', page: Page } } }] };
-const formOf = () => makeForm(schemaOf({ id: 'name', kind: 'text', label: 'Name', default: 'a' }), { mode: 'apply-on-change' }).store;
+const exports = {
+  extensionRegistrations: [
+    {
+      extensionPointId: SETTINGS_PAGE_V1_POINT_ID,
+      registration: { value: { schemaVersion: 1, id: 'p', page: Page } },
+    },
+  ],
+};
+const formOf = () =>
+  makeForm(schemaOf({ id: 'name', kind: 'text', label: 'Name', default: 'a' }), {
+    mode: 'apply-on-change',
+  }).store;
 const FIELDS = ['name'];
 const contextOf = (form: ReturnType<typeof formOf>): PageSlotContext => ({
-  pageId: 'plugin/acme', fields: FIELDS, level: 'h3', form, pluginId: 'acme', session: { validate: vi.fn() } as unknown as PageSlotContext['session'],
+  pageId: 'plugin/acme',
+  fields: FIELDS,
+  level: 'h3',
+  form,
+  pluginId: 'acme',
+  session: { validate: vi.fn() } as unknown as PageSlotContext['session'],
 });
 
 describe('the settings object of a mounted plugin page', () => {
@@ -28,7 +43,7 @@ describe('the settings object of a mounted plugin page', () => {
     const handle = createPluginViews({ load: async () => exports }).handle('page', 'acme', 'p');
     const first = contextOf(formOf());
     const view = render(<PluginPage handle={handle} context={first} />);
-    await screen.findByText('the plugin\'s page');
+    await screen.findByText("the plugin's page");
     const old = given!;
     expect(() => old.get('name')).not.toThrow();
     view.rerender(<PluginPage handle={handle} context={contextOf(formOf())} />);

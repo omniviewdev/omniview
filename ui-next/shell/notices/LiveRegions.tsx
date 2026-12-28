@@ -9,7 +9,15 @@ import styles from './Toasts.module.css';
 //
 // They carry `aria-live` and no role: a page that has a `status` or an `alert` of its own (a failed page, a refresh that finished) is found by that role, and an empty region of this window's must not be taken for it.
 
-function Told({ source, live, part }: { readonly source: Announcer; readonly live: 'polite' | 'assertive'; readonly part: string }) {
+function Told({
+  source,
+  live,
+  part,
+}: {
+  readonly source: Announcer;
+  readonly live: 'polite' | 'assertive';
+  readonly part: string;
+}) {
   const [first] = useState(() => source.getSnapshot().serial);
   const { text, serial } = useSyncExternalStore(source.subscribe, source.getSnapshot);
   return (

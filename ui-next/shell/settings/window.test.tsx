@@ -30,7 +30,9 @@ const settle = async (): Promise<void> => {
   });
 };
 
-async function mountWindow(first?: SettingsRequest): Promise<{ readonly windows: FakeWindows; readonly host: ReturnType<typeof fakeHost> }> {
+async function mountWindow(
+  first?: SettingsRequest,
+): Promise<{ readonly windows: FakeWindows; readonly host: ReturnType<typeof fakeHost> }> {
   const host = fakeHost();
   const windows = fakeWindows(first);
   render(<SettingsWindow client={host.client} windows={windows.client} />);
@@ -38,15 +40,24 @@ async function mountWindow(first?: SettingsRequest): Promise<{ readonly windows:
   return { windows, host };
 }
 
-const selectedPage = (): string | null => screen.getByRole('treeitem', { selected: true }).textContent;
+const selectedPage = (): string | null =>
+  screen.getByRole('treeitem', { selected: true }).textContent;
 
 describe('the window', () => {
   it('tells the person that the text size could not be saved, and nothing while it could', async () => {
-    const view = render(<TextSizeFailures value={0}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    const view = render(
+      <TextSizeFailures value={0}>
+        <SettingsWindow client={fakeHost().client} windows={fakeWindows().client} />
+      </TextSizeFailures>,
+    );
     await settle();
     expect(screen.queryByRole('alert')).toBeNull();
     view.unmount();
-    render(<TextSizeFailures value={1}><SettingsWindow client={fakeHost().client} windows={fakeWindows().client} /></TextSizeFailures>);
+    render(
+      <TextSizeFailures value={1}>
+        <SettingsWindow client={fakeHost().client} windows={fakeWindows().client} />
+      </TextSizeFailures>,
+    );
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the text size');
   });
@@ -56,17 +67,22 @@ describe('the window', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(screen.getByRole('navigation', { name: 'Settings pages' })).getAllByRole('treeitem').length).toBeGreaterThan(3);
+    expect(
+      within(screen.getByRole('navigation', { name: 'Settings pages' })).getAllByRole('treeitem')
+        .length,
+    ).toBeGreaterThan(3);
   });
 
-  it('puts the page\'s heading one level under the window\'s own title, which is the document\'s h1', async () => {
+  it("puts the page's heading one level under the window's own title, which is the document's h1", async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(screen.getByRole('heading', { level: 2, name: 'Terminal' })).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Shell', 'Appearance', 'Cursor', 'Behavior', 'Performance']);
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+    ).toEqual(['Shell', 'Appearance', 'Cursor', 'Behavior', 'Performance']);
     expect(screen.queryByRole('heading', { level: 4 })).toBeNull();
   });
 
-  it('opens on the page the host\'s request names, and on the first page when the request names none', async () => {
+  it("opens on the page the host's request names, and on the first page when the request names none", async () => {
     await mountWindow({ requestId: 1, target: '/settings?category=terminal', visible: true });
     expect(selectedPage()).toBe('Terminal');
     expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveFocus();
@@ -76,7 +92,11 @@ describe('the window', () => {
   });
 
   it('goes to the page of a new request, and stays where it is for a show or a hide of the same one', async () => {
-    const { windows } = await mountWindow({ requestId: 1, target: '/settings?category=general', visible: true });
+    const { windows } = await mountWindow({
+      requestId: 1,
+      target: '/settings?category=general',
+      visible: true,
+    });
     expect(selectedPage()).toBe('General');
     await userEvent.setup().click(screen.getByRole('treeitem', { name: 'Editor' }));
     expect(selectedPage()).toBe('Editor');
@@ -99,7 +119,12 @@ describe('the window', () => {
     const host = fakeHost();
     const windows = fakeWindows();
     const slow = deferred<SettingsRequest>();
-    render(<SettingsWindow client={host.client} windows={{ ...windows.client, state: async () => slow.promise }} />);
+    render(
+      <SettingsWindow
+        client={host.client}
+        windows={{ ...windows.client, state: async () => slow.promise }}
+      />,
+    );
     await settle();
     await act(async () => {
       windows.emit({ requestId: 2, target: '/settings?category=terminal', visible: true });
@@ -119,13 +144,19 @@ describe('the window', () => {
     });
     await settle();
     expect(host.calls.snapshot).toBe(1);
-    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute('data-visible', 'false');
+    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute(
+      'data-visible',
+      'false',
+    );
     await act(async () => {
       windows.emit({ requestId: 1, target: '/settings?category=general', visible: true });
     });
     await settle();
     expect(host.calls.snapshot).toBe(2);
-    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute('data-visible', 'true');
+    expect(document.querySelector('[data-settings-part="window"]')).toHaveAttribute(
+      'data-visible',
+      'true',
+    );
   });
 
   it('hides the window with Close, Escape and the close chord, and takes a key that something already used from nobody', async () => {
@@ -150,7 +181,7 @@ describe('the window', () => {
     expect(windows.calls.hide).toBe(3);
   });
 
-  it('holds no listener after it goes: the host\'s requests reach nothing', async () => {
+  it("holds no listener after it goes: the host's requests reach nothing", async () => {
     const host = fakeHost();
     const windows = fakeWindows();
     const view = render(<SettingsWindow client={host.client} windows={windows.client} />);
@@ -176,7 +207,11 @@ describe('saying a request is drawn', () => {
   async function mountObserved(first: SettingsRequest) {
     const host = fakeHost();
     const windows = fakeWindows(first);
-    const atWord: Array<{ readonly requestId: number; readonly page: string | null; readonly shown: string | null }> = [];
+    const atWord: Array<{
+      readonly requestId: number;
+      readonly page: string | null;
+      readonly shown: string | null;
+    }> = [];
     const client = {
       ...windows.client,
       rendered: async (requestId: number) => {
@@ -184,7 +219,9 @@ describe('saying a request is drawn', () => {
         atWord.push({
           requestId,
           page: selectedPage(),
-          shown: document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ?? null,
+          shown:
+            document.querySelector('[data-settings-part="window"]')?.getAttribute('data-visible') ??
+            null,
         });
       },
     };
@@ -194,7 +231,11 @@ describe('saying a request is drawn', () => {
   }
 
   it('tells the host which request it has drawn, with the page of that request on the screen', async () => {
-    const { windows, atWord } = await mountObserved({ requestId: 3, target: '/settings?category=terminal', visible: true });
+    const { windows, atWord } = await mountObserved({
+      requestId: 3,
+      target: '/settings?category=terminal',
+      visible: true,
+    });
     expect(atWord).toEqual([{ requestId: 3, page: 'Terminal', shown: 'true' }]);
     await act(async () => {
       windows.emit({ requestId: 4, target: '/settings?category=developer', visible: true });
@@ -260,8 +301,14 @@ describe('saying a request is drawn', () => {
     expect(selectedPage()).toBe('Terminal');
     cleanup();
 
-    const browser = fakeWindows({ requestId: 1, target: '/settings?category=terminal', visible: true });
-    render(<SettingsWindow client={host.client} windows={{ ...browser.client, rendered: undefined }} />);
+    const browser = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=terminal',
+      visible: true,
+    });
+    render(
+      <SettingsWindow client={host.client} windows={{ ...browser.client, rendered: undefined }} />,
+    );
     await settle();
     expect(selectedPage()).toBe('Terminal');
     expect(browser.calls.rendered).toEqual([]);
@@ -276,7 +323,10 @@ describe('the close chord', () => {
   };
 
   it('is Control+W where the platform is not a Mac, whatever the user agent says', async () => {
-    platformIs('Linux x86_64', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15');
+    platformIs(
+      'Linux x86_64',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+    );
     const { windows } = await mountWindow();
     const user = userEvent.setup();
     await user.keyboard('{Meta>}w{/Meta}');
@@ -286,7 +336,10 @@ describe('the close chord', () => {
   });
 
   it('is Command+W on a Mac', async () => {
-    platformIs('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)');
+    platformIs(
+      'MacIntel',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    );
     const { windows } = await mountWindow();
     const user = userEvent.setup();
     await user.keyboard('{Control>}w{/Control}');
@@ -300,16 +353,26 @@ describe('the close chord', () => {
 function Note() {
   const [text, setText] = useState('');
   useHeldDraft(text === '' ? undefined : 'Note');
-  return <input aria-label="Note" value={text} onChange={(event) => {
-    setText(event.target.value); 
-  }} />;
+  return (
+    <input
+      aria-label="Note"
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+      }}
+    />
+  );
 }
 
 // A kept page is no reason to keep a secret: what a new request left is cleared, as when the request drew the body anew.
 describe('a secret that is typed when the app asks for a page', () => {
   it('is cleared', async () => {
     const host = fakeHost({}, { 'telemetry.endpoint_header': false });
-    const windows = fakeWindows({ requestId: 1, target: '/settings?category=telemetry', visible: true });
+    const windows = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=telemetry',
+      visible: true,
+    });
     render(<SettingsWindow client={host.client} windows={windows.client} />);
     await settle();
     const user = userEvent.setup();
@@ -330,10 +393,20 @@ describe('a page with a draft', () => {
     const slots = createSlotRegistry();
     slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Note /> });
     const host = fakeHost();
-    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
-    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(host.client)} windows={windows.client} /></SettingsSlots>);
+    const windows = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=agentAccess',
+      visible: true,
+    });
+    render(
+      <SettingsSlots value={slots}>
+        <SettingsWindow client={withAgentAccess(host.client)} windows={windows.client} />
+      </SettingsSlots>,
+    );
     await settle();
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Note' }), { target: { value: 'half written' } });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note' }), {
+      target: { value: 'half written' },
+    });
     const ask = async (requestId: number, category: string) => {
       await act(async () => {
         windows.emit({ requestId, target: `/settings?category=${category}`, visible: true });
@@ -372,9 +445,13 @@ function Editor() {
   useHeldDraft(text === '' ? undefined : 'Editor');
   return (
     <Sheet title="Editor" onClose={() => undefined}>
-      <input aria-label="Line" value={text} onChange={(event) => {
-        setText(event.target.value); 
-      }} />
+      <input
+        aria-label="Line"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
+      />
     </Sheet>
   );
 }
@@ -385,8 +462,15 @@ describe('a modal editor of a kept page', () => {
     // jsdom has no modal dialogs: this keeps the browser's top layer (as `tabs/modals.test.tsx`).
     let top: HTMLDialogElement[] = [];
     const { querySelectorAll } = Element.prototype;
-    vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(this: Element, selector: string) {
-      return selector === 'dialog:modal' ? [...querySelectorAll.call(this, 'dialog')].filter((dialog) => top.includes(dialog as HTMLDialogElement)) as never : querySelectorAll.call(this, selector);
+    vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(
+      this: Element,
+      selector: string,
+    ) {
+      return selector === 'dialog:modal'
+        ? ([...querySelectorAll.call(this, 'dialog')].filter((dialog) =>
+            top.includes(dialog as HTMLDialogElement),
+          ) as never)
+        : querySelectorAll.call(this, selector);
     });
     Object.assign(HTMLDialogElement.prototype, {
       showModal(this: HTMLDialogElement) {
@@ -401,10 +485,20 @@ describe('a modal editor of a kept page', () => {
     });
     const slots = createSlotRegistry();
     slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Editor /> });
-    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
-    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(fakeHost().client)} windows={windows.client} /></SettingsSlots>);
+    const windows = fakeWindows({
+      requestId: 1,
+      target: '/settings?category=agentAccess',
+      visible: true,
+    });
+    render(
+      <SettingsSlots value={slots}>
+        <SettingsWindow client={withAgentAccess(fakeHost().client)} windows={windows.client} />
+      </SettingsSlots>,
+    );
     await settle();
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Line' }), { target: { value: 'half written' } });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Line' }), {
+      target: { value: 'half written' },
+    });
     expect(top).toHaveLength(1);
 
     await act(async () => {
@@ -421,4 +515,3 @@ describe('a modal editor of a kept page', () => {
     expect(screen.getByRole('textbox', { name: 'Line' })).toHaveValue('half written');
   });
 });
-

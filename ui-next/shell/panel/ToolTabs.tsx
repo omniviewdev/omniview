@@ -65,7 +65,13 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
 }
 
 /** The tool tabs of the panel's header, "Panel tools" (S113): one tab stop, the keyboard contract of every strip of the shell (`useTablist`). */
-export function ToolTabs({ prefix, controls }: { readonly prefix: string; readonly controls: string }) {
+export function ToolTabs({
+  prefix,
+  controls,
+}: {
+  readonly prefix: string;
+  readonly controls: string;
+}) {
   const ids = useToolIds();
   const active = useActiveTool();
   const { ref, stop, handlers } = useTablist({ ids, selected: active });
@@ -74,9 +80,23 @@ export function ToolTabs({ prefix, controls }: { readonly prefix: string; readon
   }
 
   return (
-    <div ref={ref} className={styles.toolTabs} role="tablist" aria-label="Panel tools" data-shell-part="panelTools" {...handlers}>
+    <div
+      ref={ref}
+      className={styles.toolTabs}
+      role="tablist"
+      aria-label="Panel tools"
+      data-shell-part="panelTools"
+      {...handlers}
+    >
       {ids.map((id) => (
-        <ToolTab key={id} id={id} stop={id === stop} selected={id === active} controls={controls} prefix={prefix} />
+        <ToolTab
+          key={id}
+          id={id}
+          stop={id === stop}
+          selected={id === active}
+          controls={controls}
+          prefix={prefix}
+        />
       ))}
     </div>
   );

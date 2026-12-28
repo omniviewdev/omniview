@@ -107,7 +107,7 @@ describe('activePageOf', () => {
 // chrome facts and the right region.
 
 describe('activePageIn', () => {
-  it('answers what activePageOf answers for the store\'s state, and the same object to every reader of one state', () => {
+  it("answers what activePageOf answers for the store's state, and the same object to every reader of one state", () => {
     const h = boot();
     const id = h.open(cloudPage('instances', { item: 'i-1' }), { how: 'new' });
 
@@ -153,7 +153,7 @@ describe('activePageIn', () => {
     expect(activePageIn(one.store)?.location).toBe(one.state().tabs[one.current()]?.location);
   });
 
-  it('is one answer for the store and for a wrapper of it that shares its snapshot, as the window\'s strip for the person is', () => {
+  it("is one answer for the store and for a wrapper of it that shares its snapshot, as the window's strip for the person is", () => {
     const h = boot();
     h.open(cloudPage('instances'), { how: 'new' });
     const wrapper = { ...h.store, close: () => undefined };
@@ -177,7 +177,11 @@ describe('activePlaceIn', () => {
     h.store.activate(a ?? '');
     const first = activePlaceIn(h.store);
 
-    expect(first).toEqual({ tabId: a, visit: h.state().activeVisit, location: h.state().tabs[a ?? '']?.location });
+    expect(first).toEqual({
+      tabId: a,
+      visit: h.state().activeVisit,
+      location: h.state().tabs[a ?? '']?.location,
+    });
 
     // Nothing of the tab on screen changes with another tab's page, and nothing the place holds changes with the tab's own title or flag.
     h.store.navigate(b ?? '', cloudPage('volumes', { item: 'v-9' }));
@@ -204,7 +208,11 @@ describe('activePlaceIn', () => {
     const only = h.open(cloudPage('instances'));
     h.store.close(only);
 
-    expect(activePlaceIn(h.store)).toEqual({ tabId: null, visit: h.state().activeVisit, location: undefined });
+    expect(activePlaceIn(h.store)).toEqual({
+      tabId: null,
+      visit: h.state().activeVisit,
+      location: undefined,
+    });
     expect(activePlaceIn(h.store)).toBe(activePlaceIn(h.store));
   });
 });

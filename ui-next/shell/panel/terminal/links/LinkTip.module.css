@@ -29,8 +29,7 @@
     text-align: start;
     max-width: min(32rem, calc(100vw - var(--ov-spacing-20)));
     box-shadow: var(--ov-shadow-tooltip);
-    translate:
-      min(0px, calc(100vw - var(--_x, 0px) - 100% - var(--ov-spacing-8)))
+    translate: min(0px, calc(100vw - var(--_x, 0px) - 100% - var(--ov-spacing-8)))
       min(0px, calc(100vh - var(--_y, 0px) - var(--ov-spacing-20) - 100% - var(--ov-spacing-8)));
     pointer-events: none;
   }

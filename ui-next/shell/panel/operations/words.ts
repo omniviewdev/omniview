@@ -31,8 +31,15 @@ export const TOLD_FACES: Readonly<Record<ActivitySeverity, StateFace>> = {
 
 /** What became of the members of a batch, in the order they are said. */
 export const BATCH_WORDS = [
-  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'stopped'], ['skipped', 'skipped'],
-  ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
+  ['succeeded', 'succeeded'],
+  ['failed', 'failed'],
+  ['denied', 'denied'],
+  ['cancelled', 'stopped'],
+  ['skipped', 'skipped'],
+  ['unknown', 'unknown'],
+  ['running', 'running'],
+  ['paused', 'paused'],
+  ['starting', 'waiting'],
 ] as const;
 
 /** S84: a request to stop is "Stopping…" until the producer acknowledges it, and never claims a rollback. A change is in motion, so the loader, whatever state the work was in. */
@@ -40,7 +47,8 @@ export const CANCELING = 'Stopping…';
 /** While a window of the host's asks whether to stop it: nothing stops yet. */
 export const ASKING_STOP = 'Waiting for your answer';
 /** Why Stop cannot be pressed now, if it cannot. */
-export const stopHeld = (cancel: Operation['cancel']): string | undefined => (cancel === 'asking' ? ASKING_STOP : cancel === 'requested' ? CANCELING : undefined);
+export const stopHeld = (cancel: Operation['cancel']): string | undefined =>
+  cancel === 'asking' ? ASKING_STOP : cancel === 'requested' ? CANCELING : undefined;
 /** The person asked to stop it, and its plugin is not known to have heard of it. */
 export const STOP_ASKED_FACE: StateFace = { role: 'progress', queued: true, word: 'Stop asked' };
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
@@ -62,11 +70,15 @@ export const OPEN_ICON: IconName = 'external-link';
 
 /** Whether Stop ends only the watching: what it started goes on by itself, and of a batch every member was sent. The host finds the same for itself before it stops without a question. */
 export const onlyWatches = ({ leavesWork, batch }: Operation): boolean =>
-  leavesWork === true && (batch?.kind !== 'parent' || (batch.observed === batch.total && batch.states.starting === 0));
+  leavesWork === true &&
+  (batch?.kind !== 'parent' || (batch.observed === batch.total && batch.states.starting === 0));
 export const stopLabel = (row: Operation): string => (onlyWatches(row) ? 'Stop watching' : 'Stop');
 /** The words of the button: `…` is of a stop that asks first. */
 export const stopCommand = (row: Operation): string => (onlyWatches(row) ? stopLabel(row) : STOP);
 
 /** What a run that a fix made says of where it came from: the chip of its row, and the button of the run that opens the finding. */
 export const ORIGIN_CHIPS = { fix: 'Fix', rollback: 'Rollback' } as const;
-export const ORIGIN_WORDS = { fix: 'Fix for a finding', rollback: 'Rollback for a finding' } as const;
+export const ORIGIN_WORDS = {
+  fix: 'Fix for a finding',
+  rollback: 'Rollback for a finding',
+} as const;

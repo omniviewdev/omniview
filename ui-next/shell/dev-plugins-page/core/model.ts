@@ -17,7 +17,13 @@ export type CardAction = {
 };
 
 /** A problem as the list draws it: the tool, the place and the words, and a key that names it among the others. */
-export type ProblemRow = { readonly id: string; readonly severity: 'error' | 'warning'; readonly message: string; readonly location: string | undefined; readonly source: string | undefined };
+export type ProblemRow = {
+  readonly id: string;
+  readonly severity: 'error' | 'warning';
+  readonly message: string;
+  readonly location: string | undefined;
+  readonly source: string | undefined;
+};
 
 export type Card = {
   readonly status: Face;
@@ -34,7 +40,8 @@ export type Card = {
 export const statusOf = (plugin: Plugin): Face => PHASES[plugin.phase];
 
 /** The state of the page's header: the worst phase among the plugins, as the chip of its card says it, with no count. Absent with no plugin. */
-export const headerState = (snapshot: Snapshot): Face | undefined => (snapshot.worst === undefined ? undefined : PHASES[snapshot.worst]);
+export const headerState = (snapshot: Snapshot): Face | undefined =>
+  snapshot.worst === undefined ? undefined : PHASES[snapshot.worst];
 
 /**
  * The commands of a card, in the order the host lists them: the one to do first leads. An action the host is running is `busy`, and every other action of that plugin says why it waits (the host's own reason, `disabled`): the page adds no rule of its
@@ -75,7 +82,10 @@ export function cardOf(plugin: Plugin, asked: Action | undefined): Card {
   const rows = problemRows(plugin);
   return {
     status: statusOf(plugin),
-    stages: plugin.stages.map(({ name, state }) => ({ name: stageName(name), face: stageFace(state) })),
+    stages: plugin.stages.map(({ name, state }) => ({
+      name: stageName(name),
+      face: stageFace(state),
+    })),
     actions: actionsOf(plugin, asked),
     problems: rows,
     summary: problemsSummary(plugin.errors, plugin.warnings),

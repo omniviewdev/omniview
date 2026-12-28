@@ -1,4 +1,13 @@
-import { HOST, type PanelResult, type PanelState, type Session, type SessionId, type Tool, type ToolId, type ToolInput } from './types';
+import {
+  HOST,
+  type PanelResult,
+  type PanelState,
+  type Session,
+  type SessionId,
+  type Tool,
+  type ToolId,
+  type ToolInput,
+} from './types';
 import { identifier, own, patch, refuse, settle, unchanged, type Step } from './state';
 
 // The tool registry: the host's tools, and the tools each plugin brings. A plugin's tool id is made from the plugin's id and its own (`acme:metrics`), so two plugins, and a plugin and the
@@ -20,11 +29,17 @@ function read(input: ToolInput, id: ToolId, owner: string, seq: number): Tool | 
     return undefined;
   }
 
-  const order = typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : UNORDERED;
+  const order =
+    typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : UNORDERED;
   return Object.freeze({ id, owner, label, icon, order, seq });
 }
 
-const same = (a: Tool, b: Tool): boolean => a.owner === b.owner && a.label === b.label && a.icon === b.icon && a.order === b.order && a.seq === b.seq;
+const same = (a: Tool, b: Tool): boolean =>
+  a.owner === b.owner &&
+  a.label === b.label &&
+  a.icon === b.icon &&
+  a.order === b.order &&
+  a.seq === b.seq;
 
 /**
  * Registers a tool of the host. The same id registered again changes its words and keeps its place; the same words change nothing. An id with a colon is refused: that is how a plugin's
@@ -42,7 +57,10 @@ export function registerTool(state: PanelState, input: ToolInput): Step<PanelRes
     return unchanged(state);
   }
 
-  const next = patch(state, { tools: Object.freeze({ ...state.tools, [id]: tool }), registered: previous === undefined ? state.registered + 1 : state.registered });
+  const next = patch(state, {
+    tools: Object.freeze({ ...state.tools, [id]: tool }),
+    registered: previous === undefined ? state.registered + 1 : state.registered,
+  });
   return { state: settle(next), result: { status: 'done' } };
 }
 
@@ -53,7 +71,10 @@ export function unregisterTool(state: PanelState, id: ToolId): Step<PanelResult>
   }
 
   const { [id]: _removed, ...rest } = state.tools;
-  return { state: settle(patch(state, { tools: Object.freeze(rest) })), result: { status: 'done' } };
+  return {
+    state: settle(patch(state, { tools: Object.freeze(rest) })),
+    result: { status: 'done' },
+  };
 }
 
 /** The tools one plugin brings, by its own ids. */
@@ -72,8 +93,15 @@ export type PluginTools = { readonly id: string; readonly tools: readonly ToolIn
  * closes, whether the plugin is off or has come back, and nothing changes them. A session that was starting or running is ended with the same cause; one that had ended or failed on its own is kept AS IT
  * WAS (its state, its cause and its time). A session in a tool that is not registered was never drawn and is hidden as before.
  */
-export function syncPlugins(state: PanelState, plugins: readonly PluginTools[], now: number, cause: string): Step<PanelResult> {
-  const live = [...new Set(plugins.map((plugin) => plugin.id).filter((id) => id !== '' && id !== HOST))];
+export function syncPlugins(
+  state: PanelState,
+  plugins: readonly PluginTools[],
+  now: number,
+  cause: string,
+): Step<PanelResult> {
+  const live = [
+    ...new Set(plugins.map((plugin) => plugin.id).filter((id) => id !== '' && id !== HOST)),
+  ];
   // A map, not an object: an id the prototype also names (`__proto__`) must stay an entry of the tools it is.
   const kept = new Map<ToolId, Tool>();
   for (const [id, tool] of Object.entries(state.tools)) {
@@ -114,19 +142,36 @@ export function syncPlugins(state: PanelState, plugins: readonly PluginTools[], 
     // plugin (and ended when it ran), and so is a session of a tool that is not registered (nothing drew it): PO1.
     const held = own(state.tools, session.tool)?.owner === HOST;
     if (held) {
-      ended.push([id, Object.freeze({ ...session, ...(running ? { state: 'ended' as const, since: now, cause } : {}), held: true as const })]);
+      ended.push([
+        id,
+        Object.freeze({
+          ...session,
+          ...(running ? { state: 'ended' as const, since: now, cause } : {}),
+          held: true as const,
+        }),
+      ]);
     } else if (running) {
       ended.push([id, Object.freeze({ ...session, state: 'ended' as const, since: now, cause })]);
     }
   }
 
-  const sameLive = live.length === state.live.length && live.every((id, index) => id === state.live[index]);
-  const sameTools = kept.size === Object.keys(state.tools).length && [...kept].every(([id, tool]) => own(state.tools, id) === tool);
+  const sameLive =
+    live.length === state.live.length && live.every((id, index) => id === state.live[index]);
+  const sameTools =
+    kept.size === Object.keys(state.tools).length &&
+    [...kept].every(([id, tool]) => own(state.tools, id) === tool);
   if (sameLive && sameTools && ended.length === 0) {
     return unchanged(state);
   }
 
-  const sessions = ended.length === 0 ? state.sessions : Object.freeze({ ...state.sessions, ...Object.fromEntries(ended) });
-  const next = patch(state, { live: Object.freeze(live), tools: Object.freeze(Object.fromEntries(kept)), sessions });
+  const sessions =
+    ended.length === 0
+      ? state.sessions
+      : Object.freeze({ ...state.sessions, ...Object.fromEntries(ended) });
+  const next = patch(state, {
+    live: Object.freeze(live),
+    tools: Object.freeze(Object.fromEntries(kept)),
+    sessions,
+  });
   return { state: settle(next), result: { status: 'done' } };
 }

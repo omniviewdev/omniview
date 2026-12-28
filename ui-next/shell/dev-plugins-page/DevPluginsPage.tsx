@@ -1,4 +1,11 @@
-import { EmptyState, ErrorBody, LoadingBody, PageHeader, ViewFrame, type PageHeaderState } from '@omniviewdev/kit';
+import {
+  EmptyState,
+  ErrorBody,
+  LoadingBody,
+  PageHeader,
+  ViewFrame,
+  type PageHeaderState,
+} from '@omniviewdev/kit';
 import { HOST_PLUGIN, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Card } from './Card';
 import { headerState } from './core/model';
@@ -24,7 +31,9 @@ function stateOf(face: ReturnType<typeof headerState>): PageHeaderState | undefi
     return undefined;
   }
 
-  return face.role === 'progress' ? { label: face.word, role: 'progress', queued: face.queued } : { label: face.word, role: face.role };
+  return face.role === 'progress'
+    ? { label: face.word, role: 'progress', queued: face.queued }
+    : { label: face.word, role: face.role };
 }
 
 function Body({ store }: { readonly store: DevPluginsStore }) {
@@ -51,7 +60,13 @@ function Body({ store }: { readonly store: DevPluginsStore }) {
   return (
     <div className={styles.page}>
       {plugins.map((plugin) => (
-        <Card key={plugin.id} plugin={plugin} asked={asked[plugin.id]} failure={failures[plugin.id]} store={store} />
+        <Card
+          key={plugin.id}
+          plugin={plugin}
+          asked={asked[plugin.id]}
+          failure={failures[plugin.id]}
+          store={store}
+        />
       ))}
     </div>
   );

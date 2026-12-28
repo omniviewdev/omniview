@@ -8,10 +8,14 @@ import { useEffect, useState } from 'react';
 
 export type CompactionCostSource = () => Promise<GraphHistoryCompactionCost>;
 
-export type CompactionCostState = { readonly phase: 'loading' } | { readonly phase: 'failed' } | { readonly phase: 'ready'; readonly cost: GraphHistoryCompactionCost };
+export type CompactionCostState =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'failed' }
+  | { readonly phase: 'ready'; readonly cost: GraphHistoryCompactionCost };
 
 /** The host's own reading. */
-export const hostCompactionCost: CompactionCostSource = async () => GraphHistoryAdminClient.CompactionCost();
+export const hostCompactionCost: CompactionCostSource = async () =>
+  GraphHistoryAdminClient.CompactionCost();
 
 /** The host's own compaction of the history. */
 export const hostCompact = async (): Promise<void> => GraphHistoryAdminClient.Compact();
@@ -63,15 +67,15 @@ export type CompactionFigures =
   /** The history has no file yet: there is nothing to compact. */
   | { readonly kind: 'empty' }
   | {
-    readonly kind: 'ready';
-    readonly file: string;
-    /** What compacting may need, up to twice the file. */
-    readonly needed: string;
-    /** What the disk has free, or `undefined` when the host could not read it: it is then not known and never `0 B`. */
-    readonly free: string | undefined;
-    /** The disk has less free than compacting may need. Never true while the free space is not known. */
-    readonly short: boolean;
-  };
+      readonly kind: 'ready';
+      readonly file: string;
+      /** What compacting may need, up to twice the file. */
+      readonly needed: string;
+      /** What the disk has free, or `undefined` when the host could not read it: it is then not known and never `0 B`. */
+      readonly free: string | undefined;
+      /** The disk has less free than compacting may need. Never true while the free space is not known. */
+      readonly short: boolean;
+    };
 
 /** The figures for the cost the host read, or for the cost it could not: nothing is made up while it is loading or when it failed. */
 export function compactionFigures(state: CompactionCostState): CompactionFigures {
@@ -88,5 +92,11 @@ export function compactionFigures(state: CompactionCostState): CompactionFigures
     return { kind: 'empty' };
   }
 
-  return { kind: 'ready', file: bytesText(fileBytes), needed: bytesText(neededBytes), free: freeKnown ? bytesText(freeBytes) : undefined, short: freeKnown && freeBytes < neededBytes };
+  return {
+    kind: 'ready',
+    file: bytesText(fileBytes),
+    needed: bytesText(neededBytes),
+    free: freeKnown ? bytesText(freeBytes) : undefined,
+    short: freeKnown && freeBytes < neededBytes,
+  };
 }

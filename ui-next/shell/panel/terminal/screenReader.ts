@@ -57,7 +57,8 @@ export function createScreenReaderChoice(initial = false): ScreenReaderChoice {
 }
 
 /** What the window's live region says when the choice changed: one short sentence for each state. */
-export const screenReaderSaid = (on: boolean): string => `Terminal screen reader mode ${on ? 'on' : 'off'}.`;
+export const screenReaderSaid = (on: boolean): string =>
+  `Terminal screen reader mode ${on ? 'on' : 'off'}.`;
 
 /**
  * What the terminal's description says of the mode, after the words about its keys: that the output is read aloud or is not, and how to change it. A person who cannot see the screen lands on the terminal's input and
@@ -66,5 +67,7 @@ export const screenReaderSaid = (on: boolean): string => `Terminal screen reader
  */
 export function screenReaderWords(on: boolean, platform: Platform): string {
   const how = `leave the terminal with F6, open the command palette with ${chordGlyphs('Mod+K', platform)} and run ${SCREEN_READER_COMMAND}.`;
-  return on ? `Screen reader mode is on: the output is read aloud. To turn it off, ${how}` : `The output is not read aloud until screen reader mode is on. To turn it on, ${how}`;
+  return on
+    ? `Screen reader mode is on: the output is read aloud. To turn it off, ${how}`
+    : `The output is not read aloud until screen reader mode is on. To turn it on, ${how}`;
 }

@@ -27,14 +27,24 @@ export function useSharedSignIn(source: SharedSource | undefined, signedInAs: st
       start.mutate();
     },
     starting: start.isPending,
-    failure: start.error === null ? undefined : start.error instanceof Error && start.error.message !== '' ? start.error.message : FAILED,
+    failure:
+      start.error === null
+        ? undefined
+        : start.error instanceof Error && start.error.message !== ''
+          ? start.error.message
+          : FAILED,
   };
 }
 
 export type SharedSignInState = ReturnType<typeof useSharedSignIn>;
 
 /** Who is signed in to the plugins shared with them, or the way in. */
-export function SharedAccount({ state, source, signIn, onOpenLink }: {
+export function SharedAccount({
+  state,
+  source,
+  signIn,
+  onOpenLink,
+}: {
   readonly state: SharedRegistry;
   readonly source: SharedSource;
   readonly signIn: SharedSignInState;
@@ -45,34 +55,65 @@ export function SharedAccount({ state, source, signIn, onOpenLink }: {
   const signedIn = state.registry !== null;
   const message = signIn.failure ?? state.message;
   if (state.unavailable !== '') {
-    return <div className={styles.lane} data-pl-part="shared-account"><Text tone="muted">{`Invited to a private plugin? ${state.unavailable}`}</Text></div>;
+    return (
+      <div className={styles.lane} data-pl-part="shared-account">
+        <Text tone="muted">{`Invited to a private plugin? ${state.unavailable}`}</Text>
+      </div>
+    );
   }
 
   return (
     <div className={styles.lane} data-pl-part="shared-account">
       <div className={styles.words}>
-        <span className={styles.name}><Text>{signedIn ? state.username || 'Signed in' : 'Invited to a private plugin?'}</Text></span>
-        <div role="status">{waiting !== null || message === '' ? null : <Text tone="muted">{message}</Text>}</div>
+        <span className={styles.name}>
+          <Text>{signedIn ? state.username || 'Signed in' : 'Invited to a private plugin?'}</Text>
+        </span>
+        <div role="status">
+          {waiting !== null || message === '' ? null : <Text tone="muted">{message}</Text>}
+        </div>
       </div>
       {waiting !== null ? (
-        <Button size="row" onClick={() => {
-          signIn.show(waiting.code);
-        }}>Show code</Button>
+        <Button
+          size="row"
+          onClick={() => {
+            signIn.show(waiting.code);
+          }}
+        >
+          Show code
+        </Button>
       ) : signedIn ? (
-        <Button size="row" variant="ghost" busy={signOut.isPending} onClick={() => {
-          signOut.mutate();
-        }}>Sign out</Button>
-      ) : <Button size="row" busy={signIn.starting} onClick={signIn.begin}>Sign in</Button>}
+        <Button
+          size="row"
+          variant="ghost"
+          busy={signOut.isPending}
+          onClick={() => {
+            signOut.mutate();
+          }}
+        >
+          Sign out
+        </Button>
+      ) : (
+        <Button size="row" busy={signIn.starting} onClick={signIn.begin}>
+          Sign in
+        </Button>
+      )}
       {waiting === null || signIn.open !== waiting.code ? null : (
         <ConfirmDialog
           title="Sign in to Omniview"
           icon="external-link"
           message="Check that the browser shows this code, then approve it with the GitHub account that was invited."
           confirmLabel="Open the browser"
-          details={<>
-            <div className={styles.code} data-ov-selectable="" data-pl-part="shared-code">{waiting.code}</div>
-            <Text tone="muted">Omniview can then see the plugins shared with you and nothing else in your account. The code works for 15 minutes.</Text>
-          </>}
+          details={
+            <>
+              <div className={styles.code} data-ov-selectable="" data-pl-part="shared-code">
+                {waiting.code}
+              </div>
+              <Text tone="muted">
+                Omniview can then see the plugins shared with you and nothing else in your account.
+                The code works for 15 minutes.
+              </Text>
+            </>
+          }
           onConfirm={() => {
             onOpenLink(waiting.url);
           }}

@@ -1,6 +1,18 @@
 import { Button, EmptyState, Text, usePendingVisible } from '@omniviewdev/kit';
-import { createElement, useEffect, useId, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
-import type { SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsPagePropsV1 } from '@omniviewdev/runtime/ui/extensions/v2';
+import {
+  createElement,
+  useEffect,
+  useId,
+  useMemo,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import type {
+  SettingsEditorMetadataV2,
+  SettingsEditorPropsV2,
+  SettingsPagePropsV1,
+} from '@omniviewdev/runtime/ui/extensions/v2';
 import type { FieldState, Scalar } from '../../core/fields';
 import type { EditorSlot, PageSlot, PageSlotContext, SlotResolver } from '../view/slots';
 import styles from './PluginSlot.module.css';
@@ -20,11 +32,33 @@ function useSlot(handle: SlotHandle): SlotState {
   return state;
 }
 
-function Notice({ what, standard, state, handle }: { readonly what: string; readonly standard: string; readonly state: Extract<SlotState, { phase: 'failed' | 'disabled' }>; readonly handle: SlotHandle }) {
+function Notice({
+  what,
+  standard,
+  state,
+  handle,
+}: {
+  readonly what: string;
+  readonly standard: string;
+  readonly state: Extract<SlotState, { phase: 'failed' | 'disabled' }>;
+  readonly handle: SlotHandle;
+}) {
   return (
-    <span className={styles.notice} role="status" data-settings-part="plugin-slot-notice" data-settings-slot-state={state.phase}>
-      <Text variant="caption" tone="muted">{`Custom ${what} unavailable: ${state.sentence}. Showing the ${standard}.`}</Text>
-      {state.phase === 'failed' ? <Button size="row" variant="ghost" onClick={handle.retry}>Retry</Button> : null}
+    <span
+      className={styles.notice}
+      role="status"
+      data-settings-part="plugin-slot-notice"
+      data-settings-slot-state={state.phase}
+    >
+      <Text
+        variant="caption"
+        tone="muted"
+      >{`Custom ${what} unavailable: ${state.sentence}. Showing the ${standard}.`}</Text>
+      {state.phase === 'failed' ? (
+        <Button size="row" variant="ghost" onClick={handle.retry}>
+          Retry
+        </Button>
+      ) : null}
     </span>
   );
 }
@@ -39,16 +73,29 @@ export const metadataOf = (field: FieldState): SettingsEditorMetadataV2 => ({
   requiresRestart: field.restart !== 'none',
 });
 
-type EditorProps = { readonly handle: SlotHandle; readonly field: FieldState; readonly choose: (value: Scalar) => void; readonly standard: () => ReactNode };
+type EditorProps = {
+  readonly handle: SlotHandle;
+  readonly field: FieldState;
+  readonly choose: (value: Scalar) => void;
+  readonly standard: () => ReactNode;
+};
 
 function PluginEditor({ handle, field, choose, standard }: EditorProps) {
   const state = useSlot(handle);
-  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', { minVisibleMs: 0 });
+  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', {
+    minVisibleMs: 0,
+  });
   const base = useId();
   // The editor's own mount: what it calls after its row has left the screen is the old mount's and changes nothing, though the form and the view's epoch are still current.
-  const lease = useMemo(() => ({ live: false, bind(live: boolean): void {
-    this.live = live;
-  } }), []);
+  const lease = useMemo(
+    () => ({
+      live: false,
+      bind(live: boolean): void {
+        this.live = live;
+      },
+    }),
+    [],
+  );
   useEffect(() => {
     lease.bind(true);
     return () => {
@@ -65,7 +112,14 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
   }
 
   if (state.phase !== 'ready') {
-    return waiting ? <div className={styles.loading} role="status" aria-label="Loading" data-settings-part="plugin-slot-loading" /> : null;
+    return waiting ? (
+      <div
+        className={styles.loading}
+        role="status"
+        aria-label="Loading"
+        data-settings-part="plugin-slot-loading"
+      />
+    ) : null;
   }
 
   const { epoch } = state;
@@ -75,7 +129,9 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
     // The form holds no value for a secret (`FieldState.value` is absent), so the editor of one is given none.
     value: field.value,
     disabled: !field.enabled || field.readonly,
-    ...(field.message === undefined ? {} : { validation: { valid: field.validation !== 'invalid', message: field.message.text } }),
+    ...(field.message === undefined
+      ? {}
+      : { validation: { valid: field.validation !== 'invalid', message: field.message.text } }),
     inputId: `${base}-input`,
     labelledBy: `${base}-label`,
     describedBy: `${base}-help`,
@@ -94,16 +150,28 @@ function PluginEditor({ handle, field, choose, standard }: EditorProps) {
   };
   return (
     <PluginSlotBoundary key={epoch} onCrash={handle.crashed} fallback={standard()}>
-      <span id={`${base}-label`} hidden>{field.label}</span>
-      <span id={`${base}-help`} hidden>{field.help}</span>
+      <span id={`${base}-label`} hidden>
+        {field.label}
+      </span>
+      <span id={`${base}-help`} hidden>
+        {field.help}
+      </span>
       {createElement(state.component as ComponentType<SettingsEditorPropsV2>, props)}
     </PluginSlotBoundary>
   );
 }
 
-export function PluginPage({ handle, context }: { readonly handle: SlotHandle; readonly context: PageSlotContext }) {
+export function PluginPage({
+  handle,
+  context,
+}: {
+  readonly handle: SlotHandle;
+  readonly context: PageSlotContext;
+}) {
   const state = useSlot(handle);
-  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', { minVisibleMs: 0 });
+  const waiting = usePendingVisible(state.phase === 'idle' || state.phase === 'loading', {
+    minVisibleMs: 0,
+  });
   const epoch = state.phase === 'ready' ? state.epoch : undefined;
   const { fields, form, session, pluginId } = context;
   // The object is bound to this mount, this form and this session: it is replaced when any of them is, and what it was told is refused from the moment its mount goes (a page of the plugin that kept it cannot write through a form that is no longer on screen).
@@ -112,10 +180,22 @@ export function PluginPage({ handle, context }: { readonly handle: SlotHandle; r
       return undefined;
     }
 
-    const lease = { live: true, bind(live: boolean): void {
-      this.live = live; 
-    } };
-    return { lease, settings: createScopedSettings({ pluginId, ids: fields, form, session, current: () => lease.live && handle.valid(epoch) }) };
+    const lease = {
+      live: true,
+      bind(live: boolean): void {
+        this.live = live;
+      },
+    };
+    return {
+      lease,
+      settings: createScopedSettings({
+        pluginId,
+        ids: fields,
+        form,
+        session,
+        current: () => lease.live && handle.valid(epoch),
+      }),
+    };
   }, [epoch, pluginId, fields, form, session, handle]);
   useEffect(() => {
     if (bound === undefined) {
@@ -133,22 +213,40 @@ export function PluginPage({ handle, context }: { readonly handle: SlotHandle; r
   if (state.phase === 'failed' || state.phase === 'disabled') {
     return (
       <div className={styles.fallback} data-settings-part="plugin-slot-fallback">
-        {context.fields.length === 0
-          ? <EmptyState icon="plug" title="This page needs the plugin’s interface." hint={`Custom page unavailable: ${state.sentence}.`} {...(state.phase === 'failed' ? { action: { label: 'Retry', onSelect: handle.retry } } : {})} />
-          : <Notice what="page" standard="standard settings" state={state} handle={handle} />}
+        {context.fields.length === 0 ? (
+          <EmptyState
+            icon="plug"
+            title="This page needs the plugin’s interface."
+            hint={`Custom page unavailable: ${state.sentence}.`}
+            {...(state.phase === 'failed'
+              ? { action: { label: 'Retry', onSelect: handle.retry } }
+              : {})}
+          />
+        ) : (
+          <Notice what="page" standard="standard settings" state={state} handle={handle} />
+        )}
         {rows}
       </div>
     );
   }
 
   if (state.phase !== 'ready' || settings === undefined) {
-    return waiting ? <div className={styles.loading} role="status" aria-label="Loading" data-settings-part="plugin-slot-loading" /> : null;
+    return waiting ? (
+      <div
+        className={styles.loading}
+        role="status"
+        aria-label="Loading"
+        data-settings-part="plugin-slot-loading"
+      />
+    ) : null;
   }
 
   const props: SettingsPagePropsV1 = { pageId: context.declaredId ?? context.pageId, settings };
   return (
     <PluginSlotBoundary key={state.epoch} onCrash={handle.crashed} fallback={rows}>
-      <div className={styles.page} data-settings-part="plugin-page">{createElement(state.component as ComponentType<SettingsPagePropsV1>, props)}</div>
+      <div className={styles.page} data-settings-part="plugin-page">
+        {createElement(state.component as ComponentType<SettingsPagePropsV1>, props)}
+      </div>
     </PluginSlotBoundary>
   );
 }
@@ -170,7 +268,13 @@ export function createPluginSlotResolver(views: PluginViews): SlotResolver {
       }
 
       const handle = views.handle('editor', named.pluginId, named.id);
-      const slot: EditorSlot = { id: key, rollback: true, render: ({ field, choose, standard }) => <PluginEditor handle={handle} field={field} choose={choose} standard={standard} /> };
+      const slot: EditorSlot = {
+        id: key,
+        rollback: true,
+        render: ({ field, choose, standard }) => (
+          <PluginEditor handle={handle} field={field} choose={choose} standard={standard} />
+        ),
+      };
       editors.set(key, slot);
       return slot;
     },
@@ -186,7 +290,11 @@ export function createPluginSlotResolver(views: PluginViews): SlotResolver {
       }
 
       const handle = views.handle('page', named.pluginId, named.id);
-      const slot: PageSlot = { id: key, position: 'before-rows', render: (context) => <PluginPage handle={handle} context={context} /> };
+      const slot: PageSlot = {
+        id: key,
+        position: 'before-rows',
+        render: (context) => <PluginPage handle={handle} context={context} />,
+      };
       pages.set(key, slot);
       return slot;
     },

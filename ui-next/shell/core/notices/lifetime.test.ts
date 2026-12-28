@@ -10,10 +10,11 @@ import { LIMITS, TIMING } from './types';
 const route = { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } };
 const fix = { id: 'fix', label: 'Fix it', run: () => undefined };
 
-const ids = (items: ReadonlyArray<{ readonly id: string }>): string[] => items.map((item) => item.id);
+const ids = (items: ReadonlyArray<{ readonly id: string }>): string[] =>
+  items.map((item) => item.id);
 
 describe('how long a toast lives', () => {
-  it('closes a calm one eight seconds after it appears (S78, not the mock\'s seven), and the record stays, unread', async () => {
+  it("closes a calm one eight seconds after it appears (S78, not the mock's seven), and the record stays, unread", async () => {
     const { store, clock } = makeNotices();
     expect(TIMING.toast).toBe(8000);
     store.notify({ title: 'Snapshot created', severity: 'success' });
@@ -29,7 +30,13 @@ describe('how long a toast lives', () => {
   it('gives a notice that repeats its eight seconds from the repeat, whether the toast of the first is still up (it counts) or had closed (it comes back)', async () => {
     const { store, clock } = makeNotices();
     const counts = () => store.getSnapshot().toasts.items.map((item) => item.record?.count);
-    const say = () => store.notify({ title: 'Described', detail: 'It is a Service', severity: 'info', initiator: 'user' });
+    const say = () =>
+      store.notify({
+        title: 'Described',
+        detail: 'It is a Service',
+        severity: 'info',
+        initiator: 'user',
+      });
     say();
     await clock.advance(5000);
     say();
@@ -50,14 +57,22 @@ describe('how long a toast lives', () => {
   it('keeps one that waits on a decision until the user acts: an error or a warning with a command of the producer', async () => {
     const { store, clock } = makeNotices();
     store.notify({ title: 'Disk is full', severity: 'error', actions: [fix] });
-    store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ ...fix, id: 'fix2' }] });
+    store.notify({
+      title: 'Disk is filling',
+      severity: 'warning',
+      actions: [{ ...fix, id: 'fix2' }],
+    });
     await clock.advance(10 * 60_000);
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true, true]);
   });
 
-  it('keeps a failure that has nothing to decide until the user acts, S77 and S78 (the lead ruled for the written rule: the mock\'s code timed it out); a warning with nothing to decide still closes', async () => {
+  it("keeps a failure that has nothing to decide until the user acts, S77 and S78 (the lead ruled for the written rule: the mock's code timed it out); a warning with nothing to decide still closes", async () => {
     const { store, clock } = makeNotices();
-    store.notify({ title: 'Lost the connection', severity: 'error', actions: [{ id: 'go', label: 'Open connections', route }] });
+    store.notify({
+      title: 'Lost the connection',
+      severity: 'error',
+      actions: [{ id: 'go', label: 'Open connections', route }],
+    });
     store.notify({ title: 'Disk is filling', severity: 'warning' });
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true, false]);
     await clock.advance(10 * 60_000);
@@ -68,17 +83,33 @@ describe('how long a toast lives', () => {
 
   it('keeps a warning that carries ANY action until the user acts, an Open too (S77: "a warning with an action", the lead ruled for the written rule), and closes one whose action cannot be used', async () => {
     const { store, clock, off } = makeNotices();
-    store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ id: 'go', label: 'Open instance', route }] });
+    store.notify({
+      title: 'Disk is filling',
+      severity: 'warning',
+      actions: [{ id: 'go', label: 'Open instance', route }],
+    });
     off.add('stack');
-    store.notify({ title: 'Cache is filling', severity: 'warning', actions: [{ id: 'go', label: 'Open cache', route: { ...route, plugin: 'stack' } }] });
+    store.notify({
+      title: 'Cache is filling',
+      severity: 'warning',
+      actions: [{ id: 'go', label: 'Open cache', route: { ...route, plugin: 'stack' } }],
+    });
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true, false]);
     await clock.advance(10 * 60_000);
-    expect(store.getSnapshot().toasts.items.map((item) => item.record?.name)).toEqual(['Disk is filling']);
+    expect(store.getSnapshot().toasts.items.map((item) => item.record?.name)).toEqual([
+      'Disk is filling',
+    ]);
   });
 
   it('keeps the toast of a failure whose Retry is not enabled: a disabled Retry is not a decision, and a failure sticks without one', async () => {
     const { store, clock } = makeNotices();
-    store.notify({ title: 'Reconnecting failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry' }], detail: 'Nothing answered.' });
+    store.notify({
+      title: 'Reconnecting failed',
+      severity: 'error',
+      initiator: 'user',
+      actions: [{ kind: 'retry' }],
+      detail: 'Nothing answered.',
+    });
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true]);
     await clock.advance(10 * 60_000);
     expect(store.getSnapshot().toasts.items).toHaveLength(1);
@@ -89,11 +120,15 @@ describe('how long a toast lives', () => {
     store.notify({ title: 'Scaling failed', severity: 'error', initiator: 'user', detail: 'No.' });
     store.notify({ title: 'Info' });
     store.notify({ title: 'System error', severity: 'error' });
-    expect(store.getSnapshot().toasts.items.map((item) => item.urgent)).toEqual([true, false, false]);
+    expect(store.getSnapshot().toasts.items.map((item) => item.urgent)).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 });
 
-describe('the person\'s toast duration', () => {
+describe("the person's toast duration", () => {
   it('is how long a calm toast lives, read when the toast appears, and is the default of eight seconds when nothing says', async () => {
     let seconds = 3;
     const { store, clock } = makeNotices({ toastMs: () => seconds * 1000 });
@@ -271,7 +306,11 @@ describe('the stack (S79)', () => {
 
     const { items } = store.getSnapshot().toasts;
     expect(items.map((item) => item.id)).toEqual(['__summary', 'n4', 'n5']);
-    expect(items[0]?.summary).toMatchObject({ count: 3, ids: ['n1', 'n2', 'n3'], severity: 'info' });
+    expect(items[0]?.summary).toMatchObject({
+      count: 3,
+      ids: ['n1', 'n2', 'n3'],
+      severity: 'info',
+    });
   });
 
   it('says the worst severity it holds', () => {
@@ -295,7 +334,12 @@ describe('the stack (S79)', () => {
     const state = store.getSnapshot();
     expect(ids(state.toasts.items)).toEqual(['n4', 'n5']);
     expect(state.recent).toHaveLength(5);
-    expect(state.recent.filter((record) => record.read).map((record) => record.id).sort()).toEqual(['n1', 'n2', 'n3']);
+    expect(
+      state.recent
+        .filter((record) => record.read)
+        .map((record) => record.id)
+        .sort(),
+    ).toEqual(['n1', 'n2', 'n3']);
   });
 
   it('has no summary to show or to dismiss when there is none', () => {
@@ -364,7 +408,10 @@ describe('a source that is muted (Settings > Notifications, S82)', () => {
     expect(ids(state.toasts.items)).toEqual(['n2']);
     expect(state.recent).toHaveLength(2);
     expect(state.bell.unread).toBe(1);
-    expect(state.recent.find((record) => record.source === 'cloud')).toMatchObject({ read: true, unread: false });
+    expect(state.recent.find((record) => record.source === 'cloud')).toMatchObject({
+      read: true,
+      unread: false,
+    });
   });
 
   it('takes the toasts it had away when it is muted', () => {
@@ -384,7 +431,10 @@ describe('a source that is muted (Settings > Notifications, S82)', () => {
     await clock.advance(60_001);
     expect(store.getSnapshot().muted).toEqual([]);
     const { recent, bell } = store.getSnapshot();
-    expect(recent.map((record) => [record.name, record.unread])).toEqual([['During the mute', false], ['Before the mute', true]]);
+    expect(recent.map((record) => [record.name, record.unread])).toEqual([
+      ['During the mute', false],
+      ['Before the mute', true],
+    ]);
     expect(bell.unread).toBe(1);
   });
 
@@ -394,7 +444,11 @@ describe('a source that is muted (Settings > Notifications, S82)', () => {
     store.mute('stack', 'forever');
     store.mute('widgets', clock.now() + 5000);
     const { muted } = store.getSnapshot();
-    expect(muted.map((entry) => [entry.source, entry.name, entry.until])).toEqual([['cloud', 'Cloud', clock.now() + TIMING.hour], ['stack', 'Stack', 'forever'], ['widgets', 'Widgets', clock.now() + 5000]]);
+    expect(muted.map((entry) => [entry.source, entry.name, entry.until])).toEqual([
+      ['cloud', 'Cloud', clock.now() + TIMING.hour],
+      ['stack', 'Stack', 'forever'],
+      ['widgets', 'Widgets', clock.now() + 5000],
+    ]);
   });
 
   it('refuses a mute that is not a time in the future, and one for a source that is not a plugin id', () => {
@@ -480,10 +534,15 @@ describe('the clocks while the stack is not drawn', () => {
 // disagree; the lead chose one presenter, because the same notice drawn twice at once is noise. While the centre is open its list presents every record, so a notice that arrives then raises no toast: it is in the list, and it is told
 // once to a screen reader, as a record without a toast is (S86). A toast that was already there waits, and comes back with what it had left (at least two seconds) unless its record was read meanwhile.
 describe('one presenter: the centre is open', () => {
-  it('raises no toast for a notice that arrives, in the history at once, and tells it once: an error of the user\'s own work is assertive', async () => {
+  it("raises no toast for a notice that arrives, in the history at once, and tells it once: an error of the user's own work is assertive", async () => {
     const { store, clock, said } = makeNotices();
     store.hold('center', true);
-    store.notify({ title: 'Timed out', detail: 'The cluster did not answer.', severity: 'error', initiator: 'user' });
+    store.notify({
+      title: 'Timed out',
+      detail: 'The cluster did not answer.',
+      severity: 'error',
+      initiator: 'user',
+    });
     expect(store.getSnapshot().recent).toHaveLength(1);
     expect(store.getSnapshot().recent[0]).toMatchObject({ unread: true, toasted: false });
     expect(said).toHaveLength(1);

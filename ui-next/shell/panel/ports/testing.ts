@@ -26,7 +26,12 @@ export function session(id: string, patch: Record<string, unknown> = {}): Record
     id,
     created_at: '2026-11-24T10:00:00Z',
     connection_type: 'RESOURCE',
-    connection: { plugin_id: 'acme', connection_id: 'conn-1', resource_id: `res-${id}`, resource_key: 'widgets' },
+    connection: {
+      plugin_id: 'acme',
+      connection_id: 'conn-1',
+      resource_id: `res-${id}`,
+      resource_key: 'widgets',
+    },
     protocol: 'TCP',
     state: 'ACTIVE',
     local_port: 8081,
@@ -50,7 +55,11 @@ export type FakePorts = {
   /** The creation time each close named, in order. */
   readonly closedAt: () => readonly number[];
   /** The forwards Start again was pressed for, each to be answered by the test; and the connections that are not connected. */
-  readonly restarts: ReadonlyArray<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }>;
+  readonly restarts: ReadonlyArray<{
+    readonly id: string;
+    readonly created: number;
+    readonly done: Deferred<unknown>;
+  }>;
   readonly away: Set<string>;
   readonly closeAnswer: (index?: number) => Promise<void>;
   readonly closeFail: (error: unknown, index?: number) => Promise<void>;
@@ -59,7 +68,12 @@ export type FakePorts = {
   /** Tells every handler of an event and leaves the frame it asked for waiting: one event of a burst, each of which the runtime's socket hands over in a task of its own. */
   readonly deliver: (name: string, data?: unknown) => void;
   /** The frames the store asked the window for: how many it asked for and how many it cancelled, how many wait, and the run of those that wait, as the window does at its next frame. */
-  readonly frames: { readonly requested: () => number; readonly cancelled: () => number; readonly pending: () => number; readonly tick: () => void };
+  readonly frames: {
+    readonly requested: () => number;
+    readonly cancelled: () => number;
+    readonly pending: () => number;
+    readonly tick: () => void;
+  };
   /** How many handlers are on now, of one event or of all; and how many `On` and unsubscribe calls were made in all. */
   readonly handlers: (name?: string) => number;
   readonly on: () => number;
@@ -77,7 +91,10 @@ export type FakePorts = {
   /** The delays the timers were asked for, in order. */
   readonly delays: () => readonly number[];
   /** The names the window knows, and a change of one. */
-  readonly names: { readonly set: (plugin: string, connection: string, name: string | undefined) => void; readonly listeners: () => number };
+  readonly names: {
+    readonly set: (plugin: string, connection: string, name: string | undefined) => void;
+    readonly listeners: () => number;
+  };
   /** The page's events connection coming back after a gap, as a window in a browser has it: the socket opening, and how many listeners wait for it. */
   readonly reconnected: { readonly fire: () => void; readonly listeners: () => number };
   /** The window coming back to a person (the focus, the page's visibility), and how many listeners wait for it: none while nobody looks at the tool. */
@@ -96,8 +113,16 @@ export async function settle(): Promise<void> {
 export function fakePorts(): FakePorts {
   const reads: Array<Deferred<readonly unknown[] | null>> = [];
   let listed = 0;
-  const closes: Array<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }> = [];
-  const restarts: Array<{ readonly id: string; readonly created: number; readonly done: Deferred<unknown> }> = [];
+  const closes: Array<{
+    readonly id: string;
+    readonly created: number;
+    readonly done: Deferred<unknown>;
+  }> = [];
+  const restarts: Array<{
+    readonly id: string;
+    readonly created: number;
+    readonly done: Deferred<unknown>;
+  }> = [];
   const away = new Set<string>();
   const handlers = new Map<string, Set<Handler>>();
   let on = 0;
@@ -175,7 +200,10 @@ export function fakePorts(): FakePorts {
       return Promise.resolve(clipboard.works);
     },
     names,
-    explain: (error) => ({ gone: error instanceof Error && error.message === 'gone', text: error instanceof Error && error.message !== 'gone' ? error.message : '' }),
+    explain: (error) => ({
+      gone: error instanceof Error && error.message === 'gone',
+      text: error instanceof Error && error.message !== 'gone' ? error.message : '',
+    }),
     schedule: (run, ms) => {
       delays.push(ms);
       const timer = { run, cancelled: false };
@@ -273,7 +301,10 @@ export function fakePorts(): FakePorts {
       pending: () => frames.filter((frame) => !frame.cancelled && !frame.ran).length,
       tick,
     },
-    handlers: (name) => (name === undefined ? [...handlers.values()].reduce((total, set) => total + set.size, 0) : (handlers.get(name)?.size ?? 0)),
+    handlers: (name) =>
+      name === undefined
+        ? [...handlers.values()].reduce((total, set) => total + set.size, 0)
+        : (handlers.get(name)?.size ?? 0),
     on: () => on,
     off: () => off,
     opened,

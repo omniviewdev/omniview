@@ -14,18 +14,36 @@ const CONTEXT: TabContext = {
 };
 
 const PAGES: readonly StaticPage[] = [
-  { title: 'orders-api · Worker', icon: 'box', path: ['Acme', 'north', 'Workers', 'orders-api'], scope: 'north', context: CONTEXT },
-  { title: 'Workers', icon: 'layers', path: ['Acme', 'north', 'Workers'], scope: 'north', context: { plugin: CONTEXT.plugin, connection: CONTEXT.connection } },
+  {
+    title: 'orders-api · Worker',
+    icon: 'box',
+    path: ['Acme', 'north', 'Workers', 'orders-api'],
+    scope: 'north',
+    context: CONTEXT,
+  },
+  {
+    title: 'Workers',
+    icon: 'layers',
+    path: ['Acme', 'north', 'Workers'],
+    scope: 'north',
+    context: { plugin: CONTEXT.plugin, connection: CONTEXT.connection },
+  },
 ];
 
 afterEach(cleanup);
 
 function mount(tabLabels?: TabLabels) {
-  render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs(PAGES)} tabLabels={tabLabels} />);
+  render(
+    <StaticShell
+      registration={{ plugin: { name: 'Acme' } }}
+      tabs={staticTabs(PAGES)}
+      tabLabels={tabLabels}
+    />,
+  );
   return screen.getAllByRole('tab');
 }
 
-describe('the label of a tab, by the window\'s setting', () => {
+describe("the label of a tab, by the window's setting", () => {
   it('is the title in full, and the name of the resource without its kind in short: a tab about no resource says its title in both', () => {
     expect(mount().map((tab) => tab.textContent)).toEqual(['orders-api · Worker', 'Workers']);
     cleanup();
@@ -62,7 +80,9 @@ describe('the card of a tab', () => {
   it('is the one rich card of the window and not a plain tip: the tab names its card by its id, and carries no tip of its own', () => {
     const tabs = mount();
     const ids = tabs.map((tab) => tab.getAttribute('data-tab-id'));
-    expect(tabs.map((tab) => tab.getAttribute('data-ov-card'))).toEqual(ids.map((id) => `tab:${String(id)}`));
+    expect(tabs.map((tab) => tab.getAttribute('data-ov-card'))).toEqual(
+      ids.map((id) => `tab:${String(id)}`),
+    );
     for (const tab of tabs) {
       expect(tab).not.toHaveAttribute('data-ov-tip');
       // The card is placed below the whole face, so it never covers the close control.
@@ -75,24 +95,65 @@ describe('the card of a tab', () => {
 describe('the title of a tab about a resource', () => {
   it('keeps the end of the name in its own part, ahead of the kind, and still reads whole', () => {
     const name = 'orders-worker-7d9f8b6c5-x2kqp';
-    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: `${name} · Worker`, icon: 'box', path: ['Acme', name], context: { ...CONTEXT, resource: { kind: 'Worker', name } } }])} />);
+    render(
+      <StaticShell
+        registration={{ plugin: { name: 'Acme' } }}
+        tabs={staticTabs([
+          {
+            title: `${name} · Worker`,
+            icon: 'box',
+            path: ['Acme', name],
+            context: { ...CONTEXT, resource: { kind: 'Worker', name } },
+          },
+        ])}
+      />,
+    );
     const tab = screen.getByRole('tab');
     expect(tab.textContent).toBe(`${name} · Worker`);
     const [ofName, ofKind] = tab.querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual([
+      'orders-worker-7d9f8b6c5-x',
+      '2kqp',
+    ]);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 
   // A page may publish the whole `{name} · {Kind}` as its title and name no resource (a schema page, a saved tab): the same rule, split where the title says.
   it('splits a title that says its kind where the tab names no resource', () => {
-    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs([{ title: 'orders-worker-7d9f8b6c5-x2kqp · Worker', icon: 'box', path: ['Acme', 'orders'] }])} />);
+    render(
+      <StaticShell
+        registration={{ plugin: { name: 'Acme' } }}
+        tabs={staticTabs([
+          {
+            title: 'orders-worker-7d9f8b6c5-x2kqp · Worker',
+            icon: 'box',
+            path: ['Acme', 'orders'],
+          },
+        ])}
+      />,
+    );
     const [ofName, ofKind] = screen.getByRole('tab').querySelectorAll('[dir="auto"] > *');
-    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual(['orders-worker-7d9f8b6c5-x', '2kqp']);
+    expect(Array.from(ofName?.children ?? [], (part) => part.textContent)).toEqual([
+      'orders-worker-7d9f8b6c5-x',
+      '2kqp',
+    ]);
     expect(ofKind?.textContent).toBe(' · Worker');
   });
 
-  it('draws a twin\'s short name as one part, without its kind, before the qualifier', () => {
-    render(<StaticShell registration={{ plugin: { name: 'Acme' } }} tabs={staticTabs(['north', 'south'].map(scope => ({ title: 'web-0 · Worker', icon: 'box' as const, path: ['Acme', 'web-0'], scope })))} />);
+  it("draws a twin's short name as one part, without its kind, before the qualifier", () => {
+    render(
+      <StaticShell
+        registration={{ plugin: { name: 'Acme' } }}
+        tabs={staticTabs(
+          ['north', 'south'].map((scope) => ({
+            title: 'web-0 · Worker',
+            icon: 'box' as const,
+            path: ['Acme', 'web-0'],
+            scope,
+          })),
+        )}
+      />,
+    );
     const title = screen.getAllByRole('tab')[0].querySelector('[dir="auto"]');
     expect(title).toHaveAttribute('data-whole');
     expect(title).toHaveTextContent(/^web-0$/);

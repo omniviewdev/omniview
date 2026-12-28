@@ -1,16 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkInvariants, createSaver, createTabsStore, LIMITS, migrate, restoreTabs, serialise, STATE_VERSION, type Contributions, type PersistedTabs, type Route } from './index';
-import { boot, cloudPage, hostPage, makeWorld, pageTabOf as tab, stackPage, type Harness, type World } from './testing';
+import {
+  checkInvariants,
+  createSaver,
+  createTabsStore,
+  LIMITS,
+  migrate,
+  restoreTabs,
+  serialise,
+  STATE_VERSION,
+  type Contributions,
+  type PersistedTabs,
+  type Route,
+} from './index';
+import {
+  boot,
+  cloudPage,
+  hostPage,
+  makeWorld,
+  pageTabOf as tab,
+  stackPage,
+  type Harness,
+  type World,
+} from './testing';
 
 // The saved session (ch16 S32, S150) and what a damaged one becomes. The state carries a version and `migrate` exists from the first release: the old app has 36
 // stores that were never versioned. Ported from the design lab's harness (tests/shell-model-harness/R2Store/unit.cjs): the round trip, the foreign-version and
 // unusable store, the repaired session, the plugin's `restore` hook, and the mutation fuzz of 600 damaged sessions.
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
-const restore = (raw: unknown, world: World) => restoreTabs(raw, { contributions: world.contributions });
+const restore = (raw: unknown, world: World) =>
+  restoreTabs(raw, { contributions: world.contributions });
 const restored = (raw: unknown, world: World) => {
   const result = restore(raw, world);
   if (!result.ok) {
@@ -20,9 +42,18 @@ const restored = (raw: unknown, world: World) => {
   return result;
 };
 
-const route = (contribution: string, params: Record<string, unknown> = {}, plugin = 'cloud') => ({ plugin, contribution, params });
+const route = (contribution: string, params: Record<string, unknown> = {}, plugin = 'cloud') => ({
+  plugin,
+  contribution,
+  params,
+});
 /** A saved tab as the session writes it, with only what a test needs. */
-const saved = (id: string, contribution: string, extra: Record<string, unknown> = {}, plugin = 'cloud') => ({ id, route: route(contribution, {}, plugin), ...extra });
+const saved = (
+  id: string,
+  contribution: string,
+  extra: Record<string, unknown> = {},
+  plugin = 'cloud',
+) => ({ id, route: route(contribution, {}, plugin), ...extra });
 const doc = (tabs: unknown[], active: unknown = null) => ({ version: STATE_VERSION, active, tabs });
 
 describe('the saved session', () => {
@@ -41,7 +72,15 @@ describe('the saved session', () => {
     expect(doc1.tabs.map((entry) => entry.id)).toEqual(h.ids());
     expect(doc1.active).toBe(h.active());
     for (const entry of doc1.tabs) {
-      expect(Object.keys(entry).sort()).toEqual(['face', 'history', 'id', 'key', 'pinned', 'preview', 'route']);
+      expect(Object.keys(entry).sort()).toEqual([
+        'face',
+        'history',
+        'id',
+        'key',
+        'pinned',
+        'preview',
+        'route',
+      ]);
     }
   });
 
@@ -64,7 +103,15 @@ describe('the saved session', () => {
     expect(result.problems).toEqual([]);
 
     const second = boot({ home: false, initial: result.state, world: first.world });
-    const view = (h: Harness) => h.ids().map((id) => [tab(h, id).face.title, tab(h, id).location.key, tab(h, id).flags.pinned, tab(h, id).flags.preview]);
+    const view = (h: Harness) =>
+      h
+        .ids()
+        .map((id) => [
+          tab(h, id).face.title,
+          tab(h, id).location.key,
+          tab(h, id).flags.pinned,
+          tab(h, id).flags.preview,
+        ]);
     expect(view(second)).toEqual(view(first));
     expect(second.active()).toBe(first.active());
     expect(second.state().tabs[preview]?.flags.preview).toBe(true);
@@ -98,28 +145,67 @@ describe('migrate: the version is read first, and a newer or unknown one is neve
     const seen: number[] = [];
     const steps = {
       1: (value: Record<string, unknown>) => {
-        seen.push(1); return { ...value, version: 2, tabs: value.tabs }; 
+        seen.push(1);
+        return { ...value, version: 2, tabs: value.tabs };
       },
       2: (value: Record<string, unknown>) => {
-        seen.push(2); return { ...value, version: 3, upgraded: true }; 
+        seen.push(2);
+        return { ...value, version: 3, upgraded: true };
       },
     };
     const result = migrate({ version: 1, tabs: [] }, { current: 3, steps });
-    expect(result).toEqual({ ok: true, version: 3, value: { version: 3, tabs: [], upgraded: true } });
+    expect(result).toEqual({
+      ok: true,
+      version: 3,
+      value: { version: 3, tabs: [], upgraded: true },
+    });
     expect(seen).toEqual([1, 2]);
   });
 
   it('refuses a newer version, a version with no way up, a step that throws and a step that does not raise the version', () => {
-    expect(migrate({ version: 9, tabs: [] })).toMatchObject({ ok: false, reason: 'foreign-version' });
-    expect(migrate({ version: 0, tabs: [] })).toMatchObject({ ok: false, reason: 'foreign-version' });
-    expect(migrate({ version: 1 }, { current: 2, steps: { 1: () => {
-      throw new Error('boom'); 
-    } } })).toMatchObject({ ok: false, reason: 'unreadable', detail: expect.stringContaining('boom') as string });
-    expect(migrate({ version: 1 }, { current: 2, steps: { 1: (value) => value } })).toMatchObject({ ok: false, reason: 'unreadable' });
+    expect(migrate({ version: 9, tabs: [] })).toMatchObject({
+      ok: false,
+      reason: 'foreign-version',
+    });
+    expect(migrate({ version: 0, tabs: [] })).toMatchObject({
+      ok: false,
+      reason: 'foreign-version',
+    });
+    expect(
+      migrate(
+        { version: 1 },
+        {
+          current: 2,
+          steps: {
+            1: () => {
+              throw new Error('boom');
+            },
+          },
+        },
+      ),
+    ).toMatchObject({
+      ok: false,
+      reason: 'unreadable',
+      detail: expect.stringContaining('boom') as string,
+    });
+    expect(migrate({ version: 1 }, { current: 2, steps: { 1: (value) => value } })).toMatchObject({
+      ok: false,
+      reason: 'unreadable',
+    });
   });
 
   it('refuses what is not a versioned document, without throwing', () => {
-    for (const bad of ['x{', 7, true, [], { nope: 1 }, { version: '1' }, { version: 1.5 }, { version: Number.NaN }, { version: null }]) {
+    for (const bad of [
+      'x{',
+      7,
+      true,
+      [],
+      { nope: 1 },
+      { version: '1' },
+      { version: 1.5 },
+      { version: Number.NaN },
+      { version: null },
+    ]) {
       expect(migrate(bad)).toMatchObject({ ok: false, reason: 'unreadable' });
     }
 
@@ -183,7 +269,15 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
 
   it('keeps one singleton page in the whole app, the first in the strip', () => {
     const world = makeWorld();
-    const raw = doc([saved('a', 'settings', {}, 'host'), saved('b', 'instances'), saved('c', 'settings', {}, 'host'), saved('d', 'plugins', {}, 'host')], 'c');
+    const raw = doc(
+      [
+        saved('a', 'settings', {}, 'host'),
+        saved('b', 'instances'),
+        saved('c', 'settings', {}, 'host'),
+        saved('d', 'plugins', {}, 'host'),
+      ],
+      'c',
+    );
     const result = restored(raw, world);
     const h = boot({ home: false, initial: result.state, world });
     expect(h.ids()).toEqual(['a', 'b', 'd']);
@@ -192,24 +286,67 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
     sound(h);
   });
 
-  it('keeps only the history entries that are routes, around the entry that is the tab\'s own, and starts over when that entry is damaged', () => {
+  it("keeps only the history entries that are routes, around the entry that is the tab's own, and starts over when that entry is damaged", () => {
     const world = makeWorld();
-    const entries = [route('instances'), 'junk', route('instances', { item: 'i-1' }), { plugin: 5 }, route('instances', { item: 'i-2' })];
-    const kept = restored(doc([{ id: 'a', route: route('instances', { item: 'i-2' }), history: { entries, index: 4 } }], 'a'), world);
+    const entries = [
+      route('instances'),
+      'junk',
+      route('instances', { item: 'i-1' }),
+      { plugin: 5 },
+      route('instances', { item: 'i-2' }),
+    ];
+    const kept = restored(
+      doc(
+        [{ id: 'a', route: route('instances', { item: 'i-2' }), history: { entries, index: 4 } }],
+        'a',
+      ),
+      world,
+    );
     const a = kept.state.tabs.a;
-    expect(a?.history.entries).toEqual([route('instances'), route('instances', { item: 'i-1' }), route('instances', { item: 'i-2' })]);
+    expect(a?.history.entries).toEqual([
+      route('instances'),
+      route('instances', { item: 'i-1' }),
+      route('instances', { item: 'i-2' }),
+    ]);
     expect(a?.history.index).toBe(2);
 
     // The entry at `index` is not the tab's route: the history starts over at the route.
-    const reset = restored(doc([{ id: 'a', route: route('instances', { item: 'i-2' }), history: { entries, index: 0 } }], 'a'), world);
-    expect(reset.state.tabs.a?.history).toEqual({ entries: [route('instances', { item: 'i-2' })], index: 0 });
+    const reset = restored(
+      doc(
+        [{ id: 'a', route: route('instances', { item: 'i-2' }), history: { entries, index: 0 } }],
+        'a',
+      ),
+      world,
+    );
+    expect(reset.state.tabs.a?.history).toEqual({
+      entries: [route('instances', { item: 'i-2' })],
+      index: 0,
+    });
     expect(reset.repaired).toBe(true);
   });
 
   it('describes a tab again from what its plugin says now, not from what was saved: a stale scope, title and key are gone', () => {
     const world = makeWorld();
-    const stale = { title: 'Old', icon: 'old', scope: { id: 'old', label: 'old' }, path: [], facets: [], pluginName: '', singleton: false, identity: 'key' };
-    const result = restored(doc([saved('a', 'settings', { key: 'old:key', face: stale }, 'host'), saved('b', 'instances', { key: 'x', face: stale })], 'a'), world);
+    const stale = {
+      title: 'Old',
+      icon: 'old',
+      scope: { id: 'old', label: 'old' },
+      path: [],
+      facets: [],
+      pluginName: '',
+      singleton: false,
+      identity: 'key',
+    };
+    const result = restored(
+      doc(
+        [
+          saved('a', 'settings', { key: 'old:key', face: stale }, 'host'),
+          saved('b', 'instances', { key: 'x', face: stale }),
+        ],
+        'a',
+      ),
+      world,
+    );
     const h = boot({ home: false, initial: result.state, world });
     expect(tab(h, 'a').face).toMatchObject({ title: 'Settings', icon: 'house', singleton: true });
     expect(tab(h, 'a').face.scope).toBeUndefined();
@@ -220,26 +357,63 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
 
   it('keeps a tab of a plugin that is not there yet, with the face it was saved with, and describes it when the plugin arrives', () => {
     const world = makeWorld();
-    const face = { title: 'Later page', icon: 'clock', path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
-    const result = restored(doc([saved('a', 'page', { face }, 'later'), saved('b', 'instances')], 'a'), world);
+    const face = {
+      title: 'Later page',
+      icon: 'clock',
+      path: [],
+      facets: [],
+      pluginName: 'Later',
+      singleton: false,
+      identity: 'key',
+    };
+    const result = restored(
+      doc([saved('a', 'page', { face }, 'later'), saved('b', 'instances')], 'a'),
+      world,
+    );
     const h = boot({ home: false, initial: result.state, world });
     expect(tab(h, 'a').face.title).toBe('Later page');
     expect(h.active()).toBe('a');
-    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Real title', icon: 'clock' }) });
+    world.install({
+      id: 'later',
+      name: 'Later',
+      describe: () => ({ title: 'Real title', icon: 'clock' }),
+    });
     world.changed();
     expect(tab(h, 'a').face.title).toBe('Real title');
     sound(h);
   });
 
-  it('keeps the saved face of a tab whose plugin is still loading, which can say only a stand-in (provisional), and takes the plugin\'s own description once it says one', () => {
+  it("keeps the saved face of a tab whose plugin is still loading, which can say only a stand-in (provisional), and takes the plugin's own description once it says one", () => {
     const world = makeWorld();
     let loaded = false;
-    world.install({ id: 'later', name: 'Later', describe: () => (loaded ? { title: 'Real title', icon: 'clock' } : { title: 'Later', icon: 'box', provisional: true }) });
-    const face = { title: 'Later page', icon: 'clock', path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
-    const result = restored(doc([saved('a', 'page', { face, key: 'later:page' }, 'later'), saved('b', 'instances')], 'a'), world);
+    world.install({
+      id: 'later',
+      name: 'Later',
+      describe: () =>
+        loaded
+          ? { title: 'Real title', icon: 'clock' }
+          : { title: 'Later', icon: 'box', provisional: true },
+    });
+    const face = {
+      title: 'Later page',
+      icon: 'clock',
+      path: [],
+      facets: [],
+      pluginName: 'Later',
+      singleton: false,
+      identity: 'key',
+    };
+    const result = restored(
+      doc([saved('a', 'page', { face, key: 'later:page' }, 'later'), saved('b', 'instances')], 'a'),
+      world,
+    );
     const h = boot({ home: false, initial: result.state, world });
     // The stand-in neither names the tab as it is restored nor takes the face from it while the plugin goes on loading.
-    expect(tab(h, 'a').face).toMatchObject({ title: 'Later page', icon: 'clock', pluginName: 'Later' });
+    expect(tab(h, 'a').face).toMatchObject({
+      title: 'Later page',
+      icon: 'clock',
+      pluginName: 'Later',
+    });
     expect(tab(h, 'a').location.key).toBe('later:page');
     world.changed();
     expect(tab(h, 'a').face).toMatchObject({ title: 'Later page', icon: 'clock' });
@@ -251,36 +425,80 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
 
   it('lets the host take out of a saved face what it must not draw (C1g), whether or not its plugin has said anything yet, and a face the plugin has described replaces it', () => {
     const world = makeWorld();
-    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
-    const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'key-1' }, path: [], facets: ['key-1'], pluginName: 'Later', singleton: false, identity: 'key' };
+    world.install({
+      id: 'later',
+      name: 'Later',
+      describe: () => ({ title: 'Later', icon: 'box', provisional: true }),
+    });
+    const face = {
+      title: 'Later page',
+      icon: 'clock',
+      scope: { id: 'key-1', label: 'key-1' },
+      path: [],
+      facets: ['key-1'],
+      pluginName: 'Later',
+      singleton: false,
+      identity: 'key',
+    };
     const asked: string[] = [];
     const contributions: Contributions = {
       ...world.contributions,
       restoreFace: (kept, at) => {
         asked.push(`${at.plugin}:${kept.title}`);
-        return { ...kept, scope: kept.scope === undefined ? undefined : { id: kept.scope.id, label: '' }, facets: [] };
+        return {
+          ...kept,
+          scope: kept.scope === undefined ? undefined : { id: kept.scope.id, label: '' },
+          facets: [],
+        };
       },
     };
-    const result = restoreTabs(doc([saved('a', 'page', { face }, 'later'), saved('b', 'instances')], 'a'), { contributions });
+    const result = restoreTabs(
+      doc([saved('a', 'page', { face }, 'later'), saved('b', 'instances')], 'a'),
+      { contributions },
+    );
     if (!result.ok) {
       throw new Error(`not restored: ${result.reason}`);
     }
 
     const h = boot({ home: false, initial: result.state, world });
     // The plugin has said only a stand-in: the tab keeps the face the host let stand, with the scope's id and no label.
-    expect(tab(h, 'a').face).toMatchObject({ title: 'Later page', scope: { id: 'key-1', label: '' }, facets: [] });
+    expect(tab(h, 'a').face).toMatchObject({
+      title: 'Later page',
+      scope: { id: 'key-1', label: '' },
+      facets: [],
+    });
     expect(asked).toContain('later:Later page');
     // A plugin that has described the tab is the one that makes its face.
     expect(tab(h, 'b').face).toMatchObject({ title: 'Instances' });
   });
 
-  it('asks the host again for the face a tab keeps while its plugin is still loading, each time the plugins change, so that it may correct it (the name of its connection once the host\'s list has it)', () => {
+  it("asks the host again for the face a tab keeps while its plugin is still loading, each time the plugins change, so that it may correct it (the name of its connection once the host's list has it)", () => {
     const world = makeWorld();
-    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
+    world.install({
+      id: 'later',
+      name: 'Later',
+      describe: () => ({ title: 'Later', icon: 'box', provisional: true }),
+    });
     let name = 'north';
-    const contributions: Contributions = { ...world.contributions, restoreFace: (kept) => (kept.scope === undefined ? kept : { ...kept, scope: { id: kept.scope.id, label: name } }) };
-    const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'north' }, path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
-    const result = restoreTabs(doc([saved('a', 'page', { face, key: 'later:page' }, 'later')], 'a'), { contributions });
+    const contributions: Contributions = {
+      ...world.contributions,
+      restoreFace: (kept) =>
+        kept.scope === undefined ? kept : { ...kept, scope: { id: kept.scope.id, label: name } },
+    };
+    const face = {
+      title: 'Later page',
+      icon: 'clock',
+      scope: { id: 'key-1', label: 'north' },
+      path: [],
+      facets: [],
+      pluginName: 'Later',
+      singleton: false,
+      identity: 'key',
+    };
+    const result = restoreTabs(
+      doc([saved('a', 'page', { face, key: 'later:page' }, 'later')], 'a'),
+      { contributions },
+    );
     if (!result.ok) {
       throw new Error(`not restored: ${result.reason}: ${result.detail}`);
     }
@@ -291,18 +509,35 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
 
     name = 'North prod';
     world.changed();
-    expect(kept()).toMatchObject({ title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'North prod' } });
+    expect(kept()).toMatchObject({
+      title: 'Later page',
+      icon: 'clock',
+      scope: { id: 'key-1', label: 'North prod' },
+    });
 
     const before = store.getSnapshot();
     world.changed();
     expect(store.getSnapshot()).toBe(before);
   });
 
-  it('leaves a saved face as it was saved when the host\'s restoreFace throws or answers what is not a face (C1g)', () => {
+  it("leaves a saved face as it was saved when the host's restoreFace throws or answers what is not a face (C1g)", () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const world = makeWorld();
-    world.install({ id: 'later', name: 'Later', describe: () => ({ title: 'Later', icon: 'box', provisional: true }) });
-    const face = { title: 'Later page', icon: 'clock', scope: { id: 'key-1', label: 'key-1' }, path: [], facets: [], pluginName: 'Later', singleton: false, identity: 'key' };
+    world.install({
+      id: 'later',
+      name: 'Later',
+      describe: () => ({ title: 'Later', icon: 'box', provisional: true }),
+    });
+    const face = {
+      title: 'Later page',
+      icon: 'clock',
+      scope: { id: 'key-1', label: 'key-1' },
+      path: [],
+      facets: [],
+      pluginName: 'Later',
+      singleton: false,
+      identity: 'key',
+    };
     const answers: unknown[] = [
       () => {
         throw new Error('boom');
@@ -314,16 +549,24 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
       // What a host that does not keep the contract answers: assigned past the types.
       const contributions: Contributions = { ...world.contributions };
       Reflect.set(contributions, 'restoreFace', restoreFace);
-      const result = restoreTabs(doc([saved('a', 'page', { face }, 'later')], 'a'), { contributions });
+      const result = restoreTabs(doc([saved('a', 'page', { face }, 'later')], 'a'), {
+        contributions,
+      });
       if (!result.ok) {
         throw new Error(`not restored: ${result.reason}`);
       }
 
       const h = boot({ home: false, initial: result.state, world });
-      expect(tab(h, 'a').face).toMatchObject({ title: 'Later page', scope: { id: 'key-1', label: 'key-1' } });
+      expect(tab(h, 'a').face).toMatchObject({
+        title: 'Later page',
+        scope: { id: 'key-1', label: 'key-1' },
+      });
     }
 
-    expect(report).toHaveBeenCalledExactlyOnceWith('[tabs] restoreFace() of later', expect.any(Error));
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[tabs] restoreFace() of later',
+      expect.any(Error),
+    );
     report.mockRestore();
   });
 
@@ -336,9 +579,26 @@ describe('a damaged session is repaired, never discarded (ch16 S32, CO-20)', () 
       id: 'moved',
       name: 'Moved',
       describe: (r) => ({ title: `Page ${r.contribution}` }),
-      restore: (r) => (r.contribution === 'gone' ? false : r.contribution === 'old' ? { ...r, contribution: 'new' } : r.contribution === 'bad' ? nonsense : r),
+      restore: (r) =>
+        r.contribution === 'gone'
+          ? false
+          : r.contribution === 'old'
+            ? { ...r, contribution: 'new' }
+            : r.contribution === 'bad'
+              ? nonsense
+              : r,
     });
-    const raw = doc([saved('a', 'instances'), saved('b', 'gone', {}, 'moved'), saved('c', 'old', {}, 'moved'), saved('d', 'whatever', {}, 'broken'), saved('x', 'bad', {}, 'moved'), saved('e', 'volumes')], 'c');
+    const raw = doc(
+      [
+        saved('a', 'instances'),
+        saved('b', 'gone', {}, 'moved'),
+        saved('c', 'old', {}, 'moved'),
+        saved('d', 'whatever', {}, 'broken'),
+        saved('x', 'bad', {}, 'moved'),
+        saved('e', 'volumes'),
+      ],
+      'c',
+    );
     const result = restored(raw, world);
     const h = boot({ home: false, initial: result.state, world });
     // A restore hook that throws leaves its tab as it was saved; nonsense and a refusal drop the tab.
@@ -361,7 +621,9 @@ describe('mutation fuzz: 600 damaged sessions always start sound', () => {
     const first = boot({ home: false, world });
     const [a, b] = first.openAll(['instances', 'buckets', 'volumes']);
     first.open(hostPage('settings'));
-    first.store.keep(first.open(stackPage('services', { connection: 'one' }), { source: 'search', how: 'new' }));
+    first.store.keep(
+      first.open(stackPage('services', { connection: 'one' }), { source: 'search', how: 'new' }),
+    );
     for (let i = 0; i < 5; i += 1) {
       first.store.navigate(b ?? '', cloudPage('buckets', { item: `i-${i}` }));
     }
@@ -373,10 +635,19 @@ describe('mutation fuzz: 600 damaged sessions always start sound', () => {
       return seed % n;
     };
 
-    const junk = () => [null, 0, -1, 1.5, 'x', '', [], {}, [null], { a: 1 }, true, 't1', 'cloud', Number.NaN][rnd(14)];
+    const junk = () =>
+      [null, 0, -1, 1.5, 'x', '', [], {}, [null], { a: 1 }, true, 't1', 'cloud', Number.NaN][
+        rnd(14)
+      ];
     const paths = (value: unknown, base: string[] = []): string[][] =>
-      value !== null && typeof value === 'object' ? Object.keys(value).flatMap((key) => [[...base, key], ...paths((value as Record<string, unknown>)[key], [...base, key])]) : [];
-    const at = (value: unknown, path: string[]) => path.reduce<unknown>((into, key) => (into as Record<string, unknown>)[key], value);
+      value !== null && typeof value === 'object'
+        ? Object.keys(value).flatMap((key) => [
+            [...base, key],
+            ...paths((value as Record<string, unknown>)[key], [...base, key]),
+          ])
+        : [];
+    const at = (value: unknown, path: string[]) =>
+      path.reduce<unknown>((into, key) => (into as Record<string, unknown>)[key], value);
 
     const attempt = { restored: 0, refused: 0 };
     for (let i = 0; i < 600; i += 1) {
@@ -400,19 +671,27 @@ describe('mutation fuzz: 600 damaged sessions always start sound', () => {
         } else if (kind === 3 && Array.isArray(parent) && parent.length > 1) {
           parent.reverse();
         } else {
-          Reflect.set(parent, key, typeof parent[key] === 'string' ? `${String(parent[key])}-x` : junk());
+          Reflect.set(
+            parent,
+            key,
+            typeof parent[key] === 'string' ? `${String(parent[key])}-x` : junk(),
+          );
         }
       }
 
       // One in 25 is cut short, as a write that was interrupted would be; the shell parses it, so a cut document arrives as the text it is.
-      const text = JSON.stringify(copy, (_k, v: unknown) => (typeof v === 'number' && Number.isNaN(v) ? null : v));
+      const text = JSON.stringify(copy, (_k, v: unknown) =>
+        typeof v === 'number' && Number.isNaN(v) ? null : v,
+      );
       const input: unknown = rnd(25) === 0 ? text.slice(0, rnd(3000)) : JSON.parse(text);
       const result = restore(input, world);
       if (result.ok) {
         attempt.restored += 1;
         const h = boot({ home: true, initial: result.state, world });
         expect(checkInvariants(h.state())).toEqual([]);
-        expect(h.state().active === null || h.state().tabs[h.state().active ?? ''] !== undefined).toBe(true);
+        expect(
+          h.state().active === null || h.state().tabs[h.state().active ?? ''] !== undefined,
+        ).toBe(true);
         expect(h.ids().length).toBeGreaterThan(0);
       } else {
         attempt.refused += 1;
@@ -429,9 +708,14 @@ describe('the store takes a restored state', () => {
   it('starts from it, opens home only when the strip would be empty, and gives new tabs ids that no restored tab has', () => {
     const world = makeWorld();
     const result = restored(doc([saved('t1', 'instances'), saved('t2', 'buckets')], 't2'), world);
-    const store = createTabsStore({ contributions: world.contributions, initial: result.state, newId: (() => {
-      let n = 0; return () => `t${++n}`; 
-    })() });
+    const store = createTabsStore({
+      contributions: world.contributions,
+      initial: result.state,
+      newId: (() => {
+        let n = 0;
+        return () => `t${++n}`;
+      })(),
+    });
     expect(store.getSnapshot().order).toEqual(['t1', 't2']);
     expect(store.getSnapshot().active).toBe('t2');
     const opened = store.open(stackPage('services'));

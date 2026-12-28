@@ -33,14 +33,27 @@ export type SessionMarks = {
 export type PanelCard = {
   readonly kind?: string | undefined;
   readonly icon?: string | undefined;
-  readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: Route | undefined } | undefined;
+  readonly resource?:
+    | {
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: string | undefined;
+        readonly route?: Route | undefined;
+      }
+    | undefined;
   readonly facts?: ReadonlyArray<readonly [label: string, text: string]> | undefined;
-  readonly state?: { readonly label?: string | undefined; readonly reason?: string | undefined } | undefined;
+  readonly state?:
+    | { readonly label?: string | undefined; readonly reason?: string | undefined }
+    | undefined;
   readonly actions?: readonly PanelCardAction[] | undefined;
 };
 
 /** How a session starts from its tool: the label of the `+` and of the empty tool's button, and the start. */
-export type PanelNewSession = { readonly label: string; readonly start: () => void; readonly menu?: PanelNewSessionMenu | undefined };
+export type PanelNewSession = {
+  readonly label: string;
+  readonly start: () => void;
+  readonly menu?: PanelNewSessionMenu | undefined;
+};
 
 /**
  * What a tool offers to start besides its default, as the items of the kit's menu (an arrow beside the `+` opens them): the name of the menu, the items now, and the way to hear that they changed. `getSnapshot` answers the same
@@ -56,10 +69,17 @@ export type PanelNewSessionMenu = {
 export type PanelEmpty = { readonly title: string; readonly hint: string };
 
 /** Where a resource link of a card goes: the address it shows (a real anchor, so the platform can copy it) and what choosing it does, as the tab model decides where it opens. */
-export type PanelLink = { readonly href: string; readonly open: (activation: LinkActivation) => void };
+export type PanelLink = {
+  readonly href: string;
+  readonly open: (activation: LinkActivation) => void;
+};
 
 /** The host composes only the invoking session's menu. Built-in actions stay under the control of the shell. */
-export type TerminalMenuPlacement = (id: SessionId, surface: 'session-tab' | 'terminal-body', items: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+export type TerminalMenuPlacement = (
+  id: SessionId,
+  surface: 'session-tab' | 'terminal-body',
+  items: readonly MenuItem[],
+) => readonly MenuItem[] | MenuSource;
 
 export type PanelBindings = {
   readonly store: PanelStore;

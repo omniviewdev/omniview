@@ -21,7 +21,20 @@ import '../../global.css';
 import { Button, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createAnnouncer, createCentre, createNoticesAnnouncer, createNoticesStore, createPaletteStore, type NoticesAnnouncer, type NoticesBindings, type NoticesStore, type PaletteBindings, type PaletteCandidate, type PaletteSource, type ShellRegistration } from '..';
+import {
+  createAnnouncer,
+  createCentre,
+  createNoticesAnnouncer,
+  createNoticesStore,
+  createPaletteStore,
+  type NoticesAnnouncer,
+  type NoticesBindings,
+  type NoticesStore,
+  type PaletteBindings,
+  type PaletteCandidate,
+  type PaletteSource,
+  type ShellRegistration,
+} from '..';
 import { restoreNotices } from '../core/notices';
 import { manualClock, type ManualClock } from '../core/notices/testing';
 import type { ToolInput } from '../core/panel';
@@ -32,7 +45,10 @@ const params = new URLSearchParams(window.location.search);
 const CASE = params.get('case') ?? 'real';
 
 // One tab: the page host keeps the pages of the other tabs mounted and hidden, with the same words, so the page's controls would be there twice.
-const tabs = staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'north', 'Widgets'], scope: 'north' }], 0);
+const tabs = staticTabs(
+  [{ title: 'Widgets', icon: 'box', path: ['Acme', 'north', 'Widgets'], scope: 'north' }],
+  0,
+);
 Reflect.set(window, '__tabs', tabs);
 
 const registration: ShellRegistration = {
@@ -41,7 +57,14 @@ const registration: ShellRegistration = {
   sidebar: {
     label: 'Acme resources',
     title: 'Resources',
-    nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }] }],
+    nodes: [
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }],
+      },
+    ],
     open: ['group'],
     current: 'entry',
   },
@@ -77,12 +100,25 @@ Reflect.set(window, '__centreControl', control);
 // The history a window starts with (`&seed=`): what a person who comes back finds in the centre. The records are made by the real model over a clock of their own, so that their words, times and read marks are the model's and
 // none is typed here, saved the way the host saves (`serialise`) and read back the way the host reads it (`restoreNotices`): a restored record raises no toast and no announcement, and nothing of it is live (no timer, no action).
 type Severity = 'info' | 'success' | 'warning' | 'error';
-type Seeding = { readonly store: NoticesStore; readonly clock: ManualClock; readonly now: number; readonly yesterday: number };
+type Seeding = {
+  readonly store: NoticesStore;
+  readonly clock: ManualClock;
+  readonly now: number;
+  readonly yesterday: number;
+};
 
 const HOUR = 3_600_000;
 
-const note = (store: NoticesStore, source: string, title: string, severity: Severity, detail?: string) =>
-  store.forSource(source).notify({ title, severity, initiator: 'system', ...(detail === undefined ? {} : { detail }) });
+const note = (
+  store: NoticesStore,
+  source: string,
+  title: string,
+  severity: Severity,
+  detail?: string,
+) =>
+  store
+    .forSource(source)
+    .notify({ title, severity, initiator: 'system', ...(detail === undefined ? {} : { detail }) });
 
 /** The mock's five records (shell-feedback.js scenes), oldest first and 8 ms apart so that the newest is first in the list: a success of yesterday, an info with no sentence, an info, an unread warning, an unread error; the first three are read. */
 function five({ store, clock, now, yesterday }: Seeding, withError: boolean): void {
@@ -117,7 +153,12 @@ const SEEDS: Readonly<Record<string, (seeding: Seeding) => void>> = {
     seeding.store.mute('p1', until.getTime());
   },
   dots: ({ store, clock }) => {
-    for (const [title, severity] of [['Notice 1', 'info'], ['Notice 2', 'success'], ['Notice 3', 'warning'], ['Notice 4', 'error']] as const) {
+    for (const [title, severity] of [
+      ['Notice 1', 'info'],
+      ['Notice 2', 'success'],
+      ['Notice 3', 'warning'],
+      ['Notice 4', 'error'],
+    ] as const) {
       note(store, 'p1', title, severity);
       clock.jump(8);
     }
@@ -134,13 +175,25 @@ const SEEDS: Readonly<Record<string, (seeding: Seeding) => void>> = {
   // The most the history holds: 500 records, each from a source of its own (so that no source is folded or limited), a second apart, a quarter of each severity.
   many: ({ store, clock }) => {
     for (let index = 1; index <= 500; index += 1) {
-      note(store, `s${String(index)}`, `Notice ${String(index)}`, (['info', 'success', 'warning', 'error'] as const)[index % 4] ?? 'info', `Something happened in source ${String(index)}.`);
+      note(
+        store,
+        `s${String(index)}`,
+        `Notice ${String(index)}`,
+        (['info', 'success', 'warning', 'error'] as const)[index % 4] ?? 'info',
+        `Something happened in source ${String(index)}.`,
+      );
       clock.jump(1000);
     }
   },
   // Five records three hours old: the commits of a new notice are counted over a second or two, and a label that says "0s" changes every second.
   aged: ({ store, clock }) => {
-    for (const [source, title, severity] of [['p3', 'Snapshot created', 'success'], ['p3', 'Update available', 'info'], ['p1', 'Connection added', 'info'], ['p2', 'Signed out', 'warning'], ['p1', 'Timed out', 'error']] as const) {
+    for (const [source, title, severity] of [
+      ['p3', 'Snapshot created', 'success'],
+      ['p3', 'Update available', 'info'],
+      ['p1', 'Connection added', 'info'],
+      ['p2', 'Signed out', 'warning'],
+      ['p1', 'Timed out', 'error'],
+    ] as const) {
       note(store, source, title, severity);
       clock.jump(8);
     }
@@ -158,7 +211,9 @@ function seeded(name: string | null) {
 
   const recipe = SEEDS[name];
   if (recipe === undefined || CASE !== 'real') {
-    throw new Error(`seed=${name}: the seeds are ${Object.keys(SEEDS).join(', ')}, and only the case "real" has them`);
+    throw new Error(
+      `seed=${name}: the seeds are ${Object.keys(SEEDS).join(', ')}, and only the case "real" has them`,
+    );
   }
 
   const now = Date.now();
@@ -166,9 +221,18 @@ function seeded(name: string | null) {
   const day = new Date(now);
   day.setDate(day.getDate() - 1);
   const old = now - 26 * HOUR;
-  const yesterday = new Date(old).toDateString() === day.toDateString() ? old : day.setHours(12, 0, 0, 0);
+  const yesterday =
+    new Date(old).toDateString() === day.toDateString() ? old : day.setHours(12, 0, 0, 0);
   // The five records start yesterday (the first of them is 26 hours old) and come to now; the aged five are three hours old, the 500 of the last eight minutes, the others of this moment.
-  const clock = manualClock(FIVE.includes(name) ? yesterday : name === 'many' ? now - 501_000 : name === 'aged' ? now - 3 * HOUR : now - 40);
+  const clock = manualClock(
+    FIVE.includes(name)
+      ? yesterday
+      : name === 'many'
+        ? now - 501_000
+        : name === 'aged'
+          ? now - 3 * HOUR
+          : now - 40,
+  );
   const store = createNoticesStore({ scheduler: clock.scheduler, onError: () => undefined });
   recipe({ store, clock, now, yesterday });
   const restored = restoreNotices(JSON.parse(JSON.stringify(store.serialise())), { now });
@@ -196,20 +260,31 @@ const store = createNoticesStore({
   platform: /mac/i.test(navigator.platform) ? 'mac' : 'other',
 });
 Reflect.set(window, '__notices', store);
-const notices: NoticesBindings = { store, announcer, ...(control === undefined ? {} : { centre: control }) };
+const notices: NoticesBindings = {
+  store,
+  announcer,
+  ...(control === undefined ? {} : { centre: control }),
+};
 
 // The command palette: the real model over a few invented providers, as the palette probe's fixture has them (a handful of places, the tabs and a few commands).
 const GLYPHS = ['box', 'layers', 'server', 'folder-tree'] as const;
 const route = (contribution: string) => ({ plugin: 'acme', contribution });
-const pages: readonly PaletteCandidate[] = ['Gadgets', 'Widgets', 'Sprockets', 'Cogs'].map((name, index) => ({
-  id: `page:${name.toLowerCase()}`,
-  kind: 'page' as const,
-  title: name,
-  icon: GLYPHS[index % GLYPHS.length],
-  context: 'Acme',
-  route: route(name.toLowerCase()),
-}));
-const commands: readonly PaletteCandidate[] = ['Open tab', 'Close tab', 'Toggle panel', 'Show log'].map((title, index) => ({
+const pages: readonly PaletteCandidate[] = ['Gadgets', 'Widgets', 'Sprockets', 'Cogs'].map(
+  (name, index) => ({
+    id: `page:${name.toLowerCase()}`,
+    kind: 'page' as const,
+    title: name,
+    icon: GLYPHS[index % GLYPHS.length],
+    context: 'Acme',
+    route: route(name.toLowerCase()),
+  }),
+);
+const commands: readonly PaletteCandidate[] = [
+  'Open tab',
+  'Close tab',
+  'Toggle panel',
+  'Show log',
+].map((title, index) => ({
   id: `cmd.${String(index)}`,
   kind: 'command' as const,
   title,
@@ -218,8 +293,23 @@ const commands: readonly PaletteCandidate[] = ['Open tab', 'Close tab', 'Toggle 
   command: { id: `cmd.${String(index)}` },
 }));
 const sources: readonly PaletteSource[] = [
-  { id: 'acme:pages', plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', title: 'Pages', section: 'goto', match: () => pages },
-  { id: 'host:commands', plugin: 'host', pluginName: 'Omniview', title: 'Commands', section: 'commands', match: () => commands },
+  {
+    id: 'acme:pages',
+    plugin: 'acme',
+    pluginName: 'Acme Cloud',
+    pluginIcon: 'layers',
+    title: 'Pages',
+    section: 'goto',
+    match: () => pages,
+  },
+  {
+    id: 'host:commands',
+    plugin: 'host',
+    pluginName: 'Omniview',
+    title: 'Commands',
+    section: 'commands',
+    match: () => commands,
+  },
 ];
 const paletteAnnouncer = createAnnouncer();
 const palette = createPaletteStore({
@@ -235,7 +325,11 @@ for (const source of sources) {
 }
 
 Reflect.set(window, '__palette', palette);
-const paletteBindings: PaletteBindings = { store: palette, announcer: paletteAnnouncer, opening: () => ({}) };
+const paletteBindings: PaletteBindings = {
+  store: palette,
+  announcer: paletteAnnouncer,
+  opening: () => ({}),
+};
 
 // While the palette is open the stack waits (ch16 S89a), and it comes back when the palette closes: the host's own wiring (ui-next/plugins/host/notices/notices.ts, `attach`).
 let held = false;
@@ -256,7 +350,10 @@ const PANEL_TOOLS: readonly ToolInput[] = [
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
   { id: 'operations', label: 'Activity', icon: 'clock', order: 50 },
 ];
-const panel = staticPanel({ tools: PANEL_TOOLS, sessions: [{ tool: 'terminal', title: 'zsh', state: 'running' }] });
+const panel = staticPanel({
+  tools: PANEL_TOOLS,
+  sessions: [{ tool: 'terminal', title: 'zsh', state: 'running' }],
+});
 Reflect.set(window, '__panel', panel.store);
 
 // Every commit of the shell's tree. React's Profiler calls this once for each commit that rendered something under it.
@@ -272,7 +369,13 @@ createRoot(document.getElementById('root')!).render(
       }}
     >
       <MenuHost>
-        <StaticShell registration={registration} tabs={tabs} panel={panel} palette={paletteBindings} notices={notices}>
+        <StaticShell
+          registration={registration}
+          tabs={tabs}
+          panel={panel}
+          palette={paletteBindings}
+          notices={notices}
+        >
           <div data-fixture="page">
             <Button data-fixture="page-control">A control in the page</Button>
             <Button data-fixture="page-other">Another control</Button>

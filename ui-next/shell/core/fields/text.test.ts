@@ -15,7 +15,9 @@ describe('cleanText', () => {
   });
 
   it('removes terminal escapes whole, so no "[31m" is left behind', () => {
-    expect(cleanText('\u001b[31mNot found\u001b[0m. Check the path.', 80)).toBe('Not found. Check the path.');
+    expect(cleanText('\u001b[31mNot found\u001b[0m. Check the path.', 80)).toBe(
+      'Not found. Check the path.',
+    );
     expect(cleanText('Go\u001b]0;title\u0007 ready', 80)).toBe('Go ready');
   });
 
@@ -47,7 +49,9 @@ describe('clip', () => {
 describe('scrubber', () => {
   it('replaces every occurrence of a secret, and every secret', () => {
     const scrub = scrubber(() => ['s3cr3t-token', 'hunter22']);
-    expect(scrub('bad token s3cr3t-token for hunter22 and s3cr3t-token')).toBe('bad token ••• for ••• and •••');
+    expect(scrub('bad token s3cr3t-token for hunter22 and s3cr3t-token')).toBe(
+      'bad token ••• for ••• and •••',
+    );
   });
 
   it('knows the secrets as they are at the time of the call, not when it was made', () => {
@@ -65,7 +69,9 @@ describe('scrubber', () => {
 
   it('replaces a short secret only as a word, so a message is not garbled and the secret is still not shown', () => {
     const scrub = scrubber(() => ['e', 'ab']);
-    expect(scrub('The request e failed, ab is wrong, abc stays')).toBe('The request ••• failed, ••• is wrong, abc stays');
+    expect(scrub('The request e failed, ab is wrong, abc stays')).toBe(
+      'The request ••• failed, ••• is wrong, abc stays',
+    );
   });
 
   it('leaves a text with no secret in it as it is, and ignores an empty secret', () => {

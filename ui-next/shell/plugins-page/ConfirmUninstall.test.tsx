@@ -9,7 +9,10 @@ import { uninstallWords } from './core/uninstallWords';
 
 beforeAll(() => {
   // jsdom has no `showModal` or `close`: stand-ins that set and remove the attribute, as the markup would. Local to this file, never in the shared setup.
-  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const proto = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   proto.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -27,7 +30,15 @@ type Calls = { readonly onConfirm: Mock<() => void>; readonly onCancel: Mock<() 
 
 function mount(over: Partial<ConfirmUninstallProps> = {}): Calls {
   const calls: Calls = { onConfirm: vi.fn(), onCancel: vi.fn() };
-  render(<ConfirmUninstall words={words} version="1.2.3" onConfirm={calls.onConfirm} onCancel={calls.onCancel} {...over} />);
+  render(
+    <ConfirmUninstall
+      words={words}
+      version="1.2.3"
+      onConfirm={calls.onConfirm}
+      onCancel={calls.onCancel}
+      {...over}
+    />,
+  );
   return calls;
 }
 
@@ -43,7 +54,10 @@ const part = (name: string): HTMLElement => {
 
 describe('opening', () => {
   it('goes modal on mount, and the dialog is named by its title and described by its intro', () => {
-    const showModal = vi.spyOn(HTMLDialogElement.prototype as unknown as { showModal: () => void }, 'showModal');
+    const showModal = vi.spyOn(
+      HTMLDialogElement.prototype as unknown as { showModal: () => void },
+      'showModal',
+    );
     mount();
     expect(showModal).toHaveBeenCalledTimes(1);
     const element = dialog();
@@ -55,22 +69,30 @@ describe('opening', () => {
     showModal.mockRestore();
   });
 
-  it('draws the host\'s words, verbatim', () => {
+  it("draws the host's words, verbatim", () => {
     mount();
     expect(part('confirm-title')).toHaveTextContent(words.title);
     expect(part('confirm-title').tagName).toBe('H2');
     expect(part('confirm-body')).toHaveTextContent(words.intro);
-    const sections = [...dialog().querySelectorAll<HTMLElement>('[data-pl-part="confirm-section"]')];
+    const sections = [
+      ...dialog().querySelectorAll<HTMLElement>('[data-pl-part="confirm-section"]'),
+    ];
     expect(sections).toHaveLength(words.sections.length);
     sections.forEach((section, index) => {
       const heading = words.sections[index]?.heading ?? '';
       const text = words.sections[index]?.text ?? '';
-      expect(within(section).getByRole('heading', { name: heading, level: 3, hidden: true })).toBeInTheDocument();
+      expect(
+        within(section).getByRole('heading', { name: heading, level: 3, hidden: true }),
+      ).toBeInTheDocument();
       expect(section).toHaveTextContent(text);
     });
 
-    expect(within(dialog()).getByRole('button', { name: 'Cancel', hidden: true })).toBe(part('confirm-cancel'));
-    expect(within(dialog()).getByRole('button', { name: words.confirm, hidden: true })).toBe(part('confirm-confirm'));
+    expect(within(dialog()).getByRole('button', { name: 'Cancel', hidden: true })).toBe(
+      part('confirm-cancel'),
+    );
+    expect(within(dialog()).getByRole('button', { name: words.confirm, hidden: true })).toBe(
+      part('confirm-confirm'),
+    );
   });
 
   it('says which version is going, under the title', () => {
@@ -84,22 +106,28 @@ describe('opening', () => {
     expect(part('confirm-confirm')).not.toHaveFocus();
   });
 
-  it('draws no checkbox and no other input: the host\'s call has no option', () => {
+  it("draws no checkbox and no other input: the host's call has no option", () => {
     mount();
-    expect(dialog().querySelector('input, select, textarea, [role="checkbox"], [role="switch"], [role="radio"]')).toBeNull();
+    expect(
+      dialog().querySelector(
+        'input, select, textarea, [role="checkbox"], [role="switch"], [role="radio"]',
+      ),
+    ).toBeNull();
   });
 
   it('says Unlink for a plugin that is linked from a source folder', () => {
     const dev = uninstallWords('Fixture Plugin', true, 0);
     mount({ words: dev });
-    expect(screen.getByRole('dialog', { name: 'Unlink Fixture Plugin?', hidden: true })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Unlink Fixture Plugin?', hidden: true }),
+    ).toBeInTheDocument();
     expect(part('confirm-confirm')).toHaveTextContent('Unlink');
     expect(part('confirm-body')).toHaveTextContent(dev.intro);
   });
 });
 
 describe('closing', () => {
-  it('calls onCancel once for Escape (the dialog\'s cancel event), and does not close behind the page', () => {
+  it("calls onCancel once for Escape (the dialog's cancel event), and does not close behind the page", () => {
     const calls = mount();
     const event = new Event('cancel', { cancelable: true });
     act(() => {

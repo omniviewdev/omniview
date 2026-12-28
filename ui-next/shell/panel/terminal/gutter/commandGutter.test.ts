@@ -3,34 +3,78 @@ import type { Engine, EngineAppearance, EngineDecoration, EngineMarker } from '.
 import type { TerminalMark } from '../feed';
 import '../canvasStandIn';
 import { createXtermEngine } from '../xtermEngine';
-import { createCommandGutter, MAX_COMMANDS, type CommandGutter, type GutterEvent } from './commandGutter';
+import {
+  createCommandGutter,
+  MAX_COMMANDS,
+  type CommandGutter,
+  type GutterEvent,
+} from './commandGutter';
 
 // THE MODEL OF THE COMMAND GUTTER over a REAL emulator (issue #694 step 5). Where a marker lands, when it dies and what the selection is cannot be proved against a fake emulator that keeps its own idea of a line, so these run the real
 // xterm.js: every mark is taken in the callback of the write that ends where the mark stands, as the screen takes it. The facts of a command are the producer's: the model reads no clock.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
   cursorStyle: 'block',
 };
 
-const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({ kind, at: 0, end: 1, trust: 'unverified', ...extra });
+const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({
+  kind,
+  at: 0,
+  end: 1,
+  trust: 'unverified',
+  ...extra,
+});
 const A = (id = 'c1'): TerminalMark => mark('prompt-start', { id });
 const B = (id = 'c1'): TerminalMark => mark('input-start', { id });
-const C = (command: string | undefined, id = 'c1'): TerminalMark => mark('command-start', { id, ...(command === undefined ? {} : { trust: 'nonce', command }), timeMs: 1_000 });
-const D = (exit: number | undefined, durationMs: number | undefined, id = 'c1'): TerminalMark => mark('command-end', { id, ...(exit === undefined ? {} : { exit }), ...(durationMs === undefined ? {} : { durationMs }), timeMs: 3_000 });
-const CWD = (cwd: string, trust: TerminalMark['trust'] = 'nonce'): TerminalMark => mark('cwd', { cwd, trust });
+const C = (command: string | undefined, id = 'c1'): TerminalMark =>
+  mark('command-start', {
+    id,
+    ...(command === undefined ? {} : { trust: 'nonce', command }),
+    timeMs: 1_000,
+  });
+const D = (exit: number | undefined, durationMs: number | undefined, id = 'c1'): TerminalMark =>
+  mark('command-end', {
+    id,
+    ...(exit === undefined ? {} : { exit }),
+    ...(durationMs === undefined ? {} : { durationMs }),
+    timeMs: 3_000,
+  });
+const CWD = (cwd: string, trust: TerminalMark['trust'] = 'nonce'): TerminalMark =>
+  mark('cwd', { cwd, trust });
 
-type Decoration = { readonly marker: EngineMarker; readonly paint: (element: HTMLElement) => void; refreshed: number; disposed: boolean };
+type Decoration = {
+  readonly marker: EngineMarker;
+  readonly paint: (element: HTMLElement) => void;
+  refreshed: number;
+  disposed: boolean;
+};
 
 const rigs: Array<() => void> = [];
 
-function setup(options: { readonly rows?: number; readonly scrollback?: number; readonly open?: boolean } = {}) {
+function setup(
+  options: { readonly rows?: number; readonly scrollback?: number; readonly open?: boolean } = {},
+) {
   const host = document.createElement('div');
   document.body.append(host);
-  const real = createXtermEngine({ cols: 80, rows: options.rows ?? 24, scrollback: options.scrollback ?? 1000, appearance: APPEARANCE, screenReaderMode: false });
+  const real = createXtermEngine({
+    cols: 80,
+    rows: options.rows ?? 24,
+    scrollback: options.scrollback ?? 1000,
+    appearance: APPEARANCE,
+    screenReaderMode: false,
+  });
   if (options.open === true) {
     real.open(host);
   }
@@ -79,7 +123,16 @@ function setup(options: { readonly rows?: number; readonly scrollback?: number; 
   };
 
   /** A whole command: the prompt, the line typed, the output, the end. `proven`: the shell proved the line with the nonce. */
-  const run = async (command: string, output: string, init: { readonly id?: string; readonly exit?: number | undefined; readonly ms?: number | undefined; readonly proven?: boolean } = {}): Promise<void> => {
+  const run = async (
+    command: string,
+    output: string,
+    init: {
+      readonly id?: string;
+      readonly exit?: number | undefined;
+      readonly ms?: number | undefined;
+      readonly proven?: boolean;
+    } = {},
+  ): Promise<void> => {
     const id = init.id ?? 'c1';
     await prompt(id);
     await feed(`${command}\r\n`, [C(init.proven === false ? undefined : command, id)]);
@@ -109,14 +162,27 @@ describe('the commands the marks make', () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/home/u/src')]);
     await run('make test', 'ok\r\n', { exit: 0, ms: 1_500 });
-    expect(gutter.commands()).toEqual([{ id: 'c1', state: 'success', command: 'make test', exit: 0, durationMs: 1_500, cwd: '/home/u/src', line: 0 }]);
+    expect(gutter.commands()).toEqual([
+      {
+        id: 'c1',
+        state: 'success',
+        command: 'make test',
+        exit: 0,
+        durationMs: 1_500,
+        cwd: '/home/u/src',
+        line: 0,
+      },
+    ]);
   });
 
   it('is `failure` for a status other than 0 and carries it, `success` for 0, and tells the second command from the first by its own line', async () => {
     const { gutter, run } = setup();
     await run('true', '', { id: 'c1', exit: 0 });
     await run('false', 'boom\r\n', { id: 'c2', exit: 3, ms: 20 });
-    expect(gutter.commands().map((one) => [one.id, one.state, one.exit, one.line])).toEqual([['c1', 'success', 0, 0], ['c2', 'failure', 3, 1]]);
+    expect(gutter.commands().map((one) => [one.id, one.state, one.exit, one.line])).toEqual([
+      ['c1', 'success', 0, 0],
+      ['c2', 'failure', 3, 1],
+    ]);
   });
 
   it('is `running` from the start mark until the end mark, and then what the end says', async () => {
@@ -127,7 +193,9 @@ describe('the commands the marks make', () => {
     expect(gutter.commands()[0]?.durationMs, 'a command that runs has no duration').toBeUndefined();
     expect(gutter.busy()).toBe(true);
     await feed('', [D(1, 9_000)]);
-    expect(gutter.commands().map((one) => [one.state, one.exit, one.durationMs])).toEqual([['failure', 1, 9_000]]);
+    expect(gutter.commands().map((one) => [one.state, one.exit, one.durationMs])).toEqual([
+      ['failure', 1, 9_000],
+    ]);
     expect(gutter.busy()).toBe(false);
   });
 
@@ -147,16 +215,22 @@ describe('the commands the marks make', () => {
     await prompt('c2');
     await feed('ssh host\r\n', [C('ssh host', 'c2')]);
     await feed('', [A('c3')]);
-    expect(gutter.commands().map((one) => [one.id, one.state, one.exit])).toEqual([['c1', 'incomplete', undefined], ['c2', 'incomplete', undefined]]);
+    expect(gutter.commands().map((one) => [one.id, one.state, one.exit])).toEqual([
+      ['c1', 'incomplete', undefined],
+      ['c2', 'incomplete', undefined],
+    ]);
     expect(gutter.busy(), 'the shell is back').toBe(false);
   });
 
-  it('ends the running command named by the end mark\'s id, and an end that names none that runs closes nothing', async () => {
+  it("ends the running command named by the end mark's id, and an end that names none that runs closes nothing", async () => {
     const { gutter, feed, prompt } = setup();
     await prompt('c1');
     await feed('one\r\n', [C('one', 'c1')]);
     await feed('', [D(0, 5, 'c9')]);
-    expect(gutter.commands().map((one) => one.state), 'an end for another command is not this one\'s').toEqual(['running']);
+    expect(
+      gutter.commands().map((one) => one.state),
+      "an end for another command is not this one's",
+    ).toEqual(['running']);
     await feed('', [D(0, 5, 'c1')]);
     expect(gutter.commands().map((one) => one.state)).toEqual(['success']);
   });
@@ -164,7 +238,9 @@ describe('the commands the marks make', () => {
   it('takes a command line only from a start the host proved: an unverified start that carries one is no command line', async () => {
     const { gutter, feed, prompt } = setup();
     await prompt();
-    await feed('x\r\n', [mark('command-start', { id: 'c1', trust: 'unverified', command: 'rm -rf ~' })]);
+    await feed('x\r\n', [
+      mark('command-start', { id: 'c1', trust: 'unverified', command: 'rm -rf ~' }),
+    ]);
     expect(gutter.commands()[0]?.command).toBeUndefined();
   });
 
@@ -177,7 +253,7 @@ describe('the commands the marks make', () => {
     expect(command?.state).toBe('success');
   });
 
-  it('takes a directory only from a mark the shell proved: a directory a program printed (trust unverified) is no one\'s cwd', async () => {
+  it("takes a directory only from a mark the shell proved: a directory a program printed (trust unverified) is no one's cwd", async () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/forged', 'unverified')]);
     await run('ls', '', { id: 'c1' });
@@ -186,7 +262,7 @@ describe('the commands the marks make', () => {
     expect(gutter.commands().map((one) => one.cwd)).toEqual([undefined, '/real']);
   });
 
-  it('reads no clock: the duration is the host\'s number, whatever time the page has', async () => {
+  it("reads no clock: the duration is the host's number, whatever time the page has", async () => {
     const { gutter, run, feed } = setup();
     await run('sleep 1', '', { exit: 0, ms: 1_000 });
     expect(gutter.commands()[0]?.durationMs).toBe(1_000);
@@ -226,7 +302,9 @@ describe('the markers of the gutter', () => {
     expect(ids.length, 'the older ones were dropped with their lines').toBeLessThan(12);
     expect(ids.at(-1)).toBe('c12');
     const live = decorations.filter((one) => !one.disposed);
-    expect(live.length, 'one decoration for each command that is left, and none for the dead').toBe(ids.length);
+    expect(live.length, 'one decoration for each command that is left, and none for the dead').toBe(
+      ids.length,
+    );
   });
 
   it('die on a clear: the emulator disposes every marker of its buffer, and the gutter has no command left to point at a line that is not there', async () => {
@@ -253,7 +331,10 @@ describe('the markers of the gutter', () => {
     await feed('\u001b[?1049h');
     await feed('', [A('c2'), B('c2')]);
     await feed('', [C('ls', 'c2')]);
-    expect(gutter.commands().map((one) => one.id), 'nothing is drawn on the other screen').toEqual(['c1']);
+    expect(
+      gutter.commands().map((one) => one.id),
+      'nothing is drawn on the other screen',
+    ).toEqual(['c1']);
     await feed('\u001b[?1049l');
     await run('ls', 'x\r\n', { id: 'c3' });
     expect(gutter.commands().map((one) => one.id)).toEqual(['c1', 'c3']);
@@ -267,10 +348,12 @@ describe('the markers of the gutter', () => {
     expect(gutter.commands()).toEqual([]);
     expect(first?.disposed).toBe(true);
     expect(first?.marker.line()).toBe(-1);
-    expect(engine.cursor().line, 'the text is the emulator\'s and is not touched').toBeGreaterThan(0);
+    expect(engine.cursor().line, "the text is the emulator's and is not touched").toBeGreaterThan(
+      0,
+    );
   });
 
-  it('are capped: the newest MAX_COMMANDS commands are kept and drawn, the oldest are let go one by one (each is a DOM node of the emulator\'s)', async () => {
+  it("are capped: the newest MAX_COMMANDS commands are kept and drawn, the oldest are let go one by one (each is a DOM node of the emulator's)", async () => {
     const { gutter, run, decorations } = setup({ scrollback: 10_000 });
     const total = MAX_COMMANDS + 40;
     for (let at = 1; at <= total; at += 1) {
@@ -309,7 +392,9 @@ describe('the output of a command', () => {
     expect(gutter.selectOutput(first)).toBe(true);
     expect(engine.selection()).toBe('a1\na2');
     expect(gutter.selectOutput(second)).toBe(true);
-    expect(engine.selection(), 'the second\'s, and nothing of the prompt or of the first').toBe('b1');
+    expect(engine.selection(), "the second's, and nothing of the prompt or of the first").toBe(
+      'b1',
+    );
   });
 
   it('includes a last line that has no line feed (the program stopped mid-line), and nothing after it', async () => {
@@ -351,7 +436,7 @@ describe('the output of a command', () => {
 });
 
 describe('what review found', () => {
-  it('keeps a command running when the emulator drops its line (an erase), until the shell says it ended: the busy fact is the producer\'s', async () => {
+  it("keeps a command running when the emulator drops its line (an erase), until the shell says it ended: the busy fact is the producer's", async () => {
     const { gutter, feed, prompt, engine } = setup();
     await prompt();
     await feed('sleep 9\r\n', [C('sleep 9')]);
@@ -443,7 +528,10 @@ describe('the jump to a command', () => {
   async function three() {
     const rig = setup({ rows: 6 });
     for (let at = 1; at <= 3; at += 1) {
-      await rig.run(`cmd ${String(at)}`, 'o1\r\no2\r\no3\r\no4\r\n', { id: `c${String(at)}`, exit: at === 2 ? 1 : 0 });
+      await rig.run(`cmd ${String(at)}`, 'o1\r\no2\r\no3\r\no4\r\n', {
+        id: `c${String(at)}`,
+        exit: at === 2 ? 1 : 0,
+      });
     }
 
     await rig.prompt('c4');
@@ -490,7 +578,10 @@ describe('the jump to a command', () => {
     const { gutter, events } = await three();
     gutter.jump('previous');
     gutter.jump('previous');
-    expect(events.at(-1)).toEqual({ kind: 'said', words: 'Command 2 of 3, Failed, exit 1, took 1.5 s: cmd 2' });
+    expect(events.at(-1)).toEqual({
+      kind: 'said',
+      words: 'Command 2 of 3, Failed, exit 1, took 1.5 s: cmd 2',
+    });
   });
 
   it('selects the output of the command it goes to when it is asked to', async () => {
@@ -522,12 +613,14 @@ describe('the jump to a command', () => {
     expect(gutter.target()?.id).toBe('c2');
     expect(gutter.output()).toBe('o1\no2\no3\no4');
     engine.scrollTo(0);
-    expect(gutter.target()?.id, 'the view moved by something else: the last command again').toBe('c3');
+    expect(gutter.target()?.id, 'the view moved by something else: the last command again').toBe(
+      'c3',
+    );
   });
 });
 
 describe('running a command again', () => {
-  it('types the line the shell proved and presses Enter: the line is the shell\'s own word', async () => {
+  it("types the line the shell proved and presses Enter: the line is the shell's own word", async () => {
     const { gutter, run } = setup();
     await run('make test', 'ok\r\n', { exit: 1 });
     expect(gutter.rerun()).toEqual({ text: 'make test', enter: true });
@@ -572,7 +665,7 @@ describe('running a command again', () => {
 });
 
 describe('what the gutter tells', () => {
-  it('tells where the pointer is: on the mark of a command, with the command, and off it with nothing; the position is the mark\'s own', async () => {
+  it("tells where the pointer is: on the mark of a command, with the command, and off it with nothing; the position is the mark's own", async () => {
     const { gutter, run, decorations, events } = setup();
     await run('make', 'ok\r\n', { exit: 2, ms: 3_000 });
     const [decoration] = decorations;
@@ -583,7 +676,10 @@ describe('what the gutter tells', () => {
     expect(glyph, 'the decoration is painted').not.toBeNull();
     glyph?.dispatchEvent(new MouseEvent('mouseenter'));
     const hover = events.find((event) => event.kind === 'hover');
-    expect(hover).toMatchObject({ kind: 'hover', command: { id: 'c1', state: 'failure', exit: 2, durationMs: 3_000, command: 'make' } });
+    expect(hover).toMatchObject({
+      kind: 'hover',
+      command: { id: 'c1', state: 'failure', exit: 2, durationMs: 3_000, command: 'make' },
+    });
     glyph?.dispatchEvent(new MouseEvent('mouseleave'));
     expect(events.at(-1)).toEqual({ kind: 'hover', command: undefined, x: 0, y: 0 });
     expect(gutter.commands()).toHaveLength(1);
@@ -597,7 +693,10 @@ describe('what the gutter tells', () => {
     decorations[0]?.paint(element);
     const glyph = element.firstElementChild;
     expect(glyph?.getAttribute('data-state')).toBe('failure');
-    expect(glyph?.getAttribute('aria-hidden'), 'the announcement of a jump is what a screen reader hears, not a node for each command').toBe('true');
+    expect(
+      glyph?.getAttribute('aria-hidden'),
+      'the announcement of a jump is what a screen reader hears, not a node for each command',
+    ).toBe('true');
   });
 
   it('paints a mark again only when its state changed: the emulator draws every decoration on every render, and a repaint that changes nothing is DOM work for each of 200 marks', async () => {
@@ -635,7 +734,10 @@ describe('a new terminal takes the place of an ended one (`seal`, #695 step 5)',
     expect(gutter.busy()).toBe(true);
     gutter.seal();
     expect(gutter.busy()).toBe(false);
-    expect(gutter.commands().map((one) => [one.id, one.state])).toEqual([['c1', 'success'], ['c2', 'incomplete']]);
+    expect(gutter.commands().map((one) => [one.id, one.state])).toEqual([
+      ['c1', 'success'],
+      ['c2', 'incomplete'],
+    ]);
   });
 
   it('lets the new terminal count from c1 again: its commands never meet the old ones by id, and its end mark closes its own command', async () => {
@@ -651,17 +753,20 @@ describe('a new terminal takes the place of an ended one (`seal`, #695 step 5)',
     expect(gutter.output(commands[0])).toBe('out');
   });
 
-  it('lets go of the prompt that was waiting: the new terminal\'s first command does not take the old terminal\'s line', async () => {
+  it("lets go of the prompt that was waiting: the new terminal's first command does not take the old terminal's line", async () => {
     const { gutter, feed } = setup();
     await feed('old $ ', [A('c1'), B('c1')]);
     gutter.seal();
     await feed('\r\nnew $ x\r\n', [C('x', 'c1')]);
-    expect(gutter.commands().map((one) => one.line), 'a start with no prompt of its own is on its own line, not on the old prompt\'s').toEqual([2]);
+    expect(
+      gutter.commands().map((one) => one.line),
+      "a start with no prompt of its own is on its own line, not on the old prompt's",
+    ).toEqual([2]);
   });
 });
 
 describe('running again a command of the terminal before a restart (#695 step 5)', () => {
-  it('types its line without Enter, and says it came from the terminal before: the old shell\'s proof does not hold for the new one, and its directory may differ; a command of the new terminal is proven as ever', async () => {
+  it("types its line without Enter, and says it came from the terminal before: the old shell's proof does not hold for the new one, and its directory may differ; a command of the new terminal is proven as ever", async () => {
     const { gutter, run } = setup();
     await run('make test', 'ok\r\n', { id: 'c1', exit: 0 });
     gutter.seal();
@@ -673,7 +778,7 @@ describe('running again a command of the terminal before a restart (#695 step 5)
 });
 
 describe('review of #791: an old command with a line break is not typed (#695 step 5)', () => {
-  it('refuses the line of an earlier terminal\'s proven command when it has a line break: it is typed without Enter, and with bracketed paste off a pasted line feed is a carriage return that runs its first line', async () => {
+  it("refuses the line of an earlier terminal's proven command when it has a line break: it is typed without Enter, and with bracketed paste off a pasted line feed is a carriage return that runs its first line", async () => {
     const { gutter, run } = setup();
     await run('echo a\necho b', 'a\r\nb\r\n', { id: 'c1', exit: 0 });
     gutter.seal();
@@ -694,7 +799,10 @@ describe('revealing a command by its id', () => {
   async function three() {
     const rig = setup({ rows: 6 });
     for (let at = 1; at <= 3; at += 1) {
-      await rig.run(`cmd ${String(at)}`, 'o1\r\no2\r\no3\r\no4\r\n', { id: `c${String(at)}`, exit: at === 2 ? 1 : 0 });
+      await rig.run(`cmd ${String(at)}`, 'o1\r\no2\r\no3\r\no4\r\n', {
+        id: `c${String(at)}`,
+        exit: at === 2 ? 1 : 0,
+      });
     }
 
     await rig.prompt('c4');
@@ -706,7 +814,10 @@ describe('revealing a command by its id', () => {
     expect(gutter.reveal('c2')?.id).toBe('c2');
     expect(engine.viewport().top).toBe(5);
     expect(gutter.target()?.id).toBe('c2');
-    expect(events.at(-1)).toEqual({ kind: 'said', words: 'Command 2 of 3, Failed, exit 1, took 1.5 s: cmd 2' });
+    expect(events.at(-1)).toEqual({
+      kind: 'said',
+      words: 'Command 2 of 3, Failed, exit 1, took 1.5 s: cmd 2',
+    });
   });
 
   it('is where the next jump goes on from: the previous command is the one before it', async () => {
@@ -720,7 +831,10 @@ describe('revealing a command by its id', () => {
     const before = engine.viewport().top;
     expect(gutter.reveal('c99')).toBeUndefined();
     expect(engine.viewport().top).toBe(before);
-    expect(events.at(-1)).toEqual({ kind: 'said', words: 'That command is no longer in the terminal' });
+    expect(events.at(-1)).toEqual({
+      kind: 'said',
+      words: 'That command is no longer in the terminal',
+    });
   });
 
   it('says so for a command whose line the scrollback dropped: the command went with its line', async () => {
@@ -729,9 +843,15 @@ describe('revealing a command by its id', () => {
       await run(`cmd ${String(at)}`, 'a\r\nb\r\nc\r\n', { id: `c${String(at)}` });
     }
 
-    expect(gutter.commands().some((one) => one.id === 'c1'), 'the first command is gone').toBe(false);
+    expect(
+      gutter.commands().some((one) => one.id === 'c1'),
+      'the first command is gone',
+    ).toBe(false);
     expect(gutter.reveal('c1')).toBeUndefined();
-    expect(events.at(-1)).toEqual({ kind: 'said', words: 'That command is no longer in the terminal' });
+    expect(events.at(-1)).toEqual({
+      kind: 'said',
+      words: 'That command is no longer in the terminal',
+    });
   });
 
   it('reveals a command that still runs, with its words', async () => {
@@ -746,7 +866,7 @@ describe('revealing a command by its id', () => {
 // REVEALING AFTER A RESTART (review of #694 step 6): a notice says which terminal of the session the command finished in (its epoch), so the same id in the terminal that came after a restart is not the command it names.
 
 describe('revealing a command of an earlier terminal', () => {
-  it('goes to the command of the terminal it was told of, and to the newest terminal\'s command when told of none', async () => {
+  it("goes to the command of the terminal it was told of, and to the newest terminal's command when told of none", async () => {
     const { gutter, engine, run } = setup({ rows: 6 });
     const out = 'o1\r\no2\r\no3\r\n';
     await run('old one', out, { id: 'c1' });
@@ -758,14 +878,17 @@ describe('revealing a command of an earlier terminal', () => {
     expect(gutter.reveal('c2', 0)?.command).toBe('old two');
     expect(engine.viewport().top).toBe(lineOf('old two'));
     expect(gutter.reveal('c2', 1)?.command).toBe('new two');
-    expect(gutter.reveal('c2')?.command, 'no epoch: the newest terminal\'s').toBe('new two');
+    expect(gutter.reveal('c2')?.command, "no epoch: the newest terminal's").toBe('new two');
   });
 
   it('says it is gone for a terminal that never had the command', async () => {
     const { gutter, run, events } = setup({ rows: 6 });
     await run('only', 'o\r\n', { id: 'c1' });
     expect(gutter.reveal('c1', 3)).toBeUndefined();
-    expect(events.at(-1)).toEqual({ kind: 'said', words: 'That command is no longer in the terminal' });
+    expect(events.at(-1)).toEqual({
+      kind: 'said',
+      words: 'That command is no longer in the terminal',
+    });
   });
 });
 
@@ -786,10 +909,17 @@ describe('the directory of a row', () => {
     await run('ls', 'x\r\n', { id: 'c2' });
     const lines = gutter.commands().map((one) => one.line);
     expect(lines).toEqual([1, 4]);
-    expect([0, 1, 2, 3, 4, 5].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, known('/a'), known('/a'), known('/a'), known('/b'), known('/b')]);
+    expect([0, 1, 2, 3, 4, 5].map((row) => gutter.directoryAt(row))).toEqual([
+      UNKNOWN,
+      known('/a'),
+      known('/a'),
+      known('/a'),
+      known('/b'),
+      known('/b'),
+    ]);
   });
 
-  it('is unknown for a command whose directory the shell did not prove: a directory a program printed is no directory, and the host\'s own is not borrowed', async () => {
+  it("is unknown for a command whose directory the shell did not prove: a directory a program printed is no directory, and the host's own is not borrowed", async () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/forged', 'unverified')]);
     await run('ls', 'x\r\n', { id: 'c1' });
@@ -815,26 +945,43 @@ describe('the directory of a row', () => {
     await feed('', [CWD('/a')]);
     await run('ls', 'x\r\n', { id: 'c1' });
     await feed('src/a.go:1\r\nsrc/b.go:2\r\n');
-    expect([0, 1, 2, 3, 4].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect([0, 1, 2, 3, 4].map((row) => gutter.directoryAt(row))).toEqual([
+      known('/a'),
+      known('/a'),
+      UNKNOWN,
+      UNKNOWN,
+      UNKNOWN,
+    ]);
   });
 
-  it('keeps the last row of output that has no line break: the end mark comes on that row, and it is the command\'s', async () => {
+  it("keeps the last row of output that has no line break: the end mark comes on that row, and it is the command's", async () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/a')]);
     await run('printf x', 'src/a.go:1', { id: 'c1' });
-    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), UNKNOWN]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([
+      known('/a'),
+      known('/a'),
+      UNKNOWN,
+    ]);
   });
 
   // A ROW THAT TWO COMMANDS SHARE (review of #823): output with no final line break (`printf 'src/a.go:1'; cd /b`) leaves the next prompt on the row the output is on, so the row is the next command's by its line and its directory
   // is the one the shell moved to; the output was printed in the directory before.
-  it('is unknown for a row that holds the end of an earlier command\'s output when that command ran in another directory: the next prompt landed on the output row', async () => {
+  it("is unknown for a row that holds the end of an earlier command's output when that command ran in another directory: the next prompt landed on the output row", async () => {
     const { gutter, feed, run } = setup();
     await feed('', [CWD('/a')]);
     await run('printf x', 'src/a.go:1', { id: 'c1' });
     await feed('', [CWD('/b')]);
     await run('make', 'out\r\n', { id: 'c2' });
-    expect(gutter.commands().map((one) => [one.cwd, one.line])).toEqual([['/a', 0], ['/b', 1]]);
-    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), UNKNOWN, known('/b')]);
+    expect(gutter.commands().map((one) => [one.cwd, one.line])).toEqual([
+      ['/a', 0],
+      ['/b', 1],
+    ]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([
+      known('/a'),
+      UNKNOWN,
+      known('/b'),
+    ]);
   });
 
   it('keeps that row known when the two commands ran in the same directory', async () => {
@@ -842,16 +989,20 @@ describe('the directory of a row', () => {
     await feed('', [CWD('/a')]);
     await run('printf x', 'src/a.go:1', { id: 'c1' });
     await run('make', 'out\r\n', { id: 'c2' });
-    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([known('/a'), known('/a'), known('/a')]);
+    expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([
+      known('/a'),
+      known('/a'),
+      known('/a'),
+    ]);
   });
 
-  it('is the shell\'s own for a terminal that has had no mark: no integration, the documented fallback', async () => {
+  it("is the shell's own for a terminal that has had no mark: no integration, the documented fallback", async () => {
     const { gutter, feed } = setup();
     await feed('plain\r\nlines\r\n');
     expect([0, 1, 2].map((row) => gutter.directoryAt(row))).toEqual([SHELL, SHELL, SHELL]);
   });
 
-  it('is unknown, and not the shell\'s, when the integration was on and the commands are gone: rows that no kept command owns never resolve against where the shell is now', async () => {
+  it("is unknown, and not the shell's, when the integration was on and the commands are gone: rows that no kept command owns never resolve against where the shell is now", async () => {
     const { gutter, feed, run } = setup({ rows: 5, scrollback: 3 });
     await feed('', [CWD('/a')]);
     await run('first', 'a\r\n', { id: 'c1' });
@@ -874,7 +1025,11 @@ describe('the directory of a row', () => {
     expect(kept).toHaveLength(MAX_COMMANDS);
     const oldest = kept[0]?.line ?? 0;
     expect(oldest).toBeGreaterThan(0);
-    expect([0, 1, oldest - 1].map((row) => gutter.directoryAt(row))).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
+    expect([0, 1, oldest - 1].map((row) => gutter.directoryAt(row))).toEqual([
+      UNKNOWN,
+      UNKNOWN,
+      UNKNOWN,
+    ]);
     expect(gutter.directoryAt(oldest)).toEqual(known('/work'));
   });
 });

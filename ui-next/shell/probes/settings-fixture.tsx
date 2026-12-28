@@ -21,8 +21,22 @@ import { Button, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { createSettingsControl, Shell, type ShellRegistration } from '..';
 import { deferred, type Deferred } from '../core/fields/testing';
-import { agentRow, category, fakeHost, fakeWindows, hostSnapshot, setting, withAgentAccess, withKeymap } from '../settings/model/testing';
-import type { AgentAccessClient, AgentAccessRow, AgentReach, AgentTool } from '../settings/model/agentAccess';
+import {
+  agentRow,
+  category,
+  fakeHost,
+  fakeWindows,
+  hostSnapshot,
+  setting,
+  withAgentAccess,
+  withKeymap,
+} from '../settings/model/testing';
+import type {
+  AgentAccessClient,
+  AgentAccessRow,
+  AgentReach,
+  AgentTool,
+} from '../settings/model/agentAccess';
 import { memoryBindings, memoryHost } from '../chords/testing';
 import { provideKeymapBindings } from '../chords/windowBindings';
 import { platformOf } from '../core/chords';
@@ -48,14 +62,36 @@ const KEYMAP = params.get('keymap') === 'demo';
 {
   // The Keymap page over a keymap in memory: a scheme of the person's, based on a built-in one, with a few choices of its own and an action of a plugin that is not offered now.
   const { bindings } = await memoryBindings({
-    host: memoryHost(KEYMAP ? {
-      version: 2, active: 'mine',
-      schemes: [{
-        id: 'mine', title: 'My keymap', parent: 'jetbrains',
-        bindings: [{ command: 'host.panel.toggle', chords: ['Mod+Shift+Y', 'Mod+J'] }, { command: 'host.tab.close', chords: [] }, { command: 'host.terminal.new', chords: ['Mod+Alt+T'] }],
-        actions: [{ kind: 'action', pluginID: 'acme', action: 'restart', scope: 'plugin', chord: 'Mod+Alt+R', revision: 'r1' }],
-      }],
-    } : undefined),
+    host: memoryHost(
+      KEYMAP
+        ? {
+            version: 2,
+            active: 'mine',
+            schemes: [
+              {
+                id: 'mine',
+                title: 'My keymap',
+                parent: 'jetbrains',
+                bindings: [
+                  { command: 'host.panel.toggle', chords: ['Mod+Shift+Y', 'Mod+J'] },
+                  { command: 'host.tab.close', chords: [] },
+                  { command: 'host.terminal.new', chords: ['Mod+Alt+T'] },
+                ],
+                actions: [
+                  {
+                    kind: 'action',
+                    pluginID: 'acme',
+                    action: 'restart',
+                    scope: 'plugin',
+                    chord: 'Mod+Alt+R',
+                    revision: 'r1',
+                  },
+                ],
+              },
+            ],
+          }
+        : undefined,
+    ),
     platform: platformOf(window.navigator),
     nativeWindow: isNativeWindow(window),
   });
@@ -63,29 +99,89 @@ const KEYMAP = params.get('keymap') === 'demo';
 }
 
 if (params.get('plugins') === 'installed') {
-  host.plugin({ id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' }, [
-    setting('watch.autoRefresh', 'toggle', 'Refresh resource watches', 'Reconnect watches when the resource inventory changes.', true),
-  ]);
+  host.plugin(
+    {
+      id: 'acme',
+      name: 'Acme Resources',
+      description: 'Resource inventory and watches.',
+      icon: 'LuBoxes',
+    },
+    [
+      setting(
+        'watch.autoRefresh',
+        'toggle',
+        'Refresh resource watches',
+        'Reconnect watches when the resource inventory changes.',
+        true,
+      ),
+    ],
+  );
 }
 
 if (params.get('plugins') === 'pages') {
   // A plugin that declares a root page and two child pages: the page header's breadcrumb and a nested page of the plugin.
   host.plugin(
-    { id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' },
-    [setting('watch.autoRefresh', 'toggle', 'Refresh resource watches', 'Reconnect watches when the resource inventory changes.', true)],
-    [category('tuning', 'Tuning', 'How watches behave under load.', 'LuGauge', [
-      setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, { group: 'limits' }),
-      setting('retry', 'toggle', 'Retry failed watches', 'Try again after a failed connection.', true, { group: 'limits' }),
-    ], { parent: 'plugin', groups: [{ id: 'limits', label: 'Limits', order: 1 }] })],
+    {
+      id: 'acme',
+      name: 'Acme Resources',
+      description: 'Resource inventory and watches.',
+      icon: 'LuBoxes',
+    },
+    [
+      setting(
+        'watch.autoRefresh',
+        'toggle',
+        'Refresh resource watches',
+        'Reconnect watches when the resource inventory changes.',
+        true,
+      ),
+    ],
+    [
+      category(
+        'tuning',
+        'Tuning',
+        'How watches behave under load.',
+        'LuGauge',
+        [
+          setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, {
+            group: 'limits',
+          }),
+          setting(
+            'retry',
+            'toggle',
+            'Retry failed watches',
+            'Try again after a failed connection.',
+            true,
+            { group: 'limits' },
+          ),
+        ],
+        { parent: 'plugin', groups: [{ id: 'limits', label: 'Limits', order: 1 }] },
+      ),
+    ],
   );
 }
 
 if (params.get('plugins') === 'views') {
   host.plugin(
-    { id: 'acme', name: 'Acme Resources', description: 'Resource inventory and watches.', icon: 'LuBoxes' },
+    {
+      id: 'acme',
+      name: 'Acme Resources',
+      description: 'Resource inventory and watches.',
+      icon: 'LuBoxes',
+    },
     [
-      setting('accent', 'text', 'Accent color', 'The color the plugin marks its resources with.', 'blue', { editor: 'plugin:swatch' }),
-      setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, { min: 1, max: 500 }),
+      setting(
+        'accent',
+        'text',
+        'Accent color',
+        'The color the plugin marks its resources with.',
+        'blue',
+        { editor: 'plugin:swatch' },
+      ),
+      setting('batch', 'integer', 'Batch size', 'Events handled per tick.', 50, {
+        min: 1,
+        max: 500,
+      }),
     ],
     [],
     { page: 'plugin:board' },
@@ -95,7 +191,10 @@ if (params.get('plugins') === 'views') {
 Reflect.set(window, '__host', host);
 
 // The functions that stop what Settings listens to, in the order it started to listen: the probe calls them to see what a page that stopped listening to its host does (`window.__stops`).
-const stops: { readonly changed: Array<() => void>; readonly state: Array<() => void> } = { changed: [], state: [] };
+const stops: { readonly changed: Array<() => void>; readonly state: Array<() => void> } = {
+  changed: [],
+  state: [],
+};
 Reflect.set(window, '__stops', stops);
 const onChanged = host.client.onChanged;
 Object.assign(host.client, {
@@ -137,26 +236,37 @@ const described: SettingsClient = {
   snapshot: async (scope) => {
     const answer = await host.client.snapshot(scope);
     const terminal = scope.kind === 'host' ? answer.categories.terminal : undefined;
-    return terminal === undefined ? answer : { ...answer, categories: { ...answer.categories, terminal: { ...terminal, description: 'Customize the behavior of the terminal' } } };
+    return terminal === undefined
+      ? answer
+      : {
+          ...answer,
+          categories: {
+            ...answer.categories,
+            terminal: { ...terminal, description: 'Customize the behavior of the terminal' },
+          },
+        };
   },
 };
 const keyed: SettingsClient = KEYMAP ? withKeymap(described) : described;
 const base: SettingsClient = AGENTS ? withAgentAccess(keyed) : keyed;
-const client: SettingsClient = HOST === 'down' || HOST === 'empty' ? {
-  ...base,
-  snapshot: async (scope) => {
-    if (scope.kind !== 'host') {
-      return base.snapshot(scope);
-    }
+const client: SettingsClient =
+  HOST === 'down' || HOST === 'empty'
+    ? {
+        ...base,
+        snapshot: async (scope) => {
+          if (scope.kind !== 'host') {
+            return base.snapshot(scope);
+          }
 
-    host.calls.snapshot += 1;
-    if (HOST === 'down') {
-      throw new Error('The host did not answer.');
-    }
+          host.calls.snapshot += 1;
+          if (HOST === 'down') {
+            throw new Error('The host did not answer.');
+          }
 
-    return { categories: {}, stored: {} };
-  },
-} : base;
+          return { categories: {}, stored: {} };
+        },
+      }
+    : base;
 
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
@@ -164,7 +274,14 @@ const registration: ShellRegistration = {
   sidebar: {
     label: 'Acme resources',
     title: 'Resources',
-    nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }] }],
+    nodes: [
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [{ id: 'entry', label: 'Entry', icon: 'box', count: 89 }],
+      },
+    ],
     open: ['group'],
     current: 'entry',
   },
@@ -199,50 +316,177 @@ Object.assign(windows.client, {
 });
 
 // The control is the window's one, made once and outside any render, as the host makes it: the real lazy chunk of the sheet and the host in memory as its client.
-const control = CASE === 'sheet' ? createSettingsControl({ load: async () => import('../settings/surface'), client }) : undefined;
+const control =
+  CASE === 'sheet'
+    ? createSettingsControl({ load: async () => import('../settings/surface'), client })
+    : undefined;
 Reflect.set(window, '__control', control);
 
 // The views of plugins as this fixture loads them: the fixture plugin's own module, or a bundle that does not load.
-const views = createPluginViews({ load: async () => (params.get('views') === 'fail' ? Promise.reject(new Error('The bundle did not load.')) : fixtureViews), timeoutMs: 4000 });
+const views = createPluginViews({
+  load: async () =>
+    params.get('views') === 'fail'
+      ? Promise.reject(new Error('The bundle did not load.'))
+      : fixtureViews,
+  timeoutMs: 4000,
+});
 // The policy for agents in memory: what the host says after two connections blocked in an earlier release took new ids.
 const toolsAt = (reach: AgentReach): AgentTool[] => [
-  { name: 'read', title: 'Resource read', reach: reach === 'never' ? 'never' : 'read', asks: false },
-  { name: 'logs', title: 'Resource logs', reach: reach === 'never' ? 'never' : 'read', asks: false },
-  { name: 'write', title: 'Resource write', reach: reach === 'change' ? 'change' : 'never', asks: true },
-  { name: 'action', title: 'Resource action', reach: reach === 'change' ? 'change' : 'never', asks: true },
+  {
+    name: 'read',
+    title: 'Resource read',
+    reach: reach === 'never' ? 'never' : 'read',
+    asks: false,
+  },
+  {
+    name: 'logs',
+    title: 'Resource logs',
+    reach: reach === 'never' ? 'never' : 'read',
+    asks: false,
+  },
+  {
+    name: 'write',
+    title: 'Resource write',
+    reach: reach === 'change' ? 'change' : 'never',
+    asks: true,
+  },
+  {
+    name: 'action',
+    title: 'Resource action',
+    reach: reach === 'change' ? 'change' : 'never',
+    asks: true,
+  },
 ];
-const clusters = (['production', 'staging', 'development', 'sandbox', 'tools'] as const).map((name) => {
-  const reach: AgentReach = name === 'production' ? 'never' : name === 'development' ? 'change' : 'read';
-  return agentRow({
-    pluginID: 'acme', pluginName: 'Acme Resources', connectionID: `${name}-7f3a`, connectionName: name, reach, tools: toolsAt(reach),
-    ...(name === 'production' ? { access: 'blocked', effectiveAccess: false, blockedFrom: 'production', blockedFromClaimed: true } : {}),
-    ...(name === 'tools' ? { changingTools: 1, tools: toolsAt('read').map((tool) => (tool.name === 'action' ? { ...tool, reach: 'change' as const } : tool)) } : {}),
-    ...(name === 'development' ? { preset: 'all', effectivePreset: 'all' } : {}),
-  });
-});
-let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: '', connectionName: '', reach: 'never', effectiveAccess: false, access: 'blocked', tools: [{ name: 'sync', title: 'Sync catalog', reach: 'never', asks: true }] }), agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true }),
+const clusters = (['production', 'staging', 'development', 'sandbox', 'tools'] as const).map(
+  (name) => {
+    const reach: AgentReach =
+      name === 'production' ? 'never' : name === 'development' ? 'change' : 'read';
+    return agentRow({
+      pluginID: 'acme',
+      pluginName: 'Acme Resources',
+      connectionID: `${name}-7f3a`,
+      connectionName: name,
+      reach,
+      tools: toolsAt(reach),
+      ...(name === 'production'
+        ? {
+            access: 'blocked',
+            effectiveAccess: false,
+            blockedFrom: 'production',
+            blockedFromClaimed: true,
+          }
+        : {}),
+      ...(name === 'tools'
+        ? {
+            changingTools: 1,
+            tools: toolsAt('read').map((tool) =>
+              tool.name === 'action' ? { ...tool, reach: 'change' as const } : tool,
+            ),
+          }
+        : {}),
+      ...(name === 'development' ? { preset: 'all', effectivePreset: 'all' } : {}),
+    });
+  },
+);
+let held: readonly AgentAccessRow[] = [
+  ...clusters,
+  agentRow({
+    pluginID: 'acme',
+    pluginName: 'Acme Resources',
+    connectionID: '',
+    connectionName: '',
+    reach: 'never',
+    effectiveAccess: false,
+    access: 'blocked',
+    tools: [{ name: 'sync', title: 'Sync catalog', reach: 'never', asks: true }],
+  }),
+  agentRow({
+    pluginID: 'acme',
+    pluginName: 'Acme Resources',
+    connectionID: 'old-lab',
+    connectionName: 'old-lab',
+    access: 'blocked',
+    effectiveAccess: false,
+    gone: true,
+  }),
   // A plugin that is off for agents, and what it lends.
-  agentRow({ pluginID: 'vault', pluginName: 'Vault', connectionID: 'main', connectionName: 'main', reach: 'never', effectiveAccess: false, pluginOff: true }),
-  agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', ownerID: 'vault', ownerName: 'Vault', connectionID: 'shared-2c1d', connectionName: 'shared', reach: 'never', effectiveAccess: false, ownerOff: true, tools: toolsAt('never') })];
+  agentRow({
+    pluginID: 'vault',
+    pluginName: 'Vault',
+    connectionID: 'main',
+    connectionName: 'main',
+    reach: 'never',
+    effectiveAccess: false,
+    pluginOff: true,
+  }),
+  agentRow({
+    pluginID: 'acme',
+    pluginName: 'Acme Resources',
+    ownerID: 'vault',
+    ownerName: 'Vault',
+    connectionID: 'shared-2c1d',
+    connectionName: 'shared',
+    reach: 'never',
+    effectiveAccess: false,
+    ownerOff: true,
+    tools: toolsAt('never'),
+  }),
+];
 const agents: AgentAccessClient = {
   list: async () => held,
   setPluginEnabled: async (pluginID, enabled) => {
     const reach: AgentReach = enabled ? 'read' : 'never';
-    held = held.map((other) => ({ ...other, ...(other.pluginID === pluginID ? { pluginOff: !enabled, reach, changingTools: 0, effectiveAccess: enabled, tools: toolsAt(reach) } : {}), ...(other.ownerID === pluginID ? { ownerOff: !enabled, reach, effectiveAccess: enabled, tools: toolsAt(reach) } : {}) }));
+    held = held.map((other) => ({
+      ...other,
+      ...(other.pluginID === pluginID
+        ? {
+            pluginOff: !enabled,
+            reach,
+            changingTools: 0,
+            effectiveAccess: enabled,
+            tools: toolsAt(reach),
+          }
+        : {}),
+      ...(other.ownerID === pluginID
+        ? { ownerOff: !enabled, reach, effectiveAccess: enabled, tools: toolsAt(reach) }
+        : {}),
+    }));
   },
   remove: async (row) => {
     held = held.filter((other) => other.connectionID !== row.connectionID);
   },
   setReach: async (row, reach) => {
     const next: AgentReach = reach === 'default' ? 'read' : reach;
-    held = held.map((other) => (other.connectionID === row.connectionID ? { ...other, reach: next, tools: toolsAt(next), blockedFrom: '', access: reach === 'default' ? '' : 'allowed', preset: '' } : other));
+    held = held.map((other) =>
+      other.connectionID === row.connectionID
+        ? {
+            ...other,
+            reach: next,
+            tools: toolsAt(next),
+            blockedFrom: '',
+            access: reach === 'default' ? '' : 'allowed',
+            preset: '',
+          }
+        : other,
+    );
   },
   onChanged: () => () => undefined,
 };
 // The agent server in memory: what the host says of one that is off, and turns it on when asked.
 let server: AgentServerState = {
-  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, defaultReach: 'read', defaultChangingTools: 0, graphReads: true,
-  widerConnections: 1, looserToolChoices: 1, resetChangesPreset: true, contextSharing: 'page', contextUnanswered: false,
+  enabled: false,
+  running: false,
+  endpoint: 'http://127.0.0.1:9590/mcp',
+  error: '',
+  port: 9590,
+  defaultReach: 'read',
+  defaultChangingTools: 0,
+  graphReads: true,
+  widerConnections: 1,
+  looserToolChoices: 1,
+  resetChangesPreset: true,
+  contextSharing: 'page',
+  contextUnanswered: false,
 };
 const serverListeners = new Set<() => void>();
 const changeServer = (next: Partial<AgentServerState>): void => {
@@ -266,7 +510,12 @@ const agentServer: AgentServerClient = {
   copy: async () => undefined,
   rotateToken: async () => undefined,
   resetTools: async () => {
-    changeServer({ graphReads: false, widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false });
+    changeServer({
+      graphReads: false,
+      widerConnections: 0,
+      looserToolChoices: 0,
+      resetChangesPreset: false,
+    });
   },
   setContextSharing: async (contextSharing) => {
     changeServer({ contextSharing });
@@ -288,7 +537,19 @@ const draw = (): void => {
   root.render(
     <ThemeProvider themeId={theme}>
       <MenuHost>
-        {CASE === 'window' ? <SettingsSlots value={slots}><SettingsWindow client={client} windows={windows.client} /></SettingsSlots> : <Shell registration={registration} tabs={tabs} renderPage={() => <Behind />} empty={null} settings={control} />}
+        {CASE === 'window' ? (
+          <SettingsSlots value={slots}>
+            <SettingsWindow client={client} windows={windows.client} />
+          </SettingsSlots>
+        ) : (
+          <Shell
+            registration={registration}
+            tabs={tabs}
+            renderPage={() => <Behind />}
+            empty={null}
+            settings={control}
+          />
+        )}
       </MenuHost>
       <TooltipHost />
     </ThemeProvider>,

@@ -1,5 +1,25 @@
-import { LIMITS, readValue, type Condition, type Constraints, type FieldKind, type FieldSpec, type FormSchema, type Json, type Option, type RemoteValidation, type SectionSpec } from '../../core/fields';
-import { HOST_SCOPE, type HostCategory, type HostCondition, type HostGroup, type HostSetting, type HostSnapshot, type SettingsScope } from './types';
+import {
+  LIMITS,
+  readValue,
+  type Condition,
+  type Constraints,
+  type FieldKind,
+  type FieldSpec,
+  type FormSchema,
+  type Json,
+  type Option,
+  type RemoteValidation,
+  type SectionSpec,
+} from '../../core/fields';
+import {
+  HOST_SCOPE,
+  type HostCategory,
+  type HostCondition,
+  type HostGroup,
+  type HostSetting,
+  type HostSnapshot,
+  type SettingsScope,
+} from './types';
 
 // The adapter: what the host's settings service declares (its snapshot: categories of typed settings) written as the form model's schema, so that Settings draws each field by its kind from DECLARED data and no
 // field is a hand-written form. Plain TypeScript, no React, no DOM, no host call. It is also where Settings says what it does not draw: a setting a part cannot draw is left out with its reason, never drawn as something it is
@@ -14,7 +34,8 @@ export const THEME_LIGHT_FIELD = 'appearance.themeLight';
 export const PROMPTNESS_FIELD = 'graphHistory.promptness';
 
 /** A `host:` editor is drawn by the page that owns it (a slot), so the generic rows leave it out; the theme picker is drawn in its row. */
-const isSlotEditor = (editor: string | undefined): boolean => editor !== undefined && editor.startsWith('host:') && editor !== THEME_PICKER;
+const isSlotEditor = (editor: string | undefined): boolean =>
+  editor !== undefined && editor.startsWith('host:') && editor !== THEME_PICKER;
 
 /** The id of the section a group of a page is drawn in. The page's own section (settings with no group) has the page's id. */
 export const sectionId = (page: string, group: string): string => `${page}/${group}`;
@@ -59,16 +80,28 @@ export type SettingsModel = {
 };
 
 /** Sorts by declared order, then by label. */
-const byOrder = <T extends { readonly order?: number | undefined }>(label: (item: T) => string) => (a: T, b: T): number =>
-  (a.order ?? 0) - (b.order ?? 0) || label(a).localeCompare(label(b), 'en');
+const byOrder =
+  <T extends { readonly order?: number | undefined }>(label: (item: T) => string) =>
+  (a: T, b: T): number =>
+    (a.order ?? 0) - (b.order ?? 0) || label(a).localeCompare(label(b), 'en');
 
 /** The options of a setting as the model reads them: only a text, a number or a switch can be a value. */
 function optionsOf(setting: HostSetting): readonly Option[] {
   const options: Option[] = [];
   for (const option of setting.options ?? []) {
     const { value } = option;
-    if (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) {
-      options.push({ value, label: option.label, description: option.description ?? '', ...(option.disabled === true ? { disabled: true } : {}), ...(option.group ? { group: option.group } : {}) });
+    if (
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))
+    ) {
+      options.push({
+        value,
+        label: option.label,
+        description: option.description ?? '',
+        ...(option.disabled === true ? { disabled: true } : {}),
+        ...(option.group ? { group: option.group } : {}),
+      });
     }
   }
 
@@ -91,8 +124,14 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
   if (setting.type === 'multiselect') {
     // A multiple choice is drawn only with the options it chooses from, and only while its values are the options' kind of value.
     const options = optionsOf(setting);
-    const scalars = (value: unknown): boolean => value == null || (Array.isArray(value) && value.length <= LIMITS.items && value.every((item: unknown) => scalar(item) !== undefined));
-    return options.length > 0 && scalars(setting.value) && scalars(setting.default) ? { kind: 'multiselect', options } : undefined;
+    const scalars = (value: unknown): boolean =>
+      value == null ||
+      (Array.isArray(value) &&
+        value.length <= LIMITS.items &&
+        value.every((item: unknown) => scalar(item) !== undefined));
+    return options.length > 0 && scalars(setting.value) && scalars(setting.default)
+      ? { kind: 'multiselect', options }
+      : undefined;
   }
 
   const arrayValue = Array.isArray(setting.value) || Array.isArray(setting.default);
@@ -103,7 +142,12 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
     }
 
     for (const value of [setting.value, setting.default]) {
-      if (value != null && (!Array.isArray(value) || value.length > LIMITS.items || !value.every((item: unknown) => typeof item === 'string' && item.length <= LIMITS.value))) {
+      if (
+        value != null &&
+        (!Array.isArray(value) ||
+          value.length > LIMITS.items ||
+          !value.every((item: unknown) => typeof item === 'string' && item.length <= LIMITS.value))
+      ) {
         return undefined;
       }
     }
@@ -134,24 +178,41 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
   }
 }
 
-const scalar = (value: unknown): string | number | boolean | undefined => (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) ? value : undefined);
+const scalar = (value: unknown): string | number | boolean | undefined =>
+  typeof value === 'string' ||
+  typeof value === 'boolean' ||
+  (typeof value === 'number' && Number.isFinite(value))
+    ? value
+    : undefined;
 
-type Ref = { readonly id: string; readonly kind: FieldKind; /** The values a select chooses from, to tell which of them are truthy. */ readonly options?: readonly Option[] };
+type Ref = {
+  readonly id: string;
+  readonly kind: FieldKind;
+  /** The values a select chooses from, to tell which of them are truthy. */ readonly options?: readonly Option[];
+};
 
 /**
  * A declared condition as the form model's condition, over local ids. A leaf names a sibling setting; one that is not drawn, is a secret, or compares a value that is not a text, a number or a switch cannot be
  * evaluated, so the whole condition is left out (`undefined`) rather than guessed.
  */
-function conditionOf(raw: HostCondition | null | undefined, refs: ReadonlyMap<string, Ref>): Condition | undefined {
+function conditionOf(
+  raw: HostCondition | null | undefined,
+  refs: ReadonlyMap<string, Ref>,
+): Condition | undefined {
   if (raw === null || raw === undefined) {
     return undefined;
   }
 
-  for (const [key, make] of [['all', (list: Condition[]) => ({ all: list })], ['any', (list: Condition[]) => ({ any: list })]] as const) {
+  for (const [key, make] of [
+    ['all', (list: Condition[]) => ({ all: list })],
+    ['any', (list: Condition[]) => ({ any: list })],
+  ] as const) {
     const children = raw[key];
     if (children !== undefined && children.length > 0) {
       const mapped = children.map((child) => conditionOf(child, refs));
-      return mapped.every((child): child is Condition => child !== undefined) ? make(mapped) : undefined;
+      return mapped.every((child): child is Condition => child !== undefined)
+        ? make(mapped)
+        : undefined;
     }
   }
 
@@ -183,7 +244,9 @@ function conditionOf(raw: HostCondition | null | undefined, refs: ReadonlyMap<st
 
   // A select that offers `false`, `0` or an empty text has a value that is not empty and still not truthy: it is judged by the options it offers.
   if (ref.kind === 'select' && ref.options?.some((option) => !option.value) === true) {
-    const values = ref.options.map((option) => option.value).filter((value) => Boolean(value) === wanted);
+    const values = ref.options
+      .map((option) => option.value)
+      .filter((value) => Boolean(value) === wanted);
     return values.length > 0 ? { field, in: values } : !wanted;
   }
 
@@ -191,31 +254,67 @@ function conditionOf(raw: HostCondition | null | undefined, refs: ReadonlyMap<st
 }
 
 /** The condition with the sentence a disabled field says when it fails. */
-const withReason = (condition: Condition | undefined, reason: string | undefined): Condition | undefined =>
-  condition === undefined || typeof condition === 'boolean' || reason === undefined || reason === '' ? condition : { ...condition, reason };
+const withReason = (
+  condition: Condition | undefined,
+  reason: string | undefined,
+): Condition | undefined =>
+  condition === undefined || typeof condition === 'boolean' || reason === undefined || reason === ''
+    ? condition
+    : { ...condition, reason };
 
-type Spec = { readonly spec: FieldSpec; readonly group: string; readonly order: number; readonly advanced: boolean };
+type Spec = {
+  readonly spec: FieldSpec;
+  readonly group: string;
+  readonly order: number;
+  readonly advanced: boolean;
+};
 
-function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, refs: ReadonlyMap<string, Ref>, host: boolean): FieldSpec {
+function specOf(
+  id: string,
+  key: string,
+  setting: HostSetting,
+  drawn: Drawn,
+  refs: ReadonlyMap<string, Ref>,
+  host: boolean,
+): FieldSpec {
   const { kind } = drawn;
   const secret = kind === 'secret';
   const fallback = secret ? undefined : readValue(kind, setting.default, false);
   const editor = setting.editor === undefined || setting.editor === '' ? undefined : setting.editor;
   const paths = kind === 'path' || (kind === 'list' && setting.fileSelection?.enabled === true);
-  const bounds: Constraints = kind === 'number' ? {
-    ...(typeof setting.min === 'number' ? { min: setting.min } : {}),
-    ...(typeof setting.max === 'number' ? { max: setting.max } : {}),
-    ...(typeof setting.step === 'number' ? { step: setting.step } : {}),
-  } : {};
+  const bounds: Constraints =
+    kind === 'number'
+      ? {
+          ...(typeof setting.min === 'number' ? { min: setting.min } : {}),
+          ...(typeof setting.max === 'number' ? { max: setting.max } : {}),
+          ...(typeof setting.step === 'number' ? { step: setting.step } : {}),
+        }
+      : {};
   const constraints: Constraints | undefined = paths
-    ? { pathKind: setting.fileSelection?.allowFolders ? 'directory' : 'file', ...(kind === 'list' ? { item: 'path' } : {}) }
-    : kind === 'number' ? (setting.type === 'integer' ? { integer: true, ...bounds } : Object.keys(bounds).length > 0 ? bounds : undefined) : undefined;
+    ? {
+        pathKind: setting.fileSelection?.allowFolders ? 'directory' : 'file',
+        ...(kind === 'list' ? { item: 'path' } : {}),
+      }
+    : kind === 'number'
+      ? setting.type === 'integer'
+        ? { integer: true, ...bounds }
+        : Object.keys(bounds).length > 0
+          ? bounds
+          : undefined
+      : undefined;
   // A typed value is checked by the host. A chosen one (slider, picker, other editor) is not.
-  const validate: RemoteValidation | undefined = (kind === 'text' && editor === undefined) || kind === 'path' || kind === 'list' || (kind === 'number' && setting.display !== 'slider') ? { remote: 'host' } : undefined;
+  const validate: RemoteValidation | undefined =
+    (kind === 'text' && editor === undefined) ||
+    kind === 'path' ||
+    kind === 'list' ||
+    (kind === 'number' && setting.display !== 'slider')
+      ? { remote: 'host' }
+      : undefined;
   const visibleWhen = conditionOf(setting.visibleWhen, refs);
   const enabledWhen = withReason(conditionOf(setting.enabledWhen, refs), setting.disabledReason);
   const keywords = (setting.keywords ?? []).filter((word) => word !== '');
-  const deprecated = setting.deprecated === undefined || setting.deprecated === '' ? undefined : setting.deprecated;
+  const deprecated =
+    setting.deprecated === undefined || setting.deprecated === '' ? undefined : setting.deprecated;
 
   return {
     id,
@@ -234,7 +333,9 @@ function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, ref
     ...(enabledWhen === undefined ? {} : { enabledWhen }),
     ...(setting.disabledReason ? { disabledReason: setting.disabledReason } : {}),
     ...(keywords.length === 0 ? {} : { keywords }),
-    ...(deprecated === undefined ? {} : { notes: [{ when: true, kind: 'warning' as const, text: deprecated }] }),
+    ...(deprecated === undefined
+      ? {}
+      : { notes: [{ when: true, kind: 'warning' as const, text: deprecated }] }),
     ...(setting.advanced === true ? { advanced: true } : {}),
     ...(editor === undefined ? {} : { editor }),
     ...(setting.display ? { display: setting.display } : {}),
@@ -243,7 +344,14 @@ function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, ref
 }
 
 /** The sections of one page: its own (settings with no declared group) first, then each group in `order`, a nested group after its parent. A group none of whose rows is drawn is not offered. */
-function sectionsOf(page: string, title: string, description: string, groups: readonly HostGroup[], placed: ReadonlyMap<string, readonly Spec[]>, refs: ReadonlyMap<string, Ref>): readonly SectionSpec[] {
+function sectionsOf(
+  page: string,
+  title: string,
+  description: string,
+  groups: readonly HostGroup[],
+  placed: ReadonlyMap<string, readonly Spec[]>,
+  refs: ReadonlyMap<string, Ref>,
+): readonly SectionSpec[] {
   const known = new Map(groups.map((group) => [group.id, group] as const));
   // A group whose parent is missing, cyclic or too deep is drawn one level up rather than lost.
   const parentOf = (group: HostGroup): HostGroup | undefined => {
@@ -254,7 +362,11 @@ function sectionsOf(page: string, title: string, description: string, groups: re
 
     const cyclic = (() => {
       const seen = new Set([group.id]);
-      for (let at: HostGroup | undefined = up; at !== undefined; at = at.parent ? known.get(at.parent) : undefined) {
+      for (
+        let at: HostGroup | undefined = up;
+        at !== undefined;
+        at = at.parent ? known.get(at.parent) : undefined
+      ) {
         if (seen.has(at.id)) {
           return true;
         }
@@ -269,9 +381,19 @@ function sectionsOf(page: string, title: string, description: string, groups: re
 
   const out: SectionSpec[] = [];
   const own = placed.get('') ?? [];
-  const specsOf = (items: readonly Spec[]): readonly FieldSpec[] => items.toSorted(byOrder<Spec>((item) => item.spec.label ?? item.spec.id)).map((item) => ({ ...item.spec }));
+  const specsOf = (items: readonly Spec[]): readonly FieldSpec[] =>
+    items
+      .toSorted(byOrder<Spec>((item) => item.spec.label ?? item.spec.id))
+      .map((item) => ({ ...item.spec }));
   if (own.length > 0) {
-    out.push({ id: page, label: title, ...(description === '' ? {} : { help: description }), order: 0, depth: 0, fields: specsOf(own) });
+    out.push({
+      id: page,
+      label: title,
+      ...(description === '' ? {} : { help: description }),
+      order: 0,
+      depth: 0,
+      fields: specsOf(own),
+    });
   }
 
   const children = new Map<string, HostGroup[]>();
@@ -286,7 +408,9 @@ function sectionsOf(page: string, title: string, description: string, groups: re
     const slot = out.length;
     out.push({ id, fields: [] });
     let any = items.length > 0;
-    for (const child of (children.get(group.id) ?? []).toSorted(byOrder<HostGroup>((item) => item.label))) {
+    for (const child of (children.get(group.id) ?? []).toSorted(
+      byOrder<HostGroup>((item) => item.label),
+    )) {
       any = emit(child, 2, id) || any;
     }
 
@@ -300,7 +424,9 @@ function sectionsOf(page: string, title: string, description: string, groups: re
       id,
       label: group.label,
       ...(group.description ? { help: group.description } : {}),
-      ...(group.collapsed === true || (items.length > 0 && items.every((item) => item.advanced)) ? { collapsed: true } : {}),
+      ...(group.collapsed === true || (items.length > 0 && items.every((item) => item.advanced))
+        ? { collapsed: true }
+        : {}),
       ...(visibleWhen === undefined ? {} : { visibleWhen }),
       ...(parent === undefined ? {} : { parent }),
       order: group.order ?? 0,
@@ -331,9 +457,16 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
   const browsable: string[] = [];
   let escaped = 0;
 
-  const categories = Object.values(snapshot.categories).filter((entry): entry is HostCategory => entry !== undefined);
+  const categories = Object.values(snapshot.categories).filter(
+    (entry): entry is HostCategory => entry !== undefined,
+  );
   for (const entry of categories.toSorted(byOrder<HostCategory>((item) => item.label || item.id))) {
-    type Drawable = { readonly key: string; readonly id: string; readonly setting: HostSetting; readonly drawn: Drawn };
+    type Drawable = {
+      readonly key: string;
+      readonly id: string;
+      readonly setting: HostSetting;
+      readonly drawn: Drawn;
+    };
     const drawable: Drawable[] = [];
     const owners: string[] = [];
     for (const key of Object.keys(entry.settings)) {
@@ -377,12 +510,25 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       }
 
       let id = wireKey;
-      if (!host && (id === '' || id.startsWith('~') || id.length > LIMITS.id || /\p{Cc}/u.test(id) || id === 'prototype' || Object.hasOwn(Object.prototype, id))) {
+      if (
+        !host &&
+        (id === '' ||
+          id.startsWith('~') ||
+          id.length > LIMITS.id ||
+          /\p{Cc}/u.test(id) ||
+          id === 'prototype' ||
+          Object.hasOwn(Object.prototype, id))
+      ) {
         id = `~${++escaped}`;
         wireKeys[id] = wireKey;
       }
 
-      if (drawn.kind === 'list' && setting.fileSelection?.enabled === true && setting.fileSelection.multiple && !setting.fileSelection.relative) {
+      if (
+        drawn.kind === 'list' &&
+        setting.fileSelection?.enabled === true &&
+        setting.fileSelection.multiple &&
+        !setting.fileSelection.relative
+      ) {
         browsable.push(id);
       }
 
@@ -405,7 +551,11 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
     // Conditions name sibling settings by the id the setting has in its category.
     const refs = new Map<string, Ref>();
     for (const item of drawable) {
-      const ref: Ref = { id: item.id, kind: item.drawn.kind, ...(item.drawn.options === undefined ? {} : { options: item.drawn.options }) };
+      const ref: Ref = {
+        id: item.id,
+        kind: item.drawn.kind,
+        ...(item.drawn.options === undefined ? {} : { options: item.drawn.options }),
+      };
       refs.set(item.key, ref);
       refs.set(item.setting.id, ref);
     }
@@ -413,13 +563,29 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
     const placed = new Map<string, Spec[]>();
     const declared = new Set((entry.groups ?? []).map((group) => group.id));
     for (const item of drawable) {
-      const group = item.setting.group !== undefined && declared.has(item.setting.group) ? item.setting.group : '';
-      placed.set(group, [...(placed.get(group) ?? []), { spec: specOf(item.id, item.key, item.setting, item.drawn, refs, host), group, order: item.setting.order ?? 0, advanced: item.setting.advanced === true }]);
+      const group =
+        item.setting.group !== undefined && declared.has(item.setting.group)
+          ? item.setting.group
+          : '';
+      placed.set(group, [
+        ...(placed.get(group) ?? []),
+        {
+          spec: specOf(item.id, item.key, item.setting, item.drawn, refs, host),
+          group,
+          order: item.setting.order ?? 0,
+          advanced: item.setting.advanced === true,
+        },
+      ]);
     }
 
     const customPage = entry.page === undefined || entry.page === '' ? undefined : entry.page;
     // A page with nothing to draw is still offered when other pages nest under it: it is their group's landing page.
-    if (drawable.length === 0 && owners.length === 0 && customPage === undefined && !categories.some((other) => other.parent === entry.id)) {
+    if (
+      drawable.length === 0 &&
+      owners.length === 0 &&
+      customPage === undefined &&
+      !categories.some((other) => other.parent === entry.id)
+    ) {
       continue;
     }
 

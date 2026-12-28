@@ -58,7 +58,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
-import { AXE, NATIVE_VIEWPORTS, SAMPLER, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
+import {
+  AXE,
+  NATIVE_VIEWPORTS,
+  SAMPLER,
+  buildFixtures,
+  open,
+  serveFixtures,
+  sleep,
+} from './harness.mjs';
 import { FILTER_MENU } from './centre-targets.mjs';
 import { script, watch } from './palette-perf.mjs';
 
@@ -70,15 +78,28 @@ const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const failures = [];
-const report = { a11y: {}, keyboard: {}, lifetime: {}, announce: {}, perf: {}, placement: [], centre: {}, notes: [] };
-const OFF = process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
+const report = {
+  a11y: {},
+  keyboard: {},
+  lifetime: {},
+  announce: {},
+  perf: {},
+  placement: [],
+  centre: {},
+  notes: [],
+};
+const OFF =
+  process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
 const fail = (where, what) => {
   const line = `${where}: ${what}`;
   if (OFF === undefined || !OFF.test(line)) failures.push(line);
 };
 
 const round = (value) => Math.round(value * 100) / 100;
-const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 300);
+const firstLine = (error) =>
+  String(error?.message ?? error)
+    .split('\n')[0]
+    .slice(0, 300);
 const WAIT = 8000;
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -93,10 +114,18 @@ const WAIT = 8000;
 function recorder() {
   const told = (window.__told = []);
   const KIND = { live: 'polite', alert: 'assertive' };
-  const words = (node) => ((node instanceof Element ? node.innerText : node.textContent) ?? '').replace(/\s+/g, ' ').trim();
+  const words = (node) =>
+    ((node instanceof Element ? node.innerText : node.textContent) ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
   const hidden = (element) => {
     for (let node = element; node !== null; node = node.parentElement) {
-      if (node.hasAttribute('inert') || node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return true;
+      if (
+        node.hasAttribute('inert') ||
+        node.hasAttribute('hidden') ||
+        node.getAttribute('aria-hidden') === 'true'
+      )
+        return true;
     }
 
     const style = getComputedStyle(element);
@@ -109,7 +138,9 @@ function recorder() {
   const visit = (node) => {
     const element = node instanceof Element ? node : node.parentElement;
     if (element === null) return;
-    const region = element.closest('[data-notices-part="layer"], [data-notices-part="live"], [data-notices-part="alert"]');
+    const region = element.closest(
+      '[data-notices-part="layer"], [data-notices-part="live"], [data-notices-part="alert"]',
+    );
     if (region === null) return;
     if (hidden(element)) return;
     const part = region.getAttribute('data-notices-part');
@@ -118,14 +149,24 @@ function recorder() {
       return;
     }
 
-    const toasts = node instanceof Element ? [...(node.matches('[data-notices-part="toast"]') ? [node] : []), ...node.querySelectorAll('[data-notices-part="toast"]')] : [];
+    const toasts =
+      node instanceof Element
+        ? [
+            ...(node.matches('[data-notices-part="toast"]') ? [node] : []),
+            ...node.querySelectorAll('[data-notices-part="toast"]'),
+          ]
+        : [];
     if (toasts.length > 0) {
       for (const toast of toasts) note(roleKind(toast), 'toast', words(toast));
       return;
     }
 
     const toast = element.closest('[data-notices-part="toast"]');
-    note(toast === null ? 'polite' : roleKind(toast), toast === null ? 'layer' : 'text', words(node));
+    note(
+      toast === null ? 'polite' : roleKind(toast),
+      toast === null ? 'layer' : 'text',
+      words(node),
+    );
   };
   new MutationObserver((records) => {
     for (const record of records) {
@@ -172,7 +213,8 @@ function observers() {
     };
   }
 
-  window.__observers = () => [...live.values()].map((entry) => `${entry.name}(${entry.targets.size})`).sort();
+  window.__observers = () =>
+    [...live.values()].map((entry) => `${entry.name}(${entry.targets.size})`).sort();
 }
 
 /**
@@ -194,10 +236,24 @@ function readControls(actionable) {
   for (const element of document.querySelectorAll(actionable)) {
     if (layer?.contains(element) || element.disabled === true) continue;
     const box = element.getBoundingClientRect();
-    if (box.width < 6 || box.height < 6 || box.bottom <= 0 || box.right <= 0 || box.top >= height || box.left >= width || element.closest('[inert],[hidden]') !== null) continue;
-    const stack = hit(clamp(Math.round((box.left + box.right) / 2), 0, width - 1), clamp(Math.round((box.top + box.bottom) / 2), 0, height - 1));
+    if (
+      box.width < 6 ||
+      box.height < 6 ||
+      box.bottom <= 0 ||
+      box.right <= 0 ||
+      box.top >= height ||
+      box.left >= width ||
+      element.closest('[inert],[hidden]') !== null
+    )
+      continue;
+    const stack = hit(
+      clamp(Math.round((box.left + box.right) / 2), 0, width - 1),
+      clamp(Math.round((box.top + box.bottom) / 2), 0, height - 1),
+    );
     controls.push({
-      label: (element.getAttribute('aria-label') ?? element.textContent ?? element.tagName).trim().slice(0, 40),
+      label: (element.getAttribute('aria-label') ?? element.textContent ?? element.tagName)
+        .trim()
+        .slice(0, 40),
       box: [box.left, box.top, box.right, box.bottom],
       reached: stack.includes(element),
       covered: layer !== null && stack.some((node) => layer.contains(node)),
@@ -211,13 +267,13 @@ function readControls(actionable) {
       host === null
         ? null
         : {
-          box: boxOf(host),
-          place: host.getAttribute('data-place'),
-          visibility: getComputedStyle(host).visibility,
-          inert: host.inert === true,
-          region: host.getAttribute('data-shell-region'),
-          toasts: host.querySelectorAll('[data-notices-part="toast"]').length,
-        },
+            box: boxOf(host),
+            place: host.getAttribute('data-place'),
+            visibility: getComputedStyle(host).visibility,
+            inert: host.inert === true,
+            region: host.getAttribute('data-shell-region'),
+            toasts: host.querySelectorAll('[data-notices-part="toast"]').length,
+          },
     viewport: [width, height],
   };
 }
@@ -238,7 +294,8 @@ function describeFocus() {
 
 /** What the layer drew: how many toasts, and each one's words, severity, role and buttons (the words a changed toast draws from `data-text` are read from there). */
 function facts() {
-  const words = (element) => (element?.getAttribute('data-text') ?? element?.textContent ?? '').trim();
+  const words = (element) =>
+    (element?.getAttribute('data-text') ?? element?.textContent ?? '').trim();
   const toasts = [...document.querySelectorAll('[data-notices-part="toast"]')];
   const host = document.querySelector('[data-notices-part="host"]');
   return {
@@ -247,89 +304,181 @@ function facts() {
     titles: toasts.map((toast) => words(toast.querySelector('[data-notices-part="title"]'))),
     messages: toasts.map((toast) => {
       const message = toast.querySelector('[data-notices-part="message"]');
-      return message === null ? null : (message.querySelector('[data-text]')?.getAttribute('data-text') ?? message.textContent.trim());
+      return message === null
+        ? null
+        : (message.querySelector('[data-text]')?.getAttribute('data-text') ??
+            message.textContent.trim());
     }),
     severities: toasts.map((toast) => toast.getAttribute('data-severity')),
-    glyphs: toasts.map((toast) => toast.querySelector('[data-notices-part="glyph"] svg')?.getAttribute('data-ov-glyph') ?? null),
+    glyphs: toasts.map(
+      (toast) =>
+        toast.querySelector('[data-notices-part="glyph"] svg')?.getAttribute('data-ov-glyph') ??
+        null,
+    ),
     roles: toasts.map((toast) => toast.getAttribute('role')),
     sticky: toasts.map((toast) => toast.hasAttribute('data-sticky')),
     labels: toasts.map((toast) => toast.getAttribute('aria-label')),
-    actions: toasts.map((toast) => [...toast.querySelectorAll('[data-notices-part="actions"] button')].map((button) => button.textContent.trim())),
+    actions: toasts.map((toast) =>
+      [...toast.querySelectorAll('[data-notices-part="actions"] button')].map((button) =>
+        button.textContent.trim(),
+      ),
+    ),
   };
 }
 
 /** The records the probe raises (the fixture's store is `window.__notices`; a producer is made for a source, as a plugin's is). The words of the first three are the mock's scenes' (notices-targets.mjs). */
 const RAISE = {
   info: () => {
-    window.__notices.forSource('p1').notify({ title: 'Connection added', detail: 'prod-east is ready to use.', severity: 'info', initiator: 'system' });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Connection added',
+        detail: 'prod-east is ready to use.',
+        severity: 'info',
+        initiator: 'system',
+      });
   },
   failure: () => {
-    window.__notices.forSource('p1').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'user',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'user',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
   },
   cap: () => {
     ['info', 'success', 'warning', 'error', 'info'].forEach((severity, index) => {
-      window.__notices.forSource(`p${index + 1}`).notify({ title: `Notice ${index + 1}`, severity, initiator: 'system' });
+      window.__notices
+        .forSource(`p${index + 1}`)
+        .notify({ title: `Notice ${index + 1}`, severity, initiator: 'system' });
     });
   },
   // A failure the user caused and an info toast: the two roles, and what an axe run is made of.
   both: () => {
-    window.__notices.forSource('p1').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'user',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
-    window.__notices.forSource('p2').notify({ title: 'Connection added', detail: 'prod-east is ready to use.', severity: 'info', initiator: 'system' });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'user',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Connection added',
+        detail: 'prod-east is ready to use.',
+        severity: 'info',
+        initiator: 'system',
+      });
   },
   // Two toasts that stay until the user acts (a failure with its Retry, a warning with an action), for the scenes that run on the platform's own timers: no toast of them closes by itself while a loaded machine is slow.
   pair: () => {
-    window.__notices.forSource('p1').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'user',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
-    window.__notices.forSource('p2').notify({ title: 'Signed out', detail: 'Sign in again to continue.', severity: 'warning', initiator: 'system', actions: [{ id: 'in', label: 'Sign in', run: () => undefined }] });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'user',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Signed out',
+        detail: 'Sign in again to continue.',
+        severity: 'warning',
+        initiator: 'system',
+        actions: [{ id: 'in', label: 'Sign in', run: () => undefined }],
+      });
   },
   // Three toasts that stay, each with a button: as tall as a stack gets without a summary (274 px).
   three: () => {
-    window.__notices.forSource('p1').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'user',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
-    window.__notices.forSource('p2').notify({ title: 'Signed out', detail: 'Sign in again to continue.', severity: 'warning', initiator: 'system', actions: [{ id: 'in', label: 'Sign in', run: () => undefined }] });
-    window.__notices.forSource('p3').notify({ title: 'Quota almost used', detail: 'Free up space to keep saving.', severity: 'warning', initiator: 'system', actions: [{ id: 'free', label: 'Free up space', run: () => undefined }] });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'user',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Signed out',
+        detail: 'Sign in again to continue.',
+        severity: 'warning',
+        initiator: 'system',
+        actions: [{ id: 'in', label: 'Sign in', run: () => undefined }],
+      });
+    window.__notices
+      .forSource('p3')
+      .notify({
+        title: 'Quota almost used',
+        detail: 'Free up space to keep saving.',
+        severity: 'warning',
+        initiator: 'system',
+        actions: [{ id: 'free', label: 'Free up space', run: () => undefined }],
+      });
   },
   // A success, an error with its Retry and a warning with an action: the glyphs and the buttons of three severities in one stack (the nine themes' axe run reads it).
   kinds: () => {
-    window.__notices.forSource('p1').notify({ title: 'Snapshot created', detail: 'It is ready to restore.', severity: 'success', initiator: 'system' });
-    window.__notices.forSource('p2').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'user',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
-    window.__notices.forSource('p3').notify({ title: 'Signed out', detail: 'Sign in again to continue.', severity: 'warning', initiator: 'system', actions: [{ id: 'in', label: 'Sign in', run: () => undefined }] });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Snapshot created',
+        detail: 'It is ready to restore.',
+        severity: 'success',
+        initiator: 'system',
+      });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'user',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
+    window.__notices
+      .forSource('p3')
+      .notify({
+        title: 'Signed out',
+        detail: 'Sign in again to continue.',
+        severity: 'warning',
+        initiator: 'system',
+        actions: [{ id: 'in', label: 'Sign in', run: () => undefined }],
+      });
   },
   // Five errors from five sources: the stack at the cap (the summary and the two newest) that stays.
   errors: () => {
-    for (let index = 1; index <= 5; index += 1) window.__notices.forSource(`p${index}`).notify({ title: `Notice ${index}`, severity: 'error', initiator: 'system' });
+    for (let index = 1; index <= 5; index += 1)
+      window.__notices
+        .forSource(`p${index}`)
+        .notify({ title: `Notice ${index}`, severity: 'error', initiator: 'system' });
   },
   // Fifty notices from fifty sources in one tick.
   burst: () => {
-    for (let index = 1; index <= 50; index += 1) window.__notices.forSource(`p${index}`).notify({ title: `Notice ${index}`, severity: 'info', initiator: 'system' });
+    for (let index = 1; index <= 50; index += 1)
+      window.__notices
+        .forSource(`p${index}`)
+        .notify({ title: `Notice ${index}`, severity: 'info', initiator: 'system' });
   },
 };
 
@@ -344,7 +493,8 @@ const RAISE = {
 const OPEN_BOUND_MS = { chromium: 21, webkit: 57 };
 /** The busy loop of the negative control `centre-slow-open`, in ms: not less than the bound of either engine, so that the control fails the assertion it is named for on any machine, a laptop included. */
 const SLOW_OPEN_MS = 60;
-if (SLOW_OPEN_MS < Math.max(...Object.values(OPEN_BOUND_MS))) throw new Error('the busy loop of centre-slow-open must be at least the bound of the open');
+if (SLOW_OPEN_MS < Math.max(...Object.values(OPEN_BOUND_MS)))
+  throw new Error('the busy loop of centre-slow-open must be at least the bound of the open');
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The negative controls: one perturbation of one measured value, made in the page (a stylesheet, or a script that runs before the page's own and watches for what it perturbs). The probe must see it. With NEGATIVE_CONTROL
@@ -359,7 +509,8 @@ const PERTURBATIONS = {
           for (const node of record.addedNodes) {
             if (!(node instanceof Element)) continue;
             for (const toast of [node, ...node.querySelectorAll('[role="alert"]')]) {
-              if (toast.matches('[data-notices-part="toast"][role="alert"]')) toast.setAttribute('role', 'status');
+              if (toast.matches('[data-notices-part="toast"][role="alert"]'))
+                toast.setAttribute('role', 'status');
             }
           }
         }
@@ -385,7 +536,10 @@ const PERTURBATIONS = {
         for (const record of records) {
           for (const node of record.addedNodes) {
             if (!(node instanceof Element)) continue;
-            for (const toast of node.matches('[data-notices-part="toast"]') ? [node] : node.querySelectorAll('[data-notices-part="toast"]')) toast.focus();
+            for (const toast of node.matches('[data-notices-part="toast"]')
+              ? [node]
+              : node.querySelectorAll('[data-notices-part="toast"]'))
+              toast.focus();
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -399,7 +553,11 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.addedNodes) {
-            if (node instanceof Element && (node.matches('[data-severity="error"]') || node.querySelector('[data-severity="error"]') !== null)) {
+            if (
+              node instanceof Element &&
+              (node.matches('[data-severity="error"]') ||
+                node.querySelector('[data-severity="error"]') !== null)
+            ) {
               window.__clock?.scheduler.setTimeout(() => window.__notices.dismissToasts(), 8000);
             }
           }
@@ -416,7 +574,11 @@ const PERTURBATIONS = {
       document.addEventListener(
         'pointerover',
         (event) => {
-          if (event.target instanceof Element && event.target.closest('[data-notices-part="toast"]') !== null) event.stopPropagation();
+          if (
+            event.target instanceof Element &&
+            event.target.closest('[data-notices-part="toast"]') !== null
+          )
+            event.stopPropagation();
         },
         true,
       );
@@ -435,14 +597,20 @@ const PERTURBATIONS = {
     }),
     sections: ['lifetime'],
     parts: ['gone'],
-    expected: /^lifetime [^:]* gone: the clocks are still held after the toast under the pointer was removed/,
+    expected:
+      /^lifetime [^:]* gone: the clocks are still held after the toast under the pointer was removed/,
   },
   // A modal that is open and does not hold the stack: the host's wiring is undone as soon as the palette opens.
   'modal-leaks': {
     init: script(() => {
       new MutationObserver(() => {
         if (document.querySelector('dialog[open]') !== null) window.__notices?.hold('modal', false);
-      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+      }).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['open'],
+      });
     }),
     sections: ['lifetime'],
     parts: ['modal'],
@@ -454,7 +622,8 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.removedNodes) {
-            if (node instanceof Element && node.matches('[data-notices-part="host"]')) window.setTimeout(() => undefined, 600000);
+            if (node instanceof Element && node.matches('[data-notices-part="host"]'))
+              window.setTimeout(() => undefined, 600000);
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -490,8 +659,16 @@ const PERTURBATIONS = {
   'yield-stop': {
     init: script(() => {
       new MutationObserver(() => {
-        for (const host of document.querySelectorAll('[data-notices-part="host"][data-place="yield"]')) host.setAttribute('data-shell-region', 'toasts');
-      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-place'] });
+        for (const host of document.querySelectorAll(
+          '[data-notices-part="host"][data-place="yield"]',
+        ))
+          host.setAttribute('data-shell-region', 'toasts');
+      }).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-place'],
+      });
     }),
     sections: ['placement'],
     scenes: ['yield'],
@@ -502,7 +679,13 @@ const PERTURBATIONS = {
     init: script(() => {
       new MutationObserver((records) => {
         for (const record of records) {
-          if (record.target instanceof Element && record.target.closest('[data-notices-part="toast"]') !== null) record.target.append(document.createTextNode(` ${record.target.getAttribute('data-text') ?? ''}`));
+          if (
+            record.target instanceof Element &&
+            record.target.closest('[data-notices-part="toast"]') !== null
+          )
+            record.target.append(
+              document.createTextNode(` ${record.target.getAttribute('data-text') ?? ''}`),
+            );
         }
       }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-text'] });
     }),
@@ -514,7 +697,8 @@ const PERTURBATIONS = {
     init: script(() => {
       new MutationObserver(() => {
         const layer = document.querySelector('[data-notices-part="layer"]');
-        if (layer?.parentElement && layer.parentElement.firstElementChild !== layer) layer.parentElement.prepend(layer);
+        if (layer?.parentElement && layer.parentElement.firstElementChild !== layer)
+          layer.parentElement.prepend(layer);
       }).observe(document, { subtree: true, childList: true });
     }),
     sections: ['keyboard'],
@@ -526,7 +710,13 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.removedNodes) {
-            if (node instanceof Element && (node.matches('[data-notices-part="toast"]') || node.querySelector('[data-notices-part="toast"]') !== null) && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            if (
+              node instanceof Element &&
+              (node.matches('[data-notices-part="toast"]') ||
+                node.querySelector('[data-notices-part="toast"]') !== null) &&
+              document.activeElement instanceof HTMLElement
+            )
+              document.activeElement.blur();
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -539,9 +729,15 @@ const PERTURBATIONS = {
   'yield-expires': {
     init: script(() => {
       const release = () => {
-        if (document.querySelector('[data-notices-part="host"][data-place="yield"]') !== null) window.__notices?.hold('yield', false);
+        if (document.querySelector('[data-notices-part="host"][data-place="yield"]') !== null)
+          window.__notices?.hold('yield', false);
       };
-      new MutationObserver(release).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-place'] });
+      new MutationObserver(release).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-place'],
+      });
       window.setInterval(release, 10);
     }),
     sections: ['lifetime'],
@@ -552,9 +748,19 @@ const PERTURBATIONS = {
   'yield-drops-focus': {
     init: script(() => {
       const drop = () => {
-        if (document.querySelector('[data-notices-part="host"][data-place="yield"]') !== null && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
+        if (
+          document.querySelector('[data-notices-part="host"][data-place="yield"]') !== null &&
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement !== document.body
+        )
+          document.activeElement.blur();
       };
-      new MutationObserver(() => queueMicrotask(drop)).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-place'] });
+      new MutationObserver(() => queueMicrotask(drop)).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-place'],
+      });
       window.setInterval(drop, 10);
     }),
     sections: ['placement'],
@@ -566,9 +772,14 @@ const PERTURBATIONS = {
   'centre-bell-number': {
     init: script(() => {
       const number = () => {
-        for (const dot of document.querySelectorAll('[data-notices-part="bellDot"]')) if (dot.textContent !== '3') dot.textContent = '3';
+        for (const dot of document.querySelectorAll('[data-notices-part="bellDot"]'))
+          if (dot.textContent !== '3') dot.textContent = '3';
       };
-      new MutationObserver(number).observe(document, { subtree: true, childList: true, characterData: true });
+      new MutationObserver(number).observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
     }),
     sections: ['centre'],
     parts: ['geometry'],
@@ -579,7 +790,8 @@ const PERTURBATIONS = {
   'centre-no-name': {
     init: script(() => {
       new MutationObserver(() => {
-        for (const dialog of document.querySelectorAll('[data-notices-part="centre"][aria-label]')) dialog.removeAttribute('aria-label');
+        for (const dialog of document.querySelectorAll('[data-notices-part="centre"][aria-label]'))
+          dialog.removeAttribute('aria-label');
       }).observe(document, { subtree: true, childList: true });
     }),
     sections: ['centre'],
@@ -608,7 +820,12 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.removedNodes) {
-            if (node instanceof Element && node.matches('[data-notices-part="centre"]') && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            if (
+              node instanceof Element &&
+              node.matches('[data-notices-part="centre"]') &&
+              document.activeElement instanceof HTMLElement
+            )
+              document.activeElement.blur();
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -630,9 +847,15 @@ const PERTURBATIONS = {
   'centre-two-stops': {
     init: script(() => {
       const mark = () => {
-        for (const toggle of document.querySelectorAll('[data-notices-part="rowToggle"]')) if (toggle.getAttribute('tabindex') !== '0') toggle.setAttribute('tabindex', '0');
+        for (const toggle of document.querySelectorAll('[data-notices-part="rowToggle"]'))
+          if (toggle.getAttribute('tabindex') !== '0') toggle.setAttribute('tabindex', '0');
       };
-      new MutationObserver(mark).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['tabindex'] });
+      new MutationObserver(mark).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['tabindex'],
+      });
     }),
     sections: ['centre'],
     parts: ['keys'],
@@ -644,14 +867,16 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.removedNodes) {
-            if (node instanceof Element && node.matches('[data-notices-part="centre"]')) document.addEventListener('keydown', function left() {});
+            if (node instanceof Element && node.matches('[data-notices-part="centre"]'))
+              document.addEventListener('keydown', function left() {});
           }
         }
       }).observe(document, { subtree: true, childList: true });
     }),
     sections: ['centre'],
     parts: ['closed'],
-    expected: /^centre closed [^:]*: \d+ registrations on the window or the document that the centre left behind/,
+    expected:
+      /^centre closed [^:]*: \d+ registrations on the window or the document that the centre left behind/,
   },
   // A closed centre that leaves a timer each time it closes.
   'centre-timer-left': {
@@ -659,7 +884,8 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.removedNodes) {
-            if (node instanceof Element && node.matches('[data-notices-part="centre"]')) window.setTimeout(() => undefined, 600000);
+            if (node instanceof Element && node.matches('[data-notices-part="centre"]'))
+              window.setTimeout(() => undefined, 600000);
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -674,8 +900,14 @@ const PERTURBATIONS = {
       new MutationObserver((records) => {
         for (const record of records) {
           for (const node of record.addedNodes) {
-            const row = node instanceof Element ? (node.matches('[data-notices-part="row"]') ? node : node.querySelector('[data-notices-part="row"]')) : null;
-            if (row !== null && row.textContent.includes('Backup finished')) queueMicrotask(() => window.__notices.read(row.getAttribute('data-notices-id')));
+            const row =
+              node instanceof Element
+                ? node.matches('[data-notices-part="row"]')
+                  ? node
+                  : node.querySelector('[data-notices-part="row"]')
+                : null;
+            if (row !== null && row.textContent.includes('Backup finished'))
+              queueMicrotask(() => window.__notices.read(row.getAttribute('data-notices-id')));
           }
         }
       }).observe(document, { subtree: true, childList: true });
@@ -690,7 +922,10 @@ const PERTURBATIONS = {
       document.addEventListener(
         'click',
         (event) => {
-          if (event.target instanceof Element && event.target.closest('[data-notices-part="bell"]') !== null) {
+          if (
+            event.target instanceof Element &&
+            event.target.closest('[data-notices-part="bell"]') !== null
+          ) {
             const end = performance.now() + busy;
             while (performance.now() < end);
           }
@@ -704,24 +939,26 @@ const PERTURBATIONS = {
   },
 };
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 
 /** What a perturbation adds to every page: its stylesheet at DOMContentLoaded, and its script, which runs before the page's own. */
 const controlInit =
   CONTROL === ''
     ? ''
     : [
-      PERTURBATIONS[CONTROL].css === undefined
-        ? ''
-        : `document.addEventListener('DOMContentLoaded', () => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(PERTURBATIONS[CONTROL].css)}; document.head.append(style); });`,
-      PERTURBATIONS[CONTROL].init ?? '',
-    ].join('\n');
+        PERTURBATIONS[CONTROL].css === undefined
+          ? ''
+          : `document.addEventListener('DOMContentLoaded', () => { const style = document.createElement('style'); style.textContent = ${JSON.stringify(PERTURBATIONS[CONTROL].css)}; document.head.append(style); });`,
+        PERTURBATIONS[CONTROL].init ?? '',
+      ].join('\n');
 
 /**
  * The init script of a page: the engine's own hit test first (a perturbation must not blind the probe), then the perturbation (its observers are made before the recorder's, so that they see a mutation first), then what the
  * section installs.
  */
-const initOf = (...scripts) => [script(native), controlInit, ...scripts].filter((text) => text !== '').join('\n');
+const initOf = (...scripts) =>
+  [script(native), controlInit, ...scripts].filter((text) => text !== '').join('\n');
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Opening pages and driving them, the way a person does.
@@ -729,11 +966,14 @@ const fixtureUrl = (origin, query) => `${origin}/shell/probes/notices-fixture.ht
 const isMac = (page) => page.evaluate(() => /mac/i.test(navigator.platform));
 const chordOf = async (page) => ((await isMac(page)) ? 'Meta+k' : 'Control+k');
 // WebKit on macOS skips buttons with Tab (Alt+Tab reaches them: the window's own setting, which the native app turns on, N22); everywhere else Tab reaches every control.
-const tabKey = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+const tabKey = (engine) =>
+  engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
 /** A fresh page on the fixture. `font: false` leaves the fonts alone, for the sections that count the timers a page runs (the settling of a font is itself a timer). */
 async function scenePage(browser, origin, viewport, query, { init = [], font = true } = {}) {
-  const opened = await open(browser, fixtureUrl(origin, query), viewport, { init: initOf(...init) });
+  const opened = await open(browser, fixtureUrl(origin, query), viewport, {
+    init: initOf(...init),
+  });
   if (font) {
     await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
     await sleep(200);
@@ -748,18 +988,24 @@ const settle = async (page) => {
   await advance(page, 16);
   await sleep(80);
 };
-const toastCount = (page) => page.evaluate(() => document.querySelectorAll('[data-notices-part="toast"]').length);
-const hostCount = (page) => page.evaluate(() => document.querySelectorAll('[data-notices-part="host"]').length);
+const toastCount = (page) =>
+  page.evaluate(() => document.querySelectorAll('[data-notices-part="toast"]').length);
+const hostCount = (page) =>
+  page.evaluate(() => document.querySelectorAll('[data-notices-part="host"]').length);
 const waitStack = (page, toasts, timeout = WAIT) =>
-  page.waitForFunction((count) => document.querySelectorAll('[data-notices-part="toast"]').length === count, toasts, { timeout }).then(
-    () => true,
-    () => false,
-  );
+  page
+    .waitForFunction(
+      (count) => document.querySelectorAll('[data-notices-part="toast"]').length === count,
+      toasts,
+      { timeout },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
 const pageErrors = (where, errors) => {
   for (const error of errors) fail(`errors ${where}`, error);
 };
-
-
 
 const SCENES = { info: 'case=clock', failure: 'case=clock', cap: 'case=clock&centre=1' };
 /**
@@ -768,11 +1014,34 @@ const SCENES = { info: 'case=clock', failure: 'case=clock', cap: 'case=clock&cen
  * cannot say so (a glyph's colour is on its paths and the svg's own `color` is the same for every glyph), so the glyphs are pinned here.
  */
 const WANT = {
-  info: { place: null, summary: [false], titles: ['Connection added'], messages: ['prod-east is ready to use.'], severities: ['info'], glyphs: ['status-info'], actions: [[]] },
-  failure: { place: null, summary: [false], titles: ['Timed out'], messages: ['The cluster did not complete the request in time.'], severities: ['error'], glyphs: ['status-error'], actions: [['Retry']] },
-  cap: { place: null, summary: [true, false, false], titles: ['3 more notifications', 'Notice 4', 'Notice 5'], messages: [null, null, null], severities: ['warning', 'error', 'info'], glyphs: ['status-warning', 'status-error', 'status-info'], actions: [['Show'], [], []] },
+  info: {
+    place: null,
+    summary: [false],
+    titles: ['Connection added'],
+    messages: ['prod-east is ready to use.'],
+    severities: ['info'],
+    glyphs: ['status-info'],
+    actions: [[]],
+  },
+  failure: {
+    place: null,
+    summary: [false],
+    titles: ['Timed out'],
+    messages: ['The cluster did not complete the request in time.'],
+    severities: ['error'],
+    glyphs: ['status-error'],
+    actions: [['Retry']],
+  },
+  cap: {
+    place: null,
+    summary: [true, false, false],
+    titles: ['3 more notifications', 'Notice 4', 'Notice 5'],
+    messages: [null, null, null],
+    severities: ['warning', 'error', 'info'],
+    glyphs: ['status-warning', 'status-error', 'status-info'],
+    actions: [['Show'], [], []],
+  },
 };
-
 
 async function geometry(browser, engine, viewportName, viewport, origin, only) {
   for (const scene of only ?? Object.keys(SCENES)) {
@@ -787,26 +1056,54 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     const drew = await page.evaluate(facts);
     const want = WANT[scene];
     for (const key of Object.keys(want)) {
-      if (JSON.stringify(drew[key]) !== JSON.stringify(want[key])) fail(`geometry ${where}`, `the scene did not draw what it says: ${key} ${JSON.stringify(drew[key])}, wanted ${JSON.stringify(want[key])}`);
+      if (JSON.stringify(drew[key]) !== JSON.stringify(want[key]))
+        fail(
+          `geometry ${where}`,
+          `the scene did not draw what it says: ${key} ${JSON.stringify(drew[key])}, wanted ${JSON.stringify(want[key])}`,
+        );
     }
 
     pageErrors(where, errors);
-    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-${scene}-${engine}-${viewportName}.png`) });
+    if (SHOTS)
+      await page.screenshot({
+        path: path.join(SHOTS, `toast-${scene}-${engine}-${viewportName}.png`),
+      });
     await context.close();
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // What a screen reader finds: axe on the toast layer's part of the DOM (the layer, with the stack in it, and the window's two live regions).
-const AXE_CONTEXT = { include: [['[data-notices-part="layer"]'], ['[data-notices-part="live"]'], ['[data-notices-part="alert"]']] };
+const AXE_CONTEXT = {
+  include: [
+    ['[data-notices-part="layer"]'],
+    ['[data-notices-part="live"]'],
+    ['[data-notices-part="alert"]'],
+  ],
+};
 /** The nine themes the host persists (packages/kit/src/generated/tokenNames.ts `THEMES`; `high-contrast-dark`, not the mock's `hc-dark`). */
-const THEMES = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
+const THEMES = [
+  'void',
+  'dark',
+  'light',
+  'obsidian',
+  'carbon',
+  'solarized-dark',
+  'solarized-light',
+  'high-contrast-dark',
+  'high-contrast-light',
+];
 
 async function axeOf(page, axe, context = AXE_CONTEXT) {
   if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
   return page.evaluate(async (context) => {
     const result = await window.axe.run(context, { resultTypes: ['violations'] });
-    return result.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, first: v.nodes[0]?.html.slice(0, 140) }));
+    return result.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.length,
+      first: v.nodes[0]?.html.slice(0, 140),
+    }));
   }, context);
 }
 
@@ -820,11 +1117,16 @@ async function a11y(browser, engine, viewportName, viewport, origin, axe) {
     const { page, context, errors } = await scenePage(browser, origin, viewport, query);
     await page.evaluate(raise);
     await settle(page);
-    if (!(await waitStack(page, toasts))) fail(`a11y ${where} ${label}`, `the stack of ${toasts} toasts was not drawn`);
+    if (!(await waitStack(page, toasts)))
+      fail(`a11y ${where} ${label}`, `the stack of ${toasts} toasts was not drawn`);
     await sleep(300);
     const violations = await axeOf(page, axe);
     found[label] = violations;
-    for (const violation of violations) fail(`a11y ${where} ${label}`, `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`);
+    for (const violation of violations)
+      fail(
+        `a11y ${where} ${label}`,
+        `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`,
+      );
     pageErrors(`${where} ${label}`, errors);
     await context.close();
   }
@@ -834,13 +1136,21 @@ async function a11y(browser, engine, viewportName, viewport, origin, axe) {
     const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=clock');
     await page.evaluate(RAISE.kinds);
     await settle(page);
-    if (!(await waitStack(page, 3))) fail(`a11y ${where} themes`, 'the stack of 3 toasts was not drawn');
+    if (!(await waitStack(page, 3)))
+      fail(`a11y ${where} themes`, 'the stack of 3 toasts was not drawn');
     for (const theme of THEMES) {
-      await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), theme);
+      await page.evaluate(
+        (id) => document.documentElement.setAttribute('data-ov-theme', id),
+        theme,
+      );
       await sleep(200);
       const violations = await axeOf(page, axe);
       found[`theme ${theme}`] = violations;
-      for (const violation of violations) fail(`a11y ${where} theme ${theme}`, `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`);
+      for (const violation of violations)
+        fail(
+          `a11y ${where} theme ${theme}`,
+          `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`,
+        );
     }
 
     pageErrors(`${where} themes`, errors);
@@ -854,7 +1164,9 @@ async function a11y(browser, engine, viewportName, viewport, origin, axe) {
 // What a person does with the keyboard, with real key presses, on the platform's own timers (every toast here stays until the user acts).
 /** Presses F6 (or `key`) from nothing until the first stop comes round again: the stops in order. */
 async function cycle(page, key = 'F6') {
-  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.evaluate(
+    () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+  );
   const stops = [];
   for (let press = 0; press < 12; press += 1) {
     await page.keyboard.press(key);
@@ -881,45 +1193,86 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await waitStack(page, 1);
   await sleep(300);
   let now = await focus();
-  if (now.fixture !== 'page-control') fail(`keyboard ${where}`, `a toast took the focus when it appeared: the control that had it was left for ${JSON.stringify(now)}`);
-  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  if (now.fixture !== 'page-control')
+    fail(
+      `keyboard ${where}`,
+      `a toast took the focus when it appeared: the control that had it was left for ${JSON.stringify(now)}`,
+    );
+  await page.evaluate(
+    () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+  );
   await page.evaluate(() => {
-    window.__notices.forSource('p2').notify({ title: 'Signed out', detail: 'Sign in again to continue.', severity: 'warning', initiator: 'system', actions: [{ id: 'in', label: 'Sign in', run: () => undefined }] });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Signed out',
+        detail: 'Sign in again to continue.',
+        severity: 'warning',
+        initiator: 'system',
+        actions: [{ id: 'in', label: 'Sign in', run: () => undefined }],
+      });
   });
   await waitStack(page, 2);
   await sleep(300);
   now = await focus();
-  if (now.tag !== 'BODY') fail(`keyboard ${where}`, `a toast took the focus when it appeared: with nothing focused the focus went to ${JSON.stringify(now)}`);
-  const landmark = await page.evaluate(() => ({ regions: document.querySelectorAll('[role="region"][aria-label="Notifications"]').length, stops: document.querySelectorAll('[data-shell-region="toasts"]').length }));
-  if (landmark.regions !== 1 || landmark.stops !== 1) fail(`keyboard ${where}`, `a stack of toasts is ${landmark.regions} landmarks and ${landmark.stops} F6 stops, wanted one of each: ${JSON.stringify(landmark)}`);
+  if (now.tag !== 'BODY')
+    fail(
+      `keyboard ${where}`,
+      `a toast took the focus when it appeared: with nothing focused the focus went to ${JSON.stringify(now)}`,
+    );
+  const landmark = await page.evaluate(() => ({
+    regions: document.querySelectorAll('[role="region"][aria-label="Notifications"]').length,
+    stops: document.querySelectorAll('[data-shell-region="toasts"]').length,
+  }));
+  if (landmark.regions !== 1 || landmark.stops !== 1)
+    fail(
+      `keyboard ${where}`,
+      `a stack of toasts is ${landmark.regions} landmarks and ${landmark.stops} F6 stops, wanted one of each: ${JSON.stringify(landmark)}`,
+    );
 
   // F6 cycles the regions in reading order and the toasts are the last stop, whether the panel is open or not; the first toast is the stop, and Shift+F6 from the first region goes to it. One finding says all of that.
   const closed = await cycle(page);
   const regionsClosed = closed.map((stop) => stop.region);
   notes.f6 = regionsClosed;
   const order = [];
-  if (regionsClosed.at(-1) !== 'toasts' || regionsClosed.filter((region) => region === 'toasts').length !== 1 || regionsClosed.length < 4) order.push(`the order is ${regionsClosed.join(' > ')}`);
-  if (closed.at(-1)?.first !== true) order.push(`the stop of the toasts is not the first toast: ${JSON.stringify(closed.at(-1))}`);
+  if (
+    regionsClosed.at(-1) !== 'toasts' ||
+    regionsClosed.filter((region) => region === 'toasts').length !== 1 ||
+    regionsClosed.length < 4
+  )
+    order.push(`the order is ${regionsClosed.join(' > ')}`);
+  if (closed.at(-1)?.first !== true)
+    order.push(`the stop of the toasts is not the first toast: ${JSON.stringify(closed.at(-1))}`);
   await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
   await sleep(300);
   const regionsOpen = (await cycle(page)).map((stop) => stop.region);
   notes.f6Panel = regionsOpen;
-  if (regionsOpen.at(-1) !== 'toasts' || regionsOpen.at(-2) !== 'panel') order.push(`with the panel open the order is ${regionsOpen.join(' > ')}`);
+  if (regionsOpen.at(-1) !== 'toasts' || regionsOpen.at(-2) !== 'panel')
+    order.push(`with the panel open the order is ${regionsOpen.join(' > ')}`);
   await page.evaluate(() => window.__panel.hide());
   await sleep(300);
   await cycle(page);
   await page.keyboard.press('Shift+F6');
   await sleep(60);
   now = await focus();
-  if (now.region !== 'toasts') order.push(`Shift+F6 from the first region went to ${JSON.stringify(now.region)}`);
-  if (order.length > 0) fail(`keyboard ${where}`, `F6 did not reach the toasts last, once, as the first toast (${order.join('; ')})`);
+  if (now.region !== 'toasts')
+    order.push(`Shift+F6 from the first region went to ${JSON.stringify(now.region)}`);
+  if (order.length > 0)
+    fail(
+      `keyboard ${where}`,
+      `F6 did not reach the toasts last, once, as the first toast (${order.join('; ')})`,
+    );
 
   // From the toast: Tab goes to its action button and then to its dismiss control (A14).
   await control.focus();
   await page.keyboard.press('F6');
   await sleep(80);
   now = await focus();
-  if (!now.first) fail(`keyboard ${where}`, `F6 from the page did not reach the first toast: ${JSON.stringify(now)}`);
+  if (!now.first)
+    fail(
+      `keyboard ${where}`,
+      `F6 from the page did not reach the first toast: ${JSON.stringify(now)}`,
+    );
   const tabbed = [];
   for (let press = 0; press < 2; press += 1) {
     await page.keyboard.press(TAB);
@@ -928,7 +1281,11 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   }
 
   notes.tab = tabbed;
-  if (tabbed[0] !== 'Retry' || tabbed[1] !== 'Dismiss: Timed out') fail(`keyboard ${where}`, `Tab from the toast went to ${JSON.stringify(tabbed)}, wanted its action button (Retry) and then its dismiss control (Dismiss: Timed out)`);
+  if (tabbed[0] !== 'Retry' || tabbed[1] !== 'Dismiss: Timed out')
+    fail(
+      `keyboard ${where}`,
+      `Tab from the toast went to ${JSON.stringify(tabbed)}, wanted its action button (Retry) and then its dismiss control (Dismiss: Timed out)`,
+    );
 
   // Escape closes the focused toast, and the focus goes back to the control it came from: with a toast left, and with the last one.
   await control.focus();
@@ -938,10 +1295,17 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await sleep(300);
   now = await focus();
   const left = await page.evaluate(facts);
-  if (left.labels.join('|') !== 'Warning: Signed out') fail(`keyboard ${where}`, `Escape in the first toast did not close it, and only it: ${JSON.stringify(left.labels)}`);
+  if (left.labels.join('|') !== 'Warning: Signed out')
+    fail(
+      `keyboard ${where}`,
+      `Escape in the first toast did not close it, and only it: ${JSON.stringify(left.labels)}`,
+    );
   if (now.fixture !== 'page-control') {
     // What follows needs the focus where it was: the scene stops at its first finding.
-    fail(`keyboard ${where}`, `Escape in a toast did not give the focus back to the control it came from: ${JSON.stringify(now)}`);
+    fail(
+      `keyboard ${where}`,
+      `Escape in a toast did not give the focus back to the control it came from: ${JSON.stringify(now)}`,
+    );
     report.keyboard[where] = notes;
     pageErrors(where, errors);
     await context.close();
@@ -953,7 +1317,11 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Escape');
   await sleep(300);
   now = await focus();
-  if (now.fixture !== 'page-control') fail(`keyboard ${where}`, `Escape in the last toast did not give the focus back to the control it came from: ${JSON.stringify(now)}`);
+  if (now.fixture !== 'page-control')
+    fail(
+      `keyboard ${where}`,
+      `Escape in the last toast did not give the focus back to the control it came from: ${JSON.stringify(now)}`,
+    );
 
   // A closed stack leaves no landmark, no F6 stop and no host; the layer stays, and is still a polite live region.
   const empty = await page.evaluate(() => {
@@ -968,10 +1336,22 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
     };
   });
   notes.empty = empty;
-  if (empty.hosts !== 0 || empty.regions !== 0 || empty.stops !== 0 || empty.toasts !== 0) fail(`keyboard ${where}`, `a stack with no toast left a host, a landmark or an F6 stop: ${JSON.stringify(empty)}`);
-  if (empty.layers !== 1 || empty.live !== 'polite') fail(`keyboard ${where}`, `the layer did not stay, a polite live region, when the stack was empty: ${JSON.stringify(empty)}`);
+  if (empty.hosts !== 0 || empty.regions !== 0 || empty.stops !== 0 || empty.toasts !== 0)
+    fail(
+      `keyboard ${where}`,
+      `a stack with no toast left a host, a landmark or an F6 stop: ${JSON.stringify(empty)}`,
+    );
+  if (empty.layers !== 1 || empty.live !== 'polite')
+    fail(
+      `keyboard ${where}`,
+      `the layer did not stay, a polite live region, when the stack was empty: ${JSON.stringify(empty)}`,
+    );
   const afterEmpty = await cycle(page);
-  if (afterEmpty.some((stop) => stop.region === 'toasts')) fail(`keyboard ${where}`, `F6 reached the toasts with none drawn: ${afterEmpty.map((stop) => stop.region).join(' > ')}`);
+  if (afterEmpty.some((stop) => stop.region === 'toasts'))
+    fail(
+      `keyboard ${where}`,
+      `F6 reached the toasts with none drawn: ${afterEmpty.map((stop) => stop.region).join(' > ')}`,
+    );
 
   report.keyboard[where] = notes;
   pageErrors(where, errors);
@@ -1002,63 +1382,82 @@ async function lifetime(browser, engine, viewportName, viewport, origin, only) {
   // An info toast closes after 8000 ms, and is there at 7999.
   await part('timed', async (page) => {
     await page.evaluate(RAISE.info);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} timed`, 'the info toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} timed`, 'the info toast was not drawn');
     await advance(page, 7999);
     await sleep(80);
-    if ((await toastCount(page)) !== 1) return fail(`lifetime ${where} timed`, 'the info toast was gone at 7999 ms');
+    if ((await toastCount(page)) !== 1)
+      return fail(`lifetime ${where} timed`, 'the info toast was gone at 7999 ms');
     await advance(page, 1);
-    if (!(await waitStack(page, 0, 3000))) fail(`lifetime ${where} timed`, 'the info toast was still there at 8000 ms');
+    if (!(await waitStack(page, 0, 3000)))
+      fail(`lifetime ${where} timed`, 'the info toast was still there at 8000 ms');
   });
 
   // A failure stays: it is there after 60 s, and says it is sticky.
   await part('sticky', async (page) => {
     await page.evaluate(RAISE.failure);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} sticky`, 'the failure toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} sticky`, 'the failure toast was not drawn');
     await advance(page, 60000);
     await sleep(120);
     const drew = await page.evaluate(facts);
-    if (drew.titles.length !== 1) fail(`lifetime ${where} sticky`, `the failure toast was gone after 60 s: ${JSON.stringify(drew.titles)}`);
-    else if (!drew.sticky[0]) fail(`lifetime ${where} sticky`, 'the failure toast is not marked sticky (data-sticky)');
+    if (drew.titles.length !== 1)
+      fail(
+        `lifetime ${where} sticky`,
+        `the failure toast was gone after 60 s: ${JSON.stringify(drew.titles)}`,
+      );
+    else if (!drew.sticky[0])
+      fail(`lifetime ${where} sticky`, 'the failure toast is not marked sticky (data-sticky)');
   });
 
   // The pointer over a toast stops the clock; when it leaves the toast has at least 2 s more.
   await part('pointer', async (page) => {
     await page.evaluate(RAISE.info);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} pointer`, 'the info toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} pointer`, 'the info toast was not drawn');
     await advance(page, 7500);
     const box = await page.locator('[data-notices-part="toast"]').first().boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
     await sleep(200);
     await advance(page, 20000);
     await sleep(120);
-    if ((await toastCount(page)) !== 1) return fail(`lifetime ${where} pointer`, 'the toast closed while the pointer was over it');
+    if ((await toastCount(page)) !== 1)
+      return fail(`lifetime ${where} pointer`, 'the toast closed while the pointer was over it');
     await page.mouse.move(1, 1, { steps: 3 });
     // The layer asks, 120 ms after the pointer left, whether a toast is under it: the hold is let go then.
     await sleep(500);
     await advance(page, 1999);
     await sleep(120);
-    if ((await toastCount(page)) !== 1) fail(`lifetime ${where} pointer`, 'the toast had less than 2 s after the pointer left');
+    if ((await toastCount(page)) !== 1)
+      fail(`lifetime ${where} pointer`, 'the toast had less than 2 s after the pointer left');
     await advance(page, 8000);
-    if (!(await waitStack(page, 0, 3000))) fail(`lifetime ${where} pointer`, 'the toast did not close after the pointer left');
+    if (!(await waitStack(page, 0, 3000)))
+      fail(`lifetime ${where} pointer`, 'the toast did not close after the pointer left');
   });
 
   // The focus in a toast stops the clock the same way.
   await part('focus', async (page) => {
     await page.evaluate(RAISE.info);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} focus`, 'the info toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} focus`, 'the info toast was not drawn');
     await advance(page, 7500);
     await page.locator('[data-notices-part="toast"] [data-notices-part="dismiss"]').first().focus();
     await sleep(120);
     await advance(page, 20000);
     await sleep(120);
-    if ((await toastCount(page)) !== 1) return fail(`lifetime ${where} focus`, 'the toast closed while the focus was in it');
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    if ((await toastCount(page)) !== 1)
+      return fail(`lifetime ${where} focus`, 'the toast closed while the focus was in it');
+    await page.evaluate(
+      () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+    );
     await sleep(120);
     await advance(page, 1999);
     await sleep(120);
-    if ((await toastCount(page)) !== 1) fail(`lifetime ${where} focus`, 'the toast had less than 2 s after the focus left');
+    if ((await toastCount(page)) !== 1)
+      fail(`lifetime ${where} focus`, 'the toast had less than 2 s after the focus left');
     await advance(page, 8000);
-    if (!(await waitStack(page, 0, 3000))) fail(`lifetime ${where} focus`, 'the toast did not close after the focus left');
+    if (!(await waitStack(page, 0, 3000)))
+      fail(`lifetime ${where} focus`, 'the toast did not close after the focus left');
   });
 
   // A toast that is removed under the pointer, or that has the focus, while others stay lets go of the clocks: the engine sends no `pointerout` for a node that is gone, so the layer asks the page again, after it draws, whether a toast
@@ -1067,34 +1466,51 @@ async function lifetime(browser, engine, viewportName, viewport, origin, only) {
     const paused = () => page.evaluate(() => window.__notices.getSnapshot().toasts.paused);
     const raise = (title) =>
       page.evaluate((text) => {
-        window.__notices.forSource(`p-${text}`).notify({ title: text, severity: 'info', initiator: 'system' });
+        window.__notices
+          .forSource(`p-${text}`)
+          .notify({ title: text, severity: 'info', initiator: 'system' });
       }, title);
-    const dismissFirst = () => page.evaluate(() => window.__notices.dismiss(window.__notices.getSnapshot().toasts.items[0].id));
+    const dismissFirst = () =>
+      page.evaluate(() =>
+        window.__notices.dismiss(window.__notices.getSnapshot().toasts.items[0].id),
+      );
     await raise('First');
     await raise('Second');
     await settle(page);
-    if (!(await waitStack(page, 2))) return fail(`lifetime ${where} gone`, 'the two toasts were not drawn');
+    if (!(await waitStack(page, 2)))
+      return fail(`lifetime ${where} gone`, 'the two toasts were not drawn');
     const box = await page.locator('[data-notices-part="toast"]').first().boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
     await sleep(200);
-    if (!(await paused())) return fail(`lifetime ${where} gone`, 'the pointer over a toast did not hold the clocks');
+    if (!(await paused()))
+      return fail(`lifetime ${where} gone`, 'the pointer over a toast did not hold the clocks');
     await dismissFirst();
     await settle(page);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} gone`, 'the toast under the pointer was not removed');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} gone`, 'the toast under the pointer was not removed');
     await sleep(500);
-    if (await paused()) return fail(`lifetime ${where} gone`, 'the clocks are still held after the toast under the pointer was removed');
+    if (await paused())
+      return fail(
+        `lifetime ${where} gone`,
+        'the clocks are still held after the toast under the pointer was removed',
+      );
     await page.mouse.move(1, 1, { steps: 2 });
     await raise('Third');
     await settle(page);
     await waitStack(page, 2);
     await page.locator('[data-notices-part="toast"] [data-notices-part="dismiss"]').first().focus();
     await sleep(200);
-    if (!(await paused())) return fail(`lifetime ${where} gone`, 'the focus in a toast did not hold the clocks');
+    if (!(await paused()))
+      return fail(`lifetime ${where} gone`, 'the focus in a toast did not hold the clocks');
     await dismissFirst();
     await settle(page);
     await waitStack(page, 1);
     await sleep(300);
-    if (await paused()) fail(`lifetime ${where} gone`, 'the clocks are still held after the toast that had the focus was removed');
+    if (await paused())
+      fail(
+        `lifetime ${where} gone`,
+        'the clocks are still held after the toast that had the focus was removed',
+      );
   });
 
   // A stack that has no room is hidden and nobody can read it, so the clocks wait for it (the lead's ruling, "never lose a message unseen"); when it is home again each toast has what it had left, and at least 2 s. A probe-only
@@ -1103,59 +1519,120 @@ async function lifetime(browser, engine, viewportName, viewport, origin, only) {
     const paused = () => page.evaluate(() => window.__notices.getSnapshot().toasts.paused);
     const listed = () => page.evaluate(() => window.__notices.getSnapshot().toasts.items.length);
     const placeIs = (wanted) =>
-      page.waitForFunction((place) => (document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ?? null) === place, wanted, { timeout: WAIT }).then(
-        () => true,
-        () => false,
-      );
+      page
+        .waitForFunction(
+          (place) =>
+            (document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ??
+              null) === place,
+          wanted,
+          { timeout: WAIT },
+        )
+        .then(
+          () => true,
+          () => false,
+        );
     await page.evaluate(RAISE.info);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} yield`, 'the info toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} yield`, 'the info toast was not drawn');
     await advance(page, 3000);
-    await page.evaluate(addControls, [{ label: 'probe: the whole window', left: 0, top: 0, width: viewport.width, height: viewport.height, cover: true }]);
-    if (!(await placeIs('yield'))) return fail(`lifetime ${where} yield`, 'the stack did not yield with a control over the whole window');
+    await page.evaluate(addControls, [
+      {
+        label: 'probe: the whole window',
+        left: 0,
+        top: 0,
+        width: viewport.width,
+        height: viewport.height,
+        cover: true,
+      },
+    ]);
+    if (!(await placeIs('yield')))
+      return fail(
+        `lifetime ${where} yield`,
+        'the stack did not yield with a control over the whole window',
+      );
     await sleep(200);
     const held = await paused();
     await advance(page, 20000);
     await sleep(120);
     const hidden = { paused: held, inTheDom: await toastCount(page), inTheModel: await listed() };
     notes.yield = hidden;
-    if (!hidden.paused || hidden.inTheDom !== 1 || hidden.inTheModel !== 1) return fail(`lifetime ${where} yield`, `the clocks did not wait while the stack had no room: ${JSON.stringify(hidden)}, wanted the clocks paused and the toast in the DOM and in the model's list after 20 s hidden`);
+    if (!hidden.paused || hidden.inTheDom !== 1 || hidden.inTheModel !== 1)
+      return fail(
+        `lifetime ${where} yield`,
+        `the clocks did not wait while the stack had no room: ${JSON.stringify(hidden)}, wanted the clocks paused and the toast in the DOM and in the model's list after 20 s hidden`,
+      );
     await page.evaluate(() => document.querySelector('[data-probe-holder]')?.remove());
-    if (!(await placeIs(null))) return fail(`lifetime ${where} yield`, 'the stack did not come home when the control over the whole window left');
+    if (!(await placeIs(null)))
+      return fail(
+        `lifetime ${where} yield`,
+        'the stack did not come home when the control over the whole window left',
+      );
     await sleep(250);
-    if (await paused()) return fail(`lifetime ${where} yield`, 'the clocks are still held after the stack came home');
+    if (await paused())
+      return fail(`lifetime ${where} yield`, 'the clocks are still held after the stack came home');
     await advance(page, 4990);
     await sleep(120);
-    if ((await toastCount(page)) !== 1) return fail(`lifetime ${where} yield`, 'the toast had less than the 5 s it had left (3 s of its 8 were gone when the stack yielded) after the stack came home');
+    if ((await toastCount(page)) !== 1)
+      return fail(
+        `lifetime ${where} yield`,
+        'the toast had less than the 5 s it had left (3 s of its 8 were gone when the stack yielded) after the stack came home',
+      );
     await advance(page, 20);
-    if (!(await waitStack(page, 0, 3000))) fail(`lifetime ${where} yield`, 'the toast was still there 5 s after the stack came home: it had only 5 s left');
+    if (!(await waitStack(page, 0, 3000)))
+      fail(
+        `lifetime ${where} yield`,
+        'the toast was still there 5 s after the stack came home: it had only 5 s left',
+      );
   });
 
   // A modal (the palette) takes the stack away, and brings it back when it closes, with at least 2 s more; a toast raised while it is open waits for it, and is drawn with the one that was there.
   await part('modal', async (page) => {
     await page.evaluate(RAISE.info);
-    if (!(await waitStack(page, 1))) return fail(`lifetime ${where} modal`, 'the info toast was not drawn');
+    if (!(await waitStack(page, 1)))
+      return fail(`lifetime ${where} modal`, 'the info toast was not drawn');
     await advance(page, 7500);
     await page.keyboard.press(await chordOf(page));
     await page.waitForSelector('dialog[open]', { timeout: WAIT });
     await settle(page);
-    const during = await page.evaluate(() => ({ hosts: document.querySelectorAll('[data-notices-part="host"]').length, toasts: document.querySelectorAll('[data-notices-part="toast"]').length, layers: document.querySelectorAll('[data-notices-part="layer"]').length }));
+    const during = await page.evaluate(() => ({
+      hosts: document.querySelectorAll('[data-notices-part="host"]').length,
+      toasts: document.querySelectorAll('[data-notices-part="toast"]').length,
+      layers: document.querySelectorAll('[data-notices-part="layer"]').length,
+    }));
     notes.modal = during;
-    if (during.hosts !== 0 || during.toasts !== 0) return fail(`lifetime ${where} modal`, `the stack was drawn while the palette was open: ${JSON.stringify(during)}`);
-    if (during.layers !== 1) return fail(`lifetime ${where} modal`, `the layer was not there while the palette was open: ${JSON.stringify(during)}`);
+    if (during.hosts !== 0 || during.toasts !== 0)
+      return fail(
+        `lifetime ${where} modal`,
+        `the stack was drawn while the palette was open: ${JSON.stringify(during)}`,
+      );
+    if (during.layers !== 1)
+      return fail(
+        `lifetime ${where} modal`,
+        `the layer was not there while the palette was open: ${JSON.stringify(during)}`,
+      );
     await advance(page, 20000);
     await sleep(120);
     await page.evaluate(RAISE.failure);
     await settle(page);
-    if ((await toastCount(page)) !== 0) return fail(`lifetime ${where} modal`, 'a toast raised while the palette was open was drawn');
+    if ((await toastCount(page)) !== 0)
+      return fail(`lifetime ${where} modal`, 'a toast raised while the palette was open was drawn');
     await page.keyboard.press('Escape');
     await page.waitForSelector('dialog[open]', { state: 'detached', timeout: WAIT });
     await sleep(200);
     await advance(page, 1999);
-    if (!(await waitStack(page, 2, 3000))) return fail(`lifetime ${where} modal`, 'the stack did not come back, with the toast raised meanwhile and at least 2 s, when the palette closed');
+    if (!(await waitStack(page, 2, 3000)))
+      return fail(
+        `lifetime ${where} modal`,
+        'the stack did not come back, with the toast raised meanwhile and at least 2 s, when the palette closed',
+      );
     await advance(page, 8000);
     await sleep(200);
     const left = await toastCount(page);
-    if (left !== 1) fail(`lifetime ${where} modal`, `after the palette closed the info toast should have closed and the failure stayed: ${left} toasts left, wanted 1`);
+    if (left !== 1)
+      fail(
+        `lifetime ${where} modal`,
+        `after the palette closed the info toast should have closed and the failure stayed: ${left} toasts left, wanted 1`,
+      );
   });
 
   report.lifetime[where] = notes;
@@ -1165,23 +1642,62 @@ async function lifetime(browser, engine, viewportName, viewport, origin, only) {
 // What is told, from the DOM: the recorder (above) is installed before the page's own scripts run, on a clock the probe drives.
 async function announce(browser, engine, viewportName, viewport, origin) {
   const where = `${engine} ${viewportName}`;
-  const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=clock', { init: [script(recorder)] });
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=clock', {
+    init: [script(recorder)],
+  });
   const told = () => page.evaluate(() => window.__told.slice());
 
   // The layer and the window's two live regions are in the DOM before the first notice, empty, and tell nothing by existing.
   const regions = await page.evaluate(() => {
     const read = (part) => {
       const element = document.querySelector(`[data-notices-part="${part}"]`);
-      return element === null ? null : { live: element.getAttribute('aria-live'), atomic: element.getAttribute('aria-atomic'), role: element.getAttribute('role'), text: element.textContent };
+      return element === null
+        ? null
+        : {
+            live: element.getAttribute('aria-live'),
+            atomic: element.getAttribute('aria-atomic'),
+            role: element.getAttribute('role'),
+            text: element.textContent,
+          };
     };
-    return { layer: read('layer'), polite: read('live'), assertive: read('alert'), host: document.querySelector('[data-notices-part="host"]') !== null };
+    return {
+      layer: read('layer'),
+      polite: read('live'),
+      assertive: read('alert'),
+      host: document.querySelector('[data-notices-part="host"]') !== null,
+    };
   });
   const { layer, polite, assertive } = regions;
-  if (layer === null || layer.live !== 'polite' || layer.atomic !== 'false' || layer.role !== null) fail(`announce ${where}`, `the layer is not a polite live region before the first notice (aria-live, aria-atomic false, no role): ${JSON.stringify(layer)}`);
-  if (layer !== null && (layer.text !== '' || regions.host)) fail(`announce ${where}`, `the layer is not empty before the first notice: ${JSON.stringify(regions)}`);
-  if (polite === null || polite.live !== 'polite' || polite.role !== null || polite.text !== '') fail(`announce ${where}`, `the window's polite live region is not there, empty, with aria-live and no role, before the first notice: ${JSON.stringify(polite)}`);
-  if (assertive === null || assertive.live !== 'assertive' || assertive.role !== null || assertive.text !== '') fail(`announce ${where}`, `the window's assertive live region is not there, empty, with aria-live and no role, before the first notice: ${JSON.stringify(assertive)}`);
-  if ((await told()).length !== 0) fail(`announce ${where}`, `something was told before the first notice: ${JSON.stringify(await told())}`);
+  if (layer === null || layer.live !== 'polite' || layer.atomic !== 'false' || layer.role !== null)
+    fail(
+      `announce ${where}`,
+      `the layer is not a polite live region before the first notice (aria-live, aria-atomic false, no role): ${JSON.stringify(layer)}`,
+    );
+  if (layer !== null && (layer.text !== '' || regions.host))
+    fail(
+      `announce ${where}`,
+      `the layer is not empty before the first notice: ${JSON.stringify(regions)}`,
+    );
+  if (polite === null || polite.live !== 'polite' || polite.role !== null || polite.text !== '')
+    fail(
+      `announce ${where}`,
+      `the window's polite live region is not there, empty, with aria-live and no role, before the first notice: ${JSON.stringify(polite)}`,
+    );
+  if (
+    assertive === null ||
+    assertive.live !== 'assertive' ||
+    assertive.role !== null ||
+    assertive.text !== ''
+  )
+    fail(
+      `announce ${where}`,
+      `the window's assertive live region is not there, empty, with aria-live and no role, before the first notice: ${JSON.stringify(assertive)}`,
+    );
+  if ((await told()).length !== 0)
+    fail(
+      `announce ${where}`,
+      `something was told before the first notice: ${JSON.stringify(await told())}`,
+    );
 
   // A failure the user caused is told assertively, once, with its severity word first.
   await page.evaluate(RAISE.failure);
@@ -1191,19 +1707,38 @@ async function announce(browser, engine, viewportName, viewport, origin) {
   let all = await told();
   const first = all.filter((entry) => entry.text.startsWith('Error: Timed out'));
   const roles = (await page.evaluate(facts)).roles;
-  if (first.length !== 1 || first[0].kind !== 'assertive' || roles.join() !== 'alert') fail(`announce ${where}`, `the failure toast was not announced assertively, once, as role=alert (${roles.join()}): ${JSON.stringify(all)}`);
+  if (first.length !== 1 || first[0].kind !== 'assertive' || roles.join() !== 'alert')
+    fail(
+      `announce ${where}`,
+      `the failure toast was not announced assertively, once, as role=alert (${roles.join()}): ${JSON.stringify(all)}`,
+    );
 
   // An info toast is told politely, once.
   await page.evaluate(() => {
-    window.__notices.forSource('p2').notify({ title: 'Connection added', detail: 'prod-east is ready to use.', severity: 'info', initiator: 'system' });
+    window.__notices
+      .forSource('p2')
+      .notify({
+        title: 'Connection added',
+        detail: 'prod-east is ready to use.',
+        severity: 'info',
+        initiator: 'system',
+      });
   });
   await settle(page);
   await waitStack(page, 2);
   await sleep(200);
   all = await told();
   const second = all.filter((entry) => entry.text.startsWith('Info: Connection added'));
-  if (second.length !== 1 || second[0].kind !== 'polite') fail(`announce ${where}`, `the info toast was not announced politely, once: ${JSON.stringify(all)}`);
-  if (all.length !== 2) fail(`announce ${where}`, `a failure and an info toast made ${all.length} announcements, wanted 2: ${JSON.stringify(all)}`);
+  if (second.length !== 1 || second[0].kind !== 'polite')
+    fail(
+      `announce ${where}`,
+      `the info toast was not announced politely, once: ${JSON.stringify(all)}`,
+    );
+  if (all.length !== 2)
+    fail(
+      `announce ${where}`,
+      `a failure and an info toast made ${all.length} announcements, wanted 2: ${JSON.stringify(all)}`,
+    );
 
   // The failure again folds into the toast that is there ("Timed out 2 times"): the words change, and nothing is told again.
   const before = (await told()).length;
@@ -1212,9 +1747,19 @@ async function announce(browser, engine, viewportName, viewport, origin) {
   await sleep(300);
   const folded = await page.evaluate(facts);
   const after = await told();
-  if (!folded.labels.includes('Error: Timed out 2 times')) fail(`announce ${where}`, `the repeat of the failure did not fold into the toast that was there: ${JSON.stringify(folded.labels)}`);
-  if (after.length !== before) fail(`announce ${where}`, `the repeat that folded into a toast was told again (${after.length - before} new): ${JSON.stringify(after.slice(before))}`);
-  report.announce[where] = { told: after.map((entry) => `${entry.kind} ${entry.via}: ${entry.text}`) };
+  if (!folded.labels.includes('Error: Timed out 2 times'))
+    fail(
+      `announce ${where}`,
+      `the repeat of the failure did not fold into the toast that was there: ${JSON.stringify(folded.labels)}`,
+    );
+  if (after.length !== before)
+    fail(
+      `announce ${where}`,
+      `the repeat that folded into a toast was told again (${after.length - before} new): ${JSON.stringify(after.slice(before))}`,
+    );
+  report.announce[where] = {
+    told: after.map((entry) => `${entry.kind} ${entry.via}: ${entry.text}`),
+  };
   pageErrors(where, errors);
   await context.close();
 }
@@ -1237,7 +1782,11 @@ const rectsOf = (page) =>
       if (layer?.contains(element)) continue;
       const box = element.getBoundingClientRect();
       serial += 1;
-      out[`${serial} ${(element.getAttribute('aria-label') ?? element.textContent ?? element.tagName).trim().slice(0, 30)}`] = [box.x, box.y, box.width, box.height].map((value) => Math.round(value * 100) / 100).join(',');
+      out[
+        `${serial} ${(element.getAttribute('aria-label') ?? element.textContent ?? element.tagName).trim().slice(0, 30)}`
+      ] = [box.x, box.y, box.width, box.height]
+        .map((value) => Math.round(value * 100) / 100)
+        .join(',');
     }
 
     return out;
@@ -1260,7 +1809,8 @@ async function perf(browser, engine, viewportName, viewport, production, develop
       fail(`perf ${where} ${name}`, `the scene did not run: ${firstLine(error)}`);
     } finally {
       if (opened !== undefined) {
-        for (const message of opened.errors) fail(`perf ${where} ${name}`, `page error: ${message}`);
+        for (const message of opened.errors)
+          fail(`perf ${where} ${name}`, `page error: ${message}`);
         await opened.context.close();
       }
     }
@@ -1268,49 +1818,104 @@ async function perf(browser, engine, viewportName, viewport, production, develop
 
   // 1. Fifty notices raised in one tick (production): the stack shows the cap, and nothing under the layer moves while it comes, stays and goes. The page's controls are read before and after; the sampler watches every region of the
   //    window at every frame; Chromium's layout-shift observer adds what the engine measures (WebKit has none, which the report says).
-  await section('burst', production.origin, 'case=real', { init: [`window.__probeFrames = 1200; ${SAMPLER}`] }, async (page) => {
-    await sleep(600);
-    const start = await page.evaluate(() => ({
-      frames: window.__probe.frames,
-      layoutShift: window.__probe.layoutShift,
-      // The harness reads 0 where the engine has no layout-shift observer: that 0 is not a measurement.
-      observed: typeof PerformanceObserver !== 'undefined' && (PerformanceObserver.supportedEntryTypes ?? []).includes('layout-shift'),
-    }));
-    const rects = await rectsOf(page);
-    await page.evaluate(RAISE.burst);
-    const drew = await waitStack(page, 3);
-    await sleep(600);
-    const stack = await page.evaluate(facts);
-    if (!drew || stack.summary.join() !== 'true,false,false' || stack.titles.join('|') !== '48 more notifications|Notice 49|Notice 50') fail(`perf ${where} burst`, `50 notices raised in one tick did not show the cap (the summary and the two newest): ${JSON.stringify(stack.titles)}`);
-    const during = await rectsOf(page);
-    await page.evaluate(() => window.__notices.dismissToasts());
-    await waitStack(page, 0);
-    await sleep(600);
-    const after = await rectsOf(page);
-    const probe = await page.evaluate(() => ({ ...window.__probe }));
-    const moves = probe.moves.filter((move) => move.frame > start.frames);
-    const gone = probe.gone.filter((entry) => entry.frame > start.frames);
-    const layoutShift = start.observed && probe.layoutShift !== null ? round(probe.layoutShift - (start.layoutShift ?? 0)) : null;
-    const moved = (then) => Object.keys(rects).filter((name) => then[name] !== rects[name]);
-    const movedDuring = moved(during);
-    const movedAfter = moved(after);
-    result.burst = {
-      toasts: stack.titles.length,
-      controls: Object.keys(rects).length,
-      moves: moves.length,
-      layoutShift,
-      layoutShiftObserved: start.observed,
-      measured: start.observed ? 'the controls\' rects and the engine\'s layout-shift observer' : 'the controls\' rects only: this engine has no layout-shift observer',
-      frames: probe.frames,
-    };
-    if (Object.keys(rects).length < 10) fail(`perf ${where} burst`, `only ${Object.keys(rects).length} controls were read: the page's controls were not found`);
-    if (movedDuring.length > 0) fail(`perf ${where} burst`, `a control moved when the stack appeared: ${movedDuring.slice(0, 3).map((name) => `${name} ${rects[name]} -> ${during[name]}`).join('; ')}`);
-    if (movedAfter.length > 0) fail(`perf ${where} burst`, `a control moved after the stack came and went: ${movedAfter.slice(0, 3).map((name) => `${name} ${rects[name]} -> ${after[name]}`).join('; ')}`);
-    if (probe.frames >= 1200) fail(`perf ${where} burst`, "the sampler stopped at its 1200 frames before the end of the scene: the last of it was not watched");
-    if (moves.length > 0) fail(`perf ${where} burst`, `${moves.length} regions of the window moved: ${JSON.stringify(moves.slice(0, 4))}`);
-    if (gone.length > 0) fail(`perf ${where} burst`, `${gone.length} regions left the DOM: ${JSON.stringify(gone.slice(0, 4))}`);
-    if (layoutShift !== null && layoutShift !== 0) fail(`perf ${where} burst`, `layout shift ${layoutShift} while the stack came and went (sources: ${JSON.stringify(probe.shiftSources.slice(0, 6))})`);
-  });
+  await section(
+    'burst',
+    production.origin,
+    'case=real',
+    { init: [`window.__probeFrames = 1200; ${SAMPLER}`] },
+    async (page) => {
+      await sleep(600);
+      const start = await page.evaluate(() => ({
+        frames: window.__probe.frames,
+        layoutShift: window.__probe.layoutShift,
+        // The harness reads 0 where the engine has no layout-shift observer: that 0 is not a measurement.
+        observed:
+          typeof PerformanceObserver !== 'undefined' &&
+          (PerformanceObserver.supportedEntryTypes ?? []).includes('layout-shift'),
+      }));
+      const rects = await rectsOf(page);
+      await page.evaluate(RAISE.burst);
+      const drew = await waitStack(page, 3);
+      await sleep(600);
+      const stack = await page.evaluate(facts);
+      if (
+        !drew ||
+        stack.summary.join() !== 'true,false,false' ||
+        stack.titles.join('|') !== '48 more notifications|Notice 49|Notice 50'
+      )
+        fail(
+          `perf ${where} burst`,
+          `50 notices raised in one tick did not show the cap (the summary and the two newest): ${JSON.stringify(stack.titles)}`,
+        );
+      const during = await rectsOf(page);
+      await page.evaluate(() => window.__notices.dismissToasts());
+      await waitStack(page, 0);
+      await sleep(600);
+      const after = await rectsOf(page);
+      const probe = await page.evaluate(() => ({ ...window.__probe }));
+      const moves = probe.moves.filter((move) => move.frame > start.frames);
+      const gone = probe.gone.filter((entry) => entry.frame > start.frames);
+      const layoutShift =
+        start.observed && probe.layoutShift !== null
+          ? round(probe.layoutShift - (start.layoutShift ?? 0))
+          : null;
+      const moved = (then) => Object.keys(rects).filter((name) => then[name] !== rects[name]);
+      const movedDuring = moved(during);
+      const movedAfter = moved(after);
+      result.burst = {
+        toasts: stack.titles.length,
+        controls: Object.keys(rects).length,
+        moves: moves.length,
+        layoutShift,
+        layoutShiftObserved: start.observed,
+        measured: start.observed
+          ? "the controls' rects and the engine's layout-shift observer"
+          : "the controls' rects only: this engine has no layout-shift observer",
+        frames: probe.frames,
+      };
+      if (Object.keys(rects).length < 10)
+        fail(
+          `perf ${where} burst`,
+          `only ${Object.keys(rects).length} controls were read: the page's controls were not found`,
+        );
+      if (movedDuring.length > 0)
+        fail(
+          `perf ${where} burst`,
+          `a control moved when the stack appeared: ${movedDuring
+            .slice(0, 3)
+            .map((name) => `${name} ${rects[name]} -> ${during[name]}`)
+            .join('; ')}`,
+        );
+      if (movedAfter.length > 0)
+        fail(
+          `perf ${where} burst`,
+          `a control moved after the stack came and went: ${movedAfter
+            .slice(0, 3)
+            .map((name) => `${name} ${rects[name]} -> ${after[name]}`)
+            .join('; ')}`,
+        );
+      if (probe.frames >= 1200)
+        fail(
+          `perf ${where} burst`,
+          'the sampler stopped at its 1200 frames before the end of the scene: the last of it was not watched',
+        );
+      if (moves.length > 0)
+        fail(
+          `perf ${where} burst`,
+          `${moves.length} regions of the window moved: ${JSON.stringify(moves.slice(0, 4))}`,
+        );
+      if (gone.length > 0)
+        fail(
+          `perf ${where} burst`,
+          `${gone.length} regions left the DOM: ${JSON.stringify(gone.slice(0, 4))}`,
+        );
+      if (layoutShift !== null && layoutShift !== 0)
+        fail(
+          `perf ${where} burst`,
+          `layout shift ${layoutShift} while the stack came and went (sources: ${JSON.stringify(probe.shiftSources.slice(0, 6))})`,
+        );
+    },
+  );
 
   // 2. The commits (development build): the burst costs at most one for each time the model told the view, and the model tells it twice at most (the first change at once, the rest at the end of the frame).
   if (wants('commits')) {
@@ -1329,20 +1934,37 @@ async function perf(browser, engine, viewportName, viewport, production, develop
         await page.evaluate(RAISE.burst);
         const drew = await waitStack(page, 3);
         await sleep(600);
-        const counted = await page.evaluate((from) => ({ commits: window.__commits.length - from, flushes: window.__flushes }), before);
+        const counted = await page.evaluate(
+          (from) => ({ commits: window.__commits.length - from, flushes: window.__flushes }),
+          before,
+        );
         result.commits = counted;
         if (!drew) fail(`perf ${where} commits`, 'the cap was not drawn after the burst');
-        if (counted.commits < 1) fail(`perf ${where} commits`, 'the burst made no commit the profiler saw: the development build is not reporting commits');
-        if (counted.flushes > 2) fail(`perf ${where} commits`, `the model told the view ${counted.flushes} times for 50 notices raised in one tick, wanted 2 at most`);
-        if (counted.commits > counted.flushes) fail(`perf ${where} commits`, `50 notices raised in one tick made ${counted.commits} commits for ${counted.flushes} times the model told the view, wanted at most one for each`);
+        if (counted.commits < 1)
+          fail(
+            `perf ${where} commits`,
+            'the burst made no commit the profiler saw: the development build is not reporting commits',
+          );
+        if (counted.flushes > 2)
+          fail(
+            `perf ${where} commits`,
+            `the model told the view ${counted.flushes} times for 50 notices raised in one tick, wanted 2 at most`,
+          );
+        if (counted.commits > counted.flushes)
+          fail(
+            `perf ${where} commits`,
+            `50 notices raised in one tick made ${counted.commits} commits for ${counted.flushes} times the model told the view, wanted at most one for each`,
+          );
       });
     }
   }
 
   // 3. An empty stack holds nothing: what the page holds and has outstanding, before the first toast and after the stack is empty again, and what runs meanwhile. Fonts are left alone (their settling is a timer).
   const kinds = ['timeouts', 'intervals', 'frames', 'idles'];
-  const outstanding = (snapshot) => Object.fromEntries(kinds.map((kind) => [kind, snapshot[kind].length]));
-  const describe = (entry) => `#${entry.id} ${entry.delay} ms ${entry.stack === '' ? '(no stack)' : entry.stack.slice(0, 200)}`;
+  const outstanding = (snapshot) =>
+    Object.fromEntries(kinds.map((kind) => [kind, snapshot[kind].length]));
+  const describe = (entry) =>
+    `#${entry.id} ${entry.delay} ms ${entry.stack === '' ? '(no stack)' : entry.stack.slice(0, 200)}`;
   const idle = async (page) => {
     const start = await page.evaluate(() => window.__watch.now());
     const ranBefore = await page.evaluate(() => window.__watch.ran().count);
@@ -1352,73 +1974,166 @@ async function perf(browser, engine, viewportName, viewport, production, develop
   };
   const held = (snapshot) => new Map(snapshot.held.map((entry) => [entry.key, entry]));
   const show = (entry) => `${entry.key} ${entry.source}`;
-  const takeAll = (page) => page.evaluate(() => ({ ...window.__watch.snapshot(), observers: window.__observers() }));
+  const takeAll = (page) =>
+    page.evaluate(() => ({ ...window.__watch.snapshot(), observers: window.__observers() }));
   /** The comparison of the page before the first toast with the page after the stack is empty again: what is held, what is outstanding, what runs. `label` names the way the stack was emptied. */
   async function compareEmpty(label, base, quiet, whileOpen, after, quietAfter, pending) {
     const [before, left] = [held(base), held(after)];
     const added = [...left.values()].filter((entry) => !before.has(entry.key));
     const removed = [...before.values()].filter((entry) => !left.has(entry.key));
-    if (added.length > 0) fail(`perf ${where} empty`, `${added.length} registrations on the window or the document that the stack left behind (${label}): ${added.map(show).join('; ')}`);
-    if (removed.length > 0) fail(`perf ${where} empty`, `${removed.length} registrations on the window or the document that were there before the first toast and are gone (${label}): ${removed.map(show).join('; ')}`);
-    if (after.observers.join() !== base.observers.join()) fail(`perf ${where} empty`, `observers held after the stack was empty (${label}): ${after.observers.join(', ')}; before the first toast: ${base.observers.join(', ')}`);
+    if (added.length > 0)
+      fail(
+        `perf ${where} empty`,
+        `${added.length} registrations on the window or the document that the stack left behind (${label}): ${added.map(show).join('; ')}`,
+      );
+    if (removed.length > 0)
+      fail(
+        `perf ${where} empty`,
+        `${removed.length} registrations on the window or the document that were there before the first toast and are gone (${label}): ${removed.map(show).join('; ')}`,
+      );
+    if (after.observers.join() !== base.observers.join())
+      fail(
+        `perf ${where} empty`,
+        `observers held after the stack was empty (${label}): ${after.observers.join(', ')}; before the first toast: ${base.observers.join(', ')}`,
+      );
     const [now, was] = [outstanding(after), outstanding(base)];
-    const idsBefore = new Set(kinds.flatMap((kind) => base[kind].map((entry) => `${kind}:${entry.id}`)));
-    const started = kinds.flatMap((kind) => after[kind].filter((entry) => !idsBefore.has(`${kind}:${entry.id}`)).map((entry) => ({ kind, ...entry })));
+    const idsBefore = new Set(
+      kinds.flatMap((kind) => base[kind].map((entry) => `${kind}:${entry.id}`)),
+    );
+    const started = kinds.flatMap((kind) =>
+      after[kind]
+        .filter((entry) => !idsBefore.has(`${kind}:${entry.id}`))
+        .map((entry) => ({ kind, ...entry })),
+    );
     for (const kind of kinds) {
-      if (now[kind] > was[kind]) fail(`perf ${where} empty`, `${now[kind]} ${kind} outstanding after the stack was empty, ${was[kind]} before the first toast (${label}): ${started.filter((entry) => entry.kind === kind).map(describe).join('; ')}`);
+      if (now[kind] > was[kind])
+        fail(
+          `perf ${where} empty`,
+          `${now[kind]} ${kind} outstanding after the stack was empty, ${was[kind]} before the first toast (${label}): ${started
+            .filter((entry) => entry.kind === kind)
+            .map(describe)
+            .join('; ')}`,
+        );
     }
 
-    if (quiet.count !== 0) fail(`perf ${where} empty`, `${quiet.count} timer or frame callbacks ran in ${IDLE} ms before the first toast: ${quiet.log.slice(0, 4).map(describe).join('; ')}`);
-    if (quietAfter.count !== 0) fail(`perf ${where} empty`, `${quietAfter.count} timer or frame callbacks ran in ${IDLE} ms after the stack was empty (${label}): ${quietAfter.log.slice(0, 4).map(describe).join('; ')}`);
-    if (pending !== undefined && pending !== 0) fail(`perf ${where} empty`, `${pending} timers of the model are pending after the stack was empty (${label})`);
+    if (quiet.count !== 0)
+      fail(
+        `perf ${where} empty`,
+        `${quiet.count} timer or frame callbacks ran in ${IDLE} ms before the first toast: ${quiet.log.slice(0, 4).map(describe).join('; ')}`,
+      );
+    if (quietAfter.count !== 0)
+      fail(
+        `perf ${where} empty`,
+        `${quietAfter.count} timer or frame callbacks ran in ${IDLE} ms after the stack was empty (${label}): ${quietAfter.log.slice(0, 4).map(describe).join('; ')}`,
+      );
+    if (pending !== undefined && pending !== 0)
+      fail(
+        `perf ${where} empty`,
+        `${pending} timers of the model are pending after the stack was empty (${label})`,
+      );
     // The instrumentation is tried on the page: a page that holds nothing must be a page that holds nothing, not wrappers that see nothing.
-    if (whileOpen.held.length <= base.held.length) fail(`perf ${where} empty`, `the instrumentation saw no registration while the stack was open (${label}): it is not wrapping the page's calls`);
-    if (whileOpen.observers.length <= base.observers.length) fail(`perf ${where} empty`, `the instrumentation saw no observer while the stack was open (${label}): it is not wrapping the page's observers`);
-    return { held: base.held.length, heldWhileOpen: whileOpen.held.length, observersWhileOpen: whileOpen.observers, timersWhileOpen: outstanding(whileOpen), timersAfter: now, timersBefore: was, callbacksRanBefore: quiet.count, callbacksRanAfter: quietAfter.count, modelTimersPending: pending ?? null };
+    if (whileOpen.held.length <= base.held.length)
+      fail(
+        `perf ${where} empty`,
+        `the instrumentation saw no registration while the stack was open (${label}): it is not wrapping the page's calls`,
+      );
+    if (whileOpen.observers.length <= base.observers.length)
+      fail(
+        `perf ${where} empty`,
+        `the instrumentation saw no observer while the stack was open (${label}): it is not wrapping the page's observers`,
+      );
+    return {
+      held: base.held.length,
+      heldWhileOpen: whileOpen.held.length,
+      observersWhileOpen: whileOpen.observers,
+      timersWhileOpen: outstanding(whileOpen),
+      timersAfter: now,
+      timersBefore: was,
+      callbacksRanBefore: quiet.count,
+      callbacksRanAfter: quietAfter.count,
+      modelTimersPending: pending ?? null,
+    };
   }
 
   // 3a. Emptied by the user, on the platform's timers (the model's own timer for the info toast is a real one here).
-  await section('empty', production.origin, 'case=real', { init: [script(watch), script(observers)], font: false }, async (page) => {
-    await sleep(800);
-    for (const problem of await page.evaluate(() => window.__watch.selfTest())) fail(`perf ${where} empty`, `the instrumentation is wrong: ${problem}`);
-    const quiet = await idle(page);
-    const base = await takeAll(page);
-    if (base.held.length === 0) fail(`perf ${where} empty`, "the instrumentation saw no registration on the window or the document: it is not wrapping the page's calls");
-    await page.evaluate(RAISE.both);
-    await waitStack(page, 2);
-    await sleep(400);
-    const whileOpen = await takeAll(page);
-    await page.evaluate(() => window.__notices.dismissToasts());
-    await waitStack(page, 0);
-    await sleep(AFTER_CLOSE);
-    const after = await takeAll(page);
-    const quietAfter = await idle(page);
-    result.empty = await compareEmpty('dismissed by the user', base, quiet, whileOpen, after, quietAfter, undefined);
-  });
+  await section(
+    'empty',
+    production.origin,
+    'case=real',
+    { init: [script(watch), script(observers)], font: false },
+    async (page) => {
+      await sleep(800);
+      for (const problem of await page.evaluate(() => window.__watch.selfTest()))
+        fail(`perf ${where} empty`, `the instrumentation is wrong: ${problem}`);
+      const quiet = await idle(page);
+      const base = await takeAll(page);
+      if (base.held.length === 0)
+        fail(
+          `perf ${where} empty`,
+          "the instrumentation saw no registration on the window or the document: it is not wrapping the page's calls",
+        );
+      await page.evaluate(RAISE.both);
+      await waitStack(page, 2);
+      await sleep(400);
+      const whileOpen = await takeAll(page);
+      await page.evaluate(() => window.__notices.dismissToasts());
+      await waitStack(page, 0);
+      await sleep(AFTER_CLOSE);
+      const after = await takeAll(page);
+      const quietAfter = await idle(page);
+      result.empty = await compareEmpty(
+        'dismissed by the user',
+        base,
+        quiet,
+        whileOpen,
+        after,
+        quietAfter,
+        undefined,
+      );
+    },
+  );
 
   // 3b. Emptied by the toasts closing themselves, on the clock the probe drives (its pending timers are the model's own).
-  await section('expiry', production.origin, 'case=clock', { init: [script(watch), script(observers)], font: false }, async (page) => {
-    await sleep(800);
-    const quiet = await idle(page);
-    const base = await takeAll(page);
-    await page.evaluate(RAISE.both);
-    await settle(page);
-    await waitStack(page, 2);
-    await sleep(400);
-    const whileOpen = await takeAll(page);
-    const modelWhileOpen = await page.evaluate(() => window.__clock.pending());
-    if (modelWhileOpen < 1) fail(`perf ${where} empty`, 'the model held no timer while a toast that closes by itself was drawn: the clock the probe drives is not the model\'s');
-    await advance(page, 8000);
-    await sleep(200);
-    await page.evaluate(() => window.__notices.dismissToasts());
-    await settle(page);
-    await waitStack(page, 0);
-    await sleep(AFTER_CLOSE);
-    const after = await takeAll(page);
-    const quietAfter = await idle(page);
-    const pending = await page.evaluate(() => window.__clock.pending());
-    result.expiry = await compareEmpty('closed by themselves and by the user', base, quiet, whileOpen, after, quietAfter, pending);
-  });
+  await section(
+    'expiry',
+    production.origin,
+    'case=clock',
+    { init: [script(watch), script(observers)], font: false },
+    async (page) => {
+      await sleep(800);
+      const quiet = await idle(page);
+      const base = await takeAll(page);
+      await page.evaluate(RAISE.both);
+      await settle(page);
+      await waitStack(page, 2);
+      await sleep(400);
+      const whileOpen = await takeAll(page);
+      const modelWhileOpen = await page.evaluate(() => window.__clock.pending());
+      if (modelWhileOpen < 1)
+        fail(
+          `perf ${where} empty`,
+          "the model held no timer while a toast that closes by itself was drawn: the clock the probe drives is not the model's",
+        );
+      await advance(page, 8000);
+      await sleep(200);
+      await page.evaluate(() => window.__notices.dismissToasts());
+      await settle(page);
+      await waitStack(page, 0);
+      await sleep(AFTER_CLOSE);
+      const after = await takeAll(page);
+      const quietAfter = await idle(page);
+      const pending = await page.evaluate(() => window.__clock.pending());
+      result.expiry = await compareEmpty(
+        'closed by themselves and by the user',
+        base,
+        quiet,
+        whileOpen,
+        after,
+        quietAfter,
+        pending,
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -1467,22 +2182,45 @@ function focusFacts() {
     tag: active?.tagName ?? null,
     label: (active?.getAttribute('aria-label') ?? active?.textContent ?? '').trim().slice(0, 40),
     region: active?.closest('[data-shell-region]')?.getAttribute('data-shell-region') ?? null,
-    part: active?.getAttribute('data-shell-part') ?? active?.getAttribute('data-notices-part') ?? null,
+    part:
+      active?.getAttribute('data-shell-part') ?? active?.getAttribute('data-notices-part') ?? null,
     fixture: active?.getAttribute('data-fixture') ?? null,
     inLayer: active?.closest('[data-notices-part="layer"]') != null,
     first: active != null && active === document.querySelector('[data-notices-part="toast"]'),
-    precedes: active != null && layer !== null && active !== document.body && !active.contains(layer) && (active.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    precedes:
+      active != null &&
+      layer !== null &&
+      active !== document.body &&
+      !active.contains(layer) &&
+      (active.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
   };
 }
 
-const PLACE_STATES = ['closed', 'open', 'cap', 'tall', 'palette', 'near', 'column', 'column-open', 'resize', 'yield', 'yield-focus'];
+const PLACE_STATES = [
+  'closed',
+  'open',
+  'cap',
+  'tall',
+  'palette',
+  'near',
+  'column',
+  'column-open',
+  'resize',
+  'yield',
+  'yield-focus',
+];
 const STATE_NOTES = {
   closed: 'the real shell, panel closed',
   open: 'the real shell, panel open',
   cap: 'the real shell, panel open, the stack at the cap',
-  tall: 'the real shell, panel open, three toasts with buttons: at home the stack would cover the panel\'s Hide button, so it stands beside it',
+  tall: "the real shell, panel open, three toasts with buttons: at home the stack would cover the panel's Hide button, so it stands beside it",
 };
-const STATE_SHOTS = { closed: 'home-closed', open: 'home-open', cap: 'home-cap-open', tall: 'moved-panel' };
+const STATE_SHOTS = {
+  closed: 'home-closed',
+  open: 'home-open',
+  cap: 'home-cap-open',
+  tall: 'moved-panel',
+};
 
 async function placement(browser, engine, viewportName, viewport, origin, only) {
   const where = `${engine} ${viewportName}`;
@@ -1496,7 +2234,8 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
       // A covered control is the hit test's finding, counted once there: the distances are of the controls that are not under a toast.
       for (const control of reached.filter((entry) => !entry.covered)) {
         const gap = distance(got.host.box, control.box);
-        if (nearest === null || gap < nearest.gap) nearest = { label: control.label, gap: round(gap) };
+        if (nearest === null || gap < nearest.gap)
+          nearest = { label: control.label, gap: round(gap) };
       }
     }
 
@@ -1520,7 +2259,17 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
       size: viewportName,
       state,
       place: got.host === null ? 'no stack' : (got.host.place ?? 'home'),
-      box: got.host === null ? '' : [got.host.box[0], got.host.box[1], got.host.box[2] - got.host.box[0], got.host.box[3] - got.host.box[1]].map(round).join(','),
+      box:
+        got.host === null
+          ? ''
+          : [
+              got.host.box[0],
+              got.host.box[1],
+              got.host.box[2] - got.host.box[0],
+              got.host.box[3] - got.host.box[1],
+            ]
+              .map(round)
+              .join(','),
       nearest: got.nearest === null ? '' : `${got.nearest.label} (${got.nearest.gap} px)`,
       controls: got.reached,
       covered: got.covered.length,
@@ -1532,32 +2281,57 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
   /** The rule's three findings for a state with a stack drawn at `place`. */
   const judge = (state, got) => {
     const label = `placement ${where} ${state}`;
-    if (got.covered.length > 0) fail(label, `a toast covers the centre of ${got.covered.length} controls: ${got.covered.slice(0, 4).join(', ')}`);
+    if (got.covered.length > 0)
+      fail(
+        label,
+        `a toast covers the centre of ${got.covered.length} controls: ${got.covered.slice(0, 4).join(', ')}`,
+      );
     const place = got.host?.place ?? null;
     if (got.host !== null && place !== 'yield' && got.nearest !== null) {
       const rule = place === null ? CLEAR.home : CLEAR.moved;
       if (got.nearest.gap < rule - WHOLE) {
-        fail(label, place === null ? `the stack stands at home with a control ${got.nearest.gap} px from it (nearer than ${rule} px): ${got.nearest.label}` : `the stack was moved and stands ${got.nearest.gap} px from ${got.nearest.label} (nearer than ${rule} px)`);
+        fail(
+          label,
+          place === null
+            ? `the stack stands at home with a control ${got.nearest.gap} px from it (nearer than ${rule} px): ${got.nearest.label}`
+            : `the stack was moved and stands ${got.nearest.gap} px from ${got.nearest.label} (nearer than ${rule} px)`,
+        );
       }
     }
   };
   const expectPlace = (state, got, wanted) => {
     const place = got.host === null ? 'no stack' : (got.host.place ?? 'home');
-    if (place !== wanted) fail(`placement ${where} ${state}`, `the stack is ${place}, wanted ${wanted}`);
+    if (place !== wanted)
+      fail(`placement ${where} ${state}`, `the stack is ${place}, wanted ${wanted}`);
   };
 
   for (const state of only ?? PLACE_STATES) {
     const label = `placement ${where} ${state}`;
-    const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=real', { init: [script(recorder)] });
+    const { page, context, errors } = await scenePage(browser, origin, viewport, 'case=real', {
+      init: [script(recorder)],
+    });
     try {
-      if (state === 'open' || state === 'cap' || state === 'tall' || state === 'column-open' || state === 'resize') {
+      if (
+        state === 'open' ||
+        state === 'cap' ||
+        state === 'tall' ||
+        state === 'column-open' ||
+        state === 'resize'
+      ) {
         await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
         await sleep(400);
       }
 
-      await page.evaluate(state === 'cap' ? RAISE.errors : state === 'tall' || state === 'resize' ? RAISE.three : RAISE.pair);
+      await page.evaluate(
+        state === 'cap'
+          ? RAISE.errors
+          : state === 'tall' || state === 'resize'
+            ? RAISE.three
+            : RAISE.pair,
+      );
       const toasts = state === 'cap' || state === 'tall' || state === 'resize' ? 3 : 2;
-      if (!(await waitStack(page, toasts))) fail(label, `the stack of ${toasts} toasts was not drawn`);
+      if (!(await waitStack(page, toasts)))
+        fail(label, `the stack of ${toasts} toasts was not drawn`);
       await sleep(300);
 
       if (state === 'closed' || state === 'open' || state === 'cap' || state === 'tall') {
@@ -1567,22 +2341,39 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
         judge(state, got);
         expectPlace(state, got, state === 'tall' ? 'moved' : 'home');
         rowOf(state, got, STATE_NOTES[state]);
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-${STATE_SHOTS[state]}-${engine}-${viewportName}.png`) });
+        if (SHOTS)
+          await page.screenshot({
+            path: path.join(SHOTS, `toast-${STATE_SHOTS[state]}-${engine}-${viewportName}.png`),
+          });
       } else if (state === 'palette') {
         // The palette is a modal: the model takes the stack away (no host, no toast), and gives it back when the palette closes.
         const home = await stand(page);
         await page.keyboard.press(await chordOf(page));
         await page.waitForSelector('dialog[open]', { timeout: WAIT });
-        const gone = await page.waitForFunction(() => document.querySelector('[data-notices-part="host"]') === null, null, { timeout: 3000 }).then(
-          () => true,
-          () => false,
-        );
+        const gone = await page
+          .waitForFunction(
+            () => document.querySelector('[data-notices-part="host"]') === null,
+            null,
+            { timeout: 3000 },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
         await sleep(300);
-        const during = await page.evaluate(() => ({ hosts: document.querySelectorAll('[data-notices-part="host"]').length, toasts: document.querySelectorAll('[data-notices-part="toast"]').length, layers: document.querySelectorAll('[data-notices-part="layer"]').length }));
-        if (!gone || during.hosts !== 0 || during.toasts !== 0) fail(label, `the stack was drawn while the palette was open: ${JSON.stringify(during)}`);
+        const during = await page.evaluate(() => ({
+          hosts: document.querySelectorAll('[data-notices-part="host"]').length,
+          toasts: document.querySelectorAll('[data-notices-part="toast"]').length,
+          layers: document.querySelectorAll('[data-notices-part="layer"]').length,
+        }));
+        if (!gone || during.hosts !== 0 || during.toasts !== 0)
+          fail(label, `the stack was drawn while the palette was open: ${JSON.stringify(during)}`);
         const palette = await stand(page);
         rowOf(state, palette, 'the palette open: no host, no toast');
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-palette-${engine}-${viewportName}.png`) });
+        if (SHOTS)
+          await page.screenshot({
+            path: path.join(SHOTS, `toast-palette-${engine}-${viewportName}.png`),
+          });
         await page.keyboard.press('Escape');
         await page.waitForSelector('dialog[open]', { state: 'detached', timeout: WAIT });
         const back = await waitStack(page, toasts);
@@ -1590,68 +2381,140 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
         const returned = await stand(page);
         judge('palette closed', returned);
         expectPlace('palette closed', returned, 'home');
-        if (JSON.stringify(returned.host?.box) !== JSON.stringify(home.host?.box)) fail(label, `the stack came back to ${JSON.stringify(returned.host?.box)}, it stood at ${JSON.stringify(home.host?.box)}`);
+        if (JSON.stringify(returned.host?.box) !== JSON.stringify(home.host?.box))
+          fail(
+            label,
+            `the stack came back to ${JSON.stringify(returned.host?.box)}, it stood at ${JSON.stringify(home.host?.box)}`,
+          );
         rowOf('palette closed', returned, 'the palette closed: the stack is back where it was');
       } else if (state === 'near') {
         // A control 2 px from where the stack stands at home: the stack moves for it (nearer than 4 px is a conflict), and no control is nearer to it than 8.
         const home = await stand(page);
-        if (home.host === null || home.layer === null) throw new Error('the stack has no box at home');
+        if (home.host === null || home.layer === null)
+          throw new Error('the stack has no box at home');
         const left = home.layer[0];
         const top = home.layer[3] - (home.host.box[3] - home.host.box[1]);
-        await page.evaluate(addControls, [{ label: 'probe: 2 px from home', left: left - 2 - 28, top: top + 24, width: 28, height: 28 }]);
+        await page.evaluate(addControls, [
+          {
+            label: 'probe: 2 px from home',
+            left: left - 2 - 28,
+            top: top + 24,
+            width: 28,
+            height: 28,
+          },
+        ]);
         const got = await stand(page);
         judge(state, got);
         rowOf(state, got, 'a probe-only button 2 px from the stack at home');
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-moved-near-${engine}-${viewportName}.png`) });
+        if (SHOTS)
+          await page.screenshot({
+            path: path.join(SHOTS, `toast-moved-near-${engine}-${viewportName}.png`),
+          });
       } else if (state === 'column' || state === 'column-open') {
         // A column of row buttons along the right edge (a table's row actions): the stack moves to the left of it, 8 px clear.
         await page.evaluate(
           addControls,
-          Array.from({ length: 12 }, (_, index) => ({ label: `row ${index + 1}`, left: width - 40, top: 320 + index * 40, width: 28, height: 28 })),
+          Array.from({ length: 12 }, (_, index) => ({
+            label: `row ${index + 1}`,
+            left: width - 40,
+            top: 320 + index * 40,
+            width: 28,
+            height: 28,
+          })),
         );
         const got = await stand(page);
         judge(state, got);
         expectPlace(state, got, 'moved');
-        rowOf(state, got, state === 'column' ? 'a probe-only column of row buttons at the right edge, panel closed' : 'the same column, panel open: the stack stands beside it, over the panel');
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-moved-column-${state === 'column' ? 'closed' : 'open'}-${engine}-${viewportName}.png`) });
+        rowOf(
+          state,
+          got,
+          state === 'column'
+            ? 'a probe-only column of row buttons at the right edge, panel closed'
+            : 'the same column, panel open: the stack stands beside it, over the panel',
+        );
+        if (SHOTS)
+          await page.screenshot({
+            path: path.join(
+              SHOTS,
+              `toast-moved-column-${state === 'column' ? 'closed' : 'open'}-${engine}-${viewportName}.png`,
+            ),
+          });
       } else if (state === 'resize') {
         // The window is resized under a moved stack. At once, before the rule decides again, the stack is inside the window and as far from its right and bottom edges as it was; once settled the rule's findings hold.
         let got = await stand(page);
         expectPlace(state, got, 'moved');
-        for (const [step, size] of [['smaller', { width: width - 160, height: height - 100 }], ['restored', { width, height }]]) {
+        for (const [step, size] of [
+          ['smaller', { width: width - 160, height: height - 100 }],
+          ['restored', { width, height }],
+        ]) {
           const before = await page.evaluate(() => {
-            const box = document.querySelector('[data-notices-part="host"]').getBoundingClientRect();
+            const box = document
+              .querySelector('[data-notices-part="host"]')
+              .getBoundingClientRect();
             // Read in the resize event itself: no timer of the page has run since the window changed.
             window.__atResize = null;
             window.addEventListener(
               'resize',
               () => {
-                const now = document.querySelector('[data-notices-part="host"]').getBoundingClientRect();
-                window.__atResize = { inside: now.left >= 0 && now.top >= 0 && now.right <= innerWidth && now.bottom <= innerHeight, box: [now.left, now.top, now.right, now.bottom], gaps: [innerWidth - now.right, innerHeight - now.bottom] };
+                const now = document
+                  .querySelector('[data-notices-part="host"]')
+                  .getBoundingClientRect();
+                window.__atResize = {
+                  inside:
+                    now.left >= 0 &&
+                    now.top >= 0 &&
+                    now.right <= innerWidth &&
+                    now.bottom <= innerHeight,
+                  box: [now.left, now.top, now.right, now.bottom],
+                  gaps: [innerWidth - now.right, innerHeight - now.bottom],
+                };
               },
               { once: true },
             );
             return [innerWidth - box.right, innerHeight - box.bottom];
           });
           await page.setViewportSize(size);
-          const at = await (await page.waitForFunction(() => window.__atResize, null, { timeout: WAIT })).jsonValue();
-          if (!at.inside) fail(label, `at once after the window was ${step} the stack is outside it: ${at.box.map(round).join(',')}`);
-          if (at.gaps.some((gap, axis) => Math.abs(gap - before[axis]) > WHOLE)) fail(label, `at once after the window was ${step} the stack is ${at.gaps.map(round).join(',')} px from its right and bottom edges, it was ${before.map(round).join(',')}`);
+          const at = await (
+            await page.waitForFunction(() => window.__atResize, null, { timeout: WAIT })
+          ).jsonValue();
+          if (!at.inside)
+            fail(
+              label,
+              `at once after the window was ${step} the stack is outside it: ${at.box.map(round).join(',')}`,
+            );
+          if (at.gaps.some((gap, axis) => Math.abs(gap - before[axis]) > WHOLE))
+            fail(
+              label,
+              `at once after the window was ${step} the stack is ${at.gaps.map(round).join(',')} px from its right and bottom edges, it was ${before.map(round).join(',')}`,
+            );
           got = await stand(page);
           judge(state, got);
           const hide = got.controls.find((control) => control.label === 'Hide panel');
-          rowOf(`resize: ${step}`, got, `the panel open, three toasts, the window ${step}; Hide panel at ${hide === undefined ? 'no box' : hide.box.map(round).join(',')}`);
+          rowOf(
+            `resize: ${step}`,
+            got,
+            `the panel open, three toasts, the window ${step}; Hide panel at ${hide === undefined ? 'no box' : hide.box.map(round).join(',')}`,
+          );
         }
       } else if (state === 'yield-focus') {
         // The focus is in the stack when it yields. The stack becomes inert, which the engine answers by dropping the focus to the body; the layer gives it back first (S12: a layer that goes never drops the focus), to the control it
         // came from, and, when that is gone, to the nearest control before the stack in the document (the mock's `rescueFocus`): never to the body, never left in the stack. Two runs in one page: the control it came from kept, and removed.
         const here = () => page.evaluate(focusFacts);
         const placeIs = (wanted) =>
-          page.waitForFunction((place) => (document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ?? null) === place, wanted, { timeout: WAIT }).then(
-            () => true,
-            () => false,
-          );
-        const named = (found) => `${found.tag} "${found.label}" (region ${found.region}, part ${found.part})`;
+          page
+            .waitForFunction(
+              (place) =>
+                (document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ??
+                  null) === place,
+              wanted,
+              { timeout: WAIT },
+            )
+            .then(
+              () => true,
+              () => false,
+            );
+        const named = (found) =>
+          `${found.tag} "${found.label}" (region ${found.region}, part ${found.part})`;
         /** From the control `selector`, F6 until the first toast has the focus: the origin the layer will give it back to. */
         const enter = async (selector) => {
           await page.locator(selector).focus();
@@ -1663,14 +2526,20 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
 
           return false;
         };
-        for (const [run, short, selector, removed] of [['the control it came from kept', 'origin kept', '[data-fixture="page-control"]', false], ['the control it came from removed', 'origin gone', '[data-fixture="page-other"]', true]]) {
+        for (const [run, short, selector, removed] of [
+          ['the control it came from kept', 'origin kept', '[data-fixture="page-control"]', false],
+          ['the control it came from removed', 'origin gone', '[data-fixture="page-other"]', true],
+        ]) {
           if (!(await enter(selector))) {
             fail(label, `F6 did not bring the focus into the first toast (${run})`);
             break;
           }
 
-          if (removed) await page.evaluate((target) => document.querySelector(target)?.remove(), selector);
-          await page.evaluate(addControls, [{ label: 'probe: the whole window', left: 0, top: 0, width, height, cover: true }]);
+          if (removed)
+            await page.evaluate((target) => document.querySelector(target)?.remove(), selector);
+          await page.evaluate(addControls, [
+            { label: 'probe: the whole window', left: 0, top: 0, width, height, cover: true },
+          ]);
           if (!(await placeIs('yield'))) {
             fail(label, `the stack did not yield with a control over the whole window (${run})`);
             break;
@@ -1680,14 +2549,35 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
           const found = await here();
           const got = await stand(page);
           judge(state, got);
-          const right = removed ? found.tag !== 'BODY' && !found.inLayer && found.precedes : found.fixture === 'page-control';
-          if (!right) fail(label, `the focus was lost when the stack yielded (${run}): it is on ${named(found)}, wanted ${removed ? 'a control that comes before the stack in the document' : 'the control it came from (page-control)'}`);
-          if (got.host !== null && (got.host.visibility !== 'hidden' || !got.host.inert)) fail(label, `the yielded stack is not hidden and inert (${run}): ${JSON.stringify(got.host)}`);
-          if (got.host !== null && got.host.region !== null) fail(label, `the yielded stack is still a region of F6 (${run}): data-shell-region=${got.host.region}`);
-          rowOf(`yield-focus: ${short}`, got, `the focus was in the stack when it yielded (${run}): it went to ${named(found)}`);
+          const right = removed
+            ? found.tag !== 'BODY' && !found.inLayer && found.precedes
+            : found.fixture === 'page-control';
+          if (!right)
+            fail(
+              label,
+              `the focus was lost when the stack yielded (${run}): it is on ${named(found)}, wanted ${removed ? 'a control that comes before the stack in the document' : 'the control it came from (page-control)'}`,
+            );
+          if (got.host !== null && (got.host.visibility !== 'hidden' || !got.host.inert))
+            fail(
+              label,
+              `the yielded stack is not hidden and inert (${run}): ${JSON.stringify(got.host)}`,
+            );
+          if (got.host !== null && got.host.region !== null)
+            fail(
+              label,
+              `the yielded stack is still a region of F6 (${run}): data-shell-region=${got.host.region}`,
+            );
+          rowOf(
+            `yield-focus: ${short}`,
+            got,
+            `the focus was in the stack when it yielded (${run}): it went to ${named(found)}`,
+          );
           await page.evaluate(() => document.querySelector('[data-probe-holder]')?.remove());
           if (!(await placeIs(null))) {
-            fail(label, `the stack did not come home when the control over the whole window left (${run})`);
+            fail(
+              label,
+              `the stack did not come home when the control over the whole window left (${run})`,
+            );
             break;
           }
 
@@ -1698,59 +2588,137 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
         const told = () => page.evaluate(() => window.__told.slice());
         const said = () => page.evaluate(() => window.__announced.slice());
         const [toldBefore, saidBefore] = [(await told()).length, (await said()).length];
-        await page.evaluate(addControls, [{ label: 'probe: the whole window', left: 0, top: 0, width, height, cover: true }]);
-        const yielded = await page.waitForFunction(() => document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') === 'yield', null, { timeout: WAIT }).then(
-          () => true,
-          () => false,
-        );
+        await page.evaluate(addControls, [
+          { label: 'probe: the whole window', left: 0, top: 0, width, height, cover: true },
+        ]);
+        const yielded = await page
+          .waitForFunction(
+            () =>
+              document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ===
+              'yield',
+            null,
+            { timeout: WAIT },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
         await sleep(400);
         const got = await stand(page);
         judge(state, got);
-        if (!yielded) fail(label, `the stack did not yield with a control over the whole window: data-place=${got.host?.place ?? 'absent'}`);
+        if (!yielded)
+          fail(
+            label,
+            `the stack did not yield with a control over the whole window: data-place=${got.host?.place ?? 'absent'}`,
+          );
         if (got.host !== null && yielded) {
-          if (got.host.visibility !== 'hidden') fail(label, `the yielded stack is not hidden (visibility: ${got.host.visibility})`);
+          if (got.host.visibility !== 'hidden')
+            fail(label, `the yielded stack is not hidden (visibility: ${got.host.visibility})`);
           if (!got.host.inert) fail(label, 'the yielded stack is not inert');
-          if (got.host.region !== null) fail(label, `the yielded stack is still a region of F6 (data-shell-region=${got.host.region})`);
+          if (got.host.region !== null)
+            fail(
+              label,
+              `the yielded stack is still a region of F6 (data-shell-region=${got.host.region})`,
+            );
         }
 
         const stops = (await cycle(page)).map((stop) => stop.region);
-        if (stops.includes('toasts') || (await page.evaluate(describeFocus)).inLayer) fail(label, `F6 reached the yielded stack: ${stops.join(' > ')}`);
-        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        if (stops.includes('toasts') || (await page.evaluate(describeFocus)).inLayer)
+          fail(label, `F6 reached the yielded stack: ${stops.join(' > ')}`);
+        await page.evaluate(
+          () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+        );
         const first = (await told()).slice(toldBefore);
         const firstSaid = (await said()).slice(saidBefore);
         const live = first.filter((entry) => entry.via === 'live');
-        if (live.length !== 1 || first.length !== 1 || firstSaid.length !== 1 || live[0].text !== firstSaid[0].text || live[0].kind !== firstSaid[0].kind) {
-          fail(label, `the stack that yielded was not told exactly once: the live regions carried ${JSON.stringify(first)}, the model was asked to say ${JSON.stringify(firstSaid)}`);
+        if (
+          live.length !== 1 ||
+          first.length !== 1 ||
+          firstSaid.length !== 1 ||
+          live[0].text !== firstSaid[0].text ||
+          live[0].kind !== firstSaid[0].kind
+        ) {
+          fail(
+            label,
+            `the stack that yielded was not told exactly once: the live regions carried ${JSON.stringify(first)}, the model was asked to say ${JSON.stringify(firstSaid)}`,
+          );
         } else if (live[0].text !== '2 new notifications.' || live[0].kind !== 'assertive') {
-          fail(label, `the stack that yielded was told ${JSON.stringify(live[0])}, wanted "2 new notifications." assertively (one of the two is an error the user caused)`);
+          fail(
+            label,
+            `the stack that yielded was told ${JSON.stringify(live[0])}, wanted "2 new notifications." assertively (one of the two is an error the user caused)`,
+          );
         }
 
         // A toast raised while the stack has no room is told once, in its own words: the layer cannot say it, nobody sees it.
         await page.evaluate(() => {
-          window.__notices.forSource('p3').notify({ title: 'Snapshot created', severity: 'success', initiator: 'system' });
+          window.__notices
+            .forSource('p3')
+            .notify({ title: 'Snapshot created', severity: 'success', initiator: 'system' });
         });
         await sleep(400);
         const second = (await told()).slice(toldBefore + first.length);
         const secondSaid = (await said()).slice(saidBefore + firstSaid.length);
-        if (second.length !== 1 || second[0].via !== 'live' || second[0].kind !== 'polite' || second[0].text !== 'Success: Snapshot created' || secondSaid.length !== 1) {
-          fail(label, `a toast raised while the stack yielded was not told once, politely, in its own words: ${JSON.stringify(second)}, the model was asked to say ${JSON.stringify(secondSaid)}`);
+        if (
+          second.length !== 1 ||
+          second[0].via !== 'live' ||
+          second[0].kind !== 'polite' ||
+          second[0].text !== 'Success: Snapshot created' ||
+          secondSaid.length !== 1
+        ) {
+          fail(
+            label,
+            `a toast raised while the stack yielded was not told once, politely, in its own words: ${JSON.stringify(second)}, the model was asked to say ${JSON.stringify(secondSaid)}`,
+          );
         }
 
-        rowOf(state, got, `a probe-only button over the whole window: the stack yields, told "${live[0]?.text ?? ''}" and "${second[0]?.text ?? ''}"`);
-        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `toast-yield-${engine}-${viewportName}.png`) });
+        rowOf(
+          state,
+          got,
+          `a probe-only button over the whole window: the stack yields, told "${live[0]?.text ?? ''}" and "${second[0]?.text ?? ''}"`,
+        );
+        if (SHOTS)
+          await page.screenshot({
+            path: path.join(SHOTS, `toast-yield-${engine}-${viewportName}.png`),
+          });
         const totalBefore = (await told()).length;
         await page.evaluate(() => document.querySelector('[data-probe-holder]')?.remove());
-        const home = await page.waitForFunction(() => document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') === null, null, { timeout: WAIT }).then(
-          () => true,
-          () => false,
-        );
+        const home = await page
+          .waitForFunction(
+            () =>
+              document.querySelector('[data-notices-part="host"]')?.getAttribute('data-place') ===
+              null,
+            null,
+            { timeout: WAIT },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
         await sleep(300);
         const returned = await stand(page);
-        if (!home || returned.host?.place !== null) fail(label, `the stack did not come home when the control left: data-place=${returned.host?.place ?? 'absent'}`);
-        if (returned.host !== null && (returned.host.visibility !== 'visible' || returned.host.inert || returned.host.region !== 'toasts')) fail(label, `the stack at home again is not visible, active and a region of F6: ${JSON.stringify(returned.host)}`);
-        if ((await told()).length !== totalBefore) fail(label, `the stack coming home was told again: ${JSON.stringify((await told()).slice(totalBefore))}`);
+        if (!home || returned.host?.place !== null)
+          fail(
+            label,
+            `the stack did not come home when the control left: data-place=${returned.host?.place ?? 'absent'}`,
+          );
+        if (
+          returned.host !== null &&
+          (returned.host.visibility !== 'visible' ||
+            returned.host.inert ||
+            returned.host.region !== 'toasts')
+        )
+          fail(
+            label,
+            `the stack at home again is not visible, active and a region of F6: ${JSON.stringify(returned.host)}`,
+          );
+        if ((await told()).length !== totalBefore)
+          fail(
+            label,
+            `the stack coming home was told again: ${JSON.stringify((await told()).slice(totalBefore))}`,
+          );
         const after = (await cycle(page)).map((stop) => stop.region);
-        if (after.at(-1) !== 'toasts') fail(label, `the stack at home again is not the last stop of F6: ${after.join(' > ')}`);
+        if (after.at(-1) !== 'toasts')
+          fail(label, `the stack at home again is not the last stop of F6: ${after.join(' > ')}`);
         judge('yield: home again', returned);
         rowOf('yield: home again', returned, 'the control gone: the stack is home');
       }
@@ -1765,11 +2733,35 @@ async function placement(browser, engine, viewportName, viewport, origin, only) 
 
 /** The outcomes, as a table: the one the status file copies. */
 function placementTable(rows) {
-  const heads = ['engine', 'size', 'state', 'place', 'stack box x,y,w,h', 'nearest control', 'controls', 'covered'];
-  const cells = rows.map((row) => [row.engine, row.size, row.state, row.place, row.box, row.nearest, String(row.controls), String(row.covered)]);
-  const widths = heads.map((head, index) => Math.max(head.length, ...cells.map((cell) => cell[index].length)));
+  const heads = [
+    'engine',
+    'size',
+    'state',
+    'place',
+    'stack box x,y,w,h',
+    'nearest control',
+    'controls',
+    'covered',
+  ];
+  const cells = rows.map((row) => [
+    row.engine,
+    row.size,
+    row.state,
+    row.place,
+    row.box,
+    row.nearest,
+    String(row.controls),
+    String(row.covered),
+  ]);
+  const widths = heads.map((head, index) =>
+    Math.max(head.length, ...cells.map((cell) => cell[index].length)),
+  );
   const line = (cell) => `| ${cell.map((text, index) => text.padEnd(widths[index])).join(' | ')} |`;
-  return [line(heads), `|${widths.map((size) => '-'.repeat(size + 2)).join('|')}|`, ...cells.map(line)].join('\n');
+  return [
+    line(heads),
+    `|${widths.map((size) => '-'.repeat(size + 2)).join('|')}|`,
+    ...cells.map(line),
+  ].join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -1784,7 +2776,6 @@ const BELL = '[data-notices-part="bell"]';
  * the Filter menu's severity group (a 24 px title, five 24 px rows and a separator of 9 px). Every box below the view control is therefore 36 px higher than the mock's, the body is 33 px taller and the menu is 153 px shorter. The
  * probe moves the MOCK's boxes by these, says how many comparisons each moved (`classes.view`, `footer`, `severity`) and compares the rest in full, within a pixel; nothing is loosened to hide them.
  */
-
 
 /** The scenes of the mock's reading (centre-targets.mjs SCENES), made on the shell: the fixture's seed, what is raised live, and what is done to the window (every step the mock's own scene does). */
 const CENTRE_SCENES = {
@@ -1805,13 +2796,17 @@ const CENTRE_SCENES = {
 /** What the page is asked to hold before a scene is read: the live record of the scene `expanded`. */
 const CENTRE_LIVE = {
   retry: () => {
-    window.__notices.forSource('p1').notify({
-      title: 'Timed out',
-      detail: 'The cluster did not complete the request in time.',
-      severity: 'error',
-      initiator: 'system',
-      actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined }],
-    });
+    window.__notices
+      .forSource('p1')
+      .notify({
+        title: 'Timed out',
+        detail: 'The cluster did not complete the request in time.',
+        severity: 'error',
+        initiator: 'system',
+        actions: [
+          { id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: () => undefined },
+        ],
+      });
   },
 };
 
@@ -1823,13 +2818,15 @@ async function centreScene(page, scene) {
   const spec = CENTRE_SCENES[scene];
   await page.mouse.move(1, 1);
   if (spec.live !== undefined) await page.evaluate(CENTRE_LIVE[spec.live]);
-  if (spec.filter !== undefined) await page.evaluate((source) => window.__centreControl.filter(source), spec.filter);
+  if (spec.filter !== undefined)
+    await page.evaluate((source) => window.__centreControl.filter(source), spec.filter);
   if (spec.open === true) {
     await page.evaluate(() => window.__centreControl.open());
     await centreOpen(page);
   }
 
-  if (spec.expand === true) await page.click('[data-notices-part="row"] [data-notices-part="rowToggle"]');
+  if (spec.expand === true)
+    await page.click('[data-notices-part="row"] [data-notices-part="rowToggle"]');
   if (spec.menu === true) {
     await page.click('[data-notices-part="filter"]');
     await page.waitForSelector(`${FILTER_MENU}:popover-open`, { timeout: WAIT });
@@ -1843,9 +2840,17 @@ async function centreScene(page, scene) {
 function centreFacts(filterMenu) {
   const attr = (element, name) => element?.getAttribute(name) ?? null;
   const within = (scope, name) => scope?.querySelector(`[data-notices-part="${name}"]`) ?? null;
-  const all = (scope, name) => [...(scope?.querySelectorAll(`[data-notices-part="${name}"]`) ?? [])];
+  const all = (scope, name) => [
+    ...(scope?.querySelectorAll(`[data-notices-part="${name}"]`) ?? []),
+  ];
   // The words an element draws itself, without the severity word that is read and not drawn, and without the reason a disabled button hides.
-  const own = (element) => [...(element?.childNodes ?? [])].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').replace(/\s+/g, ' ').trim();
+  const own = (element) =>
+    [...(element?.childNodes ?? [])]
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
   const words = (element) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const centre = document.querySelector('[data-notices-part="centre"]');
   const bell = document.querySelector('[data-notices-part="bell"]');
@@ -1856,13 +2861,33 @@ function centreFacts(filterMenu) {
   return {
     toasts: document.querySelectorAll('[data-notices-part="toast"]').length,
     centres: document.querySelectorAll('[data-notices-part="centre"]').length,
-    bell: bell === null ? null : { name: attr(bell, 'aria-label'), tip: attr(bell, 'data-ov-tip'), expanded: attr(bell, 'aria-expanded'), haspopup: attr(bell, 'aria-haspopup'), dot: dot === null ? null : attr(dot, 'data-tone'), dotText: dot === null ? null : words(dot) },
+    bell:
+      bell === null
+        ? null
+        : {
+            name: attr(bell, 'aria-label'),
+            tip: attr(bell, 'data-ov-tip'),
+            expanded: attr(bell, 'aria-expanded'),
+            haspopup: attr(bell, 'aria-haspopup'),
+            dot: dot === null ? null : attr(dot, 'data-tone'),
+            dotText: dot === null ? null : words(dot),
+          },
     open: centre !== null && centre.matches(':popover-open'),
     name: attr(centre, 'aria-label'),
     role: attr(centre, 'role'),
     title: centre === null ? null : words(within(centre, 'centreTitle')),
-    tools: all(within(centre, 'centreTools'), 'centreTool').concat(all(centre, 'filter')).map((button) => ({ text: own(button), disabled: attr(button, 'aria-disabled'), haspopup: attr(button, 'aria-haspopup'), expanded: attr(button, 'aria-expanded') })),
-    notes: all(centre, 'centreNote').map((note) => ({ text: words(within(note, 'centreNoteText')), button: words(within(note, 'centreNoteButton')) })),
+    tools: all(within(centre, 'centreTools'), 'centreTool')
+      .concat(all(centre, 'filter'))
+      .map((button) => ({
+        text: own(button),
+        disabled: attr(button, 'aria-disabled'),
+        haspopup: attr(button, 'aria-haspopup'),
+        expanded: attr(button, 'aria-expanded'),
+      })),
+    notes: all(centre, 'centreNote').map((note) => ({
+      text: words(within(note, 'centreNoteText')),
+      button: words(within(note, 'centreNoteButton')),
+    })),
     labels: all(centre, 'centreLabel').map(words),
     rows: all(centre, 'row').map((row) => ({
       title: own(within(row, 'rowTitle')),
@@ -1871,16 +2896,32 @@ function centreFacts(filterMenu) {
       unread: row.hasAttribute('data-unread'),
       expanded: row.hasAttribute('data-expanded'),
       toggleExpanded: attr(within(row, 'rowToggle'), 'aria-expanded'),
-      actions: [...row.querySelectorAll('[data-notices-part="rowActions"] button')].map((button) => attr(button, 'aria-label') ?? words(button)),
+      actions: [...row.querySelectorAll('[data-notices-part="rowActions"] button')].map(
+        (button) => attr(button, 'aria-label') ?? words(button),
+      ),
     })),
-    empty: empty === null ? null : { title: words(emptyPart('title')), hint: words(emptyPart('hint')), icon: emptyPart('icon') !== null },
+    empty:
+      empty === null
+        ? null
+        : {
+            title: words(emptyPart('title')),
+            hint: words(emptyPart('hint')),
+            icon: emptyPart('icon') !== null,
+          },
     menu:
       menu === null
         ? null
-        : { name: attr(menu, 'aria-label'), role: attr(menu, 'role'), items: [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => ({ label: words(item), role: attr(item, 'role'), checked: attr(item, 'aria-checked') })) },
+        : {
+            name: attr(menu, 'aria-label'),
+            role: attr(menu, 'role'),
+            items: [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => ({
+              label: words(item),
+              role: attr(item, 'role'),
+              checked: attr(item, 'aria-checked'),
+            })),
+          },
   };
 }
-
 
 /**
  * How a box whose width follows its words is compared, by the edge the layout holds: `start` (the left edge), `end` (the right edge), `centre` (the middle), `after` (the gap to the box before it, which its place follows), and
@@ -1888,8 +2929,8 @@ function centreFacts(filterMenu) {
  */
 
 /** The box before this one, whose right edge its place follows: the previous tool of the bar, or the Retry before the Dismiss of an open row. */
-const centrePrevious = (name, index) => (name === 'centreTool' ? ['centreTool', index - 1] : ['rowAction', 0]);
-
+const centrePrevious = (name, index) =>
+  name === 'centreTool' ? ['centreTool', index - 1] : ['rowAction', 0];
 
 const partsOf = (parts, name) => parts[name] ?? [];
 
@@ -1898,7 +2939,6 @@ const partsOf = (parts, name) => parts[name] ?? [];
  * is as wide as its longest word, so everything is read from the menu's own edges). The shell's six items are the mock's first four, and its last two; the mock's other five (the severity group) are not built.
  */
 
-
 /**
  * What the mock's scene says once the person has opened a row, which the mock's scene does not do but sets (S81: opening a row, or closing it, is acting on it, so the record is read): the first row has no unread mark, the
  * bell counts one record less and its dot is the colour of what is left. The mock's own words and paint for each of those are used (its read row, the scene `muted` whose error is muted, the scene `bell-warning`).
@@ -1906,54 +2946,130 @@ const partsOf = (parts, name) => parts[name] ?? [];
  */
 function centreExpected(rows, scene) {
   const { facts: mock } = rows[scene];
-  const [unread, read] = [true, false].map((mark) => (mock.rows ?? []).filter((row) => row.unread === mark));
-  const facts = unread.length === 0 ? mock : { ...mock, rows: [...unread, ...read], labels: ['Unread', ...(read.length === 0 ? [] : mock.labels)] };
+  const [unread, read] = [true, false].map((mark) =>
+    (mock.rows ?? []).filter((row) => row.unread === mark),
+  );
+  const facts =
+    unread.length === 0
+      ? mock
+      : {
+          ...mock,
+          rows: [...unread, ...read],
+          labels: ['Unread', ...(read.length === 0 ? [] : mock.labels)],
+        };
   if (scene !== 'expanded') return facts;
-  return { ...facts, bell: rows.muted.facts.bell, rows: facts.rows.map((row, index) => (index === 0 ? { ...row, unread: false } : row)) };
+  return {
+    ...facts,
+    bell: rows.muted.facts.bell,
+    rows: facts.rows.map((row, index) => (index === 0 ? { ...row, unread: false } : row)),
+  };
 }
-
 
 /** The words of a scene against the mock's own (its facts): what each part says, which is what makes the boxes above comparable. */
 function checkCentreFacts(scene, mock, drew) {
   const problems = [];
   const said = (what, want, got) => {
-    if (JSON.stringify(want) !== JSON.stringify(got)) problems.push(`${what}: mock ${JSON.stringify(want)} shell ${JSON.stringify(got)}`);
+    if (JSON.stringify(want) !== JSON.stringify(got))
+      problems.push(`${what}: mock ${JSON.stringify(want)} shell ${JSON.stringify(got)}`);
   };
   const space = (text) => (text ?? '').replace(/\s+/g, ' ');
   const open = CENTRE_SCENES[scene].open === true;
   if (drew.toasts !== 0) problems.push(`${drew.toasts} toasts stand over the scene`);
-  if (drew.centres !== (open ? 1 : 0)) problems.push(`${drew.centres} centres are in the document, wanted ${open ? 1 : 0} (a closed centre is not drawn at all)`);
-  said('the bell\'s name', mock.bell.ariaLabel, drew.bell?.name);
-  said('the bell\'s tip', mock.bell.tooltip, drew.bell?.tip);
-  said('the bell\'s popup', mock.bell.haspopup, drew.bell?.haspopup);
-  said('the bell\'s expanded state', mock.bell.expanded, drew.bell?.expanded);
-  said('the bell\'s dot', mock.bell.dot, drew.bell?.dot);
-  if (drew.bell?.dotText !== null && drew.bell?.dotText !== '') problems.push(`the bell's dot holds ${JSON.stringify(drew.bell.dotText)}: it is never a number`);
+  if (drew.centres !== (open ? 1 : 0))
+    problems.push(
+      `${drew.centres} centres are in the document, wanted ${open ? 1 : 0} (a closed centre is not drawn at all)`,
+    );
+  said("the bell's name", mock.bell.ariaLabel, drew.bell?.name);
+  said("the bell's tip", mock.bell.tooltip, drew.bell?.tip);
+  said("the bell's popup", mock.bell.haspopup, drew.bell?.haspopup);
+  said("the bell's expanded state", mock.bell.expanded, drew.bell?.expanded);
+  said("the bell's dot", mock.bell.dot, drew.bell?.dot);
+  if (drew.bell?.dotText !== null && drew.bell?.dotText !== '')
+    problems.push(
+      `the bell's dot holds ${JSON.stringify(drew.bell.dotText)}: it is never a number`,
+    );
   if (!open) return problems;
-  said('the dialog\'s name, role and state', [mock.popover.ariaLabel, mock.popover.role, mock.popover.open], [drew.name, drew.role, drew.open]);
+  said(
+    "the dialog's name, role and state",
+    [mock.popover.ariaLabel, mock.popover.role, mock.popover.open],
+    [drew.name, drew.role, drew.open],
+  );
   said('the header', mock.title, drew.title);
-  said('the tools', mock.tools.map((tool) => [tool.text, tool.disabled === 'true']), drew.tools.map((tool) => [tool.text, tool.disabled === 'true']));
-  said('the tools\' menu button', [mock.tools.at(-1).haspopup, mock.tools.at(-1).expanded === 'true'], [drew.tools.at(-1)?.haspopup, drew.tools.at(-1)?.expanded === 'true']);
-  said('the notes', mock.notes.map((note) => ({ text: space(note.text), button: note.button })), drew.notes.map((note) => ({ text: space(note.text), button: note.button })));
+  said(
+    'the tools',
+    mock.tools.map((tool) => [tool.text, tool.disabled === 'true']),
+    drew.tools.map((tool) => [tool.text, tool.disabled === 'true']),
+  );
+  said(
+    "the tools' menu button",
+    [mock.tools.at(-1).haspopup, mock.tools.at(-1).expanded === 'true'],
+    [drew.tools.at(-1)?.haspopup, drew.tools.at(-1)?.expanded === 'true'],
+  );
+  said(
+    'the notes',
+    mock.notes.map((note) => ({ text: space(note.text), button: note.button })),
+    drew.notes.map((note) => ({ text: space(note.text), button: note.button })),
+  );
   said('the headings', mock.labels, drew.labels);
-  said('the rows\' titles', mock.rows.map((row) => row.title), drew.rows.map((row) => row.title));
-  said('the rows\' sentences', mock.rows.map((row) => row.message), drew.rows.map((row) => row.message));
-  said('the rows\' severities', mock.rows.map((row) => row.severity), drew.rows.map((row) => row.severity));
-  said('the rows\' unread marks', mock.rows.map((row) => row.unread), drew.rows.map((row) => row.unread));
-  said('the rows\' open states', mock.rows.map((row) => row.expanded), drew.rows.map((row) => row.expanded));
-  said('the rows\' titles say whether they are open', mock.rows.map((row) => row.toggleExpanded), drew.rows.map((row) => row.toggleExpanded));
-  said('the rows\' buttons', mock.rows.map((row) => row.actions.map((action) => action.name)), drew.rows.map((row) => row.actions));
+  said(
+    "the rows' titles",
+    mock.rows.map((row) => row.title),
+    drew.rows.map((row) => row.title),
+  );
+  said(
+    "the rows' sentences",
+    mock.rows.map((row) => row.message),
+    drew.rows.map((row) => row.message),
+  );
+  said(
+    "the rows' severities",
+    mock.rows.map((row) => row.severity),
+    drew.rows.map((row) => row.severity),
+  );
+  said(
+    "the rows' unread marks",
+    mock.rows.map((row) => row.unread),
+    drew.rows.map((row) => row.unread),
+  );
+  said(
+    "the rows' open states",
+    mock.rows.map((row) => row.expanded),
+    drew.rows.map((row) => row.expanded),
+  );
+  said(
+    "the rows' titles say whether they are open",
+    mock.rows.map((row) => row.toggleExpanded),
+    drew.rows.map((row) => row.toggleExpanded),
+  );
+  said(
+    "the rows' buttons",
+    mock.rows.map((row) => row.actions.map((action) => action.name)),
+    drew.rows.map((row) => row.actions),
+  );
   // The empty centre says its title alone, with no hint under it (#1974).
-  if (mock.empty !== null) said('the empty state', { title: mock.empty.title, hint: '', icon: mock.empty.icon }, drew.empty);
-  else if (drew.empty !== null) problems.push(`the shell draws an empty state the mock does not: ${JSON.stringify(drew.empty)}`);
+  if (mock.empty !== null)
+    said(
+      'the empty state',
+      { title: mock.empty.title, hint: '', icon: mock.empty.icon },
+      drew.empty,
+    );
+  else if (drew.empty !== null)
+    problems.push(
+      `the shell draws an empty state the mock does not: ${JSON.stringify(drew.empty)}`,
+    );
   if (mock.menu !== null) {
     const items = (list) => list.map((item) => [item.label, item.role, item.checked]);
     const shellItems = items(drew.menu?.items ?? []);
     const mockItems = items(mock.menu.items);
-    said('the Filter menu\'s name and role', [mock.menu.label, mock.menu.role], [drew.menu?.name, drew.menu?.role]);
+    said(
+      "the Filter menu's name and role",
+      [mock.menu.label, mock.menu.role],
+      [drew.menu?.name, drew.menu?.role],
+    );
     // The severity group (the mock's items 5 to 9) is not built: the mock's source group and its last two items are the shell's six.
-    said('the Filter menu\'s items', [...mockItems.slice(0, 4), ...mockItems.slice(9)], shellItems);
-  } else if (drew.menu !== null) problems.push('a Filter menu is open that the mock\'s scene does not have');
+    said("the Filter menu's items", [...mockItems.slice(0, 4), ...mockItems.slice(9)], shellItems);
+  } else if (drew.menu !== null)
+    problems.push("a Filter menu is open that the mock's scene does not have");
   return problems;
 }
 
@@ -1969,8 +3085,12 @@ async function centreGeometry(browser, engine, viewportName, viewport, origin, o
       await centreScene(page, scene);
       const drew = await page.evaluate(centreFacts, FILTER_MENU);
       const expected = centreExpected(rows, scene);
-      for (const problem of checkCentreFacts(scene, expected, drew)) fail(`centre facts ${where}`, problem);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `centre-${scene}-${engine}-${viewportName}.png`) });
+      for (const problem of checkCentreFacts(scene, expected, drew))
+        fail(`centre facts ${where}`, problem);
+      if (SHOTS)
+        await page.screenshot({
+          path: path.join(SHOTS, `centre-${scene}-${engine}-${viewportName}.png`),
+        });
     } catch (error) {
       fail(`centre geometry ${where}`, `the scene did not run: ${firstLine(error)}`);
     } finally {
@@ -1983,7 +3103,7 @@ async function centreGeometry(browser, engine, viewportName, viewport, origin, o
 }
 
 /** The per-engine, per-size record of the centre's numbers (the report's `centre`). */
-const centreEntry = (where) => (report.centre[where] ??= { });
+const centreEntry = (where) => (report.centre[where] ??= {});
 
 /** One part in a page of its own: a failed step is a failure of the part, the page's errors are failures, and the context is always closed. */
 async function centrePart(where, name, browser, origin, viewport, query, options, body) {
@@ -2010,29 +3130,64 @@ async function centreA11y(browser, engine, viewportName, viewport, origin, axe, 
   const where = `${engine} ${viewportName}`;
   const found = {};
   for (const scene of only ?? ['bell-error', 'list', 'expanded', 'menu', 'empty']) {
-    await centrePart(where, `a11y ${scene}`, browser, origin, viewport, CENTRE_SCENES[scene].query, {}, async (page) => {
-      await centreScene(page, scene);
-      const violations = await axeOf(page, axe, centreAxe(BELL, ...(CENTRE_SCENES[scene].open === true ? [CENTRE] : [])));
-      found[scene] = violations;
-      for (const violation of violations) fail(`centre a11y ${where} ${scene}`, `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`);
-    });
+    await centrePart(
+      where,
+      `a11y ${scene}`,
+      browser,
+      origin,
+      viewport,
+      CENTRE_SCENES[scene].query,
+      {},
+      async (page) => {
+        await centreScene(page, scene);
+        const violations = await axeOf(
+          page,
+          axe,
+          centreAxe(BELL, ...(CENTRE_SCENES[scene].open === true ? [CENTRE] : [])),
+        );
+        found[scene] = violations;
+        for (const violation of violations)
+          fail(
+            `centre a11y ${where} ${scene}`,
+            `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`,
+          );
+      },
+    );
   }
 
   // The open list in each of the nine themes the host persists: the contrast of every word and mark over each theme's own roles (a control that names its scene leaves the themes out).
   if (only === undefined) {
-    await centrePart(where, 'a11y themes', browser, origin, viewport, CENTRE_SCENES.list.query, {}, async (page) => {
-      await centreScene(page, 'list');
-      for (const theme of THEMES) {
-        await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), theme);
-        await sleep(200);
-        const violations = await axeOf(page, axe, centreAxe(BELL, CENTRE));
-        found[`theme ${theme}`] = violations;
-        for (const violation of violations) fail(`centre a11y ${where} theme ${theme}`, `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`);
-      }
-    });
+    await centrePart(
+      where,
+      'a11y themes',
+      browser,
+      origin,
+      viewport,
+      CENTRE_SCENES.list.query,
+      {},
+      async (page) => {
+        await centreScene(page, 'list');
+        for (const theme of THEMES) {
+          await page.evaluate(
+            (id) => document.documentElement.setAttribute('data-ov-theme', id),
+            theme,
+          );
+          await sleep(200);
+          const violations = await axeOf(page, axe, centreAxe(BELL, CENTRE));
+          found[`theme ${theme}`] = violations;
+          for (const violation of violations)
+            fail(
+              `centre a11y ${where} theme ${theme}`,
+              `${violation.id} (${violation.impact}, ${violation.nodes}): ${violation.first}`,
+            );
+        }
+      },
+    );
   }
 
-  centreEntry(where).a11y = Object.fromEntries(Object.entries(found).map(([key, violations]) => [key, violations.length]));
+  centreEntry(where).a11y = Object.fromEntries(
+    Object.entries(found).map(([key, violations]) => [key, violations.length]),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -2050,13 +3205,20 @@ function centreFocus(filterMenu) {
   return {
     tag: active?.tagName ?? null,
     part: active?.getAttribute('data-notices-part') ?? null,
-    label: (active?.getAttribute('aria-label') ?? active?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    label: (active?.getAttribute('aria-label') ?? active?.textContent ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40),
     row: row === null ? -1 : rows.indexOf(row),
     inCentre: active !== null && centre !== null && centre.contains(active),
     inMenu: menu?.contains(active) === true,
     bell: active?.matches('[data-notices-part="bell"]') ?? false,
-    fixture: active?.getAttribute('data-fixture') ?? active?.getAttribute('data-probe-only') ?? null,
-    stops: rows.map((each) => [...each.querySelectorAll('button')].filter((button) => button.tabIndex >= 0).length),
+    fixture:
+      active?.getAttribute('data-fixture') ?? active?.getAttribute('data-probe-only') ?? null,
+    stops: rows.map(
+      (each) =>
+        [...each.querySelectorAll('button')].filter((button) => button.tabIndex >= 0).length,
+    ),
     rows: rows.length,
     open: centre !== null && centre.matches(':popover-open'),
     menu: menu !== null,
@@ -2069,7 +3231,14 @@ function addField() {
   field.type = 'text';
   field.setAttribute('aria-label', 'probe: a field');
   field.setAttribute('data-probe-only', 'field');
-  Object.assign(field.style, { position: 'fixed', left: '20px', top: '300px', width: '120px', height: '24px', zIndex: '1' });
+  Object.assign(field.style, {
+    position: 'fixed',
+    left: '20px',
+    top: '300px',
+    width: '120px',
+    height: '24px',
+    zIndex: '1',
+  });
   document.body.append(field);
 }
 
@@ -2078,110 +3247,160 @@ async function centreKeyboard(browser, engine, viewportName, viewport, origin) {
   const TAB = tabKey(engine);
   const notes = {};
   const say = (what) => fail(`centre keyboard ${where}`, what);
-  await centrePart(where, 'keyboard', browser, origin, viewport, 'case=real&centre=1&seed=list', {}, async (page) => {
-    const focus = () => page.evaluate(centreFocus, FILTER_MENU);
-    const press = async (key, wait = 120) => {
-      await page.keyboard.press(key);
-      await sleep(wait);
-      return focus();
-    };
-    const says = (now) => JSON.stringify(now);
+  await centrePart(
+    where,
+    'keyboard',
+    browser,
+    origin,
+    viewport,
+    'case=real&centre=1&seed=list',
+    {},
+    async (page) => {
+      const focus = () => page.evaluate(centreFocus, FILTER_MENU);
+      const press = async (key, wait = 120) => {
+        await page.keyboard.press(key);
+        await sleep(wait);
+        return focus();
+      };
+      const says = (now) => JSON.stringify(now);
 
-    // Tab reaches the bell, in the order of the document, from the page.
-    await page.locator('[data-fixture="page-control"]').focus();
-    let now = await focus();
-    let presses = 0;
-    while (!now.bell && presses < 60) {
-      presses += 1;
-      now = await press(TAB, 40);
-    }
+      // Tab reaches the bell, in the order of the document, from the page.
+      await page.locator('[data-fixture="page-control"]').focus();
+      let now = await focus();
+      let presses = 0;
+      while (!now.bell && presses < 60) {
+        presses += 1;
+        now = await press(TAB, 40);
+      }
 
-    notes.tabsToTheBell = presses;
-    if (!now.bell) return say(`Tab did not reach the bell in ${presses} presses: the focus is ${says(now)}`);
-    if (now.open) say(`the centre was open before it was asked for: ${says(now)}`);
+      notes.tabsToTheBell = presses;
+      if (!now.bell)
+        return say(`Tab did not reach the bell in ${presses} presses: the focus is ${says(now)}`);
+      if (now.open) say(`the centre was open before it was asked for: ${says(now)}`);
 
-    // Enter opens it, and the focus goes to the title of the newest row, which is the one stop of the list.
-    await page.keyboard.press('Enter');
-    await centreOpen(page).catch(() => undefined);
-    await sleep(150);
-    now = await focus();
-    if (!now.open) return say(`Enter did not open the centre: ${says(now)}`);
-    if (now.part !== 'rowToggle' || now.row !== 0) say(`the focus did not go to the newest row's title when the centre opened: ${says(now)}`);
-    if (JSON.stringify(now.stops) !== JSON.stringify([2, 0, 0, 0, 0])) say(`the list is not one tab stop (the buttons in the tab order, for each row: ${JSON.stringify(now.stops)}, wanted the newest row's title and Dismiss, and no other row's)`);
+      // Enter opens it, and the focus goes to the title of the newest row, which is the one stop of the list.
+      await page.keyboard.press('Enter');
+      await centreOpen(page).catch(() => undefined);
+      await sleep(150);
+      now = await focus();
+      if (!now.open) return say(`Enter did not open the centre: ${says(now)}`);
+      if (now.part !== 'rowToggle' || now.row !== 0)
+        say(`the focus did not go to the newest row's title when the centre opened: ${says(now)}`);
+      if (JSON.stringify(now.stops) !== JSON.stringify([2, 0, 0, 0, 0]))
+        say(
+          `the list is not one tab stop (the buttons in the tab order, for each row: ${JSON.stringify(now.stops)}, wanted the newest row's title and Dismiss, and no other row's)`,
+        );
 
-    // Escape closes it, and the focus is back on the bell.
-    now = await press('Escape', 200);
-    if (now.open) return say(`Escape did not close the centre: ${says(now)}`);
-    if (!now.bell) say(`the focus did not go back to the bell after Escape: ${says(now)}`);
+      // Escape closes it, and the focus is back on the bell.
+      now = await press('Escape', 200);
+      if (now.open) return say(`Escape did not close the centre: ${says(now)}`);
+      if (!now.bell) say(`the focus did not go back to the bell after Escape: ${says(now)}`);
 
-    // Space opens it as Enter does.
-    await page.locator(BELL).focus();
-    await page.keyboard.press('Space');
-    await centreOpen(page).catch(() => undefined);
-    await sleep(150);
-    now = await focus();
-    if (!now.open) return say(`Space did not open the centre: ${says(now)}`);
-    if (now.part !== 'rowToggle' || now.row !== 0) say(`the focus did not go to the newest row's title when Space opened the centre: ${says(now)}`);
+      // Space opens it as Enter does.
+      await page.locator(BELL).focus();
+      await page.keyboard.press('Space');
+      await centreOpen(page).catch(() => undefined);
+      await sleep(150);
+      now = await focus();
+      if (!now.open) return say(`Space did not open the centre: ${says(now)}`);
+      if (now.part !== 'rowToggle' || now.row !== 0)
+        say(
+          `the focus did not go to the newest row's title when Space opened the centre: ${says(now)}`,
+        );
 
-    // A press outside closes it and leaves the focus on what was pressed (a field, which every engine focuses on a press).
-    await page.evaluate(addField);
-    await page.mouse.click(80, 312);
-    await sleep(200);
-    now = await focus();
-    if (now.open) return say(`a press outside did not close the centre: ${says(now)}`);
-    if (now.fixture !== 'field') say(`a press outside did not leave the focus on what was pressed: ${says(now)}`);
+      // A press outside closes it and leaves the focus on what was pressed (a field, which every engine focuses on a press).
+      await page.evaluate(addField);
+      await page.mouse.click(80, 312);
+      await sleep(200);
+      now = await focus();
+      if (now.open) return say(`a press outside did not close the centre: ${says(now)}`);
+      if (now.fixture !== 'field')
+        say(`a press outside did not leave the focus on what was pressed: ${says(now)}`);
 
-    // The list: one stop that moves with the focus; the arrows, Home and End move between rows; Tab goes through the row's own buttons and leaves the list.
-    await page.locator(BELL).focus();
-    await page.keyboard.press('Enter');
-    await centreOpen(page).catch(() => undefined);
-    await sleep(150);
-    const stopsAt = (index, rows) => JSON.stringify(Array.from({ length: rows }, (_, at) => (at === index ? 2 : 0)));
-    now = await press('ArrowDown');
-    if (now.row !== 1 || now.part !== 'rowToggle' || JSON.stringify(now.stops) !== stopsAt(1, 5)) say(`ArrowDown did not move to the next row's title and take the list's stop with it: ${says(now)}`);
-    now = await press('End');
-    if (now.row !== 4 || JSON.stringify(now.stops) !== stopsAt(4, 5)) say(`End did not move to the last row: ${says(now)}`);
-    now = await press('Home');
-    if (now.row !== 0 || JSON.stringify(now.stops) !== stopsAt(0, 5)) say(`Home did not move to the first row: ${says(now)}`);
-    now = await press(TAB);
-    if (now.part !== 'rowDismiss' || now.row !== 0) say(`Tab from a row's title did not go to its Dismiss: ${says(now)}`);
-    now = await press(TAB);
-    if (now.row !== -1) say(`Tab from the last button of a row did not leave the list: ${says(now)}`);
+      // The list: one stop that moves with the focus; the arrows, Home and End move between rows; Tab goes through the row's own buttons and leaves the list.
+      await page.locator(BELL).focus();
+      await page.keyboard.press('Enter');
+      await centreOpen(page).catch(() => undefined);
+      await sleep(150);
+      const stopsAt = (index, rows) =>
+        JSON.stringify(Array.from({ length: rows }, (_, at) => (at === index ? 2 : 0)));
+      now = await press('ArrowDown');
+      if (now.row !== 1 || now.part !== 'rowToggle' || JSON.stringify(now.stops) !== stopsAt(1, 5))
+        say(
+          `ArrowDown did not move to the next row's title and take the list's stop with it: ${says(now)}`,
+        );
+      now = await press('End');
+      if (now.row !== 4 || JSON.stringify(now.stops) !== stopsAt(4, 5))
+        say(`End did not move to the last row: ${says(now)}`);
+      now = await press('Home');
+      if (now.row !== 0 || JSON.stringify(now.stops) !== stopsAt(0, 5))
+        say(`Home did not move to the first row: ${says(now)}`);
+      now = await press(TAB);
+      if (now.part !== 'rowDismiss' || now.row !== 0)
+        say(`Tab from a row's title did not go to its Dismiss: ${says(now)}`);
+      now = await press(TAB);
+      if (now.row !== -1)
+        say(`Tab from the last button of a row did not leave the list: ${says(now)}`);
 
-    // The Filter menu: Enter opens it on its first item, the arrows, Home and End move in it, Escape closes it alone and the focus is back on Filter.
-    await page.locator('[data-notices-part="filter"]').focus();
-    now = await press('Enter');
-    if (!now.menu || !now.inMenu || now.label !== 'All sources') return say(`Enter on Filter did not open the menu on its first item: ${says(now)}`);
-    now = await press('ArrowDown');
-    if (!/^P1 \(\d+\)$/.test(now.label) || !now.inMenu) say(`ArrowDown in the menu did not move to the next item: ${says(now)}`);
-    now = await press('End');
-    if (!/^P3 \(\d+\)$/.test(now.label)) say(`End in the menu did not move to the last item: ${says(now)}`);
-    now = await press('Home');
-    if (now.label !== 'All sources') say(`Home in the menu did not move to the first item: ${says(now)}`);
-    now = await press('Escape');
-    if (now.menu) say(`Escape did not close the Filter menu: ${says(now)}`);
-    else if (!now.open) say(`Escape in the Filter menu closed the centre too: ${says(now)}`);
-    else if (now.part !== 'filter') say(`Escape in the Filter menu did not give the focus back to Filter: ${says(now)}`);
+      // The Filter menu: Enter opens it on its first item, the arrows, Home and End move in it, Escape closes it alone and the focus is back on Filter.
+      await page.locator('[data-notices-part="filter"]').focus();
+      now = await press('Enter');
+      if (!now.menu || !now.inMenu || now.label !== 'All sources')
+        return say(`Enter on Filter did not open the menu on its first item: ${says(now)}`);
+      now = await press('ArrowDown');
+      if (!/^P1 \(\d+\)$/.test(now.label) || !now.inMenu)
+        say(`ArrowDown in the menu did not move to the next item: ${says(now)}`);
+      now = await press('End');
+      if (!/^P3 \(\d+\)$/.test(now.label))
+        say(`End in the menu did not move to the last item: ${says(now)}`);
+      now = await press('Home');
+      if (now.label !== 'All sources')
+        say(`Home in the menu did not move to the first item: ${says(now)}`);
+      now = await press('Escape');
+      if (now.menu) say(`Escape did not close the Filter menu: ${says(now)}`);
+      else if (!now.open) say(`Escape in the Filter menu closed the centre too: ${says(now)}`);
+      else if (now.part !== 'filter')
+        say(`Escape in the Filter menu did not give the focus back to Filter: ${says(now)}`);
 
-    // Delete removes the row that has the focus, and the focus stays in the list.
-    await page.locator('[data-notices-part="row"] [data-notices-part="rowToggle"]').first().focus();
-    const before = await page.evaluate(() => window.__notices.selectors.recent().length);
-    now = await press('Delete', 250);
-    const after = await page.evaluate(() => window.__notices.selectors.recent().length);
-    if (after !== before - 1 || now.rows !== before - 1) say(`Delete did not remove the row that had the focus (${before} records, then ${after}; ${now.rows} rows drawn)`);
-    if (now.part !== 'rowToggle' || !now.inCentre) say(`the focus did not stay in the list after Delete: ${says(now)}`);
-  });
+      // Delete removes the row that has the focus, and the focus stays in the list.
+      await page
+        .locator('[data-notices-part="row"] [data-notices-part="rowToggle"]')
+        .first()
+        .focus();
+      const before = await page.evaluate(() => window.__notices.selectors.recent().length);
+      now = await press('Delete', 250);
+      const after = await page.evaluate(() => window.__notices.selectors.recent().length);
+      if (after !== before - 1 || now.rows !== before - 1)
+        say(
+          `Delete did not remove the row that had the focus (${before} records, then ${after}; ${now.rows} rows drawn)`,
+        );
+      if (now.part !== 'rowToggle' || !now.inCentre)
+        say(`the focus did not stay in the list after Delete: ${says(now)}`);
+    },
+  );
 
   // With no record the popover itself takes the focus, so that the keyboard is inside it.
-  await centrePart(where, 'keyboard empty', browser, origin, viewport, 'case=real&centre=1', {}, async (page) => {
-    await page.locator(BELL).focus();
-    await page.keyboard.press('Enter');
-    await centreOpen(page).catch(() => undefined);
-    await sleep(150);
-    const now = await page.evaluate(centreFocus);
-    if (!now.open) return say(`Enter did not open the empty centre: ${JSON.stringify(now)}`);
-    if (now.part !== 'centre') say(`the focus did not go to the popover itself when there was no row: ${JSON.stringify(now)}`);
-  });
+  await centrePart(
+    where,
+    'keyboard empty',
+    browser,
+    origin,
+    viewport,
+    'case=real&centre=1',
+    {},
+    async (page) => {
+      await page.locator(BELL).focus();
+      await page.keyboard.press('Enter');
+      await centreOpen(page).catch(() => undefined);
+      await sleep(150);
+      const now = await page.evaluate(centreFocus);
+      if (!now.open) return say(`Enter did not open the empty centre: ${JSON.stringify(now)}`);
+      if (now.part !== 'centre')
+        say(
+          `the focus did not go to the popover itself when there was no row: ${JSON.stringify(now)}`,
+        );
+    },
+  );
 
   centreEntry(where).keyboard = notes;
 }
@@ -2209,7 +3428,11 @@ function openClock() {
   window.addEventListener(
     'click',
     (event) => {
-      if (event.target instanceof Element && event.target.closest('[data-notices-part="bell"]') !== null) from = performance.now();
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-notices-part="bell"]') !== null
+      )
+        from = performance.now();
     },
     true,
   );
@@ -2218,7 +3441,11 @@ function openClock() {
     const box = document.querySelector('[data-notices-part="centre"]')?.getBoundingClientRect();
     const ms = performance.now() - from;
     from = null;
-    opens.push({ ms, found: box !== undefined && box.height > 0, rows: document.querySelectorAll('[data-notices-part="row"]').length });
+    opens.push({
+      ms,
+      found: box !== undefined && box.height > 0,
+      rows: document.querySelectorAll('[data-notices-part="row"]').length,
+    });
   });
 }
 
@@ -2227,40 +3454,91 @@ async function centreOpenCost(browser, engine, viewportName, viewport, productio
   const where = `${engine} ${viewportName}`;
   const load = os.loadavg()[0];
   const budget = OPEN_BOUND_MS[engine];
-  if (budget === undefined) return fail(`centre open ${where}`, `OPEN_BOUND_MS has no bound for ${engine}: it has ${Object.keys(OPEN_BOUND_MS).join(' and ')}`);
-  await centrePart(where, 'open', browser, production.origin, viewport, 'case=real&centre=1&seed=many', { init: [script(openClock)] }, async (page) => {
-    await sleep(600);
-    let whole = null;
-    for (let index = 0; index < CENTRE_OPENS; index += 1) {
-      await page.click(BELL);
-      await centreOpen(page);
-      await sleep(150);
-      whole ??= await page.waitForFunction(() => document.querySelectorAll('[data-notices-part="row"]').length === 500, undefined, { timeout: WAIT }).then(() => true, () => false);
-      await page.keyboard.press('Escape');
-      await page.waitForSelector(CENTRE, { state: 'detached', timeout: WAIT });
-      await sleep(150);
-    }
+  if (budget === undefined)
+    return fail(
+      `centre open ${where}`,
+      `OPEN_BOUND_MS has no bound for ${engine}: it has ${Object.keys(OPEN_BOUND_MS).join(' and ')}`,
+    );
+  await centrePart(
+    where,
+    'open',
+    browser,
+    production.origin,
+    viewport,
+    'case=real&centre=1&seed=many',
+    { init: [script(openClock)] },
+    async (page) => {
+      await sleep(600);
+      let whole = null;
+      for (let index = 0; index < CENTRE_OPENS; index += 1) {
+        await page.click(BELL);
+        await centreOpen(page);
+        await sleep(150);
+        whole ??= await page
+          .waitForFunction(
+            () => document.querySelectorAll('[data-notices-part="row"]').length === 500,
+            undefined,
+            { timeout: WAIT },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(CENTRE, { state: 'detached', timeout: WAIT });
+        await sleep(150);
+      }
 
-    const opens = await page.evaluate(() => window.__opens);
-    const times = opens.map((open) => round(open.ms));
-    const middle = round(median(times));
-    centreEntry(where).open = { samples: times, median: middle, budget, rows: opens.map((open) => open.rows), loadAverage: round(load) };
-    console.log(`centre open ${where}: ${JSON.stringify(times)} ms, median ${middle} ms of ${budget}, ${opens[0]?.rows} rows (load average ${round(load)})`);
-    if (opens.length !== CENTRE_OPENS) return fail(`centre open ${where}`, `${opens.length} opens were timed, wanted ${CENTRE_OPENS}`);
-    if (opens.some((open) => !open.found)) fail(`centre open ${where}`, 'the popover was not in the document, with a box, when the click\'s work was done: the clock did not see the open');
-    if (opens.some((open) => open.rows === 0 || open.rows > 50)) fail(`centre open ${where}`, `the centre drew ${[...new Set(opens.map((open) => open.rows))].join(', ')} rows of 500 records, wanted the first 50 at most`);
-    if (whole !== true) fail(`centre open ${where}`, 'the 500 unread records were not all drawn once the centre was open');
-    if (middle >= budget) {
-      fail(`centre open ${where}`, `the centre took ${middle} ms at its median to open (samples ${JSON.stringify(times)}), over the ${budget} ms it may take in ${engine}: 1.5 times the worst median of the runner's record (OPEN_BOUND_MS)`);
-    }
-  });
+      const opens = await page.evaluate(() => window.__opens);
+      const times = opens.map((open) => round(open.ms));
+      const middle = round(median(times));
+      centreEntry(where).open = {
+        samples: times,
+        median: middle,
+        budget,
+        rows: opens.map((open) => open.rows),
+        loadAverage: round(load),
+      };
+      console.log(
+        `centre open ${where}: ${JSON.stringify(times)} ms, median ${middle} ms of ${budget}, ${opens[0]?.rows} rows (load average ${round(load)})`,
+      );
+      if (opens.length !== CENTRE_OPENS)
+        return fail(
+          `centre open ${where}`,
+          `${opens.length} opens were timed, wanted ${CENTRE_OPENS}`,
+        );
+      if (opens.some((open) => !open.found))
+        fail(
+          `centre open ${where}`,
+          "the popover was not in the document, with a box, when the click's work was done: the clock did not see the open",
+        );
+      if (opens.some((open) => open.rows === 0 || open.rows > 50))
+        fail(
+          `centre open ${where}`,
+          `the centre drew ${[...new Set(opens.map((open) => open.rows))].join(', ')} rows of 500 records, wanted the first 50 at most`,
+        );
+      if (whole !== true)
+        fail(
+          `centre open ${where}`,
+          'the 500 unread records were not all drawn once the centre was open',
+        );
+      if (middle >= budget) {
+        fail(
+          `centre open ${where}`,
+          `the centre took ${middle} ms at its median to open (samples ${JSON.stringify(times)}), over the ${budget} ms it may take in ${engine}: 1.5 times the worst median of the runner's record (OPEN_BOUND_MS)`,
+        );
+      }
+    },
+  );
 }
 
 /** What a page holds and has outstanding, as the toast part counts it (palette-perf.mjs `watch`, and the observers above). */
 const WATCH_KINDS = ['timeouts', 'intervals', 'frames', 'idles'];
-const outstandingOf = (snapshot) => Object.fromEntries(WATCH_KINDS.map((kind) => [kind, snapshot[kind].length]));
+const outstandingOf = (snapshot) =>
+  Object.fromEntries(WATCH_KINDS.map((kind) => [kind, snapshot[kind].length]));
 const heldOf = (snapshot) => new Map(snapshot.held.map((entry) => [entry.key, entry]));
-const takeAll = (page) => page.evaluate(() => ({ ...window.__watch.snapshot(), observers: window.__observers() }));
+const takeAll = (page) =>
+  page.evaluate(() => ({ ...window.__watch.snapshot(), observers: window.__observers() }));
 /** The callbacks that ran in `IDLE` ms. */
 async function ranIn(page) {
   const start = await page.evaluate(() => window.__watch.now());
@@ -2270,82 +3548,155 @@ async function ranIn(page) {
   return { count: ran.count - before, log: ran.log.filter((entry) => entry.at >= start) };
 }
 
-const describeTimer = (entry) => `#${entry.id} ${entry.delay} ms ${entry.stack === '' ? '(no stack)' : entry.stack.slice(0, 200)}`;
+const describeTimer = (entry) =>
+  `#${entry.id} ${entry.delay} ms ${entry.stack === '' ? '(no stack)' : entry.stack.slice(0, 200)}`;
 
 /** A closed centre holds nothing: the page is read before the first open and after the centre was used and closed, and again after a notice arrived while it was closed. */
 async function centreClosed(browser, engine, viewportName, viewport, production) {
   const where = `${engine} ${viewportName}`;
   const say = (what) => fail(`centre closed ${where}`, what);
-  await centrePart(where, 'closed', browser, production.origin, viewport, 'case=real&centre=1&seed=list', { init: [script(watch), script(observers)], font: false }, async (page) => {
-    await sleep(800);
-    for (const problem of await page.evaluate(() => window.__watch.selfTest())) say(`the instrumentation is wrong: ${problem}`);
-    // The page takes one key before the first reading: what only waits for a person's first key or press removes its listeners then, whether or not the centre is ever opened.
-    await page.keyboard.press('Shift');
-    // A source is muted before the first reading, so that a notice of it raises no toast later and its own timer (the mute ends in an hour) is part of what the page held before the first open.
-    await page.evaluate(() => window.__notices.mute('p9'));
-    await sleep(200);
-    const quiet = await ranIn(page);
-    const base = await takeAll(page);
-    if (base.held.length === 0) say('the instrumentation saw no registration on the window or the document: it is not wrapping the page\'s calls');
-    const compare = (label, now, ran) => {
-      const [before, left] = [heldOf(base), heldOf(now)];
-      const added = [...left.values()].filter((entry) => !before.has(entry.key));
-      const removed = [...before.values()].filter((entry) => !left.has(entry.key));
-      if (added.length > 0) say(`${added.length} registrations on the window or the document that the centre left behind (${label}): ${added.map((entry) => `${entry.key} ${entry.source}`).join('; ')}`);
-      if (removed.length > 0) say(`${removed.length} registrations on the window or the document that were there before the first open and are gone (${label}): ${removed.map((entry) => `${entry.key} ${entry.source}`).join('; ')}`);
-      if (now.observers.join() !== base.observers.join()) say(`observers held (${label}): ${now.observers.join(', ')}; before the first open: ${base.observers.join(', ')}`);
-      const [after, was] = [outstandingOf(now), outstandingOf(base)];
-      const ids = new Set(WATCH_KINDS.flatMap((kind) => base[kind].map((entry) => `${kind}:${entry.id}`)));
-      for (const kind of WATCH_KINDS) {
-        if (after[kind] > was[kind]) say(`${after[kind]} ${kind} outstanding (${label}), ${was[kind]} before the first open: ${now[kind].filter((entry) => !ids.has(`${kind}:${entry.id}`)).map(describeTimer).join('; ')}`);
+  await centrePart(
+    where,
+    'closed',
+    browser,
+    production.origin,
+    viewport,
+    'case=real&centre=1&seed=list',
+    { init: [script(watch), script(observers)], font: false },
+    async (page) => {
+      await sleep(800);
+      for (const problem of await page.evaluate(() => window.__watch.selfTest()))
+        say(`the instrumentation is wrong: ${problem}`);
+      // The page takes one key before the first reading: what only waits for a person's first key or press removes its listeners then, whether or not the centre is ever opened.
+      await page.keyboard.press('Shift');
+      // A source is muted before the first reading, so that a notice of it raises no toast later and its own timer (the mute ends in an hour) is part of what the page held before the first open.
+      await page.evaluate(() => window.__notices.mute('p9'));
+      await sleep(200);
+      const quiet = await ranIn(page);
+      const base = await takeAll(page);
+      if (base.held.length === 0)
+        say(
+          "the instrumentation saw no registration on the window or the document: it is not wrapping the page's calls",
+        );
+      const compare = (label, now, ran) => {
+        const [before, left] = [heldOf(base), heldOf(now)];
+        const added = [...left.values()].filter((entry) => !before.has(entry.key));
+        const removed = [...before.values()].filter((entry) => !left.has(entry.key));
+        if (added.length > 0)
+          say(
+            `${added.length} registrations on the window or the document that the centre left behind (${label}): ${added.map((entry) => `${entry.key} ${entry.source}`).join('; ')}`,
+          );
+        if (removed.length > 0)
+          say(
+            `${removed.length} registrations on the window or the document that were there before the first open and are gone (${label}): ${removed.map((entry) => `${entry.key} ${entry.source}`).join('; ')}`,
+          );
+        if (now.observers.join() !== base.observers.join())
+          say(
+            `observers held (${label}): ${now.observers.join(', ')}; before the first open: ${base.observers.join(', ')}`,
+          );
+        const [after, was] = [outstandingOf(now), outstandingOf(base)];
+        const ids = new Set(
+          WATCH_KINDS.flatMap((kind) => base[kind].map((entry) => `${kind}:${entry.id}`)),
+        );
+        for (const kind of WATCH_KINDS) {
+          if (after[kind] > was[kind])
+            say(
+              `${after[kind]} ${kind} outstanding (${label}), ${was[kind]} before the first open: ${now[
+                kind
+              ]
+                .filter((entry) => !ids.has(`${kind}:${entry.id}`))
+                .map(describeTimer)
+                .join('; ')}`,
+            );
+        }
+
+        if (ran.count !== 0)
+          say(
+            `${ran.count} timer or frame callbacks ran in ${IDLE} ms (${label}): ${ran.log.slice(0, 4).map(describeTimer).join('; ')}`,
+          );
+      };
+      if (quiet.count !== 0)
+        say(
+          `${quiet.count} timer or frame callbacks ran in ${IDLE} ms before the first open: ${quiet.log.slice(0, 4).map(describeTimer).join('; ')}`,
+        );
+
+      // Opened, used (a row opened) and closed three times: nothing accumulates.
+      let whileOpen = null;
+      for (let cycle = 0; cycle < 3; cycle += 1) {
+        await page.click(BELL);
+        await centreOpen(page);
+        await sleep(300);
+        await page.click('[data-notices-part="row"] [data-notices-part="rowToggle"]');
+        await sleep(100);
+        whileOpen ??= await takeAll(page);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(CENTRE, { state: 'detached', timeout: WAIT });
+        // The pointer was over the bell and the focus is back on it: the tooltip host watches the page while a tip waits or is shown (its observer is the host's own), so neither stays where it was read.
+        await page.mouse.move(1, 1);
+        await page.evaluate(
+          () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+        );
+        await sleep(200);
       }
 
-      if (ran.count !== 0) say(`${ran.count} timer or frame callbacks ran in ${IDLE} ms (${label}): ${ran.log.slice(0, 4).map(describeTimer).join('; ')}`);
-    };
-    if (quiet.count !== 0) say(`${quiet.count} timer or frame callbacks ran in ${IDLE} ms before the first open: ${quiet.log.slice(0, 4).map(describeTimer).join('; ')}`);
+      await sleep(AFTER_CLOSE);
+      const closed = await takeAll(page);
+      compare('after the last close', closed, await ranIn(page));
+      // The instrumentation is tried on the page: a page that holds nothing must be a page that holds nothing, not wrappers that see nothing.
+      if (whileOpen.held.length <= base.held.length)
+        say(
+          "the instrumentation saw no registration while the centre was open: it is not wrapping the page's calls",
+        );
 
-    // Opened, used (a row opened) and closed three times: nothing accumulates.
-    let whileOpen = null;
-    for (let cycle = 0; cycle < 3; cycle += 1) {
-      await page.click(BELL);
-      await centreOpen(page);
-      await sleep(300);
-      await page.click('[data-notices-part="row"] [data-notices-part="rowToggle"]');
-      await sleep(100);
-      whileOpen ??= await takeAll(page);
-      await page.keyboard.press('Escape');
-      await page.waitForSelector(CENTRE, { state: 'detached', timeout: WAIT });
-      // The pointer was over the bell and the focus is back on it: the tooltip host watches the page while a tip waits or is shown (its observer is the host's own), so neither stays where it was read.
-      await page.mouse.move(1, 1);
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-      await sleep(200);
-    }
-
-    await sleep(AFTER_CLOSE);
-    const closed = await takeAll(page);
-    compare('after the last close', closed, await ranIn(page));
-    // The instrumentation is tried on the page: a page that holds nothing must be a page that holds nothing, not wrappers that see nothing.
-    if (whileOpen.held.length <= base.held.length) say('the instrumentation saw no registration while the centre was open: it is not wrapping the page\'s calls');
-
-    // A notice arrives while it is closed, from the source that is muted so that no toast stands (the toast layer's own listeners are its probe's); the model's own timers have run by the time it is read.
-    await page.evaluate(() => {
-      window.__notices.forSource('p9').notify({ title: 'Backup finished', detail: 'Nothing needs your attention.', severity: 'success', initiator: 'system' });
-    });
-    await sleep(1500);
-    const toasts = await toastCount(page);
-    if (toasts !== 0) say(`a notice of a muted source raised ${toasts} toasts: the page is not the closed centre's alone`);
-    compare('after a notice arrived while it was closed', await takeAll(page), await ranIn(page));
-    centreEntry(where).closed = { held: base.held.length, heldWhileOpen: whileOpen.held.length, observers: base.observers, timersBefore: outstandingOf(base), timersAfter: outstandingOf(closed), callbacksRanBefore: quiet.count };
-  });
+      // A notice arrives while it is closed, from the source that is muted so that no toast stands (the toast layer's own listeners are its probe's); the model's own timers have run by the time it is read.
+      await page.evaluate(() => {
+        window.__notices
+          .forSource('p9')
+          .notify({
+            title: 'Backup finished',
+            detail: 'Nothing needs your attention.',
+            severity: 'success',
+            initiator: 'system',
+          });
+      });
+      await sleep(1500);
+      const toasts = await toastCount(page);
+      if (toasts !== 0)
+        say(
+          `a notice of a muted source raised ${toasts} toasts: the page is not the closed centre's alone`,
+        );
+      compare('after a notice arrived while it was closed', await takeAll(page), await ranIn(page));
+      centreEntry(where).closed = {
+        held: base.held.length,
+        heldWhileOpen: whileOpen.held.length,
+        observers: base.observers,
+        timersBefore: outstandingOf(base),
+        timersAfter: outstandingOf(closed),
+        callbacksRanBefore: quiet.count,
+      };
+    },
+  );
 }
 
 /** A notice that arrives while the centre is open: in the list, told once, and no toast. */
 const CENTRE_NEW = () => {
-  window.__notices.forSource('p9').notify({ title: 'Backup finished', detail: 'Nothing needs your attention.', severity: 'success', initiator: 'system' });
+  window.__notices
+    .forSource('p9')
+    .notify({
+      title: 'Backup finished',
+      detail: 'Nothing needs your attention.',
+      severity: 'success',
+      initiator: 'system',
+    });
 };
 
 /** What the open page's profiler and live regions have counted so far, and how many times the model has told the view since `window.__flushes` was started. */
-const centreMark = (page) => page.evaluate(() => ({ commits: window.__commits.length, announced: window.__announced.length, flushes: window.__flushes }));
+const centreMark = (page) =>
+  page.evaluate(() => ({
+    commits: window.__commits.length,
+    announced: window.__announced.length,
+    flushes: window.__flushes,
+  }));
 
 /**
  * The commits of the development build, each count in a page of its own on a history three hours old (no age label changes in the second it takes): what a new notice costs the open centre, and what 50 in one tick cost. The centre is
@@ -2369,40 +3720,103 @@ async function centreCommits(browser, engine, viewportName, viewport, developmen
   };
   const counted = {};
   // One new notice: the row, the bell's name and dot, the live region's sentence and the roving tab stop are one commit.
-  await centrePart(where, 'commits one', browser, development.origin, viewport, 'case=real&centre=1&seed=aged', {}, async (page) => {
-    await prepare(page);
-    const from = await centreMark(page);
-    await page.evaluate(CENTRE_NEW);
-    await sleep(700);
-    const now = await centreMark(page);
-    const drew = await page.evaluate(() => ({ rows: document.querySelectorAll('[data-notices-part="row"]').length, toasts: document.querySelectorAll('[data-notices-part="toast"]').length, first: document.querySelector('[data-notices-part="rowTitle"]')?.textContent ?? null }));
-    const one = { commits: now.commits - from.commits, announced: now.announced - from.announced, flushes: now.flushes - from.flushes };
-    counted.one = one;
-    if (drew.rows !== 6 || !/Backup finished$/.test(drew.first ?? '')) say(`the new notice is not the newest of six rows in the open centre: ${JSON.stringify(drew)}`);
-    if (drew.toasts !== 0) say(`a new notice raised ${drew.toasts} toasts while the centre was open (it is in the list and told once, with no toast)`);
-    if (one.announced !== 1) say(`a new notice was told ${one.announced} times through the live regions while the centre was open, wanted once`);
-    if (one.commits < 1) say('a new notice made no commit the profiler saw: the development build is not reporting commits');
-    else if (one.commits !== 1) say(`a new notice while the centre was open cost ${one.commits} commits, wanted one, the announcement included`);
-  });
+  await centrePart(
+    where,
+    'commits one',
+    browser,
+    development.origin,
+    viewport,
+    'case=real&centre=1&seed=aged',
+    {},
+    async (page) => {
+      await prepare(page);
+      const from = await centreMark(page);
+      await page.evaluate(CENTRE_NEW);
+      await sleep(700);
+      const now = await centreMark(page);
+      const drew = await page.evaluate(() => ({
+        rows: document.querySelectorAll('[data-notices-part="row"]').length,
+        toasts: document.querySelectorAll('[data-notices-part="toast"]').length,
+        first: document.querySelector('[data-notices-part="rowTitle"]')?.textContent ?? null,
+      }));
+      const one = {
+        commits: now.commits - from.commits,
+        announced: now.announced - from.announced,
+        flushes: now.flushes - from.flushes,
+      };
+      counted.one = one;
+      if (drew.rows !== 6 || !/Backup finished$/.test(drew.first ?? ''))
+        say(
+          `the new notice is not the newest of six rows in the open centre: ${JSON.stringify(drew)}`,
+        );
+      if (drew.toasts !== 0)
+        say(
+          `a new notice raised ${drew.toasts} toasts while the centre was open (it is in the list and told once, with no toast)`,
+        );
+      if (one.announced !== 1)
+        say(
+          `a new notice was told ${one.announced} times through the live regions while the centre was open, wanted once`,
+        );
+      if (one.commits < 1)
+        say(
+          'a new notice made no commit the profiler saw: the development build is not reporting commits',
+        );
+      else if (one.commits !== 1)
+        say(
+          `a new notice while the centre was open cost ${one.commits} commits, wanted one, the announcement included`,
+        );
+    },
+  );
   // Fifty in one tick: at most one commit for each time the model told the view, and it tells it twice at most (the first change at once, the rest at the end of its frame).
-  await centrePart(where, 'commits burst', browser, development.origin, viewport, 'case=real&centre=1&seed=aged', {}, async (page) => {
-    await prepare(page);
-    const from = await centreMark(page);
-    await page.evaluate(() => {
-      for (let index = 1; index <= 50; index += 1) window.__notices.forSource(`q${index}`).notify({ title: `Notice ${index}`, severity: 'info', initiator: 'system' });
-    });
-    await sleep(700);
-    const now = await centreMark(page);
-    const burst = { commits: now.commits - from.commits, flushes: now.flushes - from.flushes, announced: now.announced - from.announced };
-    counted.burst = burst;
-    if (burst.flushes > 2) say(`the model told the view ${burst.flushes} times for 50 notices raised in one tick, wanted 2 at most`);
-    if (burst.commits > burst.flushes) say(`50 notices raised in one tick, with the centre open, made ${burst.commits} commits for ${burst.flushes} times the model told the view, wanted at most one for each`);
-  });
+  await centrePart(
+    where,
+    'commits burst',
+    browser,
+    development.origin,
+    viewport,
+    'case=real&centre=1&seed=aged',
+    {},
+    async (page) => {
+      await prepare(page);
+      const from = await centreMark(page);
+      await page.evaluate(() => {
+        for (let index = 1; index <= 50; index += 1)
+          window.__notices
+            .forSource(`q${index}`)
+            .notify({ title: `Notice ${index}`, severity: 'info', initiator: 'system' });
+      });
+      await sleep(700);
+      const now = await centreMark(page);
+      const burst = {
+        commits: now.commits - from.commits,
+        flushes: now.flushes - from.flushes,
+        announced: now.announced - from.announced,
+      };
+      counted.burst = burst;
+      if (burst.flushes > 2)
+        say(
+          `the model told the view ${burst.flushes} times for 50 notices raised in one tick, wanted 2 at most`,
+        );
+      if (burst.commits > burst.flushes)
+        say(
+          `50 notices raised in one tick, with the centre open, made ${burst.commits} commits for ${burst.flushes} times the model told the view, wanted at most one for each`,
+        );
+    },
+  );
   centreEntry(where).commits = counted;
 }
 
 /** The centre's parts, in pages of their own: `only.parts` narrows them (a control runs the part that must see it) and `only.scenes` narrows the scenes of the geometry. The seconds of each part are in the report. */
-async function centreSection(browser, engine, viewportName, viewport, production, development, axe, only) {
+async function centreSection(
+  browser,
+  engine,
+  viewportName,
+  viewport,
+  production,
+  development,
+  axe,
+  only,
+) {
   const wants = (part) => only.parts === undefined || only.parts.includes(part);
   const entry = centreEntry(`${engine} ${viewportName}`);
   const timed = async (part, run) => {
@@ -2410,45 +3824,108 @@ async function centreSection(browser, engine, viewportName, viewport, production
     await run();
     entry.seconds = { ...entry.seconds, [part]: round((Date.now() - from) / 1000) };
   };
-  if (wants('geometry')) await timed('geometry', () => centreGeometry(browser, engine, viewportName, viewport, production.origin, only.scenes));
-  if (wants('a11y')) await timed('a11y', () => centreA11y(browser, engine, viewportName, viewport, production.origin, axe, only.scenes));
-  if (wants('keys')) await timed('keys', () => centreKeyboard(browser, engine, viewportName, viewport, production.origin));
-  if (wants('open')) await timed('open', () => centreOpenCost(browser, engine, viewportName, viewport, production));
-  if (wants('closed')) await timed('closed', () => centreClosed(browser, engine, viewportName, viewport, production));
-  if (wants('commits') && development !== null) await timed('commits', () => centreCommits(browser, engine, viewportName, viewport, development));
+  if (wants('geometry'))
+    await timed('geometry', () =>
+      centreGeometry(browser, engine, viewportName, viewport, production.origin, only.scenes),
+    );
+  if (wants('a11y'))
+    await timed('a11y', () =>
+      centreA11y(browser, engine, viewportName, viewport, production.origin, axe, only.scenes),
+    );
+  if (wants('keys'))
+    await timed('keys', () =>
+      centreKeyboard(browser, engine, viewportName, viewport, production.origin),
+    );
+  if (wants('open'))
+    await timed('open', () => centreOpenCost(browser, engine, viewportName, viewport, production));
+  if (wants('closed'))
+    await timed('closed', () => centreClosed(browser, engine, viewportName, viewport, production));
+  if (wants('commits') && development !== null)
+    await timed('commits', () =>
+      centreCommits(browser, engine, viewportName, viewport, development),
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-const SECTION_NAMES = ['geometry', 'a11y', 'keyboard', 'lifetime', 'announce', 'perf', 'placement', 'centre'];
+const SECTION_NAMES = [
+  'geometry',
+  'a11y',
+  'keyboard',
+  'lifetime',
+  'announce',
+  'perf',
+  'placement',
+  'centre',
+];
 const SECTIONS = (process.env.SECTIONS ?? SECTION_NAMES.join(',')).split(',');
-for (const name of SECTIONS) if (!SECTION_NAMES.includes(name)) throw new Error(`SECTIONS must be some of ${SECTION_NAMES.join(', ')}`);
-const wants = (section) => (CONTROL === '' ? SECTIONS.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
+for (const name of SECTIONS)
+  if (!SECTION_NAMES.includes(name))
+    throw new Error(`SECTIONS must be some of ${SECTION_NAMES.join(', ')}`);
+const wants = (section) =>
+  CONTROL === '' ? SECTIONS.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section);
 const production = await serveFixtures(buildFixtures('production'));
 // React's development build is for the commit counts: the perf section's.
-const development = (wants('perf') || wants('centre')) && (CONTROL === '' || PERTURBATIONS[CONTROL].parts === undefined || PERTURBATIONS[CONTROL].parts.includes('commits')) ? await serveFixtures(buildFixtures('development')) : null;
+const development =
+  (wants('perf') || wants('centre')) &&
+  (CONTROL === '' ||
+    PERTURBATIONS[CONTROL].parts === undefined ||
+    PERTURBATIONS[CONTROL].parts.includes('commits'))
+    ? await serveFixtures(buildFixtures('development'))
+    : null;
 const axe = readFileSync(AXE, 'utf8');
-const only = CONTROL === '' ? {} : { scenes: PERTURBATIONS[CONTROL].scenes, parts: PERTURBATIONS[CONTROL].parts };
+const only =
+  CONTROL === ''
+    ? {}
+    : { scenes: PERTURBATIONS[CONTROL].scenes, parts: PERTURBATIONS[CONTROL].parts };
 const started = Date.now();
 
 // The placement's rule against the mock's own on 10,000 layouts, in Node, once: the unit test runs a sample of it.
 if (CONTROL === '' && wants('placement')) {
-  const [{ decide, HOME }, { againstTheMock }] = await Promise.all([import('../notices/placement.ts'), import('../notices/placementOracle.ts')]);
+  const [{ decide, HOME }, { againstTheMock }] = await Promise.all([
+    import('../notices/placement.ts'),
+    import('../notices/placementOracle.ts'),
+  ]);
   const { wrong } = againstTheMock(10_000, decide, HOME);
-  if (wrong.length > 0) fail('placement oracle', `${String(wrong.length)} of 10000 layouts differ from the mock's answer, the first: ${wrong[0]}`);
+  if (wrong.length > 0)
+    fail(
+      'placement oracle',
+      `${String(wrong.length)} of 10000 layouts differ from the mock's answer, the first: ${wrong[0]}`,
+    );
 }
 
-for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES === undefined ? 'chromium' : engineNames[0]]) {
+for (const engineName of CONTROL === ''
+  ? engineNames
+  : [process.env.ENGINES === undefined ? 'chromium' : engineNames[0]]) {
   const browser = await launch(engineName);
-  for (const viewportName of CONTROL === '' ? viewportNames : [process.env.VIEWPORTS === undefined ? '1440x900' : viewportNames[0]]) {
+  for (const viewportName of CONTROL === ''
+    ? viewportNames
+    : [process.env.VIEWPORTS === undefined ? '1440x900' : viewportNames[0]]) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
-    if (wants('geometry')) await geometry(browser, engineName, viewportName, viewport, production.origin, only.scenes);
-    if (wants('a11y')) await a11y(browser, engineName, viewportName, viewport, production.origin, axe);
-    if (wants('keyboard')) await keyboard(browser, engineName, viewportName, viewport, production.origin);
-    if (wants('lifetime')) await lifetime(browser, engineName, viewportName, viewport, production.origin, only.parts);
-    if (wants('announce')) await announce(browser, engineName, viewportName, viewport, production.origin);
-    if (wants('perf')) await perf(browser, engineName, viewportName, viewport, production, development, only.parts);
-    if (wants('placement')) await placement(browser, engineName, viewportName, viewport, production.origin, only.scenes);
-    if (wants('centre')) await centreSection(browser, engineName, viewportName, viewport, production, development, axe, only);
+    if (wants('geometry'))
+      await geometry(browser, engineName, viewportName, viewport, production.origin, only.scenes);
+    if (wants('a11y'))
+      await a11y(browser, engineName, viewportName, viewport, production.origin, axe);
+    if (wants('keyboard'))
+      await keyboard(browser, engineName, viewportName, viewport, production.origin);
+    if (wants('lifetime'))
+      await lifetime(browser, engineName, viewportName, viewport, production.origin, only.parts);
+    if (wants('announce'))
+      await announce(browser, engineName, viewportName, viewport, production.origin);
+    if (wants('perf'))
+      await perf(browser, engineName, viewportName, viewport, production, development, only.parts);
+    if (wants('placement'))
+      await placement(browser, engineName, viewportName, viewport, production.origin, only.scenes);
+    if (wants('centre'))
+      await centreSection(
+        browser,
+        engineName,
+        viewportName,
+        viewport,
+        production,
+        development,
+        axe,
+        only,
+      );
     console.log(engineName, viewportName, 'done');
   }
 
@@ -2457,23 +3934,47 @@ for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES ===
 
 production.server.close();
 development?.server.close();
-report.notes.push('The mock puts the dismiss control\'s -4 px margins on the control and the shell on the box that holds it (a kit button takes no margin): both are read where they are, and the control\'s own box is compared with the rest.');
-report.notes.push('Layout shift: Chromium\'s layout-shift observer and the controls\' rects are both read; WebKit has no layout-shift observer, so there the controls\' rects (and the sampler\'s regions) are what is judged.');
-report.notes.push('The geometry, a11y, lifetime and announce scenes read the `clock` case (the model\'s timers are the probe\'s), so that no toast closes while a loaded machine is slow to read it; the keyboard, placement and perf scenes read the platform\'s own timers with toasts that stay until the user acts.');
-report.notes.push('The centre\'s scenes read the `real` case on a history the window starts with (`seed=`: restored records raise no toast and no announcement); the commits are counted on a history three hours old, so that no age label changes while they are counted. The mock\'s boxes are moved by the view control, the footer and the severity group the shell has not built, and the report counts them; the widths that follow their words are printed in `centre.<engine size>.textWidths` and not judged.');
+report.notes.push(
+  "The mock puts the dismiss control's -4 px margins on the control and the shell on the box that holds it (a kit button takes no margin): both are read where they are, and the control's own box is compared with the rest.",
+);
+report.notes.push(
+  "Layout shift: Chromium's layout-shift observer and the controls' rects are both read; WebKit has no layout-shift observer, so there the controls' rects (and the sampler's regions) are what is judged.",
+);
+report.notes.push(
+  "The geometry, a11y, lifetime and announce scenes read the `clock` case (the model's timers are the probe's), so that no toast closes while a loaded machine is slow to read it; the keyboard, placement and perf scenes read the platform's own timers with toasts that stay until the user acts.",
+);
+report.notes.push(
+  "The centre's scenes read the `real` case on a history the window starts with (`seed=`: restored records raise no toast and no announcement); the commits are counted on a history three hours old, so that no age label changes while they are counted. The mock's boxes are moved by the view control, the footer and the severity group the shell has not built, and the report counts them; the widths that follow their words are printed in `centre.<engine size>.textWidths` and not judged.",
+);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
 /** The centre's numbers for the console, for each engine and size (the report has every scene): the comparisons by class, the worst difference, the paint, the open's samples with the load, the commits, what a closed centre held, and the seconds of each part. */
 const centreSummary = Object.fromEntries(
   Object.entries(report.centre).map(([where, entry]) => {
-    const total = (kinds, keys) => Object.fromEntries(keys.map((key) => [key, Object.values(entry[kinds] ?? {}).reduce((sum, scene) => sum + (scene[key] ?? 0), 0)]));
+    const total = (kinds, keys) =>
+      Object.fromEntries(
+        keys.map((key) => [
+          key,
+          Object.values(entry[kinds] ?? {}).reduce((sum, scene) => sum + (scene[key] ?? 0), 0),
+        ]),
+      );
     return [
       where,
       {
         comparisons: total('classes', ['full', 'words', 'view', 'footer', 'severity', 'absent']),
-        worstDifferencePx: Math.max(0, ...Object.values(entry.geometry ?? {}).map((scene) => scene.worst)),
+        worstDifferencePx: Math.max(
+          0,
+          ...Object.values(entry.geometry ?? {}).map((scene) => scene.worst),
+        ),
         paint: total('paint', ['compared', 'absent', 'skipped', 'problems']),
-        open: entry.open === undefined ? undefined : { medianMs: entry.open.median, samplesMs: entry.open.samples, loadAverage: entry.open.loadAverage },
+        open:
+          entry.open === undefined
+            ? undefined
+            : {
+                medianMs: entry.open.median,
+                samplesMs: entry.open.samples,
+                loadAverage: entry.open.loadAverage,
+              },
         commits: entry.commits,
         closed: entry.closed,
         keyboard: entry.keyboard,
@@ -2495,17 +3996,26 @@ console.log(
     1,
   ),
 );
-if (report.placement.length > 0) console.log(`\nplacement: where the stack stood\n\n${placementTable(report.placement)}\n`);
+if (report.placement.length > 0)
+  console.log(`\nplacement: where the stack stood\n\n${placementTable(report.placement)}\n`);
 console.log(`notices probe: ${Math.round((Date.now() - started) / 1000)} s`);
 if (CONTROL !== '') {
   const detected = failures.filter((line) => PERTURBATIONS[CONTROL].expected.test(line));
-  console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${detected.length} differences, e.g. ${detected[0]}; ${failures.length - detected.length} other failures)` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${failures.length} other failures${failures.length > 0 ? `, e.g. ${failures[0]}` : ''})`);
-  console.log(`its assertion, to remove with ASSERTION_OFF: ${PERTURBATIONS[CONTROL].expected.source}`);
+  console.log(
+    detected.length > 0
+      ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${detected.length} differences, e.g. ${detected[0]}; ${failures.length - detected.length} other failures)`
+      : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${failures.length} other failures${failures.length > 0 ? `, e.g. ${failures[0]}` : ''})`,
+  );
+  console.log(
+    `its assertion, to remove with ASSERTION_OFF: ${PERTURBATIONS[CONTROL].expected.source}`,
+  );
   process.exit(detected.length > 0 ? 0 : 1);
 }
 
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 

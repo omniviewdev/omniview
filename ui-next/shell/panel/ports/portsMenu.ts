@@ -1,5 +1,12 @@
 import type { MenuAction, MenuItem } from '@omniviewdev/kit';
-import { ACTION_WORDS, availabilityOf, copyWordOf, isOver, stopWordOf, type PortRow } from './model';
+import {
+  ACTION_WORDS,
+  availabilityOf,
+  copyWordOf,
+  isOver,
+  stopWordOf,
+  type PortRow,
+} from './model';
 import { AGAIN_ICON, OPEN_ICON, REMOVE_ICON, STOP_ICON } from './tool';
 
 // The row's context menu as data (docs/ui-next/status/kit-menus.md): the same three actions as the row's buttons, in the same order, with the same words and glyphs, each unavailable for the reason its button gives. Pure, so that its test can
@@ -51,16 +58,19 @@ export function portsMenu(row: PortRow, actions: PortsActions): readonly MenuIte
   };
   if (reach.again !== undefined) {
     // A forward that ended has nothing to open or to copy.
-    return [{
-      kind: 'action',
-      id: 'again',
-      label: ACTION_WORDS.again,
-      icon: AGAIN_ICON,
-      disabled: reach.again.blocked,
-      onSelect: () => {
-        actions.again(row.id, row.session);
+    return [
+      {
+        kind: 'action',
+        id: 'again',
+        label: ACTION_WORDS.again,
+        icon: AGAIN_ICON,
+        disabled: reach.again.blocked,
+        onSelect: () => {
+          actions.again(row.id, row.session);
+        },
       },
-    }, stop];
+      stop,
+    ];
   }
 
   return reach.open === null ? [stop, copy] : [stop, open, copy];

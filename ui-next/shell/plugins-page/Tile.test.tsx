@@ -10,9 +10,19 @@ afterEach(cleanup);
 
 const ACCENTS = ['orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'] as const;
 
-const glyph = (patch: Partial<PluginTile> = {}): PluginTile => ({ icon: 'box', accent: undefined, image: undefined, status: undefined, ...patch });
+const glyph = (patch: Partial<PluginTile> = {}): PluginTile => ({
+  icon: 'box',
+  accent: undefined,
+  image: undefined,
+  status: undefined,
+  ...patch,
+});
 
-const drawn = (tile: PluginTile, size: 24 | 28 = 24, extra: Record<`data-${string}`, string> = {}): HTMLElement => {
+const drawn = (
+  tile: PluginTile,
+  size: 24 | 28 = 24,
+  extra: Record<`data-${string}`, string> = {},
+): HTMLElement => {
   const { container } = render(<Tile tile={tile} size={size} {...extra} />);
   const found = container.firstElementChild;
   if (!(found instanceof HTMLElement)) {
@@ -54,12 +64,18 @@ describe('the box', () => {
   });
 
   it('draws the glyph the model names', () => {
-    expect(drawn(glyph({ icon: 'server' })).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'server');
-    expect(drawn(glyph({ icon: 'layers' })).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'layers');
+    expect(drawn(glyph({ icon: 'server' })).querySelector('svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'server',
+    );
+    expect(drawn(glyph({ icon: 'layers' })).querySelector('svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'layers',
+    );
   });
 });
 
-describe('the plugin\'s own icon', () => {
+describe("the plugin's own icon", () => {
   it('is drawn as it is in the same box, over no tint, and the glyph stands only where there is none', () => {
     const tile = drawn(glyph({ accent: 'teal', image: '/_/plugins/example/icon?v=0123' }), 28);
 
@@ -70,18 +86,27 @@ describe('the plugin\'s own icon', () => {
   });
 
   it('stays when the plugin has a state, with the state as a badge on it', () => {
-    for (const [status, glyphOfBadge] of [['error', 'status-error'], ['progress', 'loader-circle'], ['attention', 'status-warning']] as const) {
+    for (const [status, glyphOfBadge] of [
+      ['error', 'status-error'],
+      ['progress', 'loader-circle'],
+      ['attention', 'status-warning'],
+    ] as const) {
       const tile = drawn(glyph({ image: '/_/plugins/example/icon?v=0123', status }));
 
       expect(tile.querySelector('img')).toHaveAttribute('src', '/_/plugins/example/icon?v=0123');
       expect(tile).toHaveAttribute('data-ov-status', status);
-      expect(tile.querySelector('[data-ov-role] svg')).toHaveAttribute('data-ov-glyph', glyphOfBadge);
+      expect(tile.querySelector('[data-ov-role] svg')).toHaveAttribute(
+        'data-ov-glyph',
+        glyphOfBadge,
+      );
       cleanup();
     }
   });
 
   it('has no badge for a plugin the model says nothing of', () => {
-    expect(drawn(glyph({ image: '/_/plugins/example/icon?v=0123' })).querySelector('[data-ov-role]')).toBeNull();
+    expect(
+      drawn(glyph({ image: '/_/plugins/example/icon?v=0123' })).querySelector('[data-ov-role]'),
+    ).toBeNull();
   });
 });
 
@@ -95,8 +120,12 @@ describe('decoration', () => {
     expect(tile.querySelector('button, a, [tabindex], [role]')).toBeNull();
   });
 
-  it('passes `data-*` on to its element, as the kit\'s parts do, and says its own over them', () => {
-    const tile = drawn(glyph({ accent: 'blue' }), 28, { 'data-pl-part': 'row-tile', 'data-ov-tone': 'not this one', 'data-ov-size': 'nor this' });
+  it("passes `data-*` on to its element, as the kit's parts do, and says its own over them", () => {
+    const tile = drawn(glyph({ accent: 'blue' }), 28, {
+      'data-pl-part': 'row-tile',
+      'data-ov-tone': 'not this one',
+      'data-ov-size': 'nor this',
+    });
 
     expect(tile).toHaveAttribute('data-pl-part', 'row-tile');
     expect(tile).toHaveAttribute('data-ov-tone', 'blue');

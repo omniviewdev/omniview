@@ -20,7 +20,15 @@ function client(initial: number) {
       throw new Error('down');
     }
 
-    const category: HostCategory = { id: 'notifications', label: 'Notifications', description: '', icon: '', settings: { toastDuration: { ...setting('toastDuration', 'integer', 'Duration', '', 8), value } } };
+    const category: HostCategory = {
+      id: 'notifications',
+      label: 'Notifications',
+      description: '',
+      icon: '',
+      settings: {
+        toastDuration: { ...setting('toastDuration', 'integer', 'Duration', '', 8), value },
+      },
+    };
     return { categories: { notifications: category }, facts: {} } as unknown as HostSnapshot;
   };
 
@@ -60,10 +68,14 @@ const read = (category: HostCategory | undefined): number => {
   return typeof held === 'number' ? held : 8;
 };
 
-describe('a value of the host\'s settings that something outside the settings window reads', () => {
-  it('is the fallback until the host has answered, then the host\'s value, and follows a commit of its category only', async () => {
+describe("a value of the host's settings that something outside the settings window reads", () => {
+  it("is the fallback until the host has answered, then the host's value, and follows a commit of its category only", async () => {
     const host = client(15);
-    const value = createHostValue({ category: 'notifications', read, client: async () => Promise.resolve(host.api) });
+    const value = createHostValue({
+      category: 'notifications',
+      read,
+      client: async () => Promise.resolve(host.api),
+    });
     expect(value.get()).toBe(8);
     const stop = value.start();
     await flush();
@@ -91,7 +103,11 @@ describe('a value of the host\'s settings that something outside the settings wi
 
   it('listens to nothing after it is stopped, and keeps what it had when the host cannot answer', async () => {
     const host = client(15);
-    const value = createHostValue({ category: 'notifications', read, client: async () => Promise.resolve(host.api) });
+    const value = createHostValue({
+      category: 'notifications',
+      read,
+      client: async () => Promise.resolve(host.api),
+    });
     const stop = value.start();
     await flush();
     host.asked.failing = true;
@@ -112,14 +128,22 @@ describe('a value of the host\'s settings that something outside the settings wi
   it('registers nothing when it was stopped before the client had loaded, and keeps the fallback when the client cannot load', async () => {
     const host = client(15);
     const gate = Promise.withResolvers<SettingsClient>();
-    const early = createHostValue({ category: 'notifications', read, client: async () => gate.promise });
+    const early = createHostValue({
+      category: 'notifications',
+      read,
+      client: async () => gate.promise,
+    });
     early.start()();
     gate.resolve(host.api);
     await flush();
     expect(host.listeners.size).toBe(0);
     expect(host.asked.snapshots).toBe(0);
 
-    const broken = createHostValue({ category: 'notifications', read, client: async () => Promise.reject(new Error('no chunk')) });
+    const broken = createHostValue({
+      category: 'notifications',
+      read,
+      client: async () => Promise.reject(new Error('no chunk')),
+    });
     broken.start();
     await flush();
     expect(broken.get()).toBe(8);

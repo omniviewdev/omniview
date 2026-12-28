@@ -9,7 +9,10 @@ import type { Binding, CatalogSignal } from './types';
 // The page where there are many connections and the host is slow: what is known is shown at once, what is read is read a few at a time, and nothing moves the person.
 
 beforeAll(() => {
-  const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const dialog = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -29,17 +32,41 @@ const flush = async (turns = 60) => {
   });
 };
 
-const BOUND: Binding = { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] };
+const BOUND: Binding = {
+  provider: { pluginId: 'alpha', connection: 'default' },
+  datasource: 'ds-1',
+  values: [],
+};
 const CLAIM = { source: { datasourceUid: 'ds-1' }, kind: 'series' };
-const SIGNAL: CatalogSignal = { id: 'cpu', display: 'CPU', ...CLAIM, provider: { pluginId: 'alpha', connectionId: 'default' }, alternatives: [{ ...CLAIM, provider: { pluginId: 'beta', connectionId: 'b-1' } }] };
+const SIGNAL: CatalogSignal = {
+  id: 'cpu',
+  display: 'CPU',
+  ...CLAIM,
+  provider: { pluginId: 'alpha', connectionId: 'default' },
+  alternatives: [{ ...CLAIM, provider: { pluginId: 'beta', connectionId: 'b-1' } }],
+};
 
-const many = (count: number) => Array.from({ length: count }, (_, at) => connection('beta', `b-${String(at + 1)}`, `Cluster ${String(at + 1)}`));
+const many = (count: number) =>
+  Array.from({ length: count }, (_, at) =>
+    connection('beta', `b-${String(at + 1)}`, `Cluster ${String(at + 1)}`),
+  );
 
 async function open(over: World = {}, listed = many(1)) {
   const made = world({ saved: [source('ds-1', 'Main')], ...over });
-  const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+  const page = createDataSourcesPage({
+    client: made.client,
+    credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client,
+    limit: () => () => undefined,
+  });
   const connections = fakeConnections(listed);
-  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(
+    <page.Page
+      {...({
+        connections: { store: connections.source },
+        tabs: tabStrip().tabs,
+      } as unknown as Parameters<typeof page.Page>[0])}
+    />,
+  );
   await flush();
   return made;
 }
@@ -80,7 +107,15 @@ function held() {
   };
 }
 
-const busy = (status: number) => new Error(JSON.stringify({ type: 'about:blank', title: 'Busy', status, detail: 'The signal read exceeds a limit.' }));
+const busy = (status: number) =>
+  new Error(
+    JSON.stringify({
+      type: 'about:blank',
+      title: 'Busy',
+      status,
+      detail: 'The signal read exceeds a limit.',
+    }),
+  );
 
 /** The host's catalogue: it holds so many at once, and refuses the rest. */
 function host(room = 64) {
@@ -107,7 +142,10 @@ function host(room = 64) {
   };
 }
 
-const groups = () => screen.getAllByRole('group').filter((group) => group.getAttribute('aria-label')?.startsWith('Cluster '));
+const groups = () =>
+  screen
+    .getAllByRole('group')
+    .filter((group) => group.getAttribute('aria-label')?.startsWith('Cluster '));
 const named = () => groups().map((group) => group.getAttribute('aria-label'));
 
 describe('many connections', () => {
@@ -124,14 +162,16 @@ describe('many connections', () => {
 
   it('asks again for a catalogue that the host had no room for', async () => {
     let calls = 0;
-    await open({ catalogue: async () => {
-      calls += 1;
-      if (calls === 1) {
-        throw busy(429);
-      }
+    await open({
+      catalogue: async () => {
+        calls += 1;
+        if (calls === 1) {
+          throw busy(429);
+        }
 
-      return [SIGNAL];
-    } });
+        return [SIGNAL];
+      },
+    });
     await click('Main');
     expect(screen.queryByText('The signal read exceeds a limit.')).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Cluster 1 reads from' })).toBeTruthy();
@@ -140,16 +180,23 @@ describe('many connections', () => {
   it('reads the catalogue of a connection that was just changed before those that wait', async () => {
     const asked: string[] = [];
     const waiting: Array<() => void> = [];
-    await open({ catalogue: async (about) => {
-      asked.push(about.connection);
-      await new Promise<void>((answer) => {
-        waiting.push(answer);
-      });
-      return [];
-    } }, many(16));
+    await open(
+      {
+        catalogue: async (about) => {
+          asked.push(about.connection);
+          await new Promise<void>((answer) => {
+            waiting.push(answer);
+          });
+          return [];
+        },
+      },
+      many(16),
+    );
     await click('Main');
     const running = asked.length;
-    fireEvent.click(within(screen.getByRole('group', { name: 'Cluster 14' })).getByRole('checkbox'));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Cluster 14' })).getByRole('checkbox'),
+    );
     await flush();
     waiting.shift()!();
     await flush();
@@ -161,14 +208,19 @@ describe('many connections', () => {
     slow.hold();
     await open({ catalogue: slow.catalogue, bindings: { 'beta/b-1': [BOUND] } });
     await click('Main');
-    const box = within(screen.getByRole('group', { name: 'Cluster 1' })).getByRole<HTMLInputElement>('checkbox');
+    const box = within(
+      screen.getByRole('group', { name: 'Cluster 1' }),
+    ).getByRole<HTMLInputElement>('checkbox');
     expect(box.checked).toBe(true);
     expect(box.getAttribute('aria-disabled')).not.toBe('true');
     expect(box.disabled).toBe(false);
   });
 
   it('puts the connections that use a source first, and lets one be found from twelve of them on', async () => {
-    const { client } = await open({ bindings: { 'beta/b-9': [BOUND], 'beta/b-12': [BOUND] } }, many(12));
+    const { client } = await open(
+      { bindings: { 'beta/b-9': [BOUND], 'beta/b-12': [BOUND] } },
+      many(12),
+    );
     await click('Main');
     expect(named().slice(0, 3)).toEqual(['Cluster 9', 'Cluster 12', 'Cluster 1']);
     // A tick moves no row: what is under the pointer stays there.
@@ -176,7 +228,9 @@ describe('many connections', () => {
     await flush();
     expect(client.addBinding).toHaveBeenCalled();
     expect(named().slice(0, 3)).toEqual(['Cluster 9', 'Cluster 12', 'Cluster 1']);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search connections' }), { target: { value: 'ter 1' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search connections' }), {
+      target: { value: 'ter 1' },
+    });
     expect(named()).toEqual(['Cluster 12', 'Cluster 1', 'Cluster 10', 'Cluster 11']);
   });
 
@@ -190,7 +244,10 @@ describe('many connections', () => {
 describe('a change that is made', () => {
   it('leaves a deleted source at once, and does not move the person when the catalogues answer', async () => {
     const slow = held();
-    await open({ catalogue: slow.catalogue, saved: [source('ds-1', 'Main'), source('ds-2', 'Second')] });
+    await open({
+      catalogue: slow.catalogue,
+      saved: [source('ds-1', 'Main'), source('ds-2', 'Second')],
+    });
     slow.hold();
     await click('Main');
     await click('Delete');
@@ -206,7 +263,9 @@ describe('a change that is made', () => {
     await click('Add source');
     await click('Metrics server');
     await click('Next');
-    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://metrics.example' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), {
+      target: { value: 'https://metrics.example' },
+    });
     await click('Test');
     await click('Next');
     return made;
@@ -218,14 +277,19 @@ describe('a change that is made', () => {
     slow.hold();
     await click('Save source');
     await click('Metrics server', within(screen.getByRole('list', { name: 'Sources' })));
-    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe(
+      'true',
+    );
   });
 
   it('leaves the person where they went while the save ran', async () => {
     let saved = () => undefined as void;
-    await toSave({ setUp: async () => new Promise<void>((answer) => {
-      saved = answer;
-    }) });
+    await toSave({
+      setUp: async () =>
+        new Promise<void>((answer) => {
+          saved = answer;
+        }),
+    });
     fireEvent.click(screen.getByRole('radio', { name: 'Workbench' }));
     await flush();
     await click('Save source');
@@ -253,10 +317,23 @@ describe('a canceled source', () => {
 describe('a plain address with plain HTTP off', () => {
   it('is refused at its field as it is typed, with no test', async () => {
     const asked: string[] = [];
-    const { client } = await open({ saved: [], refusal: (datasource) => {
-      asked.push(datasource.settings.map(({ name, value }) => `${name}=${value}`).join(' '));
-      return datasource.settings.some(({ name, value }) => name === 'allow_insecure_http' && value === 'true') ? null : { ok: false, issues: [{ field: 'url', code: 'invalid' }, { field: 'allow_insecure_http', code: 'invalid' }] };
-    } });
+    const { client } = await open({
+      saved: [],
+      refusal: (datasource) => {
+        asked.push(datasource.settings.map(({ name, value }) => `${name}=${value}`).join(' '));
+        return datasource.settings.some(
+          ({ name, value }) => name === 'allow_insecure_http' && value === 'true',
+        )
+          ? null
+          : {
+              ok: false,
+              issues: [
+                { field: 'url', code: 'invalid' },
+                { field: 'allow_insecure_http', code: 'invalid' },
+              ],
+            };
+      },
+    });
     await click('Metrics server');
     const address = () => screen.getByRole('textbox', { name: /^Address/ });
     fireEvent.change(address(), { target: { value: 'https://metrics.example' } });
@@ -265,14 +342,21 @@ describe('a plain address with plain HTTP off', () => {
     fireEvent.change(address(), { target: { value: 'http://metrics.example' } });
     await flush();
     // At the switch, and as why Test is off; nothing is said at the address.
-    expect(screen.getAllByText('Turn this on for this address, or change the address.').length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText('Turn this on for this address, or change the address.').length,
+    ).toBeGreaterThan(0);
     expect(address().getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', { name: 'On' }));
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', {
+        name: 'On',
+      }),
+    );
     await flush();
     expect(screen.queryByText('Turn this on for this address, or change the address.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe(
+      'true',
+    );
     expect(client.trySource).not.toHaveBeenCalled();
   });
 });
-

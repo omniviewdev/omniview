@@ -11,8 +11,17 @@ const NOTHING: ChromeBar = {
   activate: () => undefined,
   hide: () => undefined,
   failed: () => undefined,
-  arrangement: { subscribe: () => () => undefined, getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }), write: () => undefined },
-  customize: { subscribe: () => () => undefined, getSnapshot: () => undefined, open: () => undefined, close: () => undefined },
+  arrangement: {
+    subscribe: () => () => undefined,
+    getSnapshot: () => ({ items: [], layout: undefined, unwritable: undefined }),
+    write: () => undefined,
+  },
+  customize: {
+    subscribe: () => () => undefined,
+    getSnapshot: () => undefined,
+    open: () => undefined,
+    close: () => undefined,
+  },
 };
 
 /** The seat of a bar whose items are one element with `text`, found by `testId`. */

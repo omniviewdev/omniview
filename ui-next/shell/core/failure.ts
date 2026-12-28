@@ -3,8 +3,15 @@ export type FailureText = { readonly text: string; readonly raw?: string | undef
 
 /** What a call to a process answers when it carries no words of its own. */
 const CODES: Readonly<Record<string, string>> = {
-  Unavailable: 'Connection lost', DeadlineExceeded: 'No answer in time', PermissionDenied: 'Not allowed', Unauthenticated: 'Sign-in needed', NotFound: 'Not found', AlreadyExists: 'Already exists',
-  ResourceExhausted: 'Limit reached', Canceled: 'Canceled', Unimplemented: 'Not supported',
+  Unavailable: 'Connection lost',
+  DeadlineExceeded: 'No answer in time',
+  PermissionDenied: 'Not allowed',
+  Unauthenticated: 'Sign-in needed',
+  NotFound: 'Not found',
+  AlreadyExists: 'Already exists',
+  ResourceExhausted: 'Limit reached',
+  Canceled: 'Canceled',
+  Unimplemented: 'Not supported',
 };
 const CALL = /^rpc error: code = (\w+) desc =\s*(.*)$/su;
 const REQUEST = /^(?:Get|Head|Post|Put|Patch|Delete) "https?:\/\/[^"]*": (.*)$/su;
@@ -24,7 +31,10 @@ const RAW: ReadonlyArray<readonly [form: RegExp, words: string]> = [
   [/^(?:tls: failed to verify certificate: )?x509: /u, 'Certificate not accepted'],
   [/^(?:net\/http: )?TLS handshake timeout$/u, 'No answer in time'],
   [/^(?:unexpected )?EOF$/u, 'Connection lost'],
-  [/^(?:(?:read|write) (?:tcp|udp|unix)\b.*: )?(?:connection reset by peer|broken pipe)$/u, 'Connection lost'],
+  [
+    /^(?:(?:read|write) (?:tcp|udp|unix)\b.*: )?(?:connection reset by peer|broken pipe)$/u,
+    'Connection lost',
+  ],
   [/^http2: client connection lost$/u, 'Connection lost'],
   // What a call to a process says of its own way there.
   [/^(?:connection error|transport): .*: connection refused"?$/u, 'Connection refused'],
@@ -34,7 +44,8 @@ const RAW: ReadonlyArray<readonly [form: RegExp, words: string]> = [
 const wordsOf = (text: string): string | undefined => RAW.find(([form]) => form.test(text))?.[1];
 
 /** A call that never got through is described by the transport and by nobody else. */
-const TRANSPORT = /^(?:connection error: |transport: |error reading from server: |(?:unexpected )?EOF$|$)/u;
+const TRANSPORT =
+  /^(?:connection error: |transport: |error reading from server: |(?:unexpected )?EOF$|$)/u;
 
 /** The one place that turns the raw text of a connection into our words. Whatever a plugin or the host wrote is shown as it is. */
 export function failureText(said: string): FailureText {

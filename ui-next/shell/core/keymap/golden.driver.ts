@@ -29,7 +29,15 @@ export type GoldenWindow = {
 };
 
 export type GoldenRoute =
-  | 'terminal-clear' | 'settings' | 'palette' | 'slots' | 'panel' | 'regions' | 'tabs' | 'settings-window' | 'slots-escape';
+  | 'terminal-clear'
+  | 'settings'
+  | 'palette'
+  | 'slots'
+  | 'panel'
+  | 'regions'
+  | 'tabs'
+  | 'settings-window'
+  | 'slots-escape';
 
 export type GoldenAnswer = Partial<Record<GoldenRoute, string>>;
 

@@ -11,28 +11,43 @@ const sources = readdirSync(directory)
   .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
   .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
 
-const imports = (text: string): string[] => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
+const imports = (text: string): string[] =>
+  [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map(
+    (match) => match[1] ?? '',
+  );
 
 /** What the core may take from the shell's own core: the one text gate every plugin's text goes through. Nothing from the tree above. */
 const NEIGHBOURS = ['../../core/notices/text'];
 
-const foreign = (text: string): string[] => imports(text).filter((specifier) => !specifier.startsWith('./') && !NEIGHBOURS.includes(specifier));
+const foreign = (text: string): string[] =>
+  imports(text).filter(
+    (specifier) => !specifier.startsWith('./') && !NEIGHBOURS.includes(specifier),
+  );
 
-const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const code = (text: string): string =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 /** A global is a bare name: not a string, not a property (`row.location`), not a comment. */
 const browserGlobal = (text: string): string | undefined => {
-  const stripped = code(text).replace(/'(?:[^'\\\n]|\\.)*'/g, '\'\'').replace(/`(?:[^`\\]|\\.)*`/g, '``');
-  return /(?<![.\w])(?:document|window|navigator|location|localStorage|sessionStorage|requestAnimationFrame|HTMLElement|globalThis)\b(?!\??\s*:)/.exec(stripped)?.[0];
+  const stripped = code(text)
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+  return /(?<![.\w])(?:document|window|navigator|location|localStorage|sessionStorage|requestAnimationFrame|HTMLElement|globalThis)\b(?!\??\s*:)/.exec(
+    stripped,
+  )?.[0];
 };
 
-const timer = (text: string): string | undefined => /(?<![.\w])(?:setTimeout|clearTimeout|setInterval|clearInterval|queueMicrotask|performance|Date\.now|console)\b/.exec(code(text))?.[0];
+const timer = (text: string): string | undefined =>
+  /(?<![.\w])(?:setTimeout|clearTimeout|setInterval|clearInterval|queueMicrotask|performance|Date\.now|console)\b/.exec(
+    code(text),
+  )?.[0];
 
 /** A plugin's own words: the core knows no plugin. */
-const plugin = (text: string): string | undefined => /acme|atlas|borealis|cirrus|delta-vault/i.exec(code(text))?.[0];
+const plugin = (text: string): string | undefined =>
+  /acme|atlas|borealis|cirrus|delta-vault/i.exec(code(text))?.[0];
 
-describe('the core\'s sources', () => {
-  it('import nothing but their own siblings and the shell\'s text gate', () => {
+describe("the core's sources", () => {
+  it("import nothing but their own siblings and the shell's text gate", () => {
     expect(sources.length).toBeGreaterThanOrEqual(5);
     for (const { name, text } of sources) {
       expect({ name, foreign: foreign(text) }).toEqual({ name, foreign: [] });
@@ -60,18 +75,24 @@ describe('the core\'s sources', () => {
 
 describe('negative controls: each check catches what it is named for', () => {
   it('a framework, the kit, the runtime or a tree above the shell is foreign, and the text gate is not', () => {
-    expect(foreign('import { useState } from \'react\';')).toEqual(['react']);
-    expect(foreign('import type { StatusRole } from \'@omniviewdev/kit\';')).toEqual(['@omniviewdev/kit']);
-    expect(foreign('import { parseAppError } from \'@omniviewdev/runtime/ui/v2\';')).toEqual(['@omniviewdev/runtime/ui/v2']);
-    expect(foreign('export { x } from \'../store\';')).toEqual(['../store']);
-    expect(foreign('import { line } from \'../../core/notices/text\';\nimport { y } from \'./types\';')).toEqual([]);
+    expect(foreign("import { useState } from 'react';")).toEqual(['react']);
+    expect(foreign("import type { StatusRole } from '@omniviewdev/kit';")).toEqual([
+      '@omniviewdev/kit',
+    ]);
+    expect(foreign("import { parseAppError } from '@omniviewdev/runtime/ui/v2';")).toEqual([
+      '@omniviewdev/runtime/ui/v2',
+    ]);
+    expect(foreign("export { x } from '../store';")).toEqual(['../store']);
+    expect(
+      foreign("import { line } from '../../core/notices/text';\nimport { y } from './types';"),
+    ).toEqual([]);
   });
 
   it('a browser global is found, and a property or a string of the same name is not', () => {
     expect(browserGlobal('const x = document.body;')).toBe('document');
     expect(browserGlobal('const y = window;')).toBe('window');
     expect(browserGlobal('const z = row.location;')).toBeUndefined();
-    expect(browserGlobal('const s = \'document\';')).toBeUndefined();
+    expect(browserGlobal("const s = 'document';")).toBeUndefined();
     expect(browserGlobal('// the document of the window')).toBeUndefined();
   });
 
@@ -82,8 +103,8 @@ describe('negative controls: each check catches what it is named for', () => {
     expect(timer('scheduler.setTimeout(run, 10);')).toBeUndefined();
   });
 
-  it('a plugin\'s name is found', () => {
-    expect(plugin('const owner = \'atlas\';')).toBe('atlas');
-    expect(plugin('const owner = \'cloud\';')).toBeUndefined();
+  it("a plugin's name is found", () => {
+    expect(plugin("const owner = 'atlas';")).toBe('atlas');
+    expect(plugin("const owner = 'cloud';")).toBeUndefined();
   });
 });

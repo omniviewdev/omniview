@@ -6,7 +6,11 @@ const READ_AFTER_MS = 1000;
 
 /** What has rows that a person has not seen, and is told which ones were in sight. */
 export type Seeable = {
-  readonly getSnapshot: () => { readonly rows: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly messages?: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>; readonly unread: { readonly ids: readonly string[] } };
+  readonly getSnapshot: () => {
+    readonly rows: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>;
+    readonly messages?: ReadonlyArray<Pick<Operation, 'id' | 'attempt' | 'batch'>>;
+    readonly unread: { readonly ids: readonly string[] };
+  };
   readonly markRead: (ids: readonly string[]) => unknown;
 };
 
@@ -21,7 +25,9 @@ function inSight(root: HTMLElement): ReadonlySet<string> {
     seen.add(shown.dataset.runShown ?? '');
   }
 
-  const region = root.matches('[data-run-list]') ? root : root.querySelector('[data-ov-scroll-region]');
+  const region = root.matches('[data-run-list]')
+    ? root
+    : root.querySelector('[data-ov-scroll-region]');
   // Beside a run in a narrow view the list is there and is not drawn.
   if (region?.closest('[data-narrow]') === null) {
     const { top: start, bottom } = region.getBoundingClientRect();
@@ -42,7 +48,8 @@ function inSight(root: HTMLElement): ReadonlySet<string> {
 const drawing = new Set<HTMLElement>();
 
 /** Whether a run is on screen in this window: its page, its detail or its row. */
-export const isInSight = (id: string): boolean => [...drawing].some((root) => root.getClientRects().length > 0 && inSight(root).has(id));
+export const isInSight = (id: string): boolean =>
+  [...drawing].some((root) => root.getClientRects().length > 0 && inSight(root).has(id));
 
 /**
  * Marks read what was in sight for a second, in the window in front: each failure has its own, which ends when it leaves the screen. It is asked for once while it stays there; a mark that failed leaves it unread for the next time it is shown. A member of a
@@ -76,7 +83,10 @@ export function useSeen(operations: Seeable, element: HTMLElement | null, isGlan
       const visible = new Set<string>();
       for (const row of [...rows, ...messages]) {
         const id = row.attempt?.id ?? row.id;
-        if (wanted.has(id) && (shown.has(row.id) || (row.batch?.kind === 'child' && shown.has(row.batch.parentId)))) {
+        if (
+          wanted.has(id) &&
+          (shown.has(row.id) || (row.batch?.kind === 'child' && shown.has(row.batch.parentId)))
+        ) {
           visible.add(id);
         }
       }

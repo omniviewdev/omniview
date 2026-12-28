@@ -33,6 +33,8 @@ const quiet = () => noop;
  */
 export function usePageLocation(store: TabsStore, id: TabId): Location | undefined {
   const drawn = useDrawnPage();
-  const live = useSyncExternalStore(drawn === null ? store.subscribe : quiet, () => (drawn === null ? store.selectors.location(store.getSnapshot(), id) : undefined));
+  const live = useSyncExternalStore(drawn === null ? store.subscribe : quiet, () =>
+    drawn === null ? store.selectors.location(store.getSnapshot(), id) : undefined,
+  );
   return drawn === null ? live : drawn.location;
 }

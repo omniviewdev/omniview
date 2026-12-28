@@ -1,7 +1,13 @@
 import { focusShownPage } from '../tabs/pageFocus';
 import { askBodyFocus, askShownBodyFocus, clearBodyFocus } from './bodyFocus';
 import { extentOf } from './panes/geometry';
-import { paneToward, type PaneStep, type PanelStore, type ShowOptions, type ToolId } from '../core/panel';
+import {
+  paneToward,
+  type PaneStep,
+  type PanelStore,
+  type ShowOptions,
+  type ToolId,
+} from '../core/panel';
 
 // Where the focus goes when the panel opens and closes (ch16 S105, S116; the mock's `focusPanel` and `focusPage`). The regions say where their focus goes (`data-shell-region`,
 // `data-shell-focus`, as ../useRegionKeys.ts reads them): opening the panel asks for the body of the session on screen (./bodyFocus.ts) and puts the focus on its tool on screen when no body
@@ -10,13 +16,16 @@ import { paneToward, type PaneStep, type PanelStore, type ShowOptions, type Tool
 const PANEL = '[data-shell-region="panel"]';
 const HANDLE = '[data-shell-part="panelHandle"]';
 
-const target = (region: string): HTMLElement | null => document.querySelector<HTMLElement>(`${region} [data-shell-focus], ${region}[data-shell-focus]`);
+const target = (region: string): HTMLElement | null =>
+  document.querySelector<HTMLElement>(`${region} [data-shell-focus], ${region}[data-shell-focus]`);
 
 /** Whether an element is inside the panel. */
-export const inPanel = (node: EventTarget | null): boolean => node instanceof Element && node.closest(PANEL) !== null;
+export const inPanel = (node: EventTarget | null): boolean =>
+  node instanceof Element && node.closest(PANEL) !== null;
 
 /** Whether an element is the panel's resize separator. It is a sibling of the region, not inside it, so `inPanel` does not take it for part of the panel; it goes when the panel does, and so does the focus on it. */
-const onHandle = (node: EventTarget | null): boolean => node instanceof Element && node.matches(HANDLE);
+const onHandle = (node: EventTarget | null): boolean =>
+  node instanceof Element && node.matches(HANDLE);
 
 /** Puts the focus on the panel's one stop: its tool on screen. False when the panel is not drawn. */
 export function focusPanel(): boolean {
@@ -90,7 +99,9 @@ export function togglePanel(store: PanelStore): void {
 /** Puts the focus on a tab of one of the panel's strips by its id, once React has drawn the strip without the tab that closed. */
 export function focusTab(strip: 'sessionTabs' | 'panelTools', id: string): void {
   queueMicrotask(() => {
-    const tabs = document.querySelectorAll<HTMLElement>(`${PANEL} [data-shell-part="${strip}"] [role="tab"]`);
+    const tabs = document.querySelectorAll<HTMLElement>(
+      `${PANEL} [data-shell-part="${strip}"] [role="tab"]`,
+    );
     [...tabs].find((tab) => tab.dataset.tabId === id)?.focus();
   });
 }
@@ -101,7 +112,8 @@ export function focusTab(strip: 'sessionTabs' | 'panelTools', id: string): void 
  */
 export function moveToPane(store: PanelStore, step: PaneStep, tool?: ToolId): boolean {
   const shown = tool === undefined ? store.selectors.shown(store.getSnapshot()) : { tool };
-  const layout = shown === null ? null : store.selectors.paneLayout(store.getSnapshot(), shown.tool);
+  const layout =
+    shown === null ? null : store.selectors.paneLayout(store.getSnapshot(), shown.tool);
   const target = layout === null ? undefined : paneToward(layout, step);
   const pane = layout?.panes.find((one) => one.id === target);
   if (shown === null || pane === undefined || target === undefined) {
@@ -128,7 +140,9 @@ export function focusSashOfActivePane(store: PanelStore, tool: ToolId): boolean 
 
   const at = layout.panes.findIndex((pane) => pane.id === layout.active);
   const boundary = String(at < layout.panes.length - 1 ? at : at - 1);
-  const sash = [...document.querySelectorAll<HTMLElement>('[data-shell-part="paneSash"]')].find((one) => one.getAttribute('data-boundary') === boundary);
+  const sash = [...document.querySelectorAll<HTMLElement>('[data-shell-part="paneSash"]')].find(
+    (one) => one.getAttribute('data-boundary') === boundary,
+  );
   sash?.focus();
   return sash !== undefined && document.activeElement === sash;
 }
@@ -137,6 +151,7 @@ export function focusSashOfActivePane(store: PanelStore, tool: ToolId): boolean 
 export function equaliseTool(store: PanelStore, tool: ToolId): boolean {
   const layout = panesOf(store, tool);
   const deck = document.querySelector<HTMLElement>('[data-shell-part="panelDeck"]');
-  const extent = layout === undefined || deck === null ? 0 : extentOf(deck, layout.axis, layout.panes.length);
+  const extent =
+    layout === undefined || deck === null ? 0 : extentOf(deck, layout.axis, layout.panes.length);
   return extent > 0 && store.equalisePanes(tool, extent).status !== 'refused';
 }

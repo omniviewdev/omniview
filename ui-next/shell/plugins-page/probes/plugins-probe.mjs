@@ -37,7 +37,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sharedBuild } from '../../../../packages/kit/probes/build-cache.mjs';
-import { ENGINES, launch, normalizeFont, settle } from '../../../../packages/kit/probes/probe-lib.mjs';
+import {
+  ENGINES,
+  launch,
+  normalizeFont,
+  settle,
+} from '../../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, NATIVE_VIEWPORTS, open, serveFixtures, sleep } from '../../probes/harness.mjs';
 import { SELECTED, WORLD } from './world.mjs';
 
@@ -55,21 +60,37 @@ const load1 = (text) => Number(/load averages?:\s*([\d.]+)/.exec(text)?.[1] ?? 0
 const uptimeAtStart = uptime();
 // On a machine other agents share, the run waits for it to be quiet (rule 27: a timing taken under load proves a budget neither held nor missed). On the runner (GITHUB_ACTIONS) the load is the machine's own and nothing here is a time (every assertion
 // is a count), so nothing waits there: a wait would only hold a shard, up to an hour.
-for (let waited = 0; process.env.GITHUB_ACTIONS !== 'true' && load1(uptime()) > MAX_LOAD; waited += 1) {
-  if (waited >= 60) throw new Error(`the one-minute load average stayed above ${MAX_LOAD} for an hour: no measurement was taken (${uptime()})`);
+for (
+  let waited = 0;
+  process.env.GITHUB_ACTIONS !== 'true' && load1(uptime()) > MAX_LOAD;
+  waited += 1
+) {
+  if (waited >= 60)
+    throw new Error(
+      `the one-minute load average stayed above ${MAX_LOAD} for an hour: no measurement was taken (${uptime()})`,
+    );
   console.log(`load average ${load1(uptime())} is above ${MAX_LOAD}: waiting a minute`);
   await sleep(60_000);
 }
 console.log(`uptime: ${uptime()}`);
 
-const names = (key, all) => (process.env[key] === undefined || process.env[key] === '' ? all : process.env[key].split(','));
-for (const [key, list, known] of [['ENGINES', names('ENGINES', []), Object.keys(ENGINES)], ['VIEWPORTS', names('VIEWPORTS', []), Object.keys(NATIVE_VIEWPORTS)], ['SECTIONS', names('SECTIONS', []), SECTION_NAMES]]) {
+const names = (key, all) =>
+  process.env[key] === undefined || process.env[key] === '' ? all : process.env[key].split(',');
+for (const [key, list, known] of [
+  ['ENGINES', names('ENGINES', []), Object.keys(ENGINES)],
+  ['VIEWPORTS', names('VIEWPORTS', []), Object.keys(NATIVE_VIEWPORTS)],
+  ['SECTIONS', names('SECTIONS', []), SECTION_NAMES],
+]) {
   const unknown = list.filter((name) => !known.includes(name));
-  if (unknown.length > 0) throw new Error(`${key} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
+  if (unknown.length > 0)
+    throw new Error(`${key} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
 }
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 const engineNames = names('ENGINES', CONTROL === '' ? Object.keys(ENGINES) : ['chromium']);
-const viewportNames = names('VIEWPORTS', CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS) : ['1440x900']);
+const viewportNames = names(
+  'VIEWPORTS',
+  CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS) : ['1440x900'],
+);
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -78,15 +99,16 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const failures = [];
 const seen = new Map();
 const worst = new Map();
-const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
+const OFF =
+  process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === ''
+    ? undefined
+    : new RegExp(process.env.ASSERTION_OFF);
 const fail = (assertion, where, what) => {
   const line = `${assertion} ${where}: ${what}`;
   if (OFF === undefined || !OFF.test(line)) failures.push(line);
 };
 const count = (assertion) => seen.set(assertion, (seen.get(assertion) ?? 0) + 1);
 const round = (value) => Math.round(value * 100) / 100;
-
-
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Building and serving the fixture: the repository's own Vite configuration, so it is compiled and styled as the channel's build is (the React Compiler, CSS Modules, the cascade layers). `production` is what every time is read from;
@@ -104,16 +126,35 @@ function buildFixture(mode) {
   const existing = mode === 'development' ? process.env.FIXTURE_DIST_DEV : process.env.FIXTURE_DIST;
   if (existing !== undefined && existing !== '') return existing;
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set. The build never sees the control the process runs.
-  return sharedBuild({ kind: 'plugins-page-fixture', mode, build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'fixture.html'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({
+    kind: 'plugins-page-fixture',
+    mode,
+    build: (out, env) =>
+      execFileSync(
+        process.execPath,
+        ['--input-type=module', '-e', BUILD, repo, path.join(here, 'fixture.html'), out, mode],
+        { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' },
+      ),
+  });
 }
 
-const fixtureUrl = (origin, query = '', hash = '#/host/plugins') => `${origin}/shell/plugins-page/probes/fixture.html${query === '' ? '' : `?${query}`}${hash}`;
+const fixtureUrl = (origin, query = '', hash = '#/host/plugins') =>
+  `${origin}/shell/plugins-page/probes/fixture.html${query === '' ? '' : `?${query}`}${hash}`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Page side. Every function below is serialized into the page: it is self-contained and reads only its argument.
 
 const BOX = ['background-color', 'border', 'border-radius', 'box-shadow', 'outline'];
-const TYPE = ['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'color', 'text-overflow', 'white-space'];
+const TYPE = [
+  'font-family',
+  'font-size',
+  'font-weight',
+  'line-height',
+  'letter-spacing',
+  'color',
+  'text-overflow',
+  'white-space',
+];
 // The count footer's own box: the kit's `CollectionFooter` holds the mock's 33 px (geometry.list compares its rectangle and where its text stands) with a minimum height and 4 px of padding where the mock has 8, and says `white-space: nowrap` on its box
 // where the mock's box does not; its type and its top edge are the mock's and are compared.
 const FOOT = [...TYPE.filter((prop) => prop !== 'white-space'), 'border'];
@@ -147,22 +188,41 @@ function tileColours(accents) {
   return out;
 }
 
-
 // ---------------------------------------------------------------------------------------------------------------------------
 // The scenes, driven the way a person drives them (a click on a row, the More menu, the Reload button). Each scene is read in a fresh page.
 const ROW = (id) => `[data-pl-part="row"][data-pl-id="${id}"]`;
-const settleFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const settleFrames = (page) =>
+  page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
 /** Waits for a condition in the page and says whether it came in time: false when it did not, and the check that follows says what is wrong, where a timeout's stack would not. A wait ends the moment its condition holds; its bound is only against a page that never gets there. */
-const until = (page, condition, arg, timeout = 5000) => page.waitForFunction(condition, arg, { timeout }).then(() => true, () => false);
+const until = (page, condition, arg, timeout = 5000) =>
+  page.waitForFunction(condition, arg, { timeout }).then(
+    () => true,
+    () => false,
+  );
 
 /** The window has drawn the six plugins in the states of world.mjs (the crash of `gamma` reaches the window after its interface loaded), or the empty list. */
 const drawn = (page, empty) =>
   empty
     ? page.waitForSelector('[data-pl-part="list-empty"]', { timeout: WAIT })
-    : page.waitForFunction(() => {
-      const state = (id) => document.querySelector(`[data-pl-part="row"][data-pl-id="${id}"]`)?.getAttribute('data-pl-state');
-      return state('alpha') === 'running' && state('gamma') === 'failed' && state('delta') === 'disabled' && state('epsilon') === 'starting' && document.querySelector('[data-pl-part="list-foot"]') !== null;
-    }, null, { timeout: WAIT });
+    : page.waitForFunction(
+        () => {
+          const state = (id) =>
+            document
+              .querySelector(`[data-pl-part="row"][data-pl-id="${id}"]`)
+              ?.getAttribute('data-pl-state');
+          return (
+            state('alpha') === 'running' &&
+            state('gamma') === 'failed' &&
+            state('delta') === 'disabled' &&
+            state('epsilon') === 'starting' &&
+            document.querySelector('[data-pl-part="list-foot"]') !== null
+          );
+        },
+        null,
+        { timeout: WAIT },
+      );
 
 async function openUninstall(page) {
   await page.locator('[data-pl-part="head-more"]').click();
@@ -188,7 +248,12 @@ const SCENES = {
 
 /** A fresh page on the fixture in a scene: the font normalised, the scene driven, the pointer put away, the animations at their first frame. */
 async function scenePage(browser, origin, viewport, scene) {
-  const opened = await open(browser, fixtureUrl(origin, scene === 'empty' ? 'count=0' : ''), viewport, { waitFor: '[data-pl-page]' });
+  const opened = await open(
+    browser,
+    fixtureUrl(origin, scene === 'empty' ? 'count=0' : ''),
+    viewport,
+    { waitFor: '[data-pl-page]' },
+  );
   await drawn(opened.page, scene === 'empty');
   await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
   await SCENES[scene](opened.page);
@@ -207,7 +272,6 @@ async function scenePage(browser, origin, viewport, scene) {
 // The states of a row, driven as the mock's were: a row at rest, under the pointer, with the keyboard's focus (Tab into the list, one arrow to the row), the selected row at rest and under the pointer.
 const TAB = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
 
-
 // ---------------------------------------------------------------------------------------------------------------------------
 // The negative controls are made right before a scene is read, in the page. See PERTURBATIONS (further down).
 const report = { tokens: {}, a11y: {}, keyboard: {}, perf: {}, notes: [], seconds: {} };
@@ -218,9 +282,19 @@ const report = { tokens: {}, a11y: {}, keyboard: {}, perf: {}, notes: [], second
 // either of them in the light theme. The one composite is the tile's fill (24% of its hue over the island), compared with the same rule read from the tokens in each theme (`tileColours`). The theme is flipped with the root attribute, as the kit's
 // own probes do: nothing re-renders, so a colour that follows the theme follows it by the cascade alone.
 // The roles of the table, and two values the kit mixes from them: the resting edge and the surface of a section's panel.
-const ROLE_LIST = readFileSync(path.join(repo, 'packages/kit/src/generated/tokenNames.ts'), 'utf8').match(/export const COLOR_ROLES = \[([^\]]*)\]/)[1];
-const COLOUR_TOKENS = ['--ov-border-rest', '--ov-surface-content-cover', ...[...ROLE_LIST.matchAll(/'([a-z0-9-]+)'/g)].map((role) => `--ov-${role[1]}`)];
-if (COLOUR_TOKENS.length < 70) throw new Error(`the kit's colour roles could not be read from packages/kit/src/generated/tokenNames.ts (${String(COLOUR_TOKENS.length)} found)`);
+const ROLE_LIST = readFileSync(
+  path.join(repo, 'packages/kit/src/generated/tokenNames.ts'),
+  'utf8',
+).match(/export const COLOR_ROLES = \[([^\]]*)\]/)[1];
+const COLOUR_TOKENS = [
+  '--ov-border-rest',
+  '--ov-surface-content-cover',
+  ...[...ROLE_LIST.matchAll(/'([a-z0-9-]+)'/g)].map((role) => `--ov-${role[1]}`),
+];
+if (COLOUR_TOKENS.length < 70)
+  throw new Error(
+    `the kit's colour roles could not be read from packages/kit/src/generated/tokenNames.ts (${String(COLOUR_TOKENS.length)} found)`,
+  );
 
 /** Page side: the value of each token as a computed colour in the theme the page is in now; a name that is not a colour reads back as the scratch element's own `rgb(1, 2, 3)` and is left out. */
 function resolveTokens(tokenNames) {
@@ -246,25 +320,50 @@ function colours() {
   const name = (el) => {
     const part = el.getAttribute('data-pl-part');
     if (part !== null) return part;
-    const own = typeof el.className === 'string' ? el.className.split(' ')[0].replace(/^_?([A-Za-z]+)_[A-Za-z0-9]+_\d+$/, '$1') : '';
+    const own =
+      typeof el.className === 'string'
+        ? el.className.split(' ')[0].replace(/^_?([A-Za-z]+)_[A-Za-z0-9]+_\d+$/, '$1')
+        : '';
     return `${el.tagName.toLowerCase()}${own === '' ? '' : `.${own}`}`;
   };
-  for (const el of document.querySelectorAll('[data-pl-page], [data-pl-page] *, [data-pl-part="confirm"] *')) {
+  for (const el of document.querySelectorAll(
+    '[data-pl-page], [data-pl-page] *, [data-pl-part="confirm"] *',
+  )) {
     if (el.getClientRects().length === 0) continue;
     const cs = getComputedStyle(el);
-    const tile = el.matches('[data-pl-part="row-tile"] > [data-ov-face], [data-pl-part="head-tile"] > * > [data-ov-face]');
+    const tile = el.matches(
+      '[data-pl-part="row-tile"] > [data-ov-face], [data-pl-part="head-tile"] > * > [data-ov-face]',
+    );
     // A transparent edge (the ghost buttons' 1 px) paints nothing and is no colour.
     const add = (prop, value) => {
-      if (value !== 'rgba(0, 0, 0, 0)') out.push({ part: name(el), prop, value, tile, accent: tile ? (el.parentElement.getAttribute('data-ov-tone') === 'neutral' ? '' : el.parentElement.getAttribute('data-ov-tone')) : '' });
+      if (value !== 'rgba(0, 0, 0, 0)')
+        out.push({
+          part: name(el),
+          prop,
+          value,
+          tile,
+          accent: tile
+            ? el.parentElement.getAttribute('data-ov-tone') === 'neutral'
+              ? ''
+              : el.parentElement.getAttribute('data-ov-tone')
+            : '',
+        });
     };
-    const text = el instanceof SVGElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== '');
+    const text =
+      el instanceof SVGElement ||
+      [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== '');
     if (text) add('color', cs.color);
     if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)') add('background-color', cs.backgroundColor);
     for (const side of ['top', 'right', 'bottom', 'left']) {
-      if (cs.getPropertyValue(`border-${side}-style`) !== 'none' && cs.getPropertyValue(`border-${side}-width`) !== '0px') add(`border-${side}-color`, cs.getPropertyValue(`border-${side}-color`));
+      if (
+        cs.getPropertyValue(`border-${side}-style`) !== 'none' &&
+        cs.getPropertyValue(`border-${side}-width`) !== '0px'
+      )
+        add(`border-${side}-color`, cs.getPropertyValue(`border-${side}-color`));
     }
 
-    if (cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px') add('outline-color', cs.outlineColor);
+    if (cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px')
+      add('outline-color', cs.outlineColor);
   }
 
   return out;
@@ -272,14 +371,20 @@ function colours() {
 
 async function tokensSection(browser, engine, viewportName, viewport, origin, perturb) {
   const A = 'tokens';
-  const scenes = ['running', 'failed', 'disabled', 'starting', 'busy', 'uninstall'].filter((scene) => perturb?.scenes === undefined || perturb.scenes.includes(scene));
+  const scenes = ['running', 'failed', 'disabled', 'starting', 'busy', 'uninstall'].filter(
+    (scene) => perturb?.scenes === undefined || perturb.scenes.includes(scene),
+  );
   for (const scene of scenes) {
     const where = `${engine} ${viewportName} ${scene}`;
     const opened = await scenePage(browser, origin, viewport, scene);
     const { page } = opened;
     const inVoid = await page.evaluate(colours);
     const tokensVoid = await page.evaluate(resolveTokens, COLOUR_TOKENS);
-    const accents = [...new Set(inVoid.filter((paint) => paint.tile && paint.accent !== '').map((paint) => paint.accent))];
+    const accents = [
+      ...new Set(
+        inVoid.filter((paint) => paint.tile && paint.accent !== '').map((paint) => paint.accent),
+      ),
+    ];
     const tonesVoid = await page.evaluate(tileColours, accents);
     await page.evaluate(() => document.documentElement.setAttribute('data-ov-theme', 'light'));
     await settleFrames(page);
@@ -290,9 +395,23 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
     const tokensLight = await page.evaluate(resolveTokens, COLOUR_TOKENS);
     const tonesLight = await page.evaluate(tileColours, accents);
     count(A);
-    if (Object.keys(tokensVoid).length < 70) fail(A, where, `only ${String(Object.keys(tokensVoid).length)} of the kit's ${String(COLOUR_TOKENS.length)} colour tokens resolve to a colour: the page's theme is not what it should be`);
-    if (inVoid.length !== inLight.length || inVoid.some((paint, index) => paint.part !== inLight[index].part || paint.prop !== inLight[index].prop)) {
-      fail(A, where, 'the page changed shape when the theme changed: the colours of the two themes are not of the same parts');
+    if (Object.keys(tokensVoid).length < 70)
+      fail(
+        A,
+        where,
+        `only ${String(Object.keys(tokensVoid).length)} of the kit's ${String(COLOUR_TOKENS.length)} colour tokens resolve to a colour: the page's theme is not what it should be`,
+      );
+    if (
+      inVoid.length !== inLight.length ||
+      inVoid.some(
+        (paint, index) => paint.part !== inLight[index].part || paint.prop !== inLight[index].prop,
+      )
+    ) {
+      fail(
+        A,
+        where,
+        'the page changed shape when the theme changed: the colours of the two themes are not of the same parts',
+      );
       await opened.context.close();
       continue;
     }
@@ -304,22 +423,40 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
       if (paint.tile && paint.prop === 'background-color') {
         // The tile's fill: the mock's rule over the tokens, in each theme.
         const [wantVoid, wantLight] = [tonesVoid[paint.accent].fill, tonesLight[paint.accent].fill];
-        if (paint.value !== wantVoid || now !== wantLight) fail(A, where, `${paint.part} ${paint.prop}: the tile's fill is ${paint.value} in void (the rule over the tokens gives ${wantVoid}) and ${now} in the light theme (wanted ${wantLight})`);
+        if (paint.value !== wantVoid || now !== wantLight)
+          fail(
+            A,
+            where,
+            `${paint.part} ${paint.prop}: the tile's fill is ${paint.value} in void (the rule over the tokens gives ${wantVoid}) and ${now} in the light theme (wanted ${wantLight})`,
+          );
         if (wantVoid !== wantLight) changed += 1;
         return;
       }
 
       const same = COLOUR_TOKENS.filter((token) => tokensVoid[token] === paint.value);
       if (same.length === 0) {
-        fail(A, where, `${paint.part} ${paint.prop}: paints ${paint.value} in void, which is the value of no token of the kit: a colour of its own`);
+        fail(
+          A,
+          where,
+          `${paint.part} ${paint.prop}: paints ${paint.value} in void, which is the value of no token of the kit: a colour of its own`,
+        );
       } else if (!same.some((token) => tokensLight[token] === now)) {
-        fail(A, where, `${paint.part} ${paint.prop}: ${paint.value} in void is ${same.join(' or ')}; in the light theme it paints ${now}, not ${[...new Set(same.map((token) => tokensLight[token]))].join(' or ')}`);
+        fail(
+          A,
+          where,
+          `${paint.part} ${paint.prop}: ${paint.value} in void is ${same.join(' or ')}; in the light theme it paints ${now}, not ${[...new Set(same.map((token) => tokensLight[token]))].join(' or ')}`,
+        );
       } else if (same.every((token) => tokensLight[token] !== paint.value)) {
         changed += 1;
       }
     });
     count(A);
-    if (changed < 10) fail(A, where, `only ${String(changed)} of the ${String(inVoid.length)} colours the page paints changed with the theme: the flip did not reach the page`);
+    if (changed < 10)
+      fail(
+        A,
+        where,
+        `only ${String(changed)} of the ${String(inVoid.length)} colours the page paints changed with the theme: the flip did not reach the page`,
+      );
     report.tokens[where] = { colours: inVoid.length, changed };
     for (const error of opened.errors) fail('page.error', where, error);
     await opened.context.close();
@@ -334,17 +471,34 @@ async function axeOf(page, axe, within) {
     const root = document.querySelector(selector);
     if (root === null) return null;
     const result = await window.axe.run(root, { resultTypes: ['violations'] });
-    return result.violations.map((violation) => ({ id: violation.id, impact: violation.impact, nodes: violation.nodes.length, first: violation.nodes[0]?.html.slice(0, 140) }));
+    return result.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.length,
+      first: violation.nodes[0]?.html.slice(0, 140),
+    }));
   }, within);
 }
 
 async function a11ySection(browser, engine, viewportName, viewport, origin, axe, perturb) {
   const A = 'a11y';
   const found = {};
-  const scenes = ['running', 'failed', 'disabled', 'starting', 'empty', 'busy', 'uninstall', 'menu'].filter((scene) => perturb?.scenes === undefined || perturb.scenes.includes(scene));
+  const scenes = [
+    'running',
+    'failed',
+    'disabled',
+    'starting',
+    'empty',
+    'busy',
+    'uninstall',
+    'menu',
+  ].filter((scene) => perturb?.scenes === undefined || perturb.scenes.includes(scene));
   for (const scene of scenes) {
     const where = `${engine} ${viewportName} ${scene}`;
-    const opened = scene === 'menu' ? await scenePage(browser, origin, viewport, 'running') : await scenePage(browser, origin, viewport, scene);
+    const opened =
+      scene === 'menu'
+        ? await scenePage(browser, origin, viewport, 'running')
+        : await scenePage(browser, origin, viewport, scene);
     const { page } = opened;
     if (scene === 'menu') {
       await page.locator('[data-pl-part="head-more"]').click();
@@ -353,7 +507,11 @@ async function a11ySection(browser, engine, viewportName, viewport, origin, axe,
     }
 
     if (perturb?.page !== undefined) await page.evaluate(perturb.page);
-    for (const within of scene === 'uninstall' ? ['[data-pl-page]', '[data-pl-part="confirm"]'] : scene === 'menu' ? ['[role="menu"]'] : ['[data-pl-page]']) {
+    for (const within of scene === 'uninstall'
+      ? ['[data-pl-page]', '[data-pl-part="confirm"]']
+      : scene === 'menu'
+        ? ['[role="menu"]']
+        : ['[data-pl-page]']) {
       const violations = await axeOf(page, axe, within);
       count(A);
       if (violations === null) {
@@ -362,7 +520,12 @@ async function a11ySection(browser, engine, viewportName, viewport, origin, axe,
       }
 
       found[`${where} ${within}`] = violations;
-      for (const violation of violations) fail(A, where, `${violation.id} (${violation.impact}, ${String(violation.nodes)}) in ${within}: ${violation.first}`);
+      for (const violation of violations)
+        fail(
+          A,
+          where,
+          `${violation.id} (${violation.impact}, ${String(violation.nodes)}) in ${within}: ${violation.first}`,
+        );
     }
 
     for (const error of opened.errors) fail('page.error', where, error);
@@ -378,26 +541,53 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   const where = `${engine} ${viewportName}`;
   const next = TAB(engine);
   const back = next === 'Alt+Tab' ? 'Alt+Shift+Tab' : 'Shift+Tab';
-  const opened = await open(browser, fixtureUrl(origin, '', ''), viewport, { waitFor: '[data-shell-part="window"]' });
+  const opened = await open(browser, fixtureUrl(origin, '', ''), viewport, {
+    waitFor: '[data-shell-part="window"]',
+  });
   const { page } = opened;
   const focused = () =>
     page.evaluate(() => {
       const el = document.activeElement;
-      return el === null ? null : { tag: el.tagName, part: el.getAttribute('data-pl-part'), id: el.getAttribute('data-pl-id'), role: el.getAttribute('role'), text: (el.textContent ?? '').trim().slice(0, 30), inPage: el.closest('[data-pl-page]') !== null, inList: el.closest('[data-pl-part="list"]') !== null, inDialog: el.closest('dialog') !== null, current: el.getAttribute('aria-current') };
+      return el === null
+        ? null
+        : {
+            tag: el.tagName,
+            part: el.getAttribute('data-pl-part'),
+            id: el.getAttribute('data-pl-id'),
+            role: el.getAttribute('role'),
+            text: (el.textContent ?? '').trim().slice(0, 30),
+            inPage: el.closest('[data-pl-page]') !== null,
+            inList: el.closest('[data-pl-part="list"]') !== null,
+            inDialog: el.closest('dialog') !== null,
+            current: el.getAttribute('aria-current'),
+          };
     });
-  const selected = () => page.evaluate(() => document.querySelector('[data-pl-part="row"][aria-current="true"]')?.getAttribute('data-pl-id') ?? null);
-  const title = () => page.evaluate(() => document.querySelector('[data-pl-part="head-title"]')?.textContent ?? null);
+  const selected = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('[data-pl-part="row"][aria-current="true"]')
+          ?.getAttribute('data-pl-id') ?? null,
+    );
+  const title = () =>
+    page.evaluate(() => document.querySelector('[data-pl-part="head-title"]')?.textContent ?? null);
   const check = (assertion, ok, what) => {
     count(assertion);
     if (!ok) fail(assertion, where, what);
   };
 
   // The command: the chord, the word, Enter.
-  const chord = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+k' : 'Control+k';
+  const chord = (await page.evaluate(() => /mac/i.test(navigator.platform)))
+    ? 'Meta+k'
+    : 'Control+k';
   await page.keyboard.press(chord);
   await page.waitForSelector('dialog[open]');
   await page.keyboard.type('Plugins', { delay: 15 });
-  await page.waitForFunction(() => [...document.querySelectorAll('dialog [role=option]')].some((row) => (row.getAttribute('aria-label') ?? '').startsWith('Command: Plugins')));
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('dialog [role=option]')].some((row) =>
+      (row.getAttribute('aria-label') ?? '').startsWith('Command: Plugins'),
+    ),
+  );
   await page.keyboard.press('Enter');
   await drawn(page, false);
   await sleep(300);
@@ -415,12 +605,34 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   const inPage = stops.filter((stop) => stop?.inPage);
   const stopsInList = inPage.filter((stop) => stop.inList);
   const [source, search, filter, row] = stopsInList;
-  check('keyboard.stop', stopsInList.length === 4 && source?.role === 'radio' && search?.tag === 'INPUT' && filter?.text === 'Filter' && row?.part === 'row' && row.current === 'true', `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`);
+  check(
+    'keyboard.stop',
+    stopsInList.length === 4 &&
+      source?.role === 'radio' &&
+      search?.tag === 'INPUT' &&
+      filter?.text === 'Filter' &&
+      row?.part === 'row' &&
+      row.current === 'true',
+    `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`,
+  );
   const rowAt = stops.findIndex((stop) => stop?.part === 'row');
-  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.role ?? stop.part ?? stop.text);
-  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Open', 'Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
+  const controls = inPage
+    .filter((stop) => !stop.inList)
+    .map((stop) => stop.role ?? stop.part ?? stop.text);
+  check(
+    'keyboard.order',
+    JSON.stringify(controls) ===
+      JSON.stringify(['Open', 'Reload', 'head-more', 'tab', 'tabpanel']) &&
+      rowAt >= 0 &&
+      rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList),
+    `the detail’s stops after the selected row are ${JSON.stringify(controls)}`,
+  );
   const last = stops.reduce((at, stop, index) => (stop?.inPage ? index : at), -1);
-  check('keyboard.free', last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false, 'the next Tab after the last stop of the page did not leave the page: the page holds the focus');
+  check(
+    'keyboard.free',
+    last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false,
+    'the next Tab after the last stop of the page did not leave the page: the page holds the focus',
+  );
   // And back: Shift+Tab from the More button goes to Reload, Open and then to the selected row, and leaves.
   await page.locator('[data-pl-part="head-more"]').focus();
   const reverse = [];
@@ -432,30 +644,65 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
 
   // Shift+Tab from the More button: Reload first, then the list (whatever stops it has: how many is keyboard.stop's), and out of the page right after it.
   const lastInList = reverse.reduce((at, stop, index) => (stop?.inList ? index : at), -1);
-  check('keyboard.free', reverse[0]?.text === 'Reload' && reverse.some((stop) => stop?.part === 'row' && stop.current === 'true') && lastInList >= 0 && reverse[lastInList + 1]?.inPage === false, `Shift+Tab from the More button went ${JSON.stringify(reverse.map((stop) => stop?.part ?? stop?.text))}, wanted Reload, the list, and out of the page`);
+  check(
+    'keyboard.free',
+    reverse[0]?.text === 'Reload' &&
+      reverse.some((stop) => stop?.part === 'row' && stop.current === 'true') &&
+      lastInList >= 0 &&
+      reverse[lastInList + 1]?.inPage === false,
+    `Shift+Tab from the More button went ${JSON.stringify(reverse.map((stop) => stop?.part ?? stop?.text))}, wanted Reload, the list, and out of the page`,
+  );
 
   // The arrows move the focus and select nothing; Home and End go to the ends.
   await page.locator('[data-pl-part="row"][aria-current="true"]').focus();
-  for (const [key, want] of [['ArrowDown', 'beta'], ['ArrowDown', 'delta'], ['ArrowUp', 'beta'], ['End', 'zeta'], ['Home', 'alpha']]) {
+  for (const [key, want] of [
+    ['ArrowDown', 'beta'],
+    ['ArrowDown', 'delta'],
+    ['ArrowUp', 'beta'],
+    ['End', 'zeta'],
+    ['Home', 'alpha'],
+  ]) {
     await page.keyboard.press(key);
     await until(page, (id) => document.activeElement?.getAttribute('data-pl-id') === id, want);
     await settleFrames(page);
     const [at, chosen] = [await focused(), await selected()];
-    check('keyboard.arrows', at?.id === want && chosen === 'alpha', `${key}: the focus is on ${String(at?.id)} and ${String(chosen)} is selected, wanted the focus on ${want} and alpha still selected`);
+    check(
+      'keyboard.arrows',
+      at?.id === want && chosen === 'alpha',
+      `${key}: the focus is on ${String(at?.id)} and ${String(chosen)} is selected, wanted the focus on ${want} and alpha still selected`,
+    );
   }
 
   // Enter and Space choose. Each wait is for the condition (the row is the selected one) and ends the moment it holds; the frames after it give a page that selects more than it should the time to do it.
-  const chosenIs = (page_, id) => until(page_, (want) => document.querySelector('[data-pl-part="row"][aria-current="true"]')?.getAttribute('data-pl-id') === want, id);
+  const chosenIs = (page_, id) =>
+    until(
+      page_,
+      (want) =>
+        document
+          .querySelector('[data-pl-part="row"][aria-current="true"]')
+          ?.getAttribute('data-pl-id') === want,
+      id,
+    );
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await chosenIs(page, 'beta');
   await settleFrames(page);
-  check('keyboard.choose', (await selected()) === 'beta' && (await title()) === 'Beta Registry' && (await focused())?.id === 'beta', `Enter on the second row: ${String(await selected())} is selected, the detail says ${String(await title())}`);
+  check(
+    'keyboard.choose',
+    (await selected()) === 'beta' &&
+      (await title()) === 'Beta Registry' &&
+      (await focused())?.id === 'beta',
+    `Enter on the second row: ${String(await selected())} is selected, the detail says ${String(await title())}`,
+  );
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Space');
   await chosenIs(page, 'delta');
   await settleFrames(page);
-  check('keyboard.choose', (await selected()) === 'delta' && (await title()) === 'Delta Vault', `Space on the third row: ${String(await selected())} is selected, the detail says ${String(await title())}`);
+  check(
+    'keyboard.choose',
+    (await selected()) === 'delta' && (await title()) === 'Delta Vault',
+    `Space on the third row: ${String(await selected())} is selected, the detail says ${String(await title())}`,
+  );
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
   await chosenIs(page, 'alpha');
@@ -466,13 +713,33 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.keyboard.press('Enter');
   await until(page, () => document.activeElement?.getAttribute('role') === 'menuitem');
   const first = await focused();
-  check('keyboard.menu', first?.role === 'menuitem' && first.text === 'Disable', `Enter on the More button put the focus on ${JSON.stringify(first?.role ?? first?.part)} ${JSON.stringify(first?.text)}, wanted its first item, Disable`);
+  check(
+    'keyboard.menu',
+    first?.role === 'menuitem' && first.text === 'Disable',
+    `Enter on the More button put the focus on ${JSON.stringify(first?.role ?? first?.part)} ${JSON.stringify(first?.text)}, wanted its first item, Disable`,
+  );
   await page.keyboard.press('ArrowDown');
   await until(page, () => (document.activeElement?.textContent ?? '').trim() === 'Uninstall…');
-  check('keyboard.menu', (await focused())?.text === 'Uninstall…', 'ArrowDown in the menu did not go to Uninstall');
+  check(
+    'keyboard.menu',
+    (await focused())?.text === 'Uninstall…',
+    'ArrowDown in the menu did not go to Uninstall',
+  );
   await page.keyboard.press('Escape');
-  await until(page, () => document.activeElement?.getAttribute('data-pl-part') === 'head-more' && document.querySelector('[role="menu"]')?.matches(':popover-open') !== true);
-  check('keyboard.menu', (await focused())?.part === 'head-more' && (await page.evaluate(() => document.querySelector('[role="menu"]')?.matches(':popover-open') !== true)), 'Escape did not close the menu and give the focus back to the More button');
+  await until(
+    page,
+    () =>
+      document.activeElement?.getAttribute('data-pl-part') === 'head-more' &&
+      document.querySelector('[role="menu"]')?.matches(':popover-open') !== true,
+  );
+  check(
+    'keyboard.menu',
+    (await focused())?.part === 'head-more' &&
+      (await page.evaluate(
+        () => document.querySelector('[role="menu"]')?.matches(':popover-open') !== true,
+      )),
+    'Escape did not close the menu and give the focus back to the More button',
+  );
 
   // Enter on Reload: the progress takes the slot and the focus; when the work ends the focus goes back to a control of the cluster.
   await page.evaluate(() => window.__world.hold('reload'));
@@ -481,12 +748,33 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.waitForSelector('[data-pl-part="head-progress"]');
   await settleFrames(page);
   const working = await focused();
-  check('keyboard.progress', working?.part === 'head-progress', `after Enter on Reload the focus is on ${JSON.stringify(working?.part ?? working?.text)}, wanted the progress`);
+  check(
+    'keyboard.progress',
+    working?.part === 'head-progress',
+    `after Enter on Reload the focus is on ${JSON.stringify(working?.part ?? working?.text)}, wanted the progress`,
+  );
   await page.evaluate(() => window.__world.release('reload'));
-  await page.waitForFunction(() => document.querySelector('[data-pl-part="head-progress"]') === null, null, { timeout: WAIT });
-  await until(page, () => document.activeElement?.tagName === 'BUTTON' && document.activeElement.closest('[data-pl-part="head-actions"]') !== null);
-  const after = await page.evaluate(() => ({ tag: document.activeElement?.tagName, inCluster: document.activeElement?.closest('[data-pl-part="head-actions"]') !== null, text: (document.activeElement?.textContent ?? '').trim() }));
-  check('keyboard.progress', after.tag === 'BUTTON' && after.inCluster, `when the work ended the focus was on ${JSON.stringify(after)}, wanted a button of the action cluster`);
+  await page.waitForFunction(
+    () => document.querySelector('[data-pl-part="head-progress"]') === null,
+    null,
+    { timeout: WAIT },
+  );
+  await until(
+    page,
+    () =>
+      document.activeElement?.tagName === 'BUTTON' &&
+      document.activeElement.closest('[data-pl-part="head-actions"]') !== null,
+  );
+  const after = await page.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    inCluster: document.activeElement?.closest('[data-pl-part="head-actions"]') !== null,
+    text: (document.activeElement?.textContent ?? '').trim(),
+  }));
+  check(
+    'keyboard.progress',
+    after.tag === 'BUTTON' && after.inCluster,
+    `when the work ended the focus was on ${JSON.stringify(after)}, wanted a button of the action cluster`,
+  );
 
   // The confirm: the menu's Uninstall opens it with the focus on Cancel; Tab stays in it; Escape closes it and the focus goes back to the button that opened the menu.
   await page.locator('[data-pl-part="head-more"]').focus();
@@ -495,8 +783,16 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.getByRole('menuitem', { name: 'Uninstall…' }).press('Enter', { timeout: WAIT });
   await page.waitForSelector('[data-pl-part="confirm"][open]', { timeout: WAIT });
   await settleFrames(page);
-  check('keyboard.confirm', (await focused())?.part === 'confirm-cancel', `the confirm opened with the focus on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted Cancel`);
-  check('keyboard.confirm', await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]').matches(':modal')), 'the confirm is not the browser\'s modal dialog');
+  check(
+    'keyboard.confirm',
+    (await focused())?.part === 'confirm-cancel',
+    `the confirm opened with the focus on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted Cancel`,
+  );
+  check(
+    'keyboard.confirm',
+    await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]').matches(':modal')),
+    "the confirm is not the browser's modal dialog",
+  );
   const inside = [];
   for (let press = 0; press < 4; press += 1) {
     await page.keyboard.press(next);
@@ -505,12 +801,29 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
     inside.push(stop?.inDialog === true || (stop?.tag === 'BODY' && stop.inPage === false));
   }
 
-  check('keyboard.confirm', inside.every(Boolean), `Tab reached the page behind the confirm (${JSON.stringify(inside)}): the page is not inert`);
+  check(
+    'keyboard.confirm',
+    inside.every(Boolean),
+    `Tab reached the page behind the confirm (${JSON.stringify(inside)}): the page is not inert`,
+  );
   await page.keyboard.press('Escape');
-  await until(page, () => document.querySelector('[data-pl-part="confirm"]') === null && document.activeElement?.getAttribute('data-pl-part') === 'head-more');
+  await until(
+    page,
+    () =>
+      document.querySelector('[data-pl-part="confirm"]') === null &&
+      document.activeElement?.getAttribute('data-pl-part') === 'head-more',
+  );
   await settleFrames(page);
-  if (perturb?.afterEscape === true) await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  check('keyboard.confirm', (await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]') === null)) && (await focused())?.part === 'head-more', `Escape: the confirm is ${(await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]') === null)) ? 'closed' : 'still open'} and the focus is on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted it closed and the focus back on the More button that opened it`);
+  if (perturb?.afterEscape === true)
+    await page.evaluate(
+      () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+    );
+  check(
+    'keyboard.confirm',
+    (await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]') === null)) &&
+      (await focused())?.part === 'head-more',
+    `Escape: the confirm is ${(await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]') === null)) ? 'closed' : 'still open'} and the focus is on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted it closed and the focus back on the More button that opened it`,
+  );
 
   for (const error of opened.errors) fail('page.error', where, error);
   await opened.context.close();
@@ -529,10 +842,27 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
 // `tabindex=0`, which the kit's roving group undoes by itself: NOT DETECTED, so the control is an extra focusable in the list).
 // `perf.open` has two controls, one for each way it fails: `late-list` (the list comes in a later commit and at a later animation frame) and `slow-open` (a second burned in the keydown, held by the 400 ms catastrophe bound, the only bound in milliseconds in the file).
 const PERTURBATIONS = {
-  'pinned-lane': { sections: ['tokens'], scenes: ['disabled'], cssLight: '[data-pl-part="lane"] { background-color: rgb(35, 53, 88) !important; }', expected: /^tokens\b/ },
-  'no-name': { sections: ['a11y'], scenes: ['running'], page: () => document.querySelector('[data-pl-part="head-more"]')?.removeAttribute('aria-label'), expected: /^a11y\b/ },
+  'pinned-lane': {
+    sections: ['tokens'],
+    scenes: ['disabled'],
+    cssLight: '[data-pl-part="lane"] { background-color: rgb(35, 53, 88) !important; }',
+    expected: /^tokens\b/,
+  },
+  'no-name': {
+    sections: ['a11y'],
+    scenes: ['running'],
+    page: () => document.querySelector('[data-pl-part="head-more"]')?.removeAttribute('aria-label'),
+    expected: /^a11y\b/,
+  },
   // Every control is a Tab stop (#1979), so a button in the list is also on the way back from the More button.
-  'extra-stop': { sections: ['keyboard'], page: () => document.querySelector('[data-pl-part="list-scroll"]').append(Object.assign(document.createElement('button'), { textContent: 'extra' })), expected: /^keyboard\.(stop|free)\b/ },
+  'extra-stop': {
+    sections: ['keyboard'],
+    page: () =>
+      document
+        .querySelector('[data-pl-part="list-scroll"]')
+        .append(Object.assign(document.createElement('button'), { textContent: 'extra' })),
+    expected: /^keyboard\.(stop|free)\b/,
+  },
   'focus-lost': { sections: ['keyboard'], afterEscape: true, expected: /^keyboard\.confirm\b/ },
   // The performance controls (plugins-perf.mjs, the part each perturbs): `late-change` is a second commit after the list came in (the page's commits after the command); `second-row` is one commit that renders two rows (the rows one event changes);
   // `late-list` is a page with no seed, whose list comes when the host answers 100 ms later (the commits from the command to the list and the animation frame the list is in the document at: both of `perf.open`); `slow-open` burns a second
@@ -543,17 +873,30 @@ const PERTURBATIONS = {
   'slow-open': { sections: ['perf'], parts: ['open'], expected: /^perf\.open\b/ },
   'idle-timer': { sections: ['perf'], parts: ['idle'], expected: /^perf\.idle\b/ },
 };
-if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 // ASSERTION_OFF is for a negative control and for the one assertion that control is named for: with no control, or with a pattern that is not the control's own, it would silence a run that really fails.
-if (OFF !== undefined && (CONTROL === '' || OFF.source !== PERTURBATIONS[CONTROL].expected.source)) throw new Error(`ASSERTION_OFF must be the pattern of the active negative control's own assertion (NEGATIVE_CONTROL=${CONTROL === '' ? '<none>' : CONTROL}${CONTROL === '' ? '' : `, its pattern is ${PERTURBATIONS[CONTROL].expected.source}`})`);
+if (OFF !== undefined && (CONTROL === '' || OFF.source !== PERTURBATIONS[CONTROL].expected.source))
+  throw new Error(
+    `ASSERTION_OFF must be the pattern of the active negative control's own assertion (NEGATIVE_CONTROL=${CONTROL === '' ? '<none>' : CONTROL}${CONTROL === '' ? '' : `, its pattern is ${PERTURBATIONS[CONTROL].expected.source}`})`,
+  );
 if (process.env.CONTROLS === '1') {
-  for (const [name, control] of Object.entries(PERTURBATIONS)) console.log(`${name.padEnd(16)} ${control.sections.join(',').padEnd(9)} ${control.expected.source}`);
+  for (const [name, control] of Object.entries(PERTURBATIONS))
+    console.log(
+      `${name.padEnd(16)} ${control.sections.join(',').padEnd(9)} ${control.expected.source}`,
+    );
   process.exit(0);
 }
 
-const wants = (section) => (CONTROL === '' ? names('SECTIONS', SECTION_NAMES).includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
+const wants = (section) =>
+  CONTROL === ''
+    ? names('SECTIONS', SECTION_NAMES).includes(section)
+    : PERTURBATIONS[CONTROL].sections.includes(section);
 
-const production = wants('tokens') || wants('a11y') || wants('keyboard') || wants('perf') ? await serveFixtures(buildFixture('production')) : null;
+const production =
+  wants('tokens') || wants('a11y') || wants('keyboard') || wants('perf')
+    ? await serveFixtures(buildFixture('production'))
+    : null;
 // React's development build is for the counts of commits (the perf section's: its Profiler calls nothing in a production build); every time is read from the production build.
 const development = wants('perf') ? await serveFixtures(buildFixture('development')) : null;
 const axe = wants('a11y') ? readFileSync(AXE, 'utf8') : '';
@@ -563,7 +906,9 @@ report.sectionSeconds = {};
 async function timed(engine, section, run) {
   const from = Date.now();
   await run();
-  report.sectionSeconds[`${engine} ${section}`] = round((report.sectionSeconds[`${engine} ${section}`] ?? 0) + (Date.now() - from) / 1000);
+  report.sectionSeconds[`${engine} ${section}`] = round(
+    (report.sectionSeconds[`${engine} ${section}`] ?? 0) + (Date.now() - from) / 1000,
+  );
 }
 
 const startedAt = Date.now();
@@ -572,13 +917,37 @@ for (const engine of engineNames) {
   const engineStart = Date.now();
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
-    if (wants('tokens')) await timed(engine, 'tokens', () => tokensSection(browser, engine, viewportName, viewport, production.origin, perturb));
-    if (wants('a11y')) await timed(engine, 'a11y', () => a11ySection(browser, engine, viewportName, viewport, production.origin, axe, perturb));
-    if (wants('keyboard')) await timed(engine, 'keyboard', () => keyboardSection(browser, engine, viewportName, viewport, production.origin, perturb));
+    if (wants('tokens'))
+      await timed(engine, 'tokens', () =>
+        tokensSection(browser, engine, viewportName, viewport, production.origin, perturb),
+      );
+    if (wants('a11y'))
+      await timed(engine, 'a11y', () =>
+        a11ySection(browser, engine, viewportName, viewport, production.origin, axe, perturb),
+      );
+    if (wants('keyboard'))
+      await timed(engine, 'keyboard', () =>
+        keyboardSection(browser, engine, viewportName, viewport, production.origin, perturb),
+      );
     // Every count of the perf section (commits, frames, batches, nodes, timers) is the same at every viewport, and its runs are the longest of the probe: it runs at the first viewport of the run (1440 x 900), once for each engine.
     if (wants('perf') && viewportName === viewportNames[0]) {
       const { perf } = await import('./plugins-perf.mjs');
-      await timed(engine, 'perf', () => perf({ browser, engine, viewportName, viewport, production, development, report, fail, count, url: (origin, query, hash) => fixtureUrl(origin, query, hash), only: CONTROL === '' ? process.env.PARTS?.split(',') : perturb.parts, control: CONTROL }));
+      await timed(engine, 'perf', () =>
+        perf({
+          browser,
+          engine,
+          viewportName,
+          viewport,
+          production,
+          development,
+          report,
+          fail,
+          count,
+          url: (origin, query, hash) => fixtureUrl(origin, query, hash),
+          only: CONTROL === '' ? process.env.PARTS?.split(',') : perturb.parts,
+          control: CONTROL,
+        }),
+      );
     }
 
     console.log(engine, viewportName, 'done');
@@ -591,32 +960,53 @@ for (const engine of engineNames) {
 production?.server.close();
 development?.server.close();
 const uptimeAtEnd = uptime();
-console.log(`uptime at the start: ${uptimeAtStart}\nuptime at the end:   ${uptimeAtEnd}\nseconds: ${JSON.stringify(report.seconds)} (${Math.round((Date.now() - startedAt) / 1000)} in all); by section: ${JSON.stringify(report.sectionSeconds)}`);
-if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify({ ...report, uptimeAtStart, uptimeAtEnd }, null, 2)}\n`);
+console.log(
+  `uptime at the start: ${uptimeAtStart}\nuptime at the end:   ${uptimeAtEnd}\nseconds: ${JSON.stringify(report.seconds)} (${Math.round((Date.now() - startedAt) / 1000)} in all); by section: ${JSON.stringify(report.sectionSeconds)}`,
+);
+if (process.env.REPORT)
+  writeFileSync(
+    process.env.REPORT,
+    `${JSON.stringify({ ...report, uptimeAtStart, uptimeAtEnd }, null, 2)}\n`,
+  );
 
 console.log('\nassertion          result  checks');
 for (const name of [...seen.keys()].sort()) {
   const failed = failures.filter((line) => line.startsWith(`${name} `)).length;
-  console.log(`${name.padEnd(18)} ${failed === 0 ? 'ok    ' : 'FAIL  '} ${String(seen.get(name)).padStart(5)}${worst.has(name) ? `  (worst ${worst.get(name)} px)` : ''}${failed === 0 ? '' : `  ${failed} failure(s)`}`);
+  console.log(
+    `${name.padEnd(18)} ${failed === 0 ? 'ok    ' : 'FAIL  '} ${String(seen.get(name)).padStart(5)}${worst.has(name) ? `  (worst ${worst.get(name)} px)` : ''}${failed === 0 ? '' : `  ${failed} failure(s)`}`,
+  );
 }
 
 if (CONTROL !== '') {
   const detected = failures.filter((line) => perturb.expected.test(line));
   const others = failures.filter((line) => !perturb.expected.test(line));
-  console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.slice(0, 12).map((line) => `  ${line.slice(0, 260)}`).join('\n')}`);
+  console.log(
+    `\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures
+      .slice(0, 12)
+      .map((line) => `  ${line.slice(0, 260)}`)
+      .join('\n')}`,
+  );
   console.log(`its assertion, to remove with ASSERTION_OFF: ${perturb.expected.source}`);
   // A control trips its own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold) fails the control, and a control that nothing sees is no detection.
   if (detected.length > 0 && others.length === 0) {
-    console.log(`\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, only in ${perturb.expected.source}, e.g. ${detected[0].slice(0, 200)})`);
+    console.log(
+      `\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, only in ${perturb.expected.source}, e.g. ${detected[0].slice(0, 200)})`,
+    );
     process.exit(0);
   }
 
-  console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0].slice(0, 200)}` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`);
+  console.log(
+    detected.length > 0
+      ? `\nNEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0].slice(0, 200)}`
+      : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`,
+  );
   process.exit(1);
 }
 
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 

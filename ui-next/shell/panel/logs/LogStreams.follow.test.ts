@@ -10,28 +10,50 @@ import { followedAgain, LOGS_TOOL } from './tool';
 // A window that loads again while logs are open (its page crashed): what was kept of them, and the same log followed again in the same tab.
 
 const LAST = new Date('2026-12-26T05:22:47.701Z');
-const request = (over: Partial<LogSessionOpenRequest> = {}): LogSessionOpenRequest => ({ plugin: 'acme', connection: 'conn-1', origins: [{ resourceKey: 'k', resourceId: 'worker' }], ...over });
+const request = (over: Partial<LogSessionOpenRequest> = {}): LogSessionOpenRequest => ({
+  plugin: 'acme',
+  connection: 'conn-1',
+  origins: [{ resourceKey: 'k', resourceId: 'worker' }],
+  ...over,
+});
 
-type Window = { readonly store: PanelStore; readonly streams: LogStreams; readonly opened: ReturnType<typeof vi.fn<(asked: LogSessionOpenRequest) => FakeFeed>> };
+type Window = {
+  readonly store: PanelStore;
+  readonly streams: LogStreams;
+  readonly opened: ReturnType<typeof vi.fn<(asked: LogSessionOpenRequest) => FakeFeed>>;
+};
 
 /** One browser tab: its sessionStorage and the saved panel live from one load of the window to the next. */
 function browser() {
   const held = new Map<string, string>();
-  const sessionStorage = { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => {
-    held.set(key, value); 
-  } };
+  const sessionStorage = {
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      held.set(key, value);
+    },
+  };
   let saved: unknown;
   let ids = 0;
   let current: Window | undefined;
   return {
     held,
     load: (): Window => {
-      const restored = saved === undefined ? undefined : restorePanel(JSON.parse(JSON.stringify(saved)), { now: 5 });
-      const store = createPanelStore({ now: () => 10, ...(restored?.ok === true ? { initial: restored.state } : {}) });
+      const restored =
+        saved === undefined
+          ? undefined
+          : restorePanel(JSON.parse(JSON.stringify(saved)), { now: 5 });
+      const store = createPanelStore({
+        now: () => 10,
+        ...(restored?.ok === true ? { initial: restored.state } : {}),
+      });
       store.registerTool(LOGS_TOOL);
       store.syncPlugins([{ id: 'acme', tools: [] }]);
       const opened = vi.fn((_: LogSessionOpenRequest) => fakeFeed({ state: 'streaming' }));
-      const streams = createLogStreams(store, { newId: () => `log-${String(++ids)}`, warn: vi.fn(), keep: { ...sessionLogKeep({ sessionStorage }), open: opened } });
+      const streams = createLogStreams(store, {
+        newId: () => `log-${String(++ids)}`,
+        warn: vi.fn(),
+        keep: { ...sessionLogKeep({ sessionStorage }), open: opened },
+      });
       streams.attach();
       current = { store, streams, opened };
       return current;
@@ -44,12 +66,27 @@ function browser() {
   };
 }
 
-const target = (feed: FakeFeed, id = 'deployment/worker'): LogTarget => ({ plugin: 'acme', id, title: 'worker', scope: 'north', resource: { label: 'Deployment worker', kind: 'Deployment' }, open: () => feed });
-const following = (over: Partial<LogSessionOpenRequest> = {}): { feed: FakeFeed; reads: (asked: LogSessionOpenRequest) => void } => {
+const target = (feed: FakeFeed, id = 'deployment/worker'): LogTarget => ({
+  plugin: 'acme',
+  id,
+  title: 'worker',
+  scope: 'north',
+  resource: { label: 'Deployment worker', kind: 'Deployment' },
+  open: () => feed,
+});
+const following = (
+  over: Partial<LogSessionOpenRequest> = {},
+): { feed: FakeFeed; reads: (asked: LogSessionOpenRequest) => void } => {
   let now = request(over);
-  return { feed: { ...fakeFeed({ state: 'streaming' }), continuation: () => ({ request: now, missing: false }) }, reads: (asked) => {
-    now = asked; 
-  } };
+  return {
+    feed: {
+      ...fakeFeed({ state: 'streaming' }),
+      continuation: () => ({ request: now, missing: false }),
+    },
+    reads: (asked) => {
+      now = asked;
+    },
+  };
 };
 
 beforeEach(() => {
@@ -72,25 +109,44 @@ describe('a window that loads again with a log open', () => {
 
     const second = tab.load();
     expect(second.opened).not.toHaveBeenCalled();
-    expect(second.store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', cause: 'Window reloaded.' });
+    expect(second.store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      cause: 'Window reloaded.',
+    });
     expect(second.streams.feedOf(id)).toBeUndefined();
     const changed = vi.fn();
     second.streams.subscribeFeeds(changed);
     second.streams.followOf(id)?.();
     expect(second.opened).toHaveBeenCalledOnce();
-    expect(second.opened.mock.calls[0]?.[0]).toMatchObject({ ...request(), sinceTime: LAST, opening: followedAgain(LAST) });
+    expect(second.opened.mock.calls[0]?.[0]).toMatchObject({
+      ...request(),
+      sinceTime: LAST,
+      opening: followedAgain(LAST),
+    });
     expect(changed).toHaveBeenCalled();
     expect(Object.keys(second.store.getSnapshot().sessions)).toEqual([id]);
-    expect(second.store.getSnapshot().sessions[id]).toMatchObject({ state: 'running', cause: '', title: 'worker', scope: 'north' });
-    expect(second.streams.recordOf(id)).toMatchObject({ id: 'deployment/worker', resource: { label: 'Deployment worker' } });
+    expect(second.store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'running',
+      cause: '',
+      title: 'worker',
+      scope: 'north',
+    });
+    expect(second.streams.recordOf(id)).toMatchObject({
+      id: 'deployment/worker',
+      resource: { label: 'Deployment worker' },
+    });
     expect(second.streams.followOf(id)).toBeUndefined();
   });
 
   it('begins with a line that says from when it reads, and the day when it is another one', () => {
     vi.setSystemTime(new Date(2026, 11, 26, 10, 5));
     expect(followedAgain(new Date(2026, 11, 26, 9, 59))).toBe('Followed again · from 09:59');
-    expect(followedAgain(new Date(2026, 11, 25, 23, 58))).toBe('Followed again · from Dec 25, 23:58');
-    expect(followedAgain(new Date(2026, 11, 26, 9, 59), true)).toBe('Followed again · from 09:59 · some lines may be missing');
+    expect(followedAgain(new Date(2026, 11, 25, 23, 58))).toBe(
+      'Followed again · from Dec 25, 23:58',
+    );
+    expect(followedAgain(new Date(2026, 11, 26, 9, 59), true)).toBe(
+      'Followed again · from 09:59 · some lines may be missing',
+    );
     expect(followedAgain(undefined)).toBe('Followed again');
   });
 
@@ -118,18 +174,24 @@ describe('a window that loads again with a log open', () => {
     // At once: the page crashes before what is kept is brought up to date by the clock.
     tab.crash();
     const second = tab.load();
-    expect([ended, byItself, deaf, live].map((id) => second.streams.followOf(id) !== undefined)).toEqual([false, false, false, true]);
+    expect(
+      [ended, byItself, deaf, live].map((id) => second.streams.followOf(id) !== undefined),
+    ).toEqual([false, false, false, true]);
     tab.crash();
     tab.held.clear();
     const restarted = tab.load();
     expect(restarted.streams.followOf(live)).toBeUndefined();
-    expect(restarted.store.getSnapshot().sessions[live]?.cause).toBe('The session ended when the app restarted.');
+    expect(restarted.store.getSnapshot().sessions[live]?.cause).toBe(
+      'The session ended when the app restarted.',
+    );
   });
 
   it('forgets a log whose tab is closed, and shows the one that the person opened anew meanwhile', () => {
     const tab = browser();
     const { streams } = tab.load();
-    const [closed, twin] = ['closed', 'twin'].map((id) => streams.open(target(following().feed, id))?.id ?? '');
+    const [closed, twin] = ['closed', 'twin'].map(
+      (id) => streams.open(target(following().feed, id))?.id ?? '',
+    );
     tab.crash();
     const second = tab.load();
     second.store.closeSession(closed ?? '');

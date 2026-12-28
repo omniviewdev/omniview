@@ -32,7 +32,14 @@ function mount(search: boolean, extra?: ReactNode) {
   const h = boot({ home: false });
   h.openAll(['one']);
   h.store.goto(1);
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Page search={search}>{extra}</Page>} empty={null} />);
+  render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={() => <Page search={search}>{extra}</Page>}
+      empty={null}
+    />,
+  );
 }
 
 const slash = (target: Element) => fireEvent.keyDown(target, { code: 'Slash', key: '/' });
@@ -59,11 +66,13 @@ describe('the page search key', () => {
   it('takes a slash typed with Shift, as German, Spanish, Italian and Nordic layouts type it (Shift+7)', () => {
     mount(true);
 
-    expect(fireEvent.keyDown(document.body, { code: 'Digit7', key: '/', shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { code: 'Digit7', key: '/', shiftKey: true })).toBe(
+      false,
+    );
     expect(screen.getByRole('searchbox', { name: 'Search things' })).toHaveFocus();
   });
 
-  it('leaves a slash of an input method\'s composition to the input method', () => {
+  it("leaves a slash of an input method's composition to the input method", () => {
     mount(true);
     const button = screen.getByRole('button', { name: 'Act' });
     button.focus();
@@ -91,7 +100,7 @@ describe('the page search key', () => {
     expect(screen.getByRole('searchbox', { name: 'Search things' })).toHaveValue('rows/x');
   });
 
-  it('moves nothing on a page with no search field, not even to the page\'s frame, and leaves the key to the browser', () => {
+  it("moves nothing on a page with no search field, not even to the page's frame, and leaves the key to the browser", () => {
     mount(false);
     const button = screen.getByRole('button', { name: 'Act' });
     button.focus();
@@ -100,9 +109,16 @@ describe('the page search key', () => {
     expect(button).toHaveFocus();
   });
 
-  it('focuses the search field of the empty window\'s page, which is no tab\'s layer', () => {
+  it("focuses the search field of the empty window's page, which is no tab's layer", () => {
     const h = boot({ home: false });
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => null} empty={<SearchField label="Search connections" value="" onValueChange={() => undefined} />} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => null}
+        empty={<SearchField label="Search connections" value="" onValueChange={() => undefined} />}
+      />,
+    );
 
     expect(slash(document.body)).toBe(false);
     expect(screen.getByRole('searchbox', { name: 'Search connections' })).toHaveFocus();
@@ -115,16 +131,28 @@ describe('the page search key hint', () => {
     const first = screen.getByRole('searchbox', { name: 'Search things' });
 
     expect(first).toHaveAttribute('aria-keyshortcuts', '/');
-    expect(screen.getByRole('searchbox', { name: 'Search more' })).not.toHaveAttribute('aria-keyshortcuts');
+    expect(screen.getByRole('searchbox', { name: 'Search more' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    );
     expect(focusPageSearch()).toBe(true);
     expect(first).toHaveFocus();
   });
 
-  it('is on the field of the empty window\'s page', () => {
+  it("is on the field of the empty window's page", () => {
     const h = boot({ home: false });
-    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => null} empty={<SearchField label="Search connections" value="" onValueChange={() => undefined} />} />);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => null}
+        empty={<SearchField label="Search connections" value="" onValueChange={() => undefined} />}
+      />,
+    );
 
-    expect(screen.getByRole('searchbox', { name: 'Search connections' })).toHaveAttribute('aria-keyshortcuts', '/');
+    expect(screen.getByRole('searchbox', { name: 'Search connections' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      '/',
+    );
     expect(document.querySelectorAll('[data-ov-search-hint]')).toHaveLength(1);
   });
 

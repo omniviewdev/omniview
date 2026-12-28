@@ -9,7 +9,13 @@ const SettingsContext = createContext<SettingsControl | null>(null);
 /** A native hide keeps Settings mounted, but a range gesture must not outlive its window. Sheets unmount on close. */
 export const SettingsWindowShown = createContext(true);
 
-export function SettingsProvider({ settings, children }: { readonly settings: SettingsControl | null; readonly children: ReactNode }) {
+export function SettingsProvider({
+  settings,
+  children,
+}: {
+  readonly settings: SettingsControl | null;
+  readonly children: ReactNode;
+}) {
   return <SettingsContext value={settings}>{children}</SettingsContext>;
 }
 
@@ -29,7 +35,11 @@ export function useMaybeSettings(): SettingsControl | null {
 }
 
 /** Where the person last went from a search result: the page, and the setting on it if the result was one. Each result is a new object, so a page can tell a new jump from the last. */
-export type SettingsJump = { readonly page: string; readonly field: string | undefined; readonly matcher?: Matcher | undefined };
+export type SettingsJump = {
+  readonly page: string;
+  readonly field: string | undefined;
+  readonly matcher?: Matcher | undefined;
+};
 
 /** The jump the page on screen was opened for: a page that keeps rows folded away unfolds the one a result names, in the same render, so the row is there to take the focus. */
 export const SettingsJumpContext = createContext<SettingsJump | undefined>(undefined);

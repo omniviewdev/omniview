@@ -5,8 +5,19 @@ The store supplies notifications to the bell, toasts and notification centre. Ru
 ```ts
 import { createNoticesStore } from './notices';
 
-const store = createNoticesStore({ initial, open, run, availability, commandAvailability, current, inline, announce, pluginName, openCenter });
-const plugin = store.forSource('cloud');      // what a plugin is handed: its source is baked in
+const store = createNoticesStore({
+  initial,
+  open,
+  run,
+  availability,
+  commandAvailability,
+  current,
+  inline,
+  announce,
+  pluginName,
+  openCenter,
+});
+const plugin = store.forSource('cloud'); // what a plugin is handed: its source is baked in
 plugin.notify({ title: 'Connection needs attention', severity: 'warning' });
 ```
 
@@ -14,14 +25,14 @@ plugin.notify({ title: 'Connection needs attention', severity: 'warning' });
 
 `store.getSnapshot()` is always current and immutable. A part of it that did not change is the **same object**, so `useSyncExternalStore` selectors and `React.memo` need no comparison of their own.
 
-| Slice | What it is |
-|---|---|
-| `recent` | notices and restored operation history, newest first (the centre orders them by `byNeed` when it opens) |
-| `counts` | notification counts, including unread |
-| `bell` | the unread count and the worst unread severity (QA-SF-13) |
+| Slice    | What it is                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `recent` | notices and restored operation history, newest first (the centre orders them by `byNeed` when it opens)            |
+| `counts` | notification counts, including unread                                                                              |
+| `bell`   | the unread count and the worst unread severity (QA-SF-13)                                                          |
 | `toasts` | `{ items, paused, suspended }`: at most three items, the two newest and a summary above them when more are waiting |
-| `muted` | the sources that are muted, and until when |
-| `undo` | what a Clear removed, for ten seconds |
+| `muted`  | the sources that are muted, and until when                                                                         |
+| `undo`   | what a Clear removed, for ten seconds                                                                              |
 
 Listeners are told at most once a frame (16 ms): the first change after a quiet moment at once, the rest together at the end of the frame. `stats()` counts snapshots, views, folded and rate-limited notices; the performance tests use it.
 
@@ -31,9 +42,9 @@ A plugin never creates a store. A source-scoped `Producer` can post a notice or 
 
 ```ts
 type Producer = {
-  readonly source: string;                                   // stamped by the host; a plugin cannot claim another
-  notify(spec: NoticeInput): NoticeHandle;                   // title (<= 80), detail (<= 120), severity, details (<= 8 KiB), key, group, target, actions (<= 4), origin
-  fromError(error: unknown, context?: ErrorContext): NoticeHandle | undefined;  // the host's `apperror` envelope as a notice; a cancellation is undefined
+  readonly source: string; // stamped by the host; a plugin cannot claim another
+  notify(spec: NoticeInput): NoticeHandle; // title (<= 80), detail (<= 120), severity, details (<= 8 KiB), key, group, target, actions (<= 4), origin
+  fromError(error: unknown, context?: ErrorContext): NoticeHandle | undefined; // the host's `apperror` envelope as a notice; a cancellation is undefined
 };
 ```
 

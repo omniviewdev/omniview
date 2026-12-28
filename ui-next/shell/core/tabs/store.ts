@@ -1,5 +1,33 @@
-import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setDraft, setViewTitle, step } from './arrange';
-import { adopt, canReopen, close, closeMany, closePlugin, detach, duplicate, reopen } from './close';
+import {
+  activate,
+  activateOffset,
+  canGo,
+  consumeReveal,
+  goto,
+  historyList,
+  keep,
+  last,
+  markAttention,
+  pin,
+  refresh,
+  reload,
+  reorder,
+  setKeepAlive,
+  setPageState,
+  setDraft,
+  setViewTitle,
+  step,
+} from './arrange';
+import {
+  adopt,
+  canReopen,
+  close,
+  closeMany,
+  closePlugin,
+  detach,
+  duplicate,
+  reopen,
+} from './close';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, navigate, open, replace } from './open';
 import { serialise } from './persist';
@@ -62,13 +90,21 @@ export type TabsStore = {
   /** Called after every change of the snapshot, and never for an operation that changed nothing. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Called with the new value when what `select` reads changed by `equals` (default `Object.is`). */
-  readonly subscribeTo: <T>(select: (state: TabsState) => T, listener: (value: T, previous: T) => void, equals?: (a: T, b: T) => boolean) => () => void;
+  readonly subscribeTo: <T>(
+    select: (state: TabsState) => T,
+    listener: (value: T, previous: T) => void,
+    equals?: (a: T, b: T) => boolean,
+  ) => () => void;
   readonly selectors: Selectors;
 
   /** Where a destination lands (ch16 S64); see `OpenResult`. */
   readonly open: (destination: TabDestination, options?: OpenOptions) => OpenResult;
   /** Moves a tab to a destination: pushes history (or replaces the current entry), clears the page. */
-  readonly navigate: (id: TabId, destination: TabDestination, options?: NavigateOptions) => TabResult;
+  readonly navigate: (
+    id: TabId,
+    destination: TabDestination,
+    options?: NavigateOptions,
+  ) => TabResult;
   /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. A mounted view changes its parameters alone. */
   readonly replace: (id: TabId, route: RouteInput | ExtensionViewRoute) => TabResult;
 
@@ -92,7 +128,11 @@ export type TabsStore = {
   readonly duplicate: (id?: TabId) => TabResult;
 
   readonly pin: (id?: TabId, pinned?: boolean) => TabResult;
-  readonly reorder: (id: TabId, to: number, options?: { readonly pinned?: boolean | undefined }) => TabResult;
+  readonly reorder: (
+    id: TabId,
+    to: number,
+    options?: { readonly pinned?: boolean | undefined },
+  ) => TabResult;
   /** Makes a preview tab permanent. */
   readonly keep: (id?: TabId) => TabResult;
 
@@ -110,7 +150,11 @@ export type TabsStore = {
   readonly setPageState: (id: TabId, state: unknown) => boolean;
   readonly setUnsaved: (id: TabId, unsaved: boolean) => boolean;
   /** What the view of a sidebar on the tab says its title shows (`undefined`: its own entry's label). Nothing changes when the view is not the one on the tab. */
-  readonly setViewTitle: (id: TabId, view: ExtensionViewRoute, words: ViewWords | undefined) => boolean;
+  readonly setViewTitle: (
+    id: TabId,
+    view: ExtensionViewRoute,
+    words: ViewWords | undefined,
+  ) => boolean;
   /** Whether a form in the tab's page holds typed text (`Flags.holding`). */
   readonly setHolding: (id: TabId, holding: boolean) => boolean;
   /** Whether the window keeps typed text for the tab (`Flags.keeping`). */
@@ -129,7 +173,10 @@ export type TabsStore = {
   readonly dispose: () => void;
 };
 
-const DEFAULT_PREFERENCES: Preferences = Object.freeze({ openResults: 'smart', reusePreview: true });
+const DEFAULT_PREFERENCES: Preferences = Object.freeze({
+  openResults: 'smart',
+  reusePreview: true,
+});
 
 /** A random id from the platform; without one the clock and a counter stand in, which is unique within a run. */
 let fallbackCounter = 0;
@@ -145,13 +192,24 @@ export function newUuid(): TabId {
 
 function begin(options: TabsStoreOptions, ctx: Context): TabsState {
   const base = options.initial ?? emptyState(normaliseKeepAlive(options.keepAlive));
-  const configured = options.initial && options.keepAlive ? applyKeepAlive(patch(base, { keepAlive: normaliseKeepAlive(options.keepAlive, base.keepAlive) })) : base;
+  const configured =
+    options.initial && options.keepAlive
+      ? applyKeepAlive(
+          patch(base, { keepAlive: normaliseKeepAlive(options.keepAlive, base.keepAlive) }),
+        )
+      : base;
   return ensureHome(configured, ctx);
 }
 
 export function createTabsStore(options: TabsStoreOptions): TabsStore {
   const onError = options.onError ?? logError;
-  const ctx: Context = { plugins: guardContributions(options.contributions, onError), newId: options.newId ?? newUuid, preferences: options.preferences ?? (() => DEFAULT_PREFERENCES), keepsPage: options.keepsPage, holds: options.holds };
+  const ctx: Context = {
+    plugins: guardContributions(options.contributions, onError),
+    newId: options.newId ?? newUuid,
+    preferences: options.preferences ?? (() => DEFAULT_PREFERENCES),
+    keepsPage: options.keepsPage,
+    holds: options.holds,
+  };
   let state = begin(options, ctx);
   const listeners = new Set<() => void>();
   const selectors = createSelectors();
@@ -214,7 +272,8 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     selectors,
 
     open: (destination, openOptions) => run(open(state, ctx, destination, openOptions)),
-    navigate: (id, destination, navigateOptions) => run(navigate(state, ctx, id, destination, navigateOptions)),
+    navigate: (id, destination, navigateOptions) =>
+      run(navigate(state, ctx, id, destination, navigateOptions)),
     replace: (id, route) => run(replace(state, ctx, id, route)),
 
     activate: (id) => run(activate(state, id)),

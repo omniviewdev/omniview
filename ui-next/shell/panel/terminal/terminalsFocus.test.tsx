@@ -38,13 +38,24 @@ function mount() {
   const base = createPanelStore();
   const terminals = createTerminals(base, { load: fakeEngineLoader().load });
   stops.push(terminals.sessions.attach());
-  const panel = staticPanel({ store: terminals.store, tools: [TERMINAL_TOOL], renderBody: terminals.bodyOf, open: true });
+  const panel = staticPanel({
+    store: terminals.store,
+    tools: [TERMINAL_TOOL],
+    renderBody: terminals.bodyOf,
+    open: true,
+  });
   render(
     <StaticShell registration={registration} panel={panel}>
       <button type="button">Inside the page</button>
     </StaticShell>,
   );
-  const open = (title: string): string => terminals.sessions.open({ plugin: HOST, id: title, title, open: () => fakeTerminalFeed({ busy: async () => Promise.resolve({ state: 'idle' }) }) })?.id ?? '';
+  const open = (title: string): string =>
+    terminals.sessions.open({
+      plugin: HOST,
+      id: title,
+      title,
+      open: () => fakeTerminalFeed({ busy: async () => Promise.resolve({ state: 'idle' }) }),
+    })?.id ?? '';
   let one = '';
   let two = '';
   act(() => {
@@ -59,7 +70,9 @@ const tab = (name: string): HTMLElement => screen.getByRole('tab', { name });
 
 /** The pointer's close button of a session's tab: hidden from the accessibility tree and out of the tab order, so it is found by its part. */
 const closeButton = (id: string): HTMLElement => {
-  const found = document.querySelector<HTMLElement>(`[data-shell-part="sessionTab"][data-tab-id="${id}"] [data-shell-part="sessionClose"]`);
+  const found = document.querySelector<HTMLElement>(
+    `[data-shell-part="sessionTab"][data-tab-id="${id}"] [data-shell-part="sessionClose"]`,
+  );
   if (found === null) {
     throw new Error(`the strip draws no close button for ${id}`);
   }
@@ -69,7 +82,9 @@ const closeButton = (id: string): HTMLElement => {
 
 /** A control of the body on screen (its toolbar): the slot of a session that is not on screen is hidden, and takes no focus. */
 const bodyControl = (): HTMLElement => {
-  const found = document.querySelector<HTMLElement>('[data-shell-part="panelBody"]:not([hidden]) [data-shell-part="terminalBody"] button');
+  const found = document.querySelector<HTMLElement>(
+    '[data-shell-part="panelBody"]:not([hidden]) [data-shell-part="terminalBody"] button',
+  );
   if (found === null) {
     throw new Error('the panel draws no body on screen');
   }
@@ -85,7 +100,7 @@ const focused = (element: HTMLElement) => {
 };
 
 describe('the focus after a terminal at its prompt closes a moment after the press, in the real panel', () => {
-  it('goes to the neighbour tab after Delete on the session\'s own tab', async () => {
+  it("goes to the neighbour tab after Delete on the session's own tab", async () => {
     const { base, two, user } = mount();
     focused(tab('two'));
     await user.keyboard('{Delete}');
@@ -95,7 +110,7 @@ describe('the focus after a terminal at its prompt closes a moment after the pre
     expect(base.getSnapshot().sessions[two]).toBeUndefined();
   });
 
-  it('goes to the neighbour tab after a press on the session\'s own close button, where the mouse leaves the focus (the button goes with the tab)', async () => {
+  it("goes to the neighbour tab after a press on the session's own close button, where the mouse leaves the focus (the button goes with the tab)", async () => {
     const { base, two, user } = mount();
     await user.click(closeButton(two));
     await waitFor(() => {
@@ -120,7 +135,7 @@ describe('the focus after a terminal at its prompt closes a moment after the pre
     });
   });
 
-  it('leaves it on the tab of the other session when a close is made from elsewhere (the middle button does not move the focus): it was not the closing session\'s', async () => {
+  it("leaves it on the tab of the other session when a close is made from elsewhere (the middle button does not move the focus): it was not the closing session's", async () => {
     const { base, terminals, two } = mount();
     focused(tab('one'));
     act(() => {
@@ -132,7 +147,7 @@ describe('the focus after a terminal at its prompt closes a moment after the pre
     expect(tab('one')).toHaveFocus();
   });
 
-  it('leaves it on the close button of the other session\'s tab when the first is closed from elsewhere', async () => {
+  it("leaves it on the close button of the other session's tab when the first is closed from elsewhere", async () => {
     const { base, terminals, one, two } = mount();
     focused(closeButton(two));
     act(() => {

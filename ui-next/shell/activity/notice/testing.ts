@@ -1,6 +1,11 @@
 import { vi } from 'vitest';
 import { createNoticesStore } from '../../core/notices';
-import { createActivityFeed, type ActivityFeed, type ActivityFeedControl, type ActivityRecordLike } from '../../panel/activity';
+import {
+  createActivityFeed,
+  type ActivityFeed,
+  type ActivityFeedControl,
+  type ActivityRecordLike,
+} from '../../panel/activity';
 import { createOperations } from '../../panel/operations';
 import { names, task } from '../../panel/operations/testing';
 import { segmentsOf, tally } from '../model';
@@ -47,7 +52,10 @@ export function host() {
       put({ id, visibility: { read: false, toastDismissed: false } });
     }),
     begin: (id: string, more: Partial<ActivityRecordLike> = {}) => {
-      push([...records, { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more }]);
+      push([
+        ...records,
+        { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more },
+      ]);
     },
     end: (id: string, state: 'failed' | 'succeeded' | 'unknown' = 'failed') => {
       put({ id, finishedAt: iso(Date.now()), task: { state, cancellation: 'unsupported' } });
@@ -58,23 +66,58 @@ export function host() {
   };
 }
 
-export function follow({ take = vi.fn(all), sight = new Set<string>(), on = host() }: { readonly take?: ReturnType<typeof vi.fn<Take>>; readonly sight?: Set<string>; readonly on?: ReturnType<typeof host> } = {}) {
+export function follow({
+  take = vi.fn(all),
+  sight = new Set<string>(),
+  on = host(),
+}: {
+  readonly take?: ReturnType<typeof vi.fn<Take>>;
+  readonly sight?: Set<string>;
+  readonly on?: ReturnType<typeof host>;
+} = {}) {
   const nothing = async () => undefined;
   const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
-  const control = createActivityFeed({ cancel: nothing, markRead: on.markRead, clear: on.clear, restore: on.restore, showQuestion });
+  const control = createActivityFeed({
+    cancel: nothing,
+    markRead: on.markRead,
+    clear: on.clear,
+    restore: on.restore,
+    showQuestion,
+  });
   const operations = createOperations({ feed: control.feed, resolve: names().resolve });
   operations.attach();
   const store = createNoticesStore();
   const refused = vi.fn<(count: number, what: 'clear' | 'undo') => void>();
-  const runs = createRunTeller({ operations, notices: store, take, refused, inSight: ({ id }) => sight.has(id) });
+  const runs = createRunTeller({
+    operations,
+    notices: store,
+    take,
+    refused,
+    inSight: ({ id }) => sight.has(id),
+  });
   const detach = runs.attach();
   on.join(control);
   return {
-    ...on, runs, store, take, detach, showQuestion, refused,
-    toasts: () => store.getSnapshot().toasts.items.map(({ record, summary }) => record?.title ?? `${String(summary?.count)} more`),
+    ...on,
+    runs,
+    store,
+    take,
+    detach,
+    showQuestion,
+    refused,
+    toasts: () =>
+      store
+        .getSnapshot()
+        .toasts.items.map(
+          ({ record, summary }) => record?.title ?? `${String(summary?.count)} more`,
+        ),
     /** Each row of the list: its title, and whether it is unread. */
     rows: () => store.getSnapshot().recent.map(({ title, unread }) => [title, unread]),
-    bar: () => segmentsOf(tally(operations.getSnapshot(), { count: 0, running: [], recent: [] }), runs.told()).map(({ text }) => text),
+    bar: () =>
+      segmentsOf(
+        tally(operations.getSnapshot(), { count: 0, running: [], recent: [] }),
+        runs.told(),
+      ).map(({ text }) => text),
   };
 }
 

@@ -1,4 +1,12 @@
-import { byNeed, foldsOf, pilesOf, type Folds, type Muted, type Needs, type RecordView } from '../core/notices';
+import {
+  byNeed,
+  foldsOf,
+  pilesOf,
+  type Folds,
+  type Muted,
+  type Needs,
+  type RecordView,
+} from '../core/notices';
 
 // The list of the notification centre, from the model's history (ch16 S80; the mock's `centerModel`, `listHtml` and `sourcesOf`, shell-feedback.js): the records the source filter leaves, the first fifty of them
 // until the person asks for the rest (`SHOW`, so that a history of hundreds is not drawn to be looked at for a second), and the headings between them: the open questions, what is unread, then Recent with a heading for each day.
@@ -17,7 +25,12 @@ export type Item =
   | { readonly kind: 'day'; readonly key: string; readonly day: number }
   | { readonly kind: 'row'; readonly record: RecordView }
   /** The line of many messages of one kind, the newest first. Its rows follow it while it is open. */
-  | { readonly kind: 'pile'; readonly id: string; readonly records: readonly [RecordView, ...RecordView[]]; readonly isOpen: boolean };
+  | {
+      readonly kind: 'pile';
+      readonly id: string;
+      readonly records: readonly [RecordView, ...RecordView[]];
+      readonly isOpen: boolean;
+    };
 
 export type CentreList = {
   /** What the source filter leaves, in the order of the list. */
@@ -75,7 +88,9 @@ export function dayLabel(time: number, now: number): string {
     return 'Today';
   }
 
-  return date.toDateString() === before.toDateString() ? 'Yesterday' : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return date.toDateString() === before.toDateString()
+    ? 'Yesterday'
+    : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /**
@@ -83,41 +98,91 @@ export function dayLabel(time: number, now: number): string {
  * midnight as the instant they may change. A heading is the age of its day, so it is right at midnight without anything redrawing the list: the mock reads the clock when it draws the list (shell-feedback.js:657-660) and has
  * no timer for midnight, so a centre left open across it shows the old words until something else draws it.
  */
-export function dayAge(date: Date, now: number): { readonly text: string; readonly changesAt: number } {
+export function dayAge(
+  date: Date,
+  now: number,
+): { readonly text: string; readonly changesAt: number } {
   return { text: dayLabel(date.getTime(), now), changesAt: startOfNextDay(now) };
 }
 
 /** The time a record is listed under, and shows: when it ended, else when it was posted. */
-export const timeOf = (record: Pick<RecordView, 'finishedAt' | 'createdAt'>): number => record.finishedAt ?? record.createdAt;
+export const timeOf = (record: Pick<RecordView, 'finishedAt' | 'createdAt'>): number =>
+  record.finishedAt ?? record.createdAt;
 
 const SECTIONS = ['asks', 'new', 'unread', 'recent'] as const;
 type Section = (typeof SECTIONS)[number];
-const TITLES: Readonly<Record<Section, string>> = { asks: 'Needs an answer', new: 'New', unread: 'Unread', recent: 'Recent' };
+const TITLES: Readonly<Record<Section, string>> = {
+  asks: 'Needs an answer',
+  new: 'New',
+  unread: 'Unread',
+  recent: 'Recent',
+};
 
 /** Where each record stood when the list was opened, which it keeps while the list is open. */
-export type Opened = ReadonlyMap<string, { readonly section: Section; readonly at: number; readonly time: number }>;
+export type Opened = ReadonlyMap<
+  string,
+  { readonly section: Section; readonly at: number; readonly time: number }
+>;
 
 /** A question of a run, which goes with its answer. One of the window's own is a record like any other. */
-const isOpenQuestion = (record: RecordView): boolean => record.run !== undefined && record.asks === true;
-const needsOf = (record: RecordView): Needs => ({ asks: isOpenQuestion(record), unread: record.unread, rank: record.rank, time: timeOf(record) });
+const isOpenQuestion = (record: RecordView): boolean =>
+  record.run !== undefined && record.asks === true;
+const needsOf = (record: RecordView): Needs => ({
+  asks: isOpenQuestion(record),
+  unread: record.unread,
+  rank: record.rank,
+  time: timeOf(record),
+});
 
 const NONE: ReadonlySet<string> = new Set();
 
 export function openingOf(recent: readonly RecordView[]): Opened {
-  const sectionOf = ({ asks, unread }: Needs): Section => (asks ? 'asks' : unread ? 'unread' : 'recent');
-  return new Map(recent.map((record) => ({ record, needs: needsOf(record) })).sort((a, b) => byNeed(a.needs, b.needs))
-    .map(({ record, needs }, at) => [record.id, { section: sectionOf(needs), at, time: needs.time }]));
+  const sectionOf = ({ asks, unread }: Needs): Section =>
+    asks ? 'asks' : unread ? 'unread' : 'recent';
+  return new Map(
+    recent
+      .map((record) => ({ record, needs: needsOf(record) }))
+      .sort((a, b) => byNeed(a.needs, b.needs))
+      .map(({ record, needs }, at) => [
+        record.id,
+        { section: sectionOf(needs), at, time: needs.time },
+      ]),
+  );
 }
 
-export function listOf(recent: readonly RecordView[], { source, more, opened = openingOf(recent), folds = foldsOf(recent), open = NONE }: ListOptions): CentreList {
-  const placed = (source === '' ? recent : recent.filter((record) => record.source === source)).map((record) => {
-    const needs = needsOf(record);
-    const held = opened.get(record.id);
-    // What was answered while the list is open is news: it does not stay among the questions.
-    const section: Section = needs.asks ? 'asks' : held === undefined || held.section === 'asks' ? 'new' : held.section;
-    return { record, needs, section, at: section === 'asks' || section === 'new' ? -1 : (held?.at ?? -1), time: held?.time ?? needs.time, pile: folds.get(record.id)?.line };
-  }).sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || a.at - b.at || byNeed(a.needs, b.needs));
-  const drawn = placed.filter(({ record, section, pile }, index) => more || index < SHOWN || section !== 'recent' || record.unread || pile !== undefined);
+export function listOf(
+  recent: readonly RecordView[],
+  { source, more, opened = openingOf(recent), folds = foldsOf(recent), open = NONE }: ListOptions,
+): CentreList {
+  const placed = (source === '' ? recent : recent.filter((record) => record.source === source))
+    .map((record) => {
+      const needs = needsOf(record);
+      const held = opened.get(record.id);
+      // What was answered while the list is open is news: it does not stay among the questions.
+      const section: Section = needs.asks
+        ? 'asks'
+        : held === undefined || held.section === 'asks'
+          ? 'new'
+          : held.section;
+      return {
+        record,
+        needs,
+        section,
+        at: section === 'asks' || section === 'new' ? -1 : (held?.at ?? -1),
+        time: held?.time ?? needs.time,
+        pile: folds.get(record.id)?.line,
+      };
+    })
+    .sort(
+      (a, b) =>
+        SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) ||
+        a.at - b.at ||
+        byNeed(a.needs, b.needs),
+    );
+  const drawn = placed.filter(
+    ({ record, section, pile }, index) =>
+      more || index < SHOWN || section !== 'recent' || record.unread || pile !== undefined,
+  );
   const piles = pilesOf(placed, ({ pile }) => pile);
   const items: Item[] = [];
   const shown: RecordView[] = [];
@@ -152,14 +217,22 @@ export function listOf(recent: readonly RecordView[], { source, more, opened = o
     }
   }
 
-  return { matched: placed.map(({ record }) => record), shown, older: placed.length - drawn.length, items };
+  return {
+    matched: placed.map(({ record }) => record),
+    shown,
+    older: placed.length - drawn.length,
+    items,
+  };
 }
 
 /**
  * The choices of the Filter menu's Source group (the mock's `sourcesOf`): every source that has a record, by name, with how many; the chosen one stays in the list with none when its records are gone, so the filter can
  * still be read and cleared. A source with no record to name it is listed by its id.
  */
-export function sourcesOf(recent: readonly RecordView[], selected: string): readonly SourceChoice[] {
+export function sourcesOf(
+  recent: readonly RecordView[],
+  selected: string,
+): readonly SourceChoice[] {
   const found = new Map<string, { name: string; count: number }>();
   for (const record of recent) {
     const entry = found.get(record.source);
@@ -174,11 +247,21 @@ export function sourcesOf(recent: readonly RecordView[], selected: string): read
     found.set(selected, { name: selected, count: 0 });
   }
 
-  const sources = [...found.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, { name, count }]) => ({ id, label: `${name} (${String(count)})` }));
+  const sources = [...found.entries()]
+    .sort((a, b) => a[1].name.localeCompare(b[1].name))
+    .map(([id, { name, count }]) => ({ id, label: `${name} (${String(count)})` }));
   return [{ id: '', label: 'All sources' }, ...sources];
 }
 
 /** What a source is called: the name its records carry, else the name its mute carries, else its id (a source that has neither a record nor a mute is a filter that nothing is left to name). */
-export function nameOfSource(recent: readonly RecordView[], muted: readonly Muted[], id: string): string {
-  return recent.find((record) => record.source === id)?.sourceName ?? muted.find((entry) => entry.source === id)?.name ?? id;
+export function nameOfSource(
+  recent: readonly RecordView[],
+  muted: readonly Muted[],
+  id: string,
+): string {
+  return (
+    recent.find((record) => record.source === id)?.sourceName ??
+    muted.find((entry) => entry.source === id)?.name ??
+    id
+  );
 }

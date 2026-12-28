@@ -50,7 +50,10 @@ export function windowStorage({ client, name }: WindowStorageOptions): SessionSt
  * Whether the session of this window was handed to it by the action that opened it (a tab moved or torn off into a new window), and not restored from an earlier run. The mark is taken: it is
  * cleared as it is read, so that the next start of the window restores its tabs as any other. Never rejects: a mark that cannot be read is no mark, so the person's choice about restoring decides.
  */
-export async function takeSuppliedSession({ client, name }: WindowStorageOptions): Promise<boolean> {
+export async function takeSuppliedSession({
+  client,
+  name,
+}: WindowStorageOptions): Promise<boolean> {
   try {
     const own = await name();
     if ((await client.GetState(own))[SUPPLIED_SLOT] !== 'true') {
@@ -95,7 +98,11 @@ export const HOST_KNOWS_WITHIN_MS = 6_000;
  * for the socket's next opening (`nextOpening`, asked for before the list so that an opening in between is not missed) and asks again. A host that cannot be asked, or does not know the
  * page within `within`, is not waited for: the page mounts and says what it finds.
  */
-export async function hostKnowsPage(list: WindowNameOptions['list'], nextOpening: () => Promise<unknown>, within: number = HOST_KNOWS_WITHIN_MS): Promise<void> {
+export async function hostKnowsPage(
+  list: WindowNameOptions['list'],
+  nextOpening: () => Promise<unknown>,
+  within: number = HOST_KNOWS_WITHIN_MS,
+): Promise<void> {
   const known = async (): Promise<void> => {
     const opening = nextOpening();
     if ((await list()).length === 0) {

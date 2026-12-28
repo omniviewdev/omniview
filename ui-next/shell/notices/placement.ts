@@ -23,13 +23,21 @@ const WRAP = { every: 120, line: 16 } as const;
 /** Most spots tried at one width, nearest to home first. */
 const CANDIDATES = 80;
 
-export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export type Box = {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+};
 
 /** One control of the page: its box, and whether the point at its centre really reaches it. The answer is asked lazily, and only for a control that is near enough to matter. */
 export type Control = { readonly box: Box; readonly reached: () => boolean };
 
 /** Where the stack stands: `default` is home, `moved` is a box of its own (physical pixels from the window's top left corner), `yield` is nowhere. */
-export type Place = { readonly mode: 'default' } | { readonly mode: 'yield' } | { readonly mode: 'moved'; readonly x: number; readonly y: number; readonly w: number };
+export type Place =
+  | { readonly mode: 'default' }
+  | { readonly mode: 'yield' }
+  | { readonly mode: 'moved'; readonly x: number; readonly y: number; readonly w: number };
 
 export const HOME = { mode: 'default' } as const satisfies Place;
 
@@ -48,23 +56,58 @@ export type Situation = {
 };
 
 /** The lines each toast wraps beyond those it has at home. */
-const lines = (w: number, homeWidth: number): number => (w < homeWidth ? Math.ceil((homeWidth - w) / WRAP.every) : 0);
+const lines = (w: number, homeWidth: number): number =>
+  w < homeWidth ? Math.ceil((homeWidth - w) / WRAP.every) : 0;
 
 /** How tall the stack is at width `w`: its measure at the width it has now, less and plus what wrapping costs (`WRAP`). */
-export function heightAt(w: number, { count, height, home, current }: Pick<Situation, 'count' | 'height' | 'current'> & { readonly home: { readonly width: number } }): number {
-  return height + WRAP.line * count * (lines(w, home.width) - lines(current.mode === 'moved' ? current.w : home.width, home.width));
+export function heightAt(
+  w: number,
+  {
+    count,
+    height,
+    home,
+    current,
+  }: Pick<Situation, 'count' | 'height' | 'current'> & {
+    readonly home: { readonly width: number };
+  },
+): number {
+  return (
+    height +
+    WRAP.line *
+      count *
+      (lines(w, home.width) - lines(current.mode === 'moved' ? current.w : home.width, home.width))
+  );
 }
 
-const meets = (box: Box, other: Box, pad: number): boolean => box.left < other.right + pad && box.right > other.left - pad && box.top < other.bottom + pad && box.bottom > other.top - pad;
+const meets = (box: Box, other: Box, pad: number): boolean =>
+  box.left < other.right + pad &&
+  box.right > other.left - pad &&
+  box.top < other.bottom + pad &&
+  box.bottom > other.top - pad;
 
-const clearOf = (controls: readonly Control[], box: Box): boolean => !controls.some((control) => meets(control.box, box, PLACE.pad) && control.reached());
+const clearOf = (controls: readonly Control[], box: Box): boolean =>
+  !controls.some((control) => meets(control.box, box, PLACE.pad) && control.reached());
 
 /** The lowest gap in the column [left, left + w] that is `gap` clear of every control and `h` tall, not lower than `limit`: the top of the stack there, or `undefined`. */
-function slide(controls: readonly Control[], left: number, w: number, h: number, limit: number): number | undefined {
+function slide(
+  controls: readonly Control[],
+  left: number,
+  w: number,
+  h: number,
+  limit: number,
+): number | undefined {
   const right = left + w;
   const spans = controls
-    .filter((control) => control.box.left < right + PLACE.gap && control.box.right > left - PLACE.gap && control.reached())
-    .map((control): [number, number] => [control.box.top - PLACE.gap, control.box.bottom + PLACE.gap])
+    .filter(
+      (control) =>
+        control.box.left < right + PLACE.gap &&
+        control.box.right > left - PLACE.gap &&
+        control.reached(),
+    )
+    .map((control): [number, number] => [
+      control.box.top - PLACE.gap,
+      control.box.bottom + PLACE.gap,
+    ])
     .sort((a, z) => a[0] - z[0]);
   let best: number | undefined;
   let cursor: number = PLACE.top;
@@ -93,14 +136,35 @@ export function decide(situation: Situation): Place {
 
   const natural = heightAt(home.width, situation);
   const homeX = (w: number): number => home.right - w;
-  const box = (x: number, y: number, w: number, h: number): Box => ({ left: x, top: y, right: x + w, bottom: y + h });
+  const box = (x: number, y: number, w: number, h: number): Box => ({
+    left: x,
+    top: y,
+    right: x + w,
+    bottom: y + h,
+  });
 
   if (clearOf(controls, box(homeX(home.width), home.bottom - natural, home.width, natural))) {
     return HOME;
   }
 
-  const inside = ({ x, y, w }: { readonly x: number; readonly y: number; readonly w: number }): boolean => x >= PLACE.edge && x + w <= viewport - PLACE.edge && y >= PLACE.top && y + height <= home.bottom;
-  if (current.mode === 'moved' && inside(current) && clearOf(controls, box(current.x, current.y, current.w, height))) {
+  const inside = ({
+    x,
+    y,
+    w,
+  }: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+  }): boolean =>
+    x >= PLACE.edge &&
+    x + w <= viewport - PLACE.edge &&
+    y >= PLACE.top &&
+    y + height <= home.bottom;
+  if (
+    current.mode === 'moved' &&
+    inside(current) &&
+    clearOf(controls, box(current.x, current.y, current.w, height))
+  ) {
     return current;
   }
 

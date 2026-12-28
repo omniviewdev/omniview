@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { equalRatios, fitRatios, minRatio, moveBoundary, PANE_MIN_PX, RATIO_EPSILON } from './ratios';
+import {
+  equalRatios,
+  fitRatios,
+  minRatio,
+  moveBoundary,
+  PANE_MIN_PX,
+  RATIO_EPSILON,
+} from './ratios';
 
 // The shares of the panes, as arithmetic: no state, no store. The minimum a pane may have is the layout's 80 px, and `minRatio` is the one place that turns it into a share.
 
@@ -10,7 +17,10 @@ describe('equal shares', () => {
     for (const n of [1, 2, 3, 7, 10]) {
       const shares = equalRatios(n);
       expect(shares, `n=${String(n)}`).toHaveLength(n);
-      expect(shares.every((one) => one === 1 / n), `n=${String(n)}`).toBe(true);
+      expect(
+        shares.every((one) => one === 1 / n),
+        `n=${String(n)}`,
+      ).toBe(true);
       expect(Math.abs(sum(shares) - 1)).toBeLessThan(RATIO_EPSILON);
     }
   });

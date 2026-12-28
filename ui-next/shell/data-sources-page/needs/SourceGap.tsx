@@ -1,4 +1,12 @@
-import { Button, LineChart, LoadingRegion, SectionCard, SegmentedControl, StatusMark, Text } from '@omniviewdev/kit';
+import {
+  Button,
+  LineChart,
+  LoadingRegion,
+  SectionCard,
+  SegmentedControl,
+  StatusMark,
+  Text,
+} from '@omniviewdev/kit';
 import type { DetailChartSection } from '@omniviewdev/runtime/ui/pages/v1';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { openHostPage } from '../../../plugins/host/hostPages';
@@ -11,7 +19,10 @@ import { sentenceOf } from '../words';
 import { needOf, type Need, type Offer } from './needed';
 import styles from './SourceGap.module.css';
 
-const VIEWS = [{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }] as const;
+const VIEWS = [
+  { value: 'chart', label: 'Chart' },
+  { value: 'table', label: 'Table' },
+] as const;
 // The page's charts show the time that is inspected, which takes them a line: without it the unseen chart would be a line shorter than the drawn one.
 const NO_TIME = { timeMs: null, onChange: () => undefined };
 
@@ -33,8 +44,21 @@ export type SourceGapProps = {
 };
 
 /** What the host draws for a chart that needs a source: the card itself where there is nothing to say, and else a card of one line. While the readings are on their way it keeps the chart's height, from the chart and the card's switch drawn unseen, and a card that has held it keeps it: nothing under it moves. */
-export function SourceGap({ about: { plugin, connection }, client, connections, tabs, tabId, section, drawn, waited = false, delays }: SourceGapProps): ReactNode {
-  const { connections: listed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
+export function SourceGap({
+  about: { plugin, connection },
+  client,
+  connections,
+  tabs,
+  tabId,
+  section,
+  drawn,
+  waited = false,
+  delays,
+}: SourceGapProps): ReactNode {
+  const { connections: listed } = useSyncExternalStore(
+    connections.subscribe,
+    connections.getSnapshot,
+  );
   // `null`: it could not be read, which is said; it is never taken for nothing to say.
   const [need, setNeed] = useState<Need | null | undefined>(undefined);
   const [heard, setHeard] = useState(0);
@@ -79,7 +103,8 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
   const use = ({ target, id }: Offer): void => {
     setUsing(true);
     setRefused(undefined);
-    client.addBinding({ plugin, connection }, target, id)
+    client
+      .addBinding({ plugin, connection }, target, id)
       .then(readAgain, (error: unknown) => {
         setRefused(sentenceOf(error));
       })
@@ -101,54 +126,129 @@ export function SourceGap({ about: { plugin, connection }, client, connections, 
   }
 
   const offered = said?.kind === 'add' ? said.use : undefined;
-  const ways = said === undefined ? null : said === null ? <Button size="compact" onClick={() => {
-    setNeed(undefined);
-    readAgain();
-  }}>Try again</Button> : said.kind === 'add' ? (
-    <>
-      {offered === undefined ? null : <Button size="compact" variant="primary" busy={using} onClick={() => {
-        use(offered);
-      }}>{offered.maker === undefined ? `Use ${offered.name}` : `Use ${offered.name} ${offered.maker}`}</Button>}
-      <Button size="compact" variant={offered === undefined ? 'primary' : undefined} icon="plus" onClick={() => {
-        go({ kind: 'add', about: { plugin, connection }, back: () => {
-          tabs.activate(tabId);
-        } });
-      }}>Add source</Button>
-    </>
-  ) : (
-    <Button size="compact" onClick={() => {
-      go({ kind: 'open', target: said.target, id: said.id });
-    }}>Open source</Button>
-  );
+  const ways =
+    said === undefined ? null : said === null ? (
+      <Button
+        size="compact"
+        onClick={() => {
+          setNeed(undefined);
+          readAgain();
+        }}
+      >
+        Try again
+      </Button>
+    ) : said.kind === 'add' ? (
+      <>
+        {offered === undefined ? null : (
+          <Button
+            size="compact"
+            variant="primary"
+            busy={using}
+            onClick={() => {
+              use(offered);
+            }}
+          >
+            {offered.maker === undefined
+              ? `Use ${offered.name}`
+              : `Use ${offered.name} ${offered.maker}`}
+          </Button>
+        )}
+        <Button
+          size="compact"
+          variant={offered === undefined ? 'primary' : undefined}
+          icon="plus"
+          onClick={() => {
+            go({
+              kind: 'add',
+              about: { plugin, connection },
+              back: () => {
+                tabs.activate(tabId);
+              },
+            });
+          }}
+        >
+          Add source
+        </Button>
+      </>
+    ) : (
+      <Button
+        size="compact"
+        onClick={() => {
+          go({ kind: 'open', target: said.target, id: said.id });
+        }}
+      >
+        Open source
+      </Button>
+    );
 
   // With nothing to draw no chart takes room: one line says why, with the way to mend it.
-  const line = waiting ? <LoadingRegion label="history" lines={5} /> : (
+  const line = waiting ? (
+    <LoadingRegion label="history" lines={5} />
+  ) : (
     <div className={styles.said}>
       <div className={styles.line}>
-        {said === undefined ? <LoadingRegion label="data sources" lines={1} /> : said === null ? <Text as="p">Could not read the data sources</Text> : said.kind === 'add' ? <Text as="p">No history yet</Text> : (
+        {said === undefined ? (
+          <LoadingRegion label="data sources" lines={1} />
+        ) : said === null ? (
+          <Text as="p">Could not read the data sources</Text>
+        ) : said.kind === 'add' ? (
+          <Text as="p">No history yet</Text>
+        ) : (
           <Text as="p">
-            <bdi>{said.name}</bdi>
-            {' '}
-            <StatusMark role={said.standing.role} />
+            <bdi>{said.name}</bdi> <StatusMark role={said.standing.role} />
             {` ${said.standing.word}`}
           </Text>
         )}
         {ways}
       </div>
-      {refused === undefined ? null : <Text as="p" tone="muted">{refused}</Text>}
+      {refused === undefined ? null : (
+        <Text as="p" tone="muted">
+          {refused}
+        </Text>
+      )}
     </div>
   );
   if (!held) {
-    return <SectionCard title={section.title} count={section.count} pad data-detail-section={section.id}>{line}</SectionCard>;
+    return (
+      <SectionCard title={section.title} count={section.count} pad data-detail-section={section.id}>
+        {line}
+      </SectionCard>
+    );
   }
 
   // Readings that are on their way keep the chart's height, which the chart and its switch give unseen: they are expected to stand there. Where none come, what is said stands in the same room.
   const { series, range, format, min, max, thresholds, height } = section;
   return (
-    <SectionCard title={section.title} count={section.count} actions={<span className={styles.unseen} inert aria-hidden="true"><SegmentedControl label={`${section.title} view`} options={VIEWS} value="chart" onValueChange={() => undefined} /></span>} pad data-detail-section={section.id}>
+    <SectionCard
+      title={section.title}
+      count={section.count}
+      actions={
+        <span className={styles.unseen} inert aria-hidden="true">
+          <SegmentedControl
+            label={`${section.title} view`}
+            options={VIEWS}
+            value="chart"
+            onValueChange={() => undefined}
+          />
+        </span>
+      }
+      pad
+      data-detail-section={section.id}
+    >
       <div className={styles.gap}>
         <div className={styles.unseen} inert aria-hidden="true">
-          <LineChart label={section.label ?? section.title} view="chart" inspection={NO_TIME} series={series} range={range} format={format} min={min} max={max} thresholds={thresholds} height={height} />
+          <LineChart
+            label={section.label ?? section.title}
+            view="chart"
+            inspection={NO_TIME}
+            series={series}
+            range={range}
+            format={format}
+            min={min}
+            max={max}
+            thresholds={thresholds}
+            height={height}
+          />
         </div>
         {line}
       </div>

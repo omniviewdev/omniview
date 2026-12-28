@@ -20,7 +20,12 @@ export const ITEM_GAP = 4;
  * How many of the items stand in the bar when `room` pixels are left for the group: all of them (at most `most`) when they fit, else the most that fit beside the More control, which then holds the rest (none at all when not even one fits). `widths` are the
  * items' widths in the order they are drawn; one that has not been measured yet counts for nothing, so that it is drawn and measured, and the bar settles before it is painted.
  */
-export function fitCount(widths: ReadonlyArray<number | undefined>, room: number, moreWidth: number, most = widths.length): number {
+export function fitCount(
+  widths: ReadonlyArray<number | undefined>,
+  room: number,
+  moreWidth: number,
+  most = widths.length,
+): number {
   const total = widths.length;
   for (let count = Math.min(total, most); count > 0; count--) {
     let used = 0;

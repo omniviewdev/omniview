@@ -11,12 +11,19 @@ const RANK: Readonly<Record<Severity, number>> = { fatal: 0, error: 1, warning: 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function compare(a: Condition, b: Condition): number {
-  return RANK[a.severity] - RANK[b.severity] || collator.compare(a.source.name, b.source.name) ||
-    (a.target === undefined || b.target === undefined ? Number(a.target === undefined) - Number(b.target === undefined) : collator.compare(a.target, b.target)) || byText(a.key, b.key);
+  return (
+    RANK[a.severity] - RANK[b.severity] ||
+    collator.compare(a.source.name, b.source.name) ||
+    (a.target === undefined || b.target === undefined
+      ? Number(a.target === undefined) - Number(b.target === undefined)
+      : collator.compare(a.target, b.target)) ||
+    byText(a.key, b.key)
+  );
 }
 
 const same = (a: Condition, b: Condition): boolean =>
-  JSON.stringify({ ...a, fixes: undefined }) === JSON.stringify({ ...b, fixes: undefined }) && sameFixes(a.fixes, b.fixes);
+  JSON.stringify({ ...a, fixes: undefined }) === JSON.stringify({ ...b, fixes: undefined }) &&
+  sameFixes(a.fixes, b.fixes);
 
 export type FakeProblems = Problems & {
   /** Replaces what is listed under `name`. */
@@ -76,16 +83,29 @@ export function createProblems(): FakeProblems {
     },
     answer: (patch) => {
       const unsureTotal = patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal;
-      publish({ ...snapshot, loaded: true, open: patch.total === undefined ? snapshot.open : patch.total - unsureTotal, ...patch, unsureTotal });
+      publish({
+        ...snapshot,
+        loaded: true,
+        open: patch.total === undefined ? snapshot.open : patch.total - unsureTotal,
+        ...patch,
+        unsureTotal,
+      });
     },
     say: (name, conditions) => {
       said.set(name, conditions);
       const held = new Map(snapshot.rows.map((row) => [row.key, row]));
-      const rows = [...said.values()].flat().map((row) => {
-        const before = held.get(row.key);
-        return before !== undefined && same(before, row) ? before : row;
-      }).sort(compare);
-      if (snapshot.loaded && rows.length === snapshot.rows.length && rows.every((row, index) => row === snapshot.rows[index])) {
+      const rows = [...said.values()]
+        .flat()
+        .map((row) => {
+          const before = held.get(row.key);
+          return before !== undefined && same(before, row) ? before : row;
+        })
+        .sort(compare);
+      if (
+        snapshot.loaded &&
+        rows.length === snapshot.rows.length &&
+        rows.every((row, index) => row === snapshot.rows[index])
+      ) {
         return;
       }
 
@@ -96,7 +116,10 @@ export function createProblems(): FakeProblems {
 }
 
 /** What the window's own store says of the list for its tab, from the same rows: the worst of them is first. */
-export function tabOf(problems: Problems): { readonly subscribe: Problems['subscribe']; readonly getSnapshot: () => { readonly badge: ToolBadge | undefined } } {
+export function tabOf(problems: Problems): {
+  readonly subscribe: Problems['subscribe'];
+  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined };
+} {
   let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
   return {
     subscribe: problems.subscribe,

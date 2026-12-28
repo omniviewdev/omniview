@@ -3,7 +3,7 @@ import { BOUNDS, countOf, exactly, instantOf, keyOf, plain, stampOf } from './te
 
 // The one rule for text that is not the host's own: bounded and cleaned before it enters the store, drawn only as text.
 
-describe('plain: a plugin\'s text as one line of plain text', () => {
+describe("plain: a plugin's text as one line of plain text", () => {
   it('removes terminal escapes whole, control characters and the characters that disguise a text (bidirectional overrides, zero width)', () => {
     expect(plain('\u001b[31mred\u001b[0m', 40)).toBe('red');
     expect(plain('\u001b]0;title\u0007after', 40)).toBe('after');
@@ -22,7 +22,12 @@ describe('plain: a plugin\'s text as one line of plain text', () => {
     expect(cut).toHaveLength(BOUNDS.label);
     expect(cut.endsWith('…')).toBe(true);
     expect(plain(`${'a'.repeat(9)}😀😀`, 11)).not.toMatch(/[\ud800-\udbff]$/);
-    expect([plain(undefined, 9), plain(null, 9), plain({}, 9), plain(['a'], 9)]).toEqual(['', '', '', '']);
+    expect([plain(undefined, 9), plain(null, 9), plain({}, 9), plain(['a'], 9)]).toEqual([
+      '',
+      '',
+      '',
+      '',
+    ]);
   });
 });
 
@@ -39,7 +44,12 @@ describe('exactly: a value that is sent back to the plugin as the plugin wrote i
     expect(exactly('line one\nline two', 40)).toBe('line one line two');
     expect(exactly('x'.repeat(41), 40)).toBe(plain('x'.repeat(41), 40));
     expect(exactly('x'.repeat(41), 40)).toHaveLength(40);
-    expect([exactly('   ', 40), exactly(undefined, 40), exactly(null, 40), exactly({}, 40)]).toEqual(['', '', '', '']);
+    expect([
+      exactly('   ', 40),
+      exactly(undefined, 40),
+      exactly(null, 40),
+      exactly({}, 40),
+    ]).toEqual(['', '', '', '']);
   });
 });
 
@@ -53,7 +63,7 @@ describe('instantOf and stampOf', () => {
     expect(instantOf(null)).toBeUndefined();
   });
 
-  it('writes an instant in UTC, whatever the machine\'s zone', () => {
+  it("writes an instant in UTC, whatever the machine's zone", () => {
     expect(stampOf(Date.UTC(2026, 11, 1, 9, 30, 59))).toBe('2026-12-01 09:30 UTC');
   });
 });

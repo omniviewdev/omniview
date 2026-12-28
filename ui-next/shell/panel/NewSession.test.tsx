@@ -40,18 +40,27 @@ function changing(initial: readonly MenuItem[]) {
     set: (next: readonly MenuItem[]) => {
       items = next;
       listeners.forEach((listener) => {
-        listener(); 
+        listener();
       });
     },
   };
 }
 
-const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuItem => ({ kind: 'action', id, label, onSelect });
+const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuItem => ({
+  kind: 'action',
+  id,
+  label,
+  onSelect,
+});
 
 function mount(menu: PanelNewSessionMenu | undefined, onStart: () => void = () => undefined) {
   return render(
     <MenuHost>
-      <NewSession label="New terminal" onStart={onStart} {...(menu === undefined ? {} : { menu })} />
+      <NewSession
+        label="New terminal"
+        onStart={onStart}
+        {...(menu === undefined ? {} : { menu })}
+      />
     </MenuHost>,
   );
 }
@@ -78,14 +87,17 @@ describe('the `+` with a choice', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('opens the tool\'s items from the arrow, and the item chosen is the tool\'s to run, not the `+`\'s', () => {
+  it("opens the tool's items from the arrow, and the item chosen is the tool's to run, not the `+`'s", () => {
     const onStart = vi.fn();
     const chosen = vi.fn();
     mount(changing([action('bash', 'bash'), action('zsh', 'zsh', chosen)]).menu, onStart);
     const arrow = screen.getByRole('button', { name: 'Choose a shell' });
     expect(arrow.getAttribute('aria-haspopup')).toBe('menu');
     open();
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['bash', 'zsh']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'bash',
+      'zsh',
+    ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'zsh' }));
     expect(chosen).toHaveBeenCalledTimes(1);
     expect(onStart).not.toHaveBeenCalled();
@@ -99,6 +111,8 @@ describe('the `+` with a choice', () => {
       tool.set([action('fish', 'fish')]);
     });
     open();
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['fish']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'fish',
+    ]);
   });
 });
