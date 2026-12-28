@@ -64,7 +64,7 @@ jobs:
           GOFLAGS: ''
       - name: Test Windows channel profile deletion
         if: ${{ !cancelled() }}
-        run: go test . -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
+        run: go test ./backend/pkg/update -run '^(TestWindowsDelete|TestUpdateServiceListCurrentCustomRoot)'
         env:
           GOWORK: 'off'
           GOFLAGS: ''
