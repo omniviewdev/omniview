@@ -206,10 +206,15 @@ function cut(value: unknown, mask: Mask | null): unknown {
   }));
 }
 
-/** Whether one of two pointers lies at or beneath the other, where a `*` of the field stands for each element of a list. */
-function meet(mark: string, field: string): boolean {
+/** Whether one of two pointers into the body lies at or beneath the other, where a `*` of the field stands for each element of a list. */
+function meet(body: unknown, mark: string, field: string): boolean {
   const named = segments(field);
-  return segments(mark).every((step, at) => at >= named.length || named[at] === step || (named[at] === '*' && /^\d+$/.test(step)));
+  let value = body;
+  return segments(mark).every((step, at) => {
+    const isElement = Array.isArray(value);
+    value = isObject(value) && Object.hasOwn(value, step) ? (value as Record<string, unknown>)[step] : undefined;
+    return at >= named.length || named[at] === step || (named[at] === '*' && isElement);
+  });
 }
 
 /** The body with `null` in the place of each value the host covers. */
@@ -252,12 +257,12 @@ function told(object: DoubledObject, handle: string, covered: readonly string[] 
   }
 
   // Of a cut record the host names what it covers of the fields that are drawn.
-  const named = marks && (cuts ? marks.filter(mark => fields.some(field => meet(mark, field))) : marks);
+  const named = marks && (cuts ? marks.filter(mark => fields.some(field => meet(whole.record.body, mark, field))) : marks);
   return {
     ...rest,
     target: { linked: whole.target?.linked ?? handle },
     ...(named?.length ? { covered: named } : {}),
-    record: { ...whole.record, body: body as HostRecord['record']['body'], coverage: cuts ? { kind: 'summary', paths: [], projectedFrom: whole.record.coverage.kind, ...(projection.fields && { fields }) } : whole.record.coverage },
+    record: { ...whole.record, body: body as HostRecord['record']['body'], coverage: cuts ? { kind: 'partial', paths: [], projectedFrom: whole.record.coverage.kind, ...(projection.fields && { fields }) } : whole.record.coverage },
   };
 }
 

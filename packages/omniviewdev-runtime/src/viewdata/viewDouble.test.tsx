@@ -111,7 +111,7 @@ describe('a view in the double', () => {
     const { record } = read({ object }, () => usePageObject({ fields })).data as HostRecord;
 
     expect(record.body).toEqual(kept);
-    expect(record.coverage).toMatchObject({ projectedFrom: 'complete', fields });
+    expect(record.coverage).toMatchObject({ kind: 'partial', projectedFrom: 'complete', fields });
   });
 
   it('names what is covered inside each item that a field with `*` takes', () => {
@@ -120,6 +120,13 @@ describe('a view in the double', () => {
 
     expect([result.record.body, result.covered]).toEqual([{ spec: { env: [{ value: '1' }, { value: null }] } }, ['/spec/env/1/value']]);
     expect((read({ object: { state: 'ready', data: object, covered: ['/spec/env/1/value'] } }, () => usePageObject({ fields: ['/spec/env/*/name'] })).data as HostRecord).covered).toBeUndefined();
+  });
+
+  it('names nothing covered in a map for a field with `*`, which stands for the elements of a list only', () => {
+    const object = { spec: { 0: { safe: 's', password: 'p' } } };
+    const { record, covered } = read({ object: { state: 'ready', data: object, covered: ['/spec/0/password'] } }, () => usePageObject({ fields: ['/spec/*/password', '/spec/0/safe'] })).data as HostRecord;
+
+    expect([record.body, covered]).toEqual([{ spec: { 0: { safe: 's' } } }, undefined]);
   });
 
   it('tells a record what a lent record carries: no display name or facts, and null where a value is covered', () => {
