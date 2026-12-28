@@ -452,7 +452,7 @@ jobs:
 
       # The build, and the guards that read its output.
       - name: Test shared view lint rules
-        run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
+        run: node --test packages/omniviewdev-vite-plugin/oxlint/*.test.mjs
 
       # Windows paths are written into the inputs, so this holds the Vite plugin to them on Linux.
       - name: Test the Vite plugin's path comparisons
@@ -486,15 +486,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: task check:ui-typecheck
 
-      # Only file-local checks can reuse results across commits. Typed Oxlint runs in full.
-      - name: Restore UI syntax lint cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/ui-lint
-          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
       - name: Lint
         if: ${{ !cancelled() }}
         run: task check:ui-lint

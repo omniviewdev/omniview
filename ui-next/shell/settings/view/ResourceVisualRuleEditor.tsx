@@ -195,6 +195,8 @@ export type VisualRuleEditorProps = {
 };
 
 export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, onClose }: VisualRuleEditorProps) {
+  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
+  'use no memo';
   const from = initial ?? seed;
   const firstType = catalog.targets[0];
   const plugins = [...new Set([...catalog.connections, ...catalog.folders].map((named) => named.plugin))].toSorted();
@@ -270,7 +272,7 @@ export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, o
       clearTimeout(timer);
     };
     // The draft's text stands for the rule: a new object for the same rule asks nothing again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [engine, draft]);
 
   const save = async (): Promise<void> => {

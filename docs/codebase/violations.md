@@ -35,7 +35,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 |---|---|---|---|---|
 | X1 | Go code that nothing reaches, tests included | 58 functions on darwin under 7 tag sets; includes all of `backend/storage`. `backend/types` is imported by nothing | `deadcode` in the nightly, all three systems | open |
 | X2 | Go code that only tests reach, outside test-support packages | About 300 candidates, not triaged | As X1, without `-test` | open |
-| X3 | npm dependencies that nothing uses | 1 in the runtime (`ts-node`) | `knip` in `pnpm lint` (branch `chore/unused-npm-deps`) | open |
+| X3 | npm dependencies that nothing uses | None left (#2534) | `knip` in `pnpm lint` | closed |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |
 | X5 | Names that describe history: `ui-next`, `logsv2`, `feature-ui-next` | n/a | Rename once, last | open |
 | X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | The shims are deleted (#2512); no reference is left outside `docs` | closed |
@@ -50,7 +50,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 | L3 | Linters that report style in bulk and hide the rest | `govet` shadow 1,540, `exhaustruct` 1,001, `mnd` 914 | Decide: fix, or turn off | open |
 | L4 | Deprecated linters | `gomodguard`, `exhaustruct` | Move to `gomodguard_v2`, `exhaustruct_v5` | open |
 | L5 | Suppressions | 853 `//nolint` (259 `exhaustruct`, 186 `gochecknoglobals`) | `nolintlint` | rule on |
-| L6 | Tool versions behind | CI golangci-lint 2.15.0 (latest 2.16.0); oxlint 1.98.0 (1.99.0 reports `schemaPages/list.tsx:332`); typescript-eslint 8.72.1 (8.77.0 needs `@typescript/native` 7.1); stylelint 18.0.0 (18.3.0 has an unmet peer) | n/a | open |
+| L6 | Tool versions behind | CI golangci-lint 2.15.0 (latest 2.16.0); oxlint 1.98.0 (1.99.0 reports `schemaPages/list.tsx:332`); stylelint 18.0.0 (18.3.0 has an unmet peer) | n/a | open |
 
 ## How the numbers were taken
 

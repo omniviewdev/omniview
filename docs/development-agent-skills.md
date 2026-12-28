@@ -66,7 +66,7 @@ pnpm lint
 pnpm test:ui-policy
 ```
 
-`pnpm lint` runs oxlint, ESLint, Stylelint and knip (unused files and dependencies). The guards of `packages/kit` and `ui-next` (`packages/kit/eslint`, `packages/kit/stylelint.config.mjs`) refuse the previous UI libraries, static inline styles and open props. `pnpm test:ui-policy` proves the oxlint rules of `scripts/ui-audit`. Neither establishes visual quality or correct domain behaviour; there is no automatic model or pixel audit.
+`pnpm lint` runs oxlint, Stylelint and knip (unused files and dependencies). The guards of `packages/kit` and `ui-next` (`packages/kit/lint`, `packages/kit/stylelint.config.mjs`) refuse the previous UI libraries, static inline styles and open props. `pnpm test:ui-policy` proves the oxlint rules of `scripts/ui-audit`. Neither establishes visual quality or correct domain behaviour; there is no automatic model or pixel audit.
 
 Text-model decision improvements do not establish runtime or visual correctness.
 

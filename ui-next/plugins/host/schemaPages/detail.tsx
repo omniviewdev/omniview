@@ -93,6 +93,8 @@ type ObjectPageProps = {
 };
 
 function ObjectPage({ entry, route, connection, connectionName, type, target, object, frames, graphs, memory, findings, names, tabs, tabId, location, actions, connections, entries, selection, deletes, plugins }: ObjectPageProps) {
+  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
+  'use no memo';
   const { id: plugin, contribution } = entry;
   useEffect(() => {
     trees().catch(() => undefined);
@@ -209,7 +211,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const sections = useMemo(
     () => (made === undefined ? [] : lower(made, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation })),
     // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
     [lower, made, target, type, object, displayName, overview, missing, presentation, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.

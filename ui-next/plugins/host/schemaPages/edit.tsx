@@ -230,6 +230,8 @@ const frameOf = (inside: HTMLElement | null): HTMLElement | null | undefined => 
 type Drafted = { readonly typed: string | undefined; readonly formDraft: unknown; readonly kept: Kept; readonly reviewed: readonly Edit[] | undefined };
 
 export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onDraft, onClose, onSaved }: EditSheetProps) {
+  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
+  'use no memo';
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
   // What is write-only is taken when the draft begins: the draft is made of the record without those values, and its changes are saved around them.
@@ -551,7 +553,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const markers = useMemo(
     () => (mode !== 'yaml' ? undefined : markersOf(text, problem?.message, conflicts)),
     // The text is read when what is said of it changes: the first key a person types clears the marks in the editor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
     [mode, problem, conflicts],
   );
   const tooLong = baseText !== undefined && baseText.length > DRAFT_TEXT_LIMIT;

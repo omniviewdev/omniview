@@ -8,7 +8,7 @@ const world = vi.hoisted(() => ({ open: vi.fn<(url: string) => Promise<void>>(),
 
 vi.mock('@omniviewdev/runtime/api', () => ({ openExternalURL: world.open }));
 // The runtime's own browser call, which the page no longer makes: the host's opener checks the address, this call does not. A call of it is a failure.
-// eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+// oxlint-disable-next-line conventions/naming-convention -- the runtime names its browser call `OpenURL`
 vi.mock('@omniviewdev/runtime/runtime', () => ({ Browser: { OpenURL: world.direct } }));
 
 beforeEach(() => {
