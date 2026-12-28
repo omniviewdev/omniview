@@ -3,6 +3,7 @@ import type { NoticeInput, NoticesState } from '../core/notices/types';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
 import { waitedFor } from './waited';
+import { channelName, restartLabel } from './words';
 
 // What the window's notices say of updates: one for each version and phase, and one for each set of plugin updates. A phase the person watches in the open dialog, and one a restored record already said, raises none.
 
@@ -10,7 +11,7 @@ type Notices = Pick<NoticesStore, 'notify' | 'remove' | 'getSnapshot'>;
 
 const titles = {
   available: (version: string) => `Omniview ${version} is available`,
-  ready: (version: string) => `Omniview ${version} is ready to install`,
+  ready: (version: string, switchTarget: string) => `Omniview ${version}${switchTarget === '' ? '' : ` (${channelName(switchTarget)})`} is ready to install`,
 };
 
 const VIEW_UPDATES = 'View updates';
@@ -19,7 +20,7 @@ const HELD_MS = 2 * 60 * 60 * 1000;
 type Posted = NoticesState['recent'][number];
 
 // The records this feature posts, by what it writes on them: the app's titles, and for plugins a title of availability over its own action.
-const isAppRecord = (record: Posted): boolean => /^Omniview \S+ is (available|ready to install)$/u.test(record.name);
+const isAppRecord = (record: Posted): boolean => /^Omniview \S+( \(\S+\))? is (available|ready to install)$/u.test(record.name);
 const isPluginRecord = (record: Posted): boolean => /(is|are) available$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
 const isHeldRecord = (record: Posted): boolean => record.name.endsWith(' is waiting') && record.actions.some((action) => action.label === 'Update');
 const isAppliedRecord = (record: Posted): boolean => /plugins? (was|were) updated$/u.test(record.name) && record.actions.some((action) => action.label === VIEW_UPDATES);
@@ -66,7 +67,7 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
     const phase = version === '' ? undefined
       : status.state === 'ready' ? 'ready'
         : status.state === 'available' && (status.installProblem !== '' || status.mode === 'check_only' || status.mode === 'manual') ? 'available' : undefined;
-    const title = phase === undefined ? undefined : titles[phase](version);
+    const title = phase === undefined ? undefined : titles[phase](version, status.switchTarget);
     // What was said of another version or phase no longer holds, and its buttons would do something else.
     remove((record) => isAppRecord(record) && record.name !== title);
     if (title === undefined || told.has(title)) {
@@ -83,7 +84,7 @@ export function watchUpdateNotices(updates: Updates, notices: Notices): () => vo
       ? [{ id: 'view', label: 'View update', primary: true, run: () => {
         updates.request();
       } }]
-      : [{ id: 'restart', label: 'Restart to update', primary: true, run: () => {
+      : [{ id: 'restart', label: restartLabel(status), primary: true, run: () => {
         updates.request({ restart: true });
       } }, { id: 'new', label: 'See what’s new', run: () => {
         updates.request();

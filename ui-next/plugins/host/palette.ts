@@ -1,6 +1,7 @@
 import { quitsByChord } from '../../shell/chords/useQuitChord';
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { Intent, Updates } from '../../shell/updates/store';
+import { restartLabel } from '../../shell/updates/words';
 import type { ThemePreview } from '../../appearance';
 import type { ChromeBindings } from '../../shell/chrome/types';
 import {
@@ -762,7 +763,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQui
     // Only the main window can ask before it restarts.
     const { main, status } = updates.getSnapshot();
     if (main === true && status?.state === 'ready') {
-      commands.push({ id: 'host.updates.restart', title: 'Restart to update', context: 'Window', icon: 'rotate-cw', run: ask({ restart: true }) });
+      commands.push({ id: 'host.updates.restart', title: restartLabel(status), context: 'Window', icon: 'rotate-cw', run: ask({ restart: true }) });
     }
   }
 

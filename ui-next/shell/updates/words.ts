@@ -10,6 +10,9 @@ export function channelName(channel: string): string {
   return channel === 'nightly' ? 'Nightly' : channel.replace(/^feature-/u, '');
 }
 
+/** The verb of the restart that takes what was downloaded: a newer build, or another channel in this app's place. */
+export const restartLabel = ({ switchTarget }: UpdateStatus): string => (switchTarget === '' ? 'Restart to update' : 'Restart to switch');
+
 export function percentOf(progress: DownloadProgress | undefined): number | 'indeterminate' {
   return progress === undefined || progress.total <= 0 ? 'indeterminate' : Math.min(100, Math.floor((progress.written * 100) / progress.total));
 }
@@ -43,8 +46,9 @@ export function checkedLine(status: UpdateStatus, timeZone?: string): string {
   return status.error === '' ? 'Not checked yet' : '';
 }
 
-/** One sentence of where the app's update stands. */
+/** One sentence of where the app's update stands, or its switch to another channel. */
 export function stateSentence(status: UpdateStatus): string {
+  const what = `${status.switchTarget === '' ? 'Omniview' : channelName(status.switchTarget)} ${status.availableVersion}`;
   if (status.state === 'unconfigured') {
     return status.unsupportedReason === '' ? 'This build does not update itself.' : status.unsupportedReason;
   }
@@ -54,7 +58,7 @@ export function stateSentence(status: UpdateStatus): string {
   }
 
   if (status.canceled && status.state !== 'ready' && !BUSY_STATES.has(status.state)) {
-    return status.availableVersion === '' ? 'The update check was canceled.' : `The download was canceled. Omniview ${status.availableVersion} is available.`;
+    return status.availableVersion === '' ? 'The update was canceled.' : `The download was canceled. Omniview ${status.availableVersion} is available.`;
   }
 
   switch (status.state) {
@@ -65,12 +69,12 @@ export function stateSentence(status: UpdateStatus): string {
     case 'available':
       return `Omniview ${status.availableVersion} is available.`;
     case 'downloading':
-      return `Downloading Omniview ${status.availableVersion}.`;
+      return `Downloading ${what}.`;
     case 'verifying':
     case 'installing':
-      return `Preparing Omniview ${status.availableVersion}.`;
+      return `Preparing ${what}.`;
     case 'ready':
-      return `Omniview ${status.availableVersion} is ready. Restart to update.`;
+      return `${what} is ready. ${restartLabel(status)}.`;
     default:
       if (status.unpublished) {
         return `No release is published on the ${channelName(status.channel)} channel yet.`;
