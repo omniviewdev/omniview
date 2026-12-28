@@ -319,6 +319,15 @@ async function prepare(page, kind, rows) {
   await page.evaluate(([name, many]) => window.__po.seed(name, many), [kind, rows]);
   await page.waitForSelector(regionOf(kind), { timeout: WAIT });
   await until(page, (many) => document.querySelectorAll('tbody > tr:not([aria-hidden])').length >= Math.min(many, 8), rows);
+  // The table takes its width from a ResizeObserver, which an engine may deliver long after the rows are drawn (WebKit on Linux: about 0.4 s on a first load, where the rows' own scrollbar then takes 8 px of the
+  // width, and the table draws once more). An observer made now is told no sooner than the table's, so what follows it is counted from a table that has its width.
+  await page.evaluate((selector) => new Promise((delivered) => {
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(delivered));
+    });
+    observer.observe(document.querySelector(selector));
+  }), regionOf(kind));
   await quiet(page, SETTLED, 500);
 }
 

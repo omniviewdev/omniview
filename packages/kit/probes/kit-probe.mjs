@@ -355,6 +355,9 @@ async function waitForLoader(page, url) {
 }
 
 async function busy(browser, url, viewport, where) {
+  // The Button part alone: what is timed here is one button's own timer, and the whole parts page (every example at once) holds an engine's main thread for seconds while it is laid out (WebKit on Linux: 7 to 8 s
+  // on two cores), so that the timer fired that late.
+  const buttons = `${url}&part=Button`;
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   await page.addInitScript(() => {
@@ -385,7 +388,7 @@ async function busy(browser, url, viewport, where) {
       );
     };
   });
-  await waitForLoader(page, url);
+  await waitForLoader(page, buttons);
   const { timeline, timers } = await page.evaluate(() => window.__busy);
   const wrong = judgeLoader({ timeline, timers });
   if (wrong !== undefined) fail(where, `${wrong}; timers ${JSON.stringify(timers)}`);
@@ -416,7 +419,7 @@ async function busy(browser, url, viewport, where) {
 
   const still = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   const quiet = await still.newPage();
-  await waitForLoader(quiet, url);
+  await waitForLoader(quiet, buttons);
   const reduced = await quiet.locator(busyIcon).evaluate((svg) => ({ glyph: svg.getAttribute('data-ov-glyph'), animation: getComputedStyle(svg).animationName }));
   if (reduced.glyph !== 'loader' || reduced.animation !== 'none') fail(where, `reduced motion: ${JSON.stringify(reduced)}, expected a still loader`);
   // This parts page has no settings service. Exercise the kit's document contract on its real loader; the settings seam drives the same attribute from the control in a running host.
@@ -1264,7 +1267,7 @@ async function matrixColumnSizing(browser, url, where) {
 
 // Container views v2: the Timeline's caption and windows, LevelMeter, PathTree, Matrix and SensitiveValue. jsdom has no layout, so what these parts promise in
 // pixels is read here, on the parts page: boxes that tile, centres that agree, edges that meet, words on one baseline, and a button that stays where the pointer found it.
-async function containerPartsV2(page, where) {
+async function containerPartsV2(page, url, where) {
   await awaitFonts(page);
   const read = await page.evaluate(() => {
     const rect = (el) => {
@@ -1555,19 +1558,24 @@ async function containerPartsV2(page, where) {
     }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
   }
-  // Opening, reading and dismissing one mark must not move a single row or column.
-  const example = page.locator('[data-example="Matrix/Expanded"]');
+  // Opening, reading and dismissing one mark must not move a single row or column. On the Matrix part alone: on the whole parts page one move of the pointer takes seconds of an engine's time (WebKit on Linux).
+  const alone = await page.context().newPage();
+  alone.on('pageerror', (error) => fail(where, `Matrix page error: ${error.message}`));
+  await alone.goto(`${url}&part=Matrix`, { waitUntil: 'load' });
+  await awaitFonts(alone);
+  const example = alone.locator('[data-example="Matrix/Expanded"]');
   const trigger = example.locator('[data-ov-detail-trigger]');
   await trigger.scrollIntoViewIfNeeded();
   const layout = () => example.locator('table').evaluate((table) => [...table.querySelectorAll('tr,th,td')].map((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight].join(':')).join(';'));
   const closed = await layout();
   await trigger.hover();
   const popup = example.getByRole('dialog', { name: 'Profiles' });
-  await popup.hover({ timeout: 3000 }).catch(async (error) => { console.log(`Matrix/Expanded on failure: ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[data-example="Matrix/Expanded"] :is([data-ov-detail-trigger], [role="dialog"])')].map((el) => ({ what: el.getAttribute('role') ?? 'trigger', hovered: el.matches(':hover'), box: el.getBoundingClientRect().toJSON() }))).catch(() => 'page gone'))}`); throw error; });
+  await popup.hover({ timeout: 3000 }).catch(async (error) => { console.log(`Matrix/Expanded on failure: ${JSON.stringify(await alone.evaluate(() => [...document.querySelectorAll('[data-example="Matrix/Expanded"] :is([data-ov-detail-trigger], [role="dialog"])')].map((el) => ({ what: el.getAttribute('role') ?? 'trigger', hovered: el.matches(':hover'), box: el.getBoundingClientRect().toJSON() }))).catch(() => 'page gone'))}`); throw error; });
   if (await layout() !== closed) fail(where, 'Matrix/Expanded: previewing a mark moved the table');
-  await page.keyboard.press('Escape');
+  await alone.keyboard.press('Escape');
   await popup.waitFor({ state: 'hidden', timeout: 3000 });
   if (await layout() !== closed) fail(where, 'Matrix/Expanded: closing the preview moved the table');
+  await alone.close();
 
   for (const example of ['Matrix/Wide', 'Matrix/ExpandedWide']) {
     const wide = read.matrices.find((matrix) => matrix.example === example);
@@ -1910,7 +1918,7 @@ try {
       if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container') {
         if (ONLY === 'container') {
           await containerParts(page, where);
-          await containerPartsV2(page, where);
+          await containerPartsV2(page, partsUrl, where);
           await containerPartsV3(page, where);
           await sensitiveInTable(page, where);
         } else {
@@ -1928,7 +1936,7 @@ try {
       await ellipsisName(page, where);
       await railGeometry(page, where);
       await containerParts(page, where);
-      await containerPartsV2(page, where);
+      await containerPartsV2(page, partsUrl, where);
       await containerPartsV3(page, where);
       await sensitiveInTable(page, where);
       if (viewportName === viewportNames[0]) {
