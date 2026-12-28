@@ -15,7 +15,7 @@ Written on 2026-11-24 at `origin/main` `0cfc6e46` for an engineer, and the agent
 | `../status/T-terminal-bar.md` | the feature bar: every IDE-terminal feature, what VS Code and JetBrains do, what we have, which slice closes it (T2 to T6), and what the backend must give | planning any feature |
 | `../status/T1-go.md` | **the contract** of the host's local terminal backend: calls, events, errors, the busy fact, ordered input, flow control, the shell and environment contract | touching `backend/pkg/terminal`, the exec wrapper or the page's wire |
 | `../status/T2-go.md` | **the contract** of detach, attach, lease and replay by offset, and what the page key does and does not guard (2.7) | reload, takeover, the channel |
-| row T1, row T2a, `../status/T2b.md`, row T2d | the UI's status files: decisions, measurements, what was not verified, follow-ups | before changing the page's terminal code |
+| `../status/T1.md`, `../status/T2b.md` (rows T2a and T2d are in git history) | the UI's status files: decisions, measurements, what was not verified, follow-ups | before changing the page's terminal code |
 | `T-terminal-channel.md` | the design and the spike of the per-terminal stream and the capability (B-110, B-111) | the channel issue |
 | `prior-art.md` | what about 30 terminals do; **section 4** ranks twelve things to adopt, **section 5** names the five pitfalls most likely to bite, **section 6** is the parity matrix for pods | any feature |
 | `exec-lane.md` | the plan for the SDK's exec lane (interactive session and bounded run) and its steps X0 to X6, H*, K*, F1 | pod exec, agent tools, shell integration |
@@ -140,7 +140,7 @@ The contracts are `../status/T1-go.md` and `../status/T2-go.md`; this is the dig
 
 | Rule | Where it is written |
 |---|---|
-| **Flow control is required.** A terminal UI turns it on with its first `AckTerminal` (zero bytes is fine) and acknowledges every byte it parses, dropped bytes included; the host pauses the pty at 1 MiB unacknowledged and resumes at 256 KiB. Never acknowledge a replay or a duplicate that was dropped by offset. | `T1-go.md` 2.8.6; `T2-go.md` 2.4 rules 5 and 6; row T2a |
+| **Flow control is required.** A terminal UI turns it on with its first `AckTerminal` (zero bytes is fine) and acknowledges every byte it parses, dropped bytes included; the host pauses the pty at 1 MiB unacknowledged and resumes at 256 KiB. Never acknowledge a replay or a duplicate that was dropped by offset. | `T1-go.md` 2.8.6; `T2-go.md` 2.4 rules 5 and 6; `T2a.md` |
 | **Input is numbered.** Count 1, 2, 3 for writes and resizes together; the host applies them in `seq` order whatever order they arrive in; `INPUT_BACKLOG` (429) took no number, send it again; a reattached page continues from `Attached.next_input_seq`, never from the listed number and never from 1. | `T1-go.md` 2.4; `T2-go.md` 2.4 rule 9 |
 | **One CLOSE, last.** A typed `End` (`exited`, `signaled`, `closed` with `closed_by`, `failed`), exactly once, after the last output; `closed` wins over what the process died of. A process that holds the pty open does not keep the session alive: the drain is capped at 3 s (`drain_capped`). | `T1-go.md` 2.2 |
 | **The busy fact has three states.** `idle` (the shell holds the foreground), `busy{name,pgid}`, `unknown{reason}`: ask on `unknown`. It is a pull, no polling. | `T1-go.md` 2.3 |

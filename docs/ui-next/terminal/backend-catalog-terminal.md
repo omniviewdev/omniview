@@ -26,7 +26,7 @@ File and line numbers are on that commit; re-read before you quote one. In the l
 | B-112 | design | A capability held in a module variable is not a boundary against plugin code in the same page (same realm, no sandbox, no CSP). The real boundary is a separate realm for plugin UI. | design only; not a defect of the channel (the channel makes a leak one terminal, not all). There is no catalog row in the lead's notes: the text is `T-terminal-channel.md` sections 0 and 5 | `ui-next/plugins/loader/importBundle.ts` | out of scope for the epic |
 | B-113 | TANGENTIAL | `CreateSession` overwrote the index entry of an id already in use (another window's terminal, or another plugin's session). | **closed** by host #690 (merged 2026-11-24) | `backend/pkg/plugin/exec/controller.go` | none (its controls were not re-run with each assertion removed) |
 
-Other open items that have no B-number are in the hardening issue (#698): the CodeRabbit findings of #658 that were valid and not fixed, the leftovers listed in `T1-go.md`, W3 and W6 to W8 of `docs/ui-next/status/T2b.md` and row T2d, and the tests of `T2-go.md` 7.1 that are still decided by time.
+Other open items that have no B-number are in the hardening issue (#698): the CodeRabbit findings of #658 that were valid and not fixed, the leftovers listed in `docs/ui-next/status/T1-go.md` section 10, W3 and W6 to W8 of `docs/ui-next/status/T2b.md` and row T2d, and the tests of `T2-go.md` 7.1 that are still decided by time.
 
 ## 2. The entries of the in-repo catalog (`docs/ui-next/backend-catalog.md`), word for word
 

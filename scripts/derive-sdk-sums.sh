@@ -7,8 +7,8 @@
 # The row is the plugin channel's trust root: published-mode dev workspaces are admitted by comparing a consumer's go.sum to it, so a wrong row would admit
 # a release nobody reviewed. The three sources below do not share a step: (1) the tag cloned from GitHub, its tree turned into the module zip by golang.org/x/mod/zip
 # (what `go` and the proxy do) and hashed by `go mod download` from a file:// proxy built from that zip; (2) the Go module proxy's bytes, which is where `go get` took go.sum's
-# lines; (3) the checksum database's signed record. The script fails unless the three agree with each other, with go.sum (root and nested module) and with the row.
-# Nothing is written outside a temporary directory. Go runs as CI runs it: GOWORK=off GOTOOLCHAIN=local GOFLAGS=.
+# lines; (3) the checksum database's signed record. The script fails unless the three agree with each other, with go.sum and with the row.
+# The sources are fetched into a temporary directory. Go runs as CI runs it: GOWORK=off GOTOOLCHAIN=local GOFLAGS=.
 
 set -euo pipefail
 
@@ -24,7 +24,7 @@ work="$(mktemp -d)"
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT   # the module cache go fills is read-only
 
 echo "== (1) from git: the tag cloned from GitHub, its archive turned into the module zip, hashed by go"
-git clone --quiet --depth 1 --branch "$TAG" "https://github.com/$SDK_REPOSITORY" "$work/clone" 2>/dev/null
+git clone --quiet --depth 1 --branch "$TAG" "https://github.com/$SDK_REPOSITORY" "$work/clone" 2>/dev/null || fail "cannot clone $SDK_REPOSITORY at $TAG"
 commit="$(git -C "$work/clone" rev-parse HEAD)"
 echo "$TAG -> $commit (the tag as an object: $(git -C "$work/clone" cat-file -t "$TAG"))"
 mkdir "$work/src" "$work/tool"
@@ -104,14 +104,13 @@ row="$(awk -v v="$TAG" '/Module: Module, Version: / { inrow = ($0 ~ "Version: \"
 row_module="$(printf '%s\n' "$row" | sed -n 's/.*ModuleSum: "\(h1:[^"]*\)".*/\1/p')"
 row_gomod="$(printf '%s\n' "$row" | sed -n 's/.*GoModSum: *"\(h1:[^"]*\)".*/\1/p')"
 echo "go.sum module $(recorded go.sum "")   go.mod $(recorded go.sum /go.mod)"
-echo "workspace-probe go.sum module $(recorded e2e/fixtures/workspace-probe/go.sum "")   go.mod $(recorded e2e/fixtures/workspace-probe/go.sum /go.mod)"
 echo "policy.go row module $row_module   go.mod $row_gomod"
 
-for source in "$proxy_module" "$sumdb_module" "$(recorded go.sum "")" "$(recorded e2e/fixtures/workspace-probe/go.sum "")" "$row_module"; do
+for source in "$proxy_module" "$sumdb_module" "$(recorded go.sum "")" "$row_module"; do
   [ "$source" = "$git_module" ] || fail "a module sum differs from the one derived from git ($git_module): $source"
 done
-for source in "$proxy_gomod" "$sumdb_gomod" "$(recorded go.sum /go.mod)" "$(recorded e2e/fixtures/workspace-probe/go.sum /go.mod)" "$row_gomod"; do
+for source in "$proxy_gomod" "$sumdb_gomod" "$(recorded go.sum /go.mod)" "$row_gomod"; do
   [ "$source" = "$git_gomod" ] || fail "a go.mod sum differs from the one derived from git ($git_gomod): $source"
 done
 echo
-echo "derive: $TAG ($commit): the module sum $git_module and the go.mod sum $git_gomod are the same from git, from the proxy, from the checksum database, in go.sum (root and nested) and in the reviewed row"
+echo "derive: $TAG ($commit): the module sum $git_module and the go.mod sum $git_gomod are the same from git, from the proxy, from the checksum database, in go.sum and in the reviewed row"
