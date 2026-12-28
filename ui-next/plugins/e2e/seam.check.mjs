@@ -12545,9 +12545,11 @@ async function checkTerminalOpenWhere(page, base, engine) {
 
   // 3. A terminal started in /tmp with an env entry, chosen in the menu.
   // The shell of the rest of the scenario is one the menu lists that is NOT the host's default: a page that ignored the choice (or a restart that dropped it) would start the default and be seen.
-  const subject = ['zsh', 'bash'].find((one) => shells.some((shell) => shell.name === one && shell.default !== true));
+  // The menu is chosen from by name and takes the first of that name (`chooseShell`): a Mac with Homebrew lists two, so the first of a name is the one that must not be the default.
+  const firstNamed = (name) => shells.find((shell) => shell.name === name);
+  const subject = ['zsh', 'bash'].find((one) => firstNamed(one) !== undefined && firstNamed(one).default !== true);
   assert.ok(subject !== undefined, `${engine}: the host lists a shell that is not its default, for the menu's choice to be told from the default (it lists ${JSON.stringify(shells.map((shell) => `${shell.name}${shell.default === true ? ' (default)' : ''}`))}; run with SEAM_SHELL set to a shell the host lists second, or on a machine with two of bash and zsh)`);
-  const subjectPath = shells.find((shell) => shell.name === subject && shell.default !== true).path;
+  const subjectPath = firstNamed(subject).path;
   const launched = { cwd: '/tmp', env: WHERE_ENV };
   const beforeTw1 = await ids();
   const stopTw1 = await addToNextCreate(page, launched);
@@ -12562,7 +12564,8 @@ async function checkTerminalOpenWhere(page, base, engine) {
     async () => {
       const pwd = await pwdOf(tw1Id);
       const fact = await factOf(tw1Id);
-      assert.deepEqual([pwd, fact.path], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
+      // The fact is the directory as the shell names it (`$PWD`), which on a Mac goes through the link /tmp; `pwd -P` is where that leads.
+      assert.deepEqual([pwd, await realpath(fact.path)], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
     },
   );
   await asserting(
@@ -13035,9 +13038,11 @@ async function checkTerminalIntegration(page, host, engine) {
       await waitUntil('the host to say the shell is at its prompt', async () => (await busyOf(base, id)).state === 'idle', 15_000);
       return { id, index: (await labels()).length - 1 };
     };
+    /** Which of the menu's shells of a name the integration is read in: the first, except for bash, whose script needs 4.1 (`bashSkip`: macOS's own is 3.2 and is left alone by design; a Homebrew one is listed after it). */
+    const nthOfName = new Map();
     const chooseShell = async (name) => {
       await page.locator('[data-shell-part="sessionAddChoice"]').click();
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).nth(nthOfName.get(name) ?? 0).click();
     };
     /** The gutter as drawn on the screen that is shown: the states of the marks in view, top to bottom. */
     const gutter = async () =>
@@ -13092,8 +13097,13 @@ async function checkTerminalIntegration(page, host, engine) {
 
     await startTerminal(page, base, page.locator('[data-shell-part="panelEmpty"]').getByRole('button', { name: 'New terminal', exact: true }));
     const shells = await callBound(base, EXEC_SERVICE, 'ListTerminalShells');
-    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one));
-    assert.ok(chosen.includes('zsh') && chosen.includes('bash'), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
+    const integrates = (shell) => Number(spawnSync(shell.path, ['-c', 'echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))'], { encoding: 'utf8' }).stdout) >= 401;
+    const bash = shells.filter((shell) => shell.name === 'bash').findIndex(integrates);
+    if (bash > 0) nthOfName.set('bash', bash);
+    // A Mac with no bash of its own beside the system's has none to read: said, and not run.
+    const noBash = bash < 0 && process.platform === 'darwin';
+    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one) && !(one === 'bash' && noBash));
+    assert.ok(chosen.includes('zsh') && (noBash || chosen.includes('bash')), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
     const fishRan = chosen.includes('fish');
     note('shells', `the host lists ${JSON.stringify(shells.map((shell) => shell.name))}; r10 ran in ${chosen.join(', ')}${fishRan ? '' : '; fish is not listed on this machine: its pass and the config.fish control are NOT RUN'}`);
 
