@@ -278,3 +278,45 @@ func TestAComebackRefusedAfterAnUninstallKeepsNoRefusal(t *testing.T) {
 	<-done
 	assert.Empty(t, ctrl.refusedLogins["p1"])
 }
+
+// However often a person asks for something, an ask that is made again keeps its pace, and after a few times it keeps the lock
+// to its end: a plugin that is only slow is heard.
+func TestAnAskThatKeepsGivingWayIsMadeToItsEnd(t *testing.T) {
+	locks := &profileLocks{listingWait: 5 * time.Millisecond}
+	waits := make(chan time.Duration, 2*givesWay)
+	answer := make(chan struct{})
+	ended := make(chan error, 1)
+	go func() {
+		ended <- locks.askAgain(t.Context(), nil, func(ctx context.Context) error {
+			lock, err := locks.take(ctx, "p1")
+			if err != nil {
+				return err
+			}
+			defer lock.release()
+			waits <- locks.wait(ctx)
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-answer:
+				return nil
+			}
+		})
+	}()
+	person := func(patience time.Duration) error {
+		waiting, cancel := context.WithTimeout(t.Context(), patience)
+		defer cancel()
+		lock, err := locks.take(waiting, "p1")
+		if err == nil {
+			lock.release()
+		}
+		return err
+	}
+	first := <-waits
+	for range givesWay {
+		require.NoError(t, person(callTimeout))
+		assert.Equal(t, first, <-waits, "a give-way lengthened what comes next")
+	}
+	require.ErrorIs(t, person(50*time.Millisecond), context.DeadlineExceeded, "the ask gave way once more")
+	close(answer)
+	require.NoError(t, <-ended)
+}

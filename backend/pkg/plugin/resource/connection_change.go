@@ -288,7 +288,32 @@ func (locks *profileLocks) listing(ctx context.Context, list func(context.Contex
 
 // listingPace paces the asking again of a plugin that did not list in time: each time after a longer pause, and with longer to
 // answer, so that one that is only slow is heard too.
-type listingPace struct{ first, last time.Duration }
+type listingPace struct {
+	first, last time.Duration
+	// gaveWay is how often in a row an ask gave way to another that wanted the lock.
+	gaveWay int
+}
+
+// givesWay is how often in a row an ask that is made again gives way before it is made to its end, so that a plugin that is only
+// slow is heard however often a person asks for something.
+const givesWay = 3
+
+// try makes one ask of a plugin that is asked again, with ctx. It gives way to who wants the plugin's profile lock
+// (patiently), unless it did so givesWay times in a row, and says whether it did: it is then made again as it was.
+func (pace *listingPace) try(ctx context.Context, ask func(context.Context) error) (bool, error) {
+	asking, done := ctx, context.CancelFunc(func() {})
+	if pace.gaveWay < givesWay {
+		asking, done = patiently(ctx)
+	}
+	defer done()
+	err := ask(asking)
+	if err != nil && errors.Is(context.Cause(asking), errGaveWay) {
+		pace.gaveWay++
+		return true, err
+	}
+	pace.gaveWay = 0
+	return false, err
+}
 
 // again is how long to pause before the plugin is asked again, and ctx to ask it with.
 func (pace *listingPace) again(ctx context.Context) (time.Duration, context.Context) {
@@ -298,12 +323,12 @@ func (pace *listingPace) again(ctx context.Context) (time.Duration, context.Cont
 }
 
 // askAgain runs ask, which did not get a list in time, until it no longer fails for that or ctx ends, and answers how it ended.
-// It asks no more once heard is closed, which says that a list was had by another way. An ask gives way to whoever wants the
-// plugin's profile lock (patiently), and is made again.
+// It asks no more once heard is closed, which says that a list was had by another way. An ask that gave way to who wanted the
+// plugin's profile lock is made again after the same pause (try).
 func (locks *profileLocks) askAgain(ctx context.Context, heard <-chan struct{}, ask func(context.Context) error) error {
-	pace := listingPace{first: locks.wait(ctx), last: 0}
+	pace := listingPace{first: locks.wait(ctx), last: 0, gaveWay: 0}
+	pause, patient := pace.again(ctx)
 	for {
-		pause, patient := pace.again(ctx)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -311,11 +336,12 @@ func (locks *profileLocks) askAgain(ctx context.Context, heard <-chan struct{}, 
 			return nil
 		case <-time.After(pause):
 		}
-		asking, done := patiently(patient)
-		err := ask(asking)
-		gaveWay := errors.Is(context.Cause(asking), errGaveWay)
-		done()
-		if err == nil || (!gaveWay && !errors.Is(err, errListingTimeout)) {
+		gaveWay, err := pace.try(patient, ask)
+		switch {
+		case gaveWay:
+		case errors.Is(err, errListingTimeout):
+			pause, patient = pace.again(ctx)
+		default:
 			return err
 		}
 	}
