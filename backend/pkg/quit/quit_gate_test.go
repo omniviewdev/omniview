@@ -32,12 +32,12 @@ func TestQuitKeepsDispatchingUntilPluginsRetire(t *testing.T) {
 				approvals++
 				return approvals > 1
 			},
-			Drain: func() {
+			drain: func() {
 				drains++
 				<-response
 			},
 		}
-		q.Resume = func() { resumed <- q.shouldQuit(false) }
+		q.resume = func() { resumed <- q.shouldQuit(false) }
 		require.False(t, q.shouldQuit(false), "a veto must leave the app running")
 		synctest.Wait()
 		require.Zero(t, drains)
@@ -69,7 +69,7 @@ func endingGate() (*Gate, chan bool, *int, *atomic.Int32, chan bool) {
 			}
 		}
 	}
-	q.Resume = func() { resumed <- q.shouldQuit(false) }
+	q.resume = func() { resumed <- q.shouldQuit(false) }
 	return q, answers, raised, stops, resumed
 }
 
@@ -134,7 +134,7 @@ func TestASignalQuitThatIsHeldEndsTheProcess(t *testing.T) {
 	}{
 		"a plugin that never ends its drain": {
 			hold: func(q *Gate, release <-chan struct{}) {
-				q.Drain = func() {
+				q.drain = func() {
 					q.At("stopping the plugins")
 					<-release
 				}
@@ -168,7 +168,7 @@ func TestASignalQuitThatIsHeldEndsTheProcess(t *testing.T) {
 				release := make(chan struct{})
 				held.hold(q, release)
 				abandoned := make(chan string, 2)
-				q.Abandon = func(during string) { abandoned <- during }
+				q.abandon = func(during string) { abandoned <- during }
 				go q.hear()
 				if held.ask {
 					require.False(t, q.shouldQuit(false))
@@ -203,7 +203,7 @@ func TestASignalBeforeTheApplicationRunsQuitsWhenItDoes(t *testing.T) {
 		q, _, _, stops, resumed := endingGate()
 		q.started = make(chan struct{})
 		var saves atomic.Int32
-		q.Save = func() { saves.Add(1) }
+		q.save = func() { saves.Add(1) }
 		go q.hear()
 
 		q.signals <- syscall.SIGTERM

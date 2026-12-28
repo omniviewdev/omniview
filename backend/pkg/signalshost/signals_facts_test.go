@@ -186,7 +186,7 @@ func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
 	approver, window, _, _ := signalsOver(t)
 	signalsApproval, ok := approver.(*SignalsApprover)
 	require.True(t, ok)
-	signalsApproval.Bound = func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+	signalsApproval.bound = func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 		return nil, errors.New("locked")
 	}
 	q := testQuestion()

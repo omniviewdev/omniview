@@ -36,7 +36,7 @@ func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		leaving := false
 		start := new(SecondStart)
-		start.Leaving = func() bool { return leaving }
+		start.leaving = func() bool { return leaving }
 		start.Shows(func() {})
 		again := 0
 
@@ -50,7 +50,7 @@ func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 		require.Equal(t, 1, again)
 
 		// An update's helper waits for this process to end and starts the new version itself: a launch here would start the old one beside it.
-		start.Replaced = func() bool { return true }
+		start.replaced = func() bool { return true }
 		start.LaunchAgain(func() { again++ })
 		require.Equal(t, 1, again)
 	})
@@ -61,7 +61,7 @@ func TestAStartDuringAQuitBySignalLaunchesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate, _, _, _, resumed := endingGate()
 		start := new(SecondStart)
-		start.Leaving, start.Replaced = gate.Leaving, gate.BySystem
+		start.leaving, start.replaced = gate.Leaving, gate.BySystem
 		start.Shows(func() {})
 		go gate.hear()
 		gate.signals <- syscall.SIGTERM

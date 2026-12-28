@@ -32,7 +32,9 @@ const (
 // importAllowance says who may import a package of this module: the directories, relative to the module's root, whose files
 // that are not tests may, and the directories whose test files may, each with the reason.
 type importAllowance struct {
-	pkg        string
+	pkg string
+	// why says, in the failure of a file that may not import the package, what the rule protects and what to do instead.
+	why        string
 	production map[string]string
 	tests      map[string]string
 }
@@ -53,13 +55,9 @@ func (a importAllowance) importedBy(imports map[string][]string) []string {
 func (a importAllowance) notAllowed(file, noun string, allowed map[string]string) string {
 	directory := path.Dir(file)
 	return fmt.Sprintf(
-		"%s imports %s, and no %s of %s may (only %s). A plugin's credential records are read and written through "+
-			"plugin.CredentialRecords.OwnerView, which settles an erasure that an uninstall of the plugin left owed before it "+
-			"hands out a view, and refuses while it cannot: a package that opens the store or its key itself reads what an "+
-			"uninstalled plugin's records left to whoever installs the same plugin ID again. Go through the door: "+
-			"wireCredentialStore returns the records. If %s is part of the wiring or of the records, add its directory to "+
-			"the allowances of this test, with the reason, and say so in the review.",
-		file, a.pkg, noun, directory, describeAllowed(allowed), directory)
+		"%s imports %s, and no %s of %s may (only %s). %s If %s has to import it, add its directory to the allowances of this "+
+			"test, with the reason, and say so in the review.",
+		file, a.pkg, noun, directory, describeAllowed(allowed), a.why, directory)
 }
 
 // unused says of each allowance that no file uses that it is to go. used has the kind and the directory of those that are.
@@ -112,9 +110,16 @@ func describeAllowed(allowed map[string]string) string {
 
 // credentialImportAllowances are the importers of the store and of the custody that there are today.
 func credentialImportAllowances() []importAllowance {
+	const throughTheDoor = "A plugin's credential records are read and written through plugin.CredentialRecords.OwnerView, which settles an " +
+		"erasure that an uninstall of the plugin left owed before it hands out a view, and refuses while it cannot: a package that opens " +
+		"the store or its key itself reads what an uninstalled plugin's records left to whoever installs the same plugin ID again. Go " +
+		"through the door: WireCredentialStore returns the records."
+	const hostOnly = "The package holds how the host asks a person and ends: only the host's composition uses it. Declare the interface " +
+		"you need where you need it, and let main give it to you."
 	return []importAllowance{
 		{
 			pkg: "internal/credentialstore",
+			why: throughTheDoor,
 			production: map[string]string{
 				".":                  "the wiring: opens the store, hands it to the records and returns them",
 				"backend/pkg/plugin": "the records: the one door to a plugin's records",
@@ -128,9 +133,9 @@ func credentialImportAllowances() []importAllowance {
 		},
 		{
 			pkg: "internal/keycustody",
+			why: throughTheDoor,
 			production: map[string]string{
 				".":                        "the wiring: chooses the custody of the instance",
-				"backend/pkg/signalshost":  "the approver of grants: asks whether the instance has the development custody",
 				"backend/pkg/plugin":       "the records: told the kind of the custody",
 				"internal/credentialstore": "the store: asks its custody for its key",
 				"internal/keyhash":         "the keyed hash of the keys of sensitive kinds in the graph: asks the custody for a key of a scope of its own, and never reads a credential",
@@ -143,6 +148,18 @@ func credentialImportAllowances() []importAllowance {
 				"internal/keycustody":      "its external tests, which open the store over the keychain custody and so cannot be in the package",
 				"internal/keyhash":         "the tests of the keyed hash: a custody that answers as the keystores do",
 			},
+		},
+		{
+			pkg:        "backend/pkg/quit",
+			why:        hostOnly,
+			production: map[string]string{".": "the composition of the host"},
+			tests:      map[string]string{},
+		},
+		{
+			pkg:        "backend/pkg/signalshost",
+			why:        hostOnly,
+			production: map[string]string{".": "the composition of the host"},
+			tests:      map[string]string{},
 		},
 	}
 }
@@ -195,11 +212,11 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
+		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost"},
 		"credential_store.go":                              {storeImportPath, keyImportPath, "fmt"},
 		"credential_store_test.go":                         {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed.go":            {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed_test.go":       {storeImportPath, keyImportPath},
-		"backend/pkg/signalshost/credential_grant.go":      {keyImportPath},
 		"internal/instance/switchseed_credentials_test.go": {storeImportPath, keyImportPath},
 		"internal/credentialstore/store.go":                {keyImportPath},
 		"internal/credentialstore/store_test.go":           {keyImportPath},
@@ -240,10 +257,21 @@ func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *te
 
 			require.Len(t, problems, 1)
 			assert.Contains(t, problems[0], c.want)
-			assert.Contains(t, problems[0], "Go through the door: wireCredentialStore returns the records.")
+			assert.Contains(t, problems[0], "Go through the door: WireCredentialStore returns the records.")
 			assert.Contains(t, problems[0], "backend/pkg/plugin (the ", "and it says who may")
 		})
 	}
+
+	t.Run("a package that uses what is the host's alone", func(t *testing.T) {
+		changed := maps.Clone(today)
+		changed["backend/pkg/plugin/x.go"] = []string{modulePath + "backend/pkg/signalshost"}
+
+		problems := auditImports(changed, allowances)
+
+		require.Len(t, problems, 1)
+		assert.Contains(t, problems[0], "backend/pkg/plugin/x.go imports backend/pkg/signalshost, and no file of backend/pkg/plugin may")
+		assert.Contains(t, problems[0], "only the host's composition uses it")
+	})
 
 	t.Run("an allowance that nothing uses", func(t *testing.T) {
 		gone := maps.Clone(today)

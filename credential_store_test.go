@@ -660,3 +660,22 @@ func TestTheStartDoesNotAskAKeystoreAgainThatDidNotAnswerIt(t *testing.T) {
 
 	assert.Zero(t, opens.Load())
 }
+
+// The instance's own kind decides who answers a grant, as it decides the key custody (TestCredentialCustodyFollowsTheKindOfTheInstance).
+func TestTheApproverOfAnInstanceFollowsItsKind(t *testing.T) {
+	home := t.TempDir()
+	handWritten := resolveDevelopment(t, home).Descriptor
+	handWritten.Channel = "stable"
+	for name, row := range map[string]struct {
+		descriptor  devcontract.InstanceDescriptor
+		development bool
+	}{
+		"a development instance":                        {resolveDevelopment(t, home).Descriptor, true},
+		"a stable production instance":                  {resolveProduction(t, home, "stable").Descriptor, false},
+		"a nightly production instance":                 {resolveProduction(t, home, "nightly").Descriptor, false},
+		"a feature-channel production instance":         {resolveProduction(t, home, "feature-abc").Descriptor, false},
+		"a descriptor that says development and is not": {handWritten, false},
+	} {
+		require.Equal(t, row.development, developmentInstance(row.descriptor), name)
+	}
+}

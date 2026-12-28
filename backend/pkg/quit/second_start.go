@@ -12,33 +12,49 @@ import (
 // SecondStart takes the word of a second start of the app: it brings the main window back, or, where the app is quitting, has it start again once
 // this one has ended.
 type SecondStart struct {
-	// Leaving says that a quit is under way that will not be taken back.
-	Leaving func() bool
-	// Environment is what this app was started with, and what it is started with again.
-	Environment []string
-	// Replaced says that this one launches nothing once it has ended: another program starts the app, or the system asked for the quit.
-	Replaced func() bool
-	Show     atomic.Pointer[func()]
-	Again    atomic.Bool
+	// leaving says that a quit is under way that will not be taken back.
+	leaving func() bool
+	// environment is what this app was started with, and what it is started with again.
+	environment []string
+	// replaced says that this one launches nothing once it has ended: another program starts the app, or the system asked for the quit.
+	replaced func() bool
+	show     atomic.Pointer[func()]
+	again    atomic.Bool
+}
+
+// NewSecondStart is the second start of an app that was started with environment.
+func NewSecondStart(leaving func() bool, environment []string) *SecondStart {
+	return &SecondStart{leaving: leaving, environment: environment, replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+}
+
+// Environment is what this app was started with.
+func (s *SecondStart) Environment() []string { return s.environment }
+
+// ReplacedBy says what tells that another program starts the app once this one has ended. The host calls it once.
+func (s *SecondStart) ReplacedBy(replaced func() bool) {
+	if s.replaced != nil {
+		panic("the second start is wired twice")
+	}
+	s.replaced = replaced
 }
 
 // Shows says how a window is brought back, once there are windows.
-func (s *SecondStart) Shows(show func()) { s.Show.Store(&show) }
+func (s *SecondStart) Shows(show func()) { s.show.Store(&show) }
 
 // Heard is called by Wails, on Windows from a queue of one that the main thread fills: it returns at once.
 func (s *SecondStart) Heard(application.SecondInstanceData) {
-	if s.Leaving != nil && s.Leaving() {
-		s.Again.Store(true)
+	if s.leaving != nil && s.leaving() {
+		s.again.Store(true)
 		return
 	}
-	if show := s.Show.Load(); show != nil {
+	if show := s.show.Load(); show != nil {
 		go (*show)()
 	}
 }
 
 // LaunchAgain starts the app anew where a start came while it quit. It is called when nothing of this one holds the state any more.
 func (s *SecondStart) LaunchAgain(launch func()) {
-	if s.Again.Load() && (s.Replaced == nil || !s.Replaced()) {
+	if s.again.Load() && (s.replaced == nil || !s.replaced()) {
 		launch()
 	}
 }
