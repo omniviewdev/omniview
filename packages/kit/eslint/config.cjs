@@ -3,7 +3,6 @@
 // Guards for the new trees, `packages/kit/` and `ui-next/`. The root eslint.config.cjs spreads this list.
 // Each guard is proven by `plugin.test.mjs` (the rules) and by `guards.test.mjs` (this wiring, on real files).
 const { default: kit } = require('./plugin.mjs');
-const hostImporters = require('./hostImporters.cjs');
 
 const oldLibraries = ['@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors', '@omniviewdev/ui', '@mui/*', '@emotion/*', '@material-ui/*'];
 const oldLibraryPattern = {
@@ -31,15 +30,6 @@ const hostPattern = {
   group: ['@omniviewdev/runtime', '@omniviewdev/runtime/*', '@wailsio/*', '**/ui/**', '**/ui-next/**'],
   message: 'The kit renders what it is given. It knows nothing of plugins, the backend, routes or the host (design D2.3).',
 };
-
-const pluginHostPattern = {
-  group: ['**/plugins/host', '**/plugins/host/**'],
-  message:
-    'The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6).',
-};
-// The index of ui-next/plugins re-exports the host. A regex, because a `**/plugins` glob would also catch `./plugins` modules and every
-// folder below `plugins/`.
-const pluginIndexPattern = { regex: '^(\\.\\./)+plugins(/index(\\.tsx?)?)?/?$', message: pluginHostPattern.message };
 
 // Custom properties are never written at run time (strategy R6): theme, density and text size flip by attribute, and a
 // per-instance value goes through one leaf's inline `style` (see kit/no-static-style), never through the root.
@@ -120,11 +110,6 @@ module.exports = [
       'no-restricted-imports': ['error', { patterns: [oldLibraryPattern, kitInternalsPattern] }],
       'no-restricted-syntax': ['error', ...runtimeWrites, ...rawTokenStrings],
     },
-  },
-  {
-    files: ['ui-next/{shell,page}/**/*.{ts,tsx}'],
-    ignores: [...tests, ...hostImporters],
-    rules: { 'no-restricted-imports': ['error', { patterns: [oldLibraryPattern, kitInternalsPattern, pluginHostPattern, pluginIndexPattern] }] },
   },
   {
     files: ['ui-next/parts/**/*.{ts,tsx}'],

@@ -126,7 +126,7 @@
     "ajv": "8.20.0",
     "axe-core": "^4.14.0",
     "babel-plugin-react-compiler": "1.0.0",
-    "eslint": "10.17.0",
+    "eslint": "10.13.0",
     "jsdom": "31.0.1",
     "monaco-editor": "0.52.2",
     "monaco-yaml": "5.5.1",
