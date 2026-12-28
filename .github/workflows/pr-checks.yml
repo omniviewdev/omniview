@@ -73,6 +73,18 @@ jobs:
           node --test scripts/check-tracked-outputs.test.mjs
           node scripts/check-tracked-outputs.mjs --base HEAD^1
 
+      # What people are told about the change (.changes/, scripts/changes.mjs), and what may enter the repository. A missing answer is a warning, a malformed change file or a large file an error.
+      - name: Check the change files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --test scripts/changes/*.test.mjs
+          node scripts/changes.mjs check --base HEAD^1
+
+      - name: Check the size of what is added
+        if: ${{ !cancelled() }}
+        run: node scripts/changes.mjs size --base HEAD^1
+
       - name: Check the path classifier
         run: node --test scripts/ci/changes.test.mjs
 

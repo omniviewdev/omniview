@@ -76,6 +76,22 @@ node scripts/ci/format-check.mjs pure F &&
 
 A file that your branch deleted or moved still conflicts in the last merge: keep your side (`git rm <old path>`), then commit. A branch that changes published types also runs `api:update` for `@omniviewdev/runtime` or `@omniviewdev/kit`. If lint reports an unused disable comment, move the comment to the line it is for; do not let `--fix` remove it.
 
+## Change files
+
+A change that people notice is told once, by whoever makes it, in a file of its own: `.changes/next/<name>.md`. The notes of a release are written from these files.
+
+```bash
+node scripts/changes.mjs add cancel-connection --kind fixed --area connections --since 0.37.0 \
+  --title "Cancel stops a connection attempt" \
+  --body "**Cancel** was ignored if you had tried to connect while Omniview was already connecting by itself."
+```
+
+- **One file for one thing people notice**, however many pull requests it takes. A later step edits the file, or names it in its description: `Change: cancel-connection`.
+- **Nothing to notice?** Say so in the description with the reason: `Change: none, no release had this fault`. Tests, documentation, build changes and refactorings need no line.
+- **Leave pictures out.** They are added when the release is prepared.
+
+Repo guard checks the files, and warns when a pull request gives none of these answers. It also refuses large files: 100 KB of pictures and other binary files for each pull request, 512 KB for a new text file. Git keeps a file forever, so screenshots that prove a change to a reviewer go into the description, not into a commit.
+
 ## Release notes
 
 The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.
