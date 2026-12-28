@@ -1,4 +1,4 @@
-import { pluginConditions } from './conditions';
+import { pluginConditions } from './panel/conditions';
 import { describePlugins } from './window/inventory';
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';

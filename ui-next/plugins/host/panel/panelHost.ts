@@ -1,12 +1,12 @@
-import type { LogStreams, LogTarget } from '../../shell';
+import type { LogStreams, LogTarget } from '../../../shell';
 import type { LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PageLife } from './pageLife';
-import type { PluginEntry } from './pluginStore';
+import type { PageLife } from '../pageLife';
+import type { PluginEntry } from '../pluginStore';
 import { routeInputOf } from './panel';
 import { MAX_FORWARDS_PER_CONNECTION, MAX_FORWARDS_PER_WINDOW, portsOf, type PortForwarding } from './portForward';
 import { createForwardLedger } from './portLedger';
 import type { ResourceShells } from './resourceShells';
-import type { ContextOf } from './tabContext';
+import type { ContextOf } from '../tabContext';
 
 // The plugin's side of the panel handle (contract/v1.ts, `ContextV1.panel`): what a plugin asks of the window's bottom panel, bound to the plugin that asks. The Logs registry (ui-next/shell/panel/logs) is
 // the host's; this only writes the plugin's words in the host's: a target with no plugin id (the handle knows whose it is, so a plugin cannot open a session in another's name) and a `RouteV1` for the

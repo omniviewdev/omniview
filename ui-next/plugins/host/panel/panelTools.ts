@@ -1,25 +1,25 @@
-import { dispositionOf, type Contributions, type TabsStore } from '../../shell';
-import type { NoticesStore } from '../../shell/core/notices';
-import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../shell/panel/activity';
-import { HOST_SOURCE } from '../../shell/panel/activity';
-import type { ToolBadges } from '../../shell/panel/badge';
-import type { OpenSubject, Subject } from '../../shell/panel/subject';
-import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../shell/panel/operations';
-import { PROBLEMS_TOOL_ID, type Fixes } from '../../shell/panel/problems';
-import type { HostProblems } from './problems/store';
-import type { WindowActionHost } from './actions/host';
-import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from './actions/project/problems';
-import { triggerAction } from './actions/run';
-import type { ActionItemV1 } from './actions/types';
+import { dispositionOf, type Contributions, type TabsStore } from '../../../shell';
+import type { NoticesStore } from '../../../shell/core/notices';
+import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../../shell/panel/activity';
+import { HOST_SOURCE } from '../../../shell/panel/activity';
+import type { ToolBadges } from '../../../shell/panel/badge';
+import type { OpenSubject, Subject } from '../../../shell/panel/subject';
+import { OPERATIONS_TOOL_ID, type AnotherQuestion, type CancelFailure, type Operations } from '../../../shell/panel/operations';
+import { PROBLEMS_TOOL_ID, type Fixes } from '../../../shell/panel/problems';
+import type { HostProblems } from '../problems/store';
+import type { WindowActionHost } from '../actions/host';
+import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from '../actions/project/problems';
+import { triggerAction } from '../actions/run';
+import type { ActionItemV1 } from '../actions/types';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { ConnectionActions, ConnectionsStore, HostConnection } from './connections';
-import type { Route } from '../../shell';
+import type { ConnectionActions, ConnectionsStore, HostConnection } from '../connections';
+import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { HOME_PAGE, type PluginSource } from './contributions';
-import { HOST_PLUGIN } from './hostPages';
-import { resourceRoute } from './resources';
-import type { ExtensionAuthority } from './extensions/extensionAuthority';
-import type { PluginEntry } from './pluginStore';
+import { HOME_PAGE, type PluginSource } from '../contributions';
+import { HOST_PLUGIN } from '../hostPages';
+import { resourceRoute } from '../resources';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import type { PluginEntry } from '../pluginStore';
 
 // The host's side of the Problems and Operations tools (ch16 S121, S122): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed
 // connections, the alerts of plugins, the problems of linked plugins and the findings of checks itself; the window reads it (`problems/store`) and publishes to it only what it alone knows, each read where it is already
@@ -485,7 +485,7 @@ export type SubjectOpenerDeps = {
 
 /**
  * What choosing a row of Problems or Operations does (ch16 S121: "Open {target}"): it goes to the thing the row is about, by the open model's rules, and the modifiers of the click or key pick the disposition as they do for a link. A
- * plugin is opened at its own first page, which says what happened to it and offers the Retry when it did not start; a connection is chosen the way Home and the picker choose one (`connections/actions.ts`): the host starts it first and
+ * plugin is opened at its own first page, which says what happened to it and offers the Retry when it did not start; a connection is chosen the way Home and the picker choose one (`../connections/actions.ts`): the host starts it first and
  * only a connection that is connected is routed to. A row whose subject cannot be opened is not a dead button: the choice is told in a notice of the host, an error that names what the button named (`Open north`: `Couldn't open north`)
  * and says why in a sentence made for the person, with no Retry. For a connection that is the refusal of the actions (it did not start, its plugin is not available now, the open model refused the page, the tab it would replace has unsaved
  * changes). For a plugin the window does not have (uninstalled or turned off while a record of it remained: an alert, a task of its history) it is what the host says of a route it cannot serve (`availability`), asked of the host and written

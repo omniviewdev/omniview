@@ -6,7 +6,7 @@ import type { ContextV1, LogTargetV1, PaletteCommandContextV1, PanelHostV1, Port
 // The ports member of the panel handle (PF1, a minor addition to version 1: the rule is at the head of `v1.ts`). What this file proves is TYPES, so the proof is the compiler's: `tsc -p tsconfig.test.json` (CI's typecheck)
 // fails on any line below when the member stops being additive, stops being optional, stops being the runtime's typed start less what the host fills in, or changes what a plugin is answered and refused with. Vitest does not
 // typecheck, so the run time half of each test only names what the compiler checked; the controls at the end show the check can fail (an unused `@ts-expect-error` is itself an error). What the host does with a request is
-// `host/portForward.test.ts`.
+// `host/panel/portForward.test.ts`.
 
 type Ports = NonNullable<PanelHostV1['ports']>;
 type Target = NetworkerClient.ResourcePortForwardTarget;

@@ -10,7 +10,7 @@ import { acme, answering, startedOn, widgetPage } from '../testing';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import type { PortForwardNetwork } from './portForward';
+import type { PortForwardNetwork } from './panel/portForward';
 import { NO_ROUTE } from './route';
 
 // The window's command palette through the host (palette.ts is tested on its own): that PluginHost makes it of the window's own models, attaches it for as long as the window is on screen, and

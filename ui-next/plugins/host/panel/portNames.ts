@@ -1,6 +1,6 @@
-import type { PortNames } from '../../shell';
-import type { ConnectionNames } from './connectionName';
-import type { ConnectionsStore } from './connections';
+import type { PortNames } from '../../../shell';
+import type { ConnectionNames } from '../connectionName';
+import type { ConnectionsStore } from '../connections';
 
 // What the Ports tool reads of the window to name the connection of a forward. The host states a forward's connection by the plugin's own id for it, which is never drawn (`connectionName.ts`); the NAME a person knows it by is the window's:
 // first the connections it lists for its plugins (`connections/`: the names the host's own records give), then the names it learned from the pages it drew. A connection that neither knows has no name, and the table draws a dash.

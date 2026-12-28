@@ -3,7 +3,7 @@ import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { linkedFor } from './extensionLinked';
 import { EXTENSION_DEADLINE_MS, EXTENSION_TIMEOUT, loadExtensionFeature } from './extensionRoleLoader';
-import { weigh } from '../portSize';
+import { weigh } from '../panel/portSize';
 
 export type ExtensionFeatureResult = { readonly label: string; readonly value: string } | { readonly text: string };
 const unavailable = () => new Error('Feature unavailable');

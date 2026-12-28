@@ -16,7 +16,7 @@ import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
-import type { ShellOrigin } from './resourceShells';
+import type { ShellOrigin } from './panel/resourceShells';
 import { ServesGate } from './extensions/ServesGate';
 import { connectionComing, useSidebarMount } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';

@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { EndFeed } from './portEnds';
+import type { EndFeed } from '../portEnds';
 import type { LedgerDeps } from './portLedger';
 
 // Test support for the forwards a window counts (`portLedger.ts`): the host's word that a forward is closed, and the window's word on which plugins run, as a test controls them, in the order the test chooses. Nothing in the
