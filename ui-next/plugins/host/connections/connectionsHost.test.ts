@@ -8,7 +8,9 @@ import { connection, connectionStore, hostConnections } from '../home/homeTestin
 // What a custom page reads of its plugin's connections (KL2, KL4): the window's own list cut to one plugin, and what opening, starting, checking, stopping, removing and reading again ask of the window. The window is a fake store, fake actions and fake verbs.
 
 const north = connection('acme', 'north-1', 'north', 'connected', { detail: 'Acme · region one' });
-const south = connection('acme', 'south-2', 'south', 'unauthorized', { reason: 'The connection needs you to sign in.' });
+const south = connection('acme', 'south-2', 'south', 'unauthorized', {
+  reason: 'The connection needs you to sign in.',
+});
 const east = connection('other', 'east-3', 'east');
 
 function fakeVerbs() {
@@ -31,8 +33,8 @@ function mount() {
   return { store, host, verbs, handle: connectionsHostsOf(host, verbs)('acme') };
 }
 
-describe('the view of a plugin\'s connections', () => {
-  it('lists this plugin\'s connections in the window\'s words and is the same object until one of them changes: another plugin\'s change draws nothing, and the connection that did not change is the one it was', () => {
+describe("the view of a plugin's connections", () => {
+  it("lists this plugin's connections in the window's words and is the same object until one of them changes: another plugin's change draws nothing, and the connection that did not change is the one it was", () => {
     const { handle, store } = mount();
     const before = handle.getSnapshot();
 
@@ -40,8 +42,26 @@ describe('the view of a plugin\'s connections', () => {
       loaded: true,
       failed: false,
       connections: [
-        { key: 'north-1', name: 'north', description: 'Acme · region one', labels: {}, state: 'connected', word: 'Connected', role: 'healthy', reason: undefined },
-        { key: 'south-2', name: 'south', description: undefined, labels: {}, state: 'unauthorized', word: 'Needs sign-in', role: 'attention', reason: 'The connection needs you to sign in.' },
+        {
+          key: 'north-1',
+          name: 'north',
+          description: 'Acme · region one',
+          labels: {},
+          state: 'connected',
+          word: 'Connected',
+          role: 'healthy',
+          reason: undefined,
+        },
+        {
+          key: 'south-2',
+          name: 'south',
+          description: undefined,
+          labels: {},
+          state: 'unauthorized',
+          word: 'Needs sign-in',
+          role: 'attention',
+          reason: 'The connection needs you to sign in.',
+        },
       ],
     });
 
@@ -52,7 +72,11 @@ describe('the view of a plugin\'s connections', () => {
     const after = handle.getSnapshot();
     expect(after).not.toBe(before);
     expect(after.connections[0]).toBe(before.connections[0]);
-    expect(after.connections[1]).toMatchObject({ state: 'connecting', word: 'Connecting…', role: 'progress' });
+    expect(after.connections[1]).toMatchObject({
+      state: 'connecting',
+      word: 'Connecting…',
+      role: 'progress',
+    });
   });
 
   it('is not read yet for a plugin whose first list the host does not have', () => {
@@ -65,17 +89,35 @@ describe('the view of a plugin\'s connections', () => {
 
   // A page draws `busy` over the word, and would say that a connection connects while Home says that it logs in.
   it('tells that a start waits for a login in the word alone', () => {
-    const waits = connection('acme', 'north-1', 'north', 'connecting', { busy: 'connecting', loggingIn: true, face: LOGGING_IN });
-    const [told] = connectionsHostsOf(hostConnections(connectionStore([waits])), fakeVerbs())('acme').getSnapshot().connections;
+    const waits = connection('acme', 'north-1', 'north', 'connecting', {
+      busy: 'connecting',
+      loggingIn: true,
+      face: LOGGING_IN,
+    });
+    const [told] = connectionsHostsOf(
+      hostConnections(connectionStore([waits])),
+      fakeVerbs(),
+    )('acme').getSnapshot().connections;
 
     expect(told).toMatchObject({ state: 'connecting', word: 'Logging in', role: 'progress' });
     expect(told?.busy).toBeUndefined();
   });
 
   it('tells a start that waits for a login over an older failure as one that connects, and a login of a connection that is up as connected', () => {
-    const over = connection('acme', 'north-1', 'north', 'failed', { reason: 'The server refused.', code: 'CREDENTIAL_UNUSABLE', loggingIn: true, face: LOGGING_IN });
-    const up = connection('acme', 'south-2', 'south', 'connected', { loggingIn: true, face: LOGGING_IN });
-    const [failed, renews] = connectionsHostsOf(hostConnections(connectionStore([over, up])), fakeVerbs())('acme').getSnapshot().connections;
+    const over = connection('acme', 'north-1', 'north', 'failed', {
+      reason: 'The server refused.',
+      code: 'CREDENTIAL_UNUSABLE',
+      loggingIn: true,
+      face: LOGGING_IN,
+    });
+    const up = connection('acme', 'south-2', 'south', 'connected', {
+      loggingIn: true,
+      face: LOGGING_IN,
+    });
+    const [failed, renews] = connectionsHostsOf(
+      hostConnections(connectionStore([over, up])),
+      fakeVerbs(),
+    )('acme').getSnapshot().connections;
 
     expect(failed).toMatchObject({ state: 'connecting', word: 'Logging in', reason: undefined });
     expect(failed).not.toHaveProperty('credentialRefused');
@@ -89,33 +131,58 @@ describe('the view of a plugin\'s connections', () => {
     expect(cancel).toHaveBeenCalledExactlyOnceWith('acme', 'south-2');
   });
 
-  it('tells the labels the plugin\'s backend put on a connection, frozen, and what the window is doing to it', () => {
-    const labelled = connection('acme', 'north-1', 'north', 'connected', { labels: Object.freeze({ env: 'prod', team: 'core' }), busy: 'checking' });
-    const handle = connectionsHostsOf(hostConnections(connectionStore([labelled])), fakeVerbs())('acme');
+  it("tells the labels the plugin's backend put on a connection, frozen, and what the window is doing to it", () => {
+    const labelled = connection('acme', 'north-1', 'north', 'connected', {
+      labels: Object.freeze({ env: 'prod', team: 'core' }),
+      busy: 'checking',
+    });
+    const handle = connectionsHostsOf(
+      hostConnections(connectionStore([labelled])),
+      fakeVerbs(),
+    )('acme');
 
     const [told] = handle.getSnapshot().connections;
 
-    expect(told).toMatchObject({ labels: { env: 'prod', team: 'core' }, busy: 'checking', state: 'connected' });
+    expect(told).toMatchObject({
+      labels: { env: 'prod', team: 'core' },
+      busy: 'checking',
+      state: 'connected',
+    });
     expect(Object.isFrozen(told?.labels)).toBe(true);
   });
 
-  it('tells the name the source gave a connection a person named, and none for one nobody named; another plugin\'s page is told none of it', () => {
-    const host = hostConnections(connectionStore([connection('acme', 'north-1', 'North prod', 'connected', { sourceName: 'kind-north' }), south, connection('other', 'east-3', 'Eastern', 'connected', { sourceName: 'kind-east' })]));
-    const [north0, south0] = connectionsHostsOf(host, fakeVerbs())('acme').getSnapshot().connections;
+  it("tells the name the source gave a connection a person named, and none for one nobody named; another plugin's page is told none of it", () => {
+    const host = hostConnections(
+      connectionStore([
+        connection('acme', 'north-1', 'North prod', 'connected', { sourceName: 'kind-north' }),
+        south,
+        connection('other', 'east-3', 'Eastern', 'connected', { sourceName: 'kind-east' }),
+      ]),
+    );
+    const [north0, south0] = connectionsHostsOf(host, fakeVerbs())('acme').getSnapshot()
+      .connections;
 
     expect([north0?.sourceName, south0?.sourceName]).toEqual(['kind-north', undefined]);
-    expect(JSON.stringify(connectionsHostsOf(host, fakeVerbs())('other').getSnapshot())).not.toContain('kind-north');
+    expect(
+      JSON.stringify(connectionsHostsOf(host, fakeVerbs())('other').getSnapshot()),
+    ).not.toContain('kind-north');
   });
 });
 
 describe('open and the verbs', () => {
-  it('opens a connection of this plugin the way Home\'s row does, in a new tab when asked, and answers what the window answered: done, or why not', async () => {
+  it("opens a connection of this plugin the way Home's row does, in a new tab when asked, and answers what the window answered: done, or why not", async () => {
     const { handle, host } = mount();
-    host.go.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, reason: 'The connection needs you to sign in.' });
+    host.go
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, reason: 'The connection needs you to sign in.' });
 
     await expect(handle.open('north-1')).resolves.toEqual({ ok: true });
     await handle.open('south-2', { newTab: true });
-    await expect(handle.open('south-2')).resolves.toEqual({ ok: false, reason: 'The connection needs you to sign in.' });
+    await expect(handle.open('south-2')).resolves.toEqual({
+      ok: false,
+      reason: 'The connection needs you to sign in.',
+    });
 
     expect(host.go.mock.calls).toEqual([
       ['acme', 'north-1', { how: 'smart', source: 'landing' }],
@@ -131,16 +198,26 @@ describe('open and the verbs', () => {
       void handle.open('north-1');
     });
 
-    for (const held of [{}, { ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { altKey: true }]) {
+    for (const held of [
+      {},
+      { ctrlKey: true },
+      { ctrlKey: true, shiftKey: true },
+      { altKey: true },
+    ]) {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true, ...held }));
     }
 
     button.remove();
     await Promise.resolve();
-    expect(host.go.mock.calls.map(([, , options]) => options.how)).toEqual(['smart', 'background', 'new', 'here']);
+    expect(host.go.mock.calls.map(([, , options]) => options.how)).toEqual([
+      'smart',
+      'background',
+      'new',
+      'here',
+    ]);
   });
 
-  it('opens a connection in a window of its own when asked, and the window wins over the tab: the open model\'s `window` is asked for, and `newTab` alone is still a new tab', async () => {
+  it("opens a connection in a window of its own when asked, and the window wins over the tab: the open model's `window` is asked for, and `newTab` alone is still a new tab", async () => {
     const { handle, host } = mount();
 
     await handle.open('north-1', { newWindow: true });
@@ -154,17 +231,29 @@ describe('open and the verbs', () => {
     ]);
   });
 
-  it('makes every verb the plugin\'s own, whatever the key: a page asks for its plugin\'s connections and for no other plugin\'s, and says what the window answered', async () => {
+  it("makes every verb the plugin's own, whatever the key: a page asks for its plugin's connections and for no other plugin's, and says what the window answered", async () => {
     const { handle, verbs } = mount();
-    verbs.remove.mockResolvedValueOnce({ ok: false, reason: 'This connection is not in the list.' });
-    verbs.rename.mockResolvedValueOnce({ ok: false, reason: 'A connection name is 120 characters at most.' });
+    verbs.remove.mockResolvedValueOnce({
+      ok: false,
+      reason: 'This connection is not in the list.',
+    });
+    verbs.rename.mockResolvedValueOnce({
+      ok: false,
+      reason: 'A connection name is 120 characters at most.',
+    });
 
     await handle.connect('north-1');
     await handle.check('north-1');
     await handle.disconnect('south-2');
-    await expect(handle.remove('east-3')).resolves.toEqual({ ok: false, reason: 'This connection is not in the list.' });
+    await expect(handle.remove('east-3')).resolves.toEqual({
+      ok: false,
+      reason: 'This connection is not in the list.',
+    });
     expect(handle.rename).toBeTypeOf('function');
-    await expect(handle.rename?.('east-3', 'East end')).resolves.toEqual({ ok: false, reason: 'A connection name is 120 characters at most.' });
+    await expect(handle.rename?.('east-3', 'East end')).resolves.toEqual({
+      ok: false,
+      reason: 'A connection name is 120 characters at most.',
+    });
     await handle.refresh();
 
     expect(verbs.connect).toHaveBeenCalledExactlyOnceWith('acme', 'north-1');
@@ -175,22 +264,39 @@ describe('open and the verbs', () => {
     expect(verbs.refresh).toHaveBeenCalledExactlyOnceWith('acme');
 
     // A third argument that names another plugin changes nothing: the handle is the plugin's own.
-    const renameAs = handle.rename as unknown as (key: string, name: string, plugin: string) => Promise<unknown>;
+    const renameAs = handle.rename as unknown as (
+      key: string,
+      name: string,
+      plugin: string,
+    ) => Promise<unknown>;
     await renameAs('west-9', 'West end', 'beta');
     expect(verbs.rename).toHaveBeenLastCalledWith('acme', 'west-9', 'West end');
   });
 
-  it('tells a connection the host refused on its credential as failed, with the host\'s words and the flag that a page offers the Credentials page by, and no other', () => {
-    const refused = connection('acme', 'west-4', 'west', 'failed', { reason: 'Its credential is not valid for this server.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
-    const signIn = connection('acme', 'south-2', 'south', 'unauthorized', { reason: 'The connection needs you to sign in.', code: 'UNAUTHORIZED' });
-    const [west, south] = connectionsHostsOf(hostConnections(connectionStore([refused, signIn])), fakeVerbs())('acme').getSnapshot().connections;
+  it("tells a connection the host refused on its credential as failed, with the host's words and the flag that a page offers the Credentials page by, and no other", () => {
+    const refused = connection('acme', 'west-4', 'west', 'failed', {
+      reason: 'Its credential is not valid for this server.',
+      code: 'CREDENTIAL_AUDIENCE_MISMATCH',
+    });
+    const signIn = connection('acme', 'south-2', 'south', 'unauthorized', {
+      reason: 'The connection needs you to sign in.',
+      code: 'UNAUTHORIZED',
+    });
+    const [west, south] = connectionsHostsOf(
+      hostConnections(connectionStore([refused, signIn])),
+      fakeVerbs(),
+    )('acme').getSnapshot().connections;
 
-    expect(west).toMatchObject({ state: 'failed', word: 'Connection failed', credentialRefused: true });
+    expect(west).toMatchObject({
+      state: 'failed',
+      word: 'Connection failed',
+      credentialRefused: true,
+    });
     expect(south).not.toHaveProperty('credentialRefused');
     expect(mount().handle.getSnapshot().connections[0]).not.toHaveProperty('credentialRefused');
   });
 
-  it('opens the Credentials page for a plugin\'s page when the window has one, and has no member for it when it has not', () => {
+  it("opens the Credentials page for a plugin's page when the window has one, and has no member for it when it has not", () => {
     const open = vi.fn<() => void>();
     const store = connectionStore([north]);
     const handle = connectionsHostsOf(hostConnections(store), fakeVerbs(), open)('acme');

@@ -14,11 +14,21 @@ import { NO_ROUTE } from './pages/route';
 
 afterEach(cleanup);
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
-const connected = (id: string): StateRecord => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
+const connected = (id: string): StateRecord => ({
+  connection: { id, name: id },
+  readiness: 'CONNECTED',
+});
 
 /** A window that starts again with one tab that was saved at `page`, its route naming `connection` or none. */
-async function reopen(records: readonly StateRecord[], page: string, params: Readonly<Record<string, string>>, reading: readonly string[] = []) {
+async function reopen(
+  records: readonly StateRecord[],
+  page: string,
+  params: Readonly<Record<string, string>>,
+  reading: readonly string[] = [],
+) {
   let heard = (): void => undefined;
   let listed = records;
   let atIt = reading;
@@ -35,15 +45,39 @@ async function reopen(records: readonly StateRecord[], page: string, params: Rea
   };
   const saved = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 2, active: 't', tabs: [{ id: 't', route: { plugin: 'acme', contribution: page, params }, key: `acme:${page}:t`, pinned: false, preview: false }] },
+    tabs: {
+      version: 2,
+      active: 't',
+      tabs: [
+        {
+          id: 't',
+          route: { plugin: 'acme', contribution: page, params },
+          key: `acme:${page}:t`,
+          pinned: false,
+          preview: false,
+        },
+      ],
+    },
     rail: null,
     panel: { version: 1 },
   });
-  const session = openSession({ read: async () => saved, write: async () => undefined, keep: async () => undefined }, saved);
+  const session = openSession(
+    { read: async () => saved, write: async () => undefined, keep: async () => undefined },
+    saved,
+  );
   const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={session} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} connections={api} />
+      <PluginHost
+        plugins={plugins}
+        inventory="ready"
+        link={NO_ROUTE}
+        session={session}
+        onRetry={() => undefined}
+        onRetryInventory={() => undefined}
+        panel={createPanelStore()}
+        connections={api}
+      />
     </QueryClientProvider>,
   );
   await act(async () => Promise.resolve());
@@ -68,14 +102,21 @@ const state = async (): Promise<void> => {
   expect(screen.getByRole('button', { name: /^Connection: Choose connection/ })).toBeTruthy();
   // The page's button opens the lane's own picker.
   await userEvent.click(screen.getByRole('button', { name: 'Choose connection' }));
-  expect(screen.getByRole('button', { name: /^Connection: Choose connection/ }).getAttribute('aria-expanded')).toBe('true');
+  expect(
+    screen
+      .getByRole('button', { name: /^Connection: Choose connection/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
   // A popover is hidden to jsdom, open or not.
   expect(screen.getByRole('option', { name: /north/, hidden: true })).toBeTruthy();
 };
 
 describe('a page with no connection to be read in', () => {
   it('has the picker and the way to it when its route names a connection that is not listed', async () => {
-    await reopen([connected('north')], 'omniview.schema', { connection: 'gone', type: 'demo/widgets' });
+    await reopen([connected('north')], 'omniview.schema', {
+      connection: 'gone',
+      type: 'demo/widgets',
+    });
     await state();
     expect(screen.queryByText(/not loaded|Couldn't load/)).toBeNull();
   });
@@ -86,7 +127,7 @@ describe('a page with no connection to be read in', () => {
     await state();
   });
 
-  it('offers no picker where no connection is left, and leads to the plugin\'s connections', async () => {
+  it("offers no picker where no connection is left, and leads to the plugin's connections", async () => {
     await reopen([], 'omniview.schema', { connection: 'gone', type: 'demo/widgets' });
     await vi.waitFor(() => {
       expect(screen.getByText('No connections')).toBeTruthy();
@@ -96,7 +137,12 @@ describe('a page with no connection to be read in', () => {
   });
 
   it('waits for a plugin that is still reading its connections, and does not say that there is none', async () => {
-    const window = await reopen([], 'omniview.schema', { connection: 'north', type: 'demo/widgets' }, ['acme']);
+    const window = await reopen(
+      [],
+      'omniview.schema',
+      { connection: 'north', type: 'demo/widgets' },
+      ['acme'],
+    );
     await vi.waitFor(() => {
       expect(screen.getByText('Reading connections…')).toBeTruthy();
     });
@@ -113,11 +159,18 @@ describe('a page with no connection to be read in', () => {
   });
 });
 
-describe('the glyph of a page the host draws in the place of the plugin\'s', () => {
+describe("the glyph of a page the host draws in the place of the plugin's", () => {
   it('is that of the entry that opens the page, by what the entry opens and not its id', () => {
     const contribution = acme();
-    const nodes = [{ id: 'mine', label: 'Mine', icon: 'server', connection: 'north' }, { id: 'recent', label: 'Recent', icon: 'clock', page: 'items' }] as const;
-    expect(iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'items')).toBe('clock');
-    expect(iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'mine')).toBe('box');
+    const nodes = [
+      { id: 'mine', label: 'Mine', icon: 'server', connection: 'north' },
+      { id: 'recent', label: 'Recent', icon: 'clock', page: 'items' },
+    ] as const;
+    expect(
+      iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'items'),
+    ).toBe('clock');
+    expect(
+      iconOfPage({ ...contribution, sidebar: { ...contribution.sidebar, nodes } }, 'mine'),
+    ).toBe('box');
   });
 });
