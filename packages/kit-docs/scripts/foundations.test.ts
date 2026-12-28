@@ -388,7 +388,7 @@ describe('the files the pages load', () => {
   });
 
   test('the other pages have their files', () => {
-    assert.equal(read<IconsFile>('foundations/icons.json').icons.length, 184);
+    assert.equal(read<IconsFile>('foundations/icons.json').icons.length, 185);
     assert.equal(read<ThemesFile>('foundations/themes.json').themes.length, 9);
     assert.equal(read<ScalesFile>('foundations/scales.json').spacing.length, 8);
   });
