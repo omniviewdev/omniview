@@ -80,11 +80,12 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   /** Keeps a store that the copy opened until it is closed or the load ends, and hands back its members with a close that lets it go. */
   const track = <Store extends { readonly close: () => Promise<void> }>(store: Store): Store => {
     stores.add(store);
-    // oxlint-disable-next-line typescript/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it
+    /* oxlint-disable typescript/promise-function-async -- the answer is the store's own promise, the same one for every call, as its close gives it */
     return Object.freeze({ ...store, close: () => {
       stores.delete(store);
       return store.close();
     } });
+    /* oxlint-enable typescript/promise-function-async */
   };
 
   // A function that a hook hands back (`connect`, `retry`, `refresh`, `refetch`) is the runtime's own and outlives the call, so what fences the call fences it: a result is wrapped as far as its members' members, and each function in it has a twin that is counted and refused once

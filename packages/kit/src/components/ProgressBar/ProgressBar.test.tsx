@@ -40,7 +40,9 @@ describe('ProgressBar', () => {
     expect(bar.getAttribute('aria-valuetext')).toBe('Preparing upload…');
     expect(bar.getAttribute('data-ov-indeterminate')).toBe('true');
     expect(bar.getAttribute('data-ov-motion')).toBe('stripe');
-    expect(bar.querySelector<HTMLSpanElement>(fillSelector)?.style.getPropertyValue('--_percent')).toBe('');
+    expect(
+      bar.querySelector<HTMLSpanElement>(fillSelector)?.style.getPropertyValue('--_percent'),
+    ).toBe('');
 
     rerender(<ProgressBar label={label} value="indeterminate" indeterminateMotion="sweep" />);
     expect(bar.getAttribute('data-ov-motion')).toBe('sweep');
@@ -97,8 +99,12 @@ describe('ProgressBar', () => {
     const noLabel: ProgressBarProps = { value: 0 };
     // @ts-expect-error the only string value is the indeterminate marker
     const textValue: ProgressBarProps = { label, value: '40%' };
-    // @ts-expect-error motion comes from a closed set
-    const customMotion: ProgressBarProps = { label, value: 'indeterminate', indeterminateMotion: 'pulse' };
+    const customMotion: ProgressBarProps = {
+      label,
+      value: 'indeterminate',
+      // @ts-expect-error motion comes from a closed set
+      indeterminateMotion: 'pulse',
+    };
     // @ts-expect-error a consumer cannot restyle a kit part
     const customStyle: ProgressBarProps = { label, value: 0, style: { width: '10px' } };
     expect([noLabel, textValue, customMotion, customStyle]).toHaveLength(4);
@@ -133,10 +139,11 @@ it('changes the measurement, pause and mode on one bar in the interactive exampl
 });
 
 const css = await readFile(path.join(import.meta.dirname, 'ProgressBar.module.css'), 'utf8');
-const stripe = '.root[data-ov-motion=\'stripe\']:not([data-ov-paused]) > .fill';
-const sweep = '.root[data-ov-motion=\'sweep\']:not([data-ov-paused]) > .fill';
+const stripe = ".root[data-ov-motion='stripe']:not([data-ov-paused]) > .fill";
+const sweep = ".root[data-ov-motion='sweep']:not([data-ov-paused]) > .fill";
 const rule = (selector: string) => declarationsOf(css, selector);
-const animatedRule = (selector: string) => rule(`:where(:root:not([data-ov-motion='reduced'])) ${selector}`);
+const animatedRule = (selector: string) =>
+  rule(`:where(:root:not([data-ov-motion='reduced'])) ${selector}`);
 
 describe('the ProgressBar stylesheet', () => {
   it('uses a 4 px, rounded track and paints measured or paused progress with tokens', () => {
@@ -154,11 +161,14 @@ describe('the ProgressBar stylesheet', () => {
       'block-size': '100%',
       'background-color': 'var(--_fill)',
     });
-    expect(rule('.root[data-ov-paused=\'true\']')['--_fill']).toBe('var(--ov-fg-secondary)');
+    expect(rule(".root[data-ov-paused='true']")['--_fill']).toBe('var(--ov-fg-secondary)');
   });
 
   it('keeps the full-width stripe and moving segment distinct', () => {
-    expect(animatedRule(stripe)).toMatchObject({ 'background-size': '200% 100%', animation: 'stripe 800ms linear infinite' });
+    expect(animatedRule(stripe)).toMatchObject({
+      'background-size': '200% 100%',
+      animation: 'stripe 800ms linear infinite',
+    });
     expect(animatedRule(sweep)).toMatchObject({
       'inline-size': '40%',
       'background-image': 'none',
@@ -169,22 +179,41 @@ describe('the ProgressBar stylesheet', () => {
   });
 
   it('mirrors the off-track sweep endpoints in RTL', () => {
-    expect(rule('.root[data-ov-motion=\'sweep\']:dir(rtl) > .fill')).toMatchObject({
+    expect(rule(".root[data-ov-motion='sweep']:dir(rtl) > .fill")).toMatchObject({
       '--_sweep-from': '100%',
       '--_sweep-to': '-250%',
     });
-    expect(css).toMatch(/@keyframes sweep\s*\{\s*from\s*\{\s*transform: translateX\(var\(--_sweep-from\)\);\s*\}\s*to\s*\{\s*transform: translateX\(var\(--_sweep-to\)\);/);
+    expect(css).toMatch(
+      /@keyframes sweep\s*\{\s*from\s*\{\s*transform: translateX\(var\(--_sweep-from\)\);\s*\}\s*to\s*\{\s*transform: translateX\(var\(--_sweep-to\)\);/,
+    );
   });
 
   it('draws static track-colour bands when paused or under reduced motion', () => {
-    expect(rule('.root[data-ov-indeterminate=\'true\'] > .fill')).toMatchObject({
+    expect(rule(".root[data-ov-indeterminate='true'] > .fill")).toMatchObject({
       'inline-size': '100%',
-      '--_bands': 'repeating-linear-gradient(90deg, var(--_fill) 0 8px, var(--ov-progress-track) 8px 16px)',
+      '--_bands':
+        'repeating-linear-gradient(90deg, var(--_fill) 0 8px, var(--ov-progress-track) 8px 16px)',
       'background-image': 'var(--_bands)',
     });
-    const reduced = declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .root[data-ov-indeterminate=\'true\']:not([data-ov-paused]) > .fill', 'prefers-reduced-motion: reduce');
-    expect(reduced).toMatchObject({ 'inline-size': '100%', 'background-image': 'var(--_bands)', 'background-size': 'auto', animation: 'none' });
-    const motionRules = cssRules(css).filter((entry) => entry.declarations.animation !== undefined && entry.declarations.animation !== 'none');
-    expect(motionRules.map((entry) => entry.selector)).toEqual([stripe, sweep].map((selector) => `:where(:root:not([data-ov-motion='reduced'])) ${selector}`));
+    const reduced = declarationsOf(
+      css,
+      ":where(:root:not([data-ov-motion='normal'])) .root[data-ov-indeterminate='true']:not([data-ov-paused]) > .fill",
+      'prefers-reduced-motion: reduce',
+    );
+    expect(reduced).toMatchObject({
+      'inline-size': '100%',
+      'background-image': 'var(--_bands)',
+      'background-size': 'auto',
+      animation: 'none',
+    });
+    const motionRules = cssRules(css).filter(
+      (entry) =>
+        entry.declarations.animation !== undefined && entry.declarations.animation !== 'none',
+    );
+    expect(motionRules.map((entry) => entry.selector)).toEqual(
+      [stripe, sweep].map(
+        (selector) => `:where(:root:not([data-ov-motion='reduced'])) ${selector}`,
+      ),
+    );
   });
 });

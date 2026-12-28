@@ -6,7 +6,7 @@
 //
 // A scratch copy under the system's temporary directory is built, so no workspace, link or path of this checkout can reach it. The steps, each of which stops the run when it fails:
 //   1. the owner's contract package (`points/`) is built and packed, as its owner publishes it; the contributor pins its exact version, and a pnpm override installs the tarball in place of a registry package;
-//   2. `pnpm install` of the contributor (`ui/`), then `tsc --noEmit` and `oxlint` with the config of `@omniviewdev/vite-plugin`;
+//   2. `pnpm install` of the contributor (`ui/`), then `tsc --noEmit`, `oxlint` and `oxfmt --check` with the configs of `@omniviewdev/vite-plugin`;
 //   3. `vite build` with the packager of `@omniviewdev/vite-plugin`;
 //   4. what it wrote is `assets/extensions.v2.json`, `extensions.js` and `views.js` and nothing else, the manifest decodes with the runtime's own decoder, and the files import only names the host shares.
 //
@@ -79,10 +79,11 @@ try {
   const owner = path.join(scratch, 'fixture-npm-owner-points-1.0.0.tgz');
 
   writeFileSync(path.join(ui, 'pnpm-workspace.yaml'), settings + overrides({ ...packageOverrides, '@fixture/npm-owner-points@1.0.0': owner }));
-  console.log('2/4 contributor: pnpm install, tsc --noEmit, oxlint with the published config');
+  console.log('2/4 contributor: pnpm install, tsc --noEmit, oxlint and oxfmt with the published configs');
   run('pnpm', ['install', '--no-frozen-lockfile'], ui);
   run('pnpm', ['run', 'typecheck'], ui);
   run('pnpm', ['run', 'lint'], ui);
+  run('pnpm', ['run', 'format:check'], ui);
 
   console.log('3/4 contributor: vite build');
   const output = path.join(scratch, 'out');

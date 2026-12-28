@@ -11,8 +11,18 @@ const GROUPS: readonly ChoiceCardGroup[] = [
     meta: '2',
     visual: { icon: 'cloud', tone: 'orange' },
     options: [
-      { value: 'keys', title: 'Access keys', description: 'A long-lived key pair.', visual: { icon: 'cloud', tone: 'orange' } },
-      { value: 'temporary', title: 'Temporary credentials', description: 'A key pair with a session token.', visual: { icon: 'cloud', tone: 'orange' } },
+      {
+        value: 'keys',
+        title: 'Access keys',
+        description: 'A long-lived key pair.',
+        visual: { icon: 'cloud', tone: 'orange' },
+      },
+      {
+        value: 'temporary',
+        title: 'Temporary credentials',
+        description: 'A key pair with a session token.',
+        visual: { icon: 'cloud', tone: 'orange' },
+      },
     ],
   },
   {
@@ -20,7 +30,12 @@ const GROUPS: readonly ChoiceCardGroup[] = [
     title: 'Databases',
     options: [
       { value: 'login', title: 'Database login', description: 'A user name and password.' },
-      { value: 'uri', title: 'Connection string', description: 'One address with everything in it.', disabledReason: 'No running plugin takes this.' },
+      {
+        value: 'uri',
+        title: 'Connection string',
+        description: 'One address with everything in it.',
+        disabledReason: 'No running plugin takes this.',
+      },
     ],
   },
   { id: 'empty', title: 'Nothing here', options: [] },
@@ -29,7 +44,10 @@ const GROUPS: readonly ChoiceCardGroup[] = [
 
 const radios = () => screen.getAllByRole('radio');
 const tabStops = () => radios().filter((radio) => radio.tabIndex === 0);
-const titles = () => radios().map((radio) => radio.getAttribute('aria-labelledby')).map((id) => document.getElementById(id ?? '')?.textContent);
+const titles = () =>
+  radios()
+    .map((radio) => radio.getAttribute('aria-labelledby'))
+    .map((id) => document.getElementById(id ?? '')?.textContent);
 const press = (key: string, init: Partial<KeyboardEventInit> = {}) => {
   fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
 };
@@ -43,7 +61,16 @@ const focus = (at: number) => {
 function view(props: Partial<Parameters<typeof ChoiceCards>[0]> = {}) {
   const onValueChange = vi.fn();
   const onActivate = vi.fn();
-  const utils = render(<ChoiceCards label="Kind of credential" groups={GROUPS} value="" onValueChange={onValueChange} onActivate={onActivate} {...props} />);
+  const utils = render(
+    <ChoiceCards
+      label="Kind of credential"
+      groups={GROUPS}
+      value=""
+      onValueChange={onValueChange}
+      onActivate={onActivate}
+      {...props}
+    />,
+  );
   return { ...utils, onValueChange, onActivate };
 }
 
@@ -51,27 +78,77 @@ describe('ChoiceCards', () => {
   it('is a radiogroup of cards named by their titles and described by their lines, in groups named by their headings; a group with no card draws nothing', () => {
     view({ value: 'keys' });
     expect(screen.getByRole('radiogroup', { name: 'Kind of credential' })).toBeDefined();
-    expect(titles()).toEqual(['Access keys', 'Temporary credentials', 'Database login', 'Connection string', 'Access token']);
-    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-labelledby')).map((id) => document.getElementById(id ?? '')?.textContent)).toEqual(['Cloud', 'Databases', 'Source control']);
+    expect(titles()).toEqual([
+      'Access keys',
+      'Temporary credentials',
+      'Database login',
+      'Connection string',
+      'Access token',
+    ]);
+    expect(
+      screen
+        .getAllByRole('group')
+        .map((group) => group.getAttribute('aria-labelledby'))
+        .map((id) => document.getElementById(id ?? '')?.textContent),
+    ).toEqual(['Cloud', 'Databases', 'Source control']);
     expect(screen.queryByText('Nothing here')).toBeNull();
-    expect(document.getElementById(radios()[0]?.getAttribute('aria-describedby') ?? '')?.textContent).toBe('A long-lived key pair.');
+    expect(
+      document.getElementById(radios()[0]?.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('A long-lived key pair.');
     // A card with no line has no description to point at.
     expect(radios()[4]?.hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('heads its groups with real headings, level 3 unless it is told 4', () => {
     const { rerender } = view();
-    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H3', 'H3', 'H3']);
-    rerender(<ChoiceCards label="Kind of credential" groups={GROUPS} value="" onValueChange={() => undefined} level={4} />);
-    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H4', 'H4', 'H4']);
+    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual([
+      'H3',
+      'H3',
+      'H3',
+    ]);
+    rerender(
+      <ChoiceCards
+        label="Kind of credential"
+        groups={GROUPS}
+        value=""
+        onValueChange={() => undefined}
+        level={4}
+      />,
+    );
+    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual([
+      'H4',
+      'H4',
+      'H4',
+    ]);
   });
 
   it('checks the chosen card with a check mark, so the choice is not a colour alone, and no card when the value is none of them', () => {
     const { rerender } = view({ value: 'login' });
-    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'false', 'false']);
-    expect(radios().map((radio) => radio.querySelector('[data-ov-part="check"]') !== null)).toEqual([false, false, true, false, false]);
-    rerender(<ChoiceCards label="Kind of credential" groups={GROUPS} value="elsewhere" onValueChange={() => undefined} />);
-    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'false', 'false']);
+    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'true',
+      'false',
+      'false',
+    ]);
+    expect(radios().map((radio) => radio.querySelector('[data-ov-part="check"]') !== null)).toEqual(
+      [false, false, true, false, false],
+    );
+    rerender(
+      <ChoiceCards
+        label="Kind of credential"
+        groups={GROUPS}
+        value="elsewhere"
+        onValueChange={() => undefined}
+      />,
+    );
+    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
   it('draws nothing at all when there is no card', () => {
@@ -84,18 +161,50 @@ describe('ChoiceCards', () => {
     it('is the first card when none is chosen, the chosen one when one is, and the first that can be chosen when the chosen one cannot be, or is not drawn', () => {
       const { rerender } = view();
       expect(tabStops()).toEqual([radios()[0]]);
-      rerender(<ChoiceCards label="Kind of credential" groups={GROUPS} value="login" onValueChange={() => undefined} />);
+      rerender(
+        <ChoiceCards
+          label="Kind of credential"
+          groups={GROUPS}
+          value="login"
+          onValueChange={() => undefined}
+        />,
+      );
       expect(tabStops()).toEqual([radios()[2]]);
       // The unavailable card is never checked, so it is no stop either.
-      rerender(<ChoiceCards label="Kind of credential" groups={GROUPS} value="uri" onValueChange={() => undefined} />);
+      rerender(
+        <ChoiceCards
+          label="Kind of credential"
+          groups={GROUPS}
+          value="uri"
+          onValueChange={() => undefined}
+        />,
+      );
       expect(tabStops()).toEqual([radios()[0]]);
       expect(radios()[3]?.getAttribute('aria-checked')).toBe('false');
-      rerender(<ChoiceCards label="Kind of credential" groups={GROUPS.slice(1)} value="keys" onValueChange={() => undefined} />);
+      rerender(
+        <ChoiceCards
+          label="Kind of credential"
+          groups={GROUPS.slice(1)}
+          value="keys"
+          onValueChange={() => undefined}
+        />,
+      );
       expect(tabStops()).toEqual([radios()[0]]);
     });
 
     it('is the first card when every card is unavailable, so that the group can be entered and the reasons read', () => {
-      view({ groups: [{ id: 'g', title: 'G', options: [{ value: 'a', title: 'A', disabledReason: 'Not now.' }, { value: 'b', title: 'B', disabledReason: 'Not now.' }] }] });
+      view({
+        groups: [
+          {
+            id: 'g',
+            title: 'G',
+            options: [
+              { value: 'a', title: 'A', disabledReason: 'Not now.' },
+              { value: 'b', title: 'B', disabledReason: 'Not now.' },
+            ],
+          },
+        ],
+      });
       expect(tabStops()).toEqual([radios()[0]]);
     });
 
@@ -183,7 +292,7 @@ describe('ChoiceCards', () => {
       expect(onActivate).toHaveBeenCalledWith('keys');
     });
 
-    it('are not the group\'s when a chord, a modifier or another part took them', () => {
+    it("are not the group's when a chord, a modifier or another part took them", () => {
       const { onValueChange, onActivate } = view({ value: 'keys' });
       focus(0);
       press('ArrowRight', { shiftKey: true });
@@ -230,14 +339,26 @@ describe('ChoiceCards', () => {
       const card = screen.getByRole('radio', { name: 'Connection string' });
       expect(card.getAttribute('aria-disabled')).toBe('true');
       expect(card.getAttribute('data-ov-tip')).toBe('No running plugin takes this.');
-      expect(document.getElementById(card.getAttribute('aria-describedby') ?? '')?.textContent).toBe('No running plugin takes this.');
+      expect(
+        document.getElementById(card.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe('No running plugin takes this.');
       expect(within(card).queryByText('One address with everything in it.')).toBeNull();
       // A card that can be chosen has no tip.
-      expect(screen.getByRole('radio', { name: 'Database login' }).hasAttribute('data-ov-tip')).toBe(false);
+      expect(
+        screen.getByRole('radio', { name: 'Database login' }).hasAttribute('data-ov-tip'),
+      ).toBe(false);
     });
 
     it('is not a reason when the reason is empty', () => {
-      view({ groups: [{ id: 'g', title: 'G', options: [{ value: 'a', title: 'A', description: 'Fine.', disabledReason: '   ' }] }] });
+      view({
+        groups: [
+          {
+            id: 'g',
+            title: 'G',
+            options: [{ value: 'a', title: 'A', description: 'Fine.', disabledReason: '   ' }],
+          },
+        ],
+      });
       const card = screen.getByRole('radio', { name: 'A' });
       expect(card.hasAttribute('aria-disabled')).toBe(false);
       expect(within(card).getByText('Fine.')).toBeDefined();
@@ -253,14 +374,28 @@ describe('ChoiceCards', () => {
             title: 'G',
             options: [
               { value: 'glyph', title: 'Glyph', visual: { icon: 'database', tone: 'teal' } },
-              { value: 'image', title: 'Image', visual: { icon: 'database', tone: 'teal', image: '/_/plugins/one/icon' } },
-              { value: 'mark', title: 'Mark', visual: { icon: 'database', tone: 'teal' }, lead: <span data-testid="mark">M</span> },
+              {
+                value: 'image',
+                title: 'Image',
+                visual: { icon: 'database', tone: 'teal', image: '/_/plugins/one/icon' },
+              },
+              {
+                value: 'mark',
+                title: 'Mark',
+                visual: { icon: 'database', tone: 'teal' },
+                lead: <span data-testid="mark">M</span>,
+              },
               { value: 'bare', title: 'Bare' },
             ],
           },
         ],
       });
-      const [glyph, image, mark, bare] = radios() as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+      const [glyph, image, mark, bare] = radios() as [
+        HTMLElement,
+        HTMLElement,
+        HTMLElement,
+        HTMLElement,
+      ];
       expect(glyph.querySelector('[data-ov-glyph="database"]')).not.toBeNull();
       expect(image.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/one/icon');
       expect(mark.querySelector('[data-ov-glyph]')).toBeNull();
@@ -270,26 +405,83 @@ describe('ChoiceCards', () => {
 
     it('is drawn in the neutral hue while the card cannot be chosen', () => {
       view();
-      const hue = (name: string) => screen.getByRole('radio', { name }).querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone');
+      const hue = (name: string) =>
+        screen
+          .getByRole('radio', { name })
+          .querySelector('[data-ov-tone]')
+          ?.getAttribute('data-ov-tone');
       expect(hue('Access keys')).toBe('orange');
-      view({ groups: [{ id: 'g', title: 'G', options: [{ value: 'a', title: 'Locked', visual: { icon: 'cloud', tone: 'orange' }, disabledReason: 'No.' }] }] });
+      view({
+        groups: [
+          {
+            id: 'g',
+            title: 'G',
+            options: [
+              {
+                value: 'a',
+                title: 'Locked',
+                visual: { icon: 'cloud', tone: 'orange' },
+                disabledReason: 'No.',
+              },
+            ],
+          },
+        ],
+      });
       expect(hue('Locked')).toBe('neutral');
     });
 
-    it('never draws an image that is not a path on the window\'s own origin', () => {
-      view({ groups: [{ id: 'g', title: 'G', options: [{ value: 'a', title: 'Remote', visual: { icon: 'cloud', tone: 'orange', image: 'https://example.com/icon.png' } }] }] });
+    it("never draws an image that is not a path on the window's own origin", () => {
+      view({
+        groups: [
+          {
+            id: 'g',
+            title: 'G',
+            options: [
+              {
+                value: 'a',
+                title: 'Remote',
+                visual: { icon: 'cloud', tone: 'orange', image: 'https://example.com/icon.png' },
+              },
+            ],
+          },
+        ],
+      });
       expect(radios()[0]?.querySelector('img')).toBeNull();
       expect(radios()[0]?.querySelector('[data-ov-glyph="cloud"]')).not.toBeNull();
     });
   });
 
   it('passes data attributes through and nothing else', () => {
-    const { container } = render(<ChoiceCards label="Kind" groups={GROUPS} value="" onValueChange={() => undefined} data-probe="gallery" />);
+    const { container } = render(
+      <ChoiceCards
+        label="Kind"
+        groups={GROUPS}
+        value=""
+        onValueChange={() => undefined}
+        data-probe="gallery"
+      />,
+    );
     expect(container.firstElementChild?.getAttribute('data-probe')).toBe('gallery');
-    // @ts-expect-error The part is closed: no className.
-    render(<ChoiceCards label="Kind" groups={GROUPS} value="" onValueChange={() => undefined} className="x" />);
-    // @ts-expect-error The part is closed: no style.
-    render(<ChoiceCards label="Kind" groups={GROUPS} value="" onValueChange={() => undefined} style={{ color: 'red' }} />);
+    render(
+      <ChoiceCards
+        label="Kind"
+        groups={GROUPS}
+        value=""
+        onValueChange={() => undefined}
+        // @ts-expect-error The part is closed: no className.
+        className="x"
+      />,
+    );
+    render(
+      <ChoiceCards
+        label="Kind"
+        groups={GROUPS}
+        value=""
+        onValueChange={() => undefined}
+        // @ts-expect-error The part is closed: no style.
+        style={{ color: 'red' }}
+      />,
+    );
     expect(document.querySelector('.x')).toBeNull();
     expect(document.querySelector('[style]')).toBeNull();
   });
@@ -299,7 +491,9 @@ describe('the examples, by axe-core', () => {
   beforeEach(() => {
     // jsdom has no layout: an element that is not hidden is drawn.
     vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-      return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
+      return (this.closest('[hidden]') === null
+        ? [{ width: 1, height: 1 }]
+        : []) as unknown as DOMRectList;
     });
   });
 
@@ -311,14 +505,28 @@ describe('the examples, by axe-core', () => {
   const entries = Object.entries(examples.ChoiceCards ?? {});
 
   it('are all of the examples the part has', () => {
-    expect(entries.map(([name]) => name)).toEqual(['NoneChosen', 'OneChosen', 'OneUnavailable', 'CallerMark', 'Searchable', 'NarrowContainer']);
+    expect(entries.map(([name]) => name)).toEqual([
+      'NoneChosen',
+      'OneChosen',
+      'OneUnavailable',
+      'CallerMark',
+      'Searchable',
+      'NarrowContainer',
+    ]);
   });
 
   for (const [name, Example] of entries) {
     it(`${name} has no violation`, async () => {
       const { container } = render(<Example />);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+      const result = await axe.run(container, {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      });
+      expect(
+        result.violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        ),
+      ).toEqual([]);
     });
   }
 });
@@ -327,15 +535,37 @@ describe('ChoiceCards names', () => {
   it('names a card by its own title and line and a group by its own heading, whatever ids the groups have', () => {
     view({
       groups: [
-        { id: '0-title', title: 'First group', options: [{ value: 'a', title: 'Card title', description: 'Card line' }] },
-        { id: '0-line', title: 'Second group', options: [{ value: 'b', title: 'Other title', description: 'Other line' }] },
-        { id: 'cloud providers', title: 'Third group', options: [{ value: 'c', title: 'Last title', description: 'Last line' }] },
+        {
+          id: '0-title',
+          title: 'First group',
+          options: [{ value: 'a', title: 'Card title', description: 'Card line' }],
+        },
+        {
+          id: '0-line',
+          title: 'Second group',
+          options: [{ value: 'b', title: 'Other title', description: 'Other line' }],
+        },
+        {
+          id: 'cloud providers',
+          title: 'Third group',
+          options: [{ value: 'c', title: 'Last title', description: 'Last line' }],
+        },
       ],
     });
     const text = (id: string | null) => document.getElementById(id ?? '')?.textContent;
-    expect(radios().map((radio) => text(radio.getAttribute('aria-labelledby')))).toEqual(['Card title', 'Other title', 'Last title']);
-    expect(radios().map((radio) => text(radio.getAttribute('aria-describedby')))).toEqual(['Card line', 'Other line', 'Last line']);
+    expect(radios().map((radio) => text(radio.getAttribute('aria-labelledby')))).toEqual([
+      'Card title',
+      'Other title',
+      'Last title',
+    ]);
+    expect(radios().map((radio) => text(radio.getAttribute('aria-describedby')))).toEqual([
+      'Card line',
+      'Other line',
+      'Last line',
+    ]);
     // A key with a space is still one name: `aria-labelledby` is a list of ids, and the heading's is one.
-    expect(screen.getAllByRole('group').map((group) => text(group.getAttribute('aria-labelledby')))).toEqual(['First group', 'Second group', 'Third group']);
+    expect(
+      screen.getAllByRole('group').map((group) => text(group.getAttribute('aria-labelledby'))),
+    ).toEqual(['First group', 'Second group', 'Third group']);
   });
 });

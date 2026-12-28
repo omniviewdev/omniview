@@ -1,11 +1,21 @@
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { PluginGraphClient } from '@omniviewdev/runtime/api';
-import type { ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import type {
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../../graph/testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { createBindingDouble, createPortDouble, link, REQUEST, stateOf } from '../relationships/testing';
+import {
+  createBindingDouble,
+  createPortDouble,
+  link,
+  REQUEST,
+  stateOf,
+} from '../relationships/testing';
 import { askId } from './extensionLinked';
 import { useLinkedContributions, type LinkedSource } from './useLinkedContributions';
 
@@ -18,11 +28,26 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
 }));
 
 /** The revision of the catalog of the page's connection, and whether it is being read; `asked` holds what was last asked for. */
-const catalog = vi.hoisted(() => ({ revision: 'r1' as string | undefined, fetching: false, asked: undefined as unknown }));
+const catalog = vi.hoisted(() => ({
+  revision: 'r1' as string | undefined,
+  fetching: false,
+  asked: undefined as unknown,
+}));
 vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', () => ({
-  useResourceCatalog: ({ pluginID, route, enabled }: { pluginID: string; route: unknown; enabled: boolean }) => {
+  useResourceCatalog: ({
+    pluginID,
+    route,
+    enabled,
+  }: {
+    pluginID: string;
+    route: unknown;
+    enabled: boolean;
+  }) => {
     catalog.asked = { pluginID, route, enabled };
-    return { data: enabled ? catalog.revision : undefined, isFetching: enabled && catalog.fetching };
+    return {
+      data: enabled ? catalog.revision : undefined,
+      isFetching: enabled && catalog.fetching,
+    };
   },
 }));
 
@@ -34,29 +59,97 @@ afterEach(() => {
 
 const point = 'owner/tabs';
 const tabs = {
-  id: 'tabs', kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, placement: 'detail-tab', label: 'Detail', contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' },
+  id: 'tabs',
+  kind: 'view',
+  protocol: 'owner/item@1',
+  fields: { kind: 'string' },
+  placement: 'detail-tab',
+  label: 'Detail',
+  contract: { package: '@unit/points', version: '1.0.0', export: 'tabs' },
 } as const satisfies ExtensionPoint;
-const offer = (id: string, linked: Record<string, unknown>) => ({ id, label: id, kind: 'view', protocol: 'owner/item@1', fields: { kind: 'string' }, requests: ['kind'], linked }) as unknown as ExtensionOffer;
+const offer = (id: string, linked: Record<string, unknown>) =>
+  ({
+    id,
+    label: id,
+    kind: 'view',
+    protocol: 'owner/item@1',
+    fields: { kind: 'string' },
+    requests: ['kind'],
+    linked,
+  }) as unknown as ExtensionOffer;
 
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[]): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings: offers.map(one => ({ offer: one.id, target: point })) };
-  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0 };
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+): ExtensionSource {
+  const manifest: ExtensionManifest = {
+    schemaVersion: 2,
+    id,
+    points,
+    offers,
+    bindings: offers.map((one) => ({ offer: one.id, target: point })),
+  };
+  return {
+    id,
+    generation: 'one',
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+  };
 }
 
 const answer: PluginGraphClient.ContributionAnswer = { asks: [] };
-const asks = (...selections: ReadonlyArray<readonly [string, boolean?]>) => selections.map(([kind, weak]) => ({ id: askId([kind], undefined, weak === true), kinds: [kind], ...(weak ? { weak } : {}) }));
-const coded = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'Not this window.', code }));
+const asks = (...selections: ReadonlyArray<readonly [string, boolean?]>) =>
+  selections.map(([kind, weak]) => ({
+    id: askId([kind], undefined, weak === true),
+    kinds: [kind],
+    ...(weak ? { weak } : {}),
+  }));
+const coded = (code: string) =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:resource/forbidden',
+      title: 'Forbidden',
+      status: 403,
+      detail: 'Not this window.',
+      code,
+    }),
+  );
 
-// oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-async function page(read: LinkedSource['read'] = () => Object.assign(Promise.resolve(answer), { cancel: () => undefined })) {
+async function page(
+  // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
+  read: LinkedSource['read'] = () =>
+    Object.assign(Promise.resolve(answer), { cancel: () => undefined }),
+) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([
     source('owner', [tabs], []),
-    source('peer', [], [offer('groups', { kinds: ['groups'] }), offer('certificates', { kinds: ['certificates'], includeWeak: true })]),
+    source(
+      'peer',
+      [],
+      [
+        offer('groups', { kinds: ['groups'] }),
+        offer('certificates', { kinds: ['certificates'], includeWeak: true }),
+      ],
+    ),
     source('other', [], [offer('volumes', { kinds: ['volumes'] })]),
   ]);
   const visit = {};
-  const placement = authority.setPlacement({}, { point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'owner', connection: 'north', visit, scopeKey: 'first', context: { kind: 'item' } })!;
+  const placement = authority.setPlacement(
+    {},
+    {
+      point,
+      owner: 'owner',
+      placement: 'detail-tab',
+      ready: true,
+      visible: true,
+      subject: 'owner',
+      connection: 'north',
+      visit,
+      scopeKey: 'first',
+      context: { kind: 'item' },
+    },
+  )!;
   placements.set(authority, authority.eligible(placement));
   const binding = createBindingDouble(neighbourhood([node('widgets', 'alpha', 0)]));
   const watched: unknown[] = [];
@@ -90,21 +183,40 @@ async function page(read: LinkedSource['read'] = () => Object.assign(Promise.res
       };
     },
   };
-  const view = renderHook((subject: typeof REQUEST | undefined) => {
-    useLinkedContributions(authority, visit, subject, linked);
-  }, { initialProps: REQUEST });
+  const view = renderHook(
+    (subject: typeof REQUEST | undefined) => {
+      useLinkedContributions(authority, visit, subject, linked);
+    },
+    { initialProps: REQUEST },
+  );
   await act(async () => undefined);
   await act(async () => undefined);
-  return { authority, visit, binding, port, asked, view, placement, watched, connectionChanged, listeners };
+  return {
+    authority,
+    visit,
+    binding,
+    port,
+    asked,
+    view,
+    placement,
+    watched,
+    connectionChanged,
+    listeners,
+  };
 }
 
 const placements = new WeakMap<ExtensionAuthority, ReturnType<ExtensionAuthority['eligible']>>();
-const bindingOf = (authority: ExtensionAuthority, offer: string) => placements.get(authority)!.find(one => one.offer === offer)!;
+const bindingOf = (authority: ExtensionAuthority, offer: string) =>
+  placements.get(authority)!.find((one) => one.offer === offer)!;
 
 describe('the reads of what a subject is linked to', () => {
   it('asks each contributor once, for all its offers, of the subject the page binds', async () => {
     const { asked, port } = await page();
-    const subject = { pluginID: 'acme', route: { connection: 'north' }, reference: REQUEST.reference };
+    const subject = {
+      pluginID: 'acme',
+      route: { connection: 'north' },
+      reference: REQUEST.reference,
+    };
     expect(asked).toEqual([
       ['other', subject, { asks: asks(['volumes']), links: 'strong' }],
       ['peer', subject, { asks: asks(['certificates', true], ['groups']), links: 'strong' }],
@@ -142,24 +254,62 @@ describe('the reads of what a subject is linked to', () => {
       port.turnWeak(true);
     });
     await act(async () => undefined);
-    expect(asked.map(([contributor, , request]) => [contributor, (request as { links: string }).links])).toEqual([['peer', 'all']]);
+    expect(
+      asked.map(([contributor, , request]) => [contributor, (request as { links: string }).links]),
+    ).toEqual([['peer', 'all']]);
   });
 
-  it('keeps a row\'s handle over a re-read that names the same object', async () => {
+  it("keeps a row's handle over a re-read that names the same object", async () => {
     let sealed = 0;
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
-      asks: request.asks.map(({ id }) => ({
-        id, linked: 'yes', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-        nodes: [{ resource: { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'groups', scope: [], id: 'web' } }, handle: `h${String(++sealed)}` }, depth: 1, state: 'live', unresolved: false }],
-        edges: [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }],
-      })),
-    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(
+        Promise.resolve({
+          asks: request.asks.map(({ id }) => ({
+            id,
+            linked: 'yes',
+            truncated: false,
+            coverage: {
+              partial: false,
+              unobserved: [],
+              unobservedTotal: 0,
+              historyStart: '',
+              beforeHistoryStart: false,
+              skipped: [],
+            },
+            nodes: [
+              {
+                resource: {
+                  pluginID: 'peer',
+                  route: { connection: 'north' },
+                  reference: {
+                    address: {
+                      provider: 'peer',
+                      authority: 'a',
+                      type: 'groups',
+                      scope: [],
+                      id: 'web',
+                    },
+                  },
+                  handle: `h${String(++sealed)}`,
+                },
+                depth: 1,
+                state: 'live',
+                unresolved: false,
+              },
+            ],
+            edges: [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }],
+          })),
+        } as unknown as PluginGraphClient.ContributionAnswer),
+        { cancel: () => undefined },
+      );
     const { authority, binding, visit } = await page(read);
     const handles = () => {
       const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
 
-      return answer?.state === 'ready' ? [...answer.asks.values()].flatMap(ask => ask.rows.map(row => row.handle)) : [];
+      return answer?.state === 'ready'
+        ? [...answer.asks.values()].flatMap((ask) => ask.rows.map((row) => row.handle))
+        : [];
     };
 
     const before = handles();
@@ -167,7 +317,9 @@ describe('the reads of what a subject is linked to', () => {
     expect(before).not.toHaveLength(0);
 
     await act(async () => {
-      binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
+      binding.say(
+        neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]),
+      );
     });
     await act(async () => undefined);
 
@@ -176,39 +328,124 @@ describe('the reads of what a subject is linked to', () => {
 
   it('names the connection of a row to the plugin whose resource it is, and to no other', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
-      asks: request.asks.map(({ id }) => ({
-        id, linked: 'yes', truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-        nodes: ['peer', 'acme'].map(plugin => ({ resource: { pluginID: plugin, route: { connection: 'north' }, reference: { address: { provider: plugin, authority: 'a', type: 'groups', scope: [], id: plugin } }, handle: `h-${plugin}` }, depth: 1, state: 'live', unresolved: false })),
-        edges: [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }, { source: 0, target: 2, type: 'uses', label: '', from: '', to: '' }],
-      })),
-    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(
+        Promise.resolve({
+          asks: request.asks.map(({ id }) => ({
+            id,
+            linked: 'yes',
+            truncated: false,
+            coverage: {
+              partial: false,
+              unobserved: [],
+              unobservedTotal: 0,
+              historyStart: '',
+              beforeHistoryStart: false,
+              skipped: [],
+            },
+            nodes: ['peer', 'acme'].map((plugin) => ({
+              resource: {
+                pluginID: plugin,
+                route: { connection: 'north' },
+                reference: {
+                  address: {
+                    provider: plugin,
+                    authority: 'a',
+                    type: 'groups',
+                    scope: [],
+                    id: plugin,
+                  },
+                },
+                handle: `h-${plugin}`,
+              },
+              depth: 1,
+              state: 'live',
+              unresolved: false,
+            })),
+            edges: [
+              { source: 0, target: 1, type: 'uses', label: '', from: '', to: '' },
+              { source: 0, target: 2, type: 'uses', label: '', from: '', to: '' },
+            ],
+          })),
+        } as unknown as PluginGraphClient.ContributionAnswer),
+        { cancel: () => undefined },
+      );
     const { authority, binding, visit } = await page(read);
     const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
     const rows = answer?.state === 'ready' ? [...answer.asks.values()][0].rows : [];
 
     expect(binding).toBeDefined();
-    expect(rows.map(row => [row.plugin, row.connectionLabel])).toEqual([['peer', 'north'], ['acme', '']]);
+    expect(rows.map((row) => [row.plugin, row.connectionLabel])).toEqual([
+      ['peer', 'north'],
+      ['acme', ''],
+    ]);
   });
 
   /** An answer of one row of `groups` in `north`, of none, or of none while that type is not listed there. */
-  const answering = (ids: ReadonlyArray<{ readonly id: string }>, said: 'yes' | 'unknown' | 'no', handle: string): PluginGraphClient.ContributionAnswer => ({
-    asks: ids.map(({ id }) => ({
-      id, linked: said, truncated: false,
-      coverage: { partial: said === 'unknown', unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [], indexing: said === 'unknown' ? [{ plugin: 'peer', connection: 'north', type: 'groups' }] : [] },
-      nodes: said === 'yes' ? [{ resource: { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'groups', scope: [], id: 'web' } }, handle }, depth: 1, state: 'live', unresolved: false }] : [],
-      edges: said === 'yes' ? [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }] : [],
-    })),
-  }) as unknown as PluginGraphClient.ContributionAnswer;
-  const groupsOf = (authority: ExtensionAuthority, visit: Awaited<ReturnType<typeof page>>['visit']) => {
+  const answering = (
+    ids: ReadonlyArray<{ readonly id: string }>,
+    said: 'yes' | 'unknown' | 'no',
+    handle: string,
+  ): PluginGraphClient.ContributionAnswer =>
+    ({
+      asks: ids.map(({ id }) => ({
+        id,
+        linked: said,
+        truncated: false,
+        coverage: {
+          partial: said === 'unknown',
+          unobserved: [],
+          unobservedTotal: 0,
+          historyStart: '',
+          beforeHistoryStart: false,
+          skipped: [],
+          indexing:
+            said === 'unknown' ? [{ plugin: 'peer', connection: 'north', type: 'groups' }] : [],
+        },
+        nodes:
+          said === 'yes'
+            ? [
+                {
+                  resource: {
+                    pluginID: 'peer',
+                    route: { connection: 'north' },
+                    reference: {
+                      address: {
+                        provider: 'peer',
+                        authority: 'a',
+                        type: 'groups',
+                        scope: [],
+                        id: 'web',
+                      },
+                    },
+                    handle,
+                  },
+                  depth: 1,
+                  state: 'live',
+                  unresolved: false,
+                },
+              ]
+            : [],
+        edges:
+          said === 'yes'
+            ? [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }]
+            : [],
+      })),
+    }) as unknown as PluginGraphClient.ContributionAnswer;
+  const groupsOf = (
+    authority: ExtensionAuthority,
+    visit: Awaited<ReturnType<typeof page>>['visit'],
+  ) => {
     const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
     const [ask] = answer?.state === 'ready' ? [...answer.asks.values()] : [];
-    return [ask?.linked, ask?.rows.map(row => `${row.name} ${row.handle}`)];
+    return [ask?.linked, ask?.rows.map((row) => `${row.name} ${row.handle}`)];
   };
 
   const changes = (binding: Awaited<ReturnType<typeof page>>['binding']) => async (id: string) => {
     await act(async () => {
-      binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', id, 1)], [link(0, 1, 'uses')]));
+      binding.say(
+        neighbourhood([node('widgets', 'alpha', 0), node('gadgets', id, 1)], [link(0, 1, 'uses')]),
+      );
     });
     await act(async () => undefined);
   };
@@ -216,7 +453,13 @@ describe('the reads of what a subject is linked to', () => {
   it('brings back no row of before a read that failed', async () => {
     let said: 'yes' | 'unknown' | 'failed' = 'yes';
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(said === 'failed' ? Promise.reject(coded('UNAVAILABLE')) : Promise.resolve(answering(request.asks, said, 'h1')), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(
+        said === 'failed'
+          ? Promise.reject(coded('UNAVAILABLE'))
+          : Promise.resolve(answering(request.asks, said, 'h1')),
+        { cancel: () => undefined },
+      );
     const { authority, binding, visit } = await page(read);
     const changed = changes(binding);
     expect(groupsOf(authority, visit)).toEqual(['yes', ['web h1']]);
@@ -232,7 +475,10 @@ describe('the reads of what a subject is linked to', () => {
   it('carries no row over to a read of other links', async () => {
     let said: 'yes' | 'unknown' = 'yes';
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(answering(request.asks, said, 'h1')), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(Promise.resolve(answering(request.asks, said, 'h1')), {
+        cancel: () => undefined,
+      });
     const { authority, port, visit } = await page(read);
     expect(groupsOf(authority, visit)).toEqual(['yes', ['web h1']]);
 
@@ -249,25 +495,78 @@ describe('the reads of what a subject is linked to', () => {
     let linked: 'yes' | 'unknown' | 'no' = 'yes';
     let sealed = 0;
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve({
-      asks: request.asks.map(({ id }) => ({
-        id, linked, truncated: false,
-        coverage: { partial: linked === 'unknown', unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [], indexing: linked === 'unknown' ? [{ plugin: 'peer', connection: 'north', type: 'groups' }] : [] },
-        nodes: linked === 'yes' ? [{ resource: { pluginID: 'peer', route: { connection: 'north' }, reference: { address: { provider: 'peer', authority: 'a', type: 'groups', scope: [], id: 'web' } }, handle: `h${String(++sealed)}` }, depth: 1, state: 'live', unresolved: false }] : [],
-        edges: linked === 'yes' ? [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }] : [],
-      })),
-    } as unknown as PluginGraphClient.ContributionAnswer), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(
+        Promise.resolve({
+          asks: request.asks.map(({ id }) => ({
+            id,
+            linked,
+            truncated: false,
+            coverage: {
+              partial: linked === 'unknown',
+              unobserved: [],
+              unobservedTotal: 0,
+              historyStart: '',
+              beforeHistoryStart: false,
+              skipped: [],
+              indexing:
+                linked === 'unknown'
+                  ? [{ plugin: 'peer', connection: 'north', type: 'groups' }]
+                  : [],
+            },
+            nodes:
+              linked === 'yes'
+                ? [
+                    {
+                      resource: {
+                        pluginID: 'peer',
+                        route: { connection: 'north' },
+                        reference: {
+                          address: {
+                            provider: 'peer',
+                            authority: 'a',
+                            type: 'groups',
+                            scope: [],
+                            id: 'web',
+                          },
+                        },
+                        handle: `h${String(++sealed)}`,
+                      },
+                      depth: 1,
+                      state: 'live',
+                      unresolved: false,
+                    },
+                  ]
+                : [],
+            edges:
+              linked === 'yes'
+                ? [{ source: 0, target: 1, type: 'uses', label: '', from: '', to: '' }]
+                : [],
+          })),
+        } as unknown as PluginGraphClient.ContributionAnswer),
+        { cancel: () => undefined },
+      );
     const { authority, binding, visit } = await page(read);
     const shown = () => {
       const answer = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
       const [ask] = answer?.state === 'ready' ? [...answer.asks.values()] : [];
-      return [ask?.linked, ask?.coverage.partial, ask?.rows.map(row => `${row.name} ${row.handle}`), [...ask?.targets.keys() ?? []]];
+      return [
+        ask?.linked,
+        ask?.coverage.partial,
+        ask?.rows.map((row) => `${row.name} ${row.handle}`),
+        [...(ask?.targets.keys() ?? [])],
+      ];
     };
 
     const changed = async (next: typeof linked, id: string) => {
       linked = next;
       await act(async () => {
-        binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', id, 1)], [link(0, 1, 'uses')]));
+        binding.say(
+          neighbourhood(
+            [node('widgets', 'alpha', 0), node('gadgets', id, 1)],
+            [link(0, 1, 'uses')],
+          ),
+        );
       });
       await act(async () => undefined);
     };
@@ -290,28 +589,44 @@ describe('the reads of what a subject is linked to', () => {
     });
     expect(asked).toEqual([]);
     await act(async () => {
-      binding.say(neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]));
+      binding.say(
+        neighbourhood([node('widgets', 'alpha', 0), node('gadgets', 'g', 1)], [link(0, 1, 'uses')]),
+      );
     });
     expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
   });
 
   it('tells the authority what each read came to', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- as above
-    const { authority, visit } = await page((contributor) => Object.assign(
-      contributor === 'peer' ? Promise.resolve(answer) : Promise.reject<PluginGraphClient.ContributionAnswer>(coded('FORBIDDEN')),
-      { cancel: () => undefined },
-    ));
-    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({ state: 'ready' });
-    expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toEqual({ state: 'unavailable' });
+    const { authority, visit } = await page((contributor) =>
+      Object.assign(
+        contributor === 'peer'
+          ? Promise.resolve(answer)
+          : Promise.reject<PluginGraphClient.ContributionAnswer>(coded('FORBIDDEN')),
+        { cancel: () => undefined },
+      ),
+    );
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({
+      state: 'ready',
+    });
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toEqual({
+      state: 'unavailable',
+    });
   });
 
   it('cancels the reads and withdraws what was read when the page loses its subject', async () => {
     let cancelled = 0;
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const { authority, visit, view } = await page(() => Object.assign(Promise.resolve(answer), { cancel: () => {
-      cancelled += 1;
-    } }));
-    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({ state: 'ready' });
+    const { authority, visit, view } = await page(() =>
+      Object.assign(Promise.resolve(answer), {
+        cancel: () => {
+          cancelled += 1;
+        },
+      }),
+    );
+    expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toMatchObject({
+      state: 'ready',
+    });
     await act(async () => {
       view.rerender(undefined);
     });
@@ -323,14 +638,21 @@ describe('the reads of what a subject is linked to', () => {
     for (const phase of ['not-found', 'replaced', 'denied'] as const) {
       let cancelled = 0;
       // oxlint-disable-next-line typescript/promise-function-async -- as above
-      const { authority, visit, binding, asked } = await page(() => Object.assign(Promise.resolve(answer), { cancel: () => {
-        cancelled += 1;
-      } }));
+      const { authority, visit, binding, asked } = await page(() =>
+        Object.assign(Promise.resolve(answer), {
+          cancel: () => {
+            cancelled += 1;
+          },
+        }),
+      );
       asked.length = 0;
       await act(async () => {
         binding.sayState(stateOf({ phase }));
       });
-      expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups')), phase).toBeUndefined();
+      expect(
+        authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups')),
+        phase,
+      ).toBeUndefined();
       expect(cancelled, phase).toBe(2);
       expect(asked, phase).toEqual([]);
       cleanup();
@@ -339,19 +661,50 @@ describe('the reads of what a subject is linked to', () => {
 
   it('takes a read that finds no subject as its withdrawal, and not as a failure that would hold a condition', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- as above
-    const { authority, visit } = await page(() => Object.assign(Promise.reject<PluginGraphClient.ContributionAnswer>(coded('NOT_FOUND')), { cancel: () => undefined }));
+    const { authority, visit } = await page(() =>
+      Object.assign(Promise.reject<PluginGraphClient.ContributionAnswer>(coded('NOT_FOUND')), {
+        cancel: () => undefined,
+      }),
+    );
     expect(authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'))).toBeUndefined();
     expect(authority.linkedAnswer(visit, bindingOf(authority, 'other/volumes'))).toBeUndefined();
   });
 
-  it('asks again when the catalog of the page\'s connection has another revision, and takes what is lent no longer', async () => {
+  it("asks again when the catalog of the page's connection has another revision, and takes what is lent no longer", async () => {
     let hidden = false;
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(hidden
-      ? { asks: request.asks.map(({ id }) => ({ id, linked: 'no', truncated: false, notLent: ['groups'], nodes: [], edges: [], coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] } })) } as unknown as PluginGraphClient.ContributionAnswer
-      : answering(request.asks, 'yes', 'h1')), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(
+        Promise.resolve(
+          hidden
+            ? ({
+                asks: request.asks.map(({ id }) => ({
+                  id,
+                  linked: 'no',
+                  truncated: false,
+                  notLent: ['groups'],
+                  nodes: [],
+                  edges: [],
+                  coverage: {
+                    partial: false,
+                    unobserved: [],
+                    unobservedTotal: 0,
+                    historyStart: '',
+                    beforeHistoryStart: false,
+                    skipped: [],
+                  },
+                })),
+              } as unknown as PluginGraphClient.ContributionAnswer)
+            : answering(request.asks, 'yes', 'h1'),
+        ),
+        { cancel: () => undefined },
+      );
     const { authority, visit, asked, view } = await page(read);
-    expect(catalog.asked).toEqual({ pluginID: 'acme', route: { connection: 'north' }, enabled: true });
+    expect(catalog.asked).toEqual({
+      pluginID: 'acme',
+      route: { connection: 'north' },
+      enabled: true,
+    });
     asked.length = 0;
 
     // The neighbourhood is as it was.
@@ -385,7 +738,10 @@ describe('the reads of what a subject is linked to', () => {
   it('asks again when a connection changes, and takes the row of the one that closed', async () => {
     let closed = false;
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(answering(request.asks, closed ? 'no' : 'yes', 'h1')), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(Promise.resolve(answering(request.asks, closed ? 'no' : 'yes', 'h1')), {
+        cancel: () => undefined,
+      });
     const { authority, visit, asked, connectionChanged } = await page(read);
     expect(groupsOf(authority, visit)).toEqual(['yes', ['web h1']]);
     asked.length = 0;
@@ -430,7 +786,10 @@ describe('the reads of what a subject is linked to', () => {
 
   it('keeps the answer it holds when a read says the same, so that nothing is drawn again', async () => {
     // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, which an async function would wrap away
-    const read: LinkedSource['read'] = (_contributor, _subject, request) => Object.assign(Promise.resolve(answering(request.asks, 'yes', 'h1')), { cancel: () => undefined });
+    const read: LinkedSource['read'] = (_contributor, _subject, request) =>
+      Object.assign(Promise.resolve(answering(request.asks, 'yes', 'h1')), {
+        cancel: () => undefined,
+      });
     const { authority, visit, asked, connectionChanged } = await page(read);
     const before = authority.linkedAnswer(visit, bindingOf(authority, 'peer/groups'));
     asked.length = 0;
@@ -455,9 +814,11 @@ describe('the reads of what a subject is linked to', () => {
       });
 
       // A cancel of a read that has answered does nothing.
-      return Object.assign(promise, { cancel: () => {
-        cancelled += done ? 0 : 1;
-      } });
+      return Object.assign(promise, {
+        cancel: () => {
+          cancelled += done ? 0 : 1;
+        },
+      });
     };
 
     const { asked, connectionChanged } = await page(read);
@@ -471,14 +832,14 @@ describe('the reads of what a subject is linked to', () => {
 
     expect([asked.length, cancelled]).toEqual([0, 0]);
     await act(async () => {
-      running.splice(0).forEach(end => {
+      running.splice(0).forEach((end) => {
         end();
       });
     });
     await act(async () => undefined);
     expect([asked.map(([contributor]) => contributor), cancelled]).toEqual([['other', 'peer'], 0]);
     await act(async () => {
-      running.splice(0).forEach(end => {
+      running.splice(0).forEach((end) => {
         end();
       });
     });
@@ -511,7 +872,10 @@ describe('the reads of what a subject is linked to', () => {
     expect(authority.linkedAnswer(visit, before)).toMatchObject({ state: 'ready' });
     asked.length = 0;
     await act(async () => {
-      await authority.replaceSources([source('owner', [tabs], []), source('other', [], [offer('volumes', { kinds: ['volumes'] })])]);
+      await authority.replaceSources([
+        source('owner', [tabs], []),
+        source('other', [], [offer('volumes', { kinds: ['volumes'] })]),
+      ]);
     });
     expect(authority.linkedAnswer(visit, before)).toBeUndefined();
   });

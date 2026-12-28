@@ -40,6 +40,7 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 - Go commands: `GOWORK=off GOTOOLCHAIN=local`. Bindings: `task bindings` only.
 
 ## Lint and layout
+- Formatting is Oxfmt's: run `pnpm format`, never lay out by hand. `oxfmt.pending.json` (not yet formatted) only shrinks. A disable comment or `@ts-expect-error` must still sit on its line after formatting.
 - A new JS/TS rule goes in oxlint (`.oxlintrc.json`; layout rules in its JS plugin `scripts/ui-audit/layout.mjs`), a CSS rule in the stylelint plugin `packages/kit/stylelint/layout.mjs`: no other linter when these can express it.
 - A recurring layout bug gets a narrow rule in that existing plugin, with a failing and a passing test case.
 - Host CSS never sets grid rows on a kit part (`ov/page-layout`); a panel or list geometry check covers ONE row as well as many, because overflow hides a misplaced lane.

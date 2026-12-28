@@ -66,9 +66,9 @@ test('the check has at least the phases and the controls it had when N29 split i
 test('the check selects its phases from one list: PHASE_IDS is the key order of the table the loop runs, and a selected run ends in its own line', () => {
   const text = readFileSync(path.join(repo, CHECK), 'utf8');
   assert.equal(text.split('await phase(id, name, phases[id])').length - 1, 1, 'one call runs every phase');
-  assert.match(text, /assert\.deepEqual\(Object\.keys\(phases\), PHASE_IDS/);
-  assert.match(text, /throw new Error\(`SEAM_PHASES names phases the check does not have/);
-  assert.equal(text.split('console.log(`SEAM-PHASE ${engine} ${name} ').length - 1, 1, 'a phase that passed prints one line, the one `parsePhases` reads');
+  assert.match(text, /assert\.deepEqual\(\s*Object\.keys\(phases\),\s*PHASE_IDS/);
+  assert.match(text, /throw new Error\(\s*`SEAM_PHASES names phases the check does not have/);
+  assert.equal(text.split(/console\.log\(\s*`SEAM-PHASE \$\{engine\} \$\{name\} /).length - 1, 1, 'a phase that passed prints one line, the one `parsePhases` reads');
   // No wait for a host to exit leaves an 8 s timer behind (N29: the 8 s every run of a control waited for at its end).
   assert.equal(/setTimeout\(resolve, 8000\)/.test(text), false);
   assert.equal(text.split('untilExited(').length - 1, 19, 'the eighteen waits (the twelfth is the one of scenario w that waits for its host to be gone before it asks whether a forward still listens, the thirteenth the one that ends the host of scenario x, the fourteenth and fifteenth the two of scenario y: the host it stops and starts again, and the one it ends, the sixteenth the one that ends the host of scenario scope, the seventeenth the one that ends the host of scenario ab, the eighteenth the one that ends the host of scenario ac) and the helper\'s own definition');
@@ -163,6 +163,8 @@ test('listFromText reads the phase list and the control tables, and says what is
   });
   assert.throws(() => listFromText(text.replace('const PHASE_IDS = [', 'const OTHER = [')), /no `const PHASE_IDS = \[` list/);
   assert.throws(() => listFromText(`${text}\nconst DOCKS_CONTROLS = {\n  'x': /y/,\n};`), /a table of negative controls that the plan does not know: DOCKS_CONTROLS/);
+  // The formatter writes a short table on the line of its name.
+  assert.throws(() => listFromText(`${text}\nconst LANES_CONTROLS = { 'x': /y/ };`), /a table of negative controls that the plan does not know: LANES_CONTROLS/);
   assert.throws(() => listFromText(text.replace('const PT_CONTROLS = {', 'const OTHER = {')), /no `const PT_CONTROLS = \{` block/);
 });
 

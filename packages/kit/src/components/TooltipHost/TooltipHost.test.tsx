@@ -1108,7 +1108,8 @@ describe('TooltipHost', () => {
     });
 
     it('takes the text of the element when it names no full text', () => {
-      mount(<span data-ov-clip="" style={{ overflow: 'hidden' }}>  Last   seen  4 days ago </span>);
+      // A string, so that the formatter cannot collapse the spaces the part has to collapse.
+      mount(<span data-ov-clip="" style={{ overflow: 'hidden' }}>{'  Last   seen  4 days ago '}</span>);
       const name = document.querySelector('span')!;
       cut(name, 200, 100);
       hover(name);

@@ -994,7 +994,7 @@ test('negative control: the check fails, on the command, when a control or a pro
   const lacking = treeOfTheUnits();
   const text = readFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), 'utf8');
   assert.ok(text.includes("'secret-attribute'"));
-  writeFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), text.replace(", 'secret-attribute'", ''));
+  writeFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), text.replace(/,\s*'secret-attribute'/, ''));
   const missingControl = cli(lacking, ['check']);
   assert.equal(missingControl.status, 1);
   assert.match(missingControl.stderr, /the control "secret-attribute" of packages\/kit\/probes\/form-probe\.mjs is in scripts\/ci\/probe-units\.manifest\.json and no unit runs it/);

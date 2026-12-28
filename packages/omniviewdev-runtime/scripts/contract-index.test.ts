@@ -95,9 +95,13 @@ describe('the host contract index', { timeout: 120_000 }, () => {
   const runtime = 'packages/omniviewdev-runtime/api/ui-v2.api.md';
   const pages = 'packages/omniviewdev-runtime/api/pages-v1.api.md';
 
+  /** A piece of a report as it may be wrapped: a report keeps the line breaks of the source it was made from. */
+  const wrapped = (piece: string): RegExp =>
+    new RegExp((piece.match(/\w+|[^\w\s]/g) ?? []).map((token) => token.replace(/\W/, '\\$&')).join('\\s*'));
+
   /** `file` with `text`, which must be there, replaced. */
   const replaced = (file: string, text: string | RegExp, by: string): Repository => withFile(file, (source) => {
-    const next = source.replace(text, by);
+    const next = source.replace(typeof text === 'string' ? wrapped(text) : text, by);
     expect(next, `${String(text)} is not in ${file}`).not.toBe(source);
     return next;
   });
@@ -127,12 +131,12 @@ describe('the host contract index', { timeout: 120_000 }, () => {
   it.each([
     'PaletteResourceAddressV1', 'LogOpenOptionsV1', 'LogSourceQueryV1', 'LogSourceFilterV1',
   ])('lets %s, which only the host builds, gain a required member', (name) => {
-    const opening = new RegExp(`^export type ${name} = [^\\r\\n]*\\{\\r?\\n`, 'm');
+    const opening = new RegExp(`^export type ${name} =[^{;]*\\{`, 'm');
     expect(() => generate(replaced(pages, opening, '$&    readonly added: string;\n'))).not.toThrow();
   });
 
   it.each(['LogSourceSelectionV1', 'LogSourceRuleV1'])('refuses a new required member of %s, which a plugin builds too', (name) => {
-    const opening = new RegExp(`^export type ${name} = [^\\r\\n]*\\{\\r?\\n`, 'm');
+    const opening = new RegExp(`^export type ${name} =[^{;]*\\{`, 'm');
     expect(() => generate(replaced(pages, opening, '$&    readonly added: string;\n'))).toThrow(`member:${name}.added`);
   });
 
@@ -151,7 +155,7 @@ describe('the host contract index', { timeout: 120_000 }, () => {
     const ready = /\{ readonly kind: 'ready' \}(?=\r?\n\/\*\*\r?\n\* A read failed)/;
     const added = "{ readonly kind: 'added'; readonly addedMs: number }";
     expect(() => generate(replaced(pages, ready, `$& | ${added}`))).not.toThrow();
-    expect(() => generate(replaced(pages, /^export type DetailSection = /m, `$&${added} | `))).not.toThrow();
+    expect(() => generate(replaced(pages, /^export type DetailSection =\s*(?:\|\s*)?/m, `$&${added} | `))).not.toThrow();
     // The new branch excuses its own member, and not the one an older branch takes on with it.
     expect(() => generate(replaced(pages, ready, `{ readonly kind: 'ready'; readonly addedMs: number } | ${added}`)))
       .toThrow(/New required member member:ListSourceState\S*\.addedMs/);
