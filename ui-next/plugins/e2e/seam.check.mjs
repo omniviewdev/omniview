@@ -5102,6 +5102,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       await third.keyboard.press('Backspace');
       await third.keyboard.type('home', { delay: 20 });
       await palette(third).getByRole('option', { name: homeCommand, exact: true }).waitFor({ timeout: 15_000 });
+      // The rows of what was typed before stand until the word's own are drawn, and none of them is selected then.
+      await waitUntil('the rows of the word to be drawn', async () => (await palette(third).locator('[role="option"][aria-selected="true"]').count()) > 0, 15_000).catch(() => undefined);
     };
     await homeSearch();
     await asserting(
@@ -5110,7 +5112,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () => unplant(third),
       async () => {
         const rows = await palette(third).getByRole('option').evaluateAll((options) => options.map((option) => [option.getAttribute('aria-label'), option.getAttribute('aria-selected')]));
-        assert.deepEqual(rows[0], [homeCommand, 'true'], `${engine}: the palette's Home command ranks first for home, and is the active row`);
+        assert.deepEqual([rows[0], rows.find(([, selected]) => selected === 'true')?.[0]], [[homeCommand, 'true'], homeCommand], `${engine}: the palette's Home command ranks first for home, and is the active row`);
       },
     );
     await third.keyboard.press('Enter');
