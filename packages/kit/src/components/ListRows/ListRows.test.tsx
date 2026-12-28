@@ -53,6 +53,15 @@ describe('ListRows', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('keeps the room of a detail that is only white space, and stands the title in the middle of it, level with its glyph', () => {
+    const { container } = render(<ListRows label="Checks" rows={[{ id: 'a', icon: <i />, title: 'No findings', detail: '\u00a0' }, { id: 'b', icon: <i />, title: 'Late', detail: 'by a day' }]} />);
+    const texts = [...container.querySelectorAll<HTMLElement>('[data-ov-part="text"]')];
+    expect(texts.map((text) => text.querySelectorAll('[data-ov-part="detail"]').length)).toEqual([0, 1]);
+    expect(texts.map((text) => text.dataset.ovRoom)).toEqual(['', undefined]);
+    // As high as a title over a detail, 16 px each, with the gutter of the text around them.
+    expect(declarationsOf(css, '.text[data-ov-room]')).toMatchObject({ 'box-sizing': 'content-box', 'justify-content': 'center', 'min-height': 'calc(2 * var(--ov-lh-16))' });
+  });
+
   it('draws a title alone as a title inside the text box, and no detail, meta or icon', () => {
     const { container } = render(<ListRows label="Groups" rows={[{ id: 'a', title: 'checkout' }]} />);
     const row = container.querySelector('li') as HTMLElement;

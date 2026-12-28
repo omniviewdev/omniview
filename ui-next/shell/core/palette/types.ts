@@ -487,6 +487,8 @@ export type PaletteSeam = {
   readonly availability?: ((route: Route) => Availability) | undefined;
   /** What a plugin says about a route now; the recent list is described again with it (title, glyph, path). */
   readonly describe?: ((route: Route) => Description | undefined) | undefined;
+  /** What place a route is, for the recent list: routes that answer the same are one, listed once and opened where it was last (an object, whichever part of its page the route names). Absent, or `undefined`: the route is its own. */
+  readonly placeOf?: ((route: Route) => string | undefined) | undefined;
   /** Where a live region is told something: a refusal, and the result sentence once it has settled. */
   readonly announce?: ((text: string) => void) | undefined;
 };

@@ -1,7 +1,7 @@
 import { Button, Checkbox, ConfirmDialog, Disclosure, Notice, SearchField, SectionCard, Select, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useState } from 'react';
 import type { HostConnection } from '../../../plugins/host/connections';
-import { keyOf, nameOf } from '../model';
+import { keyOf, nameOf, toldOf, typeOf } from '../model';
 import type { Routes, Snapshot } from '../reader';
 import type { Binding, Claim, Target } from '../types';
 import styles from './UsedBy.module.css';
@@ -130,6 +130,7 @@ export function UsedBy({ snapshot, provider, datasource, connections, busy, refu
   const [removing, setRemoving] = useState<{ readonly about: HostConnection; readonly binding: Binding } | undefined>(undefined);
   const [typed, setTyped] = useState<ReadonlyMap<string, string>>(() => new Map());
   const readers = readersOf(snapshot, connections, provider);
+  const source = snapshot.kept.get(keyOf(provider))?.sources.find((each) => each.datasource.id === datasource);
   const working = busy ? 'Working' : undefined;
   const reads = (about: HostConnection): boolean => bindingOf(snapshot.routes.get(keyOf({ plugin: about.plugin, connection: about.key })), provider, datasource) !== undefined;
   const bound = readers.filter(reads);
@@ -149,7 +150,7 @@ export function UsedBy({ snapshot, provider, datasource, connections, busy, refu
     <SectionCard title="Used by" count={used}>
       <Stack gap={8} pad={12}>
         {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
-        {readers.length === 0 ? <Text tone="muted">No connection can read it.</Text> : <Text as="p" variant="caption" tone="muted">{sharedWords(nameOf(snapshot.providers.find((each) => each.pluginId === provider.plugin)?.name ?? provider.plugin), 'a ticked connection')}</Text>}
+        {readers.length === 0 ? <Text tone="muted">No connection can read it.</Text> : <Text as="p" variant="caption" tone="muted">{sharedWords(source === undefined ? sourceWords(snapshot, provider.plugin, provider.connection, '') : toldOf({ keeper: source.keeper, type: typeOf(source.form, source.datasource) }), 'a ticked connection')}</Text>}
         {readers.length < SEARCH_FROM ? null : <SearchField label="Search connections" value={search} count={needle === '' ? undefined : `${String(shown.length)} of ${String(readers.length)}`} onValueChange={setSearch} />}
         {needle !== '' && shown.length === 0 ? <Text tone="muted">{`No connection matches \u201c${nameOf(search.trim())}\u201d.`}</Text> : null}
         {shown.map((about) => {

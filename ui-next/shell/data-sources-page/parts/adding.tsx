@@ -1,5 +1,5 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, toldOf, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
 import type { Page } from '../page';
 import { forgetSecrets, NEW_DRAFT, signInOf, startOfDraft, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
@@ -174,10 +174,18 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
           store.set(() => ({ view: { kind: 'source', key: found.key }, draft: undefined }));
         }
 
+        if (found !== undefined && draft.found !== undefined) {
+          page.usedFound(draft.found, found.key, address);
+        }
+
         return;
       }
 
       const key = sourceKey(product.keeper.target, made.id);
+      if (draft.found !== undefined) {
+        page.usedFound(draft.found, key, address);
+      }
+
       store.set(({ view, tests, untested }) => ({
         // Who went on elsewhere while it ran stays there.
         view: view.kind === 'wizard' ? { kind: 'overview', from: key } : view,
@@ -307,7 +315,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               }} />
             );
           })}
-          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{sharedWords(nameOf(product.keeper.provider.name), shared.map((about) => nameOf(about.name)).join(', '), ', until you stop sharing')}</Text>}
+          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{sharedWords(toldOf(product), shared.map((about) => nameOf(about.name)).join(', '), ', until you stop sharing')}</Text>}
         </Stack>
       ) : null}
       {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}
