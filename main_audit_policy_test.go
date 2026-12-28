@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -249,6 +250,57 @@ func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
 		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
 		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
 	}, wired)
+}
+
+// handedOver is what the host's source gives the field of each composite literal of the named type, wherever in the host it is written. It checks wiring:
+// what main hands a service has no other seam, main being one function that only a running app executes.
+func handedOver(t *testing.T, literal, field string) []ast.Expr {
+	t.Helper()
+	var values []ast.Expr
+	hostGoSources(t, func(path string, source []byte) {
+		if !bytes.Contains(source, []byte(literal)) {
+			return
+		}
+		ast.Inspect(parseHostSource(t, path, source), func(node ast.Node) bool {
+			composite, ok := node.(*ast.CompositeLit)
+			if !ok || composite.Type == nil || types.ExprString(composite.Type) != literal {
+				return true
+			}
+			for _, element := range composite.Elts {
+				if pair, keyed := element.(*ast.KeyValueExpr); keyed && types.ExprString(pair.Key) == field {
+					values = append(values, pair.Value)
+				}
+			}
+			return true
+		})
+	})
+	return values
+}
+
+// uses says whether the expression names a method of that name, on whatever it is held.
+func uses(expression ast.Expr, method string) bool {
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok && selector.Sel.Name == method {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// Without it a rebuild from the Plugins page ends the shells of the running plugin and asks nobody.
+func TestMainHasADevelopmentRebuildAskBeforeItEndsThePlugin(t *testing.T) {
+	values := handedOver(t, "devserver.ServiceWrapper", "PrepareEnd")
+	require.Len(t, values, 1)
+	require.True(t, uses(values[0], "PreparePlugin"), types.ExprString(values[0]))
+}
+
+// Without it the uninstall dialog does not name the terminals of the plugin that it ends, and its yes does not cover them.
+func TestMainHasTheUninstallDialogNameWhatThePluginsEndEnds(t *testing.T) {
+	values := handedOver(t, "resource.ServiceWrapper", "AlsoEnds")
+	require.Len(t, values, 1)
+	require.True(t, uses(values[0], "NameForUninstall"))
 }
 
 // TestDangerousMethodsStayDenied pins the methods whose exposure would give a
