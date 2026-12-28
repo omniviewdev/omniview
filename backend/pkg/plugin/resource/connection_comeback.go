@@ -53,6 +53,23 @@ type comeback struct {
 type comebacks struct {
 	mu      sync.Mutex
 	plugins map[string]*comeback
+	// removed counts, by plugin, how often it was uninstalled: what a start of before learns is not kept for the next.
+	removed map[string]uint64
+}
+
+func (of *comebacks) removalsOf(pluginID string) uint64 {
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	return of.removed[pluginID]
+}
+
+// unlessRemoved runs keep unless the plugin was uninstalled since removalsOf answered seen. An uninstall waits for it.
+func (of *comebacks) unlessRemoved(pluginID string, seen uint64, keep func()) {
+	of.mu.Lock()
+	defer of.mu.Unlock()
+	if of.removed[pluginID] == seen {
+		keep()
+	}
 }
 
 // PluginGone notes which connections of the plugin are on, just before they end with it: died says that its process did, else a load of
@@ -500,6 +517,10 @@ func (c *controller) forgetRefusal(pluginID, connectionID string) {
 func (c *controller) forgetPlugin(pluginID string) {
 	c.comebacks.mu.Lock()
 	delete(c.comebacks.plugins, pluginID)
+	if c.comebacks.removed == nil {
+		c.comebacks.removed = make(map[string]uint64)
+	}
+	c.comebacks.removed[pluginID]++
 	c.comebacks.mu.Unlock()
 	c.connsMu.Lock()
 	delete(c.refusedLogins, pluginID)

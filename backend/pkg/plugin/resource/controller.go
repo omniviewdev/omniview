@@ -758,9 +758,13 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 
 	// Connections and their event source are independently optional.
 	if features.Has(resource.FeatureConnections) {
-		if conns, loadErr := c.LoadConnections(invocation.HostContext(watchCtx), pluginID); loadErr != nil {
-			logger.Errorw(watchCtx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
-		} else {
+		// The first list, and what the host does once it has it. owed are the connections that are started again with the plugin.
+		list := func(ctx context.Context, owed []returning) error {
+			conns, loadErr := c.LoadConnections(invocation.HostContext(ctx), pluginID)
+			if loadErr != nil {
+				logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
+				return loadErr
+			}
 			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
 			c.graphIngest.Load().connectionsListed(pluginID)
 			if len(conns) == 0 {
@@ -775,8 +779,23 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 				}
 			}
 			c.holdStopped(pluginID, stopped)
-			c.bringBack(pluginID, state, back, pause)
+			c.bringBack(pluginID, state, owed, pause)
+			return nil
+		}
+		switch listErr := list(watchCtx, back); {
+		case listErr == nil:
 			back = nil
+		case errors.Is(listErr, errListingTimeout):
+			// Nothing else asks for the first list again, and the plugin may only be slow.
+			owed := back
+			back = nil
+			go func() {
+				if c.profiles.askAgain(watchCtx, func(ctx context.Context) error { return list(ctx, owed) }) != nil {
+					for _, one := range owed {
+						one.expected.end()
+					}
+				}
+			}()
 		}
 	}
 	if features.Has(resource.FeatureConnectionBrowser) {
@@ -982,6 +1001,7 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	removals := c.comebacks.removalsOf(pluginID)
 	// A start of the host follows a proof of a sign-in and is none.
 	if !startsByItself(ctx) && (startsByPress(ctx) || c.LoginRefused(pluginID, connectionID) != nil) {
 		defer func() {
@@ -1198,7 +1218,7 @@ func (c *controller) startConnection(
 		telemetryutil.RecordError(span, err)
 		// The plugin said nothing of the login itself, and the host is still asked for the start.
 		if loginOpen && ctx.Err() == nil && code != unauthorizedCode && code != applyConflictCode && startGeneration.gone() {
-			err = c.keepOpenLogin(pluginID, connectionID)
+			c.comebacks.unlessRemoved(pluginID, removals, func() { err = c.keepOpenLogin(pluginID, connectionID) })
 		}
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
 		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
@@ -1940,6 +1960,10 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 		errCh <- provider.WatchConnections(ctx, connStream)
 	}()
 
+	// A change whose list did not come in time is not told again, so it is asked again here.
+	pace := listingPace{first: c.profiles.wait(ctx), last: 0}
+	asking := ctx
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -1960,7 +1984,14 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 				}
 				return
 			}
-			c.syncWatchedConnections(ctx, pluginID, provider, generation)
+			pace.last, asking = 0, ctx
+		case <-again:
+		}
+		again = nil
+		if errors.Is(c.syncWatchedConnections(asking, pluginID, provider, generation), errListingTimeout) {
+			var pause time.Duration
+			pause, asking = pace.again(ctx)
+			again = time.After(pause)
 		}
 	}
 }
@@ -1969,7 +2000,7 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 // notification, under one short-lived resource.ConnectionSync span for the
 // refresh: the span is a ListConnections round trip and its publication, not
 // a watch frame.
-func (c *controller) syncWatchedConnections(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) {
+func (c *controller) syncWatchedConnections(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) error {
 	_, span := tracer.Start(ctx, "resource.ConnectionSync",
 		trace.WithAttributes(
 			attribute.String("plugin_id", pluginID),
@@ -1988,9 +2019,10 @@ func (c *controller) syncWatchedConnections(ctx context.Context, pluginID string
 			telemetryutil.ErrorClass(err),
 		)
 		telemetryutil.RecordError(span, err)
-		return
+		return err
 	}
 	span.SetAttributes(attribute.Int("connection_count", len(conns)))
+	return nil
 }
 
 // PromoteDependencyStart restores the user's normal auto-connect policy once

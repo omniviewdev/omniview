@@ -404,3 +404,30 @@ func TestAnUninstallForgetsARefusedLogin(t *testing.T) {
 	require.NoError(t, ctrl.OnPluginUninstalled("p1"))
 	require.Nil(t, ctrl.LoginRefused("p1", "route"))
 }
+
+// A login that was open when its plugin was uninstalled is not kept for the plugin that is installed after it under its id.
+func TestAStartThatEndsAfterAnUninstallKeepsNoRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.loggingIn.Store(true)
+		release := make(chan struct{})
+		m.answers(func(context.Context, string) error {
+			<-release
+			return resourcev2.NewError("UNAVAILABLE", "")
+		})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = m.wrap.StartConnection(testInvocationContext(), comebackPlugin, "on")
+		}()
+		time.Sleep(time.Minute)
+		require.Equal(t, []string{"on"}, m.took())
+
+		require.NoError(t, m.ctrl.OnPluginStop(comebackPlugin, defaultMeta()))
+		require.NoError(t, m.ctrl.OnPluginUninstalled(comebackPlugin))
+		close(release)
+		<-done
+
+		require.Empty(t, m.ctrl.refusedLogins[comebackPlugin])
+	})
+}

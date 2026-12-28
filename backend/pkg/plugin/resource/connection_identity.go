@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -160,21 +161,25 @@ func (lists *nativeLists) set(pluginID string, native []types.Connection) {
 
 // watchedNative is what the plugin lists itself, for the publication of a list that it watched and the host did not lay its
 // profiles over: what the plugin listed before may no longer be its own, and a claim is of its own connections alone. Only a
-// plugin that states former ids is asked. When it cannot say, nothing is its own, and no connection writes by its claim.
-func (c *controller) watchedNative(ctx context.Context, pluginID string) []types.Connection {
+// plugin that states former ids is asked. When it cannot say, nothing is its own, and no connection writes by its claim. One
+// that did not answer in time said nothing: that is the only error, and the list is not to be published.
+func (c *controller) watchedNative(ctx context.Context, pluginID string) ([]types.Connection, error) {
 	c.pluginsMu.RLock()
 	stated, overlaid := c.statesFormerIDsLocked(pluginID)
 	c.pluginsMu.RUnlock()
 	if !stated || !overlaid {
-		return c.profileNative.of(pluginID)
+		return c.profileNative.of(pluginID), nil
 	}
+	var native []types.Connection
 	source, _, err := c.connectionProfileSource(ctx, pluginID)
-	if err != nil {
-		return nil
+	if err == nil {
+		native, err = source.NativeConnections(ctx)
 	}
-	native, err := source.NativeConnections(ctx)
-	if err != nil {
-		return nil
+	switch {
+	case errors.Is(err, errListingTimeout):
+		return nil, err
+	case err != nil:
+		native = nil
 	}
-	return native
+	return native, nil
 }

@@ -496,8 +496,8 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	lock := c.profiles.plugin(pluginID)
-	if err = lock.take(ctx); err != nil {
+	lock, err := c.profiles.take(ctx, pluginID)
+	if err != nil {
 		return nil, err
 	}
 	defer lock.release()
@@ -581,8 +581,14 @@ func applyDesiredConnections(ctx context.Context, source connectionProfileSource
 		return effective, err
 	}
 	// An owning cancellation must not prevent compensating an already-applied
-	// source change. The source still owns its normal per-call operation limits.
-	if rollback := source.ApplyConnectionOverlay(context.WithoutCancel(ctx), claims.resolve(previous).state.overlay()); rollback != nil {
+	// source change. It is bounded, as the plugin's profile lock is held meanwhile.
+	bound := listingTimeout
+	if budget, ok := ctx.Value(listingBudgetKey{}).(*listingBudget); ok {
+		bound = budget.whole
+	}
+	undoing, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+	if rollback := source.ApplyConnectionOverlay(undoing, claims.resolve(previous).state.overlay()); rollback != nil {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "Connection profile was not applied durably and source rollback failed; actual source state is unknown. Reload before using this connection.")
 	}
 	return nil, resourcev2.NewError("CONFLICT", "Connection profile was not applied; the previous source configuration was restored after a host commit failure.")
@@ -643,6 +649,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	defer lock.release()
+	ctx = c.profiles.budgeted(ctx)
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{Connection: id})
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -782,6 +789,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	routes, retire := profileConnectionChanges(current, native, claims.resolve(next).state)
+	held := slices.Clone(c.getConnections(pluginID))
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -791,6 +799,11 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	effective, err := applyDesiredConnections(ctx, source, root, claims, previous, next)
 	if err != nil {
+		// The plugin has the configuration it had, so the host lists what it listed.
+		if resourcev2.ErrorCode(err) == applyConflictCode {
+			c.settleFailedList(pluginID, generation, true, held, current)
+			defer c.emitConnectionSync(pluginID)
+		}
 		if effective != nil && resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
 			// Host durability is uncertain, but the listed source state is known.
 			// Preserve the original reset error even if publication also fails.

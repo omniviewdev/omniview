@@ -227,23 +227,87 @@ func profileConnectionChanges(current, native []types.Connection, next desiredCo
 	return routes, retire
 }
 
-// listingTimeout is how long a plugin has to say what its connections are. It is asked under its profile lock, which its own
-// starts, stops and profile changes wait for, so one that does not answer is given up.
+// listingTimeout is how long a plugin has to say what its connections are, all reads of one transaction together. It is asked
+// under its profile lock, which its own starts, stops and profile changes wait for, so one that does not answer is given up,
+// and asked again later (listingPace).
 const listingTimeout = 30 * time.Second
+
+// A plugin that is asked again is given listingLonger times as long as the time before, and listingPatience times the first wait at most.
+const (
+	listingLonger   = 2
+	listingPatience = 10
+)
 
 // errListingTimeout is a plugin that did not say what its connections are in time. That says nothing about what it lists, so
 // the list that the host holds stays.
 var errListingTimeout = resourcev2.NewError("TIMEOUT", "The plugin did not list its connections in time.")
 
-// listing asks a plugin for connections with list, and waits no longer than listingWait.
+type (
+	listingWaitKey   struct{}
+	listingBudgetKey struct{}
+)
+
+// listingBudget is what the reads of one transaction may wait for its plugin: whole, of which left is not used yet.
+type listingBudget struct{ whole, left time.Duration }
+
+// wait is how long ctx gives a plugin to list its connections.
+func (locks *profileLocks) wait(ctx context.Context) time.Duration {
+	if patient, ok := ctx.Value(listingWaitKey{}).(time.Duration); ok {
+		return patient
+	}
+	return cmp.Or(locks.listingWait, listingTimeout)
+}
+
+// budgeted is ctx for one transaction, whose reads wait for the plugin no longer than wait together.
+func (locks *profileLocks) budgeted(ctx context.Context) context.Context {
+	whole := locks.wait(ctx)
+	return context.WithValue(ctx, listingBudgetKey{}, &listingBudget{whole: whole, left: whole})
+}
+
+// listing asks a plugin for connections with list, and waits no longer than ctx has left for it.
 func (locks *profileLocks) listing(ctx context.Context, list func(context.Context) ([]types.Connection, error)) ([]types.Connection, error) {
-	waiting, cancel := context.WithTimeout(ctx, cmp.Or(locks.listingWait, listingTimeout))
+	budget, ok := ctx.Value(listingBudgetKey{}).(*listingBudget)
+	if !ok {
+		budget = &listingBudget{whole: locks.wait(ctx), left: locks.wait(ctx)}
+	}
+	waiting, cancel := context.WithTimeout(ctx, budget.left)
 	defer cancel()
+	deadline, _ := waiting.Deadline()
+	asked := time.Now()
 	connections, err := list(waiting)
-	if err != nil && ctx.Err() == nil && errors.Is(waiting.Err(), context.DeadlineExceeded) {
+	budget.left -= time.Since(asked)
+	// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
+	if err != nil && ctx.Err() == nil && !time.Now().Before(deadline) {
 		return nil, errListingTimeout
 	}
 	return connections, err
+}
+
+// listingPace paces the asking again of a plugin that did not list in time: each time after a longer pause, and with longer to
+// answer, so that one that is only slow is heard too.
+type listingPace struct{ first, last time.Duration }
+
+// again is how long to pause before the plugin is asked again, and ctx to ask it with.
+func (pace *listingPace) again(ctx context.Context) (time.Duration, context.Context) {
+	pause := cmp.Or(pace.last, pace.first)
+	pace.last = min(listingLonger*pause, listingPatience*pace.first)
+	return pause, context.WithValue(ctx, listingWaitKey{}, pace.last)
+}
+
+// askAgain runs ask, which did not get a list in time, until it no longer fails for that or ctx ends, and answers how it ended.
+func (locks *profileLocks) askAgain(ctx context.Context, ask func(context.Context) error) error {
+	pace := listingPace{first: locks.wait(ctx), last: 0}
+	for {
+		pause, patient := pace.again(ctx)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+		if err := ask(patient); !errors.Is(err, errListingTimeout) {
+			return err
+		}
+	}
 }
 
 type keepListKey struct{}
@@ -261,8 +325,10 @@ func (c *controller) connectionListChanged(pluginID string) {
 	c.graphIngest.Load().hostChangedFor(pluginID)
 }
 
-// emptyConnections is what a failed load does to the list of the generation: the plugin may have changed what it lists.
-func (c *controller) emptyConnections(pluginID string, generation *pluginState) {
+// settleFailedList is what a transaction that failed does to the list of the generation. A plugin that failed may have changed
+// what it lists, so the list is emptied. keep is for one that the host gave up waiting for, which said nothing: the list stays,
+// and what the transaction took out of held is put back, as far as the plugin still lists it.
+func (c *controller) settleFailedList(pluginID string, generation *pluginState, keep bool, held, listed []types.Connection) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if c.plugins[pluginID] != generation {
@@ -270,8 +336,23 @@ func (c *controller) emptyConnections(pluginID string, generation *pluginState) 
 	}
 	c.keepRefusedLogins(pluginID)
 	c.connsMu.Lock()
-	c.keepBaselineLocked(pluginID)
-	c.connections[pluginID] = nil
+	if keep {
+		now := slices.Clip(c.connections[pluginID])
+		for _, connection := range held {
+			if !slices.ContainsFunc(now, hasID(connection.ID)) && slices.ContainsFunc(listed, hasID(connection.ID)) {
+				now = append(now, connection)
+			}
+		}
+		if len(now) == len(c.connections[pluginID]) {
+			c.connsMu.Unlock()
+			return
+		}
+		c.connections[pluginID] = now
+		c.giveRefusedLoginsLocked(pluginID)
+	} else {
+		c.keepBaselineLocked(pluginID)
+		c.connections[pluginID] = nil
+	}
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.connectionListChanged(pluginID)
@@ -305,18 +386,27 @@ func (c *controller) keepBaselineLocked(pluginID string) {
 // route before loading, then retire only meaningful changes while still blocked.
 //
 // A load that fails empties the list the host holds, because the plugin may have changed what it lists; a context that keepsListOnFailure
-// leaves the list as it is instead, for a caller that knows the plugin runs on the inventory it had. So does a listing that the
-// host gave up waiting for (errListingTimeout).
+// leaves the list as it is instead, for a caller that knows the plugin runs on the inventory it had. So does a load that was
+// given up, by the host (errListingTimeout) or by its caller: the plugin said nothing.
 func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
 	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
 	if err != nil {
 		return nil, err
 	}
+	ctx = c.profiles.budgeted(ctx)
+	caller := ctx
 	var generation *pluginState
 	var release, addedRelease func()
+	var before, loaded []types.Connection
 	defer func() {
-		if retErr != nil && generation != nil && !keepsListOnFailure(ctx) && !errors.Is(retErr, errListingTimeout) {
-			c.emptyConnections(pluginID, generation)
+		if retErr != nil && generation != nil {
+			switch {
+			case errors.Is(retErr, errListingTimeout) || caller.Err() != nil:
+				c.settleFailedList(pluginID, generation, true, before, loaded)
+				defer c.emitConnectionSync(pluginID)
+			case !keepsListOnFailure(ctx):
+				c.settleFailedList(pluginID, generation, false, nil, nil)
+			}
 		}
 		if addedRelease != nil {
 			addedRelease()
@@ -341,7 +431,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
 	c.connsMu.RLock()
-	before := make([]types.Connection, len(c.connections[pluginID]))
+	before = make([]types.Connection, len(c.connections[pluginID]))
 	for i, connection := range c.connections[pluginID] {
 		before[i] = resourcev2.CloneConnection(connection)
 	}
@@ -369,7 +459,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := c.profiles.listing(ctx, provider.LoadConnections)
+	loaded, err = c.profiles.listing(ctx, provider.LoadConnections)
 	if err != nil {
 		return nil, err
 	}
@@ -500,6 +590,8 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	defer lock.release()
+	ctx = c.profiles.budgeted(ctx)
+	held := slices.Clone(c.getConnections(pluginID))
 	c.pluginsMu.RLock()
 	current := generation != nil && c.plugins[pluginID] == generation && generation.ctx.Err() == nil
 	c.pluginsMu.RUnlock()
@@ -511,7 +603,10 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	}
 	c.keepRefusedLogins(pluginID)
 	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
-	before := c.watchedNative(ctx, pluginID)
+	before, err := c.watchedNative(ctx, pluginID)
+	if err != nil {
+		return nil, err
+	}
 	connections, err := c.profiles.listing(ctx, provider.ListConnections)
 	if errors.Is(err, errListingTimeout) {
 		return nil, err
@@ -538,12 +633,19 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		}
 		return nil, err
 	}
-	native := c.watchedNative(ctx, pluginID)
+	native, err := c.watchedNative(ctx, pluginID)
+	if err != nil {
+		return nil, err
+	}
 	if before != nil && native != nil && !sameOwnConnections(before, native) {
 		return nil, changedWhileRead()
 	}
 	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
 	if err != nil {
+		// Laying the saved profiles over the list can have retired routes before the list was given up.
+		if errors.Is(err, errListingTimeout) {
+			c.settleFailedList(pluginID, generation, true, held, connections)
+		}
 		return nil, err
 	}
 	defer judged.release()
@@ -615,10 +717,11 @@ func (c *controller) tellEndedClients(ctx context.Context, pluginID string, prov
 	if !ok {
 		return
 	}
+	// For all of them together: the plugin is asked under its profile lock.
+	reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	defer cancel()
 	for _, id := range changed {
-		reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 		status, err := readiness.GetConnectionStatus(reading, id)
-		cancel()
 		if err != nil || status.Status != types.ConnectionStatusDisconnected {
 			continue // What it cannot say, the next read of the connection finds.
 		}

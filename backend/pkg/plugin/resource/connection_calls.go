@@ -301,49 +301,65 @@ func connectionCallReentry() error {
 }
 
 // profileLocks are the profile locks, one for each plugin, so that a plugin that is slow to answer under its own holds up no
-// other. A lock is kept for as long as the host runs: the next process of a plugin takes the one that its former process may
-// still hold, and so waits for what that one began. The mutex is a leaf: nothing else is acquired while it is held.
+// other. A lock is there while somebody holds it or waits for it, whatever process of the plugin that is about: none is left of an
+// id that is no plugin's. The mutex is a leaf: nothing else is acquired while it is held.
 type profileLocks struct {
 	mu sync.Mutex
-	of map[string]profileLock
+	of map[string]*profileLock
 	// listingWait is how long a plugin has to say what its connections are under its lock; zero is [listingTimeout].
 	listingWait time.Duration
 }
 
-// profileLock is held while it holds its one value: a channel, so that who waits for it can give up.
-type profileLock chan struct{}
+type profileLock struct {
+	locks    *profileLocks
+	pluginID string
+	// held holds its one value while the lock is taken: a channel, so that who waits for it can give up.
+	held chan struct{}
+	// users are who holds the lock or waits for it, under locks.mu.
+	users int
+}
 
-// plugin is the profile lock of the plugin.
-func (locks *profileLocks) plugin(pluginID string) profileLock {
+// take takes the profile lock of the plugin. A lock that is free is taken whatever became of ctx; the wait for one that is not
+// ends with ctx.
+func (locks *profileLocks) take(ctx context.Context, pluginID string) (*profileLock, error) {
 	locks.mu.Lock()
-	defer locks.mu.Unlock()
 	lock := locks.of[pluginID]
 	if lock == nil {
 		if locks.of == nil {
-			locks.of = make(map[string]profileLock)
+			locks.of = make(map[string]*profileLock)
 		}
-		lock = make(profileLock, 1)
+		lock = &profileLock{locks: locks, pluginID: pluginID, held: make(chan struct{}, 1), users: 0}
 		locks.of[pluginID] = lock
 	}
-	return lock
-}
-
-// take locks it. A lock that is free is taken whatever became of ctx; the wait for one that is not ends with ctx.
-func (lock profileLock) take(ctx context.Context) error {
+	lock.users++
+	locks.mu.Unlock()
 	select {
-	case lock <- struct{}{}:
-		return nil
+	case lock.held <- struct{}{}:
+		return lock, nil
 	default:
 	}
 	select {
-	case lock <- struct{}{}:
-		return nil
+	case lock.held <- struct{}{}:
+		return lock, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		lock.leave()
+		return nil, ctx.Err()
 	}
 }
 
-func (lock profileLock) release() { <-lock }
+func (lock *profileLock) release() {
+	<-lock.held
+	lock.leave()
+}
+
+func (lock *profileLock) leave() {
+	lock.locks.mu.Lock()
+	defer lock.locks.mu.Unlock()
+	lock.users--
+	if lock.users == 0 {
+		delete(lock.locks.of, lock.pluginID)
+	}
+}
 
 // connectionCall is one connection start or stop. It holds its plugin's profile
 // lock from beginConnectionCall until releaseProfiles, and its connection until
@@ -352,7 +368,7 @@ type connectionCall struct {
 	ctrl *controller
 	key  connectionCallKey
 	// held is the profile lock while the call holds it.
-	held profileLock
+	held *profileLock
 }
 
 // beginConnectionCall registers a start or stop of one connection. It waits for
@@ -371,9 +387,9 @@ func (c *controller) beginConnectionCall(
 ) (context.Context, *connectionCall, error) {
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
 	inside := insideConnectionCall(ctx)
-	lock := c.profiles.plugin(pluginID)
 	for {
-		if err := lock.take(ctx); err != nil {
+		lock, err := c.profiles.take(ctx, pluginID)
+		if err != nil {
 			return ctx, nil, err
 		}
 		wake, answer := c.calls.begin(key, inside)
@@ -417,13 +433,13 @@ func (call *connectionCall) end() {
 // wait (see connectionCalls). Every wait ends with ctx, in which case the lock is
 // not held and the place in line is given up. A ctx marked with a registered
 // call of the plugin gets connectionCallReentry instead of a wait for that call.
-func (c *controller) lockProfilesQuiescent(ctx context.Context, pluginID string) (profileLock, error) {
+func (c *controller) lockProfilesQuiescent(ctx context.Context, pluginID string) (*profileLock, error) {
 	inside := insideConnectionCall(ctx)
 	wait := &transactionWait{plugin: pluginID}
 	defer c.calls.leave(wait)
-	lock := c.profiles.plugin(pluginID)
 	for {
-		if err := lock.take(ctx); err != nil {
+		lock, err := c.profiles.take(ctx, pluginID)
+		if err != nil {
 			return nil, err
 		}
 		wake, answer := c.calls.quiesce(wait, inside)

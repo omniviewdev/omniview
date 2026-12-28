@@ -2,14 +2,19 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -216,7 +221,8 @@ func TestWhatIsKeptOfOnePluginIsReadWhileAnotherIsListed(t *testing.T) {
 		}
 	}()
 	for {
-		ctrl.watchedNative(testInvocationContext(), "watched")
+		_, err := ctrl.watchedNative(testInvocationContext(), "watched")
+		require.NoError(t, err)
 		select {
 		case <-listed:
 			return
@@ -240,4 +246,221 @@ func TestTheFirstListsOfManyPluginsArePublishedBesideEachOther(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// slowFirst is a list that does not come the first times it is asked for, and then comes.
+func slowFirst(times int32, listed ...types.Connection) func(context.Context) ([]types.Connection, error) {
+	var asked atomic.Int32
+	return func(ctx context.Context) ([]types.Connection, error) {
+		if asked.Add(1) <= times {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return listed, nil
+	}
+}
+
+func heldList(t *testing.T, ctrl *controller, pluginID string) []string {
+	t.Helper()
+	listed, err := ctrl.ListConnections(testInvocationContext(), pluginID)
+	require.NoError(t, err)
+	out := make([]string, len(listed))
+	for i, connection := range listed {
+		out[i] = fmt.Sprint(connection.ID, " ", connection.Data["endpoint"])
+	}
+	return out
+}
+
+// A plugin that is told the deadline can report it before the host's own timer has fired: it is given up all the same.
+func TestADeadlineThatThePluginReportsFirstIsAGiveUp(t *testing.T) {
+	locks := &profileLocks{listingWait: 2 * time.Millisecond}
+	for range 200 {
+		_, err := locks.listing(locks.budgeted(context.Background()), func(ctx context.Context) ([]types.Connection, error) {
+			deadline, _ := ctx.Deadline()
+			for time.Now().Before(deadline) {
+				runtime.Gosched()
+			}
+			return nil, context.DeadlineExceeded
+		})
+		require.Same(t, errListingTimeout, err)
+	}
+}
+
+// The reads of one transaction wait for their plugin no longer than one of them may.
+func TestTheReadsOfATransactionShareOneWait(t *testing.T) {
+	locks := &profileLocks{listingWait: 200 * time.Millisecond}
+	ctx := locks.budgeted(context.Background())
+	slow := func(ctx context.Context) ([]types.Connection, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+			return nil, nil
+		}
+	}
+	_, err := locks.listing(ctx, slow)
+	require.NoError(t, err)
+	_, err = locks.listing(ctx, slow)
+	require.Same(t, errListingTimeout, err)
+}
+
+// What a transaction retired before it gave up waiting is put back: the host lists what it listed.
+func TestAGiveUpPutsBackWhatTheTransactionRetired(t *testing.T) {
+	never := func(ctx context.Context) ([]types.Connection, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	moved := []types.Connection{profileTestConnection("route", "moved")}
+	answers := func(context.Context) ([]types.Connection, error) { return moved, nil }
+	// then is a list that comes the first time and never again.
+	then := func(listed []types.Connection) func(context.Context) ([]types.Connection, error) {
+		var asked atomic.Int32
+		return func(ctx context.Context) ([]types.Connection, error) {
+			if asked.Add(1) == 1 {
+				return listed, nil
+			}
+			return never(ctx)
+		}
+	}
+	for name, give := range map[string]func(*controller, *mockProvider) string{
+		"at the replay of a load that moved it": func(ctrl *controller, hung *mockProvider) string {
+			hung.LoadConnectionsFunc = answers
+			hung.NativeConnectionsFunc = never
+			_, err := ctrl.LoadConnections(testInvocationContext(), "hung")
+			return resourcev2.ErrorCode(err)
+		},
+		"at a watched change that moved it": func(ctrl *controller, hung *mockProvider) string {
+			generation := ctrl.plugins["hung"]
+			generation.features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureConnectionOverlay}}
+			generation.featuresReady = true
+			generation.laid = nil // The saved profiles are laid over the list anew, which retires the route before the list is read again.
+			hung.NativeConnectionsFunc = answers
+			hung.ListConnectionsFunc = then([]types.Connection{profileTestConnection("route", "endpoint")})
+			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "hung", hung, generation)
+			return resourcev2.ErrorCode(err)
+		},
+		"at the list after a save": func(ctrl *controller, hung *mockProvider) string {
+			hung.ListConnectionsFunc = then([]types.Connection{profileTestConnection("route", "endpoint")})
+			_, err := ctrl.SaveConnectionProfile(testInvocationContext(), "hung", profileTestConnection("route", "saved"), nil)
+			return resourcev2.ErrorCode(err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, hung, _ := hangingPlugins(t)
+			ctrl.profiles.listingWait = 100 * time.Millisecond
+			code := give(ctrl, hung)
+			require.Contains(t, []string{"TIMEOUT", "CONFLICT"}, code)
+			require.Equal(t, []string{"route endpoint"}, heldList(t, ctrl, "hung"))
+		})
+	}
+}
+
+// A caller that gives up says nothing about what the plugin lists either.
+func TestALoadThatItsCallerGivesUpKeepsTheList(t *testing.T) {
+	ctrl, hung, _ := hangingPlugins(t)
+	hung.LoadConnectionsFunc = slowFirst(1)
+	ctx, cancel := context.WithTimeout(testInvocationContext(), 50*time.Millisecond)
+	defer cancel()
+	_, err := ctrl.LoadConnections(ctx, "hung")
+	require.Error(t, err)
+	require.Equal(t, []string{"route endpoint"}, heldList(t, ctrl, "hung"))
+}
+
+// Nothing else asks again for a list that did not come in time: the host does, and gives a plugin that is only slow longer.
+func TestAListThatDidNotComeIsAskedAgain(t *testing.T) {
+	// Longer than one wait, shorter than the next.
+	slow := func(ctx context.Context) ([]types.Connection, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+			return []types.Connection{profileTestConnection("late", "endpoint")}, nil
+		}
+	}
+	t.Run("at the start of the plugin", func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		ctrl.profiles.listingWait = 100 * time.Millisecond
+		provider := integrationProvider("pods")
+		provider.LoadConnectionsFunc = slow
+		backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
+		require.NoError(t, ctrl.OnPluginStart("p1", defaultMeta(), backend))
+		t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta())) })
+		require.Eventually(t, func() bool { return len(ctrl.getConnections("p1")) == 1 }, callTimeout, 10*time.Millisecond)
+	})
+	t.Run("after a watched change", func(t *testing.T) {
+		ctrl, hung, _ := hangingPlugins(t)
+		ctrl.profiles.listingWait = 100 * time.Millisecond
+		hung.ListConnectionsFunc = slow
+		hung.WatchConnectionsFunc = func(ctx context.Context, stream chan<- []types.Connection) error {
+			stream <- nil
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ctrl.listenForConnectionEvents(ctx, "hung", hung, ctrl.plugins["hung"])
+		}()
+		defer func() { cancel(); <-done }()
+		require.Eventually(t, func() bool {
+			listed := ctrl.getConnections("hung")
+			return len(listed) == 1 && listed[0].ID == "late"
+		}, callTimeout, 10*time.Millisecond)
+	})
+}
+
+// A read of what the plugin lists itself that did not come says nothing: no list is published without it.
+func TestAWatchedChangeWithoutThePluginsOwnListIsNotPublished(t *testing.T) {
+	ctrl, hung, _ := hangingPlugins(t)
+	ctrl.profiles.listingWait = 100 * time.Millisecond
+	generation := ctrl.plugins["hung"]
+	generation.features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureConnectionOverlay}}
+	generation.featuresReady = true
+	var asked atomic.Int32
+	native := hung.NativeConnectionsFunc
+	hung.NativeConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+		if asked.Add(1) == 1 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return native(ctx)
+	}
+	_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "hung", hung, generation)
+	require.Equal(t, "TIMEOUT", resourcev2.ErrorCode(err))
+}
+
+// A change that is taken back waits for the plugin no longer than a listing does: the profile lock is held meanwhile.
+func TestARollbackThatHangsIsGivenUp(t *testing.T) {
+	ctrl, hung, _ := hangingPlugins(t)
+	ctrl.profiles.listingWait = 100 * time.Millisecond
+	var applied, listed atomic.Int32
+	hung.ApplyConnectionOverlayFunc = func(ctx context.Context, _ resourcev2.ConnectionOverlay) error {
+		if applied.Add(1) == 1 {
+			return nil
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	hung.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		if listed.Add(1) == 1 {
+			return []types.Connection{profileTestConnection("route", "endpoint")}, nil
+		}
+		return nil, errors.New("no list")
+	}
+	scope := newCallScope(t)
+	save := scope.goCall(saveCall(ctrl, "hung", profileTestConnection("route", "saved")))
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(awaitDone(t, save, "the save")))
+}
+
+// Nothing is left of an id that is no plugin's, however often it is asked for.
+func TestAProfileLockIsGoneWithItsLastUser(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	for i := range 100 {
+		id := "nobody-" + strconv.Itoa(i)
+		_, _ = ctrl.StartConnection(testInvocationContext(), id, "route")
+		_, _ = ctrl.ListConnectionProfiles(testInvocationContext(), id)
+		_, _ = ctrl.LoadConnections(testInvocationContext(), id)
+	}
+	require.Empty(t, ctrl.profiles.of)
 }

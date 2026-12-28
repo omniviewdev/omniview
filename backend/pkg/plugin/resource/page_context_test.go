@@ -69,7 +69,7 @@ func TestPageContextOwnersIncludeThePluginsThatDoNotListTheirConnectionsNow(t *t
 	ctrl.pluginsMu.RLock()
 	failed := ctrl.plugins["failed"]
 	ctrl.pluginsMu.RUnlock()
-	ctrl.emptyConnections("failed", failed)
+	ctrl.settleFailedList("failed", failed, false, nil, nil)
 
 	assert.ElementsMatch(t, []string{"running", "stopped", "failed"}, page.Owners("c1"))
 	assert.Empty(t, page.Owners("c2"))
@@ -136,7 +136,7 @@ func TestPageContextAPluginThatHasNotListedYetOwnsEveryConnectionThatAnotherDoes
 	ctrl.pluginsMu.RLock()
 	pending := ctrl.plugins["pending"]
 	ctrl.pluginsMu.RUnlock()
-	ctrl.emptyConnections("pending", pending)
+	ctrl.settleFailedList("pending", pending, false, nil, nil)
 	assert.ElementsMatch(t, []string{"listing", "pending"}, page.Owners("c1"), "its first list failed")
 
 	listConnections(ctrl, "pending")

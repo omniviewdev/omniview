@@ -104,7 +104,7 @@ func TestAWatchedConnectionThatMovedWhileListingFailedIsRetired(t *testing.T) {
 			provider.ListConnectionsFunc = listing
 		},
 		"a failed load": func(_ *testing.T, ctrl *controller, _ *mockProvider) {
-			ctrl.emptyConnections("plugin", ctrl.plugins["plugin"])
+			ctrl.settleFailedList("plugin", ctrl.plugins["plugin"], false, nil, nil)
 		},
 	}
 	for name, fail := range failures {
