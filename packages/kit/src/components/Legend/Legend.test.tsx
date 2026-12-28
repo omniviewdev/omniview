@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -67,6 +67,53 @@ describe('Legend content', () => {
     expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('row');
     rerender(<Legend items={[{ label: 'A' }]} layout="column" />);
     expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('column');
+  });
+
+  it('on one line, tips the words that may be cut; the figure is never among them', () => {
+    render(<Legend layout="line" items={[{ label: 'Known issues', value: 2 }]} />);
+    expect(screen.getByRole('list').getAttribute('data-ov-layout')).toBe('line');
+    expect(items()[0]?.querySelector('[data-ov-part="label"]')?.getAttribute('data-ov-tip')).toBe(
+      'Known issues',
+    );
+  });
+
+  it('is not interactive without onSelect; with it each item is a toggle that reports its id, or its label', () => {
+    const pressed: string[] = [];
+    const { rerender } = render(
+      <Legend
+        items={[
+          { id: 'new', label: 'New', value: 26 },
+          { label: 'Fixed', value: 5 },
+        ]}
+      />,
+    );
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    rerender(
+      <Legend
+        items={[
+          { id: 'new', label: 'New', value: 26 },
+          { label: 'Fixed', value: 5 },
+        ]}
+        selected="new"
+        onSelect={(id) => {
+          pressed.push(id);
+        }}
+      />,
+    );
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    expect(items().map((item) => item.getAttribute('data-ov-dimmed'))).toEqual([null, 'true']);
+    for (const button of buttons) {
+      fireEvent.click(button);
+    }
+
+    expect(pressed).toEqual(['new', 'Fixed']);
+  });
+
+  it('dims nothing when the chosen id names no item', () => {
+    render(<Legend items={[{ label: 'New' }]} selected="gone" onSelect={() => undefined} />);
+    expect(items()[0]?.hasAttribute('data-ov-dimmed')).toBe(false);
+    expect(screen.getByRole('button').getAttribute('aria-pressed')).toBe('false');
   });
 
   it('draws nothing without an item', () => {
@@ -161,6 +208,23 @@ describe('the Legend stylesheet', () => {
     expect(declarationsOf(css, '.value')).toMatchObject({
       color: 'var(--ov-fg)',
       'font-variant-numeric': 'tabular-nums',
+    });
+  });
+
+  it('is exactly one line of its text in the line layout, and an item that is a toggle adds nothing to it', () => {
+    expect(declarationsOf(css, ".root[data-ov-layout='line']")).toMatchObject({
+      'grid-auto-flow': 'column',
+      'grid-auto-columns': 'minmax(0, max-content)',
+      'block-size': 'var(--ov-lh-16)',
+    });
+    expect(declarationsOf(css, '.toggle')).toMatchObject({
+      padding: '0',
+      border: '0',
+      gap: 'var(--ov-spacing-4)',
+    });
+    expect(declarationsOf(css, '.toggle::before')).toMatchObject({
+      position: 'absolute',
+      inset: 'calc(-1 * var(--ov-spacing-4))',
     });
   });
 
