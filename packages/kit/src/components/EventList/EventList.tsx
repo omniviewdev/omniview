@@ -1,7 +1,19 @@
 // A list of events, newest first as the caller orders them: each a row of one height, so that a list of tens of thousands mounts a screenful. It is a listbox with one Tab stop: the focus stays on the list and the row it is on is the active
 // descendant, which stays mounted wherever it is scrolled, so that the list always names it. A row is drawn from its entry alone: a newer version of an event is another object, and no other row is drawn again.
 // A reader who has scrolled back keeps the rows where they are while newer events come; one at the top sees them.
-import { memo, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { formatTime } from '../../signals/formatTime';
 import { isSeverity, SEVERITY_PRESENTATION } from '../../signals/severity';
@@ -67,7 +79,16 @@ type RowProps = {
   readonly measure: (element: Element | null) => void;
 };
 
-const Row = memo(function Row({ entry, id, index, size, active, selected, zone, measure }: RowProps) {
+const Row = memo(function Row({
+  entry,
+  id,
+  index,
+  size,
+  active,
+  selected,
+  zone,
+  measure,
+}: RowProps) {
   // A severity is a plugin's word: one that is not on the scale is said to be unknown.
   const known = isSeverity(entry.severity) ? SEVERITY_PRESENTATION[entry.severity] : undefined;
   const word = known?.word ?? 'Unknown';
@@ -75,20 +96,54 @@ const Row = memo(function Row({ entry, id, index, size, active, selected, zone, 
   const reason = cut(entry.reason);
   const subject = entry.subject === undefined ? '' : cut(entry.subject);
   const message = cut(entry.message);
-  const name = [formatTime(entry.at, 'datetime', zone), word, reason, subject, times === undefined ? '' : `${String(times)} times`, message].filter((part) => part !== '').join('. ');
+  const name = [
+    formatTime(entry.at, 'datetime', zone),
+    word,
+    reason,
+    subject,
+    times === undefined ? '' : `${String(times)} times`,
+    message,
+  ]
+    .filter((part) => part !== '')
+    .join('. ');
   return (
-    <div ref={measure} id={id} role="option" className={styles.row} aria-label={name} aria-posinset={index + 1} aria-setsize={size} aria-selected={selected} data-index={index} data-ov-part="row" data-ov-active={active ? '' : undefined}>
-      <span {...dataAttributes(tip(formatTime(entry.at, 'datetime', zone)))} className={styles.time}>
+    <div
+      ref={measure}
+      id={id}
+      role="option"
+      className={styles.row}
+      aria-label={name}
+      aria-posinset={index + 1}
+      aria-setsize={size}
+      aria-selected={selected}
+      data-index={index}
+      data-ov-part="row"
+      data-ov-active={active ? '' : undefined}
+    >
+      <span
+        {...dataAttributes(tip(formatTime(entry.at, 'datetime', zone)))}
+        className={styles.time}
+      >
         {formatTime(entry.at, 'time', zone)}
       </span>
       <span className={styles.severity} data-ov-severity={entry.severity}>
         {known === undefined ? null : <Icon name={known.glyph} size={12} />}
         {word}
       </span>
-      <b className={styles.reason} data-ov-clip="">{reason}</b>
-      {subject === '' ? null : <span className={styles.subject} data-ov-clip="">{subject}</span>}
+      <b className={styles.reason} data-ov-clip="">
+        {reason}
+      </b>
+      {subject === '' ? null : (
+        <span className={styles.subject} data-ov-clip="">
+          {subject}
+        </span>
+      )}
       {times === undefined ? null : <span className={styles.count}>{`×${String(times)}`}</span>}
-      {message === '' ? null : <span className={styles.message} data-ov-selectable="" data-ov-clip="">{message}</span>}
+      {message === '' ? null : (
+        <span className={styles.message} data-ov-selectable="" data-ov-clip="">
+          {message}
+        </span>
+      )}
     </div>
   );
 });
@@ -102,16 +157,41 @@ const Row = memo(function Row({ entry, id, index, size, active, selected, zone, 
  * @category Logs & history
  * @icon activity
  */
-export function EventList({ 'aria-label': label, events, timeZone, onSelect, selectedId, emptyText = 'No events.', ...rest }: EventListProps) {
+export function EventList({
+  'aria-label': label,
+  events,
+  timeZone,
+  onSelect,
+  selectedId,
+  emptyText = 'No events.',
+  ...rest
+}: EventListProps) {
   const uid = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const zone = timeZone === 'local' ? undefined : timeZone;
   // The active row is kept by its id: events that come before it move it down, and it stays active. When its event goes, the row where it was is active.
-  const [at, setAt] = useState<{ readonly id: string; readonly index: number } | undefined>(undefined);
+  const [at, setAt] = useState<{ readonly id: string; readonly index: number } | undefined>(
+    undefined,
+  );
   const count = events.length;
-  const found = at === undefined ? -1 : events[at.index]?.id === at.id ? at.index : events.findIndex((entry) => entry.id === at.id);
-  const selectedIndex = useMemo(() => (selectedId === undefined ? -1 : events.findIndex((entry) => entry.id === selectedId)), [events, selectedId]);
-  const active = count === 0 ? -1 : at === undefined ? Math.max(selectedIndex, 0) : found >= 0 ? found : Math.min(at.index, count - 1);
+  const found =
+    at === undefined
+      ? -1
+      : events[at.index]?.id === at.id
+        ? at.index
+        : events.findIndex((entry) => entry.id === at.id);
+  const selectedIndex = useMemo(
+    () => (selectedId === undefined ? -1 : events.findIndex((entry) => entry.id === selectedId)),
+    [events, selectedId],
+  );
+  const active =
+    count === 0
+      ? -1
+      : at === undefined
+        ? Math.max(selectedIndex, 0)
+        : found >= 0
+          ? found
+          : Math.min(at.index, count - 1);
   const choosable = onSelect !== undefined || selectedId !== undefined;
   const virtual = useWindowedRows({
     count,
@@ -145,7 +225,10 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
     let moved: number | undefined;
     for (let index = first; index < end; index += 1) {
       const entry = before[index];
-      const now = events[index]?.id === entry?.id ? index : events.findIndex((other) => other.id === entry?.id);
+      const now =
+        events[index]?.id === entry?.id
+          ? index
+          : events.findIndex((other) => other.id === entry?.id);
       if (now < 0) {
         continue;
       }
@@ -238,7 +321,9 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
 
   // A press outside the words of a message lets go of text that was selected, which the rows that cannot be selected would otherwise keep, and every later press would end.
   const onMouseDown = (event: MouseEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Element && event.target.closest('[data-ov-selectable]') !== null)) {
+    if (!(
+      event.target instanceof Element && event.target.closest('[data-ov-selectable]') !== null
+    )) {
       window.getSelection()?.removeAllRanges();
     }
   };
@@ -246,7 +331,11 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     // A press that ends a selection of text is that, and chooses nothing.
     const selection = window.getSelection();
-    if (selection !== null && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) {
+    if (
+      selection !== null &&
+      !selection.isCollapsed &&
+      event.currentTarget.contains(selection.anchorNode)
+    ) {
       return;
     }
 
@@ -263,10 +352,19 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
   const windowed = () => {
     const nodes: ReactNode[] = [];
     let edge = 0;
-    const space = (key: string, height: number) => <div key={key} className={styles.space} aria-hidden="true" style={{ '--_height': `${String(height)}px` }} />;
+    const space = (key: string, height: number) => (
+      <div
+        key={key}
+        className={styles.space}
+        aria-hidden="true"
+        style={{ '--_height': `${String(height)}px` }}
+      />
+    );
     let items = virtual.items;
     if (active >= 0 && !items.some((item) => item.index === active)) {
-      items = [...items, { index: active, start: active * ROW, size: ROW }].sort((a, b) => a.index - b.index);
+      items = [...items, { index: active, start: active * ROW, size: ROW }].sort(
+        (a, b) => a.index - b.index,
+      );
     }
 
     for (const item of items) {
@@ -281,7 +379,19 @@ export function EventList({ 'aria-label': label, events, timeZone, onSelect, sel
 
       edge = item.start + item.size;
       const selected = choosable ? entry.id === selectedId : undefined;
-      nodes.push(<Row key={entry.id} entry={entry} id={`${uid}-${String(item.index)}`} index={item.index} size={count} active={item.index === active} selected={selected} zone={zone} measure={virtual.measure} />);
+      nodes.push(
+        <Row
+          key={entry.id}
+          entry={entry}
+          id={`${uid}-${String(item.index)}`}
+          index={item.index}
+          size={count}
+          active={item.index === active}
+          selected={selected}
+          zone={zone}
+          measure={virtual.measure}
+        />,
+      );
     }
 
     nodes.push(space('after', Math.max(0, virtual.totalSize - edge)));

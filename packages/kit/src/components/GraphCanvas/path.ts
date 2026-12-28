@@ -90,27 +90,46 @@ function curvature(a: GraphPoint, b: GraphPoint, c: GraphPoint): number {
   return Math.hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
 }
 
-function flatten(start: GraphPoint, end: GraphPoint, first: GraphPoint, second: GraphPoint | undefined, append: (p: GraphPoint) => void): void {
-  const bound = second === undefined ? curvature(start, first, end) : 3 * Math.max(curvature(start, first, second), curvature(first, second, end));
+function flatten(
+  start: GraphPoint,
+  end: GraphPoint,
+  first: GraphPoint,
+  second: GraphPoint | undefined,
+  append: (p: GraphPoint) => void,
+): void {
+  const bound =
+    second === undefined
+      ? curvature(start, first, end)
+      : 3 * Math.max(curvature(start, first, second), curvature(first, second, end));
   const steps = Math.min(512, 2 * Math.ceil(Math.sqrt(bound) / 2));
   for (let i = 1; i < steps; i += 1) {
     const t = i / steps;
     const u = 1 - t;
     if (second === undefined) {
-      append({ x: u * u * start.x + 2 * u * t * first.x + t * t * end.x, y: u * u * start.y + 2 * u * t * first.y + t * t * end.y });
+      append({
+        x: u * u * start.x + 2 * u * t * first.x + t * t * end.x,
+        y: u * u * start.y + 2 * u * t * first.y + t * t * end.y,
+      });
     } else {
       const a = u * u * u;
       const b = 3 * u * u * t;
       const c = 3 * u * t * t;
       const d = t * t * t;
-      append({ x: a * start.x + b * first.x + c * second.x + d * end.x, y: a * start.y + b * first.y + c * second.y + d * end.y });
+      append({
+        x: a * start.x + b * first.x + c * second.x + d * end.x,
+        y: a * start.y + b * first.y + c * second.y + d * end.y,
+      });
     }
   }
 }
 
 // The route, not a scene or a frame, owns its samples. Labels and the hit index reuse
 // them even when only some lines were routed again. Straight lines need no cache.
-type Measurement = { readonly points: readonly GraphPoint[]; readonly distances: readonly number[]; data?: string };
+type Measurement = {
+  readonly points: readonly GraphPoint[];
+  readonly distances: readonly number[];
+  data?: string;
+};
 const measurements = new WeakMap<GraphScenePath, Measurement>();
 
 function measure(path: GraphScenePath): Measurement {
@@ -204,8 +223,15 @@ export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
       return between(start, end, 0.5);
     }
 
-    if (path.kind === 'curve' && ((centredX && start.y === end.y && first.y === second.y) || (centredY && start.x === end.x && first.x === second.x))) {
-      return { x: (start.x + end.x + 3 * (first.x + second.x)) / 8, y: (start.y + end.y + 3 * (first.y + second.y)) / 8 };
+    if (
+      path.kind === 'curve' &&
+      ((centredX && start.y === end.y && first.y === second.y) ||
+        (centredY && start.x === end.x && first.x === second.x))
+    ) {
+      return {
+        x: (start.x + end.x + 3 * (first.x + second.x)) / 8,
+        y: (start.y + end.y + 3 * (first.y + second.y)) / 8,
+      };
     }
   }
 
@@ -231,7 +257,9 @@ export function pathPoint(path: GraphScenePath, share: number): GraphPoint {
 }
 
 /** Orient the arrow by the last leg or cubic tangent, skipping coincident controls at the tip. */
-export function pathArrow({ points }: GraphScenePath): readonly [GraphPoint, GraphPoint, GraphPoint] {
+export function pathArrow({
+  points,
+}: GraphScenePath): readonly [GraphPoint, GraphPoint, GraphPoint] {
   const tip = points[points.length - 1] ?? ORIGIN;
   for (let i = points.length - 2; i >= 0; i -= 1) {
     const previous = points[i]!;
@@ -243,7 +271,11 @@ export function pathArrow({ points }: GraphScenePath): readonly [GraphPoint, Gra
       const uy = dy / length;
       const x = tip.x - ux * ARROW_LENGTH;
       const y = tip.y - uy * ARROW_LENGTH;
-      return [tip, { x: x - uy * ARROW_HALF_WIDTH, y: y + ux * ARROW_HALF_WIDTH }, { x: x + uy * ARROW_HALF_WIDTH, y: y - ux * ARROW_HALF_WIDTH }];
+      return [
+        tip,
+        { x: x - uy * ARROW_HALF_WIDTH, y: y + ux * ARROW_HALF_WIDTH },
+        { x: x + uy * ARROW_HALF_WIDTH, y: y - ux * ARROW_HALF_WIDTH },
+      ];
     }
   }
 

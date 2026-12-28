@@ -241,7 +241,23 @@
     z-index: 1;
   }
 
-  :where(.row > [data-ov-action='link'] > * :is(a, button, input, select, textarea, label, summary, [role='button'], [tabindex], [contenteditable]):not([data-ov-stretch])) {
+  :where(
+    .row
+      > [data-ov-action='link']
+      > *
+      :is(
+        a,
+        button,
+        input,
+        select,
+        textarea,
+        label,
+        summary,
+        [role='button'],
+        [tabindex],
+        [contenteditable]
+      ):not([data-ov-stretch])
+  ) {
     position: relative;
     z-index: 1;
   }

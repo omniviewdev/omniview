@@ -13,7 +13,13 @@ import {
   type SchemaFormObject,
   type SchemaFormValue,
 } from './draft';
-import { SCHEMA_FORM_BUDGETS, admitModel, type FormModel, type SchemaFormBudgets, type SchemaFormField } from './model';
+import {
+  SCHEMA_FORM_BUDGETS,
+  admitModel,
+  type FormModel,
+  type SchemaFormBudgets,
+  type SchemaFormField,
+} from './model';
 
 const model = (fields: unknown, budgets?: SchemaFormBudgets, additional?: unknown): FormModel => {
   const result = admitModel(fields, budgets, additional);
@@ -51,7 +57,10 @@ const draftRefusal = (value: unknown, budgets?: SchemaFormBudgets): string => {
   return result.refusal;
 };
 
-const small = (over: Partial<SchemaFormBudgets>): SchemaFormBudgets => ({ ...SCHEMA_FORM_BUDGETS, ...over });
+const small = (over: Partial<SchemaFormBudgets>): SchemaFormBudgets => ({
+  ...SCHEMA_FORM_BUDGETS,
+  ...over,
+});
 
 const SENTINEL = 'sk-live-7f3a9c2e41-SENTINEL';
 
@@ -80,7 +89,15 @@ describe('admitModel', () => {
   });
 
   it('never keeps the default of a write-only field', () => {
-    const read = model([{ name: 'token', types: ['string'], writeOnly: true, default: SENTINEL, description: 'A token.' }]);
+    const read = model([
+      {
+        name: 'token',
+        types: ['string'],
+        writeOnly: true,
+        default: SENTINEL,
+        description: 'A token.',
+      },
+    ]);
     expect(read.nodes[0]?.control).toBe('secret');
     expect(read.nodes[0]?.placeholder).toBeUndefined();
     expect(JSON.stringify(read)).not.toContain(SENTINEL);
@@ -88,8 +105,20 @@ describe('admitModel', () => {
 
   it('does not draw a read-only field, nor read what is under it', () => {
     const trap = vi.fn(() => []);
-    const hidden = Object.defineProperty({ name: 'internal', types: ['object'], readOnly: true }, 'children', { get: trap, enumerable: true });
-    const read = model([{ name: 'a', types: ['string'] }, hidden, { name: 'b', types: ['object'], children: [{ name: 'c', types: ['string'], readOnly: true }] }]);
+    const hidden = Object.defineProperty(
+      { name: 'internal', types: ['object'], readOnly: true },
+      'children',
+      { get: trap, enumerable: true },
+    );
+    const read = model([
+      { name: 'a', types: ['string'] },
+      hidden,
+      {
+        name: 'b',
+        types: ['object'],
+        children: [{ name: 'c', types: ['string'], readOnly: true }],
+      },
+    ]);
     expect(trap).not.toHaveBeenCalled();
     // `b` holds nothing that can be drawn, so it is not drawn either.
     expect(read.nodes.map((node) => node.name)).toEqual(['a']);
@@ -97,13 +126,20 @@ describe('admitModel', () => {
 
   it('refuses a getter and never runs it', () => {
     const run = vi.fn(() => 'string');
-    const field = Object.defineProperty({ name: 'a' }, 'types', { get: () => [run()], enumerable: true });
+    const field = Object.defineProperty({ name: 'a' }, 'types', {
+      get: () => [run()],
+      enumerable: true,
+    });
     expect(refusal([field])).toContain('getter');
     expect(run).not.toHaveBeenCalled();
   });
 
   it('reads own members only, never an inherited one', () => {
-    const inherited = Object.create({ label: 'From the prototype', required: true, readOnly: true }) as Record<string, unknown>;
+    const inherited = Object.create({
+      label: 'From the prototype',
+      required: true,
+      readOnly: true,
+    }) as Record<string, unknown>;
     inherited.name = 'a';
     inherited.types = ['string'];
     const [node] = model([inherited]).nodes;
@@ -112,28 +148,65 @@ describe('admitModel', () => {
   });
 
   it('refuses a Proxy whose trap throws', () => {
-    const proxy = new Proxy({ name: 'a' }, {
-      getOwnPropertyDescriptor() {
-        throw new Error('trap');
+    const proxy = new Proxy(
+      { name: 'a' },
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('trap');
+        },
       },
-    });
+    );
     expect(refusal([proxy])).toContain('could not be read');
   });
 
   it.each([
     ['a name twice', [{ name: 'a' }, { name: 'a' }], 'twice'],
     ['no name', [{ types: ['string'] }], 'no name'],
-    ['read-only and write-only', [{ name: 'a', readOnly: true, writeOnly: true }], 'both read-only and write-only'],
-    ['conditional with no condition', [{ name: 'a', applicability: 'conditional' }], 'names no condition'],
-    ['conditions on an unconditional field', [{ name: 'a', conditions: [{ when: [{ path: ['b'], present: true }] }] }], 'is not conditional'],
-    ['a condition with no test', [{ name: 'a', applicability: 'conditional', conditions: [{ when: [] }] }], 'no tests'],
-    ['a test that says both words', [{ name: 'a', applicability: 'conditional', conditions: [{ when: [{ path: ['b'], present: true, equals: [1] }] }] }], 'exactly one'],
-    ['a choice of the wrong type', [{ name: 'a', types: ['integer'], enum: ['x'] }], 'not of the field'],
+    [
+      'read-only and write-only',
+      [{ name: 'a', readOnly: true, writeOnly: true }],
+      'both read-only and write-only',
+    ],
+    [
+      'conditional with no condition',
+      [{ name: 'a', applicability: 'conditional' }],
+      'names no condition',
+    ],
+    [
+      'conditions on an unconditional field',
+      [{ name: 'a', conditions: [{ when: [{ path: ['b'], present: true }] }] }],
+      'is not conditional',
+    ],
+    [
+      'a condition with no test',
+      [{ name: 'a', applicability: 'conditional', conditions: [{ when: [] }] }],
+      'no tests',
+    ],
+    [
+      'a test that says both words',
+      [
+        {
+          name: 'a',
+          applicability: 'conditional',
+          conditions: [{ when: [{ path: ['b'], present: true, equals: [1] }] }],
+        },
+      ],
+      'exactly one',
+    ],
+    [
+      'a choice of the wrong type',
+      [{ name: 'a', types: ['integer'], enum: ['x'] }],
+      'not of the field',
+    ],
     ['an empty enum', [{ name: 'a', enum: [] }], 'empty'],
     ['an object default', [{ name: 'a', types: ['string'], default: { x: 1 } }], 'must be text'],
     ['a type that is no type', [{ name: 'a', types: ['text'] }], 'no type'],
     ['members and elements', [{ name: 'a', children: [], items: {} }], 'both members and elements'],
-    ['members on a string', [{ name: 'a', types: ['string'], children: [{ name: 'b' }] }], 'not an object'],
+    [
+      'members on a string',
+      [{ name: 'a', types: ['string'], children: [{ name: 'b' }] }],
+      'not an object',
+    ],
     ['a field that is not an object', ['a'], 'must be an object'],
     ['fields that are not a list', { name: 'a' }, 'must be a list'],
     ['a list with a gap', [, { name: 'a' }], 'gap'],
@@ -143,19 +216,33 @@ describe('admitModel', () => {
   });
 
   it('refuses a model over a budget whole, level by level and without recursion', () => {
-    expect(refusal([{ name: 'a' }, { name: 'b' }, { name: 'c' }], small({ fields: 2 }))).toContain('more than 2');
+    expect(refusal([{ name: 'a' }, { name: 'b' }, { name: 'c' }], small({ fields: 2 }))).toContain(
+      'more than 2',
+    );
     let nested: SchemaFormField = { name: 'leaf', types: ['string'] };
     for (let depth = 0; depth < 20_000; depth += 1) {
       nested = { name: 'n', types: ['object'], children: [nested] };
     }
 
     expect(refusal([nested])).toContain('levels deep');
-    expect(refusal([{ name: 'a', enum: ['x', 'y', 'z'] }], small({ choices: 2 }))).toContain('more than 2');
-    expect(refusal([{ name: 'a', label: 'long text' }], small({ text: 3 }))).toContain('characters of text');
+    expect(refusal([{ name: 'a', enum: ['x', 'y', 'z'] }], small({ choices: 2 }))).toContain(
+      'more than 2',
+    );
+    expect(refusal([{ name: 'a', label: 'long text' }], small({ text: 3 }))).toContain(
+      'characters of text',
+    );
   });
 
   it('draws a control and bidi formatting character in a name as its escape', () => {
-    const [node] = model([{ name: 'a', label: 'Admin\u202Eenabled\u0000', description: 'x\u2066y', types: ['string'], enum: ['p\u202Eq'] }]).nodes;
+    const [node] = model([
+      {
+        name: 'a',
+        label: 'Admin\u202Eenabled\u0000',
+        description: 'x\u2066y',
+        types: ['string'],
+        enum: ['p\u202Eq'],
+      },
+    ]).nodes;
     expect(node?.label).toBe('Admin\\u202Eenabled\\u0000');
     expect(node?.description).toBe('x\\u2066y');
     expect(node?.choices?.[0]?.label).toBe('p\\u202Eq');
@@ -188,21 +275,37 @@ describe('admitModel', () => {
       ['any', 'json', undefined],
     ]);
     expect(model([], undefined, {}).extra?.control).toBe('json');
-    expect(refusal([{ name: 'm', types: ['object'], additional: { types: ['object'], children: [{ name: 'x', types: ['string'] }] } }])).toContain('one value');
+    expect(
+      refusal([
+        {
+          name: 'm',
+          types: ['object'],
+          additional: { types: ['object'], children: [{ name: 'x', types: ['string'] }] },
+        },
+      ]),
+    ).toContain('one value');
   });
 
   it('does not draw a list whose elements cannot be changed', () => {
-    expect(model([{ name: 'l', types: ['array'], items: { types: ['string'], readOnly: true } }]).nodes).toEqual([]);
+    expect(
+      model([{ name: 'l', types: ['array'], items: { types: ['string'], readOnly: true } }]).nodes,
+    ).toEqual([]);
   });
 
   it('reads each descriptor of a list once, and refuses a list whose trap throws or that was revoked', () => {
     const reads = new Map<PropertyKey, number>();
-    const fields = new Proxy([{ name: 'a', types: ['string'] }, { name: 'b', types: ['string'] }], {
-      getOwnPropertyDescriptor: (target, key) => {
-        reads.set(key, (reads.get(key) ?? 0) + 1);
-        return Reflect.getOwnPropertyDescriptor(target, key);
+    const fields = new Proxy(
+      [
+        { name: 'a', types: ['string'] },
+        { name: 'b', types: ['string'] },
+      ],
+      {
+        getOwnPropertyDescriptor: (target, key) => {
+          reads.set(key, (reads.get(key) ?? 0) + 1);
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
       },
-    });
+    );
     model(fields);
     expect(Object.fromEntries(reads)).toEqual({ length: 1, 0: 1, 1: 1 });
     const throwing = new Proxy([{ name: 'a', types: ['string'] }], {
@@ -233,7 +336,15 @@ describe('admitModel', () => {
         ],
       },
       { name: 'tokens', types: ['array'], items: { types: ['string'], writeOnly: true } },
-      { name: 'creds', types: ['array'], items: { types: ['object'], writeOnly: true, children: [{ name: 'key', types: ['string'] }] } },
+      {
+        name: 'creds',
+        types: ['array'],
+        items: {
+          types: ['object'],
+          writeOnly: true,
+          children: [{ name: 'key', types: ['string'] }],
+        },
+      },
     ]);
     const [auth, tokens, creds] = read.nodes;
     expect(auth?.kids.map((kid) => [kid.name, kid.control, kid.secret])).toEqual([
@@ -242,20 +353,26 @@ describe('admitModel', () => {
       ['keys', 'unsupported', true],
     ]);
     // A list whose element is a secret is not edited, and is a secret itself: an error under it is not drawn as written.
-    expect([tokens?.control, tokens?.secret, tokens?.item]).toEqual(['unsupported', true, undefined]);
+    expect([tokens?.control, tokens?.secret, tokens?.item]).toEqual([
+      'unsupported',
+      true,
+      undefined,
+    ]);
     expect([creds?.control, creds?.secret, creds?.item]).toEqual(['unsupported', true, undefined]);
     expect(JSON.stringify(read)).not.toContain(SENTINEL);
   });
 
   it('keeps the model it made frozen', () => {
-    const read = model([{ name: 'a', types: ['object'], children: [{ name: 'b', types: ['string'] }] }]);
+    const read = model([
+      { name: 'a', types: ['object'], children: [{ name: 'b', types: ['string'] }] },
+    ]);
     expect(Object.isFrozen(read.nodes[0])).toBe(true);
     expect(Object.isFrozen(read.nodes[0]?.kids)).toBe(true);
   });
 });
 
 describe('admitDraft', () => {
-  it('is a frozen copy: later changes to the caller\'s object do not reach it', () => {
+  it("is a frozen copy: later changes to the caller's object do not reach it", () => {
     const source = { a: { b: [1, 2] }, c: 'x' };
     const copy = draft(source);
     expect(copy).not.toBe(source);
@@ -268,7 +385,10 @@ describe('admitDraft', () => {
   });
 
   it('keeps the members no field describes', () => {
-    expect(draft({ known: 1, other: { deep: [true, null] } })).toEqual({ known: 1, other: { deep: [true, null] } });
+    expect(draft({ known: 1, other: { deep: [true, null] } })).toEqual({
+      known: 1,
+      other: { deep: [true, null] },
+    });
   });
 
   it('hands back a draft the form made as it is, so a change is not read again', () => {
@@ -332,7 +452,9 @@ describe('admitDraft', () => {
 
   it('refuses a draft over a budget whole, level by level and without recursion', () => {
     expect(draftRefusal({ a: 1, b: 2, c: 3 }, small({ nodes: 3 }))).toContain('more than 3 values');
-    expect(draftRefusal({ a: 'long text' }, small({ valueText: 4 }))).toContain('characters of text');
+    expect(draftRefusal({ a: 'long text' }, small({ valueText: 4 }))).toContain(
+      'characters of text',
+    );
     let nested: Record<string, unknown> = {};
     for (let depth = 0; depth < 20_000; depth += 1) {
       nested = { n: nested };
@@ -342,21 +464,32 @@ describe('admitDraft', () => {
   });
 
   it('refuses a Proxy whose trap throws', () => {
-    const proxy = new Proxy({ a: 1 }, {
-      ownKeys() {
-        throw new Error('trap');
+    const proxy = new Proxy(
+      { a: 1 },
+      {
+        ownKeys() {
+          throw new Error('trap');
+        },
       },
-    });
+    );
     expect(draftRefusal({ p: proxy })).toContain('could not be read');
   });
 });
 
 describe('change', () => {
-  const start = draft({ spec: { replicas: 1, image: 'x' }, other: { keep: true }, list: [1, 2, 3] });
+  const start = draft({
+    spec: { replicas: 1, image: 'x' },
+    other: { keep: true },
+    list: [1, 2, 3],
+  });
 
   it('copies only what lies on the path', () => {
     const next = change(start, ['spec', 'replicas'], 2);
-    expect(next).toEqual({ spec: { replicas: 2, image: 'x' }, other: { keep: true }, list: [1, 2, 3] });
+    expect(next).toEqual({
+      spec: { replicas: 2, image: 'x' },
+      other: { keep: true },
+      list: [1, 2, 3],
+    });
     expect(next.other).toBe(start.other);
     expect(next.list).toBe(start.list);
     expect(next.spec).not.toBe(start.spec);
@@ -374,8 +507,15 @@ describe('change', () => {
   });
 
   it('removes a member, and the object it leaves empty, but never the top', () => {
-    expect(change(start, ['spec', 'replicas'], REMOVE)).toEqual({ spec: { image: 'x' }, other: { keep: true }, list: [1, 2, 3] });
-    expect(change(start, ['other', 'keep'], REMOVE)).toEqual({ spec: { replicas: 1, image: 'x' }, list: [1, 2, 3] });
+    expect(change(start, ['spec', 'replicas'], REMOVE)).toEqual({
+      spec: { image: 'x' },
+      other: { keep: true },
+      list: [1, 2, 3],
+    });
+    expect(change(start, ['other', 'keep'], REMOVE)).toEqual({
+      spec: { replicas: 1, image: 'x' },
+      list: [1, 2, 3],
+    });
     expect(change(draft({ only: { one: 1 } }), ['only', 'one'], REMOVE)).toEqual({});
   });
 
@@ -385,7 +525,9 @@ describe('change', () => {
   });
 
   it('keeps an element of a list whose last member is removed: only an object member is taken with it', () => {
-    expect(change(draft({ list: [{ only: 1 }], g: { only: 1 } }), ['list', 0, 'only'], REMOVE)).toEqual({ list: [{}], g: { only: 1 } });
+    expect(
+      change(draft({ list: [{ only: 1 }], g: { only: 1 } }), ['list', 0, 'only'], REMOVE),
+    ).toEqual({ list: [{}], g: { only: 1 } });
   });
 
   it('changes, adds and removes an element of a list', () => {
@@ -415,19 +557,41 @@ describe('readAt', () => {
 describe('applicability', () => {
   const read = model([
     { name: 'mode', types: ['string'], enum: ['plain', 'tls'] },
-    { name: 'cert', types: ['string'], applicability: 'conditional', conditions: [{ when: [{ path: ['mode'], equals: ['tls'] }] }] },
-    { name: 'either', types: ['string'], applicability: 'conditional', conditions: [{ when: [{ path: ['mode'], equals: ['plain'] }, { path: ['cert'], present: false }] }, { when: [{ path: ['cert'], present: true }] }] },
+    {
+      name: 'cert',
+      types: ['string'],
+      applicability: 'conditional',
+      conditions: [{ when: [{ path: ['mode'], equals: ['tls'] }] }],
+    },
+    {
+      name: 'either',
+      types: ['string'],
+      applicability: 'conditional',
+      conditions: [
+        {
+          when: [
+            { path: ['mode'], equals: ['plain'] },
+            { path: ['cert'], present: false },
+          ],
+        },
+        { when: [{ path: ['cert'], present: true }] },
+      ],
+    },
   ]);
   const [, cert, either] = read.nodes;
 
   it('holds while a condition holds: any condition, every test of it', () => {
-    expect([applies(cert!, draft({ mode: 'tls' })), applies(cert!, draft({ mode: 'plain' })), applies(cert!, draft({}))]).toEqual([true, false, false]);
-    expect([applies(either!, draft({ mode: 'plain' })), applies(either!, draft({ mode: 'plain', cert: 'x' })), applies(either!, draft({ mode: 'tls', cert: 'x' })), applies(either!, draft({ mode: 'tls' }))]).toEqual([
-      true,
-      true,
-      true,
-      false,
-    ]);
+    expect([
+      applies(cert!, draft({ mode: 'tls' })),
+      applies(cert!, draft({ mode: 'plain' })),
+      applies(cert!, draft({})),
+    ]).toEqual([true, false, false]);
+    expect([
+      applies(either!, draft({ mode: 'plain' })),
+      applies(either!, draft({ mode: 'plain', cert: 'x' })),
+      applies(either!, draft({ mode: 'tls', cert: 'x' })),
+      applies(either!, draft({ mode: 'tls' })),
+    ]).toEqual([true, true, true, false]);
   });
 
   it('says in one key which fields changed shape, and who is hidden', () => {
@@ -479,26 +643,67 @@ describe('problemsOf', () => {
   const read = model([
     { name: 'name', types: ['string'], required: true },
     { name: 'opt', types: ['string'] },
-    { name: 'group', types: ['object'], children: [{ name: 'need', types: ['string'], required: true }] },
-    { name: 'list', types: ['array'], items: { types: ['object'], children: [{ name: 'port', types: ['integer'], required: true }] } },
-    { name: 'tls', types: ['string'], required: true, applicability: 'conditional', conditions: [{ when: [{ path: ['opt'], equals: ['yes'] }] }] },
+    {
+      name: 'group',
+      types: ['object'],
+      children: [{ name: 'need', types: ['string'], required: true }],
+    },
+    {
+      name: 'list',
+      types: ['array'],
+      items: {
+        types: ['object'],
+        children: [{ name: 'port', types: ['integer'], required: true }],
+      },
+    },
+    {
+      name: 'tls',
+      types: ['string'],
+      required: true,
+      applicability: 'conditional',
+      conditions: [{ when: [{ path: ['opt'], equals: ['yes'] }] }],
+    },
   ]);
   const none = new Set<number>();
   const hidden = hiddenOf(read, '0');
 
   it('asks nothing before a submit was tried, except the number text that is not one, and only of a field that is drawn', () => {
     expect([...problemsOf(read, draft({}), none, new Map(), false)]).toEqual([]);
-    expect([...problemsOf(read, draft({}), none, new Map([['/opt', { text: 'x', message: 'Enter a number.' }]]), false)]).toEqual([['/opt', 'Enter a number.']]);
-    expect([...problemsOf(read, draft({}), hidden, new Map([['/tls', { text: 'x', message: 'Enter a number.' }]]), true)]).toEqual([['/name', 'Required.']]);
+    expect([
+      ...problemsOf(
+        read,
+        draft({}),
+        none,
+        new Map([['/opt', { text: 'x', message: 'Enter a number.' }]]),
+        false,
+      ),
+    ]).toEqual([['/opt', 'Enter a number.']]);
+    expect([
+      ...problemsOf(
+        read,
+        draft({}),
+        hidden,
+        new Map([['/tls', { text: 'x', message: 'Enter a number.' }]]),
+        true,
+      ),
+    ]).toEqual([['/name', 'Required.']]);
   });
 
   it('asks for a required field that is not there, and for no other', () => {
     expect([...problemsOf(read, draft({ name: 'x' }), hidden, new Map(), true)]).toEqual([]);
-    expect([...problemsOf(read, draft({}), hidden, new Map(), true)]).toEqual([['/name', 'Required.']]);
+    expect([...problemsOf(read, draft({}), hidden, new Map(), true)]).toEqual([
+      ['/name', 'Required.'],
+    ]);
   });
 
   it('asks a required field of an object only once the object is started, and each element of a list', () => {
-    const found = problemsOf(read, draft({ name: 'x', group: { other: 1 }, list: [{ port: 1 }, {}] }), hidden, new Map(), true);
+    const found = problemsOf(
+      read,
+      draft({ name: 'x', group: { other: 1 }, list: [{ port: 1 }, {}] }),
+      hidden,
+      new Map(),
+      true,
+    );
     expect([...found].sort()).toEqual([
       ['/group/need', 'Required.'],
       ['/list/1/port', 'Required.'],
@@ -507,23 +712,33 @@ describe('problemsOf', () => {
 
   it('does not ask a field that does not apply', () => {
     expect(problemsOf(read, draft({ name: 'x' }), hidden, new Map(), true).has('/tls')).toBe(false);
-    expect(problemsOf(read, draft({ name: 'x', opt: 'yes' }), none, new Map(), true).get('/tls')).toBe('Required.');
+    expect(
+      problemsOf(read, draft({ name: 'x', opt: 'yes' }), none, new Map(), true).get('/tls'),
+    ).toBe('Required.');
   });
 });
 
 describe('admitErrors', () => {
   it('reads the sentences once, each as one line with its escapes', () => {
     const { byPointer, omitted } = admitErrors({ '/a': 'Bad.\nWorse.', '/b': 'x\u202Ey' });
-    expect([...byPointer]).toEqual([['/a', 'Bad. ↵ Worse.'], ['/b', 'x\\u202Ey']]);
+    expect([...byPointer]).toEqual([
+      ['/a', 'Bad. ↵ Worse.'],
+      ['/b', 'x\\u202Ey'],
+    ]);
     expect(omitted).toBe(0);
   });
 
   it('counts what it does not keep: a getter that is never run, a value that is not text, what is over the budget', () => {
     const run = vi.fn(() => 'run');
-    const source = Object.defineProperty({ '/a': 'ok', '/b': 4 }, '/c', { get: run, enumerable: true });
+    const source = Object.defineProperty({ '/a': 'ok', '/b': 4 }, '/c', {
+      get: run,
+      enumerable: true,
+    });
     expect(admitErrors(source).omitted).toBe(2);
     expect(run).not.toHaveBeenCalled();
-    expect(admitErrors({ '/a': '1', '/b': '2', '/c': '3' }, small({ errors: 2 }))).toMatchObject({ omitted: 1 });
+    expect(admitErrors({ '/a': '1', '/b': '2', '/c': '3' }, small({ errors: 2 }))).toMatchObject({
+      omitted: 1,
+    });
     expect(admitErrors(['not', 'a map']).omitted).toBe(1);
   });
 

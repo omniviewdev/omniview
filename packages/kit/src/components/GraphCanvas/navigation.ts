@@ -11,7 +11,11 @@ export type GraphDirection = 'up' | 'down' | 'left' | 'right';
  * with the least `ahead + 2 * aside` wins, so a node straight ahead beats one that is nearer but off to the side. When nothing is in the cone, any node that is ahead counts. Of equal ones the first in reading order wins.
  * Nothing is returned when no node is ahead at all.
  */
-export function nodeInDirection(layout: GraphLayout, fromId: string, direction: GraphDirection): string | undefined {
+export function nodeInDirection(
+  layout: GraphLayout,
+  fromId: string,
+  direction: GraphDirection,
+): string | undefined {
   const from = layout.byId.get(fromId);
   if (from === undefined) {
     return undefined;
@@ -27,7 +31,8 @@ export function nodeInDirection(layout: GraphLayout, fromId: string, direction: 
 
       const dx = node.x - from.x;
       const dy = node.y - from.y;
-      const ahead = direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
+      const ahead =
+        direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
       const aside = Math.abs(direction === 'right' || direction === 'left' ? dy : dx);
       if (ahead <= 0.5 || (cone && aside > 2 * ahead)) {
         continue;
@@ -49,7 +54,11 @@ export function nodeInDirection(layout: GraphLayout, fromId: string, direction: 
 }
 
 /** The nodes a node is connected to, each once, in the order the list view gives them: reading order of the layout. */
-export function neighboursOf(model: GraphModel, layout: GraphLayout, id: string): readonly string[] {
+export function neighboursOf(
+  model: GraphModel,
+  layout: GraphLayout,
+  id: string,
+): readonly string[] {
   const rank = new Map(layout.nodes.map((node, index) => [node.id, index] as const));
   const others = new Set<string>();
   for (const edge of model.outgoing.get(id) ?? []) {
@@ -60,11 +69,17 @@ export function neighboursOf(model: GraphModel, layout: GraphLayout, id: string)
     others.add(edge.from);
   }
 
-  return [...others].filter((other) => rank.has(other)).sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0));
+  return [...others]
+    .filter((other) => rank.has(other))
+    .sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0));
 }
 
 /** The next (`1`) or previous (`-1`) of `list` after `current`, round the ends. When `current` is not in the list, the first or the last. Nothing for an empty list. */
-export function stepThrough(list: readonly string[], current: string | undefined, delta: 1 | -1): string | undefined {
+export function stepThrough(
+  list: readonly string[],
+  current: string | undefined,
+  delta: 1 | -1,
+): string | undefined {
   if (list.length === 0) {
     return undefined;
   }

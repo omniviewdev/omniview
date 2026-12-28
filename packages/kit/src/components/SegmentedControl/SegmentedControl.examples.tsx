@@ -32,12 +32,25 @@ const iconOnly: ReadonlyArray<SegmentedOption<View>> = [
 const oneUnavailable: ReadonlyArray<SegmentedOption<View>> = [
   { value: 'table', label: 'Table', icon: 'table' },
   { value: 'cards', label: 'Cards', icon: 'layout-grid' },
-  { value: 'list', label: 'List', icon: 'layout-list', disabledReason: 'The list view is not available for this collection.' },
+  {
+    value: 'list',
+    label: 'List',
+    icon: 'layout-list',
+    disabledReason: 'The list view is not available for this collection.',
+  },
 ];
 
-function Stateful({ options, initial = 'table' }: { readonly options: ReadonlyArray<SegmentedOption<View>>; readonly initial?: View }) {
+function Stateful({
+  options,
+  initial = 'table',
+}: {
+  readonly options: ReadonlyArray<SegmentedOption<View>>;
+  readonly initial?: View;
+}) {
   const [view, setView] = useState<View>(initial);
-  return <SegmentedControl label="View as" options={options} value={view} onValueChange={setView} />;
+  return (
+    <SegmentedControl label="View as" options={options} value={view} onValueChange={setView} />
+  );
 }
 
 /** Text only: one Tab stop; the arrows move and choose, Home and End go to the ends. */

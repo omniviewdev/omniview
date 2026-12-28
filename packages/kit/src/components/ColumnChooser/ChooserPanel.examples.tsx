@@ -9,7 +9,10 @@ const ACTIONS: readonly ColumnChooserColumn[] = [
 
 /** `chosen`: a list of what a person added, in their order whatever its group, with a limit. */
 export const Added = () => {
-  const [layout, setLayout] = useState<DataTableLayout>({ order: ['history', 'logs', 'shell'], hidden: ['shell'] });
+  const [layout, setLayout] = useState<DataTableLayout>({
+    order: ['history', 'logs', 'shell'],
+    hidden: ['shell'],
+  });
   return (
     <ChooserPanel
       label="Row buttons"

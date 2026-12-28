@@ -7,7 +7,16 @@ describe('isChipTone', () => {
       expect(isChipTone(tone), tone).toBe(true);
     }
 
-    for (const name of ['', 'Success', 'danger', 'purple', 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    for (const name of [
+      '',
+      'Success',
+      'danger',
+      'purple',
+      'constructor',
+      'toString',
+      '__proto__',
+      'hasOwnProperty',
+    ]) {
       expect(isChipTone(name), name).toBe(false);
     }
   });

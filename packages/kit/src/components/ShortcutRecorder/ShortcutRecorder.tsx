@@ -1,6 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { chordFromKeyPress, chordHasModifier, keyboardPlatform, type KeyboardPlatform } from '../../shared/keys';
+import {
+  chordFromKeyPress,
+  chordHasModifier,
+  keyboardPlatform,
+  type KeyboardPlatform,
+} from '../../shared/keys';
 import { Button } from '../Button';
 import faceStyles from '../FormControl/control.module.css';
 import { KeyHint } from '../KeyHint';
@@ -31,13 +36,27 @@ const MODIFIER_ALONE = /^(?:Alt|Control|Meta|Shift|AltGraph|OS)$/;
  * @category Inputs
  * @icon key-round
  */
-export function ShortcutRecorder({ label, value, onCommit, onCancel, validate, platform, mode = 'record', ...rest }: ShortcutRecorderProps) {
+export function ShortcutRecorder({
+  label,
+  value,
+  onCommit,
+  onCancel,
+  validate,
+  platform,
+  mode = 'record',
+  ...rest
+}: ShortcutRecorderProps) {
   const written = platform ?? keyboardPlatform();
   const find = mode === 'find';
   const [draft, setDraft] = useState(value);
   const field = useRef<HTMLDivElement>(null);
   const messageId = useId();
-  const reason = draft === undefined || find ? undefined : chordHasModifier(draft) ? validate?.(draft) : NEEDS_MODIFIER;
+  const reason =
+    draft === undefined || find
+      ? undefined
+      : chordHasModifier(draft)
+        ? validate?.(draft)
+        : NEEDS_MODIFIER;
 
   useEffect(() => {
     field.current?.focus();
@@ -55,7 +74,13 @@ export function ShortcutRecorder({ label, value, onCommit, onCancel, validate, p
       return;
     }
 
-    if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    if (
+      event.key === 'Escape' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
       onCancel?.();
       return;
     }
@@ -84,9 +109,17 @@ export function ShortcutRecorder({ label, value, onCommit, onCancel, validate, p
         tabIndex={0}
         onKeyDown={capture}
       >
-        {draft === undefined ? <span className={styles.placeholder}>Press keys</span> : <KeyHint keys={draft} platform={written} variant="caps" />}
+        {draft === undefined ? (
+          <span className={styles.placeholder}>Press keys</span>
+        ) : (
+          <KeyHint keys={draft} platform={written} variant="caps" />
+        )}
       </div>
-      {reason === undefined ? null : <div id={messageId} className={styles.message} role="alert">{reason}</div>}
+      {reason === undefined ? null : (
+        <div id={messageId} className={styles.message} role="alert">
+          {reason}
+        </div>
+      )}
       {find ? null : (
         <div className={styles.controls}>
           <Button

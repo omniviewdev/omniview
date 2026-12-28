@@ -29,13 +29,13 @@ type SortFeatures = Pick<typeof stockFeatures, 'rowSortingFeature' | 'rowPaginat
 function immutableRows<TFeatures extends TableFeatures, TData extends RowData>(
   table: Table<TFeatures, TData>,
 ) {
-  return (table.options.meta as { dataTableImmutableRows?: boolean } | undefined)
-    ?.dataTableImmutableRows === true;
+  return (
+    (table.options.meta as { dataTableImmutableRows?: boolean } | undefined)
+      ?.dataTableImmutableRows === true
+  );
 }
 
-function sortKey<TData extends RowData>(
-  sortable: Table<SortFeatures, TData>,
-): SortKey | undefined {
+function sortKey<TData extends RowData>(sortable: Table<SortFeatures, TData>): SortKey | undefined {
   const sorting = sortable.atoms.sorting?.get();
   if (sorting?.length !== 1) {
     return undefined;
@@ -53,14 +53,26 @@ function sortKey<TData extends RowData>(
   }
 
   return {
-    id: entry.id, desc: entry.desc, fn, accessor: column.accessorFn,
-    undefinedOrder: column.columnDef.sortUndefined, inverted: column.columnDef.invertSorting,
+    id: entry.id,
+    desc: entry.desc,
+    fn,
+    accessor: column.accessorFn,
+    undefinedOrder: column.columnDef.sortUndefined,
+    inverted: column.columnDef.invertSorting,
   };
 }
 
 function sameSortKey(a: SortKey | undefined, b: SortKey | undefined): a is SortKey {
-  return !!a && !!b && a.id === b.id && a.desc === b.desc && a.fn === b.fn &&
-    a.accessor === b.accessor && a.undefinedOrder === b.undefinedOrder && a.inverted === b.inverted;
+  return (
+    !!a &&
+    !!b &&
+    a.id === b.id &&
+    a.desc === b.desc &&
+    a.fn === b.fn &&
+    a.accessor === b.accessor &&
+    a.undefinedOrder === b.undefinedOrder &&
+    a.inverted === b.inverted
+  );
 }
 
 function compareKeys<TFeatures extends TableFeatures, TData extends RowData>(
@@ -76,8 +88,15 @@ function compareKeys<TFeatures extends TableFeatures, TData extends RowData>(
     const before = previous.rows[index]!;
     const after = next.rows[index]!;
     // Source positions preserve the upstream tie-breaker. Hierarchical models use the full sorter.
-    if (before.id !== after.id || before.index !== index || after.index !== index || before.depth !== 0 ||
-      after.depth !== 0 || before.subRows.length || after.subRows.length) {
+    if (
+      before.id !== after.id ||
+      before.index !== index ||
+      after.index !== index ||
+      before.depth !== 0 ||
+      after.depth !== 0 ||
+      before.subRows.length ||
+      after.subRows.length
+    ) {
       return 'structure';
     }
 
@@ -110,7 +129,10 @@ function compareKeys<TFeatures extends TableFeatures, TData extends RowData>(
  * Every returned row still comes from the current model. A detected sort-value mismatch or an
  * unsupported sort ends this extra reuse path for the table instance, avoiding repeated checks.
  */
-export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TData extends RowData>() {
+export function createAdaptiveSortedRowModel<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>() {
   const createSorted = createSortedRowModel<TFeatures, TData>();
   return (table: Table<TFeatures, TData>) => {
     // The factory belongs to rowSortingFeature; pagination remains optional at runtime.
@@ -141,7 +163,8 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
             let sameOrder = true;
             for (let index = 0; index < order.length; index++) {
               if (order[index] !== next.rows[index]!.id) {
-                sameOrder = false; break; 
+                sameOrder = false;
+                break;
               }
             }
 
@@ -150,7 +173,8 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
                 uniqueOrder = true;
                 for (const row of next.rows) {
                   if (next.rowsById[row.id] !== row) {
-                    uniqueOrder = false; break; 
+                    uniqueOrder = false;
+                    break;
                   }
                 }
               }
@@ -223,13 +247,19 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
       feature: 'rowSortingFeature',
       table,
       fnName: 'table.getAdaptiveSortedRowModel',
-      memoDeps: () => [table.getPreSortedRowModel(), sortable.atoms.sorting?.get(), immutableRows(table)],
+      memoDeps: () => [
+        table.getPreSortedRowModel(),
+        sortable.atoms.sorting?.get(),
+        immutableRows(table),
+      ],
       fn: () => {
         reusedOrder = false;
         const next = table.getPreSortedRowModel();
         const key = immutableRows(table) ? sortKey(sortable) : undefined;
-        const comparison = uniqueOrder && order && input && next !== input &&
-          sameSortKey(previousKey, key) ? compareKeys(input, next, previousKey) : undefined;
+        const comparison =
+          uniqueOrder && order && input && next !== input && sameSortKey(previousKey, key)
+            ? compareKeys(input, next, previousKey)
+            : undefined;
         if (comparison === 'same' && previousResult) {
           // compareKeys proved every source slot still has the same ID. Keep the permutation, never the old records.
           const rows = previousResult.rows.map((row) => next.rows[row.index]!);
@@ -248,8 +278,10 @@ export function createAdaptiveSortedRowModel<TFeatures extends TableFeatures, TD
         }
 
         // Stop checking stability after a sort value changes; release the extra memo's snapshots.
-        if (comparison === 'changed' || (next.rows.length > 0 &&
-          (!key || next.rows.length !== next.flatRows.length))) {
+        if (
+          comparison === 'changed' ||
+          (next.rows.length > 0 && (!key || next.rows.length !== next.flatRows.length))
+        ) {
           readCurrent = readSorted;
         }
 

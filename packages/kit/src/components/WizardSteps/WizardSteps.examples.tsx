@@ -26,7 +26,13 @@ export const AllReachable = () => {
   const [current, setCurrent] = useState('review');
   return (
     <div className={styles.frame}>
-      <WizardSteps label="Edit steps" steps={STEPS} current={current} onSelect={setCurrent} reach="all" />
+      <WizardSteps
+        label="Edit steps"
+        steps={STEPS}
+        current={current}
+        onSelect={setCurrent}
+        reach="all"
+      />
     </div>
   );
 };

@@ -2,10 +2,28 @@ import type { GraphLabelSide, GraphPoint, GraphRect, GraphSceneGroup } from './e
 import { reserveCorridors, type FlowArrangement } from './flow';
 import { rankFlow } from './flowRank';
 import { dockPad, padded, reservedBox, ROW_GAP } from './flowFrames';
-import { bodyBox, flowBox, flowDockBoxes, flowLabel, flowPillBox, labelRect, nodeSublabel, overlaps, unite } from './geometry';
+import {
+  bodyBox,
+  flowBox,
+  flowDockBoxes,
+  flowLabel,
+  flowPillBox,
+  labelRect,
+  nodeSublabel,
+  overlaps,
+  unite,
+} from './geometry';
 import type { FlowOptions, GraphLayout, PlacedNode } from './layout';
 import { compare, type GraphModel } from './model';
-import { drawFrames, enclose, flowAxes, framePath, obstruction, steadyFrames, type Frame } from './steadyFrames';
+import {
+  drawFrames,
+  enclose,
+  flowAxes,
+  framePath,
+  obstruction,
+  steadyFrames,
+  type Frame,
+} from './steadyFrames';
 import { footprint, steadySlots, type Slot } from './steadySlots';
 import { tidyFlow } from './tidy';
 import type { CanvasEdge, CanvasNode } from './types';
@@ -56,7 +74,18 @@ function drawnBox(node: CanvasNode, at: GraphPoint, leaves: number): GraphRect {
   const count = node.hiddenConnections ?? 0;
   const hidden = Number.isFinite(count) ? Math.floor(count) : 0;
   if (node.form === 'dot') {
-    return unite(bodyBox(at.x, at.y, false, hidden), labelRect(at.x, at.y, false, 'right', flowLabel(node.label, 'dot'), nodeSublabel(node.sublabel, 'dot'), hidden));
+    return unite(
+      bodyBox(at.x, at.y, false, hidden),
+      labelRect(
+        at.x,
+        at.y,
+        false,
+        'right',
+        flowLabel(node.label, 'dot'),
+        nodeSublabel(node.sublabel, 'dot'),
+        hidden,
+      ),
+    );
   }
 
   const body = footprint(at, flowBox(node));
@@ -69,12 +98,16 @@ const DRAWN_REACH = ROW_GAP / 2;
 
 /** The old drawing is in preorder. Projecting a summary can remove every trace of
  * several inner frames from the new model, including their parent links. */
-function hiddenFrames(previous: readonly GraphSceneGroup[], closed: ReadonlySet<string>): ReadonlyMap<string, string> {
+function hiddenFrames(
+  previous: readonly GraphSceneGroup[],
+  closed: ReadonlySet<string>,
+): ReadonlyMap<string, string> {
   const hidden = new Map<string, string>();
   if (closed.size > 0) {
     const ancestors: Array<string | undefined> = [];
     for (const { id, depth } of previous) {
-      const owner = (depth === 0 ? undefined : ancestors[depth - 1]) ?? (closed.has(id) ? id : undefined);
+      const owner =
+        (depth === 0 ? undefined : ancestors[depth - 1]) ?? (closed.has(id) ? id : undefined);
       ancestors[depth] = owner;
       if (owner !== undefined) {
         hidden.set(id, owner);
@@ -87,12 +120,20 @@ function hiddenFrames(previous: readonly GraphSceneGroup[], closed: ReadonlySet<
 
 /** Re-evaluate the spine, never the packing. Every survivor keeps its rank and exact
  * centre; a waiting node has no place to keep if its constraints have changed. */
-export function steadyFlow(model: GraphModel, options: FlowOptions, previous: GraphLayout, tidy: boolean): FlowArrangement {
+export function steadyFlow(
+  model: GraphModel,
+  options: FlowOptions,
+  previous: GraphLayout,
+  tidy: boolean,
+): FlowArrangement {
   const down = options.direction === 'down';
   const axis = flowAxes(down);
   const forest = previous.flow!;
   const { root, frames, prior, ordered } = steadyFrames(options, previous);
-  const { slots, record, remember, place, order, extents, touch } = steadySlots(axis, options.docked);
+  const { slots, record, remember, place, order, extents, touch } = steadySlots(
+    axis,
+    options.docked,
+  );
   const sides = new Map<string, GraphLabelSide>();
   const paths = new Map<string, readonly string[]>();
   const changed = new Set<string>();
@@ -102,7 +143,7 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   const homes = new Map<string, SteadyHole>();
   const pending: Addition[] = [];
   const doubtful: Doubt[] = [];
-  const frameOf = (id: string | undefined) => id === undefined ? root : frames.get(id) ?? root;
+  const frameOf = (id: string | undefined) => (id === undefined ? root : (frames.get(id) ?? root));
 
   // A caller can keep the closed group in its group table. Only a protected member
   // that is still drawn there needs a frame of its own alongside the summary.
@@ -137,7 +178,14 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     }
 
     for (const [other, slot] of slots) {
-      if (other !== id && overlaps(slot.box, drawn, DRAWN_REACH) && overlaps(drawnBox(model.byId.get(other)!, slot, options.docked?.get(other)?.length ?? 0), drawn)) {
+      if (
+        other !== id &&
+        overlaps(slot.box, drawn, DRAWN_REACH) &&
+        overlaps(
+          drawnBox(model.byId.get(other)!, slot, options.docked?.get(other)?.length ?? 0),
+          drawn,
+        )
+      ) {
         return true;
       }
     }
@@ -187,7 +235,10 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     }
   }
 
-  const ranks = rankFlow(model, options, { rank: held ?? forest.rank, parent: preferred ?? forest.parent });
+  const ranks = rankFlow(model, options, {
+    rank: held ?? forest.rank,
+    parent: preferred ?? forest.parent,
+  });
   const { rank, parent, reversed, conflicts } = ranks;
   for (const old of previous.nodes) {
     const { id, x, y, box } = old;
@@ -196,7 +247,15 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
       changed.add(id);
       if (old.summaryOf === undefined) {
         const groupId = previous.groupPaths?.has(id) ? old.groupId : undefined;
-        retain({ id, x, y, box, groupId, rank: forest.rank.get(id)!, parent: forest.parent.get(id) });
+        retain({
+          id,
+          x,
+          y,
+          box,
+          groupId,
+          rank: forest.rank.get(id)!,
+          parent: forest.parent.get(id),
+        });
       }
 
       continue;
@@ -207,21 +266,37 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     // A docked card keeps the room for its row that a full layout gave it, in the bands and frames as well as among its neighbours.
     const leaves = options.docked?.get(id)?.length ?? 0;
     const pad = dockPad(size, leaves);
-    const reshaped = x + size.x0 !== box.x0 || x + size.x1 !== box.x1 || y + size.y0 !== box.y0 || y + size.y1 !== box.y1;
+    const reshaped =
+      x + size.x0 !== box.x0 ||
+      x + size.x1 !== box.x1 ||
+      y + size.y0 !== box.y0 ||
+      y + size.y1 !== box.y1;
     if (reshaped) {
       changed.add(id);
     }
 
     // A card that grew, that gained room for docks, or that is in another frame now keeps its place only if what it needs there is free and its
     // frame can hold it. That is known once the others are recorded. The others keep theirs: a card that only shrank is inside its old place.
-    if (frame.group?.id !== old.groupId || pad > 0
-      || (reshaped && (x + size.x0 < box.x0 || x + size.x1 > box.x1 || y + size.y0 < box.y0 || y + size.y1 > box.y1))) {
+    if (
+      frame.group?.id !== old.groupId ||
+      pad > 0 ||
+      (reshaped &&
+        (x + size.x0 < box.x0 ||
+          x + size.x1 > box.x1 ||
+          y + size.y0 < box.y0 ||
+          y + size.y1 > box.y1))
+    ) {
       touch(frame, rank.get(id)!);
       doubtful.push({ old, node, frame, size, leaves, pad });
       continue;
     }
 
-    record(frame, rank.get(id)!, parent.get(id), reshaped ? { id, x, y, box: footprint(old, size) } : old);
+    record(
+      frame,
+      rank.get(id)!,
+      parent.get(id),
+      reshaped ? { id, x, y, box: footprint(old, size) } : old,
+    );
   }
 
   // One that does not fit is not recorded. It is placed again like an arrival, which finds it another place or leaves it waiting, and
@@ -231,11 +306,23 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     const { id, x, y } = old;
     const room = footprint(old, padded(size, pad));
     const drawn = drawnBox(node, old, leaves);
-    if ((node.form === 'dot' || obstruction(frame, axis, room, 0) === undefined) && !blocked(frame, id, drawn) && enclose(frame, axis, node.form === 'dot' ? drawn : room)) {
+    if (
+      (node.form === 'dot' || obstruction(frame, axis, room, 0) === undefined) &&
+      !blocked(frame, id, drawn) &&
+      enclose(frame, axis, node.form === 'dot' ? drawn : room)
+    ) {
       record(frame, rank.get(id)!, parent.get(id), { id, x, y, box: room }, true);
     } else {
       changed.add(id);
-      homes.set(id, { id, x, y, box: old.box, groupId: old.groupId, rank: rank.get(id)!, parent: parent.get(id) });
+      homes.set(id, {
+        id,
+        x,
+        y,
+        box: old.box,
+        groupId: old.groupId,
+        rank: rank.get(id)!,
+        parent: parent.get(id),
+      });
     }
   }
 
@@ -256,14 +343,20 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     sides.set(id, down || node.form === 'dot' ? 'right' : 'below');
     if (!slots.has(id)) {
       const group = options.groupForSummary?.get(id);
-      const closing = group === undefined || frames.get(group)?.box !== undefined ? undefined : prior.get(group);
+      const closing =
+        group === undefined || frames.get(group)?.box !== undefined ? undefined : prior.get(group);
       pending.push({ node, frame, rank: rank.get(id)!, home: homes.get(id), closing });
     }
   }
 
   // Reserve returning identities before a replacement with a smaller id can take their slot.
-  pending.sort((a, b) => Number(b.closing !== undefined) - Number(a.closing !== undefined)
-    || Number(b.home !== undefined) - Number(a.home !== undefined) || a.rank - b.rank || compare(a.node.id, b.node.id));
+  pending.sort(
+    (a, b) =>
+      Number(b.closing !== undefined) - Number(a.closing !== undefined) ||
+      Number(b.home !== undefined) - Number(a.home !== undefined) ||
+      a.rank - b.rank ||
+      compare(a.node.id, b.node.id),
+  );
   const waiting = new Map<string, string[]>();
   for (const addition of pending) {
     const { node, frame, home, closing } = addition;
@@ -286,7 +379,10 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   // A wider arrival can consume more than one old footprint, including an unrelated hole.
   const holes: SteadyHole[] = [];
   for (const hole of homes.values()) {
-    if (!model.byId.has(hole.id) && obstruction(frameOf(hole.groupId), axis, hole.box, 0) === undefined) {
+    if (
+      !model.byId.has(hole.id) &&
+      obstruction(frameOf(hole.groupId), axis, hole.box, 0) === undefined
+    ) {
       holes.push(hole);
     }
   }
@@ -300,9 +396,17 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   }
 
   const score = (holes.length + model.nodes.length - slots.size) / Math.max(1, slots.size);
-  const bands = Array.from(extents, ([level, { start, end }]) => ({ rank: level, start, end })).sort((a, b) => a.rank - b.rank);
+  const bands = Array.from(extents, ([level, { start, end }]) => ({
+    rank: level,
+    start,
+    end,
+  })).sort((a, b) => a.rank - b.rank);
   const live: FlowArrangement = {
-    positions: slots, sides, paths, order: order(previous.byId), groups: drawFrames(ordered),
+    positions: slots,
+    sides,
+    paths,
+    order: order(previous.byId),
+    groups: drawFrames(ordered),
     flow: { rank, parent, reversed, conflicts, bands, corridors: new Map() },
     steady: { holes, waiting, score, changed, folded },
   };
@@ -319,7 +423,10 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
     }
 
     // What a closed frame folded is still waiting to open, wherever Tidy put the rest.
-    drawing = { ...packed, steady: { holes: [], waiting: new Map(), changed: moved, score: 0, folded } };
+    drawing = {
+      ...packed,
+      steady: { holes: [], waiting: new Map(), changed: moved, score: 0, folded },
+    };
   }
 
   // A new line can run backwards across several frozen bands without being a DFS
@@ -344,11 +451,17 @@ export function steadyFlow(model: GraphModel, options: FlowOptions, previous: Gr
   }
 
   for (const [id, at] of drawing.positions) {
-    const box = tidy ? footprint(at, reservedBox(model.byId.get(id)!, options.docked?.get(id)?.length ?? 0)) : slots.get(id)!.box;
+    const box = tidy
+      ? footprint(at, reservedBox(model.byId.get(id)!, options.docked?.get(id)?.length ?? 0))
+      : slots.get(id)!.box;
     low = Math.min(low, box[axis.low]);
     width = Math.max(width, box[axis.high]);
   }
 
-  const corridors = reserveCorridors({ rank, spineEdges: spanning }, { low, width, bands: drawing.flow.bands, positions: drawing.positions }, down);
+  const corridors = reserveCorridors(
+    { rank, spineEdges: spanning },
+    { low, width, bands: drawing.flow.bands, positions: drawing.positions },
+    down,
+  );
   return { ...drawing, flow: { ...drawing.flow, corridors } };
 }

@@ -6,7 +6,16 @@ import { AxisHandles, type AxisEnd } from './AxisHandles';
 import { ChangeDensity } from './ChangeDensity';
 import { ChangeStepper } from './ChangeStepper';
 import { CoverageTrack } from './CoverageTrack';
-import { announcement, compareReadout, instantText, liveReadout, namedInstantText, pastReadout, valueText, type Readout } from './describe';
+import {
+  announcement,
+  compareReadout,
+  instantText,
+  liveReadout,
+  namedInstantText,
+  pastReadout,
+  valueText,
+  type Readout,
+} from './describe';
 import { FollowLive } from './FollowLive';
 import { clamp, instantOf, parseInstant, roundTo } from './instant';
 import type { TimeInstant, TimeSpan } from './instant';
@@ -17,7 +26,13 @@ import type { RangePresetOption } from './RangePresets';
 import { instantAt, pointerQuantum, xOf, type TimeScale } from './scale';
 import { GEOMETRY } from './stripContext';
 import styles from './TimeAxis.module.css';
-import { TimeFrame, useElementWidth, useFrameIds, type FrameIds, type WidthObserver } from './TimeFrame';
+import {
+  TimeFrame,
+  useElementWidth,
+  useFrameIds,
+  type FrameIds,
+  type WidthObserver,
+} from './TimeFrame';
 import { TimeStrip } from './TimeStrip';
 import { TimeTicks } from './TimeTicks';
 import type { TimeBand, TimeBucket, TimeCoverage, TimeEnd, TimeRestRules, TimeSize } from './types';
@@ -71,7 +86,9 @@ export type TimeAxisProps = {
   /** One sentence for the tip of the live dot while following now: the moment what is shown is as of (`Updated Dec 4, 14:20:07.`). The readout draws the dot and the word and no sentence. */
   readonly liveDetail?: string | undefined;
   /** The exact instant of the change before or after an instant, from what the caller already holds. Without it there are no step-by-change buttons and no Alt+arrow jumps. */
-  readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
+  readonly changeAt?:
+    | ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined)
+    | undefined;
   /** Offer Follow live. On by default; turn it off where there is no live, such as the record of something that is gone. */
   readonly followLive?: boolean | undefined;
   /**
@@ -84,7 +101,9 @@ export type TimeAxisProps = {
   /** The presets; `24 h`, `7 d` and `All` when left out. */
   readonly rangePresets?: readonly RangePresetOption[] | undefined;
   /** While a handle is moved and not yet read: its instant, which handle, and what is known there; `undefined` when the preview ended without a read. The caller must not read here. */
-  readonly onPreview?: ((at: TimeInstant | undefined, end: TimeEnd, where: TimeCoverage | undefined) => void) | undefined;
+  readonly onPreview?:
+    | ((at: TimeInstant | undefined, end: TimeEnd, where: TimeCoverage | undefined) => void)
+    | undefined;
   /**
    * The time to read. Called on release of the pointer, and after a short idle (300 ms) while the pointer is held or between key presses; never on
    * every movement. `at` is `live` only from the Follow live button. `where` says what is known at `at`, so a caller can show the last known state for a gap.
@@ -113,9 +132,22 @@ const ENDS_PAIR: readonly TimeEnd[] = ['value', 'compareWith'];
  * @icon calendar-clock
  */
 export function TimeAxis(props: TimeAxisProps) {
-  const { label, range, bands, density, bucketMinutes, size = 'standard', collapsed = false, onCollapsedChange, ...rest } = props;
+  const {
+    label,
+    range,
+    bands,
+    density,
+    bucketMinutes,
+    size = 'standard',
+    collapsed = false,
+    onCollapsedChange,
+    ...rest
+  } = props;
   const { from, to } = range;
-  const data = useMemo(() => buildDataModel({ range: { from, to }, bands, density, bucketMinutes }), [from, to, bands, density, bucketMinutes]);
+  const data = useMemo(
+    () => buildDataModel({ range: { from, to }, bands, density, bucketMinutes }),
+    [from, to, bands, density, bucketMinutes],
+  );
   const ids = useFrameIds();
   const [rootRef, width] = useElementWidth();
   if (data === undefined) {
@@ -143,7 +175,17 @@ export function TimeAxis(props: TimeAxisProps) {
     );
   }
 
-  return <ReadyAxis props={props} data={data} ids={ids} rootRef={rootRef} width={width} size={size} collapsed={collapsed} />;
+  return (
+    <ReadyAxis
+      props={props}
+      data={data}
+      ids={ids}
+      rootRef={rootRef}
+      width={width}
+      size={size}
+      collapsed={collapsed}
+    />
+  );
 }
 
 type ReadyProps = {
@@ -157,22 +199,49 @@ type ReadyProps = {
 };
 
 function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyProps) {
-  const { label, range, bands, density, bucketMinutes, value, compareWith, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, liveDetail, changeAt, followLive = true, coverageMark = true, ...rest } = props;
+  const {
+    label,
+    range,
+    bands,
+    density,
+    bucketMinutes,
+    value,
+    compareWith,
+    now,
+    zone,
+    timeZone,
+    busy,
+    loading,
+    onCollapsedChange,
+    restIn,
+    liveDetail,
+    changeAt,
+    followLive = true,
+    coverageMark = true,
+    ...rest
+  } = props;
   const compare = compareWith !== undefined;
   const ends = compare ? ENDS_PAIR : ENDS_SINGLE;
   const shared = useShared({ props, data, ids, width, size, zoneFor: value, summaryPrefix: '' });
   const { text, highest, coverageOf, off, narrow } = shared;
 
   /** Where an end is drawn when the caller holds `given`, and whether that is outside the range shown. */
-  const place = (given: TimeInstant | 'live'): { readonly at: bigint; readonly outside: boolean } => {
+  const place = (
+    given: TimeInstant | 'live',
+  ): { readonly at: bigint; readonly outside: boolean } => {
     const parsed = given === 'live' ? undefined : parseInstant(given);
-    return parsed === undefined ? { at: highest, outside: false } : { at: clamp(parsed, data.from, highest), outside: parsed < data.from || parsed > highest };
+    return parsed === undefined
+      ? { at: highest, outside: false }
+      : { at: clamp(parsed, data.from, highest), outside: parsed < data.from || parsed > highest };
   };
 
   const first = place(value);
   const second = place(compareWith ?? 'live');
   const committed: Positions<TimeEnd> = { value: first.at, compareWith: second.at };
-  const outside: Readonly<Record<TimeEnd, boolean>> = { value: first.outside, compareWith: second.outside };
+  const outside: Readonly<Record<TimeEnd, boolean>> = {
+    value: first.outside,
+    compareWith: second.outside,
+  };
   const held: Readonly<Record<TimeEnd, TimeInstant | 'live' | undefined>> = { value, compareWith };
 
   const changeLookup = useMemo<MoveContext['changeAt']>(
@@ -180,13 +249,22 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       changeAt === undefined
         ? undefined
         : (from, direction) => {
-          const found = changeAt(instantOf(from), direction);
-          return found === undefined ? undefined : parseInstant(found);
-        },
+            const found = changeAt(instantOf(from), direction);
+            return found === undefined ? undefined : parseInstant(found);
+          },
     [changeAt],
   );
   const context = useMemo<MoveContext>(
-    () => ({ lowest: data.from, highest, step: data.step, start: data.start, bands: data.bands, allowGaps: restIn?.gaps !== false, allowBeforeStart: restIn?.beforeStart !== false, changeAt: changeLookup }),
+    () => ({
+      lowest: data.from,
+      highest,
+      step: data.step,
+      start: data.start,
+      bands: data.bands,
+      allowGaps: restIn?.gaps !== false,
+      allowBeforeStart: restIn?.beforeStart !== false,
+      changeAt: changeLookup,
+    }),
     [data, highest, restIn?.gaps, restIn?.beforeStart, changeLookup],
   );
 
@@ -200,7 +278,11 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       for (const end of ends) {
         const at = positions?.[end];
         if (positions === undefined || (at !== undefined && at !== committed[end])) {
-          props.onPreview(at === undefined ? undefined : instantOf(at), end, at === undefined ? undefined : coverageOf(at));
+          props.onPreview(
+            at === undefined ? undefined : instantOf(at),
+            end,
+            at === undefined ? undefined : coverageOf(at),
+          );
         }
       }
     },
@@ -238,11 +320,15 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
 
       const scale: TimeScale = { from: data.from, to: data.to, width: across };
       const grabbed = target?.closest('[data-ov-end]')?.getAttribute('data-ov-end');
-      const end: TimeEnd = grabbed === 'value' || grabbed === 'compareWith' ? grabbed : nearest(x, scale);
+      const end: TimeEnd =
+        grabbed === 'value' || grabbed === 'compareWith' ? grabbed : nearest(x, scale);
       // A press on the thumb holds it where it is; a press on the track brings the handle to the pointer.
-      const offset = grabbed === 'value' || grabbed === 'compareWith' ? xOf(scale, scrub.read()[end]) - x : 0;
+      const offset =
+        grabbed === 'value' || grabbed === 'compareWith' ? xOf(scale, scrub.read()[end]) - x : 0;
       scrub.hold();
-      element.querySelector<HTMLElement>(`[role="slider"][data-ov-end="${end}"]`)?.focus({ preventScroll: true });
+      element
+        .querySelector<HTMLElement>(`[role="slider"][data-ov-end="${end}"]`)
+        ?.focus({ preventScroll: true });
       return (px, wide) => {
         const live: TimeScale = { from: data.from, to: data.to, width: wide };
         const at = settle(roundTo(instantAt(live, px + offset), pointerQuantum(live)), 0, context);
@@ -337,11 +423,24 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
   }
 
   // Off, the strip says why in its tip and its name and the readout says nothing; while the coverage is read the readout says so in a word. The live dot pulses only while the axis follows now.
-  const detail = props.disabled !== undefined ? '' : loading === true ? WORDS.readingCoverage : readout.detail;
-  const readoutView = { title: readout.title, detail, busy: busy === true && !off && !previewing, live: readout.live === true && !off && loading !== true, liveDetail: readout.liveDetail, marks: off ? [] : readout.marks };
+  const detail =
+    props.disabled !== undefined ? '' : loading === true ? WORDS.readingCoverage : readout.detail;
+  const readoutView = {
+    title: readout.title,
+    detail,
+    busy: busy === true && !off && !previewing,
+    live: readout.live === true && !off && loading !== true,
+    liveDetail: readout.liveDetail,
+    marks: off ? [] : readout.marks,
+  };
 
   const lastIndex = Number((highest - data.from) / data.step);
-  const labelOf = (instant: bigint, live: boolean) => (live ? `${WORDS.live} · ${WORDS.now.toLowerCase()}` : instant === highest ? WORDS.now : instantText(text, instant));
+  const labelOf = (instant: bigint, live: boolean) =>
+    live
+      ? `${WORDS.live} · ${WORDS.now.toLowerCase()}`
+      : instant === highest
+        ? WORDS.now
+        : instantText(text, instant);
   const handles: readonly AxisEnd[] = ends.map((end) => {
     const at = shown[end];
     const atRest = at === committed[end];
@@ -358,7 +457,10 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       labelText: labelOf(at, isLive && atRest),
       ghostText: labelOf(committed[end], isLive),
       note: atRest ? undefined : scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead,
-      valueText: isLive && atRest ? `${WORDS.now}. ${WORDS.followingNow}.` : valueText(text, at, coverageOf(at), atRest && outside[end]),
+      valueText:
+        isLive && atRest
+          ? `${WORDS.now}. ${WORDS.followingNow}.`
+          : valueText(text, at, coverageOf(at), atRest && outside[end]),
       index: Number((at - data.from) / data.step),
       lastIndex,
     };
@@ -379,7 +481,8 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
     );
   }
 
-  const atBeforeStart = !compare && coverageOf(first.at).state === 'before-start' && data.start > data.from;
+  const atBeforeStart =
+    !compare && coverageOf(first.at).state === 'before-start' && data.start > data.from;
   const followNode = !followLive ? null : atBeforeStart ? (
     <Button
       size="compact"
@@ -390,7 +493,11 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       {WORDS.goToStart}
     </Button>
   ) : (
-    <FollowLive following={(compare ? compareWith : value) === 'live'} onFollowingChange={setFollowing} iconOnly={narrow} />
+    <FollowLive
+      following={(compare ? compareWith : value) === 'live'}
+      onFollowingChange={setFollowing}
+      iconOnly={narrow}
+    />
   );
   const stepperNode =
     changeLookup === undefined || off ? null : (
@@ -402,12 +509,24 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
           stepTo(nextChange);
         }}
         previousDisabledReason={previousChange === undefined ? WORDS.noEarlierChange : undefined}
-        nextDisabledReason={nextChange === undefined ? (liveNow ? WORDS.followingNoLater : WORDS.noLaterChange) : undefined}
+        nextDisabledReason={
+          nextChange === undefined
+            ? liveNow
+              ? WORDS.followingNoLater
+              : WORDS.noLaterChange
+            : undefined
+        }
       />
     );
 
   const stripNode = off ? (
-    <div className={styles.off} data-ov-part="off" role="img" aria-label={props.disabled?.reason} {...dataAttributes(tip(props.disabled?.reason))} />
+    <div
+      className={styles.off}
+      data-ov-part="off"
+      role="img"
+      aria-label={props.disabled?.reason}
+      {...dataAttributes(tip(props.disabled?.reason))}
+    />
   ) : (
     <div
       className={styles.scrub}
@@ -419,9 +538,16 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       onPointerCancel={pointer.handlers.onPointerCancel}
       onLostPointerCapture={pointer.handlers.onLostPointerCapture}
     >
-      <TimeStrip range={range} size={size} now={now} overlay={<AxisHandles ends={handles} describedBy={ids.description} onKeyDown={onKeyDown} />}>
+      <TimeStrip
+        range={range}
+        size={size}
+        now={now}
+        overlay={<AxisHandles ends={handles} describedBy={ids.description} onKeyDown={onKeyDown} />}
+      >
         <CoverageTrack bands={bands} zone={zone} timeZone={timeZone} loading={loading} />
-        {density === undefined || bands === undefined || loading === true ? null : <ChangeDensity buckets={density} bucketMinutes={bucketMinutes} />}
+        {density === undefined || bands === undefined || loading === true ? null : (
+          <ChangeDensity buckets={density} bucketMinutes={bucketMinutes} />
+        )}
         <TimeTicks zone={zone} timeZone={timeZone} />
       </TimeStrip>
     </div>

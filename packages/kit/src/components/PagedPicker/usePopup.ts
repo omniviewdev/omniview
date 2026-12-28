@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { focusSearch } from '../../shared/entry';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 
@@ -24,7 +31,15 @@ type PopupOptions = {
  * What a popup of the kit does round its content: it goes into the top layer (so it works inside a dialog and is not cut by an ancestor), it is placed against its anchor with the menus' placement, and it goes when something else is
  * used. A popup in an engine without the Popover API is a fixed box. The popup is drawn only once it is placed: until then `placement` is undefined, and the focus goes in when it is not.
  */
-export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', focus = true, list }: PopupOptions) {
+export function usePopup({
+  anchor,
+  width,
+  onAway,
+  layoutKey,
+  align = 'start',
+  focus = true,
+  list,
+}: PopupOptions) {
   const popup = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<PopupPlacement>();
   const away = useEffectEvent(onAway);
@@ -32,7 +47,12 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
   // Into the top layer first, before anything is measured: a popup that is not shown has no box.
   useLayoutEffect(() => {
     const element = popup.current;
-    if (element !== null && element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (
+      element !== null &&
+      element.isConnected &&
+      element.hasAttribute('popover') &&
+      !element.matches(':popover-open')
+    ) {
       element.showPopover();
     }
   }, []);
@@ -49,7 +69,10 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
     const win = doc.defaultView;
     const viewport = doc.documentElement;
     const rect = trigger.getBoundingClientRect();
-    const wide = Math.min(Math.max(width, Math.round(rect.width)), Math.max(0, viewport.clientWidth - 2 * MARGIN));
+    const wide = Math.min(
+      Math.max(width, Math.round(rect.width)),
+      Math.max(0, viewport.clientWidth - 2 * MARGIN),
+    );
     // The popup's own height is what is measured: the list inside it has a height that follows the window (its stylesheet), so it is never cut by a height this gives it.
     const placed = placeMenu(
       { kind: 'trigger', rect, align },
@@ -58,7 +81,14 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
       win?.getComputedStyle(element).direction === 'rtl',
     );
     const next: PopupPlacement = { ...placed, width: wide };
-    setPlacement((previous) => (previous?.side === next.side && previous.left === next.left && previous.top === next.top && previous.width === next.width ? previous : next));
+    setPlacement((previous) =>
+      previous?.side === next.side &&
+      previous.left === next.left &&
+      previous.top === next.top &&
+      previous.width === next.width
+        ? previous
+        : next,
+    );
   });
   useLayoutEffect(() => {
     place();
@@ -88,7 +118,10 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
 
     const scroll = (event: Event) => {
       // The scroll of a list inside the popup moves nothing; a scroll of the page, or of what holds the anchor, moves the anchor.
-      if (event.target === doc || (event.target instanceof Node && event.target.contains(trigger))) {
+      if (
+        event.target === doc ||
+        (event.target instanceof Node && event.target.contains(trigger))
+      ) {
         place();
       }
     };
@@ -112,7 +145,13 @@ export function usePopup({ anchor, width, onAway, layoutKey, align = 'start', fo
   const placed = placement !== undefined;
   useLayoutEffect(() => {
     const element = popup.current;
-    if (placed && focus && element && !element.contains(element.ownerDocument.activeElement) && !focusSearch(element)) {
+    if (
+      placed &&
+      focus &&
+      element &&
+      !element.contains(element.ownerDocument.activeElement) &&
+      !focusSearch(element)
+    ) {
       (list?.current ?? element).focus({ preventScroll: true });
     }
   }, [placed, focus, list]);

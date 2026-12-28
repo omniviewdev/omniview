@@ -1,4 +1,13 @@
-import { PagedPicker, Text, type PagedPickerDimension, type PagedPickerLimit, type PagedPickerRaise, type PagedPickerResult, type PagedPickerSelection, type PagedPickerState } from '@omniviewdev/kit';
+import {
+  PagedPicker,
+  Text,
+  type PagedPickerDimension,
+  type PagedPickerLimit,
+  type PagedPickerRaise,
+  type PagedPickerResult,
+  type PagedPickerSelection,
+  type PagedPickerState,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import { DIMENSIONS, STATES, makeCatalog, makeRows, type Catalog } from './exampleCatalog';
 import styles from './PagedPicker.examples.module.css';
@@ -7,7 +16,11 @@ import styles from './PagedPicker.examples.module.css';
 // reports becomes the selection. The selection starts as one rule, "the defaults". Open the button to use it.
 
 /** The selection of a consumer that has chosen nothing but the defaults. */
-const DEFAULTS: PagedPickerSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
+const DEFAULTS: PagedPickerSelection = {
+  rules: [{ defaultsOnly: true }],
+  include: [],
+  exclude: [],
+};
 
 const say = (result: PagedPickerResult): string => {
   const { rules, include, exclude } = result.selection;
@@ -55,7 +68,9 @@ function Example({ catalog, dimensions, states, limit, raiseLimit }: ExampleProp
         }}
       />
       <output className={styles.applied}>
-        <Text variant="caption" tone="muted">Applied: {applied}</Text>
+        <Text variant="caption" tone="muted">
+          Applied: {applied}
+        </Text>
       </output>
     </div>
   );
@@ -116,7 +131,14 @@ export const Empty = () => {
 /** A choice that is held to a number: a field with its bounds that takes what was typed on Enter or when it is left, and an action that raises it. Apply reports the number with the selection. */
 export const LimitField = () => {
   const [catalog] = useState(() => makeCatalog(makeRows(40, 8), 50));
-  return <Example catalog={catalog} dimensions={DIMENSIONS} limit={{ label: 'Active at once', value: 20, min: 1, max: 100 }} raiseLimit={{ label: 'Raise limit to 100', value: 100 }} />;
+  return (
+    <Example
+      catalog={catalog}
+      dimensions={DIMENSIONS}
+      limit={{ label: 'Active at once', value: 20, min: 1, max: 100 }}
+      raiseLimit={{ label: 'Raise limit to 100', value: 100 }}
+    />
+  );
 };
 
 /** Rows in four states, each with its glyph and its word, and the state filter. With a state filter set, "Select all matching" says it cannot (a rule cannot match by state) and "Select the N shown" names the rows. */

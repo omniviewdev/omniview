@@ -1,4 +1,14 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { createSplitter, sizeKey, type Splitter } from '../../splitter';
 import type { FacetVisual } from '../FacetLabel';
@@ -9,7 +19,17 @@ import type { StatusRole } from '../Status';
 import type { StatusIndicator } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
-import { closes, contentOf, headerOf, movedPanes, overflows, PANE_MIN, resolvePanes, roomOf, type PaneStackState } from './panes';
+import {
+  closes,
+  contentOf,
+  headerOf,
+  movedPanes,
+  overflows,
+  PANE_MIN,
+  resolvePanes,
+  roomOf,
+  type PaneStackState,
+} from './panes';
 import styles from './PaneStack.module.css';
 
 export type { PaneStackState } from './panes';
@@ -132,7 +152,12 @@ function edgeSplitter(target: () => HTMLElement | null, drawn: () => Drawn): Spl
 
 /** The splitter of an edge, for as long as the edge is mounted. */
 function useEdgeSplitter(root: RefObject<HTMLElement | null>, drawn: RefObject<Drawn>): Splitter {
-  const [splitter] = useState(() => edgeSplitter(() => root.current, () => drawn.current));
+  const [splitter] = useState(() =>
+    edgeSplitter(
+      () => root.current,
+      () => drawn.current,
+    ),
+  );
   useLayoutEffect(
     () => () => {
       splitter.dispose();
@@ -144,11 +169,31 @@ function useEdgeSplitter(root: RefObject<HTMLElement | null>, drawn: RefObject<D
 }
 
 /** The edge between two open panes. */
-function Edge({ root, above, below, controls, sizes, spare, tracks, onMove, onClose, onReset }: EdgeProps) {
+function Edge({
+  root,
+  above,
+  below,
+  controls,
+  sizes,
+  spare,
+  tracks,
+  onMove,
+  onClose,
+  onReset,
+}: EdgeProps) {
   const now = sizes.get(above.id) ?? 0;
   const under = sizes.get(below.id) ?? 0;
   const both = now + under + spare;
-  const state: Drawn = { now, both, tracks, onMove, onClose, onReset, above: above.id, below: below.id };
+  const state: Drawn = {
+    now,
+    both,
+    tracks,
+    onMove,
+    onClose,
+    onReset,
+    above: above.id,
+    below: below.id,
+  };
   const drawn = useRef(state);
   useLayoutEffect(() => {
     drawn.current = state;
@@ -181,9 +226,14 @@ function Edge({ root, above, below, controls, sizes, spare, tracks, onMove, onCl
 const NO_CONTENTS: Readonly<Record<string, number>> = {};
 
 /** The height of what is in each open body that nobody sized, followed while it is drawn. */
-function useContents(root: RefObject<HTMLElement | null>, panes: readonly PaneStackPane[]): Readonly<Record<string, number>> {
+function useContents(
+  root: RefObject<HTMLElement | null>,
+  panes: readonly PaneStackPane[],
+): Readonly<Record<string, number>> {
   const [contents, setContents] = useState(NO_CONTENTS);
-  const wanted = panes.filter(({ weight, collapsed }) => weight === undefined && !collapsed).map(({ id }) => id);
+  const wanted = panes
+    .filter(({ weight, collapsed }) => weight === undefined && !collapsed)
+    .map(({ id }) => id);
   const read = useRef<() => void>(() => undefined);
   const observer = useRef<ResizeObserver>(undefined);
   const watched = useRef<ReadonlySet<Element>>(new Set());
@@ -227,7 +277,12 @@ function useContents(root: RefObject<HTMLElement | null>, panes: readonly PaneSt
       }
 
       watched.current = parts;
-      setContents((before) => (Object.keys(before).length === Object.keys(next).length && Object.entries(next).every(([id, height]) => before[id] === height) ? before : next));
+      setContents((before) =>
+        Object.keys(before).length === Object.keys(next).length &&
+        Object.entries(next).every(([id, height]) => before[id] === height)
+          ? before
+          : next,
+      );
     };
 
     read.current();
@@ -282,7 +337,8 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   // The id of a pane is any text, and a list of ids in the document is parted by spaces.
-  const idOf = (pane: string) => `${id}-${pane.replaceAll(/[\s%]/g, (sign) => `%${String(sign.charCodeAt(0))}`)}`;
+  const idOf = (pane: string) =>
+    `${id}-${pane.replaceAll(/[\s%]/g, (sign) => `%${String(sign.charCodeAt(0))}`)}`;
   const titleOf = (pane: string) => `title-${idOf(pane)}`;
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
@@ -300,13 +356,27 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
   }, []);
 
   const contents = useContents(root, panes);
-  const held = panes.map((pane) => ({ id: pane.id, weight: pane.weight, defaultWeight: pane.defaultWeight, collapsed: pane.collapsed, content: contents[pane.id] }));
+  const held = panes.map((pane) => ({
+    id: pane.id,
+    weight: pane.weight,
+    defaultWeight: pane.defaultWeight,
+    collapsed: pane.collapsed,
+    content: contents[pane.id],
+  }));
   // Until the stack is measured, and where nothing is laid out, the panes share what there is.
   const sizes = height === 0 ? undefined : resolvePanes(height, held);
   const scrolling = sizes !== undefined && overflows(height, held);
-  const spare = sizes === undefined || scrolling ? 0 : roomOf(height, held) - [...sizes.values()].reduce((sum, size) => sum + size, 0);
-  const tracksOf = (track: (pane: PaneStackPane) => string) => `${panes.map((pane, at) => `${String(headerOf(at))}px ${track(pane)}`).join(' ')} 1fr`;
-  const tracks = tracksOf((pane) => (sizes === undefined && !pane.collapsed ? `minmax(0, ${String(pane.weight ?? pane.defaultWeight)}fr)` : `${String(sizes?.get(pane.id) ?? 0)}px`));
+  const spare =
+    sizes === undefined || scrolling
+      ? 0
+      : roomOf(height, held) - [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  const tracksOf = (track: (pane: PaneStackPane) => string) =>
+    `${panes.map((pane, at) => `${String(headerOf(at))}px ${track(pane)}`).join(' ')} 1fr`;
+  const tracks = tracksOf((pane) =>
+    sizes === undefined && !pane.collapsed
+      ? `minmax(0, ${String(pane.weight ?? pane.defaultWeight)}fr)`
+      : `${String(sizes?.get(pane.id) ?? 0)}px`,
+  );
   const places = usePlaces(root, panes.map((pane) => pane.id).join('\u0000'));
 
   const sortable = useSortable({
@@ -317,15 +387,21 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
       onMove?.(moved, before);
     },
   });
-  const attach = useCallback((element: HTMLDivElement | null) => {
-    root.current = element;
-    return sortable(element);
-  }, [sortable]);
+  const attach = useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      return sortable(element);
+    },
+    [sortable],
+  );
 
   // In a stack that scrolls, the pane that takes the focus or is opened comes into view whole: it is at most a header and four rows.
   const opened = useRef<string>(undefined);
   const reveal = (pane: string) => {
-    document.getElementById(titleOf(pane))?.closest('[data-ov-part="pane"]')?.scrollIntoView({ block: 'nearest' });
+    document
+      .getElementById(titleOf(pane))
+      ?.closest('[data-ov-part="pane"]')
+      ?.scrollIntoView({ block: 'nearest' });
   };
 
   useLayoutEffect(() => {
@@ -343,7 +419,10 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
   };
 
   const setOpen = (target: string, open: boolean) => {
-    change(({ id: pane, weight, collapsed }) => ({ weight, collapsed: pane === target ? !open : collapsed }));
+    change(({ id: pane, weight, collapsed }) => ({
+      weight,
+      collapsed: pane === target ? !open : collapsed,
+    }));
   };
 
   const toggle = (pane: PaneStackPane, open: boolean) => {
@@ -385,10 +464,23 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
   };
 
   return (
-    <div {...dataAttributes(rest)} onFocusCapture={places.onFocusCapture} onBlurCapture={places.onBlurCapture} onScrollCapture={places.onScrollCapture} ref={attach} className={styles.root} style={{ '--_tracks': tracks }} data-ov-part="pane-stack" data-ov-scrolls={scrolling ? 'true' : undefined}>
+    <div
+      {...dataAttributes(rest)}
+      onFocusCapture={places.onFocusCapture}
+      onBlurCapture={places.onBlurCapture}
+      onScrollCapture={places.onScrollCapture}
+      ref={attach}
+      className={styles.root}
+      style={{ '--_tracks': tracks }}
+      data-ov-part="pane-stack"
+      data-ov-scrolls={scrolling ? 'true' : undefined}
+    >
       {panes.map((pane, at) => {
         const open = !pane.collapsed;
-        const above = open && sizes !== undefined && !scrolling ? panes.slice(0, at).findLast((one) => !one.collapsed) : undefined;
+        const above =
+          open && sizes !== undefined && !scrolling
+            ? panes.slice(0, at).findLast((one) => !one.collapsed)
+            : undefined;
         const bodyId = idOf(pane.id);
         const status = open ? undefined : pane.status;
         const statusId = `status-${bodyId}`;
@@ -399,15 +491,26 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
             {...dataAttributes(sortableItem(pane.id))}
             key={pane.id}
             className={styles.pane}
-            aria-labelledby={pane.note === undefined ? titleOf(pane.id) : `${titleOf(pane.id)} ${noteId}`}
+            aria-labelledby={
+              pane.note === undefined ? titleOf(pane.id) : `${titleOf(pane.id)} ${noteId}`
+            }
             data-ov-part="pane"
             data-ov-open={open ? 'true' : undefined}
             data-ov-press={pane.onPress === undefined ? undefined : 'true'}
-            onFocus={scrolling ? () => {
-              reveal(pane.id);
-            } : undefined}
+            onFocus={
+              scrolling
+                ? () => {
+                    reveal(pane.id);
+                  }
+                : undefined
+            }
           >
-            <div className={styles.header} style={{ '--_height': `${String(headerOf(at))}px` }} data-ov-part="pane-header" data-ov-current={pane.current === true && !open ? 'true' : undefined}>
+            <div
+              className={styles.header}
+              style={{ '--_height': `${String(headerOf(at))}px` }}
+              data-ov-part="pane-header"
+              data-ov-current={pane.current === true && !open ? 'true' : undefined}
+            >
               {above === undefined || sizes === undefined ? null : (
                 <Edge
                   key={above.id}
@@ -419,7 +522,10 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                   spare={spare}
                   tracks={(size) => {
                     const both = (sizes.get(above.id) ?? 0) + (sizes.get(pane.id) ?? 0) + spare;
-                    return tracksOf(({ id: one }) => `${String(one === above.id ? size : one === pane.id ? both - size : (sizes.get(one) ?? 0))}px`);
+                    return tracksOf(
+                      ({ id: one }) =>
+                        `${String(one === above.id ? size : one === pane.id ? both - size : (sizes.get(one) ?? 0))}px`,
+                    );
                   }}
                   onMove={(size) => {
                     onChange(movedPanes(held, sizes, above.id, pane.id, size, spare));
@@ -436,7 +542,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
               )}
               <h2 className={styles.heading}>
                 <button
-                  {...dataAttributes(open ? {} : pane.closedTitle ?? {})}
+                  {...dataAttributes(open ? {} : (pane.closedTitle ?? {}))}
                   type="button"
                   tabIndex={0}
                   id={titleOf(pane.id)}
@@ -444,8 +550,18 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                   aria-expanded={pane.onPress === undefined ? open : undefined}
                   aria-controls={open ? bodyId : undefined}
                   aria-describedby={status === undefined ? undefined : statusId}
-                  aria-keyshortcuts={onMove === undefined || panes.length < 2 ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
-                  aria-current={pane.current === true && !open ? (pane.onPress === undefined ? 'true' : 'page') : undefined}
+                  aria-keyshortcuts={
+                    onMove === undefined || panes.length < 2
+                      ? undefined
+                      : 'Alt+ArrowUp Alt+ArrowDown'
+                  }
+                  aria-current={
+                    pane.current === true && !open
+                      ? pane.onPress === undefined
+                        ? 'true'
+                        : 'page'
+                      : undefined
+                  }
                   onClick={(event) => {
                     if (pane.onPress === undefined) {
                       toggle(pane, !open);
@@ -453,34 +569,75 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                       pane.onPress(event);
                     }
                   }}
-                  onAuxClick={pane.onPress === undefined ? undefined : (event) => {
-                    // The middle button alone: a right click asks for a menu.
-                    if (event.button === 1) {
-                      pane.onPress?.(event);
-                    }
-                  }}
+                  onAuxClick={
+                    pane.onPress === undefined
+                      ? undefined
+                      : (event) => {
+                          // The middle button alone: a right click asks for a menu.
+                          if (event.button === 1) {
+                            pane.onPress?.(event);
+                          }
+                        }
+                  }
                   onKeyDown={(event) => {
                     onTitleKey(pane, at, event);
                   }}
                 >
-                  {pane.onPress === undefined ? <Icon name="chevron-right" size={12} /> : <span className={styles.gap} />}
-                  {pane.mark === undefined ? null : <PluginIcon src={pane.mark.image} fallback={pane.mark.icon} brand={pane.mark.brand} tone={pane.mark.tone} size={16} />}
-                  <span className={styles.words} data-ov-clip="">{pane.title}</span>
+                  {pane.onPress === undefined ? (
+                    <Icon name="chevron-right" size={12} />
+                  ) : (
+                    <span className={styles.gap} />
+                  )}
+                  {pane.mark === undefined ? null : (
+                    <PluginIcon
+                      src={pane.mark.image}
+                      fallback={pane.mark.icon}
+                      brand={pane.mark.brand}
+                      tone={pane.mark.tone}
+                      size={16}
+                    />
+                  )}
+                  <span className={styles.words} data-ov-clip="">
+                    {pane.title}
+                  </span>
                 </button>
               </h2>
-              {pane.note === undefined ? null : <span id={noteId} className={styles.note} data-ov-part="pane-note" {...dataAttributes(tip(`${pane.title} ${pane.note}`))}>{pane.note}</span>}
+              {pane.note === undefined ? null : (
+                <span
+                  id={noteId}
+                  className={styles.note}
+                  data-ov-part="pane-note"
+                  {...dataAttributes(tip(`${pane.title} ${pane.note}`))}
+                >
+                  {pane.note}
+                </span>
+              )}
               {status === undefined ? null : (
-                <span id={statusId} className={statusPaintClass(styles.status, status.role)} data-ov-part="pane-status" data-ov-role={status.role} {...dataAttributes(tip(status.label))}>
+                <span
+                  id={statusId}
+                  className={statusPaintClass(styles.status, status.role)}
+                  data-ov-part="pane-status"
+                  data-ov-role={status.role}
+                  {...dataAttributes(tip(status.label))}
+                >
                   <StatusGlyph role={status.role} motion="still" />
                   <span className={styles.words}>{status.label}</span>
                 </span>
               )}
               <span className={styles.end} data-ov-part="pane-end">
-                {open && pane.actions !== undefined ? <span className={styles.actions} data-ov-part="pane-actions">{pane.actions}</span> : null}
+                {open && pane.actions !== undefined ? (
+                  <span className={styles.actions} data-ov-part="pane-actions">
+                    {pane.actions}
+                  </span>
+                ) : null}
                 {pane.end}
               </span>
             </div>
-            {open ? <div id={bodyId} className={styles.body} data-ov-part="pane-body">{pane.children}</div> : null}
+            {open ? (
+              <div id={bodyId} className={styles.body} data-ov-part="pane-body">
+                {pane.children}
+              </div>
+            ) : null}
           </section>
         );
       })}

@@ -18,7 +18,15 @@ export const SIGN_PATHS: Readonly<Record<SignName, string>> = {
 /** A sign of the rail. Decoration: the word of the kind is the tip and the name of the row. */
 export function Sign({ name }: { readonly name: SignName }) {
   return (
-    <svg className={styles.sign} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" data-ov-sign={name}>
+    <svg
+      className={styles.sign}
+      viewBox="0 0 12 12"
+      width="12"
+      height="12"
+      aria-hidden="true"
+      focusable="false"
+      data-ov-sign={name}
+    >
       <path d={SIGN_PATHS[name]} />
     </svg>
   );

@@ -36,7 +36,12 @@ function visibleShare(start: number, end: number, extent: number): number {
 
 /** The mounted overscan can end in a gap between ranks. On a long gesture stop there with at least one
  * previously visible node still in view, not with an empty screen. Settlement always uses the raw pose. */
-export function flowPreview(from: GraphViewport, live: GraphViewport, size: GraphSize, nodes: readonly PlacedNode[]): GraphViewport {
+export function flowPreview(
+  from: GraphViewport,
+  live: GraphViewport,
+  size: GraphSize,
+  nodes: readonly PlacedNode[],
+): GraphViewport {
   const at = previewViewport(from, live, size);
   if (at === live) {
     return live;
@@ -45,7 +50,12 @@ export function flowPreview(from: GraphViewport, live: GraphViewport, size: Grap
   const { width, height } = size;
   let share: number | undefined;
   for (const { box, x, y } of nodes) {
-    if (at.x + at.k * box.x1 > 0 && at.x + at.k * box.x0 < width && at.y + at.k * box.y1 > 0 && at.y + at.k * box.y0 < height) {
+    if (
+      at.x + at.k * box.x1 > 0 &&
+      at.x + at.k * box.x0 < width &&
+      at.y + at.k * box.y1 > 0 &&
+      at.y + at.k * box.y0 < height
+    ) {
       return at;
     }
 
@@ -62,7 +72,11 @@ export function flowPreview(from: GraphViewport, live: GraphViewport, size: Grap
     return at;
   }
 
-  return { x: from.x + share * (at.x - from.x), y: from.y + share * (at.y - from.y), k: from.k + share * (at.k - from.k) };
+  return {
+    x: from.x + share * (at.x - from.x),
+    y: from.y + share * (at.y - from.y),
+    k: from.k + share * (at.k - from.k),
+  };
 }
 
 export function toWorld(viewport: GraphViewport, screen: GraphPoint): GraphPoint {
@@ -74,11 +88,24 @@ export function toScreen(viewport: GraphViewport, world: GraphPoint): GraphPoint
 }
 
 /** The viewport that shows `bounds` whole in a box of `size`, centred, with `padding` pixels free round it, at a scale between `minScale` and `maxScale`: bounds too large for the box at `minScale` are centred and cut at the edges. An empty box, or bounds with no area, give the identity placed at the middle. */
-export function fitViewport(bounds: GraphRect, size: GraphSize, padding = FIT_PADDING, maxScale = FIT_MAX_SCALE, minScale = MIN_SCALE): GraphViewport {
+export function fitViewport(
+  bounds: GraphRect,
+  size: GraphSize,
+  padding = FIT_PADDING,
+  maxScale = FIT_MAX_SCALE,
+  minScale = MIN_SCALE,
+): GraphViewport {
   const width = bounds.x1 - bounds.x0;
   const height = bounds.y1 - bounds.y0;
-  const free = { width: Math.max(1, size.width - 2 * padding), height: Math.max(1, size.height - 2 * padding) };
-  const whole = Math.min(maxScale, width > 0 ? free.width / width : maxScale, height > 0 ? free.height / height : maxScale);
+  const free = {
+    width: Math.max(1, size.width - 2 * padding),
+    height: Math.max(1, size.height - 2 * padding),
+  };
+  const whole = Math.min(
+    maxScale,
+    width > 0 ? free.width / width : maxScale,
+    height > 0 ? free.height / height : maxScale,
+  );
   const k = clampScale(Math.max(minScale, whole));
   const cx = (bounds.x0 + bounds.x1) / 2;
   const cy = (bounds.y0 + bounds.y1) / 2;
@@ -86,13 +113,18 @@ export function fitViewport(bounds: GraphRect, size: GraphSize, padding = FIT_PA
 }
 
 /** The fit of what a graph draws (its nodes with their labels, and its slots; not the rings round them). `readable`: its labels are drawn, so it is not shrunk past `FIT_MIN_SCALE` and what does not fit is cut at the edges; without it (the fit tool, which says whole, and a crowded graph, which draws no labels) the whole of it is shown at any scale. */
-export const fitContent = (content: GraphRect, size: GraphSize, readable: boolean): GraphViewport => fitViewport(content, size, FIT_PADDING, FIT_MAX_SCALE, readable ? FIT_MIN_SCALE : MIN_SCALE);
+export const fitContent = (content: GraphRect, size: GraphSize, readable: boolean): GraphViewport =>
+  fitViewport(content, size, FIT_PADDING, FIT_MAX_SCALE, readable ? FIT_MIN_SCALE : MIN_SCALE);
 
 /** Zooms by `factor` about a point of the drawing (in pixels from its top-left), which stays where it is. The scale stays between its limits. */
 export function zoomAt(viewport: GraphViewport, factor: number, about: GraphPoint): GraphViewport {
   const k = clampScale(viewport.k * factor);
   const ratio = k / viewport.k;
-  return { x: about.x - (about.x - viewport.x) * ratio, y: about.y - (about.y - viewport.y) * ratio, k };
+  return {
+    x: about.x - (about.x - viewport.x) * ratio,
+    y: about.y - (about.y - viewport.y) * ratio,
+    k,
+  };
 }
 
 export function panBy(viewport: GraphViewport, dx: number, dy: number): GraphViewport {
@@ -109,7 +141,12 @@ export function wheelFactor(deltaY: number, deltaMode: number, ctrlKey: boolean)
 }
 
 /** The viewport moved the least that brings `box` (a box of the graph) inside the drawing with `margin` pixels to spare; a box too large for it is centred. Unchanged when it is already inside. */
-export function revealBox(viewport: GraphViewport, size: GraphSize, box: GraphRect, margin: number): GraphViewport {
+export function revealBox(
+  viewport: GraphViewport,
+  size: GraphSize,
+  box: GraphRect,
+  margin: number,
+): GraphViewport {
   const left = viewport.x + viewport.k * box.x0;
   const right = viewport.x + viewport.k * box.x1;
   const top = viewport.y + viewport.k * box.y0;

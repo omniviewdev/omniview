@@ -39,11 +39,25 @@
     display: none;
   }
 
-  :global(:is([data-ov-theme='light'], [data-ov-theme='solarized-light'], [data-ov-theme='high-contrast-light'])) .onDark {
+  :global(
+      :is(
+        [data-ov-theme='light'],
+        [data-ov-theme='solarized-light'],
+        [data-ov-theme='high-contrast-light']
+      )
+    )
+    .onDark {
     display: none;
   }
 
-  :global(:is([data-ov-theme='light'], [data-ov-theme='solarized-light'], [data-ov-theme='high-contrast-light'])) .onLight {
+  :global(
+      :is(
+        [data-ov-theme='light'],
+        [data-ov-theme='solarized-light'],
+        [data-ov-theme='high-contrast-light']
+      )
+    )
+    .onLight {
     display: block;
   }
 }

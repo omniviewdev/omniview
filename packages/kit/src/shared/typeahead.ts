@@ -8,16 +8,25 @@ export type Found = { readonly typed: Typed; readonly index: number };
 export const TYPING_MS = 500;
 
 /** The parts of a key event that decide whether it is typing. */
-export type TypingKey = { readonly key: string; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly altKey: boolean };
+export type TypingKey = {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+};
 
 /**
  * Whether a key is typing to find an option: one character that is no command (Ctrl, Alt and Cmd make a shortcut; Shift only makes a capital), and a Space only in the middle of the text, because a Space that starts it
  * belongs to the control (it opens the list, or chooses).
  */
 export function isTyping(event: TypingKey, typed: Typed | undefined, now: number): boolean {
-  return event.key.length === 1
-    && !event.ctrlKey && !event.metaKey && !event.altKey
-    && (event.key !== ' ' || (typed !== undefined && now - typed.at <= TYPING_MS));
+  return (
+    event.key.length === 1 &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    (event.key !== ' ' || (typed !== undefined && now - typed.at <= TYPING_MS))
+  );
 }
 
 /**
@@ -25,7 +34,14 @@ export function isTyping(event: TypingKey, typed: Typed | undefined, now: number
  * round, whose words start with the text and that can be chosen. One letter, or the same letter again and again, goes to the next option that starts with it, not the one it is on; more letters keep to the option they
  * still spell. `from` is that option's index (-1 for none), `labels` the words of each option in the order of the list, and `off` says which cannot be chosen.
  */
-export function typeahead(typed: Typed | undefined, key: string, now: number, labels: readonly string[], off: (index: number) => boolean, from: number): Found {
+export function typeahead(
+  typed: Typed | undefined,
+  key: string,
+  now: number,
+  labels: readonly string[],
+  off: (index: number) => boolean,
+  from: number,
+): Found {
   const text = typed !== undefined && now - typed.at <= TYPING_MS ? `${typed.text}${key}` : key;
   const first = text.charAt(0).toLowerCase();
   const repeated = [...text].every((letter) => letter.toLowerCase() === first);

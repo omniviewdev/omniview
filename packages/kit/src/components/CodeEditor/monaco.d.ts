@@ -12,20 +12,26 @@ declare module 'monaco-editor/esm/vs/base/browser/pixelRatio.js' {
 }
 declare module 'monaco-editor/esm/vs/editor/common/config/editorOptions.js' {
   import type { editor } from 'monaco-editor';
-  export const editorOptionsRegistry: Record<editor.EditorOption, {
-    readonly name: keyof editor.IEditorOptions;
-    validate(value: unknown): unknown;
-  }>;
+  export const editorOptionsRegistry: Record<
+    editor.EditorOption,
+    { readonly name: keyof editor.IEditorOptions; validate(value: unknown): unknown }
+  >;
 }
 declare module 'monaco-editor/esm/vs/editor/common/config/fontInfo.js' {
   import type { editor } from 'monaco-editor';
   export const BareFontInfo: {
-    createFromValidatedSettings(options: { get(id: editor.EditorOption): unknown }, pixelRatio: number, ignoreEditorZoom: boolean): editor.BareFontInfo;
+    createFromValidatedSettings(
+      options: { get(id: editor.EditorOption): unknown },
+      pixelRatio: number,
+      ignoreEditorZoom: boolean,
+    ): editor.BareFontInfo;
   };
 }
 declare module 'monaco-editor/esm/vs/editor/browser/config/fontMeasurements.js' {
   import type { editor } from 'monaco-editor';
-  export const FontMeasurements: { readFontInfo(target: Window, font: editor.BareFontInfo): editor.FontInfo };
+  export const FontMeasurements: {
+    readFontInfo(target: Window, font: editor.BareFontInfo): editor.FontInfo;
+  };
 }
 declare module 'monaco-editor/esm/vs/editor/standalone/browser/standaloneServices.js' {
   export const StandaloneServices: { get<Service>(id: ServiceId<Service>): Service };
@@ -37,7 +43,9 @@ declare module 'monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js' {
 }
 declare module 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js' {
   import type { editor } from 'monaco-editor';
-  export const StableEditorScrollState: { capture(widget: editor.ICodeEditor): { restore(widget: editor.ICodeEditor): void } };
+  export const StableEditorScrollState: {
+    capture(widget: editor.ICodeEditor): { restore(widget: editor.ICodeEditor): void };
+  };
 }
 declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js' {
   import type { FoldingRegions as Regions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
@@ -59,10 +67,18 @@ declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js' 
     getMemento(): readonly FoldingRegion[] | undefined;
   };
   export const FoldingController: {
-    get(widget: editor.ICodeEditor): {
+    get(
+      widget: editor.ICodeEditor,
+    ): {
       readonly hiddenRangeModel: { readonly hiddenRanges: readonly IRange[] } | null;
       readonly foldingModel: FoldingModel | null;
-      restoreViewState(state: { collapsedRegions: ReadonlyArray<{ startLineNumber: number; endLineNumber: number; source: 1 }> }): void;
+      restoreViewState(state: {
+        collapsedRegions: ReadonlyArray<{
+          startLineNumber: number;
+          endLineNumber: number;
+          source: 1;
+        }>;
+      }): void;
       getFoldingModel(): Promise<FoldingModel | null> | null;
     } | null;
   };
@@ -79,7 +95,12 @@ declare module 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestWidge
   export type SuggestRow = { readonly icon: HTMLElement; readonly iconContainer: HTMLElement };
   export const ItemRenderer: {
     readonly prototype: {
-      renderElement(this: unknown, element: { readonly completion: languages.CompletionItem }, index: number, data: SuggestRow): void;
+      renderElement(
+        this: unknown,
+        element: { readonly completion: languages.CompletionItem },
+        index: number,
+        data: SuggestRow,
+      ): void;
     };
   };
 }

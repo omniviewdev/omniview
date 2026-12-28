@@ -43,24 +43,39 @@ describe('DayStrip', () => {
 
   it('keeps no data apart from zero', () => {
     const { container } = draw();
-    expect(container.querySelector('[data-ov-part="zero"]')?.getAttribute('d')).toMatch(/^M9 4h8v12/);
+    expect(container.querySelector('[data-ov-part="zero"]')?.getAttribute('d')).toMatch(
+      /^M9 4h8v12/,
+    );
     // Mar 1 has no item, Mar 5 an item with no count.
-    expect(container.querySelector('[data-ov-part="none"]')?.getAttribute('d')?.match(/h8/g)).toHaveLength(2);
+    expect(
+      container.querySelector('[data-ov-part="none"]')?.getAttribute('d')?.match(/h8/g),
+    ).toHaveLength(2);
   });
 
   it('shades by the busiest day of the row and fills the failed share from the bottom', () => {
     const { container } = draw();
-    expect([...container.querySelectorAll('[data-ov-part="shade"]')].map((path) => path.getAttribute('data-ov-step'))).toEqual(['1', '5']);
-    expect(container.querySelector('[data-ov-part="fail"]')?.getAttribute('d')).toBe('M18 10h8v6h-8z');
+    expect(
+      [...container.querySelectorAll('[data-ov-part="shade"]')].map((path) =>
+        path.getAttribute('data-ov-step'),
+      ),
+    ).toEqual(['1', '5']);
+    expect(container.querySelector('[data-ov-part="fail"]')?.getAttribute('d')).toBe(
+      'M18 10h8v6h-8z',
+    );
   });
 
-  const week = (items: Parameters<typeof DayStrip>[0]['items']) => render(<DayStrip label="Changes" end={at('2026-03-07')} days={7} timeZone="UTC" items={items} />);
+  const week = (items: Parameters<typeof DayStrip>[0]['items']) =>
+    render(
+      <DayStrip label="Changes" end={at('2026-03-07')} days={7} timeZone="UTC" items={items} />,
+    );
 
   it('says no data apart from zero in its name', () => {
     week([]);
     expect(screen.getByRole('img', { name: 'Changes, 7 days: no data' })).toBeTruthy();
     week([{ at: at('2026-03-07'), count: 0 }]);
-    expect(screen.getByRole('img', { name: 'Changes, 7 days: 0 in all, 6 days with no data' })).toBeTruthy();
+    expect(
+      screen.getByRole('img', { name: 'Changes, 7 days: 0 in all, 6 days with no data' }),
+    ).toBeTruthy();
   });
 
   it('never loses a failure it knows of', () => {
@@ -70,8 +85,13 @@ describe('DayStrip', () => {
   });
 
   it('adds up the items of one day', () => {
-    week([{ at: at('2026-03-07'), count: 2, failed: 1 }, { at: at('2026-03-07'), count: 3 }]);
-    expect(screen.getByRole('img', { name: 'Changes, 7 days: 5 in all, 1 failed, 6 days with no data' })).toBeTruthy();
+    week([
+      { at: at('2026-03-07'), count: 2, failed: 1 },
+      { at: at('2026-03-07'), count: 3 },
+    ]);
+    expect(
+      screen.getByRole('img', { name: 'Changes, 7 days: 5 in all, 1 failed, 6 days with no data' }),
+    ).toBeTruthy();
   });
 
   it('starts a day at its first instant where midnight is skipped', () => {
@@ -86,19 +106,44 @@ describe('DayStrip', () => {
   });
 
   it('has no day to say or take when it has none', () => {
-    const { container } = render(<DayStrip label="Changes" end={at('2026-03-07')} days={0} timeZone="UTC" items={[]} onSelect={() => undefined} />);
+    const { container } = render(
+      <DayStrip
+        label="Changes"
+        end={at('2026-03-07')}
+        days={0}
+        timeZone="UTC"
+        items={[]}
+        onSelect={() => undefined}
+      />,
+    );
     expect(screen.queryByRole('slider')).toBeNull();
     expect(container.innerHTML).not.toContain('NaN');
   });
 
   it('says a partial sum as partial in its name too', () => {
-    week([{ at: at('2026-03-07'), count: 2 }, { at: at('2026-03-07'), failed: 1 }]);
-    expect(screen.getByRole('img', { name: 'Changes, 7 days: at least 2 in all, 1 failed, 6 days with no data' })).toBeTruthy();
+    week([
+      { at: at('2026-03-07'), count: 2 },
+      { at: at('2026-03-07'), failed: 1 },
+    ]);
+    expect(
+      screen.getByRole('img', {
+        name: 'Changes, 7 days: at least 2 in all, 1 failed, 6 days with no data',
+      }),
+    ).toBeTruthy();
   });
 
   it('with onSelect tells the day taken by keys', () => {
     const picked = vi.fn();
-    render(<DayStrip label="Changes" end={at('2026-03-07')} days={7} timeZone="UTC" items={[]} onSelect={picked} />);
+    render(
+      <DayStrip
+        label="Changes"
+        end={at('2026-03-07')}
+        days={7}
+        timeZone="UTC"
+        items={[]}
+        onSelect={picked}
+      />,
+    );
     const strip = screen.getByRole('slider');
     fireEvent.keyDown(strip, { key: 'ArrowLeft' });
     fireEvent.keyDown(strip, { key: 'Enter' });
@@ -107,7 +152,9 @@ describe('DayStrip', () => {
 
   it('says a day in words', () => {
     draw();
-    const strip = screen.getByRole('img', { name: 'Changes, 5 days: 12 in all, 5 failed, 2 days with no data, 1 day waiting' });
+    const strip = screen.getByRole('img', {
+      name: 'Changes, 5 days: 12 in all, 5 failed, 2 days with no data, 1 day waiting',
+    });
     const tipAt = (clientX: number) => {
       fireEvent.pointerMove(strip, { clientX });
       return strip.querySelector('[data-ov-slot]:not([hidden])')?.getAttribute('data-ov-tip');

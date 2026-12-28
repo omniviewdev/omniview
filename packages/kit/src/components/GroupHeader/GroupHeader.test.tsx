@@ -102,7 +102,9 @@ describe('GroupHeader', () => {
     );
     const aside = screen.getByRole('button', { name: 'Restore defaults' });
     expect(aside.closest('h3')).toBeNull();
-    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
   });
 
   it('says its bleed and openness as attributes the stylesheet reads', () => {
@@ -113,17 +115,25 @@ describe('GroupHeader', () => {
     );
     const root = container.firstElementChild!;
     expect(root.getAttribute('data-ov-open')).toBe('true');
-    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('data-ov-bleed')).toBe('end');
+    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('data-ov-bleed')).toBe(
+      'end',
+    );
     rerender(
       <GroupHeader title="Opacity" bleed="none">
         <p>row</p>
       </GroupHeader>,
     );
-    expect(container.querySelector('[data-ov-part="line"]')?.hasAttribute('data-ov-bleed')).toBe(false);
+    expect(container.querySelector('[data-ov-part="line"]')?.hasAttribute('data-ov-bleed')).toBe(
+      false,
+    );
   });
 
   it('keeps props closed: only data-* reaches the element', () => {
-    const loose: Record<string, unknown> = { className: 'x', style: { color: 'red' }, 'data-test': 'a' };
+    const loose: Record<string, unknown> = {
+      className: 'x',
+      style: { color: 'red' },
+      'data-test': 'a',
+    };
     const { container } = render(
       <GroupHeader title="Theme" {...loose}>
         <p>row</p>
@@ -138,7 +148,9 @@ describe('GroupHeader', () => {
   it('titles every example in Title Case, four words at most, and renders them all', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
-      const titles = [...container.querySelectorAll('[data-ov-part="heading"]')].map((heading) => heading.textContent ?? '');
+      const titles = [...container.querySelectorAll('[data-ov-part="heading"]')].map(
+        (heading) => heading.textContent ?? '',
+      );
       expect(titles.length, name).toBeGreaterThan(0);
       for (const title of titles) {
         expect(title.split(' ').length, `${name}: ${title}`).toBeLessThanOrEqual(4);

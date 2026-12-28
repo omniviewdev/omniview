@@ -1,11 +1,16 @@
-import { Icon, IconButton, Link, LinkProvider, ListRows, Status, type PageLinkTarget } from '@omniviewdev/kit';
+import {
+  Icon,
+  IconButton,
+  Link,
+  LinkProvider,
+  ListRows,
+  Status,
+  type PageLinkTarget,
+} from '@omniviewdev/kit';
 import styles from './ListRows.examples.module.css';
 
 // A link that goes nowhere: the example is about how a row holds it.
-const handler = {
-  hrefOf: (target: PageLinkTarget) => `#/${target.page}`,
-  onOpen: () => undefined,
-};
+const handler = { hrefOf: (target: PageLinkTarget) => `#/${target.page}`, onOpen: () => undefined };
 
 /** A title and nothing else: one line, 24 px high. */
 export const TitleOnly = () => (
@@ -69,8 +74,20 @@ export const AllFour = () => (
   <ListRows
     label="Recent events"
     rows={[
-      { id: 'one', title: 'Scaled up', detail: 'orders-api from 2 to 3 replicas', meta: '2m', icon: <Icon name="layers" /> },
-      { id: 'two', title: 'Restarted', detail: 'orders-api in north-yard', meta: '1h', icon: <Icon name="refresh" /> },
+      {
+        id: 'one',
+        title: 'Scaled up',
+        detail: 'orders-api from 2 to 3 replicas',
+        meta: '2m',
+        icon: <Icon name="layers" />,
+      },
+      {
+        id: 'two',
+        title: 'Restarted',
+        detail: 'orders-api in north-yard',
+        meta: '1h',
+        icon: <Icon name="refresh" />,
+      },
     ]}
   />
 );
@@ -81,8 +98,16 @@ export const WithLink = () => (
     <ListRows
       label="Owners"
       rows={[
-        { id: 'one', title: <Link to={{ page: 'groups', params: { name: 'north-yard' } }}>north-yard</Link>, detail: 'Platform' },
-        { id: 'two', title: <Link to={{ page: 'groups', params: { name: 'checkout' } }}>checkout</Link>, detail: 'Storefront' },
+        {
+          id: 'one',
+          title: <Link to={{ page: 'groups', params: { name: 'north-yard' } }}>north-yard</Link>,
+          detail: 'Platform',
+        },
+        {
+          id: 'two',
+          title: <Link to={{ page: 'groups', params: { name: 'checkout' } }}>checkout</Link>,
+          detail: 'Storefront',
+        },
       ]}
     />
   </LinkProvider>
@@ -97,7 +122,8 @@ export const LongClipped = () => (
         {
           id: 'one',
           title: 'Readiness probe failed for the orders-api container in the north-yard group',
-          detail: 'Container orders-api: readiness probe failed: connection refused while dialling the inventory service on port 8443',
+          detail:
+            'Container orders-api: readiness probe failed: connection refused while dialling the inventory service on port 8443',
           meta: '2m',
           icon: <Icon name="status-warning" />,
         },
@@ -112,9 +138,27 @@ export const RecentWarnings = () => (
     <ListRows
       label="Recent warnings"
       rows={[
-        { id: 'one', title: 'FailedScheduling', detail: 'Container orders-api: readiness probe failed: connection refused', meta: '2m', icon: <Icon name="status-warning" /> },
-        { id: 'two', title: 'BackOff', detail: 'Back-off restarting failed container', meta: '11m', icon: <Icon name="status-warning" /> },
-        { id: 'three', title: 'Unhealthy', detail: 'Liveness probe failed: HTTP 503', meta: '3d', icon: <Icon name="status-warning" /> },
+        {
+          id: 'one',
+          title: 'FailedScheduling',
+          detail: 'Container orders-api: readiness probe failed: connection refused',
+          meta: '2m',
+          icon: <Icon name="status-warning" />,
+        },
+        {
+          id: 'two',
+          title: 'BackOff',
+          detail: 'Back-off restarting failed container',
+          meta: '11m',
+          icon: <Icon name="status-warning" />,
+        },
+        {
+          id: 'three',
+          title: 'Unhealthy',
+          detail: 'Liveness probe failed: HTTP 503',
+          meta: '3d',
+          icon: <Icon name="status-warning" />,
+        },
       ]}
     />
   </div>
@@ -127,8 +171,20 @@ export const Actionable = () => (
   <ListRows
     label="Saved views"
     rows={[
-      { id: 'one', title: 'Production', detail: '12 connections', icon: <Icon name="server" />, onActivate: noop },
-      { id: 'two', title: 'Staging', detail: '4 connections', icon: <Icon name="server" />, onActivate: noop },
+      {
+        id: 'one',
+        title: 'Production',
+        detail: '12 connections',
+        icon: <Icon name="server" />,
+        onActivate: noop,
+      },
+      {
+        id: 'two',
+        title: 'Staging',
+        detail: '4 connections',
+        icon: <Icon name="server" />,
+        onActivate: noop,
+      },
     ]}
   />
 );
@@ -139,8 +195,18 @@ export const AsLink = () => (
     <ListRows
       label="Groups"
       rows={[
-        { id: 'one', title: 'north-yard', detail: 'Platform', to: { page: 'groups', params: { name: 'north-yard' } } },
-        { id: 'two', title: 'checkout', detail: 'Storefront', to: { page: 'groups', params: { name: 'checkout' } } },
+        {
+          id: 'one',
+          title: 'north-yard',
+          detail: 'Platform',
+          to: { page: 'groups', params: { name: 'north-yard' } },
+        },
+        {
+          id: 'two',
+          title: 'checkout',
+          detail: 'Storefront',
+          to: { page: 'groups', params: { name: 'checkout' } },
+        },
       ]}
     />
   </LinkProvider>
@@ -163,7 +229,13 @@ export const DisabledWithReason = () => (
     label="Saved views"
     rows={[
       { id: 'one', title: 'Production', onActivate: noop },
-      { id: 'two', title: 'Archive', detail: 'Read only', onActivate: noop, disabledReason: 'Archived views cannot be opened' },
+      {
+        id: 'two',
+        title: 'Archive',
+        detail: 'Read only',
+        onActivate: noop,
+        disabledReason: 'Archived views cannot be opened',
+      },
     ]}
   />
 );
@@ -173,8 +245,36 @@ export const AsideOneControl = () => (
   <ListRows
     label="Members"
     rows={[
-      { id: 'one', title: 'Connection A', detail: 'Production', icon: <Icon name="server" />, aside: <IconButton icon="close" label="Remove Connection A" size="row" variant="ghost" onClick={noop} /> },
-      { id: 'two', title: 'Connection B', detail: 'Staging', icon: <Icon name="server" />, aside: <IconButton icon="close" label="Remove Connection B" size="row" variant="ghost" onClick={noop} /> },
+      {
+        id: 'one',
+        title: 'Connection A',
+        detail: 'Production',
+        icon: <Icon name="server" />,
+        aside: (
+          <IconButton
+            icon="close"
+            label="Remove Connection A"
+            size="row"
+            variant="ghost"
+            onClick={noop}
+          />
+        ),
+      },
+      {
+        id: 'two',
+        title: 'Connection B',
+        detail: 'Staging',
+        icon: <Icon name="server" />,
+        aside: (
+          <IconButton
+            icon="close"
+            label="Remove Connection B"
+            size="row"
+            variant="ghost"
+            onClick={noop}
+          />
+        ),
+      },
     ]}
   />
 );
@@ -194,12 +294,31 @@ export const AsideTwoControls = () => (
         tip: 'Open Connection A',
         aside: (
           <>
-            <IconButton icon="refresh" label="Refresh Connection A" size="row" variant="ghost" onClick={noop} />
-            <IconButton icon="close" label="Remove Connection A" size="row" variant="ghost" onClick={noop} />
+            <IconButton
+              icon="refresh"
+              label="Refresh Connection A"
+              size="row"
+              variant="ghost"
+              onClick={noop}
+            />
+            <IconButton
+              icon="close"
+              label="Remove Connection A"
+              size="row"
+              variant="ghost"
+              onClick={noop}
+            />
           </>
         ),
       },
-      { id: 'two', title: 'Connection B', detail: 'Staging', meta: '12d', icon: <Icon name="server" />, onActivate: noop },
+      {
+        id: 'two',
+        title: 'Connection B',
+        detail: 'Staging',
+        meta: '12d',
+        icon: <Icon name="server" />,
+        onActivate: noop,
+      },
     ]}
   />
 );

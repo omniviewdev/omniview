@@ -39,10 +39,22 @@ export function moveOfKey(event: KeyInfo): Move | undefined {
   switch (event.key) {
     case 'ArrowLeft':
     case 'ArrowDown':
-      return event.altKey ? (event.key === 'ArrowLeft' ? 'change-back' : undefined) : event.shiftKey ? 'ten-back' : 'step-back';
+      return event.altKey
+        ? event.key === 'ArrowLeft'
+          ? 'change-back'
+          : undefined
+        : event.shiftKey
+          ? 'ten-back'
+          : 'step-back';
     case 'ArrowRight':
     case 'ArrowUp':
-      return event.altKey ? (event.key === 'ArrowRight' ? 'change-forward' : undefined) : event.shiftKey ? 'ten-forward' : 'step-forward';
+      return event.altKey
+        ? event.key === 'ArrowRight'
+          ? 'change-forward'
+          : undefined
+        : event.shiftKey
+          ? 'ten-forward'
+          : 'step-forward';
     case 'PageDown':
       return 'day-back';
     case 'PageUp':
@@ -69,7 +81,9 @@ export type MoveContext = {
   readonly allowGaps: boolean;
   readonly allowBeforeStart: boolean;
   /** The change before or after an instant, if there is one. */
-  readonly changeAt: ((from: bigint, direction: 'previous' | 'next') => bigint | undefined) | undefined;
+  readonly changeAt:
+    | ((from: bigint, direction: 'previous' | 'next') => bigint | undefined)
+    | undefined;
 };
 
 /** The band that forbids standing at `instant`, if the caller forbade one there. */
@@ -83,7 +97,9 @@ function forbiddenAt(instant: bigint, context: MoveContext): Band | undefined {
       break;
     }
 
-    const forbidden = (band.kind === 'not-observed' && !context.allowGaps) || (band.kind === 'before-start' && !context.allowBeforeStart);
+    const forbidden =
+      (band.kind === 'not-observed' && !context.allowGaps) ||
+      (band.kind === 'before-start' && !context.allowBeforeStart);
     if (forbidden && (instant < band.to || (instant === band.to && band.to === context.highest))) {
       return band;
     }
@@ -97,7 +113,11 @@ function forbiddenAt(instant: bigint, context: MoveContext): Band | undefined {
  * band, backward (`-1`) to just before it, or either way, the nearer (`0`, a pointer). A band that runs to the end of the range has
  * no far edge on the way, so the handle stops at the near one. `undefined` when there is no place at all.
  */
-export function settle(target: bigint, direction: -1 | 0 | 1, context: MoveContext): bigint | undefined {
+export function settle(
+  target: bigint,
+  direction: -1 | 0 | 1,
+  context: MoveContext,
+): bigint | undefined {
   let at = clamp(target, context.lowest, context.highest);
   for (let guard = 0; guard < 4096; guard += 1) {
     const band = forbiddenAt(at, context);
@@ -108,7 +128,9 @@ export function settle(target: bigint, direction: -1 | 0 | 1, context: MoveConte
     const before = band.from - 1n;
     const after = band.to;
     const canGoBefore = before >= context.lowest;
-    const canGoAfter = after < context.highest || (after === context.highest && forbiddenAt(after, context) === undefined);
+    const canGoAfter =
+      after < context.highest ||
+      (after === context.highest && forbiddenAt(after, context) === undefined);
     let towardBefore: boolean;
     if (direction < 0) {
       towardBefore = canGoBefore || !canGoAfter;
@@ -177,5 +199,11 @@ export function targetOf(move: Move, current: bigint, context: MoveContext): big
 
   const settled = settle(raw, direction, context) ?? current;
   // A forbidden band that holds the handle itself must not turn a step back into a step forward.
-  return direction < 0 ? (settled > current ? current : settled) : settled < current ? current : settled;
+  return direction < 0
+    ? settled > current
+      ? current
+      : settled
+    : settled < current
+      ? current
+      : settled;
 }

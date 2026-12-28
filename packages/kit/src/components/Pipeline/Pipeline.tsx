@@ -36,12 +36,19 @@ export type PipelineProps = {
 type Columns = PipelineProps['columns'];
 
 const isQueued = (stage: PipelineStage) => stage.role === 'progress' && stage.queued === true;
-const connects = (source: PipelineStage, target: PipelineStage) => target.from === undefined || target.from.includes(source.id);
+const connects = (source: PipelineStage, target: PipelineStage) =>
+  target.from === undefined || target.from.includes(source.id);
 
 // Each column's grid divides its height into equal tracks. Both the curves and horizontal navigation use their midpoints.
-const midpoint = (row: number, count: number) => (row + 0.5) * 100 / count;
+const midpoint = (row: number, count: number) => ((row + 0.5) * 100) / count;
 
-function moveFocus(event: KeyboardEvent<HTMLButtonElement>, previous: ColumnProps['previous'], next: ColumnProps['next'], stage: PipelineStage, y: number) {
+function moveFocus(
+  event: KeyboardEvent<HTMLButtonElement>,
+  previous: ColumnProps['previous'],
+  next: ColumnProps['next'],
+  stage: PipelineStage,
+  y: number,
+) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
     return;
   }
@@ -58,7 +65,7 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, previous: ColumnProp
     }
 
     // Prefer a connected stage. An independent branch is still reachable by its position.
-    let closest = Math.floor(y * adjacent.length / 100);
+    let closest = Math.floor((y * adjacent.length) / 100);
     let distance = Infinity;
     for (const [slot, peer] of adjacent.entries()) {
       const delta = Math.abs(midpoint(slot, adjacent.length) - y);
@@ -68,7 +75,9 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, previous: ColumnProp
       }
     }
 
-    const column = isForward ? button.parentElement?.nextElementSibling : button.parentElement?.previousElementSibling;
+    const column = isForward
+      ? button.parentElement?.nextElementSibling
+      : button.parentElement?.previousElementSibling;
     target = column?.children[closest];
   }
 
@@ -108,7 +117,10 @@ function stageChanges(before: Columns, after: Columns): Changes | null | undefin
       }
 
       const words = old.status !== stage.status;
-      const marker = old.role !== stage.role || isQueued(old) !== isQueued(stage) || (words && !hasStatusGlyph(old.status));
+      const marker =
+        old.role !== stage.role ||
+        isQueued(old) !== isQueued(stage) ||
+        (words && !hasStatusGlyph(old.status));
       if (words || marker) {
         changed ??= new Map();
         if (changed.size === MAX_SETTLING_STAGES) {
@@ -123,12 +135,19 @@ function stageChanges(before: Columns, after: Columns): Changes | null | undefin
   return changed;
 }
 
-type Signal = { readonly columns: Columns | undefined; readonly changed: Changes | null; readonly serial: number };
+type Signal = {
+  readonly columns: Columns | undefined;
+  readonly changed: Changes | null;
+  readonly serial: number;
+};
 
 function useStageSignal(columns: Columns | undefined) {
   const [signal, setSignal] = useState<Signal>(() => ({ columns, changed: null, serial: 0 }));
   if (signal.columns !== columns) {
-    const changed = signal.columns === undefined || columns === undefined ? null : stageChanges(signal.columns, columns);
+    const changed =
+      signal.columns === undefined || columns === undefined
+        ? null
+        : stageChanges(signal.columns, columns);
     if (changed !== undefined) {
       setSignal({ columns, changed, serial: signal.serial + 1 });
     }
@@ -168,7 +187,15 @@ const SMALL_JOIN = 8;
 const MAX_EASED_CURVES = 32;
 
 // Neighbours determine incoming curves and horizontal navigation. No other column affects this one.
-const Column = memo(function Column({ column, previous, next, selectedId, signal, lastMovingRow, onSelect }: ColumnProps) {
+const Column = memo(function Column({
+  column,
+  previous,
+  next,
+  selectedId,
+  signal,
+  lastMovingRow,
+  onSelect,
+}: ColumnProps) {
   const [silent, setSilent] = useState(0);
   const phase = signal && signal.serial !== silent ? signal.serial % 2 : undefined;
   const curves: ReactElement[] = [];
@@ -185,11 +212,21 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
         sources += sources === '' ? source.label : `, ${source.label}`;
         const from = midpoint(slot, previous.length);
         curves.push(
-          <path key={`${slot}:${row}`} data-ov-role={source.role} vectorEffect="non-scaling-stroke" d={`M0 ${from} C60 ${from} 40 ${to} 100 ${to}`} />,
+          <path
+            key={`${slot}:${row}`}
+            data-ov-role={source.role}
+            vectorEffect="non-scaling-stroke"
+            d={`M0 ${from} C60 ${from} 40 ${to} 100 ${to}`}
+          />,
         );
       };
 
-      if (ids && column.length > 1 && previous.length > SMALL_JOIN && ids.length * 2 < previous.length) {
+      if (
+        ids &&
+        column.length > 1 &&
+        previous.length > SMALL_JOIN &&
+        ids.length * 2 < previous.length
+      ) {
         // Index a wide predecessor once. Sort only the requested rows, reusing the scratch space across targets.
         if (!sourceRows) {
           sourceRows = new Map();
@@ -248,32 +285,67 @@ const Column = memo(function Column({ column, previous, next, selectedId, signal
         }}
       >
         {hasStatusGlyph(stage.status) ? (
-          <span className={statusPaintClass(styles.marker, stage.role, true)} data-ov-role={stage.role} aria-hidden="true"
-            data-ov-settle={change && change !== 'words' ? phase : undefined}>
-            <StatusGlyph role={stage.role} queued={stage.queued} motion={row <= lastMovingRow ? 'auto' : 'still'} />
-            {change && signal?.changed?.size === 1 && !isQueued(stage) ? <StageChange key={signal.serial} /> : null}
+          <span
+            className={statusPaintClass(styles.marker, stage.role, true)}
+            data-ov-role={stage.role}
+            aria-hidden="true"
+            data-ov-settle={change && change !== 'words' ? phase : undefined}
+          >
+            <StatusGlyph
+              role={stage.role}
+              queued={stage.queued}
+              motion={row <= lastMovingRow ? 'auto' : 'still'}
+            />
+            {change && signal?.changed?.size === 1 && !isQueued(stage) ? (
+              <StageChange key={signal.serial} />
+            ) : null}
           </span>
         ) : null}
         <span className={styles.words}>
-          <span className={styles.name} data-ov-clip="">{stage.label}</span>{' '}
-          <span className={styles.status} data-ov-clip="" data-ov-settle={change && change !== 'marker' ? phase : undefined}>{stage.status}</span>{' '}
-          {stage.elapsed ? <span className={styles.elapsed} data-ov-clip="">{stage.elapsed}</span> : null}
+          <span className={styles.name} data-ov-clip="">
+            {stage.label}
+          </span>{' '}
+          <span
+            className={styles.status}
+            data-ov-clip=""
+            data-ov-settle={change && change !== 'marker' ? phase : undefined}
+          >
+            {stage.status}
+          </span>{' '}
+          {stage.elapsed ? (
+            <span className={styles.elapsed} data-ov-clip="">
+              {stage.elapsed}
+            </span>
+          ) : null}
         </span>
       </button>,
     );
   }
 
   return (
-    <div className={styles.column} onAnimationEnd={signal && phase !== undefined ? event => {
-      // A preference change must not lengthen a zero-duration animation into a visible replay.
-      if (event.elapsedTime === 0) {
-        setSilent(signal.serial);
+    <div
+      className={styles.column}
+      onAnimationEnd={
+        signal && phase !== undefined
+          ? (event) => {
+              // A preference change must not lengthen a zero-duration animation into a visible replay.
+              if (event.elapsedTime === 0) {
+                setSilent(signal.serial);
+              }
+            }
+          : undefined
       }
-    } : undefined}>
+    >
       {buttons}
       {curves.length > 0 ? (
-        <svg className={styles.connections} data-ov-part="connections" data-ov-dense={curves.length > MAX_EASED_CURVES || undefined}
-          aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <svg
+          className={styles.connections}
+          data-ov-part="connections"
+          data-ov-dense={curves.length > MAX_EASED_CURVES || undefined}
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
           {curves}
         </svg>
       ) : null}
@@ -290,7 +362,14 @@ const MAX_SPINNERS = 3;
  * @category Status & feedback
  * @icon route
  */
-export function Pipeline({ label, columns, selectedId, onSelect, live = false, ...rest }: PipelineProps) {
+export function Pipeline({
+  label,
+  columns,
+  selectedId,
+  onSelect,
+  live = false,
+  ...rest
+}: PipelineProps) {
   const signal = useStageSignal(live ? columns : undefined);
   const parts: ReactElement[] = [];
   let remaining = live ? MAX_SPINNERS : 0;
@@ -311,7 +390,12 @@ export function Pipeline({ label, columns, selectedId, onSelect, live = false, .
         change = signal;
       }
 
-      if (remaining > 0 && stage.role === 'progress' && !stage.queued && hasStatusGlyph(stage.status)) {
+      if (
+        remaining > 0 &&
+        stage.role === 'progress' &&
+        !stage.queued &&
+        hasStatusGlyph(stage.status)
+      ) {
         lastMovingRow = row;
         remaining--;
       }
@@ -332,8 +416,15 @@ export function Pipeline({ label, columns, selectedId, onSelect, live = false, .
   }
 
   return parts.length === 0 ? null : (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="pipeline" data-ov-live={live}
-      data-ov-changing={signal.changed ? '' : undefined}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="group"
+      aria-label={label}
+      data-ov-part="pipeline"
+      data-ov-live={live}
+      data-ov-changing={signal.changed ? '' : undefined}
+    >
       {parts}
     </div>
   );

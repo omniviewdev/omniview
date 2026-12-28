@@ -37,7 +37,17 @@ const tick = (ms: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: WIDTH, bottom: 90, width: WIDTH, height: 90, toJSON: () => ({}) });
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: WIDTH,
+    bottom: 90,
+    width: WIDTH,
+    height: 90,
+    toJSON: () => ({}),
+  });
 });
 
 afterEach(() => {
@@ -48,7 +58,10 @@ afterEach(() => {
 describe('TimeRange', () => {
   it('has two grips, each its own Tab stop, and says the window in words with its zone', () => {
     render(<TimeRange {...base()} />);
-    expect(screen.getAllByRole('slider').map((grip) => grip.getAttribute('aria-label'))).toEqual(['Window start', 'Window end']);
+    expect(screen.getAllByRole('slider').map((grip) => grip.getAttribute('aria-label'))).toEqual([
+      'Window start',
+      'Window end',
+    ]);
     expect(screen.getAllByRole('slider').every((grip) => grip.tabIndex === 0)).toBe(true);
     expect(screen.getByText('Window')).toBeTruthy();
     expect(screen.getByText('Nov 3 to Nov 4 · 2 days · UTC')).toBeTruthy();
@@ -62,7 +75,9 @@ describe('TimeRange', () => {
     fireEvent.keyDown(start(), { key: 'ArrowLeft' });
     expect(onWindowCommit).not.toHaveBeenCalled();
     tick(300);
-    expect(onWindowCommit.mock.calls).toEqual([[span(FROM + 2n * DAY - 2n * HOUR, FROM + 4n * DAY)]]);
+    expect(onWindowCommit.mock.calls).toEqual([
+      [span(FROM + 2n * DAY - 2n * HOUR, FROM + 4n * DAY)],
+    ]);
     fireEvent.keyDown(end(), { key: 'PageUp' });
     tick(300);
     expect(onWindowCommit).toHaveBeenLastCalledWith(span(FROM + 2n * DAY, FROM + 5n * DAY));
@@ -70,7 +85,11 @@ describe('TimeRange', () => {
 
   it('never lets one grip pass the other, and keeps the window at least one step wide', () => {
     const onWindowCommit = vi.fn();
-    render(<TimeRange {...base({ window: span(FROM + 2n * DAY, FROM + 2n * DAY + HOUR), onWindowCommit })} />);
+    render(
+      <TimeRange
+        {...base({ window: span(FROM + 2n * DAY, FROM + 2n * DAY + HOUR), onWindowCommit })}
+      />,
+    );
     fireEvent.keyDown(start(), { key: 'ArrowRight' });
     fireEvent.keyDown(end(), { key: 'ArrowLeft' });
     fireEvent.keyDown(start(), { key: 'End' });
@@ -83,13 +102,21 @@ describe('TimeRange', () => {
     const view = render(<TimeRange {...base({ onWindowCommit })} />);
     fireEvent.keyDown(start(), { key: 'ArrowUp', altKey: true });
     tick(300);
-    expect(onWindowCommit).toHaveBeenLastCalledWith(span(FROM + 2n * DAY - HOUR, FROM + 4n * DAY + HOUR));
+    expect(onWindowCommit).toHaveBeenLastCalledWith(
+      span(FROM + 2n * DAY - HOUR, FROM + 4n * DAY + HOUR),
+    );
     fireEvent.keyDown(end(), { key: 'ArrowDown', altKey: true });
     tick(300);
-    expect(onWindowCommit).toHaveBeenLastCalledWith(span(FROM + 2n * DAY + HOUR, FROM + 4n * DAY - HOUR));
+    expect(onWindowCommit).toHaveBeenLastCalledWith(
+      span(FROM + 2n * DAY + HOUR, FROM + 4n * DAY - HOUR),
+    );
     view.unmount();
     onWindowCommit.mockClear();
-    render(<TimeRange {...base({ window: span(FROM + 2n * DAY, FROM + 2n * DAY + 2n * HOUR), onWindowCommit })} />);
+    render(
+      <TimeRange
+        {...base({ window: span(FROM + 2n * DAY, FROM + 2n * DAY + 2n * HOUR), onWindowCommit })}
+      />,
+    );
     fireEvent.keyDown(start(), { key: 'ArrowDown', altKey: true });
     tick(300);
     expect(onWindowCommit).not.toHaveBeenCalled();
@@ -128,6 +155,8 @@ describe('TimeRange', () => {
   it('takes the caller’s word for the readout, and says when a read is under way', () => {
     render(<TimeRange {...base({ title: 'Whole life', busy: true })} />);
     expect(screen.getByText('Whole life')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'History range' })).getByText('Reading…')).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'History range' })).getByText('Reading…'),
+    ).toBeTruthy();
   });
 });

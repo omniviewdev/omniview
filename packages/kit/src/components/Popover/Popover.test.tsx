@@ -17,7 +17,15 @@ function Sync({ children = 'Detail', ...props }: Partial<PopoverProps>) {
   return (
     <>
       <button type="button">Before</button>
-      <Popover label="Sync" face={<><Icon name="refresh" />3</>} {...(props as Record<string, unknown>)}>
+      <Popover
+        label="Sync"
+        face={
+          <>
+            <Icon name="refresh" />3
+          </>
+        }
+        {...(props as Record<string, unknown>)}
+      >
         {children}
       </Popover>
       <button type="button">After</button>
@@ -205,9 +213,9 @@ describe('Popover', () => {
     expect(panel().textContent).toBe('Detail');
   });
 
-  it('owns its tip when it has a description, its name and then its state, whatever tip a caller gave, and leaves a caller\'s tip alone when it has none', () => {
+  it("owns its tip when it has a description, its name and then its state, whatever tip a caller gave, and leaves a caller's tip alone when it has none", () => {
     const { rerender } = render(<Sync data-ov-tip="a caller's tip" />);
-    expect(trigger().getAttribute('data-ov-tip')).toBe('a caller\'s tip');
+    expect(trigger().getAttribute('data-ov-tip')).toBe("a caller's tip");
 
     rerender(<Sync data-ov-tip="a caller's tip" description="capturing CPU, 2 clients" />);
 
@@ -216,7 +224,16 @@ describe('Popover', () => {
   });
 
   it('keeps its props closed: data attributes reach the trigger and nothing else does', () => {
-    const loose: Record<string, unknown> = { label: 'Sync', face: '3', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, 'data-testid': 'probe' };
+    const loose: Record<string, unknown> = {
+      label: 'Sync',
+      face: '3',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      tabIndex: 3,
+      'data-testid': 'probe',
+    };
     render(<Popover {...(loose as PopoverProps)} />);
 
     const button = screen.getByTestId('probe');
@@ -247,9 +264,17 @@ describe('Popover', () => {
     const rules = cssRules(css);
     expect(rules.every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
 
-    const turning = rules.filter((rule) => rule.declarations.animation !== undefined && rule.declarations.animation !== 'none');
-    expect(turning.map((rule) => rule.selector)).toEqual([':where(:root:not([data-ov-motion=\'reduced\'])) .trigger[data-ov-busy=\'true\'] > svg:first-child']);
-    const stilled = declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .trigger[data-ov-busy=\'true\'] > svg:first-child', 'prefers-reduced-motion: reduce');
+    const turning = rules.filter(
+      (rule) => rule.declarations.animation !== undefined && rule.declarations.animation !== 'none',
+    );
+    expect(turning.map((rule) => rule.selector)).toEqual([
+      ":where(:root:not([data-ov-motion='reduced'])) .trigger[data-ov-busy='true'] > svg:first-child",
+    ]);
+    const stilled = declarationsOf(
+      css,
+      ":where(:root:not([data-ov-motion='normal'])) .trigger[data-ov-busy='true'] > svg:first-child",
+      'prefers-reduced-motion: reduce',
+    );
     expect(stilled.animation).toBe('none');
 
     const surface = declarationsOf(css, '.panel');
@@ -257,20 +282,27 @@ describe('Popover', () => {
     expect(surface['border-radius']).toBe('var(--ov-radius-popup)');
     expect(surface['box-shadow']).toBe('var(--ov-shadow-popup)');
     expect(surface.border).toBe('1px solid var(--ov-border-popup)');
-    expect(declarationsOf(css, '.trigger[aria-expanded=\'true\']')['--_bg']).toBe('var(--ov-selection-inactive)');
+    expect(declarationsOf(css, ".trigger[aria-expanded='true']")['--_bg']).toBe(
+      'var(--ov-selection-inactive)',
+    );
   });
 
-  it.each(Object.entries(examples))('draws the %s example as a named trigger with a closed panel', (_name, Example) => {
-    const Component = Example as ComponentType;
-    const { unmount } = render(<Component />);
-    const triggers = screen.getAllByRole('button').filter((button) => button.getAttribute('aria-haspopup') === 'dialog');
-    expect(triggers.length).toBeGreaterThan(0);
-    for (const button of triggers) {
-      expect(button.getAttribute('aria-label') ?? '').not.toBe('');
-      expect(button.getAttribute('aria-expanded')).toBe('false');
-    }
+  it.each(Object.entries(examples))(
+    'draws the %s example as a named trigger with a closed panel',
+    (_name, Example) => {
+      const Component = Example as ComponentType;
+      const { unmount } = render(<Component />);
+      const triggers = screen
+        .getAllByRole('button')
+        .filter((button) => button.getAttribute('aria-haspopup') === 'dialog');
+      expect(triggers.length).toBeGreaterThan(0);
+      for (const button of triggers) {
+        expect(button.getAttribute('aria-label') ?? '').not.toBe('');
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+      }
 
-    expect(screen.queryByRole('dialog')).toBeNull();
-    unmount();
-  });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      unmount();
+    },
+  );
 });

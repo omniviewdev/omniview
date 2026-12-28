@@ -14,7 +14,11 @@ export function withheldMenuItems(items: readonly MenuItem[], reason: string): r
       case 'checkbox':
         return { ...item, disabled: reason, onChange: nothing };
       case 'radio':
-        return { ...item, onChange: nothing, options: item.options.map((option) => ({ ...option, disabled: reason })) };
+        return {
+          ...item,
+          onChange: nothing,
+          options: item.options.map((option) => ({ ...option, disabled: reason })),
+        };
       case 'submenu':
         return { ...item, disabled: reason, items: withheldMenuItems(item.items, reason) };
       case 'group':

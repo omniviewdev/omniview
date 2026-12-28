@@ -1,10 +1,24 @@
 import type { MatrixHeader } from './Matrix';
 
 /** Source and displayed offsets differ only when a group has been folded to one disclosure row. */
-type GroupRun = { readonly key: string | number; readonly source: number; readonly start: number; readonly end: number; readonly closed: boolean };
-export type RowPlan = { readonly runs: readonly GroupRun[]; readonly count: number; readonly grouped: boolean; readonly collapsed: ReadonlySet<string> | undefined };
+type GroupRun = {
+  readonly key: string | number;
+  readonly source: number;
+  readonly start: number;
+  readonly end: number;
+  readonly closed: boolean;
+};
+export type RowPlan = {
+  readonly runs: readonly GroupRun[];
+  readonly count: number;
+  readonly grouped: boolean;
+  readonly collapsed: ReadonlySet<string> | undefined;
+};
 
-export function planRows(rows: readonly MatrixHeader[], collapsed: ReadonlySet<string> | undefined): RowPlan {
+export function planRows(
+  rows: readonly MatrixHeader[],
+  collapsed: ReadonlySet<string> | undefined,
+): RowPlan {
   const runs: GroupRun[] = [];
   let count = 0;
   let ordinals: Map<string, number> | undefined;

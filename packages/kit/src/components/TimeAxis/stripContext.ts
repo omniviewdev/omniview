@@ -23,8 +23,32 @@ export type StripGeometry = {
 };
 
 export const GEOMETRY: Readonly<Record<TimeSize, StripGeometry>> = {
-  standard: { height: 90, top: 24, barsHeight: 32, bandTop: 59, bandHeight: 10, bottom: 69, tickHeight: 4, majorTickHeight: 6, labelBaseline: 86, lineTop: 22, thumbTop: 55 },
-  compact: { height: 65, top: 20, barsHeight: 16, bandTop: 39, bandHeight: 8, bottom: 47, tickHeight: 4, majorTickHeight: 6, labelBaseline: 61, lineTop: 18, thumbTop: 34 },
+  standard: {
+    height: 90,
+    top: 24,
+    barsHeight: 32,
+    bandTop: 59,
+    bandHeight: 10,
+    bottom: 69,
+    tickHeight: 4,
+    majorTickHeight: 6,
+    labelBaseline: 86,
+    lineTop: 22,
+    thumbTop: 55,
+  },
+  compact: {
+    height: 65,
+    top: 20,
+    barsHeight: 16,
+    bandTop: 39,
+    bandHeight: 8,
+    bottom: 47,
+    tickHeight: 4,
+    majorTickHeight: 6,
+    labelBaseline: 61,
+    lineTop: 18,
+    thumbTop: 34,
+  },
 };
 
 /** The ids of the hatch patterns a strip defines, made unique so that two strips on a page do not share one. */
@@ -49,7 +73,9 @@ export const StripScope = createContext<StripContext | undefined>(undefined);
 export function useStrip(): StripContext {
   const strip = useContext(StripScope);
   if (strip === undefined) {
-    throw new Error('A time axis layer (CoverageTrack, ChangeDensity, TimeTicks) is drawn inside a TimeStrip.');
+    throw new Error(
+      'A time axis layer (CoverageTrack, ChangeDensity, TimeTicks) is drawn inside a TimeStrip.',
+    );
   }
 
   return strip;

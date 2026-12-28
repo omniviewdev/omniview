@@ -6,7 +6,10 @@ import type { LogFeedCause, LogFeedState } from './types';
 
 const NUMBER = new Intl.NumberFormat('en-US');
 
-export type CountInput = Pick<SearchSnapshot, 'options' | 'status' | 'count' | 'position' | 'capped' | 'deepening'>;
+export type CountInput = Pick<
+  SearchSnapshot,
+  'options' | 'status' | 'count' | 'position' | 'capped' | 'deepening'
+>;
 
 /**
  * The text of the find count, the lane inside the field (design 16 FBR1: a lane of fixed width, so a count that appears, changes or goes moves no
@@ -14,7 +17,14 @@ export type CountInput = Pick<SearchSnapshot, 'options' | 'status' | 'count' | '
  * a bound stopped before it found a line has not searched the whole log, and says it stopped (the mock has no such state: its search ends at "5,000+"
  * with matches, and this one can also be stopped by its clock on a slow pattern).
  */
-export function countText({ options, status, count, position, capped, deepening }: CountInput): string {
+export function countText({
+  options,
+  status,
+  count,
+  position,
+  capped,
+  deepening,
+}: CountInput): string {
   if (status === 'invalid') {
     return 'Invalid pattern';
   }
@@ -56,10 +66,21 @@ export type EmptyInput = {
  * (`choose`, absent when it is not offered). The sources come before the level, since the way back from the level would show nothing. A log that holds no line says the host's notice when it has one, with the choice of
  * sources: the host knows why nothing streams (every source failed), which the view cannot, and the words of the state ("Waiting for lines…") would hide it.
  */
-export function emptyText({ state, filtered, buffered, opening, sourcesHidden, notice, unanswered }: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
+export function emptyText({
+  state,
+  filtered,
+  buffered,
+  opening,
+  sourcesHidden,
+  notice,
+  unanswered,
+}: EmptyInput): { readonly text: string; readonly clear: boolean; readonly choose?: true } {
   // The first screen of a log of several sources is held until they have caught up (LOGS-MS 4.2): the list says how far it is, whatever else is true.
   if (opening !== undefined) {
-    return { text: `Loading the latest lines of ${NUMBER.format(opening.ready)} of ${NUMBER.format(opening.of)} sources…`, clear: false };
+    return {
+      text: `Loading the latest lines of ${NUMBER.format(opening.ready)} of ${NUMBER.format(opening.of)} sources…`,
+      clear: false,
+    };
   }
 
   if (sourcesHidden === true && buffered > 0) {
@@ -78,7 +99,11 @@ export function emptyText({ state, filtered, buffered, opening, sourcesHidden, n
     return { text: unanswered === true ? 'No answer yet.' : 'Connecting…', clear: false };
   }
 
-  return { text: state === 'streaming' || state === 'paused' ? 'Waiting for lines…' : 'There are no lines.', clear: false };
+  return {
+    text:
+      state === 'streaming' || state === 'paused' ? 'Waiting for lines…' : 'There are no lines.',
+    clear: false,
+  };
 }
 
 /**
@@ -86,10 +111,13 @@ export function emptyText({ state, filtered, buffered, opening, sourcesHidden, n
  * sentences). `established` is whether the stream had started: a stream that ran and stopped is not one that never started. The caller says it from the cause's stage (a creation that
  * failed never started) or from the lines it holds.
  */
-export function failureWords(cause: LogFeedCause, established: boolean): { readonly title: string; readonly message: string } {
+export function failureWords(
+  cause: LogFeedCause,
+  established: boolean,
+): { readonly title: string; readonly message: string } {
   const said = cause.message.trim();
   return {
-    title: established ? 'The log stream stopped' : 'Couldn\'t start the log stream',
+    title: established ? 'The log stream stopped' : "Couldn't start the log stream",
     message: said === '' ? 'The source gave no reason.' : /[.!?]$/.test(said) ? said : `${said}.`,
   };
 }

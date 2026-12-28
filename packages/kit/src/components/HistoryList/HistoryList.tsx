@@ -1,6 +1,14 @@
 import type { DataAttributes } from '../../shared/dataAttributes';
 import { TimelineList } from '../TimelineList/TimelineList';
-import type { HistoryListComparing, HistoryListEmpty, HistoryListFailed, HistoryListFrame, HistoryListLoading, HistoryListReady, HistoryRow } from '../TimelineList/types';
+import type {
+  HistoryListComparing,
+  HistoryListEmpty,
+  HistoryListFailed,
+  HistoryListFrame,
+  HistoryListLoading,
+  HistoryListReady,
+  HistoryRow,
+} from '../TimelineList/types';
 
 /**
  * The rows of a `HistoryList`, and what a person can do with them. A version is a change row with a headline (`title`); a gap and the start of the
@@ -12,7 +20,9 @@ export type HistoryListReadyProps = HistoryListReady<HistoryRow> & HistoryListCo
  * The props of a `HistoryList`: what every state takes, and one of four states. Each state has its own words, and none stands in for another: a list
  * that failed, that was partly observed or that saw nothing is never an empty list.
  */
-export type HistoryListProps = HistoryListFrame & DataAttributes & (HistoryListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
+export type HistoryListProps = HistoryListFrame &
+  DataAttributes &
+  (HistoryListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
 
 /**
  * The versions of one thing over time, newest first, grouped by calendar day under a header that sticks to the top while its day scrolls (and says how many versions and gaps the day holds when the list spans more than one day). Each

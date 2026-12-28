@@ -19,17 +19,41 @@ export type FollowLiveProps = {
  * mode switch in disguise: following stops as soon as a past time is chosen, and this button is only the way back. Built from the kit's
  * `Button` and `IconButton`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function FollowLive({ following, onFollowingChange, disabledReason, iconOnly, ...rest }: FollowLiveProps) {
+export function FollowLive({
+  following,
+  onFollowingChange,
+  disabledReason,
+  iconOnly,
+  ...rest
+}: FollowLiveProps) {
   const toggle = () => {
     onFollowingChange(!following);
   };
 
   if (iconOnly === true) {
-    return <IconButton {...dataAttributes(rest)} icon="play" label={WORDS.followLive} variant="secondary" pressed={following} disabledReason={disabledReason} onClick={toggle} />;
+    return (
+      <IconButton
+        {...dataAttributes(rest)}
+        icon="play"
+        label={WORDS.followLive}
+        variant="secondary"
+        pressed={following}
+        disabledReason={disabledReason}
+        onClick={toggle}
+      />
+    );
   }
 
   return (
-    <Button {...dataAttributes(rest)} icon="play" variant="secondary" size="compact" pressed={following} disabledReason={disabledReason} onClick={toggle}>
+    <Button
+      {...dataAttributes(rest)}
+      icon="play"
+      variant="secondary"
+      size="compact"
+      pressed={following}
+      disabledReason={disabledReason}
+      onClick={toggle}
+    >
       {WORDS.followLive}
     </Button>
   );

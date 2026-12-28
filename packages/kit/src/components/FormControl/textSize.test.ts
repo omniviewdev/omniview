@@ -13,7 +13,18 @@ describe('textSize', () => {
 
   it('counts the bytes of the UTF-8 form, as an encoder writes them, in every width of a character', () => {
     const encoder = new TextEncoder();
-    for (const text of ['', 'abc\n', 'é', '€', '日本語', '😀', 'a😀b', '\ud800', 'x\udc00y', '\ud83d']) {
+    for (const text of [
+      '',
+      'abc\n',
+      'é',
+      '€',
+      '日本語',
+      '😀',
+      'a😀b',
+      '\ud800',
+      'x\udc00y',
+      '\ud83d',
+    ]) {
       expect(textSize(text).bytes, JSON.stringify(text)).toBe(encoder.encode(text).length);
     }
   });
@@ -41,8 +52,12 @@ describe('pasteRefusal', () => {
   });
 
   it('says the size of the paste, what the text would be and by how much, when it would pass', () => {
-    expect(pasteRefusal('abc', 3, 3, 'defgh', 6)).toBe('Paste refused: 5 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.');
-    expect(pasteRefusal('', 0, 0, 'x', 0)).toBe('Paste refused: 1 byte would make 1 of 0 bytes, 1 over. Nothing was pasted.');
+    expect(pasteRefusal('abc', 3, 3, 'defgh', 6)).toBe(
+      'Paste refused: 5 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.',
+    );
+    expect(pasteRefusal('', 0, 0, 'x', 0)).toBe(
+      'Paste refused: 1 byte would make 1 of 0 bytes, 1 over. Nothing was pasted.',
+    );
   });
 
   it('takes away what the paste replaces, and counts the bytes of the UTF-8 form', () => {

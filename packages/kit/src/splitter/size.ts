@@ -13,7 +13,14 @@ export type SizeKey = { readonly size: number } | { readonly reset: true };
  * What a key on a splitter asks: the arrow toward which the region grows (`grow`) adds 16 px and the opposite one (`shrink`) takes 16 away, 64 with Shift; Page Up and Page Down move 64 the same
  * ways. Home goes to the minimum and End to the maximum, Enter resets. No key collapses a region, and a limit is where a key stops. `undefined` for a key that is not the splitter's.
  */
-export function sizeKey(current: number, { min, max }: SizeLimits, key: string, shift: boolean, grow: string, shrink: string): SizeKey | undefined {
+export function sizeKey(
+  current: number,
+  { min, max }: SizeLimits,
+  key: string,
+  shift: boolean,
+  grow: string,
+  shrink: string,
+): SizeKey | undefined {
   const to = (size: number): SizeKey => ({ size: Math.min(max, Math.max(min, size)) });
   switch (key) {
     case grow:

@@ -45,7 +45,10 @@ export type ColumnSample = {
 };
 
 /** The row indexes to measure, each once, in ascending order: the head, the tail and the window of rows in view. */
-export function sampleIndexes(count: number, visible?: { readonly first: number; readonly last: number }): number[] {
+export function sampleIndexes(
+  count: number,
+  visible?: { readonly first: number; readonly last: number },
+): number[] {
   if (count <= 0) {
     return [];
   }
@@ -64,7 +67,11 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
   }
 
   if (visible !== undefined) {
-    for (let index = Math.max(0, visible.first); index <= Math.min(count - 1, visible.last); index += 1) {
+    for (
+      let index = Math.max(0, visible.first);
+      index <= Math.min(count - 1, visible.last);
+      index += 1
+    ) {
       wanted.add(index);
     }
   }
@@ -112,7 +119,11 @@ function enter(list: Ranking, count: number, weight: number, index: number, text
  * without building it, and a hint that under-counted would hide the longest value of the column. What the pass saves is everything around
  * the read: no closure or iterator per row, and the text of a value that cannot enter is never cut or compared.
  */
-export function longestIndexes<TRow>(rows: readonly TRow[], columns: ReadonlyArray<SampledColumn<TRow>>, count: number = SAMPLE_LONGEST): Map<string, number[]> {
+export function longestIndexes<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<SampledColumn<TRow>>,
+  count: number = SAMPLE_LONGEST,
+): Map<string, number[]> {
   const result = new Map<string, number[]>();
   for (const column of columns) {
     const lists = new Map<string, Ranking>();
@@ -229,7 +240,12 @@ function advances(text: string, glyphs: Glyphs, measure: TextMeasurer, font: Fit
   return sum;
 }
 
-type Candidate = { readonly text: string; readonly font: FitFont; readonly extra: number; advances: number };
+type Candidate = {
+  readonly text: string;
+  readonly font: FitFont;
+  readonly extra: number;
+  advances: number;
+};
 
 /**
  * The widest of some strings, measured as few times as the strings allow. The canvas measures a run no wider than its glyphs side by side
@@ -240,7 +256,11 @@ type Candidate = { readonly text: string; readonly font: FitFont; readonly extra
  * never a constant of any face). A face whose measure beats its own bound by more than that is not trusted again: all its strings are
  * measured from then on.
  */
-function widestOf(strings: Iterable<Candidate>, measure: TextMeasurer, width: (text: string, font: FitFont) => number): number {
+function widestOf(
+  strings: Iterable<Candidate>,
+  measure: TextMeasurer,
+  width: (text: string, font: FitFont) => number,
+): number {
   const glyphs = glyphsFor(measure);
   const list = [...strings];
   if (list.length < PRUNE_FROM) {
@@ -254,7 +274,9 @@ function widestOf(strings: Iterable<Candidate>, measure: TextMeasurer, width: (t
 
   for (const entry of list) {
     const face = glyphs[entry.font];
-    entry.advances = face.unbounded ? Number.POSITIVE_INFINITY : advances(entry.text, face, measure, entry.font);
+    entry.advances = face.unbounded
+      ? Number.POSITIVE_INFINITY
+      : advances(entry.text, face, measure, entry.font);
   }
 
   const upper = (entry: Candidate) => entry.advances + glyphs[entry.font].widest + 1 + entry.extra;
@@ -354,20 +376,31 @@ export function measureSample<TRow>(
       read(index);
     }
 
-    result.set(column.id, { textWidth: widestOf(texts.values(), measure, width), tailWidth: widestOf(ends.values(), measure, width) });
+    result.set(column.id, {
+      textWidth: widestOf(texts.values(), measure, width),
+      tailWidth: widestOf(ends.values(), measure, width),
+    });
   }
 
   return result;
 }
 
 /** A width that was measured is only ever replaced by a larger one: a column does not shrink and grow while the user scrolls. */
-export function mergeSamples(previous: ReadonlyMap<string, ColumnSample> | undefined, next: ReadonlyMap<string, ColumnSample>): Map<string, ColumnSample> {
+export function mergeSamples(
+  previous: ReadonlyMap<string, ColumnSample> | undefined,
+  next: ReadonlyMap<string, ColumnSample>,
+): Map<string, ColumnSample> {
   const merged = new Map<string, ColumnSample>();
   for (const [id, sample] of next) {
     const before = previous?.get(id);
     merged.set(
       id,
-      before === undefined ? sample : { textWidth: Math.max(before.textWidth, sample.textWidth), tailWidth: Math.max(before.tailWidth, sample.tailWidth) },
+      before === undefined
+        ? sample
+        : {
+            textWidth: Math.max(before.textWidth, sample.textWidth),
+            tailWidth: Math.max(before.tailWidth, sample.tailWidth),
+          },
     );
   }
 
@@ -384,8 +417,15 @@ export type MeasuringContext = {
  * A measurer over a canvas context, with the CSS font of each face. Widths are rounded up to whole pixels (a column never gets one pixel
  * too few), and a width is remembered per face and string.
  */
-export function createTextMeasurer(fonts: Readonly<Record<FitFont, string>>, context: MeasuringContext): TextMeasurer {
-  const remembered: Record<FitFont, Map<string, number>> = { text: new Map(), small: new Map(), mono: new Map() };
+export function createTextMeasurer(
+  fonts: Readonly<Record<FitFont, string>>,
+  context: MeasuringContext,
+): TextMeasurer {
+  const remembered: Record<FitFont, Map<string, number>> = {
+    text: new Map(),
+    small: new Map(),
+    mono: new Map(),
+  };
   return (text, font) => {
     const cache = remembered[font];
     let width = cache.get(text);
@@ -411,7 +451,10 @@ export function createTextMeasurer(fonts: Readonly<Record<FitFont, string>>, con
  * Set the engine's text machinery up before the first sample: its first `measureText` loads and shapes a face, which costs 3 to 4.5 ms
  * in Chromium and WebKit (B5), more than the whole sample of a warm page. One short string in each face, on a context nobody keeps.
  */
-export function warmTextMeasurer(fonts: Readonly<Record<FitFont, string>>, context: MeasuringContext): void {
+export function warmTextMeasurer(
+  fonts: Readonly<Record<FitFont, string>>,
+  context: MeasuringContext,
+): void {
   for (const font of ['text', 'small', 'mono'] as const) {
     context.font = fonts[font];
     context.measureText('Hg');

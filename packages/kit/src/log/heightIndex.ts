@@ -122,10 +122,16 @@ export class HeightIndex {
     let slot: number;
     if (offset >= total) {
       // The last row that shows: the one in which the sum of the rows reaches the total.
-      slot = before === 0 ? this.slotWhereSumReaches(total, true) : this.slotWhereSumReaches(before, true);
+      slot =
+        before === 0
+          ? this.slotWhereSumReaches(total, true)
+          : this.slotWhereSumReaches(before, true);
     } else {
       const inside = Math.max(offset, 0);
-      slot = inside < first ? this.slotWhereSumReaches(before + inside, false) : this.slotWhereSumReaches(inside - first, false);
+      slot =
+        inside < first
+          ? this.slotWhereSumReaches(before + inside, false)
+          : this.slotWhereSumReaches(inside - first, false);
     }
 
     return slot >= this.head ? slot - this.head : slot + this.size - this.head;

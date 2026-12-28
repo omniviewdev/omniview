@@ -1,4 +1,10 @@
-import type { LogViewCopy, LogViewModel, LogViewRow, LogViewRows, LogViewState } from '../../log/logViewModel';
+import type {
+  LogViewCopy,
+  LogViewModel,
+  LogViewRow,
+  LogViewRows,
+  LogViewState,
+} from '../../log/logViewModel';
 import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
 
@@ -36,7 +42,13 @@ export type LogViewControls = {
   readonly subscribeCounts: (listener: () => void) => () => void;
 };
 
-const NOT_BOUND: LogViewState = { following: true, drawn: false, held: false, paused: false, feed: 'starting' };
+const NOT_BOUND: LogViewState = {
+  following: true,
+  drawn: false,
+  held: false,
+  paused: false,
+  feed: 'starting',
+};
 
 /** How the view that is given a control object attaches its model to it. Kept out of the object's own shape: it is the view's, never the toolbar's. */
 const bindings = new WeakMap<LogViewControls, (model: LogViewModel) => () => void>();

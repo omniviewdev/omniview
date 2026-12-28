@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { GAP, MARGIN, place, type Box } from './placement';
 
-const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, width, height, right: left + width, bottom: top + height });
+const box = (left: number, top: number, width: number, height: number): Box => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+});
 const VIEWPORT = { width: 1440, height: 900 };
 const CARD = { width: 300, height: 180 };
 
-const overlaps = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const overlaps = (a: Box, b: Box) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 describe('place', () => {
-  it('puts the card below its anchor, from the anchor\'s left edge, 8 px away (16 SCD1: below first)', () => {
+  it("puts the card below its anchor, from the anchor's left edge, 8 px away (16 SCD1: below first)", () => {
     const result = place(box(400, 300, 120, 28), CARD, VIEWPORT);
-    expect(result).toEqual({ side: 'bottom', left: 400, top: 300 + 28 + GAP, maxHeight: undefined });
+    expect(result).toEqual({
+      side: 'bottom',
+      left: 400,
+      top: 300 + 28 + GAP,
+      maxHeight: undefined,
+    });
     expect(GAP).toBe(8);
     expect(MARGIN).toBe(8);
   });
@@ -23,34 +36,67 @@ describe('place', () => {
   it('goes above when there is no room below, and takes the first side with room', () => {
     // Room below is 900 - 8 (margin) - 8 (gap) - bottom; it equals the height of 180 at bottom = 704, and one pixel more sends the card above.
     expect(place(box(400, 676, 120, 28), CARD, VIEWPORT).side).toBe('bottom');
-    expect(place(box(400, 677, 120, 28), CARD, VIEWPORT)).toEqual({ side: 'top', left: 400, top: 677 - GAP - CARD.height, maxHeight: undefined });
+    expect(place(box(400, 677, 120, 28), CARD, VIEWPORT)).toEqual({
+      side: 'top',
+      left: 400,
+      top: 677 - GAP - CARD.height,
+      maxHeight: undefined,
+    });
   });
 
   it('stays below while it fits there: the room above has no say until below fails', () => {
     expect(place(box(400, 400, 120, 28), CARD, VIEWPORT).side).toBe('bottom');
-    expect(place(box(400, 400, 120, 28), CARD, { width: 1440, height: 700 })).toMatchObject({ side: 'bottom', top: 436 });
+    expect(place(box(400, 400, 120, 28), CARD, { width: 1440, height: 700 })).toMatchObject({
+      side: 'bottom',
+      top: 436,
+    });
   });
 
   it('takes the side with more room when neither fits, below on a tie, and limits its height to that room', () => {
     const tall = { width: 300, height: 360 };
     const viewport = { width: 600, height: 400 };
     // Anchor at (250, 150), 100 x 28: below has 400 - 16 - 178 = 206, above 150 - 16 = 134. The card is cut to 206 and ends at the bottom margin.
-    expect(place(box(250, 150, 100, 28), tall, viewport)).toEqual({ side: 'bottom', left: 250, top: 186, maxHeight: 206 });
+    expect(place(box(250, 150, 100, 28), tall, viewport)).toEqual({
+      side: 'bottom',
+      left: 250,
+      top: 186,
+      maxHeight: 206,
+    });
     // Anchor at (250, 250): below has 400 - 16 - 278 = 106, above 250 - 16 = 234. The card is cut to 234 and starts at the top margin.
-    expect(place(box(250, 250, 100, 28), tall, viewport)).toEqual({ side: 'top', left: 250, top: MARGIN, maxHeight: 234 });
+    expect(place(box(250, 250, 100, 28), tall, viewport)).toEqual({
+      side: 'top',
+      left: 250,
+      top: MARGIN,
+      maxHeight: 234,
+    });
     // Anchor at (250, 160), 100 x 80: below has 400 - 16 - 240 = 144 and above 160 - 16 = 144. A tie is below.
-    expect(place(box(250, 160, 100, 80), tall, viewport)).toEqual({ side: 'bottom', left: 250, top: 248, maxHeight: 144 });
+    expect(place(box(250, 160, 100, 80), tall, viewport)).toEqual({
+      side: 'bottom',
+      left: 250,
+      top: 248,
+      maxHeight: 144,
+    });
   });
 
   it('never covers its anchor, on the side it chose, whether or not it had to be cut', () => {
-    const anchors = [box(400, 300, 100, 28), box(400, 860, 100, 28), box(10, 20, 60, 28), box(1380, 700, 60, 28), box(0, 0, 28, 28), box(250, 150, 100, 28), box(250, 250, 100, 28)];
+    const anchors = [
+      box(400, 300, 100, 28),
+      box(400, 860, 100, 28),
+      box(10, 20, 60, 28),
+      box(1380, 700, 60, 28),
+      box(0, 0, 28, 28),
+      box(250, 150, 100, 28),
+      box(250, 250, 100, 28),
+    ];
     const sizes = [CARD, { width: 300, height: 360 }, { width: 336, height: 880 }];
     for (const anchor of anchors) {
       for (const size of sizes) {
         for (const viewport of [VIEWPORT, { width: 600, height: 400 }]) {
           const result = place(anchor, size, viewport);
           const card = box(result.left, result.top, size.width, result.maxHeight ?? size.height);
-          expect(overlaps(card, anchor), JSON.stringify({ anchor, size, viewport, result })).toBe(false);
+          expect(overlaps(card, anchor), JSON.stringify({ anchor, size, viewport, result })).toBe(
+            false,
+          );
         }
       }
     }
@@ -66,7 +112,9 @@ describe('place', () => {
   });
 
   it('puts a card wider than the window at the left margin', () => {
-    expect(place(box(100, 300, 20, 28), { width: 600, height: 100 }, { width: 400, height: 900 }).left).toBe(MARGIN);
+    expect(
+      place(box(100, 300, 20, 28), { width: 600, height: 100 }, { width: 400, height: 900 }).left,
+    ).toBe(MARGIN);
   });
 
   it('rounds to whole pixels, as the mock does, so a rectangle is the same in every engine', () => {
@@ -101,7 +149,11 @@ describe('place', () => {
   });
 
   it('gives no negative height and no inverted range for a window with no room at all', () => {
-    const result = place(box(10, 10, 20, 20), { width: 100, height: 100 }, { width: 200, height: 30 });
+    const result = place(
+      box(10, 10, 20, 20),
+      { width: 100, height: 100 },
+      { width: 200, height: 30 },
+    );
     expect(result.maxHeight).toBe(0);
     expect(result.top).toBeGreaterThanOrEqual(MARGIN);
   });

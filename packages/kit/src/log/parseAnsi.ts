@@ -139,7 +139,16 @@ type Style = {
 };
 
 function resetStyle(): Style {
-  return { fg: undefined, fgExtended: false, bg: undefined, bold: false, dim: false, italic: false, underline: false, strikethrough: false };
+  return {
+    fg: undefined,
+    fgExtended: false,
+    bg: undefined,
+    bold: false,
+    dim: false,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+  };
 }
 
 function toSegment(text: string, style: Style): AnsiSegment {
@@ -196,17 +205,41 @@ function applySgr(params: number[], style: Style): void {
         style.underline = false;
         style.strikethrough = false;
         break;
-      case 1: style.bold = true; break;
-      case 2: style.dim = true; break;
-      case 3: style.italic = true; break;
-      case 4: style.underline = true; break;
-      case 9: style.strikethrough = true; break;
-      case 22: style.bold = false; style.dim = false; break;
-      case 23: style.italic = false; break;
-      case 24: style.underline = false; break;
-      case 29: style.strikethrough = false; break;
-      case 39: style.fg = undefined; style.fgExtended = false; break;
-      case 49: style.bg = undefined; break;
+      case 1:
+        style.bold = true;
+        break;
+      case 2:
+        style.dim = true;
+        break;
+      case 3:
+        style.italic = true;
+        break;
+      case 4:
+        style.underline = true;
+        break;
+      case 9:
+        style.strikethrough = true;
+        break;
+      case 22:
+        style.bold = false;
+        style.dim = false;
+        break;
+      case 23:
+        style.italic = false;
+        break;
+      case 24:
+        style.underline = false;
+        break;
+      case 29:
+        style.strikethrough = false;
+        break;
+      case 39:
+        style.fg = undefined;
+        style.fgExtended = false;
+        break;
+      case 49:
+        style.bg = undefined;
+        break;
       default:
         // Standard foreground: 30-37
         if (code >= 30 && code <= 37) {
@@ -288,12 +321,14 @@ export function parseAnsi(input: string): ParsedAnsi {
           const c = input.charCodeAt(j);
           // Parameter bytes: 0x30-0x3f  (digits 0-9, semicolon, etc.)
           if (c >= 0x30 && c <= 0x3f) {
-            j++; continue; 
+            j++;
+            continue;
           }
 
           // Intermediate bytes: 0x20-0x2f
           if (c >= 0x20 && c <= 0x2f) {
-            j++; continue; 
+            j++;
+            continue;
           }
 
           // Final byte: 0x40-0x7e
@@ -309,7 +344,7 @@ export function parseAnsi(input: string): ParsedAnsi {
               // Common case: bare ESC[m or ESC[0m → full reset.
               style = resetStyle();
             } else {
-              const params = paramStr.split(';').map(s => (s === '' ? 0 : parseInt(s, 10)));
+              const params = paramStr.split(';').map((s) => (s === '' ? 0 : parseInt(s, 10)));
               applySgr(params, style);
             }
           }
@@ -331,12 +366,14 @@ export function parseAnsi(input: string): ParsedAnsi {
         while (j < len) {
           // BEL (0x07) terminates OSC
           if (input.charCodeAt(j) === 0x07) {
-            j++; break; 
+            j++;
+            break;
           }
 
           // ST (ESC \) terminates OSC
           if (input.charCodeAt(j) === 0x1b && j + 1 < len && input.charCodeAt(j + 1) === 0x5c) {
-            j += 2; break; 
+            j += 2;
+            break;
           }
 
           j++;
@@ -375,8 +412,13 @@ export function parseAnsi(input: string): ParsedAnsi {
   let allDefault = true;
   for (const seg of segments) {
     if (
-      Boolean(seg.fg) || Boolean(seg.bg) || seg.bold === true || seg.dim === true ||
-      seg.italic === true || seg.underline === true || seg.strikethrough === true
+      Boolean(seg.fg) ||
+      Boolean(seg.bg) ||
+      seg.bold === true ||
+      seg.dim === true ||
+      seg.italic === true ||
+      seg.underline === true ||
+      seg.strikethrough === true
     ) {
       allDefault = false;
       break;
@@ -393,9 +435,17 @@ export function parseAnsi(input: string): ParsedAnsi {
   const merged: AnsiSegment[] = [];
   for (const curr of segments) {
     const prev = merged.at(-1);
-    if (prev !== undefined && prev.fg === curr.fg && prev.fgExtended === curr.fgExtended && prev.bg === curr.bg && prev.bold === curr.bold
-      && prev.dim === curr.dim && prev.italic === curr.italic
-      && prev.underline === curr.underline && prev.strikethrough === curr.strikethrough) {
+    if (
+      prev !== undefined &&
+      prev.fg === curr.fg &&
+      prev.fgExtended === curr.fgExtended &&
+      prev.bg === curr.bg &&
+      prev.bold === curr.bold &&
+      prev.dim === curr.dim &&
+      prev.italic === curr.italic &&
+      prev.underline === curr.underline &&
+      prev.strikethrough === curr.strikethrough
+    ) {
       // Merge by concatenating text.
       merged[merged.length - 1] = { ...prev, text: prev.text + curr.text };
     } else {

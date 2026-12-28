@@ -5,7 +5,16 @@
  * where the old provider took `initial*` props plus setters; `useTheme()` outside a provider throws instead of returning a
  * silent default. The catalog owns runtime stylesheets; the provider only reads their metadata and flips attributes.
  */
-import { createContext, useContext, useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   DEFAULT_DENSITY,
   DEFAULT_TEXT_SIZE,
@@ -21,7 +30,11 @@ export type ThemeState = {
   /** The id the host asked for, as given. */
   readonly requestedThemeId: string;
   /** The theme that renders: the requested one, a matching sibling, or the scheme default. */
-  readonly activeTheme: { readonly id: string; readonly name: string; readonly scheme: ThemeScheme };
+  readonly activeTheme: {
+    readonly id: string;
+    readonly name: string;
+    readonly scheme: ThemeScheme;
+  };
   readonly isFallback: boolean;
   readonly density: Density;
   readonly textSize: TextSize;
@@ -90,17 +103,25 @@ export function ThemeProvider({
   const installed = theme.owner !== undefined;
   const appliedRevision = useRef(0);
 
-  useInsertionEffect(() => applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
-    ['data-ov-theme-base', base ?? null],
-    ['data-ov-theme-contrast', installed ? contrast : null],
-    ['data-ov-theme-revision', installed ? String(++appliedRevision.current) : null],
-  ]), [paintCatalog, base, contrast, installed, revision]);
+  useInsertionEffect(
+    () =>
+      applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
+        ['data-ov-theme-base', base ?? null],
+        ['data-ov-theme-contrast', installed ? contrast : null],
+        ['data-ov-theme-revision', installed ? String(++appliedRevision.current) : null],
+      ]),
+    [paintCatalog, base, contrast, installed, revision],
+  );
 
-  useInsertionEffect(() => applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
-    ['data-ov-theme', id],
-    ['data-ov-density', density],
-    ['data-ov-text-size', textSize],
-  ]), [paintCatalog, id, density, textSize]);
+  useInsertionEffect(
+    () =>
+      applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
+        ['data-ov-theme', id],
+        ['data-ov-density', density],
+        ['data-ov-text-size', textSize],
+      ]),
+    [paintCatalog, id, density, textSize],
+  );
 
   useLayoutEffect(() => {
     publishScheme(scheme);
@@ -109,9 +130,16 @@ export function ThemeProvider({
     };
   }, [scheme]);
 
-  const state = useMemo(() => ({
-    requestedThemeId: themeId, activeTheme: { id, name, scheme }, isFallback: id !== themeId, density, textSize,
-  }), [themeId, id, name, scheme, density, textSize]);
+  const state = useMemo(
+    () => ({
+      requestedThemeId: themeId,
+      activeTheme: { id, name, scheme },
+      isFallback: id !== themeId,
+      density,
+      textSize,
+    }),
+    [themeId, id, name, scheme, density, textSize],
+  );
   return (
     <CatalogContext.Provider value={catalog}>
       <ThemeContext.Provider value={state}>{children}</ThemeContext.Provider>

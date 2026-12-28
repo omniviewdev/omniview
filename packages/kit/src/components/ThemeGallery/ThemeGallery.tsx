@@ -1,6 +1,14 @@
 import { useId, useMemo } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { ChartSample, DiffSample, EditorSample, GraphSample, OverlaySamples, StateSample, TerminalSample } from './samples';
+import {
+  ChartSample,
+  DiffSample,
+  EditorSample,
+  GraphSample,
+  OverlaySamples,
+  StateSample,
+  TerminalSample,
+} from './samples';
 import { galleryPaint, type ThemeGalleryDefinition } from './paint';
 import { WorkspaceSample } from './workspace';
 import styles from './ThemeGallery.module.css';
@@ -20,7 +28,13 @@ export function ThemeGallery({ definition, label = 'Theme gallery', ...rest }: T
   const id = `preview:${encodeURIComponent(useId())}`;
   const paint = useMemo(() => galleryPaint(id, definition), [id, definition]);
   return (
-    <section {...dataAttributes(rest)} aria-label={label} data-ov-theme={id} data-ov-part="theme-gallery" className={styles.root}>
+    <section
+      {...dataAttributes(rest)}
+      aria-label={label}
+      data-ov-theme={id}
+      data-ov-part="theme-gallery"
+      className={styles.root}
+    >
       <style>{paint}</style>
       <WorkspaceSample />
       <div className={styles.grid}>

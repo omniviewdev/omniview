@@ -6,13 +6,22 @@ import { PanelBody, absent, notKnown, type PanelRead, type Selected } from './Pa
 type Pool = { readonly name: string; readonly covered?: readonly string[] };
 
 const AT = '2026-12-27T14:02:00Z';
-const read = <T,>(data: T, state: Partial<PanelRead['state']> = {}): PanelRead<T> => ({ data, state: { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: AT, ...state } });
-const nothing = (phase: string, more: Partial<PanelRead['state']> = {}) => read<readonly Pool[] | undefined>(undefined, { phase, asOf: undefined, ...more });
+const read = <T,>(data: T, state: Partial<PanelRead['state']> = {}): PanelRead<T> => ({
+  data,
+  state: { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: AT, ...state },
+});
+const nothing = (phase: string, more: Partial<PanelRead['state']> = {}) =>
+  read<readonly Pool[] | undefined>(undefined, { phase, asOf: undefined, ...more });
 const names = (pools: readonly Pool[]) => pools.map((pool) => pool.name);
 
-const drawn = (one: unknown, select: (...pools: ReadonlyArray<readonly Pool[]>) => Selected<readonly string[]> = names) => (
+const drawn = (
+  one: unknown,
+  select: (...pools: ReadonlyArray<readonly Pool[]>) => Selected<readonly string[]> = names,
+) => (
   <SectionCard title="Limits" meta="Acme Cost" mark={{ icon: 'box' }} rows={5}>
-    <PanelBody read={one as PanelRead<readonly Pool[]>} select={select} empty="No limits">{(said) => <p>{said.join(', ')}</p>}</PanelBody>
+    <PanelBody read={one as PanelRead<readonly Pool[]>} select={select} empty="No limits">
+      {(said) => <p>{said.join(', ')}</p>}
+    </PanelBody>
   </SectionCard>
 );
 
@@ -94,7 +103,10 @@ describe('PanelBody', () => {
   it('keeps a proven none and marks no list partial while the runtime does not know the coverage', () => {
     const empty: readonly Pool[] = [];
     const { rerender } = render(drawn(read(empty), () => []));
-    for (const state of [{ phase: 'failed', freshness: 'stale', coverage: 'unknown' }, { phase: 'loading', freshness: 'paused', coverage: 'unknown' }]) {
+    for (const state of [
+      { phase: 'failed', freshness: 'stale', coverage: 'unknown' },
+      { phase: 'loading', freshness: 'paused', coverage: 'unknown' },
+    ]) {
       rerender(drawn(read(empty, state), () => []));
       expect(body().textContent).toContain('—No limits');
       expect(body().textContent).not.toContain('Partial');
@@ -108,7 +120,9 @@ describe('PanelBody', () => {
   it('draws not known for children that draw an empty list', () => {
     render(
       <SectionCard title="Limits" rows={5}>
-        <PanelBody read={read(['a'])} empty="No limits">{() => []}</PanelBody>
+        <PanelBody read={read(['a'])} empty="No limits">
+          {() => []}
+        </PanelBody>
       </SectionCard>,
     );
     expect(unknown()).toBeTruthy();
@@ -118,8 +132,13 @@ describe('PanelBody', () => {
     const first = vi.fn<() => Promise<void>>(async () => undefined);
     const second = vi.fn<() => Promise<void>>(async () => undefined);
     const data = [{ name: 'a' }];
-    const failed = (refresh: () => Promise<void>) => ({ ...read(data, { phase: 'failed', coverage: 'partial', error: { message: 'x' } }), refresh });
-    const select = ((a: readonly Pool[], b: readonly Pool[]) => names([...a, ...b])) as unknown as (...pools: ReadonlyArray<readonly Pool[]>) => readonly string[];
+    const failed = (refresh: () => Promise<void>) => ({
+      ...read(data, { phase: 'failed', coverage: 'partial', error: { message: 'x' } }),
+      refresh,
+    });
+    const select = ((a: readonly Pool[], b: readonly Pool[]) => names([...a, ...b])) as unknown as (
+      ...pools: ReadonlyArray<readonly Pool[]>
+    ) => readonly string[];
     render(drawn([failed(first), failed(second)], select));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 1]);
@@ -128,8 +147,16 @@ describe('PanelBody', () => {
 
   it.each([
     ['not known', nothing('not-found'), 'Not known'],
-    ['not shared', nothing('denied', { error: { message: 'x', reason: 'not_lent' } }), 'Not shared'],
-    ['a share that was taken back', nothing('denied', { error: { message: 'x', code: 'GRANT_DENIED' } }), 'Not shared'],
+    [
+      'not shared',
+      nothing('denied', { error: { message: 'x', reason: 'not_lent' } }),
+      'Not shared',
+    ],
+    [
+      'a share that was taken back',
+      nothing('denied', { error: { message: 'x', code: 'GRANT_DENIED' } }),
+      'Not shared',
+    ],
     ['no access', nothing('denied', { error: { message: 'x', code: 'FORBIDDEN' } }), 'No access'],
     ['refused with no reason', nothing('denied'), 'No access'],
   ])('says %s in words beside the glyph', (_, one, words) => {
@@ -142,25 +169,40 @@ describe('PanelBody', () => {
     const { rerender } = render(drawn(read(empty), () => []));
     for (const freshness of ['paused', 'stale', 'live']) {
       rerender(drawn(read(empty, { freshness }), () => []));
-      expect([freshness, body().textContent]).toEqual([freshness, freshness === 'live' ? '—No limits' : `—No limits${readAt}`]);
+      expect([freshness, body().textContent]).toEqual([
+        freshness,
+        freshness === 'live' ? '—No limits' : `—No limits${readAt}`,
+      ]);
     }
   });
 
   it.each([
     ['not an object read, whose empty list proves nothing', read({ name: 'a' }), () => []],
-    ['a value left out of a record, and nothing found', read([{ name: 'a', covered: ['/spec/limits'] }]), () => []],
+    [
+      'a value left out of a record, and nothing found',
+      read([{ name: 'a', covered: ['/spec/limits'] }]),
+      () => [],
+    ],
     ['notKnown', read([]), () => notKnown],
     ['undefined', read([]), () => undefined],
-    ['a select that throws', read([]), () => {
-      throw new Error('a mistake of the plugin');
-    }],
+    [
+      'a select that throws',
+      read([]),
+      () => {
+        throw new Error('a mistake of the plugin');
+      },
+    ],
   ])('says not known for %s', (_, one, select) => {
     render(drawn(one, select as () => Selected<readonly string[]>));
     expect(unknown()).toBeTruthy();
   });
 
   it.each([
-    ['denied', { error: { message: 'You may not read NodePools.' } }, 'No access: You may not read NodePools.'],
+    [
+      'denied',
+      { error: { message: 'You may not read NodePools.' } },
+      'No access: You may not read NodePools.',
+    ],
     ['not-found', {}, 'Not known: It is not there.'],
     ['replaced', {}, 'Not known: It is not there.'],
   ])('takes a filled body away when the read is %s', (phase, more, name) => {
@@ -170,18 +212,30 @@ describe('PanelBody', () => {
     expect(screen.getByRole('img', { name })).toBeTruthy();
   });
 
-  it.each(['failed', 'unavailable'])('says whose panel did not load when the read is %s with nothing held, and asks again on Retry', (phase) => {
-    const refresh = vi.fn<() => Promise<void>>(async () => undefined);
-    render(drawn({ ...nothing(phase), refresh }));
-    expect(body().textContent).toBe('Acme Cost did not load. Retry');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
+  it.each(['failed', 'unavailable'])(
+    'says whose panel did not load when the read is %s with nothing held, and asks again on Retry',
+    (phase) => {
+      const refresh = vi.fn<() => Promise<void>>(async () => undefined);
+      render(drawn({ ...nothing(phase), refresh }));
+      expect(body().textContent).toBe('Acme Cost did not load. Retry');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('keeps what was read when the next read fails, says when it was read, and offers Retry', () => {
     const refresh = vi.fn<() => Promise<void>>(async () => undefined);
     const { rerender } = render(drawn(read([{ name: 'general' }])));
-    rerender(drawn({ ...read([{ name: 'general' }], { phase: 'failed', freshness: 'stale', error: { message: 'It broke.' } }), refresh }));
+    rerender(
+      drawn({
+        ...read([{ name: 'general' }], {
+          phase: 'failed',
+          freshness: 'stale',
+          error: { message: 'It broke.' },
+        }),
+        refresh,
+      }),
+    );
     expect(screen.getByText('general')).toBeTruthy();
     expect(body().textContent).toContain(readAt);
     // The heading is as it was: what is said of the data stands under it, so that the card stays as high as it is.
@@ -204,8 +258,12 @@ describe('PanelBody', () => {
   });
 
   it('waits for every read, asks nothing before all have data, and the worst of them speaks', () => {
-    const both = vi.fn<(first: readonly Pool[], second: readonly Pool[]) => readonly string[]>((first, second) => names([...first, ...second]));
-    const select = both as unknown as (...pools: ReadonlyArray<readonly Pool[]>) => readonly string[];
+    const both = vi.fn<(first: readonly Pool[], second: readonly Pool[]) => readonly string[]>(
+      (first, second) => names([...first, ...second]),
+    );
+    const select = both as unknown as (
+      ...pools: ReadonlyArray<readonly Pool[]>
+    ) => readonly string[];
     const { rerender } = render(drawn([read([{ name: 'a' }]), nothing('loading')], select));
     expect(screen.getByRole('status', { name: 'Loading Limits' })).toBeTruthy();
     rerender(drawn([nothing('loading'), nothing('denied')], select));
@@ -215,15 +273,22 @@ describe('PanelBody', () => {
     expect(screen.getByText('a, b')).toBeTruthy();
   });
 
-  it.each(['loading', 'idle', 'ready', 'failed', 'denied', 'unavailable', 'not-found', 'replaced'])('is never an empty body while the read is %s', (phase) => {
-    render(drawn(phase === 'ready' ? read([]) : nothing(phase), () => []));
-    expect(body().textContent !== '' || body().querySelector('[role="status"], [role="img"]') !== null).toBe(true);
-  });
+  it.each(['loading', 'idle', 'ready', 'failed', 'denied', 'unavailable', 'not-found', 'replaced'])(
+    'is never an empty body while the read is %s',
+    (phase) => {
+      render(drawn(phase === 'ready' ? read([]) : nothing(phase), () => []));
+      expect(
+        body().textContent !== '' || body().querySelector('[role="status"], [role="img"]') !== null,
+      ).toBe(true);
+    },
+  );
 
   it('draws not known for children that draw nothing', () => {
     render(
       <SectionCard title="Limits" rows={5}>
-        <PanelBody read={read(['a'])} empty="No limits">{() => null}</PanelBody>
+        <PanelBody read={read(['a'])} empty="No limits">
+          {() => null}
+        </PanelBody>
       </SectionCard>,
     );
     expect(unknown()).toBeTruthy();

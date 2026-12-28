@@ -9,7 +9,13 @@ export function toggled(chosen: readonly string[], id: string): readonly string[
  * The value a query offers to be chosen as, for a picker that takes a typed value: what was typed, without the white space round it, when it is not empty and is no option's label (whole and exactly) and is not chosen already.
  * Otherwise nothing is offered.
  */
-export function offered(query: string, options: ReadonlyArray<{ readonly label: string }>, chosen: readonly string[]): string | undefined {
+export function offered(
+  query: string,
+  options: ReadonlyArray<{ readonly label: string }>,
+  chosen: readonly string[],
+): string | undefined {
   const typed = query.trim();
-  return typed === '' || chosen.includes(typed) || options.some((option) => option.label === typed) ? undefined : typed;
+  return typed === '' || chosen.includes(typed) || options.some((option) => option.label === typed)
+    ? undefined
+    : typed;
 }

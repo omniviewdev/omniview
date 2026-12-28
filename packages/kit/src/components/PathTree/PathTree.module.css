@@ -315,7 +315,8 @@
 
     .row {
       /* stylelint-disable-next-line declaration-property-value-allowed-list -- extend both sides of the density-dependent row */
-      padding-block: calc(var(--ov-row-pad) + var(--_touch-pad)) calc(var(--ov-row-pad) + var(--_touch-pad) - 1px);
+      padding-block: calc(var(--ov-row-pad) + var(--_touch-pad))
+        calc(var(--ov-row-pad) + var(--_touch-pad) - 1px);
     }
 
     .toggle::before {

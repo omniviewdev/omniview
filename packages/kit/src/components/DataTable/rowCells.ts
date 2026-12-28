@@ -8,7 +8,11 @@ const MISSING = '\u2014';
 function chipWords(chips: Element): string {
   const shown = Array.from(chips.querySelectorAll(':scope > [data-ov-item]'), (item) => {
     const text = item.textContent.trim();
-    return (/^\+\d+$/.test(text) ? item.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip') : undefined) ?? text;
+    return (
+      (/^\+\d+$/.test(text)
+        ? item.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')
+        : undefined) ?? text
+    );
   });
   const rest = chips.querySelector(':scope > button')?.getAttribute('aria-label');
   return [...shown, ...(rest == null ? [] : [rest.slice(rest.indexOf(': ') + 2)])].join(', ');
@@ -17,7 +21,9 @@ function chipWords(chips: Element): string {
 /** The date an age cell is the age of, from the tip it says it in (`ageTip`). */
 function dateOf(cell: Element): string | undefined {
   const tip = cell.querySelector('[data-ov-tip]');
-  return tip?.textContent === cell.textContent ? /^(\d{4}-\d\d-\d\d \d\d:\d\d UTC) \u00b7 /.exec(tip.getAttribute('data-ov-tip') ?? '')?.[1] : undefined;
+  return tip?.textContent === cell.textContent
+    ? /^(\d{4}-\d\d-\d\d \d\d:\d\d UTC) \u00b7 /.exec(tip.getAttribute('data-ov-tip') ?? '')?.[1]
+    : undefined;
 }
 
 /** The words of an element as a person reads them, a line for each part that is set apart: a button is a command and no value. */
@@ -33,7 +39,11 @@ function words(element: Element): string[] {
   }
 
   // Text of its own makes one run of an element, with the marks inside it.
-  if (Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '')) {
+  if (
+    Array.from(element.childNodes).some(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '',
+    )
+  ) {
     return [element.textContent.trim()];
   }
 
@@ -46,7 +56,10 @@ function words(element: Element): string[] {
  * in place of what its cell draws (a name drawn as a button). Read when it is asked (a menu that opens), never while rows render.
  * @category Tables & lists
  */
-export function rowCells(trigger: Element, textOf?: (column: string) => string | undefined): RowCell[] {
+export function rowCells(
+  trigger: Element,
+  textOf?: (column: string) => string | undefined,
+): RowCell[] {
   const row = trigger.closest<HTMLTableRowElement>('tr[data-ov-index]');
   const heads = row?.closest('table')?.tHead?.rows[0]?.cells;
   if (row === null || heads === undefined) {
@@ -54,7 +67,10 @@ export function rowCells(trigger: Element, textOf?: (column: string) => string |
   }
 
   return Array.from(row.cells).flatMap((cell, index) => {
-    if (cell.hasAttribute('data-ov-kind') || cell.querySelector('[data-ov-part="sensitive-value"]') !== null) {
+    if (
+      cell.hasAttribute('data-ov-kind') ||
+      cell.querySelector('[data-ov-part="sensitive-value"]') !== null
+    ) {
       return [];
     }
 
@@ -62,8 +78,14 @@ export function rowCells(trigger: Element, textOf?: (column: string) => string |
     const header = heads[index]?.textContent.trim() ?? '';
     const column = heads[index]?.getAttribute('data-ov-column');
     const own = column == null ? undefined : textOf?.(column);
-    const drawn = () => words(cell).filter((word) => word !== '').join('\n');
-    const text = chips === null ? dateOf(cell) ?? (own === undefined || own === '' ? drawn() : own) : chipWords(chips);
+    const drawn = () =>
+      words(cell)
+        .filter((word) => word !== '')
+        .join('\n');
+    const text =
+      chips === null
+        ? (dateOf(cell) ?? (own === undefined || own === '' ? drawn() : own))
+        : chipWords(chips);
     return header === '' || text === '' || text === MISSING ? [] : [{ header, text }];
   });
 }

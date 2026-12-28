@@ -16,7 +16,11 @@ describe('WorkspaceToolbar', () => {
     );
     const group = screen.getByRole('group', { name: 'Search and filter items' });
     expect(group.tagName).toBe('DIV');
-    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['One']);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['One']);
   });
 
   it('keeps its controls in the order they are given, and the end group after them', () => {
@@ -26,7 +30,11 @@ describe('WorkspaceToolbar', () => {
         <button type="button">Second</button>
       </WorkspaceToolbar>,
     );
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['First', 'Second', 'Last']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'First',
+      'Second',
+      'Last',
+    ]);
   });
 
   it('draws the end group only when it has something in it', () => {
@@ -109,7 +117,11 @@ describe('the examples of WorkspaceToolbar', () => {
     it(`renders ${name} as a named group with a named search box and no title or inline style`, () => {
       const { container } = render(<Example />);
       expect(screen.getByRole('group', { name: /\S/ })).toBeTruthy();
-      expect(screen.getByRole('searchbox', { name: name === 'Dashboard' ? 'Search panels' : 'Search items' })).toBeTruthy();
+      expect(
+        screen.getByRole('searchbox', {
+          name: name === 'Dashboard' ? 'Search panels' : 'Search items',
+        }),
+      ).toBeTruthy();
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
@@ -126,7 +138,7 @@ describe('the WorkspaceToolbar stylesheet', () => {
     }
   });
 
-  it('is the mock\'s toolbar: one flex lane that wraps, 8 px between its controls, centred on the line, at least the control height', () => {
+  it("is the mock's toolbar: one flex lane that wraps, 8 px between its controls, centred on the line, at least the control height", () => {
     expect(rule('.root')).toMatchObject({
       display: 'flex',
       'align-items': 'center',

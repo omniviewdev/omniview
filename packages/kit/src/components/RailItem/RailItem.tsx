@@ -39,7 +39,10 @@ export type RailItemProps = {
   /** An item that opens a menu declares it through `menuTrigger`; this says so to assistive technology. */
   readonly 'aria-haspopup'?: 'menu' | undefined;
   readonly onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
-} & Partial<Pick<MenuFlyoutTriggerAttributes, 'onPointerOver' | 'onPointerMove' | 'onPointerLeave'>> & DataAttributes;
+} & Partial<
+  Pick<MenuFlyoutTriggerAttributes, 'onPointerOver' | 'onPointerMove' | 'onPointerLeave'>
+> &
+  DataAttributes;
 
 /**
  * One place of a rail: a 40 px high button with centred 28 px artwork or a 24 px fallback glyph. The whole
@@ -49,13 +52,32 @@ export type RailItemProps = {
  * @category Navigation
  * @icon house
  */
-export function RailItem({ label, icon, visual, brand, image, status, badge, current, problem, 'aria-haspopup': hasPopup, onClick, onPointerOver, onPointerMove, onPointerLeave, ...rest }: RailItemProps) {
+export function RailItem({
+  label,
+  icon,
+  visual,
+  brand,
+  image,
+  status,
+  badge,
+  current,
+  problem,
+  'aria-haspopup': hasPopup,
+  onClick,
+  onPointerOver,
+  onPointerMove,
+  onPointerLeave,
+  ...rest
+}: RailItemProps) {
   const counted = badge !== undefined && badge.count > 0 ? badge : undefined;
   const role = statusRoleOf(status);
   const name = counted === undefined ? label : `${label}, ${counted.label}`;
   return (
     <button
-      {...dataAttributes({ ...rest, ...tip(problem === undefined ? name : `${name}\n${problem}`, { delay: 0 }) })}
+      {...dataAttributes({
+        ...rest,
+        ...tip(problem === undefined ? name : `${name}\n${problem}`, { delay: 0 }),
+      })}
       type="button"
       tabIndex={0}
       className={styles.root}
@@ -67,18 +89,36 @@ export function RailItem({ label, icon, visual, brand, image, status, badge, cur
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
-      {visual === undefined
-        ? <PluginIcon src={image} fallback={icon} brand={brand} size={28} glyph={24} tone="inherit" status={status} />
-        : (
-          <>
-            <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? icon : fallbackOf(visual)} marked={visual.marked} size={20} />
-            {role === undefined ? null : (
-              <span className={statusPaintClass(styles.status, role)} data-ov-role={role} aria-hidden="true">
-                <StatusGlyph role={role} size={12} />
-              </span>
-            )}
-          </>
-        )}
+      {visual === undefined ? (
+        <PluginIcon
+          src={image}
+          fallback={icon}
+          brand={brand}
+          size={28}
+          glyph={24}
+          tone="inherit"
+          status={status}
+        />
+      ) : (
+        <>
+          <ResourceGlyph
+            visual={visual.visual}
+            type={visual.type}
+            fallback={visual.fallback === undefined ? icon : fallbackOf(visual)}
+            marked={visual.marked}
+            size={20}
+          />
+          {role === undefined ? null : (
+            <span
+              className={statusPaintClass(styles.status, role)}
+              data-ov-role={role}
+              aria-hidden="true"
+            >
+              <StatusGlyph role={role} size={12} />
+            </span>
+          )}
+        </>
+      )}
       {counted === undefined ? null : (
         <span className={styles.count} data-ov-part="rail-count" aria-hidden="true">
           <Count value={Math.min(counted.count, 9)} atLeast={counted.count > 9} />

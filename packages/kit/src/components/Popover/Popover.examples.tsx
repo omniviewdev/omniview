@@ -3,7 +3,14 @@ import { useState } from 'react';
 
 /** The state of something at a glance, in the trigger's face: a glyph and a value. The detail is in the panel, opened by a press. */
 export const Default = () => (
-  <Popover label="Sync" face={<><Icon name="refresh" />3</>}>
+  <Popover
+    label="Sync"
+    face={
+      <>
+        <Icon name="refresh" />3
+      </>
+    }
+  >
     <KeyValue
       labelWidth={96}
       rows={[
@@ -17,8 +24,24 @@ export const Default = () => (
 
 /** Work under way: the glyph that starts the face turns where motion is allowed, and the description says the state to a screen reader after the name. */
 export const Busy = () => (
-  <Popover label="Export" description="45% done" busy face={<><Icon name="loader-circle" />45%</>}>
-    <KeyValue labelWidth={96} rows={[{ label: 'Rows', value: '12,408' }, { label: 'Size', value: '3.2 MiB' }]} />
+  <Popover
+    label="Export"
+    description="45% done"
+    busy
+    face={
+      <>
+        <Icon name="loader-circle" />
+        45%
+      </>
+    }
+  >
+    <KeyValue
+      labelWidth={96}
+      rows={[
+        { label: 'Rows', value: '12,408' },
+        { label: 'Size', value: '3.2 MiB' },
+      ]}
+    />
   </Popover>
 );
 
@@ -43,8 +66,23 @@ export function Controlled() {
   const [open, setOpen] = useState(false);
   return (
     <Stack direction="row" gap={8} align="center">
-      <Popover label="Queue" open={open} onOpenChange={setOpen} face={<><Icon name="clock" />7</>}>
-        <KeyValue labelWidth={96} rows={[{ label: 'Waiting', value: '7' }, { label: 'Running', value: '2' }]} />
+      <Popover
+        label="Queue"
+        open={open}
+        onOpenChange={setOpen}
+        face={
+          <>
+            <Icon name="clock" />7
+          </>
+        }
+      >
+        <KeyValue
+          labelWidth={96}
+          rows={[
+            { label: 'Waiting', value: '7' },
+            { label: 'Running', value: '2' },
+          ]}
+        />
       </Popover>
       <Button
         size="compact"

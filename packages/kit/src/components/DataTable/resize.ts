@@ -20,7 +20,8 @@ const HANDLE_ATTRIBUTE = 'data-ov-resize';
 const HANDLE = `[${HANDLE_ATTRIBUTE}]`;
 
 /** What a handle says of its keys and of a double click, as the mock's handle does. */
-export const RESIZE_HINT = 'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content. Delete or Backspace returns it to its automatic width.';
+export const RESIZE_HINT =
+  'Left and Right adjust width by 8 pixels. Shift changes by 32 pixels. Enter, Home or a double click fits the column to its content. Delete or Backspace returns it to its automatic width.';
 
 /** The widest the person makes a column, in px. */
 export const MAX_WIDTH = 800;
@@ -48,12 +49,25 @@ export type ResizeFacts = {
 };
 
 /** The plan with the column in `slot` at `width`: a width of the person's, which is counted with the fixed columns whatever the kind and leaves the kind for the pins. */
-export function planWith(inputs: readonly FitInput[], slot: number, width: number, available: number): FitPlan {
-  return planFit(inputs.map((input, index) => (index === slot ? { ...input, natural: width, min: width, read: width, full: width, user: true } : input)), available);
+export function planWith(
+  inputs: readonly FitInput[],
+  slot: number,
+  width: number,
+  available: number,
+): FitPlan {
+  return planFit(
+    inputs.map((input, index) =>
+      index === slot
+        ? { ...input, natural: width, min: width, read: width, full: width, user: true }
+        : input,
+    ),
+    available,
+  );
 }
 
 /** The width the column in `slot` would be drawn at with `width` as the person's: more than `width` when it is the one that fills the table. */
-const drawnAt = ({ inputs, available }: ResizeFacts, slot: number, width: number) => planWith(inputs, slot, width, available).widths[slot];
+const drawnAt = ({ inputs, available }: ResizeFacts, slot: number, width: number) =>
+  planWith(inputs, slot, width, available).widths[slot];
 
 export type WidthLimits = {
   /** The narrowest the column goes: what it needs, its floor, so that a header is never cut; for a column that is pinned, no narrower than the width at which the pins it has would change. */
@@ -93,7 +107,10 @@ function reach(holds: (width: number) => boolean, here: number, edge: number): n
  * pinned with it only while the two stay within half of the container, so a narrower identity can be pinned with more than a wide one, and the pins would change as it narrows. Those widths are found with the planner itself,
  * and hold whatever the rules of the planner are: from the width the column has now (a width at which the pins hold) each end is searched outward, not from the floor, which may not hold them at all.
  */
-export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inputs' | 'plan' | 'available'>, slot: number): WidthLimits {
+export function widthLimits(
+  { inputs, plan, available }: Pick<ResizeFacts, 'inputs' | 'plan' | 'available'>,
+  slot: number,
+): WidthLimits {
   const floor = inputs[slot]?.floor ?? 0;
   if (!plan.pinned[slot]) {
     return { floor, ceiling: MAX_WIDTH };
@@ -106,7 +123,8 @@ export function widthLimits({ inputs, plan, available }: Pick<ResizeFacts, 'inpu
   return { floor: reach(holds, here, floor), ceiling: reach(holds, here, MAX_WIDTH) };
 }
 
-const within = ({ floor, ceiling }: WidthLimits, width: number) => Math.max(floor, Math.min(ceiling, width));
+const within = ({ floor, ceiling }: WidthLimits, width: number) =>
+  Math.max(floor, Math.min(ceiling, width));
 
 /** What a cell draws that takes room and has no text to measure instead: a glyph, an image, a control's box, an empty box (a dot, a half of a name the stylesheet draws). */
 const LEAF = 'svg, img, input, canvas, span:empty';
@@ -114,7 +132,8 @@ const LEAF = 'svg, img, input, canvas, span:empty';
 /** Where the content of a node is, in px: the edges it is drawn between, and what it needs past `right` to be whole. */
 type Extent = { readonly left: number; readonly right: number; readonly more: number };
 
-const extentOf = (rect: DOMRect): Extent | null => (rect.width > 0 || rect.height > 0 ? { left: rect.left, right: rect.right, more: 0 } : null);
+const extentOf = (rect: DOMRect): Extent | null =>
+  rect.width > 0 || rect.height > 0 ? { left: rect.left, right: rect.right, more: 0 } : null;
 
 /**
  * What the content of `element` needs, whatever width its column has now. A box that holds other things is as wide as they are, not as wide as it was stretched. What a box cuts (a text past its end, an empty box that scrolls) is
@@ -131,15 +150,21 @@ function extent(element: Element, range: Range): Extent | null {
     const track = element.querySelector('[data-ov-part="track"]');
     if (track !== null) {
       const value = element.querySelector('[data-ov-part="value"]')?.getBoundingClientRect();
-      const least = Number.parseFloat(track.ownerDocument.defaultView?.getComputedStyle(track).minWidth ?? '') || 0;
-      const beside = value === undefined ? 0 : value.left - track.getBoundingClientRect().right + value.width;
+      const least =
+        Number.parseFloat(
+          track.ownerDocument.defaultView?.getComputedStyle(track).minWidth ?? '',
+        ) || 0;
+      const beside =
+        value === undefined ? 0 : value.left - track.getBoundingClientRect().right + value.width;
       return { left: box.left, right: box.left + least + beside, more: 0 };
     }
   }
 
   if (element.matches(LEAF)) {
     const drawn = extentOf(box);
-    return drawn === null ? null : { ...drawn, more: Math.max(0, element.scrollWidth - element.clientWidth) };
+    return drawn === null
+      ? null
+      : { ...drawn, more: Math.max(0, element.scrollWidth - element.clientWidth) };
   }
 
   const parts: Extent[] = [];
@@ -198,7 +223,12 @@ function contentWidth(table: HTMLTableElement, slot: number, slots: number): num
     const content = cell === undefined ? null : extent(cell, range);
     if (cell !== undefined && content !== null) {
       const end = content.right + content.more;
-      widest = Math.max(widest, cell.getAttribute('data-ov-align') === 'end' ? end - content.left + insetStart + insetEnd : end - cell.getBoundingClientRect().left + insetEnd);
+      widest = Math.max(
+        widest,
+        cell.getAttribute('data-ov-align') === 'end'
+          ? end - content.left + insetStart + insetEnd
+          : end - cell.getBoundingClientRect().left + insetEnd,
+      );
     }
   }
 
@@ -296,10 +326,15 @@ export function createResize(): Resize {
     bound = table;
 
     /** The handle an event is for, when it is one of this table's own (a table inside a cell has handles of its own). */
-    const handleOf = (event: Event): { readonly handle: HTMLElement; readonly id: string } | null => {
-      const handle = event.target instanceof Element ? event.target.closest<HTMLElement>(HANDLE) : null;
+    const handleOf = (
+      event: Event,
+    ): { readonly handle: HTMLElement; readonly id: string } | null => {
+      const handle =
+        event.target instanceof Element ? event.target.closest<HTMLElement>(HANDLE) : null;
       const id = handle?.getAttribute(HANDLE_ATTRIBUTE) ?? null;
-      return handle === null || id === null || handle.closest('table') !== table ? null : { handle, id };
+      return handle === null || id === null || handle.closest('table') !== table
+        ? null
+        : { handle, id };
     };
 
     const say = (current: ResizeFacts, text: string) => {
@@ -429,7 +464,11 @@ export function createResize(): Resize {
       stop();
       const current = facts();
       // A press and a release, a drag that came back, or a column that fills the table and is drawn as it was: nothing to tell, and the table is as it was.
-      if (current === null || width === startWidth || drawnAt(current, slotOf(current, id), width) === startWidth) {
+      if (
+        current === null ||
+        width === startWidth ||
+        drawnAt(current, slotOf(current, id), width) === startWidth
+      ) {
         clear();
         return;
       }
@@ -514,7 +553,8 @@ export function createResize(): Resize {
       current.onChange(widthsWith(current, id, width));
     };
 
-    const nameOf = (current: ResizeFacts, id: string, slot: number) => current.columns[slot - current.lead]?.header ?? id;
+    const nameOf = (current: ResizeFacts, id: string, slot: number) =>
+      current.columns[slot - current.lead]?.header ?? id;
 
     /**
      * Gives the column `width` and says so. A column that fills the table is drawn wider than a width under that: such a width would change nothing on screen and lose the one the person gave, so it is not taken.
@@ -522,7 +562,10 @@ export function createResize(): Resize {
     const give = (current: ResizeFacts, id: string, slot: number, width: number, said: string) => {
       const from = current.plan.widths[slot];
       if (width !== from && drawnAt(current, slot, width) === from) {
-        say(current, `${nameOf(current, id, slot)} column fills the table at ${String(from)} pixels`);
+        say(
+          current,
+          `${nameOf(current, id, slot)} column fills the table at ${String(from)} pixels`,
+        );
         return;
       }
 
@@ -565,7 +608,13 @@ export function createResize(): Resize {
         return;
       }
 
-      give(current, id, slot, within(widthLimits(current, slot), content), 'fitted to its content,');
+      give(
+        current,
+        id,
+        slot,
+        within(widthLimits(current, slot), content),
+        'fitted to its content,',
+      );
     };
 
     /** The column goes back to the width the table gives it: the one the person set is forgotten. */
@@ -584,14 +633,25 @@ export function createResize(): Resize {
     const key = (event: KeyboardEvent) => {
       const target = handleOf(event);
       const current = facts();
-      if (target === null || current === null || active !== null || event.altKey || event.ctrlKey || event.metaKey) {
+      if (
+        target === null ||
+        current === null ||
+        active !== null ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
         return;
       }
 
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         // The arrow would scroll the region sideways.
         event.preventDefault();
-        nudge(current, target.id, (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? BIG_STEP : STEP));
+        nudge(
+          current,
+          target.id,
+          (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? BIG_STEP : STEP),
+        );
       } else if (event.key === 'Enter' || event.key === 'Home') {
         event.preventDefault();
         fit(current, target.id);

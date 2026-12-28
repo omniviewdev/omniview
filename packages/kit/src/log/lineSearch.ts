@@ -133,7 +133,10 @@ export class LineSearch {
   /** A new query, or new toggles: a full pass from the first line of the view. */
   configure(options: SearchOptions): void {
     this.options = options;
-    this.compiled = compileSearchPattern(options.query, { isRegex: options.regex, caseSensitive: options.caseSensitive });
+    this.compiled = compileSearchPattern(options.query, {
+      isRegex: options.regex,
+      caseSensitive: options.caseSensitive,
+    });
     this.restart();
   }
 
@@ -159,7 +162,8 @@ export class LineSearch {
     this.differs = this.options.regex || DRAWN_ONLY.test(this.options.query);
     this.second = undefined;
     this.secondLeft = false;
-    this.state = this.options.query === '' ? 'idle' : this.compiled === null ? 'invalid' : 'scanning';
+    this.state =
+      this.options.query === '' ? 'idle' : this.compiled === null ? 'invalid' : 'scanning';
     this.revision += 1;
   }
 
@@ -192,7 +196,12 @@ export class LineSearch {
    * that have come since; after a cap that eviction lifted, only the lines after the last one it read.
    */
   step(budgetMs: number): boolean {
-    if (this.compiled === null || this.state === 'capped' || this.state === 'idle' || this.state === 'invalid') {
+    if (
+      this.compiled === null ||
+      this.state === 'capped' ||
+      this.state === 'idle' ||
+      this.state === 'invalid'
+    ) {
       return false;
     }
 
@@ -200,7 +209,10 @@ export class LineSearch {
     let index = this.lines.lowerBound(this.scanned);
     // The line the cap cut, if the head did not take it: the first chunk begins in it, at the offset after the last match it took. If the head took it, `index` is already the first
     // line that is left.
-    let offset = this.resume !== undefined && index < end && this.lines.ordinalAt(index) === this.resume.n ? this.resume.offset : 0;
+    let offset =
+      this.resume !== undefined && index < end && this.lines.ordinalAt(index) === this.resume.n
+        ? this.resume.offset
+        : 0;
     this.resume = undefined;
     const started = this.now();
     const getLine = (lineIndex: number): string => {
@@ -209,7 +221,12 @@ export class LineSearch {
         return '';
       }
 
-      if (!this.differs && this.drawn !== undefined && entry.text.startsWith('{') && REWRITTEN.test(entry.text)) {
+      if (
+        !this.differs &&
+        this.drawn !== undefined &&
+        entry.text.startsWith('{') &&
+        REWRITTEN.test(entry.text)
+      ) {
         this.differs = true;
       }
 
@@ -218,7 +235,15 @@ export class LineSearch {
 
     while (index < end) {
       const chunkEnd = Math.min(end, index + SEARCH_CHUNK_LINES);
-      const { results, capped, stoppedAt } = execSafeSearchRange(this.compiled, index, chunkEnd, getLine, (lineIndex) => lineIndex, MAX_MATCH_COUNT - this.matches, offset);
+      const { results, capped, stoppedAt } = execSafeSearchRange(
+        this.compiled,
+        index,
+        chunkEnd,
+        getLine,
+        (lineIndex) => lineIndex,
+        MAX_MATCH_COUNT - this.matches,
+        offset,
+      );
       offset = 0;
       this.matches += results.length;
       let last = this.found.at(-1);
@@ -268,7 +293,8 @@ export class LineSearch {
     }
 
     let more = index < end;
-    const second = !more && this.drawn !== undefined && this.differs && this.readDrawn(budgetMs, started);
+    const second =
+      !more && this.drawn !== undefined && this.differs && this.readDrawn(budgetMs, started);
     // The second pass can reach the cap too.
     if (this.status === 'capped') {
       return false;
@@ -313,7 +339,12 @@ export class LineSearch {
       const ordinals: number[] = [];
       for (let read = 1; upward ? at < top : at >= 0; read += 1, at += upward ? 1 : -1) {
         const entry: LogEntry = lines.at(at);
-        if (entry.kind === 'line' && entry.text.startsWith('{') && (queried || REWRITTEN.test(entry.text)) && !this.hit(entry.n)) {
+        if (
+          entry.kind === 'line' &&
+          entry.text.startsWith('{') &&
+          (queried || REWRITTEN.test(entry.text)) &&
+          !this.hit(entry.n)
+        ) {
           const text = this.drawn?.(entry);
           if (text !== undefined) {
             texts.push(text);
@@ -327,12 +358,22 @@ export class LineSearch {
           second.low = lines.ordinalAt(at);
         }
 
-        if (read === SEARCH_CHUNK_LINES || (read % DRAWN_CHUNK_LINES === 0 && this.now() - started >= budgetMs)) {
+        if (
+          read === SEARCH_CHUNK_LINES ||
+          (read % DRAWN_CHUNK_LINES === 0 && this.now() - started >= budgetMs)
+        ) {
           break;
         }
       }
 
-      const { results, capped } = execSafeSearchRange(pattern, 0, texts.length, (index) => texts[index] ?? '', (index) => ordinals[index] ?? 0, MAX_MATCH_COUNT - this.matches);
+      const { results, capped } = execSafeSearchRange(
+        pattern,
+        0,
+        texts.length,
+        (index) => texts[index] ?? '',
+        (index) => ordinals[index] ?? 0,
+        MAX_MATCH_COUNT - this.matches,
+      );
       this.matches += results.length;
       for (const n of results) {
         const place = this.lowerBound(n);

@@ -26,7 +26,8 @@
     user-select: none;
   }
 
-  :where(:root, [data-ov-theme]) :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  :where(:root, [data-ov-theme])
+    :where(input, textarea, [contenteditable]:not([contenteditable='false'])) {
     -webkit-user-select: text;
     user-select: text;
   }

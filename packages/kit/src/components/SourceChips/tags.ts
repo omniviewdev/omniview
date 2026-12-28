@@ -18,7 +18,10 @@ export const SourceTagsContext = createContext<SourceStripTags | undefined>(unde
  * The tags a view would give a listing: the registry of the kit's log view run over it, with every source that is not merely available heard of, in the order the listing gives them. A pure function of the listing: a strip
  * outside a view has no lines to hear a source from, so a source that is selected has its hue now.
  */
-export function tagsOf(sources: readonly LogFeedSource[], dimensions: readonly LogFeedDimension[] | undefined): SourceStripTags {
+export function tagsOf(
+  sources: readonly LogFeedSource[],
+  dimensions: readonly LogFeedDimension[] | undefined,
+): SourceStripTags {
   const registry = new LogSources();
   registry.learn(sources, dimensions);
   for (const source of sources) {
