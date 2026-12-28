@@ -68,13 +68,13 @@ import { faceOf } from '../connections/words';
 import { connectionOf, objectOf, placeOf, routeKey, type PluginSource } from '../contributions';
 import { focusPageSearch, hasPageSearch } from '../../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from '../hostPages';
-import { layoutOn, PAGES_WITH_LAYOUTS } from '../layout/pageLayouts';
+import { layoutOn, PAGES_WITH_LAYOUTS } from '../../../page/columnLayout/pageLayouts';
 import type { PageLayoutStore } from '../../../page/columnLayout';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from '../extensions/slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { Published } from '../published';
-import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from '../rail';
+import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from '../../../shell/pluginRail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from '../window/useViewNavigation';
@@ -134,7 +134,7 @@ export type HostPaletteDeps = {
   /** The window's bottom panel. Absent: there is no panel to toggle. */
   readonly panel: PanelStore | undefined;
   readonly platform: 'mac' | 'other';
-  /** The layouts chosen for pages (`../layout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
+  /** The layouts chosen for pages (`page/columnLayout/pageLayouts.ts`): a command for each layout that is not on. Absent: the window has nothing to keep a choice in, and offers none. */
   readonly pageLayouts?: PageLayoutStore | undefined;
   /** What the top row's Data sources button follows (`WindowCommand.needs`). Absent: the button says nothing of the sources. */
   readonly sourceNeeds?: WindowCommand['needs'];

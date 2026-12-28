@@ -28,7 +28,7 @@ import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
 import { cellAt, leavingSince, readWhole, statusCell, valueAt } from './cells';
 import { forHowLong, useLeavingLong } from './leaving';
-import { claimsDetail, listOf } from './claims';
+import { claimsDetail, listOf } from '../../../shell/plugins-page/claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
 import { preloadEditor, useObjectEditor } from './editor';

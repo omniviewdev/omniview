@@ -1,6 +1,6 @@
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { typeVisualKey, type ResourceType } from '@omniviewdev/runtime/ui/v2';
-import { SCHEMA_LIST_PAGE } from '../../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 
 // Which types of a plugin's catalog the plugin draws itself, so that the host draws the rest. A claim is read from the plugin's OWN pages against ITS OWN catalog: a page names a type by `resourceType`, the key of the provider and the type, and the
 // key is compared whole with the key of a type that the catalog of that plugin answers. So a page can claim no type of another plugin, and no type its plugin does not serve. Claims are a union: one page is enough, whatever the others say and in

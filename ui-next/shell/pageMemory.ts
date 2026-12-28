@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import type { PageMemory } from '../../page';
-import { useDrawnPage, type TabId, type TabsStore } from '../../shell';
+import type { PageMemory } from '../page';
+import { useDrawnPage, type TabId, type TabsStore } from '.';
 
 /**
  * A page's memory (`PageMemory`) in this window: the `pageState` of the tab the page is in. The tab model keeps it for as long as the tab is open and the window lives and never saves it to disk, and gives it back

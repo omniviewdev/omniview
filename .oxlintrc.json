@@ -768,8 +768,6 @@
         "ui-next/shell/data-sources-page/route.ts",
         "ui-next/shell/data-sources-page/windowPage.tsx",
         "ui-next/shell/dev-plugins-page/DevPluginsPage.tsx",
-        "ui-next/shell/panel/ports/api.ts",
-        "ui-next/shell/panel/ports/model.ts",
         "ui-next/shell/plugins-page/Detail.tsx",
         "ui-next/shell/plugins-page/DetailsCard.tsx",
         "ui-next/shell/plugins-page/ExtensionsCard.tsx",
@@ -778,7 +776,6 @@
         "ui-next/shell/plugins-page/ViewTypes.tsx",
         "ui-next/shell/plugins-page/core/model.ts",
         "ui-next/shell/plugins-page/core/testing.ts",
-        "ui-next/shell/plugins-page/core/types.ts",
         "ui-next/shell/plugins-page/host.ts",
         "ui-next/shell/plugins-page/probes/fixture.tsx",
         "ui-next/shell/probes/baseline-fixture.tsx",
@@ -790,10 +787,8 @@
         "ui-next/shell/probes/ports-fixture.tsx",
         "ui-next/shell/probes/problems-operations-fixture.tsx",
         "ui-next/shell/probes/terminal-fixture.tsx",
-        "ui-next/shell/settings/view/LayoutSettings.tsx",
         "ui-next/shell/settings/view/coreSlots.tsx",
-        "ui-next/shell/updates/UpdatesHost.tsx",
-        "ui-next/shell/updates/hostUpdateClient.ts"
+        "ui-next/shell/updates/UpdatesHost.tsx"
       ],
       "rules": {
         "no-restricted-imports": [

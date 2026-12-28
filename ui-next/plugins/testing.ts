@@ -4,7 +4,7 @@ import { HOME_PAGE } from './host/contributions';
 import type { InstalledPlugin } from './host/window/inventory';
 import type { EventSource } from './loader/lifecycle';
 import type { PluginEntry } from './loader/pluginStore';
-import { railOf } from './host/rail';
+import { railOf } from '../shell/pluginRail';
 
 // Test support: a good contribution of an invented plugin (Acme, widgets), built the way a bundle builds its own. Nothing but tests imports this.
 

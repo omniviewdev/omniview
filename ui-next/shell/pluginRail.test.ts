@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ContributionV1, RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { unloadedFailure, type LoadFailure } from '../loader/failure';
-import type { PluginEntry } from '../loader/pluginStore';
-import { categoryGlyphOf, compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, fallbackGlyphOf, inRailOrder, listedOf, railOf } from './rail';
+import { unloadedFailure, type LoadFailure } from '../plugins/loader/failure';
+import type { PluginEntry } from '../plugins/loader/pluginStore';
+import { categoryGlyphOf, compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, fallbackGlyphOf, inRailOrder, listedOf, railOf } from './pluginRail';
 
 // The one order of what plugins contribute (R2): the rail's. The rail itself is read through the window (`PluginHost.test.tsx`, "the rail"); what is held here is the list every other kind of
 // contribution takes its order from, `inRailOrder`, and that it is a function of what the plugins say and of nothing about how they were listed or when they arrived.

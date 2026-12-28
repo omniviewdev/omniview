@@ -3,7 +3,7 @@ import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/u
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { plainLine } from '../connections/words';
 import type { PageLife } from '../pageLife';
-import { madeAt, reasonWords, type EndFeed } from '../portEnds';
+import { madeAt, reasonWords, type EndFeed } from '../../../shell/panel/ports/ends';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
 import { MAX_DEPTH, weigh, type Overrun } from './portSize';
 

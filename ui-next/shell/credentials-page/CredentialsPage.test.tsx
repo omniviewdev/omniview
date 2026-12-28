@@ -12,7 +12,7 @@ import { Activity, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostConnection, HostConnections } from '../../plugins/host/connections';
 import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
-import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { pageMemoryOf } from '../pageMemory';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';

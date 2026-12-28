@@ -1,5 +1,5 @@
 import { useContext, useState, useSyncExternalStore } from 'react';
-import { ColumnLayoutsContext, type PageLayoutSnapshot, type PageLayoutStore } from '../../../page/columnLayout';
+import { ColumnLayoutsContext, type PageLayoutSnapshot, type PageLayoutStore } from '.';
 import { layoutOn, type PageWithLayouts } from './pageLayouts';
 
 // How a page reads its layout. Apart from the list of pages (`pageLayouts.ts`), which every start of the window holds for the palette, so that this is loaded with the pages that draw.

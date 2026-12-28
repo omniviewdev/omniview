@@ -33,7 +33,7 @@ import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
-import { windowViewFiles } from './viewFiles';
+import { windowViewFiles } from '../../shell/plugins-page/viewFiles';
 import { createSourceDouble, link } from './relationships/testing';
 import { NO_ROUTE, type HostRoute, type PageLink } from './route';
 

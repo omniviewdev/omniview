@@ -1,7 +1,7 @@
 import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
 import { readIncompatibility } from '../../loader/failure';
 import type { ExtensionSource } from '../extensions/extensionContract';
-import { categoryGlyphOf } from '../rail';
+import { categoryGlyphOf } from '../../../shell/pluginRail';
 import type { PluginDescriptor } from '../../loader/pluginStore';
 
 // What the window reads of the host's inventory of plugins (`PluginManager.ListPlugins`, read by `useInstalledPlugins`): which plugins have an interface to load, under what name, which the host already holds as failed, and which it

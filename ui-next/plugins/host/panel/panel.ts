@@ -2,7 +2,7 @@ import { normaliseRoute, type PanelCard, type PanelNewSession, type PanelSession
 import type { PanelCardV1, PanelSessionV1, PanelToolV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionOf, textParamsOf } from '../contributions';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { inRailOrder } from '../rail';
+import { inRailOrder } from '../../../shell/pluginRail';
 import { addressOf } from '../route';
 
 // The host's side of what a plugin brings to the bottom panel (contract/v1.ts, `panel`; the model is ui-next/shell/core/panel). Pure: the plugins' tools for the panel's registry, which
