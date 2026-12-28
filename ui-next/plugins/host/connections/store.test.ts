@@ -157,6 +157,119 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('a list the host refuses while a connection is changing', () => {
+  const CHANGING = envelope({ type: 'omniview:resource/unavailable', title: 'Unavailable', status: 503, code: 'UNAVAILABLE', detail: 'Connection configuration is changing.' });
+
+  it('is asked again by the window itself, and is not said to have failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    expect(world.store.getSnapshot().failed).toBe(false);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('is asked again with what the host is still reading asked again, so that a plugin that listed none in between is not said to be at it', async () => {
+    let atIt: readonly string[] = ['acme'];
+    const world = build({}, { reading: async () => atIt });
+
+    void world.store.refresh();
+    await flush();
+    world.reads[0].reject(wails(CHANGING));
+    await flush();
+    atIt = [];
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[1].resolve({});
+    await flush();
+
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [] });
+  });
+
+  it('is the only refusal that waits: a plugin that is unavailable for another reason is said to have failed at once', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(NOT_RESPONDING));
+    await flush();
+
+    expect(world.store.getSnapshot().failed).toBe(true);
+    expect(world.timers).toHaveLength(0);
+  });
+
+  it('waits no longer once the list of a later read has landed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const first = watch(world.store.refresh());
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    const later = world.store.changed();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await later;
+    await flush();
+
+    expect(first.isDone()).toBe(true);
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('takes the list of its second ask over that of a read begun before that ask and answered after it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    world.reads[1].reject(wails(CHANGING));
+    await flush();
+    void world.store.changed();
+    world.timers.at(-1)?.run();
+    await flush();
+    world.reads[3].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(stateOf(world, 'acme', 'main')).toBe('connected');
+  });
+
+  it('asks no more once the window has left', async () => {
+    const world = build();
+    const detach = world.store.attach();
+    world.reads[0].reject(wails(CHANGING));
+    await flush();
+    detach();
+    await flush();
+
+    expect(world.timers.at(-1)?.isCancelled).toBe(true);
+    expect(world.reads).toHaveLength(1);
+  });
+
+  it('is said to have failed where the host goes on refusing it', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.refresh();
+    for (const read of [1, 2, 3, 4]) {
+      world.reads[read].reject(wails(CHANGING));
+      await flush();
+      world.timers.at(-1)?.run();
+      await flush();
+    }
+
+    expect(world.reads).toHaveLength(5);
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, connections: [{ key: 'main' }] });
+  });
+});
+
 describe('a hold the host says ahead of its list', () => {
   it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
     let say: (plugin: string, key: string, held: boolean) => void = () => undefined;
