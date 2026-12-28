@@ -273,3 +273,17 @@ test('the built site gets a page for every route and a sitemap, and a build that
     rmSync(dist, { recursive: true, force: true });
   }
 });
+
+test('a formatted root page, whose tags are broken over lines, is read like one with a tag to a line', () => {
+  const formatted = template.replace(
+    /<(meta|link|script)( [^>]*?)>/g,
+    (_, tag, attributes) => `<${tag}${attributes.replace(/ (?=[\w:-]+=")/g, '\n      ')}\n    >`,
+  );
+  assert.match(formatted, /<meta\n {6}property="og:title"\n {6}content=/);
+  const html = routeHtml(formatted, { path: 'components/x', title: 'Table', description: 'Rows.' });
+  assert.match(html, /<title>Table<\/title>/);
+  for (const name of ['name="description"', 'property="og:description"']) {
+    assert.match(html, new RegExp(`<meta\\s+${name}\\s+content="Rows\\."`));
+  }
+  assert.match(html, /<meta\s+property="og:title"\s+content="Table"/);
+});

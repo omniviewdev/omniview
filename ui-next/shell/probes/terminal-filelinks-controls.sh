@@ -102,15 +102,15 @@ control() {
 vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
 links=$terminal/links
-control "terminal calls the reveal binding itself instead of openFile" $terminal/TerminalBody.tsx "s/        void sessions.openFile({ path: file.path, line: file.line, col: file.col }, { session: session.id, rowDirectory: file.rowDirectory ?? '' });/        void feed.revealFile?.(file.rowDirectory ?? '', file.path);/" vt $terminal/menu/hookup.test.tsx
+control "terminal calls the reveal binding itself instead of openFile" $terminal/TerminalBody.tsx "s/void sessions\.openFile($/void feed.revealFile?.(file.rowDirectory ?? '', file.path); void (() => 0)(/" vt $terminal/menu/hookup.test.tsx
 control "terminal asks the reveal with the empty directory instead of the row's" $terminal/TerminalBody.tsx "s/rowDirectory: file.rowDirectory ?? ''/rowDirectory: ''/" vt $terminal/menu/hookup.test.tsx
 control "default copies nothing" $terminal/openFile.ts "s/return await deps.copy(copiedText(file));/return true;/" vt $terminal/openFile.test.ts
 control "default drops the reveal call" $terminal/openFile.ts "s/return await feed.revealFile(origin.rowDirectory, file.path);/return { revealed: true };/" vt $terminal/openFile.test.ts
 control "default says nothing of a refusal" $terminal/openFile.ts "s/deps.notices?.notify(notice);/void notice;/" vt $terminal/openFile.test.ts
-control "window ignores the host's registered openFile" $terminal/terminals.ts "s/const openFile = options.openFile ?? createOpenFile/const openFile = createOpenFile/" vt $terminal/terminalsOpenFile.test.ts
-control "page makes a link for a file that is not there" $links/useTerminalLinks.tsx "s/(answer.kind === 'file' || answer.kind === 'dir') \&\& answer.path !== undefined \&\& answer.path !== ''/true/" vt $links/useTerminalLinks.test.tsx
+control "window ignores the host's registered openFile" $terminal/terminals.ts "/^    options\.openFile ??$/d" vt $terminal/terminalsOpenFile.test.ts
+control "page makes a link for a file that is not there" $links/useTerminalLinks.tsx "s/(answer\.kind === 'file' || answer\.kind === 'dir') \&\&$/true || &/" vt $links/useTerminalLinks.test.tsx
 control "page names a directory of its own" $links/useTerminalLinks.tsx "s/const directory = place.kind === 'known' ? place.path : '';/const directory = '\/guess';/" vt $links/useTerminalLinks.test.tsx
-control "page asks while a program holds the foreground" $links/useTerminalLinks.tsx "s/(await feed.busy()).state !== 'idle'/false/" vt $links/useTerminalLinks.test.tsx
+control "page asks while a program holds the foreground" $links/useTerminalLinks.tsx "s/if (held\.state !== 'idle' \&\& /if (false \&\& /" vt $links/useTerminalLinks.test.tsx
 control "page has no cap on the candidates it asks about" $links/useTerminalLinks.tsx "s/texts.slice(0, MAX_ASKED)/texts/" vt $links/useTerminalLinks.test.tsx
 control "page follows without the modifier" $links/useTerminalLinks.tsx "s/held: (event) => followsWith(event, latest.current.platform),/held: () => true,/" vt $links/useTerminalLinks.test.tsx
 control "provider asks without the modifier" $links/fileProvider.ts "s/if (!held || current === undefined || waiting?.row === current) {/if (current === undefined || waiting?.row === current) {/;s/if (waiting === one \&\& held \&\& live) {/if (waiting === one \&\& live) {/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
@@ -118,13 +118,13 @@ control "provider asks for every line in view" $links/fileProvider.ts "/    cons
 control "provider holds back the web links" $links/fileProvider.ts '/^      callback(undefined);$/{N;s/callback(undefined);\n      schedule();/schedule();/}' vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider does not settle" $links/fileProvider.ts "s/}, FILE_LINK_SETTLE_MS);/}, 0);/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider reads a line without a bound" $links/cells.ts "s/if (up >= reach) {/if (false) {/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
-control "provider maps offsets as columns" $links/fileProvider.ts "s/return { start: { x: first.x + 1, y: first.row + 1 }/return { start: { x: candidate.start + 1, y: first.row + 1 }/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
+control "provider maps offsets as columns" $links/fileProvider.ts "s/start: { x: first\.x + 1, y: first\.row + 1 },/start: { x: candidate.start + 1, y: first.row + 1 },/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "gutter gives a directory to the rows of a command that has not ended or has ended" $terminal/gutter/commandGutter.ts "s/    if (entry.end === undefined) {/    if (false) {/;s/return at >= 0 \&\& row <= (entry.end.column > 0 ? at : at - 1);/return true;/" vt $terminal/gutter/commandGutter.test.ts
 control "gutter gives the later directory to a row two commands share" $terminal/gutter/commandGutter.ts "s/ \&\& other.cwd !== owner.cwd);/);/;s/const shared = entries.some(.*/const shared = false;/" vt $terminal/gutter/commandGutter.test.ts
 control "gutter names the last command's directory for every row" $terminal/gutter/commandGutter.ts "s/      if (owner?.cwd === undefined || row < 0/      owner = entries.at(-1);if (owner?.cwd === undefined || row < 0/" vt $terminal/gutter/commandGutter.test.ts
 control "gutter gives the shell's directory to a row no command owns" $terminal/gutter/commandGutter.ts "/if (owner?.cwd === undefined/,/}/s/kind: 'unknown'/kind: 'shell'/" vt $terminal/gutter/commandGutter.test.ts
 control "page asks about a row whose directory is unknown" $links/useTerminalLinks.tsx "s/if (place.kind === 'unknown') {/if (false) {/" vt $links/useTerminalLinks.test.tsx
-control "provider reuses an answer for a rewritten row" $links/fileProvider.ts "s/ \&\& same.text === memo.text//" vt $terminal/xtermEngine.test.ts -t "file links of a real"
+control "provider reuses an answer for a rewritten row" $links/fileProvider.ts "s/same\.text === memo\.text$/true/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider narrows the last cell of a link" $links/fileProvider.ts "s/last.x + last.width/last.x + 1/" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "provider keeps its listeners after dispose" $links/fileProvider.ts "0,/window.removeEventListener('keydown', onKey, true);/{/window.removeEventListener('keydown', onKey, true);/d}" vt $terminal/xtermEngine.test.ts -t "file links of a real"
 control "walk counts rows as characters" $links/cells.ts "s/if (!reachedEnd) {/if (false) {/" vt $links/fileLinksXterm.test.ts

@@ -16,7 +16,6 @@
     "scripts/ui-next-pods/parity.mjs",
     "packages/kit-docs/content/collections.ts",
     "packages/kit-docs/content/nav.ts",
-    "packages/kit-docs/index.html",
     "packages/kit-docs/scripts/generate.ts",
     "packages/omniviewdev-runtime/pages-v1/index.d.ts",
     "packages/omniviewdev-runtime/src/resource/v2/client.ts",
@@ -216,7 +215,6 @@
     "ui-next/plugins/host/problems/ProblemsTool.tsx",
     "ui-next/plugins/host/problems/coverage.test.tsx",
     "ui-next/plugins/host/problems/resolved.attack.test.tsx",
-    "ui-next/plugins/host/relationships/LinkedActions.test.tsx",
     "ui-next/plugins/host/window/useInstalledPlugins.ts",
     "ui-next/plugins/host/window/windows.test.ts",
     "ui-next/plugins/host/window/windows.ts"

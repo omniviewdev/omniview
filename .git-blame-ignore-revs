@@ -1,2 +1,4 @@
 # Commits that only changed layout. `git blame` and GitHub skip them.
 # See "Formatting" in CONTRIBUTING.md for how to add one.
+# style: format tooling, scripts and build files with oxfmt (#2568)
+3918f83f6119a24b69046f0bd18dc1cdf87a9ba3
