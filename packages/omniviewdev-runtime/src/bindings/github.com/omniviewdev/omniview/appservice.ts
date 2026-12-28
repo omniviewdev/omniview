@@ -14,36 +14,17 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as opener$0 from "./backend/pkg/opener/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as devcontract$0 from "./internal/devcontract/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
- * GetInstanceInfo returns authoritative runtime identity without credentials.
- */
-export function GetInstanceInfo(): $CancellablePromise<devcontract$0.InstanceDescriptor> {
-    return $Call.ByID(678226073).then(($result: any) => {
-        return $$createType0($result);
-    });
-}
-
-/**
- * GetOperatingSystem returns the operating system type this application is running on.
- */
-export function GetOperatingSystem(): $CancellablePromise<string> {
-    return $Call.ByID(1706570792);
-}
-
-/**
  * GetSharing says what this build can send, so that the consent sheet does not ask about what never leaves.
  */
 export function GetSharing(): $CancellablePromise<$models.Sharing> {
     return $Call.ByID(2911710662).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType0($result);
     });
 }
 
@@ -54,16 +35,7 @@ export function GetSharing(): $CancellablePromise<$models.Sharing> {
  */
 export function OpenExternalURL(address: string): $CancellablePromise<opener$0.Result> {
     return $Call.ByID(1691046826, address).then(($result: any) => {
-        return $$createType2($result);
-    });
-}
-
-/**
- * OpenFileSelectionDialog opens a native file selection dialog using the v3 Dialog API.
- */
-export function OpenFileSelectionDialog(opts: $models.FileDialogOptions): $CancellablePromise<string[]> {
-    return $Call.ByID(2957909098, opts).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType1($result);
     });
 }
 
@@ -82,7 +54,5 @@ export function WriteFileContent(path: string, content: string): $CancellablePro
 }
 
 // Private type creation functions
-const $$createType0 = devcontract$0.InstanceDescriptor.createFrom;
-const $$createType1 = $models.Sharing.createFrom;
-const $$createType2 = opener$0.Result.createFrom;
-const $$createType3 = $Create.Array($Create.Any);
+const $$createType0 = $models.Sharing.createFrom;
+const $$createType1 = opener$0.Result.createFrom;

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const plugin = 'github.com/omniviewdev/omniview/backend/pkg/plugin.ServiceWrapper';
-const logs = 'github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog.ServiceWrapper';
 const settings = 'github.com/omniviewdev/omniview/backend/pkg/settings.Binding';
 const prefix = 'plugin:lagoon/lagoon/';
 const day = { id: 'day', name: 'Lagoon Day', scheme: 'light', extends: 'builtin:light', colors: {
@@ -13,8 +12,11 @@ const day = { id: 'day', name: 'Lagoon Day', scheme: 'light', extends: 'builtin:
 const dawn = { ...day, id: 'dawn', name: 'Lagoon Dawn' };
 const unreadable = { ...day, id: 'bad', name: 'Lagoon Invalid', colors: { ...day.colors, fg: '#FFFFFF', 'bg-window': '#FFFFFF' } };
 
+/** What the host wrote to the log of a plugin, nothing while it has none. */
+const pluginLog = (state, id) => readFile(path.join(state, 'logs', `plugin.${id}.log`), 'utf8').catch(() => '');
+
 /** Exercise changes on existing windows. An archive replacement must not require a new document or a settings commit. */
-export async function checkWindowThemes({ base, proofs, work, bound, until, fixed }) {
+export async function checkWindowThemes({ base, state, proofs, work, bound, until, fixed }) {
   const commit = async (patch) => {
     const result = await bound(base, settings, 'Commit', { kind: 'host' }, patch);
     assert.ok(result.applied, result.message);
@@ -46,10 +48,7 @@ export async function checkWindowThemes({ base, proofs, work, bound, until, fixe
   await until('selected installed variant committed', async () => (await preferences()).theme === prefix + 'day');
   await allActive(prefix + 'day');
   await Promise.all(pickers.map(({ choices }) => choices.getByRole('radio', { name: day.name, exact: true }).focus()));
-  await until('invalid variant reported to owner log', async () => {
-    const entries = await bound(base, logs, 'GetLogs', 'lagoon', 100);
-    return entries?.some(entry => JSON.stringify(entry).includes(prefix + 'bad'));
-  });
+  await until('invalid variant reported to owner log', async () => (await pluginLog(state, 'lagoon')).includes(prefix + 'bad'));
   await install('1.1.0', [dawn]);
   await allActive(prefix + 'dawn');
   await Promise.all(pickers.map(async ({ page, sheet, choices }) => {
@@ -83,7 +82,7 @@ export async function checkWindowThemes({ base, proofs, work, bound, until, fixe
 }
 
 /** Reject both kinds of linked edit, retain live paint, and retract Problems after repair. */
-export async function checkLinkedThemeDiagnostics({ base, proofs, family, accepted, bound, until }) {
+export async function checkLinkedThemeDiagnostics({ state, proofs, family, accepted, until }) {
   const owner = 'signal';
   const save = async (json) => {
     const next = `${family}.diagnostic-next`;
@@ -111,10 +110,7 @@ export async function checkLinkedThemeDiagnostics({ base, proofs, family, accept
       await themeRows.filter({ hasText: message }).waitFor({ timeout: 5000 });
       assert.deepEqual(await paint(page), current, `${name}: keep the last admitted palette`);
     }));
-    await until('linked theme refusal reached the plugin log', async () => {
-      const entries = await bound(base, logs, 'GetLogs', owner, 100);
-      return entries?.some(entry => String(entry.message).includes(logged));
-    });
+    await until('linked theme refusal reached the plugin log', async () => (await pluginLog(state, owner)).includes(logged));
   };
   const repair = async () => {
     await save(repaired);

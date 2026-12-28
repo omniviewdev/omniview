@@ -7,7 +7,6 @@ const repositories = { sdk: 'omniviewdev/plugin-sdk' };
 function resolveHeads() {
   const { BUILD_OVERRIDES, CHANNEL, GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GITHUB_REF, GITHUB_OUTPUT } = process.env;
   const selected = parseBuildOverrides(BUILD_OVERRIDES, CHANNEL);
-  if (selected.ui) throw new Error('The ui build override built only the removed window; select sdk only');
   if (!selected.sdk) return;
   if (GITHUB_EVENT_NAME !== 'workflow_dispatch' || GITHUB_REPOSITORY !== 'omniviewdev/omniview'
     || GITHUB_REF !== `refs/heads/${CHANNEL.replace(/^feature-/, 'feature/')}`) {

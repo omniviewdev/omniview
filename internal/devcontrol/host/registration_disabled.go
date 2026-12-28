@@ -22,7 +22,7 @@ func Register(
 	_ plugin.Manager,
 	_ *devserver.DevServerManager,
 	_ *settingsservice.Service,
-	_ devcontrol.Extensions,
+	_ devcontrol.Documents,
 	_ *plugin.CredentialService,
 	_ ConnectionController,
 ) (func(), error) {

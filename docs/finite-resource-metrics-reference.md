@@ -1,6 +1,6 @@
 # Metrics internals and reference
 
-Start with [Add metrics to a plugin view](finite-resource-metrics.md). This page is for host maintainers and custom transport clients.
+This page is for host maintainers. A plugin's page shows measurements with `useSignalQuery` and `useTableSignalDemand` of `@omniviewdev/runtime/ui/v2`.
 
 Finite metrics evaluate an explicit set of resource references and metric IDs. The host owns admission, shared collection, refresh scheduling, and bounded result reuse. Consumers do not start provider polling loops.
 
@@ -91,40 +91,6 @@ A range collection may publish immutable incomplete frames with `Complete=false`
 
 Once an observation retains a complete snapshot, compatible refreshes do not publish intermediate frames over it. This preserves the original samples, catalog, domain and byte accounting if a later source fails operationally. Full success replaces the snapshot atomically; operational failure retains it and reports the error. Authority, configuration and other invalidating failures still clear it. Initial, invalidated and incomplete observations can publish partial progress without retaining a second snapshot.
 
-
-## Preparing snapshots directly
-
-Most plugin views should use `useMetricObservation`. Custom consumers can prepare a delivered snapshot with:
-
-```ts
-prepareMetricResults(
-  snapshot: MetricsObservationSnapshot | null,
-  catalog: ResourceMetricsCatalog | null,
-  targets: readonly ResourceMetricTarget[],
-): readonly PreparedMetricResult[]
-```
-
-Use the snapshot's own catalog and the targets whose tokens belong to that snapshot. A separate catalog request may describe another source generation.
-
-Prepared result IDs use source, canonical resource identity, metric ID, and dimensions, not caller tokens or result order. The hook retains compatible selected history during refresh, filters out replaced resource incarnations, and clears invalidated data. A metric's own source override is part of compatibility even when the catalog-default source stays unchanged: replacing it clears that metric's retained prepared results before partial-frame retention. Unselected history never prevents a new target or metric from showing partial progress on a different step.
-An inherited default-source change does not discard an unchanged explicit
-metric lane's history. Replacement acknowledgements filter sources per metric,
-including after a pause. If a displayed data frame omitted its catalog, the
-last observed catalog supplies that source fence; authority and invalidation
-checks still apply.
-
-Each result also exposes readonly `resourceReference` and `resourceRoute` from its admitted target. Use those fields for identity chips. Do not parse `resourceIdentity` or treat returned series dimensions as resource identity.
-
-### Source labels and icons
-
-| Runtime hook | Use |
-| --- | --- |
-| `useMetricSourceInventory()` | Shared provider icons, connection names, and datasource choices |
-| `useMetricSourcePresentation(result.source)` | Friendly attribution for the result's actual source |
-| `useMetricBindings(pluginID, connectionID)` | Owner-approved binding scope |
-| `useMetricOwnerConnection(pluginID, connectionID)` | Owner connection metadata from the shared connection cache |
-
-These hooks do not collect measurements. Inventory caches exclude credentials, configuration, and connection URLs. Connection and metrics-setting mutations invalidate the shared metadata caches.
 
 ## Host and window transport
 

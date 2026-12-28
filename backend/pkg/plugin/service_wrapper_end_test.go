@@ -19,7 +19,6 @@ func TestNoPluginEndsBeforeThePersonAllowsIt(t *testing.T) {
 		"Reload plugin":             func(s *ServiceWrapper) error { _, err := s.ReloadPlugin(t.Context(), "acme"); return err },
 		"Disable plugin":            func(s *ServiceWrapper) error { _, err := s.SetPluginEnabled(t.Context(), "acme", false); return err },
 		"Uninstall plugin":          func(s *ServiceWrapper) error { _, err := s.UninstallPlugin(t.Context(), "acme"); return err },
-		"Unlink plugin":             func(s *ServiceWrapper) error { _, err := s.UnlinkDevPlugin(t.Context(), "acme"); return err },
 	} {
 		var asked string
 		s := &ServiceWrapper{Mgr: nil, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil, ApproveInstall: nil, AuthorizeMainWindow: nil,

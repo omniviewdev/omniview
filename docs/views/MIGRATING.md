@@ -406,7 +406,7 @@ Removed:
 
 Release: the first host release after v0.36.0. A plugin built for an earlier one that still reads `useResources` from `@omniviewdev/runtime/ui/v2` is given `undefined` for it by the loader and fails with "is not a function" when its page first renders: the host does not read a bundle's text for removed names. A contribution that names it does not build (the published types no longer have it).
 
-Kept: the main entry, `@omniviewdev/runtime`, still exports `useResources` with its signature and its behaviour, for the old app (`ui/components/tables/Resources/EnumerableResourceTable.tsx` and `ui/features/builtinplugins/grafana/SampleResource.tsx`), and for plugins of the previous UI. It is existing code on the binding store, not a wrapper of `useBinding`.
+The main entry kept its own `useResources` for the old app until host v0.37.1, which removed it with that app (`docs/contract/MIGRATING.md`).
 
 | Removed | Replacement |
 | --- | --- |

@@ -31,8 +31,8 @@ func TestRequestRejectsStaleAndUnlistedOperations(t *testing.T) {
 	}
 }
 
-func TestExtensionDiagnosticOperationsKeepTargetFences(t *testing.T) {
-	for _, operation := range []string{"extensions.windows", "extensions.inspect", "extensions.lookup"} {
+func TestDocumentOperationsKeepTargetFences(t *testing.T) {
+	for _, operation := range []string{"documents.windows", "documents.inspect"} {
 		request := Request{ProtocolVersion: 1, RequestID: "request", WorkspaceID: "workspace", Generation: "generation", Operation: operation, Params: json.RawMessage(`{}`)}
 		if err := request.ValidateTarget("workspace", "generation"); err != nil {
 			t.Fatalf("%s rejected: %v", operation, err)
@@ -41,10 +41,10 @@ func TestExtensionDiagnosticOperationsKeepTargetFences(t *testing.T) {
 			t.Fatalf("%s bypassed generation fence: %v", operation, err)
 		}
 	}
-	for _, operation := range []string{"extensions.eval", "extensions.reload", "extensions.unquarantine"} {
+	for _, operation := range []string{"documents.eval", "extensions.windows", "extensions.inspect", "extensions.lookup"} {
 		request := Request{ProtocolVersion: 1, RequestID: "request", WorkspaceID: "workspace", Generation: "generation", Operation: operation}
 		if err := request.ValidateTarget("workspace", "generation"); ExitCode(err) != 2 {
-			t.Fatalf("mutation/eval operation accepted: %s %v", operation, err)
+			t.Fatalf("unknown operation accepted: %s %v", operation, err)
 		}
 	}
 }

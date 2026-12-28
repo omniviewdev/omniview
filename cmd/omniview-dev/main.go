@@ -20,7 +20,6 @@ const (
 	pluginGroup      = "plugin"
 	settingsGroup    = "settings"
 	instanceGroup    = "instance"
-	extensionsGroup  = "extensions"
 	removeVerb       = "remove"
 	workspaceIDKey   = "workspaceID"
 	schemaVersionKey = "schemaVersion"
@@ -297,7 +296,7 @@ func controlCommandOutput(cmd *cobra.Command) bool {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case instanceGroup, pluginGroup, settingsGroup, operationGroup, extensionsGroup, "diagnostics", connectionGroup:
+	case instanceGroup, pluginGroup, settingsGroup, operationGroup, "diagnostics", connectionGroup:
 		return true
 	default:
 		return false

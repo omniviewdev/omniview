@@ -56,8 +56,6 @@ handleAll({
   }),
   'resource/servicewrapper.GetAllConnectionStates': () => ({}),
   // Startup calls with nothing to report (empty state dir).
-  'diagnostics/diagnosticsclient.Log': () => null,
-  'devserver/servicewrapper.ListDevServerStates': () => [],
   'exec/servicewrapper.ListSessions': () => [],
   'networker/servicewrapper.ListAllPortForwardSessions': () => [],
   'networker/servicewrapper.RunningPortForwardSessions': () => [],

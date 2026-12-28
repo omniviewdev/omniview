@@ -336,10 +336,8 @@ messages; never uploaded).
 | `plugin.unlink_dev` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `plugin.unload` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.download_plugin` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `version` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_download_stats` | head | host | `days`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.get_plugin_readme` | head | host | `bytes`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.get_plugin_reviews` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `page`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `registry.get_plugin_versions` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.http` | head | host | `artifact`, `error.type`, `error_class`, `http.request.method`, `http.response.status_code`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.list_plugins` | head | host | `count`, `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `registry.search_plugins` | head | host | `count`, `error.type`, `error_class`, `has_category`, `has_query`, `has_sort`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |

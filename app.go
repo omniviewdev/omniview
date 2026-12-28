@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"runtime"
 	"strconv"
 	"sync"
 
@@ -46,8 +45,8 @@ func NewAppService(descriptor devcontract.InstanceDescriptor) *AppService {
 	return &AppService{descriptorMu: sync.RWMutex{}, descriptor: instance.Snapshot(descriptor), opener: opener.New(), sharing: Sharing{Telemetry: false, Reports: false}}
 }
 
-// GetInstanceInfo returns authoritative runtime identity without credentials.
-func (a *AppService) GetInstanceInfo() devcontract.InstanceDescriptor {
+// instanceInfo returns authoritative runtime identity without credentials.
+func (a *AppService) instanceInfo() devcontract.InstanceDescriptor {
 	a.descriptorMu.RLock()
 	defer a.descriptorMu.RUnlock()
 	return instance.Snapshot(a.descriptor)
@@ -70,18 +69,6 @@ func (a *AppService) ServiceStartup(_ context.Context, _ application.ServiceOpti
 // ServiceShutdown is called during application shutdown.
 func (a *AppService) ServiceShutdown() error {
 	return nil
-}
-
-// GetOperatingSystem returns the operating system type this application is running on.
-func (a *AppService) GetOperatingSystem() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "macos"
-	case "windows":
-		return "windows"
-	default:
-		return "linux"
-	}
 }
 
 // FileDialogOptions defines options for file dialogs exposed to the frontend.
@@ -110,30 +97,6 @@ func (a *AppService) setOwnServers(addresses func() []string) { a.opener.SetOwn(
 // `own-server`, `malformed` or `too-long`; the call fails only when the system's browser could not be started. Nothing here is a shell command.
 func (a *AppService) OpenExternalURL(address string) (opener.Result, error) {
 	return a.opener.OpenExternalURL(address)
-}
-
-// OpenFileSelectionDialog opens a native file selection dialog using the v3 Dialog API.
-func (a *AppService) OpenFileSelectionDialog(opts FileDialogOptions) ([]string, error) {
-	app := application.Get()
-	dialog := app.Dialog.OpenFile()
-
-	if opts.Title != "" {
-		dialog.SetTitle(opts.Title)
-	}
-	if opts.DefaultDirectory != "" {
-		dialog.SetDirectory(opts.DefaultDirectory)
-	}
-	dialog.CanChooseFiles(true)
-	dialog.CanCreateDirectories(opts.CanCreateDirectories)
-	dialog.ShowHiddenFiles(opts.ShowHiddenFiles)
-	dialog.ResolvesAliases(opts.ResolvesAliases)
-	dialog.TreatsFilePackagesAsDirectories(opts.TreatPackagesAsDirectories)
-
-	for _, f := range opts.Filters {
-		dialog.AddFilter(f.DisplayName, f.Pattern)
-	}
-
-	return dialog.PromptForMultipleSelection()
 }
 
 // SaveFileDialog opens a native save file dialog using the v3 Dialog API.

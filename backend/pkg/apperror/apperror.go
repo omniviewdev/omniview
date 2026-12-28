@@ -190,11 +190,6 @@ func Cancelled() *AppError {
 	}
 }
 
-// NotImplemented creates a 501 error for features not yet implemented.
-func NotImplemented(title, detail string) *AppError {
-	return New(TypeNotImplemented, http.StatusNotImplemented, title, detail)
-}
-
 // --- Domain-specific constructors ---
 
 // PluginNotFound creates a structured error for a missing plugin.

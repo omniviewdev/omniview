@@ -244,12 +244,6 @@ func invalidParams() *devcontract.Error {
 	return devcontract.Fail(2, "invalid_params", "parameters do not match the operation schema")
 }
 
-var (
-	errNextExtensions         = errors.New("the window does not register extension diagnostics")
-	errNoExtensionWindows     = errors.New("no registered extension diagnostics windows")
-	errUnknownExtensionWindow = errors.New("extension diagnostics window is not registered")
-)
-
 func safeError(err error) *devcontract.Error {
 	var rejected *rejectedSettings
 	if errors.As(err, &rejected) {
@@ -264,18 +258,16 @@ func safeError(err error) *devcontract.Error {
 		}
 	}
 	switch {
-	case errors.Is(err, errNextExtensions), errors.Is(err, errNoExtensionWindows), errors.Is(err, extensiondiagnostics.ErrUnavailable):
-		return devcontract.Fail(2, "extensions_unsupported", "this window does not support the extension diagnostics of the removed one; use the Extensions page and Problems panel")
-	case errors.Is(err, errUnknownExtensionWindow):
-		return devcontract.Fail(3, "extensions_unavailable", "requested window is not registered; choose a registered name from extensions windows")
+	case errors.Is(err, extensiondiagnostics.ErrUnavailable):
+		return devcontract.Fail(3, "document_unavailable", "the window has not registered its document")
 	case errors.Is(err, extensiondiagnostics.ErrCapacity):
-		return devcontract.Fail(4, "operation_capacity", "too many active extension diagnostics requests")
+		return devcontract.Fail(4, "operation_capacity", "too many active document requests")
 	case errors.Is(err, extensiondiagnostics.ErrParams):
 		return invalidParams()
 	case errors.Is(err, extensiondiagnostics.ErrRuntime):
-		return devcontract.Fail(5, "extensions_failed", "extension diagnostics runtime could not complete the request")
+		return devcontract.Fail(5, "document_failed", "the window could not complete the request")
 	case errors.Is(err, extensiondiagnostics.ErrResponse), errors.Is(err, extensiondiagnostics.ErrWindow):
-		return devcontract.Fail(5, "invalid_response", "extension diagnostics runtime returned an invalid response")
+		return devcontract.Fail(5, "invalid_response", "the window returned an invalid response")
 	}
 	var commit *settingsservice.CommitError
 	if errors.As(err, &commit) && commit.Validation {

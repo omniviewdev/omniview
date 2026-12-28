@@ -30,8 +30,7 @@ type Snapshot struct {
 }
 
 // maxValueBytes is the most that CompareAndSwap stores under a key: 8 MiB of the value's compact JSON text. It is a limit of the host's own, to keep one write from filling memory and disk, and it is
-// deliberately far above the 512 KiB that the runtime's pluginData refuses a value at before it asks: the previous UI's usePluginData writes its functional updates through CompareAndSwap, and what it
-// stores there (folder images as data URLs) can pass 512 KiB. Set is not bounded, for the same reason. Tighten both when the previous UI is removed.
+// far above the 512 KiB that the runtime's pluginData refuses a value at before it asks, so a plugin always hears that limit first and in its own words. Set is not bounded.
 const maxValueBytes = 8 * 1024 * 1024
 
 // ErrValueTooLarge is what CompareAndSwap answers for a value over maxValueBytes. Nothing is written.
