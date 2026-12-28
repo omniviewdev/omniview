@@ -7,7 +7,9 @@ const names = (id: string): string => id.toUpperCase();
 
 describe('the conflict banner', () => {
   it('draws nothing without conflicts', () => {
-    const { container } = render(<ConflictBanner conflicts={[]} nameOf={names} onReveal={vi.fn()} onShowAll={vi.fn()} />);
+    const { container } = render(
+      <ConflictBanner conflicts={[]} nameOf={names} onReveal={vi.fn()} onShowAll={vi.fn()} />,
+    );
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -15,7 +17,17 @@ describe('the conflict banner', () => {
     const user = userEvent.setup();
     const onReveal = vi.fn();
     const onShowAll = vi.fn();
-    render(<ConflictBanner conflicts={[{ chord: 'Mod+J', rows: ['a', 'b', 'c'] }, { chord: 'Mod+K', rows: ['c', 'd', 'e'] }]} nameOf={names} onReveal={onReveal} onShowAll={onShowAll} />);
+    render(
+      <ConflictBanner
+        conflicts={[
+          { chord: 'Mod+J', rows: ['a', 'b', 'c'] },
+          { chord: 'Mod+K', rows: ['c', 'd', 'e'] },
+        ]}
+        nameOf={names}
+        onReveal={onReveal}
+        onShowAll={onShowAll}
+      />,
+    );
     await user.click(screen.getByRole('button', { name: 'B' }));
     expect(onReveal).toHaveBeenCalledWith('b');
     expect(screen.queryByRole('button', { name: 'D' })).not.toBeInTheDocument();

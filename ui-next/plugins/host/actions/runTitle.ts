@@ -18,14 +18,25 @@ function titled(label: string): RunTitle | undefined {
 
   // Twice the bound in code units holds the bound in characters, so no more of a long label is copied.
   const characters = Array.from(label.slice(0, 2 * MAX_TITLE_CHARACTERS + 1));
-  return { title: characters.length > MAX_TITLE_CHARACTERS ? `${characters.slice(0, MAX_TITLE_CHARACTERS).join('')}…` : label };
+  return {
+    title:
+      characters.length > MAX_TITLE_CHARACTERS
+        ? `${characters.slice(0, MAX_TITLE_CHARACTERS).join('')}…`
+        : label,
+  };
 }
 
 /**
  * The title of a run in the history of a resource of `type`, from what the window already holds: nothing is read. An action is proven
  * gone only by a list that was read and could have held it, so a run that merely touched the resource proves nothing.
  */
-export function runTitle(store: ActionStore, pluginID: string, connection: string, type: string, run: TitledRun): RunTitle | undefined {
+export function runTitle(
+  store: ActionStore,
+  pluginID: string,
+  connection: string,
+  type: string,
+  run: TitledRun,
+): RunTitle | undefined {
   if (isHostActionID(run.actionID)) {
     const entry = store.hostEntry(run.actionID);
     if (entry !== undefined) {

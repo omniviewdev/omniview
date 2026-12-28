@@ -1,6 +1,15 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
-import { CANVAS, causeName, causeWord, DISCLOSURE, INSPECTOR, limitsName, STATUS_LINE, stateWords } from '../../../graph/words';
+import {
+  CANVAS,
+  causeName,
+  causeWord,
+  DISCLOSURE,
+  INSPECTOR,
+  limitsName,
+  STATUS_LINE,
+  stateWords,
+} from '../../../graph/words';
 
 // The Relationships section's words (docs/ui-next/AGENTS.md: strings live in a words file per area). The section says what it knows by marks: a glyph or a count with a name, and the sentence behind a mark is its accessible description, which nothing
 // draws. What a mark is called is its name and the whole of its tip; no sentence stands in the section. Words about a relationship are the history's own vocabulary (the SDK's), said from the resource the section is about.
@@ -28,7 +37,19 @@ const WORDS: Readonly<Record<string, Words>> = {
 const BOTH: Readonly<Record<string, string>> = { same_resource: 'Same as' };
 
 /** The order the section draws the relationships in: what holds a resource and what it holds first, then what it needs, then what it offers, the one that reads both ways, and a plugin's own after them, by name. */
-const ORDER: readonly string[] = ['owns', 'member_of', 'runs_on', 'uses', 'backed_by', 'authenticates_with', 'issued_by', 'exposes', 'selects', 'manages', 'same_resource'];
+const ORDER: readonly string[] = [
+  'owns',
+  'member_of',
+  'runs_on',
+  'uses',
+  'backed_by',
+  'authenticates_with',
+  'issued_by',
+  'exposes',
+  'selects',
+  'manages',
+  'same_resource',
+];
 
 /** Where a relationship stands among the ones the section draws. */
 export const rankOf = (type: string): number => {
@@ -62,27 +83,61 @@ export function relationshipName(type: string, reading: Reading): string {
 }
 
 /** A mark of the section: its glyph, and its name with the sentence behind it. */
-export type MarkWords = { readonly icon: IconName; readonly label: string; readonly description: string };
+export type MarkWords = {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly description: string;
+};
 
 /** The connection was not read, by the reason the host gives. */
 const SKIPPED: Readonly<Record<GraphSkipReason, MarkWords>> = {
-  notConnected: { icon: 'unplug', label: 'Not connected', description: 'The connection is not open, so it was not read.' },
-  notObserved: { icon: 'unplug', label: 'Not read just now', description: 'The connection is not being read just now. It will be read when it is.' },
-  neverRecorded: { icon: 'unplug', label: 'Not recorded', description: 'Nothing was recorded of the connection.' },
-  notPermitted: { icon: 'unplug', label: 'Not permitted', description: 'The connection may not be read from here.' },
-  capped: { icon: 'unplug', label: 'Not read: limit', description: 'The read reached the most connections it covers before it came to the connection.' },
+  notConnected: {
+    icon: 'unplug',
+    label: 'Not connected',
+    description: 'The connection is not open, so it was not read.',
+  },
+  notObserved: {
+    icon: 'unplug',
+    label: 'Not read just now',
+    description: 'The connection is not being read just now. It will be read when it is.',
+  },
+  neverRecorded: {
+    icon: 'unplug',
+    label: 'Not recorded',
+    description: 'Nothing was recorded of the connection.',
+  },
+  notPermitted: {
+    icon: 'unplug',
+    label: 'Not permitted',
+    description: 'The connection may not be read from here.',
+  },
+  capped: {
+    icon: 'unplug',
+    label: 'Not read: limit',
+    description:
+      'The read reached the most connections it covers before it came to the connection.',
+  },
 };
 
 /** What the section's own marks say. */
 export const MARKS = {
-  live: { icon: 'radar', label: 'Live', description: 'Read from the connection as it is now.' } satisfies MarkWords,
+  live: {
+    icon: 'radar',
+    label: 'Live',
+    description: 'Read from the connection as it is now.',
+  } satisfies MarkWords,
   /** The bound that cut the read, by its name; what it cut is in the description. */
   cut: (causes: readonly string[]): MarkWords => ({
     icon: 'circle-half',
     label: limitsName(causes.map(causeName)),
     description: `${causes.map((cause) => causeWord(cause, 1)).join(' ')} Counts are at least what is shown.`,
   }),
-  partial: { icon: 'eye-off', label: 'Partly observed', description: 'Some of what can be related to this resource was not observed, so what is listed may be missing some.' } satisfies MarkWords,
+  partial: {
+    icon: 'eye-off',
+    label: 'Partly observed',
+    description:
+      'Some of what can be related to this resource was not observed, so what is listed may be missing some.',
+  } satisfies MarkWords,
   skipped: SKIPPED,
 };
 
@@ -93,16 +148,39 @@ export type NotReadReason = 'refused' | 'pending' | 'unobserved';
 export const NOT_READ = {
   title: 'Not read',
   reasons: {
-    refused: { icon: 'ban', label: 'Refused', description: 'The plugin refused to list this kind, so what it holds of this resource is not shown. Asking again does not help.' },
-    pending: { icon: 'hourglass', label: 'Not read yet', description: 'This kind is not read yet, or not just now, so what it holds of this resource is not shown yet.' },
-    unobserved: { icon: 'eye-off', label: 'Not observed', description: 'This kind was not observed, so what it holds of this resource is not shown.' },
+    refused: {
+      icon: 'ban',
+      label: 'Refused',
+      description:
+        'The plugin refused to list this kind, so what it holds of this resource is not shown. Asking again does not help.',
+    },
+    pending: {
+      icon: 'hourglass',
+      label: 'Not read yet',
+      description:
+        'This kind is not read yet, or not just now, so what it holds of this resource is not shown yet.',
+    },
+    unobserved: {
+      icon: 'eye-off',
+      label: 'Not observed',
+      description: 'This kind was not observed, so what it holds of this resource is not shown.',
+    },
   } satisfies Readonly<Record<NotReadReason, MarkWords>>,
 };
 
 /** The block of the kinds that a bound cut from what is listed: how many there are of each. */
 export const LEFT_OUT = {
   title: 'Not all shown',
-  of: ({ total, atLeast, shown }: { readonly total: number; readonly atLeast: boolean; readonly shown: number }): string => `${String(total)}${atLeast ? '+' : ''} in all, ${shown === 0 ? 'none' : String(shown)} shown`,
+  of: ({
+    total,
+    atLeast,
+    shown,
+  }: {
+    readonly total: number;
+    readonly atLeast: boolean;
+    readonly shown: number;
+  }): string =>
+    `${String(total)}${atLeast ? '+' : ''} in all, ${shown === 0 ? 'none' : String(shown)} shown`,
   unknown: 'How many there are is not known.',
   /** The host could not count everything: a kind can be missing here. */
   more: 'The count is not complete, so there can be more.',
@@ -112,11 +190,27 @@ export const LEFT_OUT = {
 export type RowState = 'only-referenced' | 'not-found' | 'removed' | 'replaced' | 'last-known';
 
 export const ROW_MARKS: Readonly<Record<RowState, MarkWords>> = {
-  'only-referenced': { icon: 'circle-dashed', label: stateWords.unresolved, description: 'A relationship names it, and nothing is recorded of what it is yet.' },
-  'not-found': { icon: 'circle-minus', label: 'Not found', description: 'A relationship names it, and nothing of that name exists now.' },
+  'only-referenced': {
+    icon: 'circle-dashed',
+    label: stateWords.unresolved,
+    description: 'A relationship names it, and nothing is recorded of what it is yet.',
+  },
+  'not-found': {
+    icon: 'circle-minus',
+    label: 'Not found',
+    description: 'A relationship names it, and nothing of that name exists now.',
+  },
   removed: { icon: 'trash', label: 'Removed', description: 'It no longer exists.' },
-  replaced: { icon: 'replace', label: 'Replaced', description: 'Its name holds another object now.' },
-  'last-known': { icon: 'clock', label: 'Last known', description: 'What is shown of it is what was last observed.' },
+  replaced: {
+    icon: 'replace',
+    label: 'Replaced',
+    description: 'Its name holds another object now.',
+  },
+  'last-known': {
+    icon: 'clock',
+    label: 'Last known',
+    description: 'What is shown of it is what was last observed.',
+  },
 };
 
 /** What the mark of a row says when the window has no page that shows its resource: the row names it and opens nothing. */
@@ -172,14 +266,32 @@ export const LINKS = {
   why: DISCLOSURE.whyLinked,
   /** The name of the trigger of the popover: it says the key too, so that what a person hears holds the text they see on it, and no two rows say the same. */
   whyOf: (key: string): string => `${DISCLOSURE.whyLinked}: ${key}`,
-  probable: { icon: 'circle-help', label: DISCLOSURE.weak, description: 'Only a shared value ties it to this resource: evidence, and no proof.' } satisfies MarkWords,
+  probable: {
+    icon: 'circle-help',
+    label: DISCLOSURE.weak,
+    description: 'Only a shared value ties it to this resource: evidence, and no proof.',
+  } satisfies MarkWords,
   /** The sentence the popover of a probable link says in the open, as well as its strength. */
   probableSentence: 'Probable: a shared value suggests it; not proof',
-  conflict: { icon: 'triangle-alert', label: 'Conflict', description: 'The resources that are one thing disagree on another identity they hold.' } satisfies MarkWords,
+  conflict: {
+    icon: 'triangle-alert',
+    label: 'Conflict',
+    description: 'The resources that are one thing disagree on another identity they hold.',
+  } satisfies MarkWords,
   /** The labels of what the popover says of one link. */
-  parts: { reason: DISCLOSURE.reason, key: DISCLOSURE.joinedBy, value: 'Value', also: 'And', rule: DISCLOSURE.rule, strength: DISCLOSURE.strength, since: INSPECTOR.since },
+  parts: {
+    reason: DISCLOSURE.reason,
+    key: DISCLOSURE.joinedBy,
+    value: 'Value',
+    also: 'And',
+    rule: DISCLOSURE.rule,
+    strength: DISCLOSURE.strength,
+    since: INSPECTOR.since,
+  },
   reason: DISCLOSURE.reasons.keys,
-  strength: { strong: DISCLOSURE.strong, weak: DISCLOSURE.weak } satisfies Readonly<Record<RowLinkStrength, string>>,
+  strength: { strong: DISCLOSURE.strong, weak: DISCLOSURE.weak } satisfies Readonly<
+    Record<RowLinkStrength, string>
+  >,
 };
 
 /** A resource that a link reaches and that the caller may not read: its plugin's mark and its kind are all that is said of it. The words are the Graph page's: the title of the block, and the mark of each row. */
@@ -198,18 +310,37 @@ export type IndexState = 'building' | 'failed' | 'as-of';
 export const INDEX = {
   states: {
     building: { icon: 'loader-circle', ...STATUS_LINE.marks.linksIndexing } satisfies MarkWords,
-    failed: { icon: 'triangle-alert', label: STATUS_LINE.marks.linksIndexing.label, description: 'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.' } satisfies MarkWords,
-    'as-of': { icon: 'history', label: 'Links as of', description: 'The keys of some connections are listed when they connect and when asked, so their links are as of this time.' } satisfies MarkWords,
+    failed: {
+      icon: 'triangle-alert',
+      label: STATUS_LINE.marks.linksIndexing.label,
+      description:
+        'The links that some connections make are not all known now: the last list of their keys failed, so what is shown is as of the last list that worked.',
+    } satisfies MarkWords,
+    'as-of': {
+      icon: 'history',
+      label: 'Links as of',
+      description:
+        'The keys of some connections are listed when they connect and when asked, so their links are as of this time.',
+    } satisfies MarkWords,
   } satisfies Readonly<Record<IndexState, MarkWords>>,
   unmatched: {
     icon: 'unplug',
     label: 'Points elsewhere',
-    description: 'Some resources here, in this resource’s neighbourhood, refer to an ID that nothing you can open has. Counted, not named.',
+    description:
+      'Some resources here, in this resource’s neighbourhood, refer to an ID that nothing you can open has. Counted, not named.',
   } satisfies MarkWords,
   refresh: 'Refresh links',
   /** The host lists a connection at most once in an interval: a refusal is a wait, with the time it ends. */
-  refused: { icon: 'hourglass', label: 'Refresh available at', description: 'Links were listed moments ago.' } satisfies MarkWords,
-  failed: { icon: 'triangle-alert', label: 'Refresh failed', description: 'A connection could not be asked to list its links again. Try again.' } satisfies MarkWords,
+  refused: {
+    icon: 'hourglass',
+    label: 'Refresh available at',
+    description: 'Links were listed moments ago.',
+  } satisfies MarkWords,
+  failed: {
+    icon: 'triangle-alert',
+    label: 'Refresh failed',
+    description: 'A connection could not be asked to list its links again. Try again.',
+  } satisfies MarkWords,
 };
 
 const HINTS: Readonly<Record<string, string>> = {
@@ -229,7 +360,10 @@ export const FAILED = {
   title: 'Couldn’t read relationships',
   message: (code: string, detail: string, reason?: string): string => {
     const hint = !reason && Object.hasOwn(HINTS, code) ? HINTS[code] : undefined;
-    const sentence = hint && detail === 'This data cannot be reached right now.' ? hint : [detail, hint].filter(Boolean).join(' ');
+    const sentence =
+      hint && detail === 'This data cannot be reached right now.'
+        ? hint
+        : [detail, hint].filter(Boolean).join(' ');
     return [sentence, code, reason].filter(Boolean).join(' · ');
   },
   retry: 'Retry',

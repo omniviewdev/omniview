@@ -21,7 +21,18 @@ afterEach(() => {
 
 // The name says the level, in the words the item shows.
 const ITEM = /Sharing (page|selection) with agents/;
-const record = { v: 1, visit: 1, page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title: 'Widgets of the north', crumbs: [] }, unsaved: false } as const;
+const record = {
+  v: 1,
+  visit: 1,
+  page: {
+    plugin: 'acme',
+    contribution: 'widgets',
+    kind: 'list',
+    title: 'Widgets of the north',
+    crumbs: [],
+  },
+  unsaved: false,
+} as const;
 const source = { get: () => record, subscribe: () => () => undefined };
 
 function mount(initial: string, { running = true }: { readonly running?: boolean } = {}) {
@@ -41,14 +52,24 @@ function mount(initial: string, { running = true }: { readonly running?: boolean
         };
       },
     },
-    server: { read: async () => ({ contextUnanswered: false, running }), setContextSharing, onChanged: () => () => undefined },
+    server: {
+      read: async () => ({ contextUnanswered: false, running }),
+      setContextSharing,
+      onChanged: () => () => undefined,
+    },
   };
   const notices = createNoticesStore();
   const authority = new ExtensionAuthority();
   const isMain = () => true;
   render(
     <ChromeItemsProvider>
-      <PageSharing source={source} client={client} notices={notices} openSettings={openSettings} isMain={isMain} />
+      <PageSharing
+        source={source}
+        client={client}
+        notices={notices}
+        openSettings={openSettings}
+        isMain={isMain}
+      />
       <GatedBars authority={authority} />
     </ChromeItemsProvider>,
   );
@@ -95,7 +116,9 @@ describe('the status item of what is shared', () => {
   // A disk that cannot be written: the host has stopped, and the item leaves with its popover.
   it('says in a notice that sharing is stopped but not saved', async () => {
     const { say, setContextSharing, notices } = mount('page');
-    setContextSharing.mockRejectedValue(new Error('the change is in force, but it could not be saved: a restart would undo it'));
+    setContextSharing.mockRejectedValue(
+      new Error('the change is in force, but it could not be saved: a restart would undo it'),
+    );
     const user = userEvent.setup();
     await arrive(() => item() !== null, 'the item');
 
@@ -105,7 +128,12 @@ describe('the status item of what is shared', () => {
     await say('off');
     await arrive(() => item() === null, 'the item is gone');
 
-    expect(notices.getSnapshot().recent).toEqual([expect.objectContaining({ title: 'Sharing is stopped, but not saved', text: 'A restart would undo it.' })]);
+    expect(notices.getSnapshot().recent).toEqual([
+      expect.objectContaining({
+        title: 'Sharing is stopped, but not saved',
+        text: 'A restart would undo it.',
+      }),
+    ]);
   });
 
   // The item may be the only one of its group: its neighbour is then what the status bar has after it.
@@ -132,6 +160,8 @@ describe('the status item of what is shared', () => {
 
     await user.click(screen.getByRole('button', { name: ITEM }));
 
-    expect(await screen.findByText('The agent server is not listening, so nothing can be read now.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The agent server is not listening, so nothing can be read now.'),
+    ).toBeInTheDocument();
   });
 });

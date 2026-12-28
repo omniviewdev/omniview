@@ -21,7 +21,15 @@ function View({ own, part }: { readonly own: string; readonly part: string | und
 describe('who in a view names its tab', () => {
   it('keeps the newest words over a rest, whichever caller comes back last', async () => {
     const say = vi.fn();
-    const draw = (mode: 'visible' | 'hidden', part: string) => <ViewTitles say={say}>{() => <Activity mode={mode}><View own="Parent" part={part} /></Activity>}</ViewTitles>;
+    const draw = (mode: 'visible' | 'hidden', part: string) => (
+      <ViewTitles say={say}>
+        {() => (
+          <Activity mode={mode}>
+            <View own="Parent" part={part} />
+          </Activity>
+        )}
+      </ViewTitles>
+    );
     const page = render(draw('visible', 'Child'));
     await later();
     page.rerender(draw('visible', 'Child two'));
@@ -36,10 +44,14 @@ describe('who in a view names its tab', () => {
   it('says nothing between the end of what drew the view and the next one drawn, and says of its own that none will be', async () => {
     const say = vi.fn();
     let view!: ViewTitleHandle;
-    const draw = (part: boolean) => <ViewTitles say={say}>{(handle) => {
-      view = handle;
-      return part ? <Part words="Spot" /> : null;
-    }}</ViewTitles>;
+    const draw = (part: boolean) => (
+      <ViewTitles say={say}>
+        {(handle) => {
+          view = handle;
+          return part ? <Part words="Spot" /> : null;
+        }}
+      </ViewTitles>
+    );
     const page = render(draw(true));
     await later();
     act(() => {

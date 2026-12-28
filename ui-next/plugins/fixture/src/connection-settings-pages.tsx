@@ -1,6 +1,11 @@
 import { Button, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { ConnectionSettingsResultV1, ConnectionSettingsV1, CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ConnectionSettingsResultV1,
+  ConnectionSettingsV1,
+  CustomPageContextV1,
+  CustomPageV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 
 // The connections fixture's page of connection settings (LH5, `writeConnectionsPlugin(…, { connectionSettings: true })`, build.mjs): a custom page, read in no connection, that reads and writes the plugin's one setting for the connection `north` through
 // `context.settings.connection`, and subscribes to it. What it says of an answer is one line, `Last answer`, and what its subscriber heard is another, `Heard`: the check reads both. The setting is `note` (`../connections-process`), which refuses the note `refused`.
@@ -11,7 +16,9 @@ const NOTE = 'note';
 /** What the page says of an answer: the note as the host stores it for the connection beside the one every connection inherits, or why not. */
 function said(result: ConnectionSettingsResultV1): string {
   if (!result.ok) {
-    return result.reason === 'invalid' ? `refused: ${JSON.stringify(result.fields)}` : `refused: ${result.reason}`;
+    return result.reason === 'invalid'
+      ? `refused: ${JSON.stringify(result.fields)}`
+      : `refused: ${result.reason}`;
   }
 
   const note = result.settings.find((setting) => setting.id === NOTE);
@@ -40,7 +47,10 @@ function Body({ context }: { readonly context: CustomPageContextV1 }) {
       });
     });
   }, [accessor, north]);
-  const ask = (key: string | undefined, call: (own: ConnectionSettingsV1, key: string) => Promise<ConnectionSettingsResultV1>) => {
+  const ask = (
+    key: string | undefined,
+    call: (own: ConnectionSettingsV1, key: string) => Promise<ConnectionSettingsResultV1>,
+  ) => {
     if (accessor !== undefined && key !== undefined) {
       void call(accessor, key).then((result) => {
         setAnswer(said(result));
@@ -51,29 +61,55 @@ function Body({ context }: { readonly context: CustomPageContextV1 }) {
   return (
     <section aria-label="Connection settings">
       <h1>Connection settings</h1>
-      <Text>{accessor === undefined ? 'This host has no connection settings.' : 'The note of north.'}</Text>
+      <Text>
+        {accessor === undefined ? 'This host has no connection settings.' : 'The note of north.'}
+      </Text>
       <Stack direction="row" gap={8} align="center">
         <TextInput label="Note" width="normal" value={typed} onValueChange={setTyped} />
-        <Button onClick={() => {
-          ask(north, async (own, key) => own.read(key)); 
-        }}>Read north</Button>
-        <Button onClick={() => {
-          ask(north, async (own, key) => own.write(key, { set: { [NOTE]: typed } })); 
-        }}>Write north</Button>
-        <Button onClick={() => {
-          ask(north, async (own, key) => own.write(key, { clear: [NOTE] })); 
-        }}>Clear north</Button>
-        <Button onClick={() => {
-          ask(north, async (own, key) => own.write(key, { clearAll: true }));
-        }}>Clear all of north</Button>
-        <Button onClick={() => {
-          void accessor?.resetAll().then((result) => {
-            setAnswer(result.ok ? 'reset' : `refused: ${result.reason}`);
-          });
-        }}>Reset all</Button>
-        <Button onClick={() => {
-          ask('nowhere', async (own, key) => own.read(key)); 
-        }}>Read a connection nobody lists</Button>
+        <Button
+          onClick={() => {
+            ask(north, async (own, key) => own.read(key));
+          }}
+        >
+          Read north
+        </Button>
+        <Button
+          onClick={() => {
+            ask(north, async (own, key) => own.write(key, { set: { [NOTE]: typed } }));
+          }}
+        >
+          Write north
+        </Button>
+        <Button
+          onClick={() => {
+            ask(north, async (own, key) => own.write(key, { clear: [NOTE] }));
+          }}
+        >
+          Clear north
+        </Button>
+        <Button
+          onClick={() => {
+            ask(north, async (own, key) => own.write(key, { clearAll: true }));
+          }}
+        >
+          Clear all of north
+        </Button>
+        <Button
+          onClick={() => {
+            void accessor?.resetAll().then((result) => {
+              setAnswer(result.ok ? 'reset' : `refused: ${result.reason}`);
+            });
+          }}
+        >
+          Reset all
+        </Button>
+        <Button
+          onClick={() => {
+            ask('nowhere', async (own, key) => own.read(key));
+          }}
+        >
+          Read a connection nobody lists
+        </Button>
       </Stack>
       <p aria-label="Last answer">{answer}</p>
       <p aria-label="Heard">{heard}</p>
@@ -81,4 +117,10 @@ function Body({ context }: { readonly context: CustomPageContextV1 }) {
   );
 }
 
-export const connectionSettingsPage = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings', Body } satisfies CustomPageV1;
+export const connectionSettingsPage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: 'Connection settings',
+  icon: 'settings',
+  Body,
+} satisfies CustomPageV1;

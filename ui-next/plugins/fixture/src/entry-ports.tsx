@@ -11,7 +11,14 @@ export const contributionV1 = {
   sidebar: {
     label: 'Seam Ports navigation',
     title: 'Ports',
-    nodes: [{ id: 'things', label: 'Things', icon: 'layers', children: [{ id: 'targets', label: 'Targets', icon: 'box' }] }],
+    nodes: [
+      {
+        id: 'things',
+        label: 'Things',
+        icon: 'layers',
+        children: [{ id: 'targets', label: 'Targets', icon: 'box' }],
+      },
+    ],
   },
   pages: { targets: portsPage },
   home: 'targets',

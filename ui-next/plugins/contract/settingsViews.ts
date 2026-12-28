@@ -1,4 +1,8 @@
-import { PLACEMENTS, SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  PLACEMENTS,
+  SETTINGS_EDITOR_V2_POINT_ID,
+  SETTINGS_PAGE_V1_POINT_ID,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import type { SettingsEditorV2, SettingsPageV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // What a plugin's bundle may export for the Settings window (placements `settings-editor` and `settings-page`): the host reads the bundle's `extensionRegistrations`, keeps the entries of the two settings points that are well formed and within the placement's
@@ -15,7 +19,10 @@ export type SettingsViewRegistrations = {
 };
 
 const isComponent = (value: unknown): boolean =>
-  typeof value === 'function' || (typeof value === 'object' && value !== null && typeof Reflect.get(value, '$$typeof') === 'symbol');
+  typeof value === 'function' ||
+  (typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, '$$typeof') === 'symbol');
 
 type Kind = 'editor' | 'page';
 
@@ -35,7 +42,10 @@ export function admitSettingsViews(exports: unknown): SettingsViewRegistrations 
   const empty = { editors, pages, problems };
   let list: unknown;
   try {
-    list = typeof exports === 'object' && exports !== null ? Reflect.get(exports, 'extensionRegistrations') : undefined;
+    list =
+      typeof exports === 'object' && exports !== null
+        ? Reflect.get(exports, 'extensionRegistrations')
+        : undefined;
   } catch {
     return { ...empty, problems: ['extensionRegistrations could not be read.'] };
   }
@@ -49,26 +59,47 @@ export function admitSettingsViews(exports: unknown): SettingsViewRegistrations 
   }
 
   const duplicated = new Set<string>();
-  const caps: Record<Kind, number> = { editor: PLACEMENTS['settings-editor'].caps.contributor, page: PLACEMENTS['settings-page'].caps.contributor };
+  const caps: Record<Kind, number> = {
+    editor: PLACEMENTS['settings-editor'].caps.contributor,
+    page: PLACEMENTS['settings-page'].caps.contributor,
+  };
   const seen: Record<Kind, number> = { editor: 0, page: 0 };
   for (const entry of list as unknown[]) {
-    const point = typeof entry === 'object' && entry !== null ? Reflect.get(entry, 'extensionPointId') : undefined;
-    const kind: Kind | undefined = point === SETTINGS_EDITOR_V2_POINT_ID ? 'editor' : point === SETTINGS_PAGE_V1_POINT_ID ? 'page' : undefined;
+    const point =
+      typeof entry === 'object' && entry !== null
+        ? Reflect.get(entry, 'extensionPointId')
+        : undefined;
+    const kind: Kind | undefined =
+      point === SETTINGS_EDITOR_V2_POINT_ID
+        ? 'editor'
+        : point === SETTINGS_PAGE_V1_POINT_ID
+          ? 'page'
+          : undefined;
     if (kind === undefined) {
       continue;
     }
 
     const value: unknown = readValue(Reflect.get(entry as Record<string, unknown>, 'registration'));
     const version = kind === 'editor' ? 2 : 1;
-    const id: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'id') : undefined;
-    const component: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, kind) : undefined;
-    if (typeof value !== 'object' || value === null || Reflect.get(value, 'schemaVersion') !== version) {
-      problems.push(`A settings ${kind} was left out: its schemaVersion is not ${String(version)}.`);
+    const id: unknown =
+      typeof value === 'object' && value !== null ? Reflect.get(value, 'id') : undefined;
+    const component: unknown =
+      typeof value === 'object' && value !== null ? Reflect.get(value, kind) : undefined;
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      Reflect.get(value, 'schemaVersion') !== version
+    ) {
+      problems.push(
+        `A settings ${kind} was left out: its schemaVersion is not ${String(version)}.`,
+      );
       continue;
     }
 
     if (typeof id !== 'string' || !SETTINGS_VIEW_ID.test(id)) {
-      problems.push(`A settings ${kind} was left out: its id is not a name of letters, digits, dots, dashes and underscores.`);
+      problems.push(
+        `A settings ${kind} was left out: its id is not a name of letters, digits, dots, dashes and underscores.`,
+      );
       continue;
     }
 
@@ -94,7 +125,9 @@ export function admitSettingsViews(exports: unknown): SettingsViewRegistrations 
 
     seen[kind] += 1;
     if (seen[kind] > caps[kind]) {
-      problems.push(`The settings ${kind} "${id}" was left out: a plugin may register at most ${String(caps[kind])}.`);
+      problems.push(
+        `The settings ${kind} "${id}" was left out: a plugin may register at most ${String(caps[kind])}.`,
+      );
       continue;
     }
 

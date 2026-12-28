@@ -39,7 +39,14 @@ const SETTLE = 500;
 const IDLE_MS = 3000;
 const VIEWPORT_NAME = '1440x900';
 const PART_NAMES = ['mount', 'keystroke', 'event', 'menu', 'idle', 'geometry'];
-const A = { mount: 'home.mount', keystroke: 'home.keystroke', event: 'home.event', menu: 'home.menu', idle: 'home.idle', geometry: 'home.geometry' };
+const A = {
+  mount: 'home.mount',
+  keystroke: 'home.keystroke',
+  event: 'home.event',
+  menu: 'home.menu',
+  idle: 'home.idle',
+  geometry: 'home.geometry',
+};
 /** A pixel of slack for a box that is laid out at a fraction. */
 const EPSILON = 0.5;
 /** The rows whose state word has to be clear of the name for the geometry part: the premise is that at least this many of the 200 long names really are cut. */
@@ -49,18 +56,32 @@ const uptime = () => execFileSync('uptime', { encoding: 'utf8' }).trim();
 const load1 = (text) => Number(/load averages?:\s*([\d.]+)/.exec(text)?.[1] ?? 0);
 const uptimeAtStart = uptime();
 // On a machine other agents share, the run waits for it to be quiet (rule 27). On the runner (GITHUB_ACTIONS) nothing here is a time, so nothing waits there.
-for (let waited = 0; process.env.GITHUB_ACTIONS !== 'true' && load1(uptime()) > MAX_LOAD; waited += 1) {
-  if (waited >= 60) throw new Error(`the one-minute load average stayed above ${String(MAX_LOAD)} for an hour: no measurement was taken (${uptime()})`);
-  console.log(`load average ${String(load1(uptime()))} is above ${String(MAX_LOAD)}: waiting a minute`);
+for (
+  let waited = 0;
+  process.env.GITHUB_ACTIONS !== 'true' && load1(uptime()) > MAX_LOAD;
+  waited += 1
+) {
+  if (waited >= 60)
+    throw new Error(
+      `the one-minute load average stayed above ${String(MAX_LOAD)} for an hour: no measurement was taken (${uptime()})`,
+    );
+  console.log(
+    `load average ${String(load1(uptime()))} is above ${String(MAX_LOAD)}: waiting a minute`,
+  );
   await sleep(60_000);
 }
 
 console.log(`uptime: ${uptime()}`);
 
-const names = (key, all) => (process.env[key] === undefined || process.env[key] === '' ? all : process.env[key].split(','));
-for (const [key, list, known] of [['ENGINES', names('ENGINES', []), Object.keys(ENGINES)], ['PARTS', names('PARTS', []), PART_NAMES]]) {
+const names = (key, all) =>
+  process.env[key] === undefined || process.env[key] === '' ? all : process.env[key].split(',');
+for (const [key, list, known] of [
+  ['ENGINES', names('ENGINES', []), Object.keys(ENGINES)],
+  ['PARTS', names('PARTS', []), PART_NAMES],
+]) {
   const unknown = list.filter((name) => !known.includes(name));
-  if (unknown.length > 0) throw new Error(`${key} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
+  if (unknown.length > 0)
+    throw new Error(`${key} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -79,15 +100,25 @@ const PERTURBATIONS = {
   'push-out': { parts: ['geometry'], expected: /^home\.geometry\b/ },
 };
 if (process.env.CONTROLS === '1') {
-  for (const [name, control] of Object.entries(PERTURBATIONS)) console.log(`${name.padEnd(14)} ${control.parts.join(',').padEnd(10)} ${control.expected.source}`);
+  for (const [name, control] of Object.entries(PERTURBATIONS))
+    console.log(
+      `${name.padEnd(14)} ${control.parts.join(',').padEnd(10)} ${control.expected.source}`,
+    );
   process.exit(0);
 }
 
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
-const OFF = process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === '' ? undefined : new RegExp(process.env.ASSERTION_OFF);
+if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+const OFF =
+  process.env.ASSERTION_OFF === undefined || process.env.ASSERTION_OFF === ''
+    ? undefined
+    : new RegExp(process.env.ASSERTION_OFF);
 // ASSERTION_OFF is for a negative control and for the one assertion that control is named for: with no control, or with a pattern that is not the control's own, it would silence a run that really fails.
-if (OFF !== undefined && (CONTROL === '' || OFF.source !== PERTURBATIONS[CONTROL].expected.source)) throw new Error(`ASSERTION_OFF must be the pattern of the active negative control's own assertion (NEGATIVE_CONTROL=${CONTROL === '' ? '<none>' : CONTROL}${CONTROL === '' ? '' : `, its pattern is ${PERTURBATIONS[CONTROL].expected.source}`})`);
+if (OFF !== undefined && (CONTROL === '' || OFF.source !== PERTURBATIONS[CONTROL].expected.source))
+  throw new Error(
+    `ASSERTION_OFF must be the pattern of the active negative control's own assertion (NEGATIVE_CONTROL=${CONTROL === '' ? '<none>' : CONTROL}${CONTROL === '' ? '' : `, its pattern is ${PERTURBATIONS[CONTROL].expected.source}`})`,
+  );
 const perturb = CONTROL === '' ? undefined : PERTURBATIONS[CONTROL];
 const engineNames = names('ENGINES', CONTROL === '' ? Object.keys(ENGINES) : ['chromium']);
 const parts = perturb === undefined ? names('PARTS', PART_NAMES) : perturb.parts;
@@ -103,7 +134,10 @@ const fail = (assertion, where, what) => {
 };
 const count = (assertion) => seen.set(assertion, (seen.get(assertion) ?? 0) + 1);
 const round = (value) => Math.round(value * 10) / 10;
-const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 300);
+const firstLine = (error) =>
+  String(error?.message ?? error)
+    .split('\n')[0]
+    .slice(0, 300);
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Building and serving the fixture: the repository's own Vite configuration, so it is compiled and styled as the channel's build is (the React Compiler, CSS Modules, the cascade layers), in React's development build (the counts of commits).
@@ -120,10 +154,28 @@ function buildFixture() {
   const existing = process.env.FIXTURE_DIST_DEV;
   if (existing !== undefined && existing !== '') return existing;
   // React's development build is chosen by NODE_ENV. The build never sees the control the process runs.
-  return sharedBuild({ kind: 'home-fixture', mode: 'development', build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'home-fixture.html'), out, 'development'], { cwd: repo, env: { ...env, NODE_ENV: 'development' }, stdio: 'pipe' }) });
+  return sharedBuild({
+    kind: 'home-fixture',
+    mode: 'development',
+    build: (out, env) =>
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          BUILD,
+          repo,
+          path.join(here, 'home-fixture.html'),
+          out,
+          'development',
+        ],
+        { cwd: repo, env: { ...env, NODE_ENV: 'development' }, stdio: 'pipe' },
+      ),
+  });
 }
 
-const fixtureUrl = (origin, query = '') => `${origin}/plugins/host/probes/home-fixture.html${query === '' ? '' : `?${query}`}`;
+const fixtureUrl = (origin, query = '') =>
+  `${origin}/plugins/host/probes/home-fixture.html${query === '' ? '' : `?${query}`}`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The page's side. Every function here is stringified into an init script (`script`): it runs in the page before the page's own scripts and uses nothing of this module.
@@ -140,7 +192,8 @@ function watchMount() {
     let rows = 0;
     for (const record of records) {
       for (const node of record.addedNodes) {
-        if (node instanceof Element) rows += node.matches(ROW) ? 1 : node.querySelectorAll(ROW).length;
+        if (node instanceof Element)
+          rows += node.matches(ROW) ? 1 : node.querySelectorAll(ROW).length;
       }
     }
 
@@ -152,7 +205,8 @@ function watchMount() {
     if (batches.length === 0) return;
     for (const record of records) {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (node !== null && node.closest('[data-home-fixture]') !== null) late.push(node.closest(ROW)?.getAttribute('data-ov-menu-key') ?? 'page');
+      if (node !== null && node.closest('[data-home-fixture]') !== null)
+        late.push(node.closest(ROW)?.getAttribute('data-ov-menu-key') ?? 'page');
     }
   }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
 }
@@ -161,7 +215,17 @@ function watchMount() {
  * What a window of time costs, counted from outside the page's own work: every call that starts a frame, a timer or an idle callback, every callback of one that runs, every DOM mutation. Installed before the page's scripts, so that every call is seen.
  */
 function countWork() {
-  const work = (window.__work = { raf: 0, frames: 0, timeout: 0, timeouts: 0, interval: 0, intervals: 0, idle: 0, idles: 0, mutations: 0 });
+  const work = (window.__work = {
+    raf: 0,
+    frames: 0,
+    timeout: 0,
+    timeouts: 0,
+    interval: 0,
+    intervals: 0,
+    idle: 0,
+    idles: 0,
+    mutations: 0,
+  });
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (callback) => {
     work.raf += 1;
@@ -175,10 +239,14 @@ function countWork() {
   window.setTimeout = (handler, delay, ...args) => {
     work.timeout += 1;
     return typeof handler === 'function'
-      ? timeout((...inner) => {
-        work.timeouts += 1;
-        return handler(...inner);
-      }, delay, ...args)
+      ? timeout(
+          (...inner) => {
+            work.timeouts += 1;
+            return handler(...inner);
+          },
+          delay,
+          ...args,
+        )
       : timeout(handler, delay, ...args);
   };
 
@@ -186,10 +254,14 @@ function countWork() {
   window.setInterval = (handler, delay, ...args) => {
     work.interval += 1;
     return typeof handler === 'function'
-      ? interval((...inner) => {
-        work.intervals += 1;
-        return handler(...inner);
-      }, delay, ...args)
+      ? interval(
+          (...inner) => {
+            work.intervals += 1;
+            return handler(...inner);
+          },
+          delay,
+          ...args,
+        )
       : interval(handler, delay, ...args);
   };
 
@@ -234,7 +306,11 @@ const keyAttribute = (index) => JSON.stringify([PLUGIN.id, keyOf(index)]);
 const rowSelector = (index) => `${ROW}[data-ov-menu-key=${JSON.stringify(keyAttribute(index))}]`;
 
 /** Waits for a condition in the page and says whether it came in time: false when it did not, and the check that follows says what is wrong, where a timeout's stack would not. */
-const until = (page, condition, arg, timeout = 5000) => page.waitForFunction(condition, arg, { timeout }).then(() => true, () => false);
+const until = (page, condition, arg, timeout = 5000) =>
+  page.waitForFunction(condition, arg, { timeout }).then(
+    () => true,
+    () => false,
+  );
 
 /**
  * Waits until a counter stops moving: `read()` in the page gives the same number for `still` ms. A page whose counter keeps moving for `limit` ms never settles and has no count to take: it throws, which the part reports as a failure of its assertion.
@@ -253,7 +329,10 @@ async function quiet(page, read, still = 500, limit = WAIT) {
       return;
     }
 
-    if (Date.now() > end) throw new Error(`the page did not settle in ${String(limit / 1000)} s: what it counts kept moving (${String(last)})`);
+    if (Date.now() > end)
+      throw new Error(
+        `the page did not settle in ${String(limit / 1000)} s: what it counts kept moving (${String(last)})`,
+      );
   }
 }
 
@@ -262,14 +341,25 @@ const COMMITS = () => window.__commits.length + window.__pageCommits.length;
 async function perf({ browser, engine, origin, report }) {
   const viewport = NATIVE_VIEWPORTS[VIEWPORT_NAME];
   const where = `${engine} ${VIEWPORT_NAME}`;
-  const result = { mount: null, keystroke: null, event: null, menu: null, idle: null, geometry: null, uptime: uptime() };
+  const result = {
+    mount: null,
+    keystroke: null,
+    event: null,
+    menu: null,
+    idle: null,
+    geometry: null,
+    uptime: uptime(),
+  };
   report.home[where] = result;
 
   /** One part in a page of its own: opened by the harness, then `body(page, context)`. What throws is a failure of the part, the page's errors are failures, and the context is always closed. */
   async function section(name, assertion, query, { init, fonts = false }, body) {
     let opened;
     try {
-      opened = await open(browser, fixtureUrl(origin, query), viewport, { init, waitFor: '[data-home-part="side"]' });
+      opened = await open(browser, fixtureUrl(origin, query), viewport, {
+        init,
+        waitFor: '[data-home-part="side"]',
+      });
       if (fonts) await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
       await body(opened.page, opened.context);
     } catch (error) {
@@ -277,77 +367,162 @@ async function perf({ browser, engine, origin, report }) {
       fail('home.precondition', where, `${name}: ${firstLine(error)}`);
     } finally {
       if (opened !== undefined) {
-        for (const message of opened.errors) fail(assertion, where, `${name}: page error: ${message}`);
+        for (const message of opened.errors)
+          fail(assertion, where, `${name}: page error: ${message}`);
         await opened.context.close();
       }
     }
   }
 
-  const rowsIn = (page, want) => page.waitForFunction((n) => document.querySelectorAll('[data-home-part="connection"]').length >= n, want, { timeout: WAIT });
+  const rowsIn = (page, want) =>
+    page.waitForFunction(
+      (n) => document.querySelectorAll('[data-home-part="connection"]').length >= n,
+      want,
+      { timeout: WAIT },
+    );
 
   // A row whose start is under way offers Cancel beside it 2 s later, by one timer of its own (longStart.ts): the page is at rest only once every such row has it.
   const listed = async (page) => {
     await rowsIn(page, COUNT);
-    const shown = await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+    const shown = await until(
+      page,
+      () =>
+        [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every(
+          (row) => row.parentElement.querySelectorAll('button').length > 1,
+        ),
+      undefined,
+      WAIT,
+    );
     if (!shown) throw new Error('a row whose start is under way never offered Cancel');
   };
 
   // 1. mount: 200 connections, one commit, one batch.
   if (wants('mount')) {
-    await section('mount', A.mount, `count=${String(COUNT)}`, { init: script(watchMount) }, async (page) => {
-      await rowsIn(page, COUNT);
-      // The control `late-change`: a connection changes its state right after the list came in.
-      if (perturb !== undefined && CONTROL === 'late-change') {
-        await page.evaluate(([key]) => window.__host.change([{ key, state: 'unreachable', reason: 'The server did not answer.' }]), [keyOf(TARGET_INDEX)]);
-      }
+    await section(
+      'mount',
+      A.mount,
+      `count=${String(COUNT)}`,
+      { init: script(watchMount) },
+      async (page) => {
+        await rowsIn(page, COUNT);
+        // The control `late-change`: a connection changes its state right after the list came in.
+        if (perturb !== undefined && CONTROL === 'late-change') {
+          await page.evaluate(
+            ([key]) =>
+              window.__host.change([
+                { key, state: 'unreachable', reason: 'The server did not answer.' },
+              ]),
+            [keyOf(TARGET_INDEX)],
+          );
+        }
 
-      await quiet(page, COMMITS, 700);
-      const read = await page.evaluate(() => ({
-        page: window.__pageCommits.map((commit) => ({ phase: commit.phase, ms: commit.actualDuration })),
-        window: window.__commits.length,
-        batches: window.__batches.slice(),
-        late: [...new Set(window.__late)],
-        rows: document.querySelectorAll('[data-home-part="connection"]').length,
-      }));
-      result.mount = { pageCommits: read.page.map((commit) => commit.phase), windowCommits: read.window, batches: read.batches, rowsChangedAfterThat: read.late, rows: read.rows, commitMs: round(read.page[0]?.ms ?? 0) };
-      console.log(`${where}: mounting ${String(read.rows)} connections: ${String(read.page.length)} commit of the page (${read.page.map((commit) => commit.phase).join(', ')}; ${String(result.mount.commitMs)} ms to render, reported), ${String(read.window)} of the window, ${String(read.batches.length)} batch of DOM changes (${read.batches.join(' + ')} rows), ${String(read.late.length)} changes after it`);
-      count(A.mount);
-      if (read.rows !== COUNT) fail(A.mount, where, `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`);
-      if (read.batches.length !== 1 || read.batches[0] !== COUNT) fail(A.mount, where, `the rows reached the document in ${String(read.batches.length)} batches of ${read.batches.join(' + ') || 'none'}, wanted one batch of ${String(COUNT)}`);
-      if (read.page.length !== 1 || read.page[0].phase !== 'mount') fail(A.mount, where, `the page made ${String(read.page.length)} commits (${read.page.map((commit) => commit.phase).join(', ') || 'none'}), wanted ONE, of the phase mount`);
-      if (read.window !== 1) fail(A.mount, where, `the window made ${String(read.window)} commits, wanted one`);
-      if (read.late.length > 0) fail(A.mount, where, `${read.late.length} parts changed after the rows were in (${read.late.slice(0, 3).join(', ')}): the list came in once and the page was not still`);
-    });
+        await quiet(page, COMMITS, 700);
+        const read = await page.evaluate(() => ({
+          page: window.__pageCommits.map((commit) => ({
+            phase: commit.phase,
+            ms: commit.actualDuration,
+          })),
+          window: window.__commits.length,
+          batches: window.__batches.slice(),
+          late: [...new Set(window.__late)],
+          rows: document.querySelectorAll('[data-home-part="connection"]').length,
+        }));
+        result.mount = {
+          pageCommits: read.page.map((commit) => commit.phase),
+          windowCommits: read.window,
+          batches: read.batches,
+          rowsChangedAfterThat: read.late,
+          rows: read.rows,
+          commitMs: round(read.page[0]?.ms ?? 0),
+        };
+        console.log(
+          `${where}: mounting ${String(read.rows)} connections: ${String(read.page.length)} commit of the page (${read.page.map((commit) => commit.phase).join(', ')}; ${String(result.mount.commitMs)} ms to render, reported), ${String(read.window)} of the window, ${String(read.batches.length)} batch of DOM changes (${read.batches.join(' + ')} rows), ${String(read.late.length)} changes after it`,
+        );
+        count(A.mount);
+        if (read.rows !== COUNT)
+          fail(
+            A.mount,
+            where,
+            `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`,
+          );
+        if (read.batches.length !== 1 || read.batches[0] !== COUNT)
+          fail(
+            A.mount,
+            where,
+            `the rows reached the document in ${String(read.batches.length)} batches of ${read.batches.join(' + ') || 'none'}, wanted one batch of ${String(COUNT)}`,
+          );
+        if (read.page.length !== 1 || read.page[0].phase !== 'mount')
+          fail(
+            A.mount,
+            where,
+            `the page made ${String(read.page.length)} commits (${read.page.map((commit) => commit.phase).join(', ') || 'none'}), wanted ONE, of the phase mount`,
+          );
+        if (read.window !== 1)
+          fail(A.mount, where, `the window made ${String(read.window)} commits, wanted one`);
+        if (read.late.length > 0)
+          fail(
+            A.mount,
+            where,
+            `${read.late.length} parts changed after the rows were in (${read.late.slice(0, 3).join(', ')}): the list came in once and the page was not still`,
+          );
+      },
+    );
   }
 
   // 2. keystroke: one character in the field, at most two commits, and only the rows that left or entered change.
   if (wants('keystroke')) {
-    const init = perturb !== undefined && CONTROL === 'key-commits' ? script(extraCommits) : undefined;
+    const init =
+      perturb !== undefined && CONTROL === 'key-commits' ? script(extraCommits) : undefined;
     await section('keystroke', A.keystroke, `count=${String(COUNT)}`, { init }, async (page) => {
       await listed(page);
       await quiet(page, COMMITS, 700);
       await page.focus('input[data-home-part="search"]');
       await quiet(page, COMMITS, 300);
       await page.evaluate(() => {
-        const rows = new Map([...document.querySelectorAll('[data-home-part="connection"]')].map((row) => [row.getAttribute('data-ov-menu-key'), row]));
-        window.__keyBefore = { ids: [...rows.keys()], page: window.__pageCommits.length, window: window.__commits.length };
+        const rows = new Map(
+          [...document.querySelectorAll('[data-home-part="connection"]')].map((row) => [
+            row.getAttribute('data-ov-menu-key'),
+            row,
+          ]),
+        );
+        window.__keyBefore = {
+          ids: [...rows.keys()],
+          page: window.__pageCommits.length,
+          window: window.__commits.length,
+        };
         const changed = (window.__keyChanged = []);
         const ROW = '[data-home-part="connection"]';
         // The field is the search field's own box: the input, the glyph and the clear button it shows once it holds text.
         const field = document.querySelector('input[data-home-part="search"]').parentElement;
-        const describe = (node) => (node instanceof Element ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}` : `#${node.nodeName}`);
+        const describe = (node) =>
+          node instanceof Element
+            ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}`
+            : `#${node.nodeName}`;
         // The list holds each row in a box of its own, with what stands beside the row (Sign in, Cancel).
-        const rowOf = (node) => (!(node instanceof Element) ? null : node.matches(ROW) ? node : node.querySelector(`:scope > ${ROW}`));
+        const rowOf = (node) =>
+          !(node instanceof Element)
+            ? null
+            : node.matches(ROW)
+              ? node
+              : node.querySelector(`:scope > ${ROW}`);
         new MutationObserver((records) => {
           for (const record of records) {
-            const target = record.target instanceof Element ? record.target : record.target.parentElement;
+            const target =
+              record.target instanceof Element ? record.target : record.target.parentElement;
             const inRow = target === null ? null : target.closest(ROW);
             if (record.type === 'childList' && inRow === null && !field.contains(target)) {
               // Rows added to or taken out of their list; anything else added or removed outside a row is another part changing.
-              for (const [list, nodes] of [['added', record.addedNodes], ['removed', record.removedNodes]]) {
+              for (const [list, nodes] of [
+                ['added', record.addedNodes],
+                ['removed', record.removedNodes],
+              ]) {
                 for (const node of nodes) {
                   const row = rowOf(node);
-                  changed.push(row === null ? { kind: 'other', what: `${list} ${describe(node)} in ${describe(target)}` } : { kind: list, id: row.getAttribute('data-ov-menu-key') });
+                  changed.push(
+                    row === null
+                      ? { kind: 'other', what: `${list} ${describe(node)} in ${describe(target)}` }
+                      : { kind: list, id: row.getAttribute('data-ov-menu-key') },
+                  );
                 }
               }
             } else if (target !== null && field.contains(target)) {
@@ -355,49 +530,165 @@ async function perf({ browser, engine, origin, report }) {
             } else if (inRow !== null) {
               const what = `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}`;
               // The row that is the list's one Tab stop (a roving group) says so on its button: when the rows change, the stop is on a row that is there.
-              changed.push({ kind: record.type === 'attributes' && record.attributeName === 'tabindex' && record.target === inRow ? 'stop' : 'in-row', id: inRow.getAttribute('data-ov-menu-key'), what });
+              changed.push({
+                kind:
+                  record.type === 'attributes' &&
+                  record.attributeName === 'tabindex' &&
+                  record.target === inRow
+                    ? 'stop'
+                    : 'in-row',
+                id: inRow.getAttribute('data-ov-menu-key'),
+                what,
+              });
             } else {
-              changed.push({ kind: 'other', what: `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}` });
+              changed.push({
+                kind: 'other',
+                what: `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}`,
+              });
             }
           }
-        }).observe(document.querySelector('[data-home-fixture]'), { childList: true, subtree: true, attributes: true, characterData: true });
+        }).observe(document.querySelector('[data-home-fixture]'), {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          characterData: true,
+        });
       });
       await page.keyboard.press(QUERY);
-      const narrowed = await until(page, () => document.querySelectorAll('[data-home-part="connection"]').length < window.__keyBefore.ids.length, undefined, WAIT);
+      const narrowed = await until(
+        page,
+        () =>
+          document.querySelectorAll('[data-home-part="connection"]').length <
+          window.__keyBefore.ids.length,
+        undefined,
+        WAIT,
+      );
       await quiet(page, COMMITS, 400);
       const read = await page.evaluate(() => ({
-        page: window.__pageCommits.slice(window.__keyBefore.page).map((commit) => commit.actualDuration),
+        page: window.__pageCommits
+          .slice(window.__keyBefore.page)
+          .map((commit) => commit.actualDuration),
         window: window.__commits.length - window.__keyBefore.window,
         changed: window.__keyChanged.slice(),
         before: window.__keyBefore.ids,
-        after: [...document.querySelectorAll('[data-home-part="connection"]')].map((row) => row.getAttribute('data-ov-menu-key')),
+        after: [...document.querySelectorAll('[data-home-part="connection"]')].map((row) =>
+          row.getAttribute('data-ov-menu-key'),
+        ),
         value: document.querySelector('input[data-home-part="search"]')?.value ?? null,
       }));
       const after = new Set(read.after);
       const before = new Set(read.before);
       const left = read.before.filter((id) => !after.has(id));
       const entered = read.after.filter((id) => !before.has(id));
-      const removed = new Set(read.changed.filter((change) => change.kind === 'removed').map((change) => change.id));
-      const added = new Set(read.changed.filter((change) => change.kind === 'added').map((change) => change.id));
+      const removed = new Set(
+        read.changed.filter((change) => change.kind === 'removed').map((change) => change.id),
+      );
+      const added = new Set(
+        read.changed.filter((change) => change.kind === 'added').map((change) => change.id),
+      );
       // A row that stayed and was taken out of the list and put back (moved) is a node that changed.
       const moved = [...removed].filter((id) => after.has(id) && before.has(id));
-      const stayedChanged = [...new Set(read.changed.filter((change) => change.kind === 'in-row' && after.has(change.id) && before.has(change.id)).map((change) => change.id))];
+      const stayedChanged = [
+        ...new Set(
+          read.changed
+            .filter(
+              (change) => change.kind === 'in-row' && after.has(change.id) && before.has(change.id),
+            )
+            .map((change) => change.id),
+        ),
+      ];
       const others = read.changed.filter((change) => change.kind === 'other');
-      const stops = [...new Set(read.changed.filter((change) => change.kind === 'stop' && after.has(change.id) && before.has(change.id)).map((change) => change.id))];
-      result.keystroke = { pageCommits: read.page.length, windowCommits: read.window, rowsBefore: read.before.length, rowsAfter: read.after.length, left: left.length, entered: entered.length, moved: moved.length, stayedChanged: stayedChanged.length, tabStopMoved: stops.length, other: others.length, nodesChanged: read.changed.length, commitMs: read.page.map(round) };
-      console.log(`${where}: one character typed in the field (${JSON.stringify(QUERY)}): ${String(read.page.length)} commits of the page, ${String(read.window)} of the window; ${String(left.length)} rows left, ${String(entered.length)} entered, ${String(moved.length)} moved, ${String(stayedChanged.length)} of the rows that stayed changed (and ${String(stops.length)} took the list's one Tab stop), ${String(others.length)} other parts changed, ${String(read.changed.length)} changes in all`);
+      const stops = [
+        ...new Set(
+          read.changed
+            .filter(
+              (change) => change.kind === 'stop' && after.has(change.id) && before.has(change.id),
+            )
+            .map((change) => change.id),
+        ),
+      ];
+      result.keystroke = {
+        pageCommits: read.page.length,
+        windowCommits: read.window,
+        rowsBefore: read.before.length,
+        rowsAfter: read.after.length,
+        left: left.length,
+        entered: entered.length,
+        moved: moved.length,
+        stayedChanged: stayedChanged.length,
+        tabStopMoved: stops.length,
+        other: others.length,
+        nodesChanged: read.changed.length,
+        commitMs: read.page.map(round),
+      };
+      console.log(
+        `${where}: one character typed in the field (${JSON.stringify(QUERY)}): ${String(read.page.length)} commits of the page, ${String(read.window)} of the window; ${String(left.length)} rows left, ${String(entered.length)} entered, ${String(moved.length)} moved, ${String(stayedChanged.length)} of the rows that stayed changed (and ${String(stops.length)} took the list's one Tab stop), ${String(others.length)} other parts changed, ${String(read.changed.length)} changes in all`,
+      );
       count(A.keystroke);
-      if (!narrowed || read.value !== QUERY) fail(A.keystroke, where, `the character was not entered and did not narrow the list (the field holds ${JSON.stringify(read.value)}, ${String(read.after.length)} of ${String(read.before.length)} rows are left): the counts below would be the counts of a page that did nothing`);
-      if (read.page.length < 1 || read.page.length > 2) fail(A.keystroke, where, `a character typed in the field cost ${String(read.page.length)} commits of the page, wanted at least one and at most two`);
-      if (read.window > 2) fail(A.keystroke, where, `a character typed in the field cost ${String(read.window)} commits of the window, wanted at most two`);
-      if (left.length === 0 || read.after.length === 0) fail(A.keystroke, where, `the character left ${String(left.length)} rows out and ${String(read.after.length)} in: a keystroke that narrows to nothing, or to everything, is not the case measured`);
+      if (!narrowed || read.value !== QUERY)
+        fail(
+          A.keystroke,
+          where,
+          `the character was not entered and did not narrow the list (the field holds ${JSON.stringify(read.value)}, ${String(read.after.length)} of ${String(read.before.length)} rows are left): the counts below would be the counts of a page that did nothing`,
+        );
+      if (read.page.length < 1 || read.page.length > 2)
+        fail(
+          A.keystroke,
+          where,
+          `a character typed in the field cost ${String(read.page.length)} commits of the page, wanted at least one and at most two`,
+        );
+      if (read.window > 2)
+        fail(
+          A.keystroke,
+          where,
+          `a character typed in the field cost ${String(read.window)} commits of the window, wanted at most two`,
+        );
+      if (left.length === 0 || read.after.length === 0)
+        fail(
+          A.keystroke,
+          where,
+          `the character left ${String(left.length)} rows out and ${String(read.after.length)} in: a keystroke that narrows to nothing, or to everything, is not the case measured`,
+        );
       const gone = new Set(left);
-      if ([...removed].some((id) => !gone.has(id) && !moved.includes(id)) || left.some((id) => !removed.has(id))) fail(A.keystroke, where, `the rows taken out of the document are not the rows that left (${String(removed.size)} taken out, ${String(left.length)} left)`);
-      if (entered.some((id) => !added.has(id))) fail(A.keystroke, where, `${String(entered.filter((id) => !added.has(id)).length)} rows that entered were not put into the document`);
-      if (moved.length > 0) fail(A.keystroke, where, `${String(moved.length)} rows that stayed were taken out and put back (moved): ${moved.slice(0, 2).join(' ')}`);
-      if (stayedChanged.length > 0) fail(A.keystroke, where, `${String(stayedChanged.length)} rows that stayed changed inside (${stayedChanged.slice(0, 2).join(' ')}: ${[...new Set(read.changed.filter((change) => change.kind === 'in-row' && stayedChanged.includes(change.id)).map((change) => change.what))].slice(0, 4).join('; ')}): a keystroke changes the rows that left and the rows that entered`);
-      if (stops.length > 1) fail(A.keystroke, where, `${String(stops.length)} rows that stayed took the list's Tab stop (${stops.slice(0, 3).join(' ')}), wanted at most one: the list has one`);
-      if (others.length > 0) fail(A.keystroke, where, `${String(others.length)} parts of the page that are not rows changed (${[...new Set(others.map((change) => change.what))].slice(0, 3).join('; ')})`);
+      if (
+        [...removed].some((id) => !gone.has(id) && !moved.includes(id)) ||
+        left.some((id) => !removed.has(id))
+      )
+        fail(
+          A.keystroke,
+          where,
+          `the rows taken out of the document are not the rows that left (${String(removed.size)} taken out, ${String(left.length)} left)`,
+        );
+      if (entered.some((id) => !added.has(id)))
+        fail(
+          A.keystroke,
+          where,
+          `${String(entered.filter((id) => !added.has(id)).length)} rows that entered were not put into the document`,
+        );
+      if (moved.length > 0)
+        fail(
+          A.keystroke,
+          where,
+          `${String(moved.length)} rows that stayed were taken out and put back (moved): ${moved.slice(0, 2).join(' ')}`,
+        );
+      if (stayedChanged.length > 0)
+        fail(
+          A.keystroke,
+          where,
+          `${String(stayedChanged.length)} rows that stayed changed inside (${stayedChanged.slice(0, 2).join(' ')}: ${[...new Set(read.changed.filter((change) => change.kind === 'in-row' && stayedChanged.includes(change.id)).map((change) => change.what))].slice(0, 4).join('; ')}): a keystroke changes the rows that left and the rows that entered`,
+        );
+      if (stops.length > 1)
+        fail(
+          A.keystroke,
+          where,
+          `${String(stops.length)} rows that stayed took the list's Tab stop (${stops.slice(0, 3).join(' ')}), wanted at most one: the list has one`,
+        );
+      if (others.length > 0)
+        fail(
+          A.keystroke,
+          where,
+          `${String(others.length)} parts of the page that are not rows changed (${[...new Set(others.map((change) => change.what))].slice(0, 3).join('; ')})`,
+        );
     });
   }
 
@@ -407,52 +698,129 @@ async function perf({ browser, engine, origin, report }) {
       await listed(page);
       await quiet(page, COMMITS, 700);
       const target = rowSelector(TARGET_INDEX);
-      const wordOf = (index) => page.evaluate((selector) => document.querySelector(`${selector} [data-ov-role]`)?.textContent ?? null, rowSelector(index));
+      const wordOf = (index) =>
+        page.evaluate(
+          (selector) => document.querySelector(`${selector} [data-ov-role]`)?.textContent ?? null,
+          rowSelector(index),
+        );
       const wasWord = await wordOf(TARGET_INDEX);
       await page.evaluate(() => {
         const changed = (window.__changed = []);
         window.__noop = 0;
-        const describe = (node) => (node instanceof Element ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}` : `#${node.nodeName}`);
+        const describe = (node) =>
+          node instanceof Element
+            ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}`
+            : `#${node.nodeName}`;
         new MutationObserver((records) => {
           // An attribute that ends a delivery with the value it began it with has not changed, however often it was written (React writes a field's name and type again when it draws it again): the writes are counted and are not changes.
           const first = new Map();
           for (const record of records) {
             if (record.type !== 'attributes') continue;
             if (!first.has(record.target)) first.set(record.target, new Map());
-            if (!first.get(record.target).has(record.attributeName)) first.get(record.target).set(record.attributeName, record.oldValue);
+            if (!first.get(record.target).has(record.attributeName))
+              first.get(record.target).set(record.attributeName, record.oldValue);
           }
 
           for (const record of records) {
-            if (record.type === 'attributes' && record.target.getAttribute(record.attributeName) === first.get(record.target).get(record.attributeName)) {
+            if (
+              record.type === 'attributes' &&
+              record.target.getAttribute(record.attributeName) ===
+                first.get(record.target).get(record.attributeName)
+            ) {
               window.__noop += 1;
               continue;
             }
 
-            const node = record.target instanceof Element ? record.target : record.target.parentElement;
-            changed.push({ row: node?.closest('[data-home-part="connection"]')?.getAttribute('data-ov-menu-key') ?? null, what: `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}` });
+            const node =
+              record.target instanceof Element ? record.target : record.target.parentElement;
+            changed.push({
+              row:
+                node?.closest('[data-home-part="connection"]')?.getAttribute('data-ov-menu-key') ??
+                null,
+              what: `${record.type} ${describe(record.target)}${record.attributeName === null ? '' : ` ${record.attributeName}`}`,
+            });
           }
-        }).observe(document.querySelector('[data-home-fixture]'), { childList: true, subtree: true, attributes: true, attributeOldValue: true, characterData: true });
+        }).observe(document.querySelector('[data-home-fixture]'), {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeOldValue: true,
+          characterData: true,
+        });
         window.__before = { page: window.__pageCommits.length, window: window.__commits.length };
       });
       // The control `second-row`: the store tells of a second connection in the same event, so that the one commit draws two rows.
-      const changes = [{ key: keyOf(TARGET_INDEX), state: 'unreachable', reason: 'The server did not answer.' }];
-      if (CONTROL === 'second-row') changes.push({ key: keyOf(SECOND_INDEX), state: 'unreachable', reason: 'The server did not answer.' });
+      const changes = [
+        { key: keyOf(TARGET_INDEX), state: 'unreachable', reason: 'The server did not answer.' },
+      ];
+      if (CONTROL === 'second-row')
+        changes.push({
+          key: keyOf(SECOND_INDEX),
+          state: 'unreachable',
+          reason: 'The server did not answer.',
+        });
       await page.evaluate((list) => window.__host.change(list), changes);
       // The row says what the store told (a wait for the condition, not for a time), and then the page is still for a while: the commits and the changed nodes are counted once nothing more comes.
-      const said = await until(page, ([selector, was]) => (document.querySelector(`${selector} [data-ov-role]`)?.textContent ?? was) !== was, [target, wasWord]);
+      const said = await until(
+        page,
+        ([selector, was]) =>
+          (document.querySelector(`${selector} [data-ov-role]`)?.textContent ?? was) !== was,
+        [target, wasWord],
+      );
       await quiet(page, COMMITS, 300);
-      const read = await page.evaluate(() => ({ page: window.__pageCommits.length - window.__before.page, window: window.__commits.length - window.__before.window, changed: window.__changed.slice(), noop: window.__noop, commitMs: window.__pageCommits.at(-1)?.actualDuration ?? 0 }));
+      const read = await page.evaluate(() => ({
+        page: window.__pageCommits.length - window.__before.page,
+        window: window.__commits.length - window.__before.window,
+        changed: window.__changed.slice(),
+        noop: window.__noop,
+        commitMs: window.__pageCommits.at(-1)?.actualDuration ?? 0,
+      }));
       const word = await wordOf(TARGET_INDEX);
       const key = keyAttribute(TARGET_INDEX);
-      const rows = [...new Set(read.changed.filter((change) => change.row !== null).map((change) => change.row))];
+      const rows = [
+        ...new Set(
+          read.changed.filter((change) => change.row !== null).map((change) => change.row),
+        ),
+      ];
       const outside = read.changed.filter((change) => change.row !== key);
-      result.event = { pageCommits: read.page, windowCommits: read.window, rowsChanged: rows.length, nodesChanged: read.changed.length, nodesOutsideTheRow: outside.length, attributesWrittenAsTheyWere: read.noop, word: [wasWord, word], commitMs: round(read.commitMs) };
-      console.log(`${where}: one event for one connection (${wasWord} to ${word}): ${String(read.page)} commit of the page, ${String(read.window)} of the window, ${String(read.changed.length)} nodes changed, in ${String(rows.length)} row, ${String(outside.length)} outside it (and ${String(read.noop)} attributes written with the value they had)`);
+      result.event = {
+        pageCommits: read.page,
+        windowCommits: read.window,
+        rowsChanged: rows.length,
+        nodesChanged: read.changed.length,
+        nodesOutsideTheRow: outside.length,
+        attributesWrittenAsTheyWere: read.noop,
+        word: [wasWord, word],
+        commitMs: round(read.commitMs),
+      };
+      console.log(
+        `${where}: one event for one connection (${wasWord} to ${word}): ${String(read.page)} commit of the page, ${String(read.window)} of the window, ${String(read.changed.length)} nodes changed, in ${String(rows.length)} row, ${String(outside.length)} outside it (and ${String(read.noop)} attributes written with the value they had)`,
+      );
       count(A.event);
-      if (!said || word === wasWord) fail(A.event, where, `the event changed nothing the row says (${JSON.stringify(wasWord)} is still ${JSON.stringify(word)}): the counts below would be the counts of a page that did nothing`);
-      if (read.page !== 1 || read.window !== 1) fail(A.event, where, `the event cost ${String(read.page)} commits in the page and ${String(read.window)} in the window, wanted one each`);
-      if (outside.length > 0) fail(A.event, where, `${String(outside.length)} nodes changed outside the row of ${key} (the rows that changed: ${rows.join(', ') || 'none'}; ${String(read.changed.filter((change) => change.row === null).length)} are not in a row: ${[...new Set(outside.map((change) => change.what))].slice(0, 4).join('; ')})`);
-      if (rows.length !== 1 || rows[0] !== key) fail(A.event, where, `the rows that changed are ${rows.join(', ') || 'none'}, wanted ${key} alone`);
+      if (!said || word === wasWord)
+        fail(
+          A.event,
+          where,
+          `the event changed nothing the row says (${JSON.stringify(wasWord)} is still ${JSON.stringify(word)}): the counts below would be the counts of a page that did nothing`,
+        );
+      if (read.page !== 1 || read.window !== 1)
+        fail(
+          A.event,
+          where,
+          `the event cost ${String(read.page)} commits in the page and ${String(read.window)} in the window, wanted one each`,
+        );
+      if (outside.length > 0)
+        fail(
+          A.event,
+          where,
+          `${String(outside.length)} nodes changed outside the row of ${key} (the rows that changed: ${rows.join(', ') || 'none'}; ${String(read.changed.filter((change) => change.row === null).length)} are not in a row: ${[...new Set(outside.map((change) => change.what))].slice(0, 4).join('; ')})`,
+        );
+      if (rows.length !== 1 || rows[0] !== key)
+        fail(
+          A.event,
+          where,
+          `the rows that changed are ${rows.join(', ') || 'none'}, wanted ${key} alone`,
+        );
     });
   }
 
@@ -467,14 +835,37 @@ async function perf({ browser, engine, origin, report }) {
         window.__before = { page: window.__pageCommits.length, window: window.__commits.length };
       });
       await page.keyboard.press('Shift+F10');
-      const opened = await until(page, () => document.querySelector('[role="menu"]') !== null, undefined, WAIT);
+      const opened = await until(
+        page,
+        () => document.querySelector('[role="menu"]') !== null,
+        undefined,
+        WAIT,
+      );
       await quiet(page, COMMITS, 500);
-      const read = await page.evaluate(() => ({ page: window.__pageCommits.length - window.__before.page, window: window.__commits.length - window.__before.window, items: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent) }));
+      const read = await page.evaluate(() => ({
+        page: window.__pageCommits.length - window.__before.page,
+        window: window.__commits.length - window.__before.window,
+        items: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(
+          (item) => item.textContent,
+        ),
+      }));
       result.menu = { pageCommits: read.page, windowCommits: read.window, items: read.items };
-      console.log(`${where}: the row's menu opened with Shift+F10 (${read.items.join(', ')}): ${String(read.page)} commits of the page, ${String(read.window)} of the window`);
+      console.log(
+        `${where}: the row's menu opened with Shift+F10 (${read.items.join(', ')}): ${String(read.page)} commits of the page, ${String(read.window)} of the window`,
+      );
       count(A.menu);
-      if (!opened) fail(A.menu, where, 'Shift+F10 on a focused row did not open a menu: the count below would be the count of a page that did nothing');
-      if (read.page !== 0) fail(A.menu, where, `opening the row's menu cost ${String(read.page)} commits of the page, wanted none`);
+      if (!opened)
+        fail(
+          A.menu,
+          where,
+          'Shift+F10 on a focused row did not open a menu: the count below would be the count of a page that did nothing',
+        );
+      if (read.page !== 0)
+        fail(
+          A.menu,
+          where,
+          `opening the row's menu cost ${String(read.page)} commits of the page, wanted none`,
+        );
     });
   }
 
@@ -488,14 +879,26 @@ async function perf({ browser, engine, origin, report }) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       let settled = true;
       try {
-        await quiet(page, () => window.__commits.length + window.__work.timeout + window.__work.raf + window.__work.mutations, 700);
+        await quiet(
+          page,
+          () =>
+            window.__commits.length +
+            window.__work.timeout +
+            window.__work.raf +
+            window.__work.mutations,
+          700,
+        );
       } catch {
         settled = false;
       }
 
       await sleep(SETTLE);
       const read = async () => {
-        const work = await page.evaluate(() => ({ ...window.__work, commits: window.__commits.length, pageCommits: window.__pageCommits.length }));
+        const work = await page.evaluate(() => ({
+          ...window.__work,
+          commits: window.__commits.length,
+          pageCommits: window.__pageCommits.length,
+        }));
         if (cdp === null) return work;
         const { metrics } = await cdp.send('Performance.getMetrics');
         const named = Object.fromEntries(metrics.map((metric) => [metric.name, metric.value]));
@@ -504,8 +907,12 @@ async function perf({ browser, engine, origin, report }) {
 
       // What animates at rest. A turning progress glyph is decided behaviour; the engine recalculates style for it, and it must cost no more than that.
       const animating = await page.evaluate(() => {
-        const running = document.getAnimations().filter((animation) => animation.playState === 'running');
-        const spinners = running.filter((animation) => animation.effect.target.matches('[data-ov-icon-motion="spin"]')).length;
+        const running = document
+          .getAnimations()
+          .filter((animation) => animation.playState === 'running');
+        const spinners = running.filter((animation) =>
+          animation.effect.target.matches('[data-ov-icon-motion="spin"]'),
+        ).length;
         return { spinners, other: running.length - spinners };
       });
       const from = await read();
@@ -514,60 +921,131 @@ async function perf({ browser, engine, origin, report }) {
       const spent = Object.fromEntries(Object.keys(from).map((key) => [key, to[key] - from[key]]));
       result.idle = { settled, windowMs: IDLE_MS, ...spent, ...animating };
       count(A.idle);
-      console.log(`${where}: Home idle for ${String(IDLE_MS / 1000)} s: ${Object.entries(spent).map(([key, value]) => `${String(value)} ${key}`).join(', ')}`);
-      if (!settled) fail(A.idle, where, `the page did not settle in ${String(WAIT / 1000)} s (its commits, timers, frames and DOM changes kept moving): there is no idle to measure`);
-      if (!(await page.evaluate(() => document.querySelector('[data-home-part="connection"]') !== null))) fail(A.idle, where, 'the page is not on screen: an empty window is idle too');
-      for (const [key, value] of Object.entries(spent)) if (value !== 0 && !(key === 'styleRecalcs' && animating.spinners > 0)) fail(A.idle, where, `${String(value)} ${key} in ${String(IDLE_MS / 1000)} s after the page settled, wanted none (${JSON.stringify(spent)})`);
-      if (animating.other > 0) fail(A.idle, where, `${String(animating.other)} animations that are not a progress glyph run after the page settled, wanted none`);
-      if (cdp === null) report.notes.push(`${where}: WebKit has no layout or style counter: commits, timers, frames and DOM changes only`);
+      console.log(
+        `${where}: Home idle for ${String(IDLE_MS / 1000)} s: ${Object.entries(spent)
+          .map(([key, value]) => `${String(value)} ${key}`)
+          .join(', ')}`,
+      );
+      if (!settled)
+        fail(
+          A.idle,
+          where,
+          `the page did not settle in ${String(WAIT / 1000)} s (its commits, timers, frames and DOM changes kept moving): there is no idle to measure`,
+        );
+      if (
+        !(await page.evaluate(
+          () => document.querySelector('[data-home-part="connection"]') !== null,
+        ))
+      )
+        fail(A.idle, where, 'the page is not on screen: an empty window is idle too');
+      for (const [key, value] of Object.entries(spent))
+        if (value !== 0 && !(key === 'styleRecalcs' && animating.spinners > 0))
+          fail(
+            A.idle,
+            where,
+            `${String(value)} ${key} in ${String(IDLE_MS / 1000)} s after the page settled, wanted none (${JSON.stringify(spent)})`,
+          );
+      if (animating.other > 0)
+        fail(
+          A.idle,
+          where,
+          `${String(animating.other)} animations that are not a progress glyph run after the page settled, wanted none`,
+        );
+      if (cdp === null)
+        report.notes.push(
+          `${where}: WebKit has no layout or style counter: commits, timers, frames and DOM changes only`,
+        );
     });
   }
 
   // 6. geometry: with 200 long names, the state word stays in its row.
   if (wants('geometry')) {
-    await section('geometry', A.geometry, `count=${String(COUNT)}&names=long`, { fonts: true }, async (page) => {
-      await rowsIn(page, COUNT);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      // The premise, read before anything is planted: the names really are cut, so that the test is of names that do not fit.
-      const cut = await page.evaluate(() => [...document.querySelectorAll('[data-home-part="connection"]')].filter((row) => {
-        const line = row.querySelector('[data-ov-clip]');
-        return line !== null && line.scrollWidth > line.clientWidth;
-      }).length);
-      // The control `push-out`: a rule that gives the name its whole width, planted right before the boxes are read: the row cannot hold it and the state word.
-      if (CONTROL === 'push-out') {
-        await page.evaluate(() => {
-          const style = document.createElement('style');
-          style.textContent = '[data-home-part="connection"] > :nth-child(2) { min-inline-size: max-content !important; flex-shrink: 0 !important; } [data-home-part="connection"] [data-ov-clip] { overflow: visible !important; }';
-          document.head.append(style);
-        });
-      }
-
-      const read = await page.evaluate(() => {
-        const rows = [...document.querySelectorAll('[data-home-part="connection"]')];
-        const pushed = [];
-        const stateless = [];
-        for (const row of rows) {
-          const box = row.getBoundingClientRect();
-          const state = row.querySelector('[data-ov-role]');
-          if (state === null) {
-            stateless.push(row.getAttribute('data-ov-menu-key'));
-            continue;
-          }
-
-          const edge = state.getBoundingClientRect();
-          if (edge.right > box.right + 0.5) pushed.push({ id: row.getAttribute('data-ov-menu-key'), over: Math.round((edge.right - box.right) * 10) / 10 });
+    await section(
+      'geometry',
+      A.geometry,
+      `count=${String(COUNT)}&names=long`,
+      { fonts: true },
+      async (page) => {
+        await rowsIn(page, COUNT);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        // The premise, read before anything is planted: the names really are cut, so that the test is of names that do not fit.
+        const cut = await page.evaluate(
+          () =>
+            [...document.querySelectorAll('[data-home-part="connection"]')].filter((row) => {
+              const line = row.querySelector('[data-ov-clip]');
+              return line !== null && line.scrollWidth > line.clientWidth;
+            }).length,
+        );
+        // The control `push-out`: a rule that gives the name its whole width, planted right before the boxes are read: the row cannot hold it and the state word.
+        if (CONTROL === 'push-out') {
+          await page.evaluate(() => {
+            const style = document.createElement('style');
+            style.textContent =
+              '[data-home-part="connection"] > :nth-child(2) { min-inline-size: max-content !important; flex-shrink: 0 !important; } [data-home-part="connection"] [data-ov-clip] { overflow: visible !important; }';
+            document.head.append(style);
+          });
         }
 
-        return { rows: rows.length, pushed, stateless, width: rows[0]?.getBoundingClientRect().width ?? 0 };
-      });
-      result.geometry = { rows: read.rows, cut, pushedOut: read.pushed.length, withNoState: read.stateless.length, rowWidth: Math.round(read.width) };
-      console.log(`${where}: ${String(read.rows)} rows with long names (${String(cut)} of them cut, ${String(Math.round(read.width))} px wide): ${String(read.pushed.length)} rows whose state word is pushed out of the row`);
-      count(A.geometry);
-      if (read.rows !== COUNT) fail(A.geometry, where, `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`);
-      if (read.stateless.length > 0) fail(A.geometry, where, `${String(read.stateless.length)} rows have no state word`);
-      if (cut < MIN_CUT) fail(A.geometry, where, `only ${String(cut)} of the ${String(read.rows)} long names are cut (wanted ${String(MIN_CUT)}): the names fit, and the test is not of long names`);
-      if (read.pushed.length > 0) fail(A.geometry, where, `${String(read.pushed.length)} rows have their state word out of the row (the first: ${read.pushed[0].id} by ${String(read.pushed[0].over)} px), wanted none`);
-    });
+        const read = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll('[data-home-part="connection"]')];
+          const pushed = [];
+          const stateless = [];
+          for (const row of rows) {
+            const box = row.getBoundingClientRect();
+            const state = row.querySelector('[data-ov-role]');
+            if (state === null) {
+              stateless.push(row.getAttribute('data-ov-menu-key'));
+              continue;
+            }
+
+            const edge = state.getBoundingClientRect();
+            if (edge.right > box.right + 0.5)
+              pushed.push({
+                id: row.getAttribute('data-ov-menu-key'),
+                over: Math.round((edge.right - box.right) * 10) / 10,
+              });
+          }
+
+          return {
+            rows: rows.length,
+            pushed,
+            stateless,
+            width: rows[0]?.getBoundingClientRect().width ?? 0,
+          };
+        });
+        result.geometry = {
+          rows: read.rows,
+          cut,
+          pushedOut: read.pushed.length,
+          withNoState: read.stateless.length,
+          rowWidth: Math.round(read.width),
+        };
+        console.log(
+          `${where}: ${String(read.rows)} rows with long names (${String(cut)} of them cut, ${String(Math.round(read.width))} px wide): ${String(read.pushed.length)} rows whose state word is pushed out of the row`,
+        );
+        count(A.geometry);
+        if (read.rows !== COUNT)
+          fail(
+            A.geometry,
+            where,
+            `${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`,
+          );
+        if (read.stateless.length > 0)
+          fail(A.geometry, where, `${String(read.stateless.length)} rows have no state word`);
+        if (cut < MIN_CUT)
+          fail(
+            A.geometry,
+            where,
+            `only ${String(cut)} of the ${String(read.rows)} long names are cut (wanted ${String(MIN_CUT)}): the names fit, and the test is not of long names`,
+          );
+        if (read.pushed.length > 0)
+          fail(
+            A.geometry,
+            where,
+            `${String(read.pushed.length)} rows have their state word out of the row (the first: ${read.pushed[0].id} by ${String(read.pushed[0].over)} px), wanted none`,
+          );
+      },
+    );
   }
 
   result.uptimeAfter = uptime();
@@ -588,33 +1066,54 @@ for (const engine of engineNames) {
 
 development.server.close();
 const uptimeAtEnd = uptime();
-console.log(`uptime at the start: ${uptimeAtStart}\nuptime at the end:   ${uptimeAtEnd}\nseconds: ${JSON.stringify(report.seconds)} (${String(Math.round((Date.now() - startedAt) / 1000))} in all)`);
+console.log(
+  `uptime at the start: ${uptimeAtStart}\nuptime at the end:   ${uptimeAtEnd}\nseconds: ${JSON.stringify(report.seconds)} (${String(Math.round((Date.now() - startedAt) / 1000))} in all)`,
+);
 for (const note of report.notes) console.log(`note: ${note}`);
-if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify({ ...report, uptimeAtStart, uptimeAtEnd }, null, 2)}\n`);
+if (process.env.REPORT)
+  writeFileSync(
+    process.env.REPORT,
+    `${JSON.stringify({ ...report, uptimeAtStart, uptimeAtEnd }, null, 2)}\n`,
+  );
 
 console.log('\nassertion          result  checks');
 for (const name of [...seen.keys()].sort()) {
   const failed = failures.filter((line) => line.startsWith(`${name} `)).length;
-  console.log(`${name.padEnd(18)} ${failed === 0 ? 'ok    ' : 'FAIL  '} ${String(seen.get(name)).padStart(5)}${failed === 0 ? '' : `  ${String(failed)} failure(s)`}`);
+  console.log(
+    `${name.padEnd(18)} ${failed === 0 ? 'ok    ' : 'FAIL  '} ${String(seen.get(name)).padStart(5)}${failed === 0 ? '' : `  ${String(failed)} failure(s)`}`,
+  );
 }
 
 if (CONTROL !== '') {
   const detected = failures.filter((line) => perturb.expected.test(line));
   const others = failures.filter((line) => !perturb.expected.test(line));
-  console.log(`\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures.slice(0, 12).map((line) => `  ${line.slice(0, 260)}`).join('\n')}`);
+  console.log(
+    `\nwhat the probe saw with the perturbation "${CONTROL}": ${String(failures.length)} differences\n${failures
+      .slice(0, 12)
+      .map((line) => `  ${line.slice(0, 260)}`)
+      .join('\n')}`,
+  );
   console.log(`its assertion, to remove with ASSERTION_OFF: ${perturb.expected.source}`);
   // A control trips its own assertion and no other (rule 28): a failure of another check in the run (a precondition that did not hold) fails the control, and a control that nothing sees is no detection.
   if (detected.length > 0 && others.length === 0) {
-    console.log(`\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, only in ${perturb.expected.source}, e.g. ${detected[0].slice(0, 200)})`);
+    console.log(
+      `\nNEGATIVE CONTROL "${CONTROL}": detected (${String(detected.length)} differences, only in ${perturb.expected.source}, e.g. ${detected[0].slice(0, 200)})`,
+    );
     process.exit(0);
   }
 
-  console.log(detected.length > 0 ? `\nNEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0].slice(0, 200)}` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`);
+  console.log(
+    detected.length > 0
+      ? `\nNEGATIVE CONTROL "${CONTROL}": FAILED, ${String(others.length)} other failures (a control trips only its own assertion): ${others[0].slice(0, 200)}`
+      : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (${String(failures.length)} other failures)`,
+  );
   process.exit(1);
 }
 
 if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${String(failures.length)} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 

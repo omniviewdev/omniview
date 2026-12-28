@@ -1,5 +1,9 @@
 import type { NoticesStore } from '../../../shell';
-import { MAIN_WINDOW, SESSION_SLOT, type WindowStorageOptions } from '../../../shell/session/window';
+import {
+  MAIN_WINDOW,
+  SESSION_SLOT,
+  type WindowStorageOptions,
+} from '../../../shell/session/window';
 import { DATA_SOURCES_ROUTE } from '../../../shell/data-sources-page';
 
 // The notice of a setup that this version does not read. The host answers each built-in that has one a single time (`PluginManager.TakeUnreadSetups`), so what is taken is shown at once; the record keeps it, with its way to the page that
@@ -18,7 +22,9 @@ function openedSomething(slot: string | undefined): boolean {
     return false;
   }
 
-  const { tabs = {} } = JSON.parse(slot) as { readonly tabs?: Readonly<Record<string, { readonly path: string }>> };
+  const { tabs = {} } = JSON.parse(slot) as {
+    readonly tabs?: Readonly<Record<string, { readonly path: string }>>;
+  };
   return Object.values(tabs).some(({ path }) => path !== '/');
 }
 
@@ -34,7 +40,11 @@ export async function takeEarlierTabs({ client, name }: WindowStorageOptions): P
     }
 
     const slots = await client.GetState(own);
-    if (slots[SESSION_SLOT] !== undefined || slots[EARLIER_TOLD_SLOT] !== undefined || !openedSomething(slots[EARLIER_TABS_SLOT])) {
+    if (
+      slots[SESSION_SLOT] !== undefined ||
+      slots[EARLIER_TOLD_SLOT] !== undefined ||
+      !openedSomething(slots[EARLIER_TABS_SLOT])
+    ) {
       return false;
     }
 
@@ -49,7 +59,11 @@ export async function takeEarlierTabs({ client, name }: WindowStorageOptions): P
 const TABS_LINE = 'Open tabs from the earlier version are not reopened';
 
 /** What did not come over from an earlier version, in one notice: the tabs are said in the notice of a setup, and in one of their own where there is none. */
-export async function tellUnreadSetups(take: () => Promise<UnreadSetups>, notices: Pick<NoticesStore, 'notify'>, earlierTabs?: () => Promise<boolean>): Promise<void> {
+export async function tellUnreadSetups(
+  take: () => Promise<UnreadSetups>,
+  notices: Pick<NoticesStore, 'notify'>,
+  earlierTabs?: () => Promise<boolean>,
+): Promise<void> {
   let setups: UnreadSetups = {};
   try {
     setups = await take();
@@ -64,7 +78,10 @@ export async function tellUnreadSetups(take: () => Promise<UnreadSetups>, notice
     notices.notify({
       title: `${name} needs to be set up again`,
       // A toast shows three lines: beside the tabs the sentence the title says already makes room for them.
-      detail: tabs && index === 0 ? `Open tabs did not come over. Revoke its old tokens or delete ${file}` : `The old setup is not read. Revoke its tokens or delete ${file}`,
+      detail:
+        tabs && index === 0
+          ? `Open tabs did not come over. Revoke its old tokens or delete ${file}`
+          : `The old setup is not read. Revoke its tokens or delete ${file}`,
       severity: 'warning',
       initiator: 'system',
       key: `unread-setup/${name}`,
@@ -73,6 +90,12 @@ export async function tellUnreadSetups(take: () => Promise<UnreadSetups>, notice
   }
 
   if (tabs && entries.length === 0) {
-    notices.notify({ title: TABS_LINE, detail: 'Open the pages you need again.', severity: 'info', initiator: 'system', key: 'earlier-tabs' });
+    notices.notify({
+      title: TABS_LINE,
+      detail: 'Open the pages you need again.',
+      severity: 'info',
+      initiator: 'system',
+      key: 'earlier-tabs',
+    });
   }
 }

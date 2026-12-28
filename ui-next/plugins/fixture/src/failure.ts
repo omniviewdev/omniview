@@ -12,7 +12,8 @@ type Control = {
   readonly runs: Array<{ readonly item: string }>;
 };
 
-const isControl = (value: unknown): value is Control => typeof value === 'object' && value !== null && 'runs' in value && Array.isArray(value.runs);
+const isControl = (value: unknown): value is Control =>
+  typeof value === 'object' && value !== null && 'runs' in value && Array.isArray(value.runs);
 
 const controlOf = (): Control | undefined => {
   const found: unknown = Reflect.get(window, '__fixtureDetail');
@@ -20,17 +21,48 @@ const controlOf = (): Control | undefined => {
 };
 
 /** The envelope as the host sends it (`apperror.AppError`; one request id, no recovery). */
-const envelope = (code: string, type: string, title: string, status: number, detail: string): Readonly<Record<string, unknown>> => ({ type, title, status, detail, code, requestId: '5b8c2f6e-7a43-4e0a-9d1f-0c7a1d2e3f40', recovery: 'none' });
+const envelope = (
+  code: string,
+  type: string,
+  title: string,
+  status: number,
+  detail: string,
+): Readonly<Record<string, unknown>> => ({
+  type,
+  title,
+  status,
+  detail,
+  code,
+  requestId: '5b8c2f6e-7a43-4e0a-9d1f-0c7a1d2e3f40',
+  recovery: 'none',
+});
 
 /** What Wails gives the page: the envelope as the message of an error, and the object as its cause. */
-const wails = (body: Readonly<Record<string, unknown>>): Error => Object.assign(new Error(JSON.stringify(body)), { cause: body });
+const wails = (body: Readonly<Record<string, unknown>>): Error =>
+  Object.assign(new Error(JSON.stringify(body)), { cause: body });
 
 function failureOf(name: FailureName): Error {
   switch (name) {
     case 'timeout':
-      return wails(envelope('TIMEOUT', 'omniview:resource/timeout', 'Timed out', 408, 'The cluster did not complete the request in time.'));
+      return wails(
+        envelope(
+          'TIMEOUT',
+          'omniview:resource/timeout',
+          'Timed out',
+          408,
+          'The cluster did not complete the request in time.',
+        ),
+      );
     case 'forbidden':
-      return wails(envelope('FORBIDDEN', 'omniview:resource/forbidden', 'Access denied', 403, 'The operation is not permitted.'));
+      return wails(
+        envelope(
+          'FORBIDDEN',
+          'omniview:resource/forbidden',
+          'Access denied',
+          403,
+          'The operation is not permitted.',
+        ),
+      );
     case 'generic':
       return new Error('connect ECONNREFUSED 10.0.0.5:5432 password=hunter2');
     case 'cancelled':

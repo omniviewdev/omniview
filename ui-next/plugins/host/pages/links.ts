@@ -26,30 +26,56 @@ export type LinkHost = {
 };
 
 /** The parameters a target opens with: the page's connection first, and the target's own after it, so a target can name another connection. */
-export const paramsOfTarget = (target: PageLinkTarget, connection: string | undefined): Readonly<Record<string, string>> => ({
+export const paramsOfTarget = (
+  target: PageLinkTarget,
+  connection: string | undefined,
+): Readonly<Record<string, string>> => ({
   ...(connection === undefined ? {} : { connection }),
   ...target.params,
 });
 
 /** The handler a page's links are given. It holds the page's plugin and connection, not the tab model's state, so it changes only when the page moves. */
-export function createLinkHandler({ tabs, platform, plugin, connection, resources, intent, external }: LinkHost): LinkHandler {
+export function createLinkHandler({
+  tabs,
+  platform,
+  plugin,
+  connection,
+  resources,
+  intent,
+  external,
+}: LinkHost): LinkHandler {
   return {
     resources,
     external,
-    hrefOf: (target) => addressOf({ plugin, page: target.page, params: paramsOfTarget(target, connection) }),
+    hrefOf: (target) =>
+      addressOf({ plugin, page: target.page, params: paramsOfTarget(target, connection) }),
     onOpen: (target, activation) => {
       // The model's answer is not the link's to report: a refusal (the plugin cannot serve it) or a window (there is none) changes nothing, and the page stays where it is.
-      tabs.open({ route: { plugin, contribution: target.page, params: paramsOfTarget(target, connection) } }, { how: dispositionOf(activation, { platform }), source: 'link' });
+      tabs.open(
+        {
+          route: { plugin, contribution: target.page, params: paramsOfTarget(target, connection) },
+        },
+        { how: dispositionOf(activation, { platform }), source: 'link' },
+      );
     },
     // The route a click would open, in the tab model's canonical form: one key for one route, whatever order its parameters were written in. The pointer and the focus hold the route apart, so that the pointer that leaves does not end the intent of the focus that stays, and the focus waits longer.
     onIntent:
       intent === undefined
         ? undefined
         : (target, phase, how) => {
-          const route = normaliseRoute({ plugin, contribution: target.page, params: paramsOfTarget(target, connection) });
-          if (route !== undefined) {
-            intent(`link:${routeKeyOf(route)}:${how}`, route, how === 'focus' ? 'link-focus' : 'link', phase);
-          }
-        },
+            const route = normaliseRoute({
+              plugin,
+              contribution: target.page,
+              params: paramsOfTarget(target, connection),
+            });
+            if (route !== undefined) {
+              intent(
+                `link:${routeKeyOf(route)}:${how}`,
+                route,
+                how === 'focus' ? 'link-focus' : 'link',
+                phase,
+              );
+            }
+          },
   };
 }

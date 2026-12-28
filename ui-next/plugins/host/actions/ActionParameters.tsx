@@ -1,15 +1,50 @@
-import { Field, FormActions, KeyValue, MiddleEllipsis, Notice, SchemaForm, Stack, Status, Text, TextArea, type SchemaFormObject } from '@omniviewdev/kit';
+import {
+  Field,
+  FormActions,
+  KeyValue,
+  MiddleEllipsis,
+  Notice,
+  SchemaForm,
+  Stack,
+  Status,
+  Text,
+  TextArea,
+  type SchemaFormObject,
+} from '@omniviewdev/kit';
 import { parseAppError, type SchemaProperty, type Value } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { pointerOf } from './pointer';
 import type { FormStateSource } from './run';
 import { ActionPreviewResult, previewBlock, type PreviewStep } from './ActionPreview';
 import {
-  emptyParameters, EXPECTED_SOURCE_REVISION, readParameters, requiresSourceRevision, type ParameterIssue,
+  emptyParameters,
+  EXPECTED_SOURCE_REVISION,
+  readParameters,
+  requiresSourceRevision,
+  type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
-import { chosenOnly, fillOf, liveLeft, liveOf, parseFormFacts, parseFormState, touchedBy, type Fact, type FormState } from './formState';
+import {
+  chosenOnly,
+  fillOf,
+  liveLeft,
+  liveOf,
+  parseFormFacts,
+  parseFormState,
+  touchedBy,
+  type Fact,
+  type FormState,
+} from './formState';
 import { createHeld } from './held';
 import { ActionSheet, useActionTitle } from './ActionPlace';
 import type { ConnectionNames } from '../connections/connectionName';
@@ -38,20 +73,34 @@ const EMPTY_STATE: FormState = Object.freeze({});
 
 function issueText(issue: ParameterIssue): string {
   switch (issue.code) {
-    case 'required': return 'Enter a value.';
-    case 'closed': return 'This schema requires a property it does not allow.';
-    case 'type': return 'This value is not what the schema says it is.';
-    case 'enum': return 'Choose an allowed value.';
-    case 'integer': return 'Enter a whole number.';
-    case 'number': return 'Enter a decimal number.';
-    case 'finite': return 'Enter a finite number.';
-    case 'inexact': return 'This number cannot be sent exactly. Enter fewer digits.';
-    case 'integer-range': return 'Enter a whole number in the signed or unsigned 64-bit range.';
-    case 'min-length': return `Enter at least ${issue.limit} ${issue.limit === '1' ? 'character' : 'characters'}.`;
-    case 'minimum': return `Enter a number at or above the minimum (${issue.limit}).`;
-    case 'maximum': return `Enter a number at or below the maximum (${issue.limit}).`;
-    case 'unicode': return 'Enter valid Unicode text.';
-    case 'depth': return 'This value is nested too deeply.';
+    case 'required':
+      return 'Enter a value.';
+    case 'closed':
+      return 'This schema requires a property it does not allow.';
+    case 'type':
+      return 'This value is not what the schema says it is.';
+    case 'enum':
+      return 'Choose an allowed value.';
+    case 'integer':
+      return 'Enter a whole number.';
+    case 'number':
+      return 'Enter a decimal number.';
+    case 'finite':
+      return 'Enter a finite number.';
+    case 'inexact':
+      return 'This number cannot be sent exactly. Enter fewer digits.';
+    case 'integer-range':
+      return 'Enter a whole number in the signed or unsigned 64-bit range.';
+    case 'min-length':
+      return `Enter at least ${issue.limit} ${issue.limit === '1' ? 'character' : 'characters'}.`;
+    case 'minimum':
+      return `Enter a number at or above the minimum (${issue.limit}).`;
+    case 'maximum':
+      return `Enter a number at or below the maximum (${issue.limit}).`;
+    case 'unicode':
+      return 'Enter valid Unicode text.';
+    case 'depth':
+      return 'This value is nested too deeply.';
   }
 }
 
@@ -61,7 +110,7 @@ function previewKey(input: Value): string {
   return JSON.stringify(input, function (this: { kind?: string }, key, value: unknown) {
     if (key === 'value' && this.kind === 'map') {
       const entries = Object.entries(value as Record<string, Value>);
-      return Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : a === b ? 0 : 1));
+      return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a === b ? 0 : 1)));
     }
 
     return Object.is(value, -0) ? '-0' : value;
@@ -70,12 +119,25 @@ function previewKey(input: Value): string {
 
 /** Read a draft of the form as the run would send it, or say why it cannot be sent. Reads and sets nothing. */
 function inputOf(
-  descriptor: ActionItemV1['descriptor'], draft: SchemaFormObject, validateInput: ((input: Value) => void) | undefined, revision: string | undefined,
+  descriptor: ActionItemV1['descriptor'],
+  draft: SchemaFormObject,
+  validateInput: ((input: Value) => void) | undefined,
+  revision: string | undefined,
 ): { readonly input: Value } | { readonly problem: SubmissionProblem } {
   const { paramsSchema } = descriptor;
-  const result = paramsSchema === undefined ? { input: emptyParameters(descriptor) } : readParameters(paramsSchema, draft, revision);
+  const result =
+    paramsSchema === undefined
+      ? { input: emptyParameters(descriptor) }
+      : readParameters(paramsSchema, draft, revision);
   if ('issues' in result) {
-    return { problem: { kind: 'fields', errors: Object.fromEntries(result.issues.map((issue) => [pointerOf(issue.path), issueText(issue)])) } };
+    return {
+      problem: {
+        kind: 'fields',
+        errors: Object.fromEntries(
+          result.issues.map((issue) => [pointerOf(issue.path), issueText(issue)]),
+        ),
+      },
+    };
   }
 
   try {
@@ -93,19 +155,29 @@ function inputOf(
 
 function previewFailure(code: string): string {
   switch (code) {
-    case 'FORBIDDEN': case 'DECLINED': case 'UNAUTHORIZED': return 'The preview was refused.';
-    case 'UNSUPPORTED': return 'This action cannot preview here.';
-    case 'RESOURCE_LIMIT': return 'Too many active actions.';
-    case 'RESET_REQUIRED': return 'The available actions changed. Close this dialog and select the action again.';
-    default: return 'The preview could not be completed.';
+    case 'FORBIDDEN':
+    case 'DECLINED':
+    case 'UNAUTHORIZED':
+      return 'The preview was refused.';
+    case 'UNSUPPORTED':
+      return 'This action cannot preview here.';
+    case 'RESOURCE_LIMIT':
+      return 'Too many active actions.';
+    case 'RESET_REQUIRED':
+      return 'The available actions changed. Close this dialog and select the action again.';
+    default:
+      return 'The preview could not be completed.';
   }
 }
 
 function problemText(problem: SubmissionProblem): string {
   switch (problem.kind) {
-    case 'fields': return 'Correct the highlighted parameters.';
-    case 'envelope': return 'The parameters exceed an action request limit or cannot be encoded. Shorten or simplify them.';
-    case 'refused': return refusalText(problem);
+    case 'fields':
+      return 'Correct the highlighted parameters.';
+    case 'envelope':
+      return 'The parameters exceed an action request limit or cannot be encoded. Shorten or simplify them.';
+    case 'refused':
+      return refusalText(problem);
   }
 }
 
@@ -124,8 +196,16 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
   // One line, so that the answer makes no line higher: a detail too long for it is cut in the middle.
   return (
     <span className={styles.fact}>
-      {fact.tone === undefined ? <span>{fact.value}</span> : <Status role={fact.tone === 'error' ? 'error' : 'attention'}>{fact.value}</Status>}
-      {fact.detail === undefined ? null : <span className={styles.factDetail}><MiddleEllipsis>{fact.detail}</MiddleEllipsis></span>}
+      {fact.tone === undefined ? (
+        <span>{fact.value}</span>
+      ) : (
+        <Status role={fact.tone === 'error' ? 'error' : 'attention'}>{fact.value}</Status>
+      )}
+      {fact.detail === undefined ? null : (
+        <span className={styles.factDetail}>
+          <MiddleEllipsis>{fact.detail}</MiddleEllipsis>
+        </span>
+      )}
     </span>
   );
 }
@@ -134,20 +214,61 @@ function factValue(fact: Fact | undefined, answered: boolean): ReactNode {
  * Whether a person put something into the form: a value that is not what its field starts with. A field starts with what the action's own read put there (`fill`), else with the default its
  * schema states, so that a switch pressed and pressed back is no change.
  */
-function typedInto(value: unknown, schema: SchemaProperty | undefined, fill: Readonly<Record<string, string | boolean>> | undefined, path: ReadonlyArray<string | number> = []): boolean {
+function typedInto(
+  value: unknown,
+  schema: SchemaProperty | undefined,
+  fill: Readonly<Record<string, string | boolean>> | undefined,
+  path: ReadonlyArray<string | number> = [],
+): boolean {
   if (typeof value === 'object' && value !== null) {
-    return Object.entries(value).some(([key, member]) => (Array.isArray(value)
-      ? typedInto(member, schema?.type === 'array' ? schema.items : undefined, fill, [...path, Number(key)])
-      : typedInto(member, schema?.type === 'object' ? schema.properties?.[key] : undefined, fill, [...path, key])));
+    return Object.entries(value).some(([key, member]) =>
+      Array.isArray(value)
+        ? typedInto(member, schema?.type === 'array' ? schema.items : undefined, fill, [
+            ...path,
+            Number(key),
+          ])
+        : typedInto(
+            member,
+            schema?.type === 'object' ? schema.properties?.[key] : undefined,
+            fill,
+            [...path, key],
+          ),
+    );
   }
 
-  return value !== undefined && value !== '' && value !== (fill?.[pointerOf(path)] ?? defaultOf(schema?.default));
+  return (
+    value !== undefined &&
+    value !== '' &&
+    value !== (fill?.[pointerOf(path)] ?? defaultOf(schema?.default))
+  );
 }
 
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, sending = false, stops = false, failure, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({
+  item,
+  subject,
+  targets = 1,
+  items = [item],
+  names,
+  pluginName,
+  blocked,
+  validateInput,
+  preview,
+  autoPreview = false,
+  refused,
+  sending = false,
+  stops = false,
+  failure,
+  again,
+  typed,
+  state,
+  keep,
+  onEdit,
+  onSubmit,
+  onCancel,
+}: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -189,8 +310,14 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const { descriptor } = item;
   const schema = descriptor.paramsSchema;
   const revision = requiresSourceRevision(descriptor) ? item.expectedSourceRevision : undefined;
-  const fields = useMemo(() => schema === undefined ? [] : schemaFields(schema, revision !== undefined), [schema, revision]);
-  const additional = useMemo(() => schema === undefined ? undefined : schemaAdditional(schema), [schema]);
+  const fields = useMemo(
+    () => (schema === undefined ? [] : schemaFields(schema, revision !== undefined)),
+    [schema, revision],
+  );
+  const additional = useMemo(
+    () => (schema === undefined ? undefined : schemaAdditional(schema)),
+    [schema],
+  );
   // Without a field the person can fill, no form is drawn and the input is the empty one. An open schema takes members by name.
   const editable = additional !== undefined || fields.some((field) => field.readOnly !== true);
   const [draft, setDraft] = useState(refused?.draft ?? typed ?? EMPTY);
@@ -200,15 +327,27 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const version = state?.version;
   const host = state?.host === true;
   // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
-  const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly round: number; readonly old: boolean }>();
+  const [answer, setAnswer] = useState<{
+    readonly stands: FormState;
+    readonly facts: Readonly<Record<string, Fact>>;
+    readonly of: string | undefined;
+    readonly round: number;
+    readonly old: boolean;
+  }>();
   const declared = state?.facts;
   const [round, setRound] = useState(0);
   const [fresh, setFresh] = useState<FormState>();
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
   // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
   const old = answer !== undefined && (answer.old || answer.of !== version);
-  const said = useMemo(() => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, old) : undefined), [answer, blocked, old]);
-  const live = useMemo(() => (schema === undefined ? said : liveLeft(schema, said)), [schema, said]);
+  const said = useMemo(
+    () => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, old) : undefined),
+    [answer, blocked, old],
+  );
+  const live = useMemo(
+    () => (schema === undefined ? said : liveLeft(schema, said)),
+    [schema, said],
+  );
   const fill = useMemo(() => fresh && schema && fillOf(fresh, schema), [fresh, schema]);
   // One read is in flight at a time, so that an object that changes faster than the read answers is not left with none: the next is made once this one answered,
   // for the version the object has then.
@@ -275,21 +414,24 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     const nothingNew = () => {
       // A count that could not be read again is not the count that stands: its line says so.
       settle(() => {
-        setAnswer((last) => ({ stands: last?.stands ?? EMPTY_STATE, facts: {}, of: asked, round, old: true }));
+        setAnswer((last) => ({
+          stands: last?.stands ?? EMPTY_STATE,
+          facts: {},
+          of: asked,
+          round,
+          old: true,
+        }));
       });
     };
 
-    read(abort.signal).then(
-      (value) => {
-        const stands = parseFormState(value, schema, host);
-        if (stands === undefined) {
-          nothingNew();
-        } else {
-          answered(stands, parseFormFacts(value, declared ?? []));
-        }
-      },
-      nothingNew,
-    );
+    read(abort.signal).then((value) => {
+      const stands = parseFormState(value, schema, host);
+      if (stands === undefined) {
+        nothingNew();
+      } else {
+        answered(stands, parseFormFacts(value, declared ?? []));
+      }
+    }, nothingNew);
     return () => {
       abort.abort();
       clearTimeout(timer);
@@ -298,7 +440,12 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
-    ...placeRefusal(map, { fields: editable ? fields : [], additional, draft: value }, revision !== undefined, pluginName ?? item.ref.target.pluginID),
+    ...placeRefusal(
+      map,
+      { fields: editable ? fields : [], additional, draft: value },
+      revision !== undefined,
+      pluginName ?? item.ref.target.pluginID,
+    ),
   });
   // A dialog opened to preview starts from the answer to its first question, so no effect has to set it.
   const [opening] = useState(() => {
@@ -323,7 +470,9 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
     setProblem(refused === undefined ? undefined : refusalOf(refused.fields, refused.draft));
   }
 
-  const [step, setStep] = useState<PreviewStep>(opening !== undefined && 'input' in opening ? { status: 'loading' } : { status: 'idle' });
+  const [step, setStep] = useState<PreviewStep>(
+    opening !== undefined && 'input' in opening ? { status: 'loading' } : { status: 'idle' },
+  );
   const [previewable, setPreviewable] = useState(preview !== undefined);
   // The schema needs a form that the form itself refused to draw (too large, or a shape it does not accept): nothing it could report is what a person saw.
   const [undrawn, setUndrawn] = useState(false);
@@ -356,10 +505,13 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   }, [editable, fields]);
 
   // Closing the dialog, leaving it for another, or a new revision drops the question and its answer.
-  useEffect(() => () => {
-    question.current?.abort.abort();
-    question.current = undefined;
-  }, [revision]);
+  useEffect(
+    () => () => {
+      question.current?.abort.abort();
+      question.current = undefined;
+    },
+    [revision],
+  );
 
   /** The exact input of this draft, or nothing after showing why not. */
   const readInput = (value: SchemaFormObject): Value | undefined => {
@@ -393,7 +545,9 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         }
 
         if (answer.blockers.length > 0) {
-          (stopped.current ??= new Map()).set(key, { step: { status: 'ready', preview: answer, restored: true } });
+          (stopped.current ??= new Map()).set(key, {
+            step: { status: 'ready', preview: answer, restored: true },
+          });
         } else {
           stopped.current?.delete(key);
         }
@@ -418,8 +572,14 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
         const message = previewFailure(code);
         // Changed actions leave no field to mark: this form is the old action's.
-        const marked = parsed.fields === undefined || code === 'RESET_REQUIRED' ? undefined : refusalOf(parsed.fields, value);
-        (stopped.current ??= new Map()).set(key, { step: { status: 'failed', message, restored: true }, problem: marked });
+        const marked =
+          parsed.fields === undefined || code === 'RESET_REQUIRED'
+            ? undefined
+            : refusalOf(parsed.fields, value);
+        (stopped.current ??= new Map()).set(key, {
+          step: { status: 'failed', message, restored: true },
+          problem: marked,
+        });
         setStep({ status: 'failed', message });
         setProblem(marked);
       },
@@ -443,7 +603,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   /** The draft as it is sent: what was left as it stood is not in it. */
-  const sent = (value: SchemaFormObject) => (schema === undefined ? value : chosenOnly(value, schema, touched));
+  const sent = (value: SchemaFormObject) =>
+    schema === undefined ? value : chosenOnly(value, schema, touched);
 
   const act = (mode: Intent, typedValue: SchemaFormObject) => {
     // Nothing is sent while the last send waits for its answer, by the button or by Enter in a field.
@@ -519,7 +680,10 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   };
 
   const revisionHelp = schema?.properties?.[EXPECTED_SOURCE_REVISION]?.description;
-  const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
+  const revisionError =
+    problem?.kind === 'refused'
+      ? problem.revision
+      : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
     <ActionSheet
       title={title}
@@ -530,7 +694,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       describedBy={schema?.description ? descriptionId : undefined}
       onClose={onCancel}
       holdTop={sending || failure !== undefined}
-      footer={(
+      footer={
         // The refusal stands with the buttons, outside what scrolls: in view wherever the person is in a long form. What was typed, and the way to close, stay where they are (the sheet holds its top edge from the send on).
         <Stack gap={8} align="stretch">
           {failure === undefined || sending ? null : (
@@ -543,31 +707,43 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
           <FormActions
             tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
             cancel={{ label: sending && !stops ? 'Close' : 'Cancel', onSelect: onCancel }}
-            secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
-              label: 'Preview',
-              onSelect: () => {
-                request('preview');
-              },
-              busy: step.status === 'loading',
-              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
-            }] : undefined}
-            primary={again === undefined ? {
-              label: actionVerb(items[0], targets, subject),
-              onSelect: () => {
-                request('continue');
-              },
-              busy: sending,
-              disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : block),
-            } : {
-              label: 'Open again',
-              onSelect: () => {
-                again?.(sent(draft));
-              },
-              disabledReason: again === null ? 'Not ready yet.' : undefined,
-            }}
+            secondary={
+              again === undefined && previewable && step.status !== 'unknown'
+                ? [
+                    {
+                      label: 'Preview',
+                      onSelect: () => {
+                        request('preview');
+                      },
+                      busy: step.status === 'loading',
+                      disabledReason: sending
+                        ? AWAITED
+                        : (blocked ?? (undrawn ? UNDRAWN : undefined)),
+                    },
+                  ]
+                : undefined
+            }
+            primary={
+              again === undefined
+                ? {
+                    label: actionVerb(items[0], targets, subject),
+                    onSelect: () => {
+                      request('continue');
+                    },
+                    busy: sending,
+                    disabledReason: sending ? AWAITED : (blocked ?? (undrawn ? UNDRAWN : block)),
+                  }
+                : {
+                    label: 'Open again',
+                    onSelect: () => {
+                      again?.(sent(draft));
+                    },
+                    disabledReason: again === null ? 'Not ready yet.' : undefined,
+                  }
+            }
           />
         </Stack>
-      )}
+      }
     >
       <div
         ref={root}
@@ -581,7 +757,11 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
         }}
       >
         <Stack gap={12} align="stretch">
-          {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
+          {schema?.description ? (
+            <div id={descriptionId}>
+              <Text as="p">{schema.description}</Text>
+            </div>
+          ) : null}
           {blocked !== undefined && (
             <Notice tone="error" live="alert">
               {blocked}
@@ -599,38 +779,50 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
           )}
           {revision === undefined ? null : (
             <Field
-              label={worded(EXPECTED_SOURCE_REVISION)} required layout="stacked" help={revisionHelp}
-              message={revisionError === undefined ? undefined : { kind: 'error', text: revisionError }}
+              label={worded(EXPECTED_SOURCE_REVISION)}
+              required
+              layout="stacked"
+              help={revisionHelp}
+              message={
+                revisionError === undefined ? undefined : { kind: 'error', text: revisionError }
+              }
             >
               <TextArea rows={1} mono readOnly value={revision} onValueChange={() => undefined} />
             </Field>
           )}
           {declared === undefined || declared.length === 0 ? null : (
             <KeyValue
-              rows={declared.map(({ key, label }) => ({ id: key, label, value: factValue(blocked === undefined ? answer?.facts[key] : undefined, blocked !== undefined || answer !== undefined) }))}
+              rows={declared.map(({ key, label }) => ({
+                id: key,
+                label,
+                value: factValue(
+                  blocked === undefined ? answer?.facts[key] : undefined,
+                  blocked !== undefined || answer !== undefined,
+                ),
+              }))}
             />
           )}
-          {editable
-            ? (
-              <SchemaForm
-                label="Parameters"
-                unsetLabel="Default"
-                live={live}
-                fill={fill}
-                fields={fields}
-                additional={additional}
-                // The form is the yes: a run that destroys is sent by a press of its button, never by a key that was on its way to a field.
-                enterSubmits={descriptor.effect !== 'destructive'}
-                value={draft}
-                onValueChange={change}
-                errors={errors}
-                onSubmit={({ value }) => {
-                  act(intent.current, value);
-                }}
-              />
-            )
-            : null}
-          {previewable || step.status !== 'idle' ? <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} /> : null}
+          {editable ? (
+            <SchemaForm
+              label="Parameters"
+              unsetLabel="Default"
+              live={live}
+              fill={fill}
+              fields={fields}
+              additional={additional}
+              // The form is the yes: a run that destroys is sent by a press of its button, never by a key that was on its way to a field.
+              enterSubmits={descriptor.effect !== 'destructive'}
+              value={draft}
+              onValueChange={change}
+              errors={errors}
+              onSubmit={({ value }) => {
+                act(intent.current, value);
+              }}
+            />
+          ) : null}
+          {previewable || step.status !== 'idle' ? (
+            <ActionPreviewResult step={step} pluginName={pluginName ?? item.ref.target.pluginID} />
+          ) : null}
         </Stack>
       </div>
     </ActionSheet>

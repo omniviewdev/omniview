@@ -1,7 +1,15 @@
 import { createSaver } from '../../../shell/core/saver';
 import { migrate } from '../../../shell/core/tabs/persist';
 import { browserLifecycle, type Lifecycle } from '../../../shell/session';
-import { createScopeSelection, MAX_CHOICES, MAX_NAME_LENGTH, SCOPES_VERSION, valuesOf, type SavedChoice, type ScopeSelectionStore } from './selection';
+import {
+  createScopeSelection,
+  MAX_CHOICES,
+  MAX_NAME_LENGTH,
+  SCOPES_VERSION,
+  valuesOf,
+  type SavedChoice,
+  type ScopeSelectionStore,
+} from './selection';
 
 // Where the choices are kept, how they are read before the window draws, and how they are saved. The place is injected (the host's window service, in a slot of its own, as the session's and the notifications' are: `shell/session/window.ts`,
 // `shell/notices/storage.ts`), so what is here is tested with a string in memory. What the place answers is not believed: it is text a person, an older build or a damaged disk may have written, so it is parsed, checked for each
@@ -28,9 +36,11 @@ export type RestoredScopes = {
   readonly problems: readonly string[];
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MAX_NAME_LENGTH;
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_NAME_LENGTH;
 
 /** Reads saved text into the choices it holds. Never throws: text that cannot be read is no choices, and a choice that cannot be read is dropped alone. */
 export function restoreScopes(text: string | undefined): RestoredScopes {
@@ -42,12 +52,20 @@ export function restoreScopes(text: string | undefined): RestoredScopes {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    return { choices: [], reason: 'unreadable', problems: [`the text is not JSON (${error instanceof Error ? error.message : String(error)})`] };
+    return {
+      choices: [],
+      reason: 'unreadable',
+      problems: [
+        `the text is not JSON (${error instanceof Error ? error.message : String(error)})`,
+      ],
+    };
   }
 
   const migrated = migrate(parsed, { current: SCOPES_VERSION, steps: {} });
   if (!migrated.ok) {
-    return migrated.reason === 'missing' ? { choices: [], problems: [] } : { choices: [], reason: migrated.reason, problems: [migrated.detail] };
+    return migrated.reason === 'missing'
+      ? { choices: [], problems: [] }
+      : { choices: [], reason: migrated.reason, problems: [migrated.detail] };
   }
 
   const entries: unknown = migrated.value.choices;
@@ -63,7 +81,13 @@ export function restoreScopes(text: string | undefined): RestoredScopes {
       break;
     }
 
-    if (!isRecord(entry) || !isName(entry.plugin) || !isName(entry.connection) || !isName(entry.dimension) || !Array.isArray(entry.values)) {
+    if (
+      !isRecord(entry) ||
+      !isName(entry.plugin) ||
+      !isName(entry.connection) ||
+      !isName(entry.dimension) ||
+      !Array.isArray(entry.values)
+    ) {
       problems.push(`choice ${String(index)} is not a choice`);
       continue;
     }
@@ -74,7 +98,12 @@ export function restoreScopes(text: string | undefined): RestoredScopes {
       continue;
     }
 
-    choices.push({ plugin: entry.plugin, connection: entry.connection, dimension: entry.dimension, values });
+    choices.push({
+      plugin: entry.plugin,
+      connection: entry.connection,
+      dimension: entry.dimension,
+      values,
+    });
   }
 
   return { choices, problems };
@@ -86,7 +115,8 @@ const defaultLog: Log = (message, detail) => {
   console.warn(`[scopes] ${message}`, detail);
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export type LoadOptions = {
   /** Hears every note. Default: the console, as a warning. */
@@ -108,18 +138,27 @@ export type LoadedScopes = {
 };
 
 /** Reads the choices before the window draws. Never rejects: whatever the place does, the answer is a store to start from. */
-export async function loadScopes(storage: ScopesStorage, { log = defaultLog }: LoadOptions = {}): Promise<LoadedScopes> {
+export async function loadScopes(
+  storage: ScopesStorage,
+  { log = defaultLog }: LoadOptions = {},
+): Promise<LoadedScopes> {
   let text: string | undefined;
   try {
     text = await storage.read();
   } catch (error) {
-    log(`The saved scope choices could not be read (${messageOf(error)}), so this window starts with every value and does not save any: a write would replace what is there.`, error);
+    log(
+      `The saved scope choices could not be read (${messageOf(error)}), so this window starts with every value and does not save any: a write would replace what is there.`,
+      error,
+    );
     return { store: createScopeSelection(), attach: () => () => undefined };
   }
 
   const { choices, problems, reason } = restoreScopes(text);
   if (reason !== undefined) {
-    log(`The saved scope choices could not be used (${problems.join('; ')}), so this window starts with every value and does not save any: a write would replace them.`, problems);
+    log(
+      `The saved scope choices could not be used (${problems.join('; ')}), so this window starts with every value and does not save any: a write would replace them.`,
+      problems,
+    );
     return { store: createScopeSelection(), attach: () => () => undefined };
   }
 

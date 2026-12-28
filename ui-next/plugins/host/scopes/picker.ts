@@ -52,15 +52,31 @@ export type ScopePickerInput = {
  * being read again or failed to be read again (the open of a picker reads it again, and the host's watch does when it changes: the value is not drawn as chosen for the frames in between); before any list was read (idle, or loading or failed with none) a chosen
  * value says nothing of the kind, because nothing is known of it. A list that failed takes a typed name (several values) and says why in a note. A dimension that takes one has every value first, and `current` for its choice.
  */
-export function pickerOf({ dimension, values, selection, onChange, onOpen }: ScopePickerInput): ShellScopePicker {
+export function pickerOf({
+  dimension,
+  values,
+  selection,
+  onChange,
+  onOpen,
+}: ScopePickerInput): ShellScopePicker {
   const chosen = selection.match === 'oneOf' ? selection.values : [];
   const one = dimension.select === 'one';
   const listed = new Set(values.values);
   const found = isListed(values);
   const picked = new Set(chosen);
   const options: ScopePickerOption[] = [
-    ...values.values.map((value): ScopePickerOption => ({ id: value, label: value, state: picked.has(value) ? CHOSEN : LISTED })),
-    ...chosen.filter((value) => !listed.has(value)).map((value): ScopePickerOption => (found ? { id: value, label: value, state: MISSING, reason: NOT_FOUND } : { id: value, label: value, state: CHOSEN })),
+    ...values.values.map((value): ScopePickerOption => ({
+      id: value,
+      label: value,
+      state: picked.has(value) ? CHOSEN : LISTED,
+    })),
+    ...chosen
+      .filter((value) => !listed.has(value))
+      .map((value): ScopePickerOption =>
+        found
+          ? { id: value, label: value, state: MISSING, reason: NOT_FOUND }
+          : { id: value, label: value, state: CHOSEN },
+      ),
   ].sort((a, b) => compareValues(a.label, b.label));
 
   const failed = values.status === 'failed';

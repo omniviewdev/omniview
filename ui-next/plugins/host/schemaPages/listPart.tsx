@@ -10,9 +10,12 @@ const Deferred = lazy(async () => ({ default: (await load()).SchemaList }));
 
 /** Loads the list where nothing waits for it: a load that failed is asked for again by the list that needs it. */
 export function preloadSchemaList(): void {
-  load().then(({ SchemaList }) => {
-    loaded = SchemaList;
-  }, () => undefined);
+  load().then(
+    ({ SchemaList }) => {
+      loaded = SchemaList;
+    },
+    () => undefined,
+  );
 }
 
 /** The list, at once where its part is here. One that is mounted keeps what it was mounted with. */

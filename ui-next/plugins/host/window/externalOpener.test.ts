@@ -4,15 +4,29 @@ import { createExternalOpener, OPEN_TIMEOUT_MS } from './externalOpener';
 
 // The host's opener is a fake here. What it refuses is tested where it is (`backend/pkg/opener`).
 
-function setup(over: { readonly acting?: boolean | undefined; readonly focused?: boolean; readonly open?: (address: string) => Promise<void>; readonly lastPress?: () => number } = {}) {
+function setup(
+  over: {
+    readonly acting?: boolean | undefined;
+    readonly focused?: boolean;
+    readonly open?: (address: string) => Promise<void>;
+    readonly lastPress?: () => number;
+  } = {},
+) {
   const open = vi.fn(over.open ?? (async () => undefined));
   // Each call is of a press of its own, unless a test says otherwise.
   let presses = 0;
-  const lastPress = over.lastPress ?? (() => {
-    presses += 1;
-    return presses;
+  const lastPress =
+    over.lastPress ??
+    (() => {
+      presses += 1;
+      return presses;
+    });
+  const external = createExternalOpener({
+    open,
+    lastPress,
+    userActivation: () => ('acting' in over ? over.acting : true),
+    focused: () => over.focused ?? true,
   });
-  const external = createExternalOpener({ open, lastPress, userActivation: () => ('acting' in over ? over.acting : true), focused: () => over.focused ?? true });
   return { open, external };
 }
 
@@ -23,10 +37,15 @@ describe('an address a page opens', () => {
     expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/a?b=1');
   });
 
-  it.each(['scheme', 'userinfo', 'own-server', 'malformed', 'too-long'])('says the host\'s own refusal: %s', async (reason) => {
-    const { external } = setup({ open: async () => Promise.reject(new ExternalURLRefusedError(reason)) });
-    expect(await external('javascript:alert(1)')).toEqual({ ok: false, reason });
-  });
+  it.each(['scheme', 'userinfo', 'own-server', 'malformed', 'too-long'])(
+    "says the host's own refusal: %s",
+    async (reason) => {
+      const { external } = setup({
+        open: async () => Promise.reject(new ExternalURLRefusedError(reason)),
+      });
+      expect(await external('javascript:alert(1)')).toEqual({ ok: false, reason });
+    },
+  );
 
   it('says that the browser did not start, and the next press is taken', async () => {
     const { open, external } = setup();
@@ -47,15 +66,20 @@ describe('an address a page opens', () => {
 
   it('is one at a time: 100 presses open one', async () => {
     let finish: () => void = () => undefined;
-    const { open, external } = setup({ open: async () => new Promise<void>((settle) => {
-      finish = settle;
-    }) });
+    const { open, external } = setup({
+      open: async () =>
+        new Promise<void>((settle) => {
+          finish = settle;
+        }),
+    });
     const answers = Array.from({ length: 100 }, async () => external('https://example.com/'));
     finish();
     const said = await Promise.all(answers);
     expect(open).toHaveBeenCalledTimes(1);
     expect(said.filter(({ ok }) => ok)).toHaveLength(1);
-    expect(said.slice(1)).toEqual(Array.from({ length: 99 }, () => ({ ok: false, reason: 'busy' })));
+    expect(said.slice(1)).toEqual(
+      Array.from({ length: 99 }, () => ({ ok: false, reason: 'busy' })),
+    );
   });
 
   it('gives up on a host that does not answer, and takes the next press', async () => {
