@@ -3307,7 +3307,7 @@ async function containerPartsV3(page, where) {
     if (wide.lane.height > 34)
       fail(
         where,
-        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high: the controls made it taller than a lane of a title`,
+        `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high, more than the 34 that a Select in it allows`,
       );
     for (const [name, box, height] of [
       ['search', wide.input, 24],

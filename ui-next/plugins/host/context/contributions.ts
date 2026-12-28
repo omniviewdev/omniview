@@ -111,7 +111,7 @@ export function askedParams(route: Route, next: unknown): ParamsAsked {
 }
 
 /**
- * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. Plugin data, read as such and never trusted to its type. The plugin is not
+ * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. The host's schema pages of the plugin's types count as its own, as they do for a link. Plugin data, read as such and never trusted to its type. The plugin is not
  * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`MAX_PARAMS`, `MAX_PARAM`): the call is ignored, and the problem names what was wrong.
  */
 export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: string, connection: string | undefined, target: unknown): ParamsAsked {
@@ -124,7 +124,7 @@ export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: strin
     return { problem: 'the target names no page' };
   }
 
-  if (!Object.hasOwn(pages, page)) {
+  if (!Object.hasOwn(pages, page) && !isSchemaPage(page)) {
     return { problem: `the plugin has no page "${page}"` };
   }
 

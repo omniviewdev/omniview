@@ -47,3 +47,51 @@ func TestAListOfConnectionsSaysThatAPluginIsStillReading(t *testing.T) {
 	assert.Empty(t, answer.Note, data)
 	assert.Empty(t, listedOfPlugin(t, session, "kubernetes"))
 }
+
+// A borrowed action runs on its owner's connections: while the owner's first list has not come, that is what a refusal says.
+func TestABorrowedActionOfAnOwnerThatIsStillReadingSaysSo(t *testing.T) {
+	h := lendingHarness(t)
+	session := h.connect(t, nil)
+	params := entryParams(t, h, callToolName, "flux/connection-action/status", "no-such", map[string]any{})
+	h.hub.reading = []string{"kubernetes"}
+
+	text, failed := callNow(t, session, params)
+	require.True(t, failed)
+	assert.Equal(t, refusalStillReading, text)
+}
+
+// A list that is not read says nothing of the plugin that is still reading it.
+func TestAListThatIsNotReadIsNotSaidToBeStillReading(t *testing.T) {
+	h := lendingHarness(t)
+	publishPolicy(h.relay, func(c *Config) {
+		c.Global.ToolOverrides = map[string]ToolOverride{}
+		for _, tool := range []string{"resource_discover", "check"} {
+			c.Global.ToolOverrides["flux_"+tool] = ToolOverride{Enabled: new(false)}
+		}
+	})
+	session := h.connect(t, nil)
+	h.hub.reading = []string{"flux"}
+
+	answer, data := connectionsOf(t, session, map[string]any{"plugin": "flux"})
+	assert.Empty(t, answer.Note, data)
+	assert.NotEmpty(t, rowsOfPlugin(answer, "flux"), "what it borrows is read")
+}
+
+// A list that comes while the rows are read is not said to be all there is: whether it was still to come is asked first.
+func TestAListThatComesWhileItIsReadIsSaidToHaveBeenReading(t *testing.T) {
+	h := lendingHarness(t)
+	session := h.connect(t, nil)
+	h.hub.connections["kubernetes"] = nil
+	arrives := func() {
+		h.hub.reading = []string{"kubernetes"}
+		h.hub.listHook = func() { h.hub.reading = nil }
+	}
+
+	arrives()
+	answer, data := connectionsOf(t, session, nil)
+	assert.Equal(t, noteConnectionsReading, answer.Note, data)
+	arrives()
+	text, failed := callNow(t, session, &mcp.CallToolParams{Name: "kubernetes_" + listConnectionsTool, Arguments: map[string]any{}})
+	assert.True(t, failed)
+	assert.Equal(t, refusalStillReading, text)
+}

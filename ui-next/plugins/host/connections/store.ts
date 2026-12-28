@@ -233,6 +233,9 @@ const later = (run: () => void, ms: number): (() => void) => {
 /** A read that is in flight, and the version of the host it began at. */
 type Read = { readonly version: number; readonly done: Promise<void> };
 
+/** What one read asks: the number of its last ask, and what that ask heard of the plugins whose first list has not come (`said`). */
+type Ask = { number: number; said?: { readonly atIt: readonly string[] | undefined } | undefined };
+
 /** Who asks for a start: a person's press (`over` where it says to start a login anew), or the window itself. */
 type How = 'press' | 'over' | 'unasked';
 
@@ -338,18 +341,18 @@ export function createConnectionsStore(
   };
 
   /** Takes the answer of a read: the list it said, or that it failed (which keeps the list). */
-  const apply = (
-    answer: readonly HostConnection[] | undefined,
-    atIt: readonly string[] | undefined,
-  ): void => {
+  const apply = (answer: readonly HostConnection[] | undefined, said: Ask['said']): void => {
     hasLoaded = true;
+    // What the host said it was reading stands also where its list could not be read. The same plugins are the same array, so that a read that changed nothing tells nobody.
+    if (said !== undefined && reading?.join('\n') !== said.atIt?.join('\n')) {
+      reading = said.atIt;
+    }
+
     if (answer === undefined) {
       didFail = true;
     } else {
       lists += 1;
       didFail = false;
-      // The same plugins are the same array, so that a read that changed nothing tells nobody.
-      reading = reading?.join('\n') === atIt?.join('\n') ? reading : atIt;
       host = moves?.note(answer, host) ?? answer;
     }
 
@@ -383,23 +386,23 @@ export function createConnectionsStore(
     }
   };
 
-  /** The host's list, and the plugins whose first list has not come (`atIt`). */
-  const ask = async () => {
+  /** The host's list. `read.said` is what the same ask heard of the plugins whose first list has not come, also where the list then failed. */
+  const ask = async (read: Ask) => {
     // Asked before the list: a plugin whose list comes in between is then said to be at it still, and never to have none.
-    let atIt: readonly string[] | undefined;
+    read.said = undefined;
     if (api.reading !== undefined) {
       const named = await api.reading();
-      atIt = named?.length ? named : undefined;
+      read.said = { atIt: named?.length ? named : undefined };
     }
 
-    return { atIt, answer: await api.states() };
+    return api.states();
   };
 
   /** `ask`, made again while a connection is changing. Each ask takes a new number (`read.number`): an answer is as new as the ask that got it. */
-  const states = async (read: { number: number }) => {
+  const states = async (read: Ask) => {
     for (const ms of ASK_AGAIN_MS) {
       try {
-        return await ask();
+        return await ask(read);
       } catch (error) {
         // A list asked for later may have landed while this ask was out.
         if (!isChanging(error) || read.number <= newest || !(await pause(ms, read.number))) {
@@ -411,17 +414,14 @@ export function createConnectionsStore(
       }
     }
 
-    return ask();
+    return ask(read);
   };
 
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
-    let atIt: readonly string[] | undefined;
-    const read = { number: generation };
+    const read: Ask = { number: generation };
     try {
-      const said = await states(read);
-      atIt = said.atIt;
-      let listed = flatten(said.answer);
+      let listed = flatten(await states(read));
       // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
       // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
       if (!moves && listed.some((entry) => entry.latest)) {
@@ -456,7 +456,7 @@ export function createConnectionsStore(
 
     if (read.number > newest) {
       newest = read.number;
-      apply(answer, atIt);
+      apply(answer, read.said);
       // A read that only failed ends no wait: the one that waits may still get the list.
       if (answer !== undefined) {
         endWaitsBefore(read.number);

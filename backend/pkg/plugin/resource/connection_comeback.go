@@ -238,10 +238,14 @@ type returning struct {
 
 // comingBack are the connections that the host starts once the plugin has listed them, those that a window shows first, and how long it
 // waits before. They read PENDING from now on. The names are of those that it starts no more, which are held from now on.
-func (c *controller) comingBack(pluginID string) ([]returning, []string, time.Duration) {
+// generation is the process that starts.
+func (c *controller) comingBack(pluginID string, generation *pluginState) ([]returning, []string, time.Duration) {
 	c.comebacks.mu.Lock()
 	defer c.comebacks.mu.Unlock()
 	noted := c.comebacks.plugins[pluginID]
+	if noted != nil {
+		generation.follows = noted.died
+	}
 	if noted == nil || len(noted.on) == 0 {
 		return nil, nil, 0
 	}
@@ -294,8 +298,9 @@ func (c *controller) bringBack(pluginID string, generation *pluginState, back []
 		return // The plugin ended meanwhile: what it is owed stays owed.
 	}
 	c.comebacks.mu.Lock()
-	if noted := c.comebacks.plugins[pluginID]; noted != nil {
-		noted.afterDeath = false // The plugin is up: its next end can be another.
+	// The plugin is up: its next end can be another. A death noted since it began is this one's, and keeps its pause.
+	if noted := c.comebacks.plugins[pluginID]; noted != nil && noted.died.Equal(generation.follows) {
+		noted.afterDeath = false
 	}
 	c.comebacks.mu.Unlock()
 	back = slices.DeleteFunc(back, func(one returning) bool {
@@ -370,9 +375,16 @@ func (c *controller) holdStopped(pluginID string, generation *pluginState, conne
 			c.ReleaseConnection(pluginID, id)
 			continue
 		}
+		// Under the lock that a stop takes the generation under: a plugin that replaced it hears nothing of the hold.
 		c.pluginsMu.RLock()
-		name := c.keepStartFailure(pluginID, id, failure)
+		isCurrent, name := c.plugins[pluginID] == generation && generation.ctx.Err() == nil, ""
+		if isCurrent {
+			name = c.keepStartFailure(pluginID, id, failure)
+		}
 		c.pluginsMu.RUnlock()
+		if !isCurrent {
+			return
+		}
 		c.emitHeld(heldConnection{pluginID, id}, true)
 		c.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID: pluginID, ConnectionID: id, Status: string(types.ConnectionStatusFailed), Name: name, Error: failure, Since: nil,

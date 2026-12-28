@@ -79,19 +79,29 @@ func activePortForwards(controller interface {
 }
 
 // EndsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, those
-// of a plugin where no connection is named, and for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
-// quit asks about those.
-func EndsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
+// of a plugin where no connection is named, and for a quit, which names neither plugin nor connection, all of them and the questions that are
+// open. onlyRunning says that this system's quit asks only where something runs, as macOS does: a shell at its prompt and an open question are
+// no reason to.
+func EndsWith(
+	terminals interface {
+		CountSessions(string, string) int
+		CountBusySessions() int
+	},
+	forwards interface{ CountSessions(string, string) int }, questions func() int, onlyRunning bool,
+) func(string, string) actions.AlsoEnds {
 	return func(plugin, connection string) actions.AlsoEnds {
 		quit := plugin == "" && connection == ""
-		if quit && !quitAsks {
-			return nil
+		var shells int
+		if quit && onlyRunning {
+			shells = terminals.CountBusySessions()
+		} else {
+			shells = terminals.CountSessions(plugin, connection)
 		}
 		ends := actions.AlsoEnds{
-			{Noun: "terminal", Count: terminals.CountSessions(plugin, connection)},
+			{Noun: "terminal", Count: shells},
 			{Noun: "port forward", Count: forwards.CountSessions(plugin, connection)},
 		}
-		if quit {
+		if quit && !onlyRunning {
 			ends = append(ends, actions.AlsoEnd{Noun: "open question", Count: questions()})
 		}
 		return ends

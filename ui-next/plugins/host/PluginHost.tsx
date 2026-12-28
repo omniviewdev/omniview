@@ -125,6 +125,7 @@ import {
   navigationOrigin,
   sameRoute,
   sameView,
+  staleOrigin,
   type ExtensionViewRoute,
   type Face,
   type History,
@@ -4340,6 +4341,7 @@ function Coming({ label }: { readonly label: string }) {
     <LoadingRegion label={label} />
   ) : (
     <EmptyState
+      busy
       icon="unplug"
       title={signIn.title}
       hint={signIn.hint}
@@ -5710,6 +5712,14 @@ export function PluginHost({
     hostConnections?.store.getSnapshot ?? ABSENT.getSnapshot,
   );
   const ordinaryLink = link.kind === undefined ? link : undefined;
+  // Ends the wait of the press whose plugin's list has not come (`whenListed`), and keeps what ends the next one's.
+  const [replaceWait] = useState(() => {
+    let end: (() => void) | undefined;
+    return (next?: () => void): void => {
+      end?.();
+      end = next;
+    };
+  });
   const linkKey =
     link.kind === 'extension-view'
       ? addressOf(link)
@@ -6401,21 +6411,27 @@ export function PluginHost({
 
   // An open that names no connection waits for the list of connections when it has not come back (rule R4): the plugin is never opened on a connection nobody chose, and a press that comes first is answered when the list is known. A plugin that
   // declares a landing (KL2) opens it with no list: the landing is what it opens, and says itself that it is reading the connections.
+  // One press waits at a time: a later one takes its place, and one whose person has gone elsewhere meanwhile is dropped.
   const whenListed = (plugin: string, run: () => void): void => {
     const store = hostConnections?.store;
     const isListed = (state: ConnectionsState): boolean =>
       state.loaded && !isReading(state, plugin);
+    replaceWait();
     if (store === undefined || isListed(store.getSnapshot()) || hasLanding(entries, plugin)) {
       run();
       return;
     }
 
+    const origin = navigationOrigin(tabs.getSnapshot());
     const stop = store.subscribe(() => {
       if (isListed(store.getSnapshot())) {
         stop();
-        run();
+        if (!staleOrigin(tabs.getSnapshot(), origin)) {
+          run();
+        }
       }
     });
+    replaceWait(stop);
   };
 
   const newTab =
