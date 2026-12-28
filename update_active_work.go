@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
+	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
@@ -42,11 +43,11 @@ func unconfirmedWork(what string, err error) []ActiveWork {
 	return []ActiveWork{{Kind: activeWorkUnknown, Description: fmt.Sprintf("Omniview could not confirm that no %s are running: %v", what, err)}}
 }
 
-func activeTerminals(controller interface{ RunningTerminals() []string }) []ActiveWork {
-	names := controller.RunningTerminals()
-	work := make([]ActiveWork, 0, len(names))
-	for _, name := range names {
-		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + name})
+func activeTerminals(controller interface{ RunningTerminals() []terminal.Named }) []ActiveWork {
+	terminals := controller.RunningTerminals()
+	work := make([]ActiveWork, 0, len(terminals))
+	for _, running := range terminals {
+		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + running.Name, id: running.ID})
 	}
 	return work
 }
@@ -72,13 +73,13 @@ func activePortForwards(controller interface {
 	}
 	work := make([]ActiveWork, 0, len(sessions))
 	for _, session := range sessions {
-		work = append(work, ActiveWork{Kind: activeWorkPortForward, Description: fmt.Sprintf("Port forward: localhost:%d → %d", session.LocalPort, session.RemotePort)})
+		work = append(work, ActiveWork{Kind: activeWorkPortForward, Description: fmt.Sprintf("Port forward: localhost:%d → %d", session.LocalPort, session.RemotePort), id: session.ID})
 	}
 	return work
 }
 
-// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, and
-// for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
+// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, those
+// of a plugin where no connection is named, and for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
 // quit asks about those.
 func endsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
 	return func(plugin, connection string) actions.AlsoEnds {
@@ -118,6 +119,21 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 		}
 	}
 	return work
+}
+
+// moreWork says whether there is work that a list did not name: a terminal or port forward that was not on it, or more of another kind.
+func moreWork(listed, now []ActiveWork) bool {
+	named := make(map[[2]string]int)
+	for _, work := range listed {
+		named[[2]string{work.Kind, work.id}]++
+	}
+	for _, work := range now {
+		which := [2]string{work.Kind, work.id}
+		if named[which]--; named[which] < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // namedIn is what a list of active work names of what a quit ends beside its operations: the terminals and port forwards.

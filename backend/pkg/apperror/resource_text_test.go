@@ -201,3 +201,14 @@ func TestAProviderCannotSayThatTheHostCouldNotAskWithAnAppError(t *testing.T) {
 		t.Fatalf("published %q: %q %q", got.Code, got.Title, got.Detail)
 	}
 }
+
+// The host says itself what an end that nobody could be asked about would have ended.
+func TestTheHostSaysWhatAnUnaskedEndWouldHaveEnded(t *testing.T) {
+	got := ForResource(ConfirmationUnavailableOver("1 terminal, 2 port forwards"), "request-1")
+	if want := "The question could not be shown, so nothing was done: it would have ended 1 terminal, 2 port forwards."; got.Code != CodeConfirmationUnavailable || got.Detail != want {
+		t.Fatalf("published %q: %q", got.Code, got.Detail)
+	}
+	if got = ForResource(ConfirmationUnavailable(), "request-1"); got.Detail != "The question could not be shown." {
+		t.Fatalf("published %q", got.Detail)
+	}
+}

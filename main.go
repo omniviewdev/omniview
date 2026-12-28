@@ -1970,6 +1970,9 @@ func main() {
 			PrepareRestart:  endings.PrepareRestart,
 			RaiseQuestion:   endings.Raise,
 			AlsoEnds: func(id, connection string) string {
+				if connection == "" {
+					return endings.NameForUninstall(id).String() // What goes on without the app is not said to end.
+				}
 				return append(endings.AlsoEnds(id, connection), actions.AlsoEnd{Noun: "running action", Count: endings.GoesOn(id, connection)}).String()
 			},
 		}),
@@ -1989,7 +1992,7 @@ func main() {
 		application.NewService(&pluginlogsv2.ServiceWrapper{Ctrl: logsV2Controller, Realm: resourceUIRealm}),
 		application.NewService(&pluginmetric.ServiceWrapper{Ctrl: metricController, Realm: resourceUIRealm}),
 		application.NewService(&data.ServiceWrapper{Ctrl: dataController}),
-		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager}),
+		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager, PrepareEnd: endings.PreparePlugin}),
 		// Follows the plugin and dev server events from before the bootstrap loads the plugins.
 		application.NewService(&devtools.ServiceWrapper{Service: devTools}),
 		// 2. Bootstrap — attaches live settings effects and loads plugins.

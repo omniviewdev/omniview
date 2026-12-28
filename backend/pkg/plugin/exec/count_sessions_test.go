@@ -3,7 +3,9 @@
 package exec
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -25,12 +27,34 @@ func TestTheTerminalsThatRunAreCountedAndNamed(t *testing.T) {
 	attachment := s.launch()
 
 	require.Equal(t, 2, s.ctrl.CountSessions("", ""))
-	require.Equal(t, []string{local.Shell.Name, "shell in object"}, s.ctrl.RunningTerminals())
+	require.Eventually(t, func() bool {
+		return slices.Equal([]terminal.Named{{ID: local.ID, Name: local.Shell.Name + " (running sleep)"}, {ID: s.id, Name: "shell in object (a) on North"}}, s.ctrl.RunningTerminals())
+	}, 5*time.Second, 10*time.Millisecond, "each is told from the others: it says %v", s.ctrl.RunningTerminals())
 	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, fixtureConnection), "a disconnect ends the shell inside the resource, and not this machine's")
 	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, "another"))
+	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, ""), "the end of a plugin ends its shells on every connection")
+	require.Zero(t, s.ctrl.CountSessions("another-plugin", ""))
 
 	require.NoError(t, s.w.CloseChannelTerminal(local.Cap))
 	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, attachment.Attachment))
 	require.Zero(t, s.ctrl.CountSessions("", ""))
 	require.Empty(t, s.ctrl.RunningTerminals())
+}
+
+// Of the values a shell is launched with, a person reads the one that the plugin names its targets by. An id or a count beside it says nothing to
+// them, and a plugin that names none has nothing to show.
+func TestAShellIsNamedByTheTargetsLabelAndNoOtherValue(t *testing.T) {
+	params := map[string]string{"container": "web", "containerID": "containerd://acc1a3b2aa23", "containerRestart": "0"}
+	for label, name := range map[string]string{"container": "shell in object (web) on North", "": "shell in object on North"} {
+		s := newShellTest(t)
+		handler := s.ctrl.handlerMap[fixturePlugin]["thing"]
+		handler.TargetBuilder.LabelSelector = label
+		handler.TargetBuilder.Selectors = map[string]string{"container": "$.name", "containerID": "$.containerID", "containerRestart": "$.restartCount"}
+		s.ctrl.handlerMap[fixturePlugin]["thing"] = handler
+
+		_, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(params))
+
+		require.NoError(t, err)
+		require.Equal(t, []terminal.Named{{ID: s.id, Name: name}}, s.ctrl.RunningTerminals())
+	}
 }
