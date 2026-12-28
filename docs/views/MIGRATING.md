@@ -661,7 +661,7 @@ Changed:
 
 Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the view cut: the fields that its reader named. One that the body lacks is one that the object lacks, unless the source did not read it, which `coverage.projectedFrom` and `coverage.paths` say as for a whole record. The conditions of an action are judged by it, so an action that needs `spec.paused` to be absent is offered on a row of a list that names `/spec/paused`.
 
-What a plugin changes: nothing. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
+What a plugin changes: nothing, as long as it uses no `*`. A plugin that does sets `min_ide_version` to 0.37.1, the first release that knows it: Omniview 0.37.0 takes the `*` for the name of a member, finds none, and leaves the whole list out of the body without an error, so a Pod would look as if it had no containers. The contract check cannot see this, because the `*` is text inside a pointer. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
 
 Why: 300 Pods are 1.7 MiB whole, and 0.5 MiB as the fields that their list shows, filters and searches.
 
