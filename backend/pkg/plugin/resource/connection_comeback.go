@@ -435,13 +435,13 @@ func (c *controller) keepRefusal(pluginID, connectionID string, refusal *apperro
 			connection = listed
 		}
 	}
+	if c.startFailures[pluginID][connectionID] != nil {
+		c.startFailures[pluginID][connectionID] = refusal // The failure of an earlier start would speak for the connection.
+	}
 	c.keepRefusedLocked(pluginID, connection, refusal)
 }
 
 func (c *controller) keepRefusedLocked(pluginID string, connection types.Connection, refusal *apperror.AppError) {
-	if c.startFailures[pluginID][connection.ID] != nil {
-		c.startFailures[pluginID][connection.ID] = refusal // The failure of an earlier start would speak for the connection.
-	}
 	kept := c.refusedLogins[pluginID]
 	if _, known := kept[connection.ID]; !known && len(kept) >= maxRefusedLogins {
 		return

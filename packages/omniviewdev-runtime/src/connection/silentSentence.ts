@@ -17,7 +17,7 @@ export function sinceText(since: number): string {
 }
 
 /** The host's sentences for a class alone, which say nothing that the sentence of a silent server does not; and that sentence itself, as a plugin's check says it. A text of more than one sentence says more. */
-const SAYS_NO_MORE = /^(?!.*\.\s).*(?:not answer|too long to answer)(?: since [^.]*)?\.?$/;
+const SAYS_NO_MORE = /^(?!.*\.\s).*(?:not answer|too long to answer)(?: in time| since [^.]*)?\.?$/;
 
 /**
  * What a window says of a connection whose server does not answer: by its name, where what says it does not show the name itself, and since when the host found that out. `cause` is what the failure itself said, which

@@ -3,6 +3,8 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -391,6 +393,73 @@ func TestStartOverIsTheNextStartForAllThatWait(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// waitingLogins are the logins of a plugin's starts, each of which waits for a person. givesUp has the first one end by itself.
+type waitingLogins struct {
+	signedIn     chan struct{}
+	begun, ended atomic.Int32
+	givesUp      bool
+}
+
+func (l *waitingLogins) start(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+	if l.begun.Add(1) == 1 && l.givesUp {
+		l.ended.Add(1)
+		return types.ConnectionStatus{}, resource.NewError("CONFLICT", "")
+	}
+	select {
+	case <-l.signedIn:
+		return answeredBy("1"), nil
+	case <-ctx.Done():
+		l.ended.Add(1)
+		return types.ConnectionStatus{}, ctx.Err()
+	}
+}
+
+// A person closes the page of the login once more, and once more after that: each press of Start over ends the login that waits, and begins
+// another, whichever start waits for it.
+func TestStartOverWorksEachTime(t *testing.T) {
+	background := context.Background()
+	for name, first := range map[string]func(*ServiceWrapper){
+		"after a page's start":  func(w *ServiceWrapper) { _, _ = w.StartConnection(background, "p1", "a") },
+		"after a press":         func(w *ServiceWrapper) { _, _ = w.ConnectConnection(background, "p1", "a") },
+		"after a first of them": func(w *ServiceWrapper) { _, _ = w.StartOverConnection(background, "p1", "a") },
+	} {
+		for _, gaveUp := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, gave up before: %t", name, gaveUp), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctrl, _, plugin := newClientNaming(t)
+					ctrl.connsMu.Lock()
+					ctrl.connections["p1"] = []types.Connection{{ID: "a"}}
+					ctrl.connsMu.Unlock()
+					wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+					plugin.running = types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}
+					logins := &waitingLogins{signedIn: make(chan struct{}), givesUp: gaveUp}
+					plugin.StartConnectionFunc = logins.start
+					if gaveUp {
+						_, _ = wrapper.ConnectConnection(background, "p1", "a")
+					}
+					go first(wrapper)
+					time.Sleep(time.Minute)
+					var last chan error
+					for range 3 {
+						before := logins.begun.Load()
+						answered := make(chan error, 1)
+						last = answered
+						go func() {
+							_, err := wrapper.StartOverConnection(background, "p1", "a")
+							answered <- err
+						}()
+						time.Sleep(time.Minute)
+						require.Equal(t, before+1, logins.begun.Load(), "no other login was begun")
+						require.Equal(t, before, logins.ended.Load(), "the login before still runs")
+					}
+					close(logins.signedIn)
+					require.NoError(t, <-last)
+				})
+			})
+		}
 	}
 }
 

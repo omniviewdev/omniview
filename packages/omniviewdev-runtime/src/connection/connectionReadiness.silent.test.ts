@@ -96,6 +96,7 @@ describe('a connection whose server stops answering', () => {
 
     expect(said('The proxy took too long to answer. Check the proxy settings.')).toBe('dead-east does not answer. The proxy took too long to answer. Check the proxy settings.');
     expect(said('The server took too long to answer.')).toBe('dead-east does not answer.');
+    expect(said('The server did not answer in time.')).toBe('dead-east does not answer.');
     expect(said('east.example.com does not answer.')).toBe('dead-east does not answer.');
   });
 

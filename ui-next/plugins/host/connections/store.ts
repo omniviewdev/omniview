@@ -186,7 +186,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
-  /** By connection, the start that took the place of the one under way (`finish`). */
+  /** By connection, the last start that took the place of the one under way: it is the answer to all that wait (`finish`). */
   const takeovers = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
   const unasked = new Set<string>();
@@ -465,16 +465,18 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     let isPress = how !== 'unasked';
     do {
       const first: ConnectOutcome = await runs;
-      outcome = isPress && !takeovers.has(id) && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
+      outcome = isPress && (takeovers.get(id) ?? runs) === runs && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
       // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
       version += 1;
       before = lists;
       await refresh();
-      // A person started over meanwhile: the host ended this start for that one, which is the answer to all that wait.
-      runs = takeovers.get(id);
-      takeovers.delete(id);
+      // A person started over meanwhile: the host ended this start for that one.
+      const next: Promise<ConnectOutcome> | undefined = takeovers.get(id);
+      runs = next === runs ? undefined : next;
       isPress = true;
     } while (runs !== undefined);
+
+    takeovers.delete(id);
 
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
@@ -506,7 +508,10 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
           return outcome;
         });
         takeovers.set(id, next);
-        return next;
+        // A press began it, and is nobody's to wait out.
+        unasked.delete(id);
+        quiet.delete(id);
+        return running;
       }
 
       if (how === 'unasked' || !unasked.has(id)) {

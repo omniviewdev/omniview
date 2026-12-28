@@ -143,10 +143,9 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 	defer func() {
 		s.signIns.mu.Lock()
 		defer s.signIns.mu.Unlock()
-		if stopped {
-			s.signIns.made[key]++
+		if !stopped {
+			delete(s.signIns.open, key)
 		}
-		delete(s.signIns.open, key)
 		close(run.done)
 	}()
 	release := func() {}
@@ -184,5 +183,10 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 		return
 	}
 	stopped = true
+	// Only its stop is shared: a Start over during the login that begins now ends that one too, and begins another.
+	s.signIns.mu.Lock()
+	s.signIns.made[key]++
+	delete(s.signIns.open, key)
+	s.signIns.mu.Unlock()
 	run.status, run.err = s.Ctrl.StartConnection(ctx, key.plugin, key.connection)
 }
