@@ -10,7 +10,14 @@ UI code is linted by Oxlint only. Silence a rule with `oxlint-disable-next-line`
 
 ### Linting a plugin
 
-A plugin lints with the host's rules, which `@omniviewdev/vite-plugin` publishes. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later, add `.oxlintrc.json` beside the plugin's `tsconfig.json`, and set `"lint": "oxlint src"`:
+`@omniviewdev/vite-plugin` publishes two Oxlint configs. A plugin may look like the host; it need not.
+
+| File | Holds |
+|---|---|
+| `oxlint.json` | Rules that find bugs, for every plugin: type-aware TypeScript, React hooks and React Compiler, the view guards (native select controls, background fetches that replace readable content), and a ban on the retired `@omniviewdev` UI libraries and on deep imports of the kit. |
+| `oxlint-strict.json` | The host's house style on top, if you want it: `curly`, `type` over `interface`, array, member and parameter style, naming and member order, and the like. |
+
+Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later, add `.oxlintrc.json` beside the plugin's `tsconfig.json`, and set `"lint": "oxlint src"`:
 
 ```json
 {
@@ -19,8 +26,12 @@ A plugin lints with the host's rules, which `@omniviewdev/vite-plugin` publishes
 }
 ```
 
-`extends` takes a file path, not the package name. It merges the config's rules, overrides, JS plugins and type-aware options. It does not merge `categories` or `ignorePatterns`: without `categories` Oxlint adds its own default set, and build output is skipped only if `.gitignore` or your `ignorePatterns` names it.
+For the house style, add `"./node_modules/@omniviewdev/vite-plugin/oxlint-strict.json"` as a second entry of `extends`.
 
-The config holds type-aware TypeScript rules, the React hook and React Compiler rules, the view guards (native select controls, and background fetches that replace readable content) and a ban on the previous UI libraries and on deep imports of the kit. Tests and stories are left out of the React and view rules.
+`extends` takes a file path, not the package name. It merges rules, overrides, JS plugins and type-aware options; where two files name a rule, the later one wins. It does not merge `categories` or `ignorePatterns`: without `categories` Oxlint adds its own default set, and build output is skipped only if `.gitignore` or your `ignorePatterns` names it.
 
-To set a rule off or change it, name it under `rules`. A rule named there replaces the published options: a plugin that adds its own `no-restricted-imports` repeats the two published bans. Turn a rule off for tests under `overrides`.
+Naming a rule under your own `rules` replaces the whole published entry, options included, also when you give only `"warn"` or `"error"`: repeat the options. A plugin that adds its own `no-restricted-imports` repeats the two published bans.
+
+The host's layout, WebKit and kit guards are not published: they hold the host's own tree.
+
+Keep component-specific continuity tests with the consuming UI.
