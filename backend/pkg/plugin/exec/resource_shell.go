@@ -154,6 +154,12 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if err != nil {
 		return nil, err
 	}
+	// Asked after closes was read, so that a move that is found after this question is seen by reserveShell.
+	if c.moved != nil {
+		if words := c.moved(plugin, route.Connection); words != "" {
+			return nil, resourcev2.NewError("CONFLICT", words)
+		}
+	}
 	pc := c.getConnectedCtx(admitted, plugin, route.Connection)
 	if pc == nil {
 		return nil, shellUnavailable()
