@@ -458,7 +458,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
 
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
-  const finish = async (plugin: string, key: string, id: string, how: How): Promise<ConnectOutcome> => {
+  const finish = async (plugin: string, key: string, id: string, how: How, prior: ReturnType<typeof rowOf>): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
     let before: number;
     let runs: Promise<ConnectOutcome> | undefined = ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
@@ -484,15 +484,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       publish();
     }
 
-    // The list may still hold the failure of the attempt before, which is not how a start that a person took back ended.
-    if (outcome.status === 'failed' && outcome.cancelled === true) {
-      return outcome;
-    }
-
     // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
     // A read that did not land left the rows of before the start, which say nothing of how it ended.
     const row = lists > before ? rowOf(plugin, key) : undefined;
-    return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
+    // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
+    const isOld = outcome.status === 'failed' && outcome.cancelled === true && row?.state === prior?.state && row?.reason === prior?.reason;
+    return row?.reason === undefined || isOld ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');
@@ -525,7 +522,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
       quiet.delete(id);
       publish();
-      return running.then(async () => begin(plugin, key, how));
+      // A person who cancelled that start cancelled the press that waited behind it too.
+      return running.then(async (outcome) => (outcome.status === 'failed' && outcome.cancelled === true ? outcome : begin(plugin, key, how)));
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
@@ -547,7 +545,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     // Marked, started and registered before anything is told to anyone, so that nobody who hears the mark can start it twice.
     marks.add(id);
-    const attempt = finish(plugin, key, id, how === 'over' && (entry === undefined || loginActOf(entry) !== 'Start over') ? 'press' : how);
+    const attempt = finish(plugin, key, id, how === 'over' && (entry === undefined || loginActOf(entry) !== 'Start over') ? 'press' : how, entry);
     attempts.set(id, attempt);
     if (how === 'unasked') {
       unasked.add(id);

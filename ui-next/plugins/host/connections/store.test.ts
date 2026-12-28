@@ -1282,6 +1282,22 @@ describe('a start that no person pressed for', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connecting');
   });
 
+  it('is not started again by a press that waited behind it, where a person cancelled it', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    const pressed = watch(world.store.connect('acme', 'main'));
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(0);
+    expect(pressed.value()).toMatchObject({ status: 'failed', cancelled: true });
+    expect(stateOf(world, 'acme', 'main')).toBe('disconnected');
+  });
+
   it('starts nothing on a host that has no plain start', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
@@ -1367,6 +1383,19 @@ describe('a start that needs a sign-in', () => {
     await flush();
 
     expect(outcome.value()).toMatchObject({ status: 'failed', cancelled: true });
+  });
+
+  it('says the failure where a cancelled start left the row a new one: the plugin\'s own cancel, or another window that started over and failed', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    world.starts[0].reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', BROKEN)] });
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'failed', state: expect.any(String), reason: 'The plugin could not open it.' });
   });
 
   it('is not asked of a host that offers no sign-in', async () => {
