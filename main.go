@@ -385,44 +385,9 @@ func main() {
 	shellenv.RememberLaunchEnvironment()
 	// The runtime_ready startup phase: the loader, Go's runtime and every package init are behind us (plans/06 section 2.3).
 	hostperf.Mark(hostperf.MainEntry)
-	// The consent child must never enter desktop or server startup.
-	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
-		os.Exit(exit)
-	}
-	// A picture of a stranger is drawn in a process of its own, which must never start the application.
-	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
-		os.Exit(exit)
-	}
-	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (internal/hostcli/telemetry_catalog.go).
-	if handled, exit := hostcli.TelemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(exit)
-	}
-	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (internal/hostcli/telemetry_sent.go).
-	if handled, exit := hostcli.TelemetrySent(os.Args[1:], os.Stdout, os.Stderr, hostcli.ProfileStateRoot); handled {
-		os.Exit(exit)
-	}
-	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (internal/hostcli/diagnostics_bundle.go).
-	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(exit)
-	}
-	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (backend/pkg/graphhistory/history_selfcheck.go).
-	if graphhistory.SelfCheck(os.Getenv, os.Stdout) {
+	perfControls, ended := runEarlyModes()
+	if ended {
 		return
-	}
-	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
-	perfemulate.LimitHost()
-	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
-	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
-	perfControls, err := instance.ConsumeWKPerfEnvironment()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
-		os.Exit(1)
-	}
-	// The swap helper of a channel switch starts the other channel's app with its own environment.
-	instance.LeaveProfileInSwapHelper()
-	updater.HandleHelperMode()
-	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
-		os.Exit(exit)
 	}
 	perf, err := wkperf.Start(perfControls.TracePath, perfControls.ReadyPath)
 	if err != nil {
@@ -2311,6 +2276,52 @@ func main() {
 	perf.Mark("host.wails.run.return")
 	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
 	atQuitEnd.Run()
+}
+
+// runEarlyModes answers the runs that end before the app starts, in the order in which they must be asked, and takes the profiling controls out
+// of the environment. True says that the run is over and main returns.
+func runEarlyModes() (instance.WKPerfControls, bool) {
+	// The consent child must never enter desktop or server startup.
+	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
+		os.Exit(exit)
+	}
+	// A picture of a stranger is drawn in a process of its own, which must never start the application.
+	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
+		os.Exit(exit)
+	}
+	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (internal/hostcli/telemetry_catalog.go).
+	if handled, exit := hostcli.TelemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
+		os.Exit(exit)
+	}
+	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (internal/hostcli/telemetry_sent.go).
+	if handled, exit := hostcli.TelemetrySent(os.Args[1:], os.Stdout, os.Stderr, hostcli.ProfileStateRoot); handled {
+		os.Exit(exit)
+	}
+	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (internal/hostcli/diagnostics_bundle.go).
+	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
+		os.Exit(exit)
+	}
+	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (backend/pkg/graphhistory/history_selfcheck.go).
+	if graphhistory.SelfCheck(os.Getenv, os.Stdout) {
+		var none instance.WKPerfControls
+		return none, true
+	}
+	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
+	perfemulate.LimitHost()
+	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
+	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
+	perfControls, err := instance.ConsumeWKPerfEnvironment()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
+		os.Exit(1)
+	}
+	// The swap helper of a channel switch starts the other channel's app with its own environment.
+	instance.LeaveProfileInSwapHelper()
+	updater.HandleHelperMode()
+	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
+		os.Exit(exit)
+	}
+	return perfControls, false
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
