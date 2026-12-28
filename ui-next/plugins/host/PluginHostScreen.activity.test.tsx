@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../shell/panel/activity';
-import { activityConditions } from './conditions';
+import { activityConditions } from './panel/conditions';
 import { PluginHostScreen } from './PluginHostScreen';
 
 // What the screen's tap hands the feed of the Problems and Operations tools (`ActivityTap`): the records the runtime's activity provider holds AND its `unavailable`, the sentence for why it cannot observe the host's activity service

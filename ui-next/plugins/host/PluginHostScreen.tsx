@@ -43,7 +43,7 @@ import { PluginStore } from './pluginStore';
 import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
-import type { PortForwardNetwork } from './portForward';
+import type { PortForwardNetwork } from './panel/portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './window/railLayout';
 import { observedResourceTransport, startEstateInventory } from './palette/resourceSearch';
 import { useHashLink } from './route';

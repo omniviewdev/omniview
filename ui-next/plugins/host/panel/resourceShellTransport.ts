@@ -1,6 +1,6 @@
 import { Call } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { ResourceShellFrame, ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
+import type { ResourceShellFrame, ResourceShellTransport } from '../../../shell/panel/terminal/resourceShellFeed';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper';
 async function receive<T>(method: 'ReadResourceShell' | 'CheckResourceShell', signal: AbortSignal, ...args: string[]): Promise<T> {

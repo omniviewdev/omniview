@@ -1,14 +1,14 @@
 import { useConnectionFindings, type ConnectionFindingsOfV1, type ConnectionFindingsV1, type FindingsHostV1 } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CoverageRow } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { CoverageRow } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 // The reader is a chunk of its own. Loaded here, its first load is not part of the first test's time.
-import './checks/connectionFindings';
-import { fakeFindingService, hostError } from './checks/testing';
+import '../checks/connectionFindings';
+import { fakeFindingService, hostError } from '../checks/testing';
 import { pageFindingsOf } from './findingsHost';
-import { createHostProblems } from './problems/store';
-import { fakeProblemsService } from './problems/testing';
+import { createHostProblems } from '../problems/store';
+import { fakeProblemsService } from '../problems/testing';
 
 // `ctx.findings.connection` read with `useConnectionFindings`, over a host that holds what a test says. The plugin is `alpha`; `fixture/check` is one of its checks.
 

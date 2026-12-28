@@ -1,14 +1,14 @@
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
-import { createPanelStore, LIMITS, restorePanel } from '../../shell/core/panel';
-import type { ResourceShellFrame, ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
-import { createTerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
-import { TERMINAL_TOOL } from '../../shell/panel/terminal/tool';
+import { CollectionRootSource } from '../../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
+import { createPanelStore, LIMITS, restorePanel } from '../../../shell/core/panel';
+import type { ResourceShellFrame, ResourceShellTransport } from '../../../shell/panel/terminal/resourceShellFeed';
+import { createTerminalSessions } from '../../../shell/panel/terminal/TerminalSessions';
+import { TERMINAL_TOOL } from '../../../shell/panel/terminal/tool';
 import type { DetailPageV1, ResourceShellRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { acme } from '../testing';
-import type { ConnectionsState } from './connections/store';
-import { pluginSource } from './homeTesting';
+import { acme } from '../../testing';
+import type { ConnectionsState } from '../connections/store';
+import { pluginSource } from '../homeTesting';
 import { createResourceShells } from './resourceShells';
 
 // What a resource shell's tab is called. Before `title` the host named it by the resource's id, so two shells of one resource that are in two places of it (two workers of one item) were two tabs of one name, told apart

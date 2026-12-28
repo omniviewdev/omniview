@@ -12,7 +12,7 @@ import type { ExtensionAuthority, ExtensionSource } from './extensions/extension
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
-import type { PortForwardNetwork } from './portForward';
+import type { PortForwardNetwork } from './panel/portForward';
 import type { RailControls } from './window/railLayout';
 import type { WindowScopes } from './window/windowScopes';
 

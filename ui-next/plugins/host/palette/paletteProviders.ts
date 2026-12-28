@@ -2,7 +2,7 @@ import type { PaletteAnswer, PaletteCandidate, PaletteCommandOutcome, PaletteSco
 import { PALETTE_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
 import { admitRows, oneLine, type AdmittedRow, type RowRules } from '../../contract/paletteRows';
 import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { routeInputOf } from '../panel';
+import { routeInputOf } from '../panel/panel';
 import type { PluginEntry } from '../pluginStore';
 
 // What a plugin's palette becomes in the host (contract/v1.ts, `palette`; the model is ui-next/shell/core/palette). The plugin declares providers and commands as data and functions; the host makes of each provider a
