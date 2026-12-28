@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The length of testdata/root_go_files.txt. It is only lowered.
+// The length of testdata/root_go_files.txt. Lower it with every removed line; never raise it.
 const maxRootGoFiles = 142
 
 // The root is `package main`: the composition of the host, not a place for features. testdata/root_go_files.txt lists the files that are
@@ -20,8 +20,8 @@ func TestNoNewGoFilesInTheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed := strings.Fields(string(listed))
-	if len(allowed) > maxRootGoFiles {
-		t.Errorf("root_go_files.txt has %d lines, at most %d are allowed. Do not add to it.", len(allowed), maxRootGoFiles)
+	if len(allowed) != maxRootGoFiles {
+		t.Errorf("root_go_files.txt has %d lines and maxRootGoFiles is %d. After a removal, lower the constant; never add a line.", len(allowed), maxRootGoFiles)
 	}
 	matches, err := filepath.Glob(filepath.Join("..", "..", "*.go"))
 	if err != nil {

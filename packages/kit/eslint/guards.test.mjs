@@ -164,9 +164,9 @@ describe('the shell and the page are below the plugin host', () => {
     expect(await rulesFired(code, 'ui-next/graph/Probe.tsx')).toEqual([]);
   });
 
-  it('lists no file that has stopped importing it, and no more files than it did', async () => {
-    // The length of hostImporters.cjs. It is only lowered.
-    expect(hostImporters.length).toBeLessThanOrEqual(61);
+  it('lists no file that has stopped importing it, and exactly as many files as recorded', async () => {
+    // The length of hostImporters.cjs. Lower it with every removed line; never raise it.
+    expect(hostImporters.length, 'after a removal, lower this number; never add a line').toBe(61);
     const unexempted = eslintWith(fragment.map((block) => (block.ignores ? { ...block, ignores: block.ignores.filter((glob) => !hostImporters.includes(glob)) } : block)));
     const needless = [];
     for (const file of hostImporters) {

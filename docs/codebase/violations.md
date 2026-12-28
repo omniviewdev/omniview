@@ -9,12 +9,12 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| S1 | Feature code in the root `package main` | 142 Go files, 10,104 source lines, 115 package imports | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a maximum (142) that is only lowered | rule on |
+| S1 | Feature code in the root `package main` | 142 Go files, 10,104 source lines, 115 package imports | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (142) that is only lowered | rule on |
 | S2 | `main()` builds everything in one function | 1,918 lines | `funlen` without a suppression on `main` | open |
 | S3 | God objects: one type is the whole package | `resource.controller` 626 methods, 84 fields, 91 files; `plugin.pluginManager` 532 methods, 83 fields, 74 files | Method and field ceiling for each, lowered by every extraction | open |
 | S4 | An interface is taken, then cast to the private concrete type | 35 casts to `*controller` or `*pluginManager` | `forbidigo` or `ruleguard` on the two casts | open |
-| S5 | `backend/` and `internal/` import each other, and nothing says what belongs in which | 54 edges each way | `internal/repolayout`, `TestInternalDoesNotImportBackend`: `internal/` is below `backend/`, under every build tag and system; 20 directories listed in `testdata/internal_importing_backend.txt`, maximum only lowered | rule on |
-| S6 | `ui-next/shell` and `ui-next/plugins` import each other | 377 edges down, 92 up | `no-restricted-imports` in `packages/kit/eslint/config.cjs`; 61 files listed in `hostImporters.cjs`, maximum only lowered. Not seen: `import()`, `require`, inline `import('…').T` types, a re-export through a listed file | rule on |
+| S5 | `backend/` and `internal/` import each other, and nothing says what belongs in which | 54 edges each way | `internal/repolayout`, `TestInternalDoesNotImportBackend`: `internal/` is below `backend/`, under every build tag and system; 20 directories listed in `testdata/internal_importing_backend.txt`, a fixed length that is only lowered | rule on |
+| S6 | `ui-next/shell` and `ui-next/plugins` import each other | 377 edges down, 92 up | `no-restricted-imports` in `packages/kit/eslint/config.cjs`; 61 files listed in `hostImporters.cjs`, a fixed length that is only lowered. Not seen: `import()`, `require`, inline `import('…').T` types, a re-export through a listed file, `../plugins/testing`, unusual path spellings, `eslint-disable` | rule on |
 | S7 | Flat folders too large to scan | `plugin/resource` 628 files, `plugin` 385, `ui-next/plugins/host` 377, `internal/devworkspace` 232, `internal/mcprelay` 211 | File ceiling for each folder, only lowered | open |
 | S8 | A UI file that is a subsystem | `PluginHost.tsx` 3,941 lines; `graph/core/model.ts` 4,009 | `max-lines` on new files, listed exceptions | open |
 | S9 | Import cycle | 1 (4 files in `ui-next/graph/view`) | `import/no-cycle` in oxlint | open |
