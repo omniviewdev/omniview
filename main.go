@@ -533,6 +533,9 @@ func main() {
 		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
 		Tracer: bindingtrace.GlobalTracer,
 	}), options.Assets.Middleware)
+	if serverMode {
+		hostruntime.LimitServerAnswers(&options)
+	}
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
