@@ -81,6 +81,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/signalshost"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/update"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
@@ -247,7 +248,7 @@ func boundServiceTypes() []any {
 		(*devtools.ServiceWrapper)(nil),
 		(*bootstrap.Service)(nil),
 		(*AppService)(nil),
-		(*UpdateService)(nil),
+		(*update.UpdateService)(nil),
 		(*extensiondiagnosticshost.Service)(nil),
 		(*telemetry.TelemetryBinding)(nil),
 		(*profiling.ServiceWrapper)(nil),
@@ -1614,24 +1615,22 @@ func main() {
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
 	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
-	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
+	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
-	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
+	}, update.ActiveWorkLister(execController, logsController, networkerController, activityService, endings))
 	// macOS keeps what a quit asks about as it was: the operations and the unsaved changes.
-	endings.AlsoEnds = endsWith(execController, networkerController, openQuestions, runtime.GOOS != goosDarwin)
+	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS != "darwin")
 	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
-	second.ReplacedBy(func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() })
-	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
+	second.ReplacedBy(func() bool { return update.Replaces(updateService) || desktopQuit != nil && desktopQuit.BySystem() })
+	update.Wire(updateService, func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
-	}
-	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
-	updateService.focusMain = raiseMainWindow
+	}, func() time.Duration { return update.CheckIntervalOf(coreSettings.CategoryValues("general")) }, raiseMainWindow)
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1877,7 +1876,7 @@ func main() {
 	if desktopQuit != nil {
 		desktopQuit.Guard(endings)
 		desktopQuit.SetSteps(quit.Steps{
-			Declined: updateService.abandonRestart,
+			Declined: func() { update.AbandonRestart(updateService) },
 			Tell:     activityService.Tell,
 			// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
 			// thread, which the answers to the web views need.
@@ -2274,7 +2273,7 @@ func main() {
 			}
 		},
 		CheckForUpdates: func() {
-			if checkErr := checkForUpdatesFromMenu(updateService); checkErr != nil {
+			if checkErr := update.CheckForUpdatesFromMenu(updateService); checkErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},

@@ -493,16 +493,16 @@
     {"fqn": "main.AppService.OpenExternalURL", "decision": "deny", "reason": "opens an address in the host's browser: starts another program on the machine; the host checks the scheme, userinfo, its own servers and the length"},
     {"fqn": "main.AppService.SaveFileDialog", "decision": "deny", "reason": "opens a native save dialog on the host"},
     {"fqn": "main.AppService.WriteFileContent", "decision": "deny", "reason": "arbitrary file write on the host (os.WriteFile at a caller-chosen path)"},
-    {"fqn": "main.UpdateService.ActiveWork", "decision": "deny", "reason": "returns terminal command lines and resource names, which can hold secrets"},
-    {"fqn": "main.UpdateService.Cancel", "decision": "deny", "reason": "stops a running update check or download"},
-    {"fqn": "main.UpdateService.Check", "decision": "deny", "reason": "downloads and stages an application update"},
-    {"fqn": "main.UpdateService.Download", "decision": "deny", "reason": "downloads and stages an application update"},
-    {"fqn": "main.UpdateService.DeleteChannelData", "decision": "deny", "reason": "permanently deletes local channel profile data"},
-    {"fqn": "main.UpdateService.ListChannels", "decision": "allow", "reason": "reads channel metadata and local profile existence"},
-    {"fqn": "main.UpdateService.Restart", "decision": "deny", "reason": "restarts the host and replaces the application"},
-    {"fqn": "main.UpdateService.ShowUpdates", "decision": "deny", "reason": "moves the local main window forward and opens updates in it"},
-    {"fqn": "main.UpdateService.Status", "decision": "allow", "reason": "reads the updater's in-memory state and versions"},
-    {"fqn": "main.UpdateService.SwitchChannel", "decision": "deny", "reason": "downloads and stages an application update and may write a profile copy seed"}
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ActiveWork", "decision": "deny", "reason": "returns terminal command lines and resource names, which can hold secrets"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Cancel", "decision": "deny", "reason": "stops a running update check or download"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Check", "decision": "deny", "reason": "downloads and stages an application update"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Download", "decision": "deny", "reason": "downloads and stages an application update"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.DeleteChannelData", "decision": "deny", "reason": "permanently deletes local channel profile data"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ListChannels", "decision": "allow", "reason": "reads channel metadata and local profile existence"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Restart", "decision": "deny", "reason": "restarts the host and replaces the application"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.ShowUpdates", "decision": "deny", "reason": "moves the local main window forward and opens updates in it"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.Status", "decision": "allow", "reason": "reads the updater's in-memory state and versions"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/update.UpdateService.SwitchChannel", "decision": "deny", "reason": "downloads and stages an application update and may write a profile copy seed"}
   ],
   "runtime": [
     {
