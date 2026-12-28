@@ -13,7 +13,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer as createVite, version as viteVersion } from 'vite';
 import type { HMRPayload, ViteDevServer } from 'vite';
-import { omniviewExternals } from '../src/index';
+import { omniviewBundleV1 } from '../src/index';
 import { managedViteFeedback, readViteFeedbackAuthority } from '../src/feedback';
 
 function serverOptions(root: string, hotUpdates: EventEmitter) {
@@ -42,7 +42,7 @@ const frameworks = [
     name: 'Plugin Vite integration', major: Number(viteVersion.split('.')[0]),
     createServer(root: string, hotUpdates: EventEmitter) {
       const options = serverOptions(root, hotUpdates);
-      return createVite({ ...options, plugins: [omniviewExternals(), ...options.plugins] });
+      return createVite({ ...options, plugins: [omniviewBundleV1({ pluginId: 'fixture' }), ...options.plugins] });
     },
   },
   hostFramework(),

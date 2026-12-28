@@ -350,7 +350,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 	// its own flags, what a framework publishes). None of it is the user's.
 	added := []string{
 		"HOST_ADDED_AFTER_LAUNCH", "WAILS_ADDED_AFTER_LAUNCH", "OMNIVIEW_ADDED_AFTER_LAUNCH", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-		"TMPDIR", "OMNIVIEW_STARTUP_REPORT", "ANYTHING_ELSE_THE_HOST_SETS",
+		"TMPDIR", "OMNIVIEW_STARTUP_EXIT", "ANYTHING_ELSE_THE_HOST_SETS",
 	}
 	for _, key := range added {
 		t.Setenv(key, "set-by-the-host")

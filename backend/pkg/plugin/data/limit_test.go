@@ -10,8 +10,7 @@ import (
 )
 
 func TestCompareAndSwapRefusesAValueOverTheLimitAndSetDoesNot(t *testing.T) {
-	// The host's limit is its own safety limit, far above the 512 KiB that the runtime's pluginData refuses at (src/ui/pluginData.ts, LIMIT): the previous UI's functional updates write through
-	// CompareAndSwap and store more than that.
+	// The host's limit is its own safety limit, far above the 512 KiB that the runtime's pluginData refuses at (src/ui/pluginData.ts, LIMIT).
 	if maxValueBytes != 8*1024*1024 {
 		t.Fatalf("maxValueBytes is %d, and the host's limit is 8 MiB", maxValueBytes)
 	}
@@ -44,7 +43,7 @@ func TestCompareAndSwapRefusesAValueOverTheLimitAndSetDoesNot(t *testing.T) {
 		t.Fatalf("a value under the limit whose characters Go would escape: %v", err)
 	}
 
-	// What the previous UI writes through CompareAndSwap, over the runtime's own limit, is accepted.
+	// A value over the runtime's own limit is accepted.
 	swapped, err := c.CompareAndSwap("test", "icons", "", strings.Repeat("x", 600*1024))
 	if err != nil || !swapped {
 		t.Fatalf("a value of 600 KiB: %v, %v", swapped, err)

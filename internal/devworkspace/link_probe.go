@@ -47,7 +47,6 @@ const (
 	probeAIUI           = "@omniviewdev/ai-ui"
 	probeEditors        = "@omniviewdev/editors"
 	probeRuntime        = "@omniviewdev/runtime"
-	probeProviders      = "@omniviewdev/providers"
 	probeVitePlugin     = "@omniviewdev/vite-plugin"
 	probeVersion        = "0.0.1"
 	probeRange          = "^0.0.1"
@@ -389,7 +388,6 @@ func probeTargets() []probeTarget {
 		{probeAIUI, true, false, false, true},
 		{probeEditors, true, false, false, true},
 		{probeRuntime, false, false, false, true},
-		{probeProviders, false, true, false, false},
 		{probeVitePlugin, false, true, true, false},
 	}
 }

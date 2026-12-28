@@ -155,8 +155,8 @@ func TestWatchBindingsPropagation(t *testing.T) {
 	check([]string{backend}, closure...)
 
 	// A foreign edit to an ignored output must still stop publication.
-	shim := filepath.Join(host, "packages/omniviewdev-vite-plugin/shims/runtime.mjs")
-	require.NoError(t, os.WriteFile(shim, []byte("foreign"), 0600))
+	output := filepath.Join(host, "packages/omniviewdev-vite-plugin/dist/index.js")
+	require.NoError(t, os.WriteFile(output, []byte("foreign"), 0600))
 	before := hosts
 	require.Error(t, g.rebuildChange(ctx, []string{backend}, hooks))
 	require.Equal(t, before, hosts)

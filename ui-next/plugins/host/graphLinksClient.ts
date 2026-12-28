@@ -5,7 +5,7 @@ import type { GraphHistoryInstant } from '@omniviewdev/runtime/models';
 // The host window's ask for a connection to list the keys of its links again (`GraphQueryService.RefreshLinks`), for the Relationships section's refresh button and nothing else.
 //
 // Plugin code runs in the main window's realm and imports `@omniviewdev/runtime`, `/api`, `/runtime` and `/models`, so a call exported from any of them is a call every plugin can make. This one starts a list of a connection, which only the person's own window may
-// ask, so it is made here, in the host's own tree, and never from the runtime package or any module shared through `shared_dependencies.ts` or the Vite plugin's `SHARED_PACKAGES`. It is not an access check: the Go service admits the caller. The call is made by name, as the
+// ask, so it is made here, in the host's own tree, and never from the runtime package or any module shared through the loader's shared modules (`ui-next/plugins/loader/shared.ts`). It is not an access check: the Go service admits the caller. The call is made by name, as the
 // generated binding makes it, so that no generated class of the hub's model reaches the window.
 
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphQueryService';

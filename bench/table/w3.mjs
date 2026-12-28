@@ -1,7 +1,7 @@
 // W3 of docs/ui-next/status/1a.3.md: mount to the first row at 25, 1,025 and 5,025 rows; the bulk re-mount of a 60-row window (B1); the sort
 // by Name from a click to the next painted frame at 5,025 rows. Configs are interleaved like the matrix's: every page is fresh.
 //
-//   node bench/table/w3.mjs --engine webkit --configs s,a,r --only b1,mount,sort --rounds 15 [--dist bench/table/.dist-matrix --no-build]
+//   node bench/table/w3.mjs --engine webkit --configs s --only b1,mount,sort --rounds 15 [--dist bench/table/.dist-matrix --no-build]
 //
 //   mount  `mountToFirstRowMs`: from the render call to the macrotask after the first frame that has a mounted row with a height
 //   b1     30 jumps after 5 warm-ups, each from the scroll event that moves the window to the end of the frame that shows the new rows;
@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { ENGINES, buildPage, ensureCorpus, environment, here, load1, pageIdentity, serve, series } from './lib.mjs';
 
 const { values: args } = parseArgs({
-  options: { engine: { type: 'string' }, configs: { type: 'string', default: 's,r' }, only: { type: 'string', default: 'b1,mount,sort' }, rounds: { type: 'string', default: '15' }, pages: { type: 'string', default: '5' }, tag: { type: 'string' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false } },
+  options: { engine: { type: 'string' }, configs: { type: 'string', default: 's' }, only: { type: 'string', default: 'b1,mount,sort' }, rounds: { type: 'string', default: '15' }, pages: { type: 'string', default: '5' }, tag: { type: 'string' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false } },
 });
 const engine = args.engine;
 if (!(engine in ENGINES)) {

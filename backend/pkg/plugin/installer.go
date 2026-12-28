@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -33,25 +32,6 @@ const (
 	pluginInstallDirMode   = 0o755
 	pluginManifestFileMode = 0o644
 )
-
-// InstallInDevMode installs a plugin from a directory selected via dialog.
-func (pm *pluginManager) InstallInDevMode() (*config.PluginMeta, error) {
-	path, err := application.Get().Dialog.OpenFile().
-		CanChooseDirectories(true).
-		CanChooseFiles(false).
-		PromptForSingleSelection()
-	if err != nil {
-		return nil, err
-	}
-	if path == "" {
-		return nil, apperror.Cancelled()
-	}
-	info, err := pm.InstallDevPluginFromPath(path)
-	if info.ID == "" {
-		return nil, err
-	}
-	return &info.Metadata, err
-}
 
 // InstallDevPluginFromPath links a local source without opening a native dialog.
 // A failed build/load returns the retained, recoverable record and a non-nil

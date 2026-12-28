@@ -29,11 +29,6 @@ func controlFailure(err error) *devcontract.Error {
 
 func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	ctx, out, diagnostics := cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()
-	if strings.HasPrefix(command.operation, "extensions.") {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, command.timeout)
-		defer cancel()
-	}
 	jsonRequested, _ := cmd.Flags().GetBool("json")
 	// A command that answers for people prints no JSON on standard output, not even for a refusal.
 	human := command.answer != nil && !jsonRequested
@@ -103,11 +98,6 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 			return fail(devcontract.Fail(exitOperation, "output_failed", "cannot write unsafe-output warning"))
 		}
 	}
-	if command.includeSensitive {
-		if _, writeErr := fmt.Fprintln(diagnostics, "WARNING: --include-sensitive includes raw plugin errors and stacks in JSON stdout; plugin diagnostics may contain secrets. Store and share this output deliberately."); writeErr != nil {
-			return fail(devcontract.Fail(exitOperation, "output_failed", "cannot write sensitive-output warning"))
-		}
-	}
 	if response.Error != nil && !jsonRequested {
 		fmt.Fprintf(diagnostics, "%s: %s\n", response.Error.Code, response.Error.Message)
 	}
@@ -124,13 +114,12 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 }
 
 type controlCommand struct {
-	operation        string
-	params           any
-	workspace, root  string
-	wait             bool
-	unsafeOutput     bool
-	includeSensitive bool
-	timeout          time.Duration
+	operation       string
+	params          any
+	workspace, root string
+	wait            bool
+	unsafeOutput    bool
+	timeout         time.Duration
 	// answer, when set, prints the response for a person and returns the exit status; --json asks for the response envelope instead.
 	answer func(*cobra.Command, devcontract.Response) error
 }
@@ -141,7 +130,7 @@ func addControlCommands(root *cobra.Command, in io.Reader) {
 
 func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute func(*cobra.Command, controlCommand) error) {
 	groups := map[string]*cobra.Command{}
-	for _, name := range []string{instanceGroup, pluginGroup, settingsGroup, operationGroup, extensionsGroup, connectionGroup} {
+	for _, name := range []string{instanceGroup, pluginGroup, settingsGroup, operationGroup, connectionGroup} {
 		group := &cobra.Command{Use: name, Short: "Manage " + name}
 		root.AddCommand(group)
 		groups[name] = group
@@ -154,7 +143,6 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 		"instance.inspect", "plugin.list", "plugin.get", "plugin.uninstall", "plugin.install-archive", "plugin.install-version",
 		"plugin.dev.link", "plugin.dev.unlink", "plugin.dev.start", "plugin.dev.stop", "plugin.dev.restart", "plugin.dev.status", "plugin.dev.rebuild", "plugin.dev.logs",
 		"settings.schema", "settings.get", "settings.set", "settings.set-many", "operation.get", "operation.wait",
-		"extensions.windows", "extensions.inspect", "extensions.lookup",
 		connectionList, "connection.start", "connection.check",
 		credentialsStatus, credentialsDeclarations, credentialsList, credentialsCreate, credentialsReplace, credentialsRename, credentialsDelete,
 		credentialsBindings, credentialsBind, credentialsUnbind, credentialsReset,
@@ -167,16 +155,6 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			leaf.Use = "inspect [WORKSPACE]"
 			leaf.Long = "Inspect the authenticated instance selected by a workspace name, UUID, manifest or directory. " +
 				"The positional workspace and --workspace must agree when both are supplied."
-		}
-		if parts[0] == extensionsGroup {
-			leaf.Use = parts[len(parts)-1]
-			leaf.Short = "Read live extension registry diagnostics"
-			if operation == "extensions.lookup" {
-				leaf.Short = "Run the live supported extension context matcher"
-			}
-			if operation == "extensions.windows" {
-				leaf.Short = "List registered live extension diagnostics windows"
-			}
 		}
 		if operation == "plugin.install-archive" || operation == "plugin.install-version" {
 			leaf.Long = leaf.Short + ".\n\nManaged development profiles require independent fixed-SDK backend artifact evidence. " +
@@ -197,13 +175,8 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			jsonUsage, waitDefault = "print the JSON response envelope instead of the human answer", true
 		}
 		flags.Bool("json", false, jsonUsage)
-		if parts[0] != extensionsGroup {
-			flags.BoolVar(&command.wait, "wait", waitDefault, "wait for accepted mutation completion")
-		}
+		flags.BoolVar(&command.wait, "wait", waitDefault, "wait for accepted mutation completion")
 		flags.DurationVar(&command.timeout, "timeout", 30*time.Second, "maximum wait; timeout does not cancel mutation")
-		if parts[0] == extensionsGroup {
-			flags.Lookup("timeout").Usage = "maximum request duration (up to 30s); cancellation stops waiting for this read"
-		}
 		var prepare func([]string) error
 		switch parts[0] {
 		case connectionGroup:
@@ -212,8 +185,6 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			prepare = bindPluginControlCommand(command, flags)
 		case settingsGroup:
 			prepare = bindSettingsControlCommand(command, flags, in)
-		case extensionsGroup:
-			prepare = bindExtensionControlCommand(command, flags)
 		case operationGroup:
 			prepare = bindOperationControlCommand(command, flags)
 		case credentialsGroup:
@@ -235,9 +206,6 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 		leaf.RunE = func(cmd *cobra.Command, args []string) error {
 			if command.timeout <= 0 {
 				return controlUsage("timeout must be positive")
-			}
-			if parts[0] == extensionsGroup && command.timeout > 30*time.Second {
-				return controlUsage("extension diagnostics timeout must not exceed 30s")
 			}
 			if len(args) > 1 {
 				return controlUsage("at most one positional target is accepted")

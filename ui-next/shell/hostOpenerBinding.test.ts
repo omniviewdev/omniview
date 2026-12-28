@@ -2,12 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The providers package stands alone (it depends on the Wails runtime only), so it calls the host's opener by name: `Call.ByName('main.AppService.OpenExternalURL', address)`. Wails turns the name into
-// the id of the generated binding (FNV-32a of the name); a method renamed in Go moves the id, and a name nothing binds answers `unknown bound method name`. This pins the name to the binding.
+// A call of a bound method by name: Wails turns the name into the id of the generated binding (FNV-32a of the name); a method renamed in Go moves the id, and a name nothing binds answers `unknown bound method name`. This pins the name to the binding.
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const BINDING = readFileSync(join(ROOT, 'packages', 'omniviewdev-runtime', 'src', 'bindings', 'github.com', 'omniviewdev', 'omniview', 'appservice.ts'), 'utf8');
-const PROVIDERS_HOOKS = readFileSync(join(ROOT, 'packages', 'omniviewdev-providers', 'lib', 'portforward', 'hooks.tsx'), 'utf8');
 
 /** FNV-32a of the bound method's fully qualified name: the id Wails gives it. */
 export function wailsMethodId(name: string): number {
@@ -51,7 +49,7 @@ describe('the Credentials page\'s call by name matches the generated binding', (
   });
 });
 
-describe('the providers\' call of the host\'s opener by name matches the generated binding', () => {
+describe('the check of a call by name against the generated binding', () => {
   it('hashes a name as Wails does, and fails a renamed name or a stale id (the control of the check)', () => {
     expect(wailsMethodId('main.AppService.OpenExternalURL')).toBe(1691046826);
     expect(nameProblems('main.AppService.OpenExternalURL', BINDING)).toEqual([]);
@@ -59,11 +57,5 @@ describe('the providers\' call of the host\'s opener by name matches the generat
     expect(nameProblems('main.AppService.OpenURL', BINDING)).toHaveLength(1);
     expect(nameProblems('main.AppService.OpenExternalURL', BINDING.replace('ByID(1691046826', 'ByID(1691046827'))).toHaveLength(1);
     expect(boundNamesCalled('await Call.ByName(\'main.AppService.Renamed\', a)')).toEqual(['main.AppService.Renamed']);
-  });
-
-  it('names the host\'s opener, and only it, with the id the binding carries', () => {
-    const names = boundNamesCalled(PROVIDERS_HOOKS);
-    expect(names).toEqual(['main.AppService.OpenExternalURL']);
-    expect(names.flatMap((name) => nameProblems(name, BINDING))).toEqual([]);
   });
 });

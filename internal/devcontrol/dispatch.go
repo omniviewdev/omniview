@@ -4,7 +4,6 @@ package devcontrol
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
@@ -24,41 +23,23 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 	switch r.Operation {
 	case "connection.list", "connection.start", "connection.check":
 		return s.dispatchConnection(r)
-	case "extensions.windows", "documents.windows":
+	case "documents.windows":
 		var p EmptyParams
 		if strictParams(r.Params, &p) != nil {
 			return bad()
 		}
-		if s.adapters.Extensions == nil {
+		if s.adapters.Documents == nil {
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
-		windows, err := s.adapters.Extensions.Windows(ctx)
-		if err == nil && r.Operation == "extensions.windows" {
-			return s.result(r, nil, errNextExtensions)
-		}
+		windows, err := s.adapters.Documents.Windows(ctx)
 		return s.result(r, windows, err)
-	case "extensions.inspect", "extensions.lookup", "documents.inspect":
-		var p ExtensionParams
-		if strictParams(r.Params, &p) != nil || p.TimeoutMS < 0 || p.TimeoutMS > 30000 {
+	case "documents.inspect":
+		var p DocumentParams
+		if strictParams(r.Params, &p) != nil || p.TimeoutMS < 0 || p.TimeoutMS > 30000 ||
+			!extensiondiagnostics.ValidRequest(p.WindowName, p.Query) {
 			return bad()
 		}
-		if p.WindowName == "" && r.Operation != "documents.inspect" {
-			p.WindowName = "main"
-		}
-		operation := "snapshot"
-		switch r.Operation {
-		case "extensions.lookup":
-			operation = "lookup"
-		case "documents.inspect":
-			operation = "document"
-		}
-		if !extensiondiagnostics.ValidRequest(p.WindowName, operation, p.Options) {
-			return bad()
-		}
-		if operation != "document" {
-			return s.result(r, nil, errNextExtensions)
-		}
-		if s.adapters.Extensions == nil {
+		if s.adapters.Documents == nil {
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
 		if p.TimeoutMS == 0 {
@@ -68,24 +49,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 		defer cancel()
 		stop := context.AfterFunc(s.ctx, cancel)
 		defer stop()
-		value, err := s.adapters.Extensions.Query(queryCtx, p.WindowName, operation, p.Options)
-		if errors.Is(err, extensiondiagnostics.ErrUnavailable) {
-			// Only inspect registrations on a miss. Never derive window names
-			// or registry contents from plugin inventory or MCP windows.
-			if windows, listErr := s.adapters.Extensions.Windows(queryCtx); listErr == nil {
-				if len(windows) == 0 {
-					err = errNoExtensionWindows
-				} else {
-					err = errUnknownExtensionWindow
-					for _, window := range windows {
-						if window.WindowName == p.WindowName {
-							err = extensiondiagnostics.ErrUnavailable
-							break
-						}
-					}
-				}
-			}
-		}
+		value, err := s.adapters.Documents.Query(queryCtx, p.WindowName, p.Query)
 		return s.result(r, value, err)
 	case "instance.inspect", "plugin.list":
 		var p EmptyParams

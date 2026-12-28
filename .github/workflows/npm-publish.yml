@@ -113,7 +113,7 @@ jobs:
         env:
           PUBLISH_KIT: ${{ vars.NPM_PUBLISH_KIT }}
         run: |
-          dirs="packages/omniviewdev-providers packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
+          dirs="packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
           if [[ "$PUBLISH_KIT" == true ]]; then
             dirs="$dirs packages/kit"
           fi
@@ -131,11 +131,8 @@ jobs:
             echo "Stamped $pkg → $VERSION"
           done
 
-      # Build the kit before the runtime (the runtime's types and checks import it), and the runtime before vite-plugin so shim
-      # generation sees the current runtime exports rather than the last checked-in build.
-      - name: Build providers
-        run: pnpm --filter @omniviewdev/providers run build
-
+      # Build the kit before the runtime (the runtime's types and checks import it), and the runtime before
+      # vite-plugin, which compiles the runtime's extension contract in.
       - name: Build kit
         run: pnpm --filter @omniviewdev/kit run build
 

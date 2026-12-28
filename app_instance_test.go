@@ -16,12 +16,12 @@ func TestInstanceServicePublishesDetachedLiveDescriptor(t *testing.T) {
 	current.Endpoints.Control = &endpoint
 	service.updateInstanceInfo(current)
 	current.Readiness = "foreign"
-	got := service.GetInstanceInfo()
+	got := service.instanceInfo()
 	if got.Readiness != "ready" || got.Endpoints.Control == nil || *got.Endpoints.Control != endpoint {
 		t.Fatalf("descriptor did not publish ready endpoint: %+v", got)
 	}
 	*got.Endpoints.Control = "foreign"
-	if *service.GetInstanceInfo().Endpoints.Control != endpoint {
+	if *service.instanceInfo().Endpoints.Control != endpoint {
 		t.Fatal("caller mutated retained descriptor")
 	}
 }

@@ -262,7 +262,7 @@ Order of work: **#693 first** (it closes B-111 for other windows and for callers
 All from the root of a worktree (`HOW-WE-WORK.md` section 4). Go commands run as `GOWORK=off GOTOOLCHAIN=local go ...`; bindings only through `task bindings`.
 
 ```sh
-pnpm install --frozen-lockfile && task packages                      # once per worktree; then: git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+pnpm install --frozen-lockfile && task packages                      # once per worktree
 GOWORK=off GOTOOLCHAIN=local go test ./backend/pkg/terminal/... ./backend/pkg/plugin/exec/... ./internal/shellenv/... -count=1
 GOWORK=off GOTOOLCHAIN=local go test -race ./backend/pkg/terminal/ -count=1     # the whole package takes about two minutes under -race
 GOWORK=off GOTOOLCHAIN=local go test -tags server ./backend/pkg/plugin/exec/    # the server-build lane (a Wails upgrade must re-run it)

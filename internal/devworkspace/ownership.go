@@ -67,8 +67,8 @@ func appendBuildProducers(requests []devoutputs.Request, w Workspace) ([]devoutp
 			requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: devoutputs.Bindings})
 		case "javascript":
 			requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: devoutputs.Distribution})
-			if node.ID == "vite-plugin" {
-				requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: devoutputs.Shims})
+			if earlier := node.earlierOutput(); earlier != nil {
+				requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: earlier.producer})
 			}
 		}
 	}

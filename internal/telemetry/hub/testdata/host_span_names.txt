@@ -251,10 +251,8 @@ plugin.archive.commit
 plugin.archive.recover
 plugin.archive.rollback
 registry.DownloadPlugin
-registry.GetPluginDownloadStats
 registry.GetPluginReadme
 registry.GetPluginReviews
-registry.GetPluginVersions
 registry.ListPlugins
 registry.SearchPlugins
 registry.http

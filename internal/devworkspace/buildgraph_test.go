@@ -25,6 +25,8 @@ const (
 )
 
 type graphFixtureOptions struct {
+	// Earlier is a host from before 0.37: it generates tracked outputs beside its dist and holds the providers package.
+	Earlier     bool
 	NativeOnly  bool
 	NoUI        bool
 	ExternalKit bool
@@ -68,7 +70,11 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	}
 	uiID, sdkID := "ui", "plugin-sdk"
 	w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{WorkspaceID: "11111111-1111-4111-8111-111111111111", Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "ui", Directory: "ui"}, {ID: "plugin-sdk", Directory: "sdk"}, {ID: "plugin", Directory: "plugin"}}, Plugins: []devcontract.Plugin{{ID: "plugin", RepositoryID: "plugin", Mode: "managed"}}, Links: devcontract.Links{HostPackages: true, UIRepositoryID: &uiID, SDKRepositoryID: &sdkID}}}}
-	packages := map[string]string{"host": "omniview", "ui": "ui", "ui/packages/base-ui": "@omniviewdev/base-ui", "ui/packages/ai-ui": "@omniviewdev/ai-ui", "ui/packages/editors": "@omniviewdev/editors", "host/packages/omniviewdev-providers": "@omniviewdev/providers", "host/packages/omniviewdev-runtime": "@omniviewdev/runtime", "host/packages/omniviewdev-vite-plugin": "@omniviewdev/vite-plugin", "host/packages/kit": "@omniviewdev/kit", "plugin/ui": "plugin-ui"}
+	packages := map[string]string{"host": "omniview", "ui": "ui", "ui/packages/base-ui": "@omniviewdev/base-ui", "ui/packages/ai-ui": "@omniviewdev/ai-ui", "ui/packages/editors": "@omniviewdev/editors", "host/packages/omniviewdev-runtime": "@omniviewdev/runtime", "host/packages/omniviewdev-vite-plugin": "@omniviewdev/vite-plugin", "host/packages/kit": "@omniviewdev/kit", "plugin/ui": "plugin-ui"}
+	earlier := len(options) > 0 && options[0].Earlier
+	if earlier {
+		packages["host/packages/omniviewdev-providers"] = "@omniviewdev/providers"
+	}
 	repositories := []string{"host", "ui", "sdk", "plugin"}
 	if nativeOnly {
 		w.Manifest.Repositories = []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "plugin-sdk", Directory: "sdk"}}
@@ -105,7 +111,11 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 			scripts["build:generated"] = "checked-builder"
 			scripts["build:checked"] = "generator && checked-builder"
 		}
-		manifest := map[string]any{"name": name, "version": "1.0.0", "private": true, "packageManager": "pnpm@" + version, "dependencies": map[string]string{"react": "19.0.0", "react-dom": "19.0.0"}, "scripts": scripts}
+		dependencies := map[string]string{"react": "19.0.0", "react-dom": "19.0.0"}
+		if earlier && rel == "host" {
+			dependencies["@omniviewdev/providers"] = "workspace:*"
+		}
+		manifest := map[string]any{"name": name, "version": "1.0.0", "private": true, "packageManager": "pnpm@" + version, "dependencies": dependencies, "scripts": scripts}
 		if externalKit && name == "@omniviewdev/runtime" {
 			manifest["omniviewExternalKit"] = true
 		}
@@ -131,13 +141,18 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	}
 	writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-runtime/src/bindings/index.ts"), "export const original = true;\n")
 	if !nativeOnly {
-		writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-vite-plugin/shims/runtime.mjs"), "export const original = true;\n")
+	}
+	if earlier {
+		writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-vite-plugin/scripts/generate-shims.ts"), "// generates shims/\n")
+		writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-vite-plugin/shims/runtime.mjs"), "export const committed = true;\n")
+		writeGraphFixture(t, filepath.Join(root, "host/scripts/bundle-yaml-worker.mjs"), "// generates the worker\n")
+		writeGraphFixture(t, filepath.Join(root, "host/ui/providers/monaco/yaml.worker.bundle.js"), "/* committed */\n")
 	}
 	if !planningOnly {
 		for _, rel := range repositories {
 			dir := filepath.Join(root, rel)
 			writeGraphFixture(t, filepath.Join(dir, ".gitignore"), "node_modules/\ndist/\n")
-			fixtureSeedRepository(t, dir, fmt.Sprintf("graph:%s:native=%t:externalKit=%t:checkedKit=%t", rel, nativeOnly, externalKit && rel == "host", len(options) > 0 && options[0].CheckedKit && rel == "host"))
+			fixtureSeedRepository(t, dir, fmt.Sprintf("graph:%s:native=%t:externalKit=%t:checkedKit=%t:earlier=%t", rel, nativeOnly, externalKit && rel == "host", len(options) > 0 && options[0].CheckedKit && rel == "host", earlier && rel == "host"))
 		}
 	}
 	cache := filepath.Join(filepath.Dir(filepath.Dir(root)), "profile-cache")
@@ -205,8 +220,10 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 					name = "index.html"
 				}
 				writeGraphFixture(t, filepath.Join(value, name), "actual fixture compiler output\n")
-			case "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY":
-				writeGraphFixture(t, filepath.Join(value, "runtime.mjs"), "export const fixture = true;\n")
+			case shimsOutputEnvironment:
+				writeGraphFixture(t, filepath.Join(value, "runtime.mjs"), "export const generated = true;\n")
+			case workerOutputEnvironment:
+				writeGraphFixture(t, value, "/* generated */\n")
 			}
 		}
 		return nil, nil
@@ -214,14 +231,14 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	return g
 }
 
-func TestBuildGraphOrdersRuntimeBeforeShimAndConsumers(t *testing.T) {
+func TestBuildGraphOrdersRuntimeBeforeVitePluginAndConsumers(t *testing.T) {
 	t.Parallel()
 	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
 	position := map[string]int{}
 	for i, n := range g.Nodes {
 		position[n.ID] = i
 	}
-	for _, pair := range [][2]string{{"base-ui", "ai-ui"}, {"base-ui", "editors"}, {"bindings", "runtime"}, {"providers", "runtime"}, {"kit", "runtime"}, {"runtime", "vite-plugin"}, {"vite-plugin", "plugin-ui:plugin"}, {"plugin-ui:plugin", "host-frontend"}, {"host-frontend", "host-backend"}} {
+	for _, pair := range [][2]string{{"base-ui", "ai-ui"}, {"base-ui", "editors"}, {"bindings", "runtime"}, {"kit", "runtime"}, {"runtime", "vite-plugin"}, {"vite-plugin", "plugin-ui:plugin"}, {"plugin-ui:plugin", "host-frontend"}, {"host-frontend", "host-backend"}} {
 		if position[pair[0]] >= position[pair[1]] {
 			t.Fatalf("%s must precede %s: %+v", pair[0], pair[1], g.Nodes)
 		}
@@ -256,7 +273,7 @@ func TestBuildGraphBuildsTheKitBeforeItsConsumers(t *testing.T) {
 }
 
 // Plan for a changed kit API. Only verified, unchanged declarations can cut
-// propagation to the externalizing runtime and the shims at execution time.
+// propagation to the externalizing runtime and the Vite plugin at execution time.
 func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *testing.T) {
 	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
 	got, err := g.affected([]string{filepath.Join(g.workspace.Root, "host/packages/kit/src/table/Table.tsx")})
@@ -276,7 +293,7 @@ func TestBuildGraphAffectedClosureOfAKitEditBuildsTheKitAndWhatConsumesIt(t *tes
 			t.Fatalf("a kit edit does not build %s: %+v", id, ids)
 		}
 	}
-	for _, id := range []string{"providers", "bindings", "host-backend"} {
+	for _, id := range []string{"bindings", "host-backend"} {
 		if ids[id] {
 			t.Fatalf("a kit edit builds %s, which does not consume the kit: %+v", id, ids)
 		}

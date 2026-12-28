@@ -189,6 +189,14 @@ func kitLinked(host string) bool {
 	return err == nil
 }
 
+const providersPackage = "packages/omniviewdev-providers"
+
+// providersLinked is whether the host still holds the providers package, which it removed in 0.37.1. The manifest of a host that has it asks for it from the workspace, so the install needs it as a target.
+func providersLinked(host string) bool {
+	_, err := os.Lstat(filepath.Join(host, providersPackage, "package.json")) //nolint:gosec // host is the selected host checkout; a redirected directory is refused by ownedLinkDirectory below
+	return err == nil
+}
+
 // An install that disagrees with the host about the Kit (one linked for the removed window holds none) is never reused or resumed.
 func checkLinkedKit(w Workspace, j *linkJournal) error {
 	if !w.Manifest.Links.HostPackages {
@@ -278,7 +286,10 @@ func (p *linkPlan) appendRoot(workspace, path string, targets map[string]string)
 }
 
 func (p *linkPlan) addLinkRoots(w Workspace, host string, repos, targets map[string]string) error {
-	hostPackages := []string{"packages/omniviewdev-providers", "packages/omniviewdev-runtime", "packages/omniviewdev-vite-plugin"}
+	hostPackages := []string{"packages/omniviewdev-runtime", "packages/omniviewdev-vite-plugin"}
+	if providersLinked(host) {
+		hostPackages = append(hostPackages, providersPackage)
+	}
 	if kitLinked(host) {
 		hostPackages = append(hostPackages, "packages/kit")
 	}

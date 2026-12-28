@@ -71,8 +71,6 @@ func TestDevServerIsNeverStartedForAPluginIDTheRuleRefuses(t *testing.T) {
 			require.ErrorContains(t, err, sentence)
 			_, err = mgr.StartDevServer(id)
 			require.ErrorContains(t, err, sentence)
-			_, err = mgr.RestartDevServer(id)
-			require.ErrorContains(t, err, sentence)
 
 			require.False(t, mgr.IsManaged(id))
 			require.NoFileExists(t, ran, "no build tool, Vite or watcher was started")

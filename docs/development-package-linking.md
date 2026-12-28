@@ -32,9 +32,7 @@ Link/unlink acquire the lifecycle lock, validate the A03 ownership journal and l
 
 Plugin discovery reads local committed metadata without fetching unrelated repositories. Selecting a remote-tracking ref fetches only that branch and revalidates the selected plugin identity. Fetches can use global Git `credential.helper` settings, including URL-scoped helpers; other global Git settings remain isolated, and ordinary Git operations do not load global helpers. Configure a noninteractive helper for private HTTPS sources. Fetch failures never include remote URLs or raw Git diagnostics.
 
-Build outputs must exist for effective-resolution diagnostics to pass. A first link can install successfully and still return `link_resolution_failed` when a selected package has no `dist` entry yet. Its durable phase remains `linked`; build in the A15 dependency order, then call `InspectLinks` or re-link to recheck. Do not treat this error as proof of a successful bootstrap. Runtime must build before Vite-plugin shim generation; generated bindings remain the parent's `task bindings` operation.
-
-Shared-module shims export only names present in the current package bundle. Removed resource APIs and type-only declarations do not survive as `undefined` compatibility exports. Rebuild plugins against the new contract; do not restore removed constructors or aliases. Export discovery completes before existing shims are replaced.
+Build outputs must exist for effective-resolution diagnostics to pass. A first link can install successfully and still return `link_resolution_failed` when a selected package has no `dist` entry yet. Its durable phase remains `linked`; build in the A15 dependency order, then call `InspectLinks` or re-link to recheck. Do not treat this error as proof of a successful bootstrap. Runtime must build before the Vite plugin; generated bindings remain the parent's `task bindings` operation.
 
 The pinned Wails runtime patch also skips its fallback drag-environment polling
 timer when drag handlers initialized synchronously. This avoids redundant browser
@@ -45,7 +43,7 @@ For a coordinated release, freeze a reviewed source ref and manually dispatch th
 existing `release.yaml` workflow with `version=v0.9.0`. Manual dispatch runs only
 the existing npm producer job; it does not build or publish desktop/Homebrew
 artifacts. Build and publish runtime before Vite-plugin so consumers receive
-matching exports and shims. The publisher uses npm bundled with pinned Node.
+the matching extension contract. The publisher uses npm bundled with pinned Node.
 
 Validate and merge consumer dependency updates against those published packages
 before pushing the ordinary `v0.9.0` desktop release tag. Prefer the frozen
@@ -80,7 +78,7 @@ Unmarshal that JSON as `LinkProtocolEvidence` for `Link`. The evidence is a prer
 
 The feature directory is the single pnpm workspace/lockfile boundary above these physical projects:
 
-1. Selected host and its providers/runtime/Vite-plugin packages.
+1. Selected host and its kit/runtime/Vite-plugin packages.
 2. Selected UI root and base-ui/ai-ui/editors packages.
 3. A selected plugin contributes its frontend only when it declares `ui`. Legacy manifests without a capabilities list and source skeletons still use package discovery. Backend-only plugins keep their Go module even if stale frontend files remain.
 
@@ -108,8 +106,6 @@ Monaco must also be coherent across the shared runtime: the host, selected UI ed
 
 Vite's public `PluginOption` types carry both its Vite version and `@types/node` peer context. The shipped safe probe pins Vite `5.4.18` and Node types `25.5.0` to the selected SDK tooling cohort; separate Vite patch/type contexts can make plugin configuration types incompatible. These are fixture prerequisites, not production dependency overrides. Keep the fixture cohort aligned when updating SDK tooling, and require the actual consumer configuration typecheck rather than casting away a split context.
 
-The shim plugin removes shared forced optimizer entries only after all configuration hooks merge, including React's automatic includes. Shared modules stay excluded and shim-backed; nonshared dependency optimization remains enabled. Both ESM and CommonJS entry points resolve their own package directory. The CJS build's retained warning about the unreachable ESM `import.meta` branch is not suppressed; real require and executable optimizer-consumer checks cover the selected CJS branch.
-
 The Kubernetes standalone registry graph has a separate existing publication gate: published `@omniviewdev/runtime@0.4.2` requests base-ui `^0.2.1`, while the plugin requests `^0.4.2`. Native strict standalone installation refuses that graph. Managed feature composition instead maps the actual reviewed local runtime/UI exports and audits their original peer metadata. Do not treat a generated standalone lock as peer acceptance or disable strict peers; update the published dependency range only after a real compatible runtime release.
 
 The owned native launcher clears inherited workspace-dir aliases and sets validated `PNPM_CONFIG_WORKSPACE_DIR` to the feature root. Actual package cwd/argv remain unchanged, including nested scripts; a nearer child YAML does not override managed context. Child policies are explicitly reconciled, not presumed inherited.
@@ -131,8 +127,6 @@ Checks use the installed package tools directly. They do not call pnpm, install 
 For Prettier, set `--cache-location` to a file in owned scratch storage outside the managed feature. Prettier 3.5.3 creates its default `node_modules/.cache/prettier` directory even without `--cache`; formatting must not introduce unowned entries into the controlled dependency tree.
 
 Diagnostics resolve import-condition exports from each consumer's actual package location, including the runtime package, UI packages, and every selected plugin. Runtime `api`, `models` and `runtime` subpaths are checked independently. Missing exports, missing build outputs and wrong directories remain explicit problems.
-
-The host's CSS entry remains authoritative: `@omniviewdev/base-ui/styles.css` must still map to `@/theme/base-ui.css` in shared dependencies. Package-directory linking does not replace this CSS mapping or bypass the host's cascade layer. The disposable CSS-content probe is not a browser cascade proof. Actual host/plugin singleton identity through Vite aliases, generated shims, and browser rendering must also be exercised by the integration barrier; Node directory checks alone cannot establish that.
 
 ## Actual Go consumers
 

@@ -137,74 +137,6 @@ export class AvailablePlugin {
 }
 
 /**
- * DailyStat is a single day's download count.
- */
-export class DailyStat {
-    "date": string;
-    "count": number;
-
-    /** Creates a new DailyStat instance. */
-    constructor($$source: Partial<DailyStat> = {}) {
-        if (!("date" in $$source)) {
-            this["date"] = "";
-        }
-        if (!("count" in $$source)) {
-            this["count"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DailyStat instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DailyStat {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new DailyStat($$parsedSource as Partial<DailyStat>);
-    }
-}
-
-/**
- * DownloadStats holds plugin download statistics.
- */
-export class DownloadStats {
-    "total": number;
-    "last_month": number;
-    "last_week": number;
-    "daily_stats": DailyStat[];
-
-    /** Creates a new DownloadStats instance. */
-    constructor($$source: Partial<DownloadStats> = {}) {
-        if (!("total" in $$source)) {
-            this["total"] = 0;
-        }
-        if (!("last_month" in $$source)) {
-            this["last_month"] = 0;
-        }
-        if (!("last_week" in $$source)) {
-            this["last_week"] = 0;
-        }
-        if (!("daily_stats" in $$source)) {
-            this["daily_stats"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DownloadStats instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DownloadStats {
-        const $$createField3_0 = $$createType5;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("daily_stats" in $$parsedSource) {
-            $$parsedSource["daily_stats"] = $$createField3_0($$parsedSource["daily_stats"]);
-        }
-        return new DownloadStats($$parsedSource as Partial<DownloadStats>);
-    }
-}
-
-/**
  * Review represents a plugin review for the frontend.
  */
 export class Review {
@@ -278,7 +210,7 @@ export class ThemeFamily {
      * Creates a new ThemeFamily instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamily {
-        const $$createField5_0 = $$createType7;
+        const $$createField5_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("variants" in $$parsedSource) {
             $$parsedSource["variants"] = $$createField5_0($$parsedSource["variants"]);
@@ -311,7 +243,7 @@ export class ThemePresentation {
      */
     static createFrom($$source: any = {}): ThemePresentation {
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType9;
+        const $$createField4_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("authors" in $$parsedSource) {
             $$parsedSource["authors"] = $$createField3_0($$parsedSource["authors"]);
@@ -350,7 +282,7 @@ export class ThemeSummary {
      * Creates a new ThemeSummary instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeSummary {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType8;
         const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("contracts" in $$parsedSource) {
@@ -403,7 +335,7 @@ export class ThemeVariant {
      * Creates a new ThemeVariant instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariant {
-        const $$createField4_0 = $$createType11;
+        const $$createField4_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("swatches" in $$parsedSource) {
             $$parsedSource["swatches"] = $$createField4_0($$parsedSource["swatches"]);
@@ -514,11 +446,9 @@ const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = ThemeSummary.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = DailyStat.createFrom;
+const $$createType4 = ThemeVariant.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = ThemeVariant.createFrom;
+const $$createType6 = ThemeFamily.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = ThemeFamily.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = $Create.Array($Create.Any);
-const $$createType11 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = $Create.Map($Create.Any, $Create.Any);

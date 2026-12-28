@@ -98,7 +98,6 @@ type Manager interface {
 	// KillProcesses ends every plugin process of this host at once, for a quit that is abandoned: none of them outlives the app.
 	KillProcesses()
 
-	InstallInDevMode() (*config.PluginMeta, error)
 	InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error)
 	UnlinkDevPlugin(id string) (plugintypes.PluginInfo, error)
 	InstallFromPathPrompt(context.Context, InstallApproval) (*config.PluginMeta, error)
@@ -157,7 +156,6 @@ type Manager interface {
 	SettleRefusedIDs(ids []string)
 	// NotRunning are the plugins that are turned on and held back because they do not fit this build, or wait for one that does not, for the MCP relay; never a Wails method.
 	NotRunning() map[string]plugintypes.Held
-	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus
 	// PluginProfilingURL returns the base URL of one running plugin's profiler, or an error that
 	// says why it has none (the slowness capture fetches the plugin's profiles from it).
@@ -170,19 +168,13 @@ type Manager interface {
 	UITelemetry(id string) *config.UITelemetrySpec
 
 	ListAvailablePlugins() ([]registry.AvailablePlugin, error)
-	SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error)
 	GetPluginReadme(pluginID string) (string, error)
-	GetPluginVersions(pluginID string) ([]registry.VersionInfo, error)
 	GetPluginReleaseState(pluginID string) (PluginReleaseState, error)
-	GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error)
-	InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error)
 	ListPluginUpdates(ctx context.Context) PluginUpdates
 	TakeUnreadSetups() map[string]string
 	// WindowLoadRefusal says why a window may not load the plugin by itself; nil when it may.
 	WindowLoadRefusal(id string) error
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
-	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
-	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
 	GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error)
 
 	HandlePluginCrash(pluginID string, backend plugintypes.PluginBackend)
@@ -930,13 +922,6 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		}
 	}
 
-	// Wire real-time emission via Wails events for the plugin log manager.
-	if pm.pluginLogMgr != nil {
-		pm.pluginLogMgr.OnEmit(func(entry pluginlog.LogEntry) {
-			pm.emitter.Emit(EventProcessLog, entry)
-		})
-	}
-
 	// Kill any orphaned plugin processes from a previous unclean shutdown.
 	pm.pidTracker.CleanupStale(pm.logger)
 
@@ -1423,24 +1408,6 @@ func (pm *pluginManager) GetPluginMeta(id string) (config.PluginMeta, error) {
 	return record.Metadata, nil
 }
 
-// ListPluginMetas returns metadata for all loaded plugins.
-func (pm *pluginManager) ListPluginMetas() []config.PluginMeta {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	var metas []config.PluginMeta
-	for _, record := range pm.records {
-		metas = append(metas, record.Metadata)
-	}
-	return metas
-}
-
-// GetPluginVersions fetches version info for a registry plugin.
-func (pm *pluginManager) GetPluginVersions(pluginID string) ([]registry.VersionInfo, error) {
-	pm.syncRegistryURL()
-	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
-	return pm.markUnfit(pluginID, versions), err
-}
-
 // syncRegistryURL checks if registry URL or public key settings have changed.
 func (pm *pluginManager) syncRegistryURL() {
 	pm.registrySettingsMu.Lock()
@@ -1473,12 +1440,6 @@ func (pm *pluginManager) ListAvailablePlugins() ([]registry.AvailablePlugin, err
 	return pm.registryClient.ListPlugins(context.Background())
 }
 
-// SearchPlugins searches the registry with filters.
-func (pm *pluginManager) SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error) {
-	pm.syncRegistryURL()
-	return pm.registryClient.SearchPlugins(context.Background(), query, category, sort)
-}
-
 // GetPluginReadme fetches the README for a registry plugin.
 func (pm *pluginManager) GetPluginReadme(pluginID string) (string, error) {
 	pm.syncRegistryURL()
@@ -1489,19 +1450,6 @@ func (pm *pluginManager) GetPluginReadme(pluginID string) (string, error) {
 func (pm *pluginManager) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginReviews(context.Background(), pluginID, page)
-}
-
-// GetPluginDownloadStats fetches download statistics for a registry plugin.
-func (pm *pluginManager) GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error) {
-	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginDownloadStats(context.Background(), pluginID)
-}
-
-// GetPluginReleaseHistory fetches version history for a registry plugin.
-func (pm *pluginManager) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
-	pm.syncRegistryURL()
-	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
-	return pm.markUnfit(pluginID, versions), err
 }
 
 // RegistryReleaseHistory keeps effective selection policy independent of channel discovery.
