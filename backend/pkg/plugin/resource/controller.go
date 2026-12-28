@@ -774,10 +774,10 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		owed := back
 		back = nil
 		ask := func(ctx context.Context) error {
-			asking := &firstList{over: make(chan struct{}), err: nil}
+			asking := &firstList{over: make(chan struct{}), ranOut: false}
 			state.asking.Store(asking)
 			_, loadErr := c.loadConnections(invocation.HostContext(ctx), pluginID, false, c.loadConfiguredConnections)
-			state.ended(asking, loadErr)
+			state.ended(asking, false)
 			if loadErr != nil {
 				if ctx.Err() == nil {
 					logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))

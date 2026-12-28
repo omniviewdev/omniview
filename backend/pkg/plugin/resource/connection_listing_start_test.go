@@ -492,21 +492,31 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 	})
 }
 
-// A load that waited for another that ran out of time says so, and does not ask the plugin for a wait of its own after it.
+// A load that waited for a person's load that ran out of time says so, and does not ask the plugin for a wait of its own after
+// it. One that waited for an asking that ended otherwise asks.
 func TestALoadDoesNotFollowOneThatRanOut(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		state := &pluginState{ctx: t.Context()}
-		running := &firstList{over: make(chan struct{}), err: nil}
-		state.asking.Store(running)
-		done := make(chan error, 1)
-		go func() {
-			_, err := state.firstListFor(t.Context(), time.Hour, func(context.Context) ([]types.Connection, error) {
-				return nil, errors.New("the plugin was asked again")
-			}, nil)
-			done <- err
-		}()
-		synctest.Wait()
-		state.ended(running, errListingTimeout)
-		require.Same(t, errListingTimeout, <-done)
-	})
+	for name, ranOut := range map[string]bool{"a person's load ran out": true, "the asking ended otherwise": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state := &pluginState{ctx: t.Context()}
+				running := &firstList{over: make(chan struct{}), ranOut: false}
+				state.asking.Store(running)
+				asked := errors.New("the plugin was asked")
+				done := make(chan error, 1)
+				go func() {
+					_, err := state.firstListFor(t.Context(), time.Hour, func(context.Context) ([]types.Connection, error) {
+						return nil, asked
+					}, nil)
+					done <- err
+				}()
+				synctest.Wait()
+				state.ended(running, ranOut)
+				if ranOut {
+					require.Same(t, errListingTimeout, <-done)
+				} else {
+					require.Same(t, asked, <-done)
+				}
+			})
+		})
+	}
 }

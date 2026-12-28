@@ -300,15 +300,16 @@ func (pace *listingPace) try(ctx context.Context, ask func(context.Context) erro
 }
 
 // firstList is an asking of a plugin's process for its first list of connections. A person's load that comes while it runs
-// waits for it: it is the same question. err is how it ended, to be read once over is closed.
+// waits for it: it is the same question. ranOut says that it was a person's load that ran out of time, to be read once over is
+// closed.
 type firstList struct {
-	over chan struct{}
-	err  error
+	over   chan struct{}
+	ranOut bool
 }
 
-// ended says that asking ended with err.
-func (s *pluginState) ended(asking *firstList, err error) {
-	asking.err = err
+// ended says that asking is over.
+func (s *pluginState) ended(asking *firstList, ranOut bool) {
+	asking.ranOut = ranOut
 	s.asking.CompareAndSwap(asking, nil)
 	close(asking.over)
 }
@@ -335,7 +336,8 @@ func loadForPerson(
 
 // firstListFor is a person's load while the first list of the process has not come: all that ask for it are one. It waits for
 // the asking that runs, no longer than patience, which is what it would wait for the plugin, and asks with load where that one
-// gave way or failed. One that ran out of time is not followed by another. held is the list the host holds, once one has come.
+// gave way or failed. A person's load that ran out of time is not followed by another. held is the list the host holds, once
+// one has come.
 func (s *pluginState) firstListFor(
 	ctx context.Context, patience time.Duration,
 	load func(context.Context) ([]types.Connection, error), held func() []types.Connection,
@@ -345,17 +347,17 @@ func (s *pluginState) firstListFor(
 	for !s.listed.Load() && s.ctx.Err() == nil {
 		running := s.asking.Load()
 		if running == nil {
-			mine := &firstList{over: make(chan struct{}), err: nil}
+			mine := &firstList{over: make(chan struct{}), ranOut: false}
 			if !s.asking.CompareAndSwap(nil, mine) {
 				continue
 			}
 			connections, err := load(context.WithValue(ctx, waitedKey{}, s))
-			s.ended(mine, err)
+			s.ended(mine, errors.Is(err, errListingTimeout))
 			return connections, err
 		}
 		select {
 		case <-running.over:
-			if errors.Is(running.err, errListingTimeout) {
+			if running.ranOut {
 				return nil, errListingTimeout
 			}
 		case <-s.published: // A list that was had by another way.
