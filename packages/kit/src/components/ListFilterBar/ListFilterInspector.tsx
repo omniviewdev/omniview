@@ -10,8 +10,8 @@ import { IconButton } from '../IconButton';
 import { SearchField } from '../SearchField';
 import { FieldFace, useFieldSummary, type RefreshSelections } from './FieldSummary';
 import {
-  ADD, CLEAR, CLOSE, SEARCH, SECTION, FilterSection, expansion, focusHeading, headingFor, matchingFields, plainKey, useCapacity,
-  useFilterModel, useSelectionRefresh, type ListFilterBarField, type ListFilterBarProps,
+  ADD, CLEAR, CLOSE, SEARCH, SECTION, FilterSection, expansion, focusHeading, headingFor, matchingFields, plainKey,
+  useFilterModel, useSelectionRefresh, type ElementRef, type ListFilterBarField, type ListFilterBarProps,
 } from './ListFilterBar';
 import barStyles from './ListFilterBar.module.css';
 import styles from './ListFilterInspector.module.css';
@@ -42,6 +42,36 @@ const CATALOG_FOLD = 8;
 
 const CLEAR_ALL = 'Clear all';
 const NO_EXPANDED: ReadonlySet<string> = new Set();
+
+/**
+ * How many of `count` chips the lane names: all, when each gets at least the width of `least`; otherwise those that leave room for `more` ("+n" at its widest), and always one, which then shrinks.
+ * The lane and both measures are as wide as they are whatever is drawn from the answer, so it cannot feed back.
+ */
+function useNamed(lane: ElementRef<HTMLDivElement>, least: ElementRef<HTMLSpanElement>, more: ElementRef<HTMLSpanElement>, count: number): number {
+  const [named, setNamed] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const slots = lane.current!;
+    const chip = least.current!;
+    const overflow = more.current!;
+    const update = () => {
+      // The chip's measure is one stride: a chip and the gap after it.
+      const stride = chip.getBoundingClientRect().width;
+      if (stride > 0) {
+        const gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0;
+        const width = slots.getBoundingClientRect().width;
+        setNamed(count * stride <= width + gap ? count : Math.max(1, Math.floor((width - overflow.getBoundingClientRect().width) / stride)));
+      }
+    };
+
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(slots);
+    observer?.observe(chip);
+    observer?.observe(overflow);
+    return () => observer?.disconnect();
+  }, [lane, least, more, count]);
+  return named;
+}
 
 function ActiveChip({ field, inspectorId, refreshSelections, pending, onEdit, onRemove }: {
   readonly field: ListFilterBarField;
@@ -372,7 +402,8 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
   const unavailable = usePending(ownPending);
   const literal = useRef<HTMLDivElement>(null);
   const facets = useRef<HTMLDivElement>(null);
-  const unit = useRef<HTMLSpanElement>(null);
+  const least = useRef<HTMLSpanElement>(null);
+  const more = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const inspectorId = useId();
   const statusId = useId();
@@ -380,8 +411,8 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
   const refreshSelections = useSelectionRefresh();
   const { byId, pins, applied, active } = useFilterModel(fields, pinned, appliedOrder);
   const pinOrder = useMemo(() => Array.from(pins), [pins]);
-  const capacity = useCapacity(facets, unit);
-  const shown = active.length <= capacity ? active : active.slice(0, Math.max(0, capacity - 1));
+  const named = useNamed(facets, least, more, active.length);
+  const shown = named < active.length ? active.slice(0, named) : active;
   const hidden = active.length - shown.length;
   const visible = open && !unavailable && container !== null;
 
@@ -433,7 +464,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
     <>
       <div
         {...dataAttributes(props)}
-        className={barStyles.root}
+        className={`${barStyles.root} ${styles.lane}`}
         role="group"
         aria-label={label}
         data-ov-part="list-filter-bar"
@@ -469,7 +500,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
           <span className={barStyles.addText}>Filter</span>
           {applied > 0 ? <span className={styles.count} aria-hidden="true">{applied}</span> : null}
         </button>
-        <div ref={facets} className={`${barStyles.facets} ${styles.activeLane}`}>
+        <div ref={facets} className={`${barStyles.facets} ${styles.activeLane}`} data-ov-floor={applied === 0 ? undefined : applied === 1 ? 'chip' : 'more'}>
           {shown.map((id) => (
             <ActiveChip
               key={id}
@@ -481,7 +512,7 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
               onRemove={removeFrom}
             />
           ))}
-          {hidden > 0 && capacity > 0 ? (
+          {hidden > 0 ? (
             <button
               type="button"
               tabIndex={0}
@@ -497,7 +528,8 @@ export function ListFilterInspector(props: ListFilterInspectorProps) {
               {`+${hidden}`}
             </button>
           ) : null}
-          <span ref={unit} className={barStyles.unit} aria-hidden="true" />
+          <span ref={least} className={`${barStyles.unit} ${styles.least}`} aria-hidden="true" />
+          <span ref={more} className={`${commandStyles.root} ${barStyles.overflow} ${styles.more}`} data-ov-size="compact" data-count={`+${active.length}`} aria-hidden="true" />
         </div>
         <div className={barStyles.clearSlot}>
           {applied === 0 ? null : (

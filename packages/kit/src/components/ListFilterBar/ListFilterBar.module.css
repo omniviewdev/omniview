@@ -75,12 +75,12 @@
     pointer-events: none;
   }
 
+  /* A filter in force is a slot wide and gives up to its neighbours what the lane cannot hold. */
   .chip {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 var(--_slot);
     align-items: center;
     box-sizing: border-box;
-    inline-size: var(--_slot);
     min-inline-size: 0;
     block-size: var(--ov-control-height);
     border: 1px solid var(--ov-border-raised);
@@ -103,8 +103,6 @@
 
   .facets > .overflow {
     flex: 0 0 auto;
-    justify-content: center;
-    inline-size: var(--_slot);
     block-size: var(--ov-control-height);
     padding-block: 0;
     font-variant-numeric: tabular-nums;

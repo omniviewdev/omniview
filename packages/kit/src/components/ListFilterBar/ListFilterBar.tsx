@@ -81,7 +81,7 @@ export function plainKey(event: KeyboardEvent): boolean {
 }
 
 // The lane and the unit measure independent of the number and text of the triggers.
-export function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
+function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
   const [capacity, setCapacity] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     const slots = lane.current!;

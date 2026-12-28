@@ -1,11 +1,15 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchField } from '../SearchField';
 import type { ListFilterBarField } from './ListFilterBar';
 import { ListFilterInspector } from './ListFilterInspector';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const running = () => ({ rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }] });
 
@@ -53,6 +57,25 @@ const SMALL: readonly ListFilterBarField[] = [
   { id: 'node', label: 'Node', readSelection: running },
 ];
 const MANY: readonly ListFilterBarField[] = Array.from({ length: 60 }, (_, index) => ({ id: `f${index}`, label: `Field ${index}` }));
+const applied = (count: number): readonly ListFilterBarField[] => MANY.slice(0, count).map((field) => ({ ...field, readSelection: running }));
+
+/** The lane (after the Filter command) is `width()` wide; its two measures are the least chip and the widest "+n". */
+function mockLane(width: () => number) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    if (this.previousElementSibling?.getAttribute('data-ov-part') === 'add-filter') {
+      return new DOMRect(0, 0, width(), 28);
+    }
+
+    if (this.parentElement?.previousElementSibling?.getAttribute('data-ov-part') !== 'add-filter' || this.tagName !== 'SPAN') {
+      return new DOMRect();
+    }
+
+    return new DOMRect(0, 0, this.dataset.count === undefined ? 143 : 34, 0);
+  });
+}
+
+const chips = () => screen.getByRole('group', { name: 'Filters bar' }).querySelectorAll('[data-ov-chip]');
+const overflow = () => screen.getByRole('group', { name: 'Filters bar' }).querySelector('[data-ov-overflow]')?.textContent ?? null;
 
 describe('ListFilterInspector', () => {
   it('heads its groups one level under the heading of the page it is docked beside', () => {
@@ -151,6 +174,50 @@ describe('ListFilterInspector', () => {
     fireEvent.click(panel.getByRole('button', { name: 'Field 9 Running' }));
     expect(panel.getByText('editor')).toBeTruthy();
     expect(panel.queryByRole('button', { name: 'Field 10' })).toBeNull();
+  });
+
+  it.each([
+    // A chip takes 143 px at the least and "+n" 34 px (the gap is 0 in jsdom).
+    { lane: 320, filters: 2, named: 2, more: null },
+    { lane: 250, filters: 2, named: 1, more: '+1' },
+    { lane: 340, filters: 4, named: 2, more: '+2' },
+    { lane: 100, filters: 2, named: 1, more: '+1' },
+    { lane: 100, filters: 1, named: 1, more: null },
+    { lane: 600, filters: 4, named: 4, more: null },
+  ])('names $named of $filters filters in a lane $lane px wide', ({ lane, filters, named, more }) => {
+    mockLane(() => lane);
+    render(<Harness fields={applied(filters)} />);
+    expect(chips()).toHaveLength(named);
+    expect(overflow()).toBe(more);
+  });
+
+  it('names more filters when the lane grows, and keeps one when it shrinks to nothing', () => {
+    let lane = 250;
+    let resize = () => undefined as void;
+    mockLane(() => lane);
+    vi.stubGlobal('ResizeObserver', class {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+    });
+    render(<Harness fields={applied(3)} />);
+    expect([chips().length, overflow()]).toEqual([1, '+2']);
+    lane = 500;
+    act(resize);
+    expect([chips().length, overflow()]).toEqual([3, null]);
+    lane = 0;
+    act(resize);
+    expect([chips().length, overflow()]).toEqual([1, '+2']);
+  });
+
+  it('fits the chips again when a filter is added to a full lane', () => {
+    mockLane(() => 310);
+    const view = render(<Harness fields={applied(2)} />);
+    view.rerender(<Harness fields={applied(3)} />);
+    expect([chips().length, overflow()]).toEqual([1, '+2']);
   });
 
   it('searches the whole catalog, including quick filters, and reports an empty result', () => {
