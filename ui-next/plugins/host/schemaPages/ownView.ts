@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Listing, View as Admitted } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/models';
 import type { HeldViews } from '../viewFiles';
-import { chooseOverview, OWNER_VIEW, STARTING_LIMIT_MS, type OverviewOffer } from '../overviewChoice';
+import { chooseOverview, OWNER_VIEW, STARTING_LIMIT_MS, type OverviewOffer } from '../detail/overviewChoice';
 import { windowViewFiles } from '../viewFiles';
 import { DERIVED_VIEW, type Section, type View } from './view/view';
 

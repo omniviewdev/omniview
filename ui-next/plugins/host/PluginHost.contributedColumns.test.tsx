@@ -13,9 +13,9 @@ import { createDrawnRows } from '../../page/drawnRows';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
-import type { ContributedColumns } from './contributedColumns';
-import type { GraphSource } from './graphHost';
-import type { ContributedList } from './useContributedColumns';
+import type { ContributedColumns } from './detail/contributedColumns';
+import type { GraphSource } from './relationships/graphHost';
+import type { ContributedList } from './detail/useContributedColumns';
 import { unusedVerbs } from './homeTesting';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
@@ -46,7 +46,7 @@ const wire = vi.hoisted(() => ({
   again: (): void => undefined,
 }));
 
-vi.mock('./contributedColumns', async (original) => {
+vi.mock('./detail/contributedColumns', async (original) => {
   wire.loaded = true;
   return original();
 });
@@ -318,7 +318,7 @@ it('costs a list where nobody ticked a column no call, no module and no column',
 describe('with the module of the columns', () => {
   // Not a static import: the test above is about a window in which nothing has imported it.
   beforeAll(async () => {
-    await import('./contributedColumns');
+    await import('./detail/contributedColumns');
   });
 
   it('offers the column under its plugin when the Columns command opens, off, and draws and reads it once ticked', async () => {
@@ -529,7 +529,7 @@ describe('with the module of the columns', () => {
   });
 
   it('makes a column another one only when a value of it changed, so that nothing else puts the rows in order again', async () => {
-    const { followContributed } = await import('./contributedColumns');
+    const { followContributed } = await import('./detail/contributedColumns');
     const authority = new ExtensionAuthority();
     await authority.replaceSources([gears()]);
     let made: ContributedColumns<Row> | undefined;
@@ -674,7 +674,7 @@ describe('with the module of the columns', () => {
   });
 
   it('keeps the values of 20,000 rows at most, reads a row past them while it is on screen, and gives no order then', async () => {
-    const { followContributed } = await import('./contributedColumns');
+    const { followContributed } = await import('./detail/contributedColumns');
     const authority = new ExtensionAuthority();
     await authority.replaceSources([gears()]);
     const many = rowsOf(...Array.from({ length: 25_000 }, (_, i) => `n${String(i)}`));

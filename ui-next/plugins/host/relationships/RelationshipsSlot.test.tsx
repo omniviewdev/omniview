@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecorded, incarnate, neighbourhood, node } from '../../../graph/testing';
-import { windowGraphOf } from '../graphHost';
+import { windowGraphOf } from './graphHost';
 import { createRefreshes } from './refreshes';
 import { RelationshipsSlot } from './RelationshipsSlot';
 import { createSourceDouble, link, REQUEST } from './testing';

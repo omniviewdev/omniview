@@ -4,7 +4,7 @@ import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
-import { afterFrames } from '../afterFrames';
+import { afterFrames } from '../detail/afterFrames';
 import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { tell } from '../extensions/extensionDiagnostics';

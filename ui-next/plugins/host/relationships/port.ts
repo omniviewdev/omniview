@@ -2,7 +2,7 @@ import type { AuthorityClient, Cancellable, GraphBinding } from '@omniviewdev/ru
 import type { GraphShowResultV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { cancellable } from '../../../graph/core/lane';
 import { createKindsPort, type KindsClient } from '../../../graph/kinds';
-import type { RefreshLinksRequest, RefreshLinksResult } from '../graphLinksClient';
+import type { RefreshLinksRequest, RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';

@@ -1,5 +1,5 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
-import type { Away } from '../serverAway';
+import type { Away } from '../detail/serverAway';
 import { onlyShows } from '../../../page/heldMenu';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -9,8 +9,8 @@ import type { NoticesStore } from '../../../shell';
 import type { ActionHost } from '../actions/host';
 import { projectExtensionAction, type LentConnection } from '../actions/project/extension';
 import type { ActionItemV1 } from '../actions/types';
-import { subscribeDetailTarget } from '../detailMenuTarget';
-import { bindingLabel } from '../detailPlacements';
+import { subscribeDetailTarget } from '../detail/detailMenuTarget';
+import { bindingLabel } from '../detail/detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionSource } from './extensionContract';
 import { commandKey, commandsOf, noticeTitle, runChosen, type CommandChosen, type ExtensionCommands } from './extensionCommand';

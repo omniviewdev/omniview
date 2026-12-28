@@ -4,8 +4,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExterna
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { DetailPageViewV1, ListPageViewV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { ownData } from '../detailScope';
-import { nativeWitness, type DisplayedDeleteTarget } from '../resourceDelete';
+import { ownData } from '../detail/detailScope';
+import { nativeWitness, type DisplayedDeleteTarget } from '../detail/resourceDelete';
 import type { ScopeSelectionStore } from '../scopes';
 import { sameReference } from './availability';
 import type { ActionPagePlace, PageActionBinding, WindowActionHost } from './host';

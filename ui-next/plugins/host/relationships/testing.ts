@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { freshAnswers, type FreshAnswers } from '../../../../packages/omniviewdev-runtime/src/viewdata/freshness';
 import { withdraws } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import { createGraphDouble } from '../../../testing/graphDouble';
-import type { RefreshLinksResult } from '../graphLinksClient';
+import type { RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { RelationshipsRequest } from './read';

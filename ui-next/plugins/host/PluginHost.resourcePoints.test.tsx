@@ -116,7 +116,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectio
     useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }),
   };
 });
-vi.mock('./serverAway', () => ({
+vi.mock('./detail/serverAway', () => ({
   awayOf: () => ({
     now: () => (host.silent ? 'The source is unavailable.' : undefined),
     subscribe: (changed: () => void) => {
