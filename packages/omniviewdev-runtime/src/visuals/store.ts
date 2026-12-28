@@ -256,10 +256,32 @@ export class VisualStore {
     const covered = this.#covered.get(key);
     this.#covered.delete(key);
     for (const held of [key, ...(covered ?? [])]) {
-      if (!this.#holds(held)) {
-        this.#clear(held);
-      }
+      this.#letGo(held);
     }
+  }
+
+  /** One holder of the key less: its visual goes with the last one. A part that only a watch of its resource still holds goes with that watch. */
+  #letGo(key: VisualKey): void {
+    if (this.#owners.has(key)) {
+      return;
+    }
+
+    const watcher = this.#watcherOf(key);
+    if (watcher === undefined) {
+      this.#clear(key);
+    } else if (watcher !== key) {
+      this.#cover(watcher, key);
+    }
+  }
+
+  #cover(watcher: VisualKey, key: VisualKey): void {
+    let covered = this.#covered.get(watcher);
+    if (covered === undefined) {
+      covered = new Set();
+      this.#covered.set(watcher, covered);
+    }
+
+    covered.add(key);
   }
 
   /** A view lists the record: its visuals stay until each view that holds it releases it. */
@@ -335,9 +357,7 @@ export class VisualStore {
     this.#loose.delete(addressKey);
     for (const key of [entity.key, ...(entity.parts?.values() ?? [])]) {
       this.#owners.delete(key);
-      if (!this.#holds(key)) {
-        this.#clear(key);
-      }
+      this.#letGo(key);
     }
   }
 
@@ -404,10 +424,6 @@ export class VisualStore {
     return undefined;
   }
 
-  #holds(key: VisualKey): boolean {
-    return this.#owners.has(key) || this.#watcherOf(key) !== undefined;
-  }
-
   /** What the host said of a key: kept for a type, a connection or a folder, and for a resource's key only while something holds it. */
   #told(key: VisualKey, style: VisualStyle | undefined): void {
     if (style === undefined) {
@@ -422,13 +438,7 @@ export class VisualStore {
       }
 
       if (watcher !== key) {
-        let covered = this.#covered.get(watcher);
-        if (covered === undefined) {
-          covered = new Set();
-          this.#covered.set(watcher, covered);
-        }
-
-        covered.add(key);
+        this.#cover(watcher, key);
       }
     }
 

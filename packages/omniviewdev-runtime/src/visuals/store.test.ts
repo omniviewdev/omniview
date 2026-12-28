@@ -400,6 +400,35 @@ describe('the visual store', () => {
     expect(store.get('res:pod')).toBeUndefined();
   });
 
+  it.each(['watch', 'view'])(
+    "clears a record's parts when its watch and its view both go, the %s first",
+    async (first) => {
+      const { host } = fakeHost();
+      const store = new VisualStore(host);
+      const unwatch = store.watch('res:pod');
+      store.hold('pod');
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      vi.advanceTimersByTime(50);
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      const leave = [
+        unwatch,
+        () => {
+          store.release('pod');
+        },
+      ];
+      for (const go of first === 'watch' ? leave : leave.reverse()) {
+        go();
+      }
+
+      vi.advanceTimersByTime(50);
+      await settle();
+      expect(store.get('res:pod')).toBeUndefined();
+      expect(store.get('res:pod#container/app')).toBeUndefined();
+    },
+  );
+
   it('asks nothing for a watch released before its batch left', async () => {
     const fake = fakeHost();
     const store = new VisualStore(fake.host);
