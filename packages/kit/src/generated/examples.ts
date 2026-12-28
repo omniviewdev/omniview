@@ -39,10 +39,12 @@ import * as eventListModule from '../components/EventList/EventList.examples';
 import * as externalLinkModule from '../components/ExternalLink/ExternalLink.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
+import * as fieldPathModule from '../components/FieldPath/FieldPath.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as gaugeModule from '../components/Gauge/Gauge.examples';
+import * as glyphPickerModule from '../components/GlyphPicker/GlyphPicker.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as groupHeaderModule from '../components/GroupHeader/GroupHeader.examples';
 import * as guideModule from '../components/Guide/Guide.examples';
@@ -124,6 +126,7 @@ import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicat
 import * as statModule from '../components/Stat/Stat.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
+import * as stepStripModule from '../components/StepStrip/StepStrip.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
 import * as tabTooltipModule from '../components/TabTooltip/TabTooltip.examples';
 import * as tabsModule from '../components/Tabs/Tabs.examples';
@@ -185,10 +188,12 @@ export const partExamples = {
   ExternalLink: externalLinkModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
+  FieldPath: fieldPathModule,
   FileButton: fileButtonModule,
   FilterList: filterListModule,
   FormActions: formActionsModule,
   Gauge: gaugeModule,
+  GlyphPicker: glyphPickerModule,
   GraphCanvas: graphCanvasModule,
   GroupHeader: groupHeaderModule,
   Guide: guideModule,
@@ -270,6 +275,7 @@ export const partExamples = {
   Stat: statModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,
+  StepStrip: stepStripModule,
   SwatchPicker: swatchPickerModule,
   TabTooltip: tabTooltipModule,
   Tabs: tabsModule,
