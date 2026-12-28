@@ -25,7 +25,7 @@ func TestAQuitThatNobodyCouldBeAskedAboutSaysSo(t *testing.T) {
 	endings.Unsaved = func() []actions.Draft { return []actions.Draft{{Key: "1", Title: "web"}, {Key: "2", Title: "api"}} }
 	q := newQuitGate(nil)
 	var said []string
-	q.Tell = func(message resourcev2.ActivityPresentation) error {
+	q.tell = func(message resourcev2.ActivityPresentation) error {
 		said = append(said, message.Title+" "+message.Message)
 		return nil
 	}
@@ -40,7 +40,7 @@ func TestAQuitThatGoesAheadSaysNothing(t *testing.T) {
 	endings := actions.NewEndings(actions.New(nil, nil), noEndWindow{})
 	endings.Unsaved = func() []actions.Draft { return nil }
 	q := newQuitGate(nil)
-	q.Tell = func(resourcev2.ActivityPresentation) error {
+	q.tell = func(resourcev2.ActivityPresentation) error {
 		t.Error("a quit that goes ahead is not refused")
 		return nil
 	}

@@ -32,16 +32,16 @@ type Gate struct {
 	// idle says that prepare and drain have nothing to do.
 	idle func() bool
 	// Declined hears that the person took a quit back.
-	Declined func()
+	declined func()
 	// Tell says to the person, in the app, why a quit that they asked for did not happen.
-	Tell   func(resourcev2.ActivityPresentation) error
-	Drain  func()
-	Resume func()
+	tell   func(resourcev2.ActivityPresentation) error
+	drain  func()
+	resume func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
 	// Abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
-	Abandon func(during string)
+	abandon func(during string)
 
 	mu    sync.Mutex
 	state quitState
@@ -51,7 +51,7 @@ type Gate struct {
 	started chan struct{}
 	start   sync.Once
 	// Save writes, at a signal, what the ordered way would write at its end.
-	Save func()
+	save func()
 	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
 	unready atomic.Bool
 	exit    func()
@@ -132,6 +132,31 @@ func (q *Gate) At(doing string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.doing = doing
+}
+
+// Steps are what the host does as a quit goes on.
+type Steps struct {
+	Declined func()
+	Tell     func(resourcev2.ActivityPresentation) error
+	Drain    func()
+	Abandon  func(during string)
+	Resume   func()
+}
+
+// SetSteps gives the gate the host's steps. The host calls it once, before the gate stands.
+func (q *Gate) SetSteps(steps Steps) {
+	if q.resume != nil {
+		panic("the steps of the quit are set twice")
+	}
+	q.declined, q.tell, q.drain, q.abandon, q.resume = steps.Declined, steps.Tell, steps.Drain, steps.Abandon, steps.Resume
+}
+
+// SetSave gives the gate what writes the session when a signal ends the app. The host calls it once, before the gate stands.
+func (q *Gate) SetSave(save func()) {
+	if q.save != nil {
+		panic("the save of the quit is set twice")
+	}
+	q.save = save
 }
 
 func newQuitGate(approve func() bool) *Gate {
@@ -232,14 +257,14 @@ func (q *Gate) quit(ctx context.Context) {
 		q.At("stopping the running operations")
 		q.stopNow()
 	}
-	if q.Drain != nil {
-		q.Drain()
+	if q.drain != nil {
+		q.drain()
 	}
 	q.mu.Lock()
 	q.state = quitReady
 	q.doing = "closing the application"
 	q.mu.Unlock()
-	q.Resume()
+	q.resume()
 }
 
 // systemQuitLimit is what a logout, a restart or a shutdown waits for operations that were asked to stop. macOS asks the person about an
@@ -250,7 +275,7 @@ const systemQuitLimit = 4 * time.Second
 // something is unsaved: then the app stays open. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
 // that Wails makes of the first one looks like a person's, and it makes none of the next.
 func (q *Gate) Guard(endings *actions.Endings) {
-	q.idle = func() bool { return q.Drain == nil && endings.EndIdle() }
+	q.idle = func() bool { return q.drain == nil && endings.EndIdle() }
 	q.stopNow = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), systemQuitLimit)
 		defer cancel()
@@ -259,12 +284,12 @@ func (q *Gate) Guard(endings *actions.Endings) {
 	q.prepare = func(ctx context.Context, again <-chan struct{}) bool {
 		var everything actions.EndScope
 		_, err := endings.Prepare(ctx, actions.Ending{Scope: everything, Verb: "Quit", Do: "quit", Certain: true}, again)
-		if err != nil && ctx.Err() == nil && q.Declined != nil {
-			q.Declined()
+		if err != nil && ctx.Err() == nil && q.declined != nil {
+			q.declined()
 		}
-		if err != nil && ctx.Err() == nil && q.Tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
+		if err != nil && ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
 			// A message that cannot be kept changes nothing: the app stays open all the same.
-			_ = q.Tell(notQuit(endings.Unsaved()))
+			_ = q.tell(notQuit(endings.Unsaved()))
 		}
 		return err == nil
 	}
@@ -303,17 +328,17 @@ func (q *Gate) hear() {
 		q.system.Store(true)
 		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
 		bound.Do(func() {
-			if q.Save != nil {
-				go q.Save()
+			if q.save != nil {
+				go q.save()
 			}
 			time.AfterFunc(SignalLimit, func() {
-				if q.Abandon == nil {
+				if q.abandon == nil {
 					return
 				}
 				q.mu.Lock()
 				doing := q.doing
 				q.mu.Unlock()
-				q.Abandon(doing)
+				q.abandon(doing)
 			})
 		})
 		q.begin(true)

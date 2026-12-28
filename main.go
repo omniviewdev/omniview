@@ -559,7 +559,7 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	second := &quit.SecondStart{Leaving: func() bool { return desktopQuit != nil && desktopQuit.Leaving() }, Environment: os.Environ(), Replaced: nil, Show: atomic.Pointer[func()]{}, Again: atomic.Bool{}}
+	second := quit.NewSecondStart(func() bool { return desktopQuit != nil && desktopQuit.Leaving() }, os.Environ())
 	sayNotStarted := func(failed error) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
@@ -637,7 +637,7 @@ func main() {
 		os.Exit(1)
 	}
 	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment, sayNotStarted) })
+	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -1123,7 +1123,7 @@ func main() {
 		return windowService.Focus(window.MainWindowName)
 	}
 	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
-	approver := signalshost.CredentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
+	approver := signalshost.CredentialApprover(developmentInstance(profile.Descriptor), broker, func(ctx context.Context) (invocation.Principal, error) {
 		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
 		if admitErr != nil {
 			return invocation.Principal{}, admitErr
@@ -1626,7 +1626,7 @@ func main() {
 		return name
 	}
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
-	second.Replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() }
+	second.ReplacedBy(func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() })
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
@@ -1723,11 +1723,10 @@ func main() {
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
 	// development instance's approver says yes, and every other instance's asks in the consent window (signalshost.CredentialApprover).
 	if grants, isGrants := approver.(*signalshost.GrantApprover); isGrants {
-		grants.About = signalshost.GrantAbout(names, signals.Service)
-		grants.Watch = closed.Watch
+		watch := closed.Watch
 		if plugins, told := pluginManager.(signalshost.PluginPhases); told {
 			ends := signalshost.PluginEnds(plugins)
-			grants.Watch = func(pluginID, connectionID string, gone func()) func() {
+			watch = func(pluginID, connectionID string, gone func()) func() {
 				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.Watch(pluginID, connectionID, gone)
 				return func() {
 					endWatch()
@@ -1735,6 +1734,7 @@ func main() {
 				}
 			}
 		}
+		grants.Wire(signalshost.GrantAbout(names, signals.Service), watch)
 	}
 	credentialService := plugin.NewCredentialService(
 		pluginManager, resource.NewAppEmitter(app), approver,
@@ -1745,7 +1745,7 @@ func main() {
 		})
 	// A question about a data source names the credential that its slot holds.
 	if asked, isSignals := sourceQuestions.(*signalshost.SignalsApprover); isSignals {
-		asked.Bound = signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
+		asked.SetBound(signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends))
 	}
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -1876,37 +1876,39 @@ func main() {
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.Guard(endings)
-		desktopQuit.Declined = updateService.abandonRestart
-		desktopQuit.Tell = activityService.Tell
-		// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
-		// thread, which the answers to the web views need.
-		desktopQuit.Drain = func() {
-			desktopQuit.At("stopping the MCP server")
-			// The terminals end beside the plugins, each in its own bound.
-			var terminals sync.WaitGroup
-			defer terminals.Wait()
-			bootstrap.DrainPlugins(bootstrapSvc, func() error {
-				stopped := relayService.ServiceShutdown()
-				desktopQuit.At("stopping the plugins and the terminals")
-				terminals.Go(func() {
-					if failed := execController.ServiceShutdown(); failed != nil {
-						log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
-					}
+		desktopQuit.SetSteps(quit.Steps{
+			Declined: updateService.abandonRestart,
+			Tell:     activityService.Tell,
+			// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
+			// thread, which the answers to the web views need.
+			Drain: func() {
+				desktopQuit.At("stopping the MCP server")
+				// The terminals end beside the plugins, each in its own bound.
+				var terminals sync.WaitGroup
+				defer terminals.Wait()
+				bootstrap.DrainPlugins(bootstrapSvc, func() error {
+					stopped := relayService.ServiceShutdown()
+					desktopQuit.At("stopping the plugins and the terminals")
+					terminals.Go(func() {
+						if failed := execController.ServiceShutdown(); failed != nil {
+							log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+						}
+					})
+					return stopped
 				})
-				return stopped
-			})
-		}
-		desktopQuit.Abandon = func(during string) {
-			quit.EndNow(func() {
-				log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
-					"heldBy", during, "limit", quit.SignalLimit.String())
-				// The line above is what is true of this end. The marker would have the next start tell of a crash.
-				if failed := hostCrash.Close(); failed != nil {
-					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
-				}
-			}, pluginManager.KillProcesses, func() { os.Exit(1) })
-		}
-		desktopQuit.Resume = app.Quit
+			},
+			Abandon: func(during string) {
+				quit.EndNow(func() {
+					log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
+						"heldBy", during, "limit", quit.SignalLimit.String())
+					// The line above is what is true of this end. The marker would have the next start tell of a crash.
+					if failed := hostCrash.Close(); failed != nil {
+						log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+					}
+				}, pluginManager.KillProcesses, func() { os.Exit(1) })
+			},
+			Resume: app.Quit,
+		})
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.Running() })
 	}
 
@@ -2284,11 +2286,11 @@ func main() {
 		}
 	})
 	if desktopQuit != nil {
-		desktopQuit.Save = func() {
+		desktopQuit.SetSave(func() {
 			if failed := window.FlushSession(windowService); failed != nil {
 				log.Warnw(context.Background(), "the session file was not written at the signal", "errorClass", telemetryutil.ErrorClass(failed))
 			}
-		}
+		})
 		// Before app.Run: a signal while the plugins load quits once the application runs.
 		desktopQuit.Stand()
 	}

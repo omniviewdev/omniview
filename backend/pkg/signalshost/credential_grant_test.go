@@ -2,12 +2,8 @@ package signalshost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -23,8 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/instance"
 )
 
 // backstop is how long a test waits for what happens at once, so that a failure does not hang the run.
@@ -126,8 +120,8 @@ func newGrantHarness(t *testing.T) grantHarness {
 	closed := NewClosings()
 	approver := newGrantApprover(actions.NewBroker(consent), func(context.Context) (invocation.Principal, error) { return scope.Principal(), nil })
 	approver.now = clock.Now
-	approver.Watch = closed.Watch
-	approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
+	approver.watch = closed.Watch
+	approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
 		request.ConnectionName = "prod"
 		return nil
 	}
@@ -149,32 +143,15 @@ func boundRequest() plugin.GrantRequest {
 	return request
 }
 
-// The instance's own kind decides who answers, as it decides the key custody (TestCredentialCustodyFollowsTheKindOfTheInstance): a
-// development instance, which has a workspace and a key in a file, asks nobody and needs no window; every other instance asks a person, and
-// where there is no window to ask in it refuses, and never says yes.
-func TestTheApproverOfAnInstanceFollowsItsKind(t *testing.T) {
-	home := t.TempDir()
+// A development instance asks nobody and needs no window. Every other instance asks a person, and where there is no window to ask in it
+// refuses, and never says yes. Which instances are development is the host's decision (TestTheApproverOfAnInstanceFollowsItsKind).
+func TestOnlyTheDevelopmentApproverAnswersWithoutAWindow(t *testing.T) {
 	windows := func(context.Context) (invocation.Principal, error) {
 		return invocation.NewScope(invocation.KindWindow).Principal(), nil
 	}
-	handWritten := approverDevelopmentDescriptor(t, home)
-	handWritten.Channel = "stable"
 	broker := actions.NewBroker(nil)
-	cases := map[string]struct {
-		approver plugin.GrantApprover
-		answer   error
-	}{
-		"a development instance":                        {CredentialApprover(approverDevelopmentDescriptor(t, home), broker, windows), nil},
-		"a stable production instance":                  {CredentialApprover(approverProductionDescriptor(t, home, "stable"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a nightly production instance":                 {CredentialApprover(approverProductionDescriptor(t, home, "nightly"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a feature-channel production instance":         {CredentialApprover(approverProductionDescriptor(t, home, "feature-abc"), broker, windows), plugin.ErrCredentialGrantNoWindow},
-		"a descriptor that says development and is not": {CredentialApprover(handWritten, broker, windows), plugin.ErrCredentialGrantNoWindow},
-	}
-	for name, row := range cases {
-		t.Run(name, func(t *testing.T) {
-			require.ErrorIs(t, row.approver.ApproveGrant(t.Context(), grantRequestFixture()), row.answer)
-		})
-	}
+	require.NoError(t, CredentialApprover(true, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()))
+	require.ErrorIs(t, CredentialApprover(false, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
 }
 
 func TestAGrantIsAskedInTheConsentWindowAndAnsweredByThePerson(t *testing.T) {
@@ -284,7 +261,7 @@ func TestAGrantNobodyAnswersIsSaidSo(t *testing.T) {
 // What a yes already named is bound without another.
 func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
 	h := newGrantHarness(t)
-	h.approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
 		request.Covered = true
 		return nil
 	}
@@ -296,7 +273,7 @@ func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
 func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
 	h := newGrantHarness(t)
 	reads := 0
-	h.approver.About = func(_ context.Context, request *plugin.GrantRequest) error {
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
 		reads++
 		request.SendsTo = append(request.SendsTo, "https://"+strconv.Itoa(reads)+".example:443")
 		return nil
@@ -310,7 +287,7 @@ func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
 // A question of what cannot be told is not put.
 func TestAGrantOfWhatIsNotKnownPutsNoQuestion(t *testing.T) {
 	h := newGrantHarness(t)
-	h.approver.About = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
+	h.approver.about = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
 	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantTargetUnknown)
 	assert.Empty(t, h.consent.asked)
 }
@@ -386,33 +363,4 @@ func TestAPluginThatStopsRunningEndsItsQuestion(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, 1, gone)
 	})
-}
-
-// approverProductionDescriptor is what instance.Resolve makes of a production instance of the channel.
-func approverProductionDescriptor(t *testing.T, home, channel string) devcontract.InstanceDescriptor {
-	t.Helper()
-	profile, err := instance.Resolve(instance.Options{Home: home, CWD: t.TempDir(), Channel: channel, Version: "1.2.3"})
-	require.NoError(t, err)
-	return profile.Descriptor
-}
-
-// approverDevelopmentDescriptor is what instance.Resolve makes of a development instance: a workspace launch on the local channel.
-func approverDevelopmentDescriptor(t *testing.T, home string) devcontract.InstanceDescriptor {
-	t.Helper()
-	const workspace = "9d799eef-e491-493f-942a-54ac906ca34e"
-	data, err := json.Marshal(devcontract.WorkspaceManifest{
-		SchemaVersion: 1, WorkspaceID: workspace, Slug: "fixture", DisplayName: "Fixture",
-		Profile: devcontract.Profile{Kind: "development"}, Ports: devcontract.PortPolicy{Policy: "sticky"},
-		Repositories: []devcontract.Repository{{
-			ID: "omniview", Directory: "omniview", BaseRef: "main", BaseCommit: strings.Repeat("a", 40), Branch: "feature/fixture",
-		}},
-	})
-	require.NoError(t, err)
-	manifest := filepath.Join(t.TempDir(), "workspace.json")
-	require.NoError(t, os.WriteFile(manifest, data, 0o600))
-	profile, err := instance.Resolve(instance.Options{
-		Home: home, CWD: filepath.Dir(manifest), Workspace: manifest, Channel: "local", Generation: workspace,
-	})
-	require.NoError(t, err)
-	return profile.Descriptor
 }

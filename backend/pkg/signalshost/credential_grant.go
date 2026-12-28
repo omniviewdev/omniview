@@ -14,8 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/keycustody"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -26,14 +24,13 @@ type autoApprover struct{}
 
 func (autoApprover) ApproveGrant(context.Context, plugin.GrantRequest) error { return nil }
 
-// CredentialApprover selects who answers the question whether a plugin may read a credential, from the descriptor that instance.Resolve
-// made for the instance and from nothing else, as credentialCustody selects the key custody: a development instance is the one whose
-// descriptor keycustody.DevelopmentFrom accepts (Kind "development" on the "local" channel, with a workspace), and it gets the
+// CredentialApprover selects who answers the question whether a plugin may read a credential. development is true only for an instance that
+// has the development custody of keys, which the host decides from the instance's descriptor (developmentInstance), and it gets the
 // autoApprover. Every other instance, a production one and one that is neither, gets a person, in the consent window (GrantApprover).
 func CredentialApprover(
-	descriptor devcontract.InstanceDescriptor, window *actions.Broker, asker func(context.Context) (invocation.Principal, error),
+	development bool, window *actions.Broker, asker func(context.Context) (invocation.Principal, error),
 ) plugin.GrantApprover {
-	if _, err := keycustody.DevelopmentFrom(descriptor); err == nil {
+	if development {
 		return autoApprover{}
 	}
 	return newGrantApprover(window, asker)
@@ -45,18 +42,32 @@ type GrantApprover struct {
 	questionGate
 	// asker is the window that a call came from.
 	asker func(context.Context) (invocation.Principal, error)
-	// Watch has gone called when the plugin ends or the connection is closed, and answers what ends the watch.
-	Watch func(pluginID, connectionID string, gone func()) (stop func())
-	// About fills what the host knows of where the credential would be used, and fails when that cannot be told: nothing is asked then.
-	About func(context.Context, *plugin.GrantRequest) error
+	// watch has gone called when the plugin ends or the connection is closed, and answers what ends the watch.
+	watch func(pluginID, connectionID string, gone func()) (stop func())
+	// about fills what the host knows of where the credential would be used, and fails when that cannot be told: nothing is asked then.
+	about func(context.Context, *plugin.GrantRequest) error
+	wired bool
 }
 
 func newGrantApprover(window *actions.Broker, asker func(context.Context) (invocation.Principal, error)) *GrantApprover {
 	return &GrantApprover{
 		questionGate: newQuestionGate(window), asker: asker,
-		Watch: func(string, string, func()) func() { return func() {} },
-		About: func(context.Context, *plugin.GrantRequest) error { return nil },
+		watch: func(string, string, func()) func() { return func() {} },
+		about: func(context.Context, *plugin.GrantRequest) error { return nil },
+		wired: false,
 	}
+}
+
+// Wire gives the approver what the host knows of where a credential would be used, and what tells it that the plugin or the connection
+// went. The host calls it once, before a plugin can ask.
+func (a *GrantApprover) Wire(
+	about func(context.Context, *plugin.GrantRequest) error,
+	watch func(pluginID, connectionID string, gone func()) (stop func()),
+) {
+	if a.wired {
+		panic("the grant approver is wired twice")
+	}
+	a.about, a.watch, a.wired = about, watch, true
 }
 
 // ApproveGrant answers nil only when a person pressed the button that allows the question as it was shown, in time.
@@ -69,13 +80,13 @@ func (a *GrantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 		return plugin.ErrCredentialGrantNoWindow
 	}
 	asked := request
-	if err = a.About(ctx, &request); err != nil || request.Covered {
+	if err = a.about(ctx, &request); err != nil || request.Covered {
 		return err
 	}
 	standing, gone := context.WithCancel(ctx)
 	defer gone()
 	defer context.AfterFunc(principal.WindowLifetime(), gone)()
-	defer a.Watch(request.Plugin, request.ConnectionID, gone)()
+	defer a.watch(request.Plugin, request.ConnectionID, gone)()
 	question, err := grantConfirmation(request, principal.Owner())
 	if err != nil {
 		return err
@@ -101,7 +112,7 @@ func (a *GrantApprover) ApproveGrant(ctx context.Context, request plugin.GrantRe
 
 // stands reads again what the question showed: a yes is to that, and an address that is another by now is not allowed by it.
 func (a *GrantApprover) stands(ctx context.Context, asked, shown plugin.GrantRequest) error {
-	if err := a.About(ctx, &asked); err != nil {
+	if err := a.about(ctx, &asked); err != nil {
 		return err
 	}
 	if asked.ConnectionName != shown.ConnectionName || !slices.Equal(asked.SendsTo, shown.SendsTo) || !slices.Equal(asked.MayName, shown.MayName) {

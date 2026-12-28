@@ -56,7 +56,7 @@ func ConfigApproverFor(grants plugin.GrantApprover, window *actions.Broker, aski
 	case autoApprover:
 		return approver
 	case *GrantApprover:
-		return &SignalsApprover{questionGate: newQuestionGate(window), asking: asking, Bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+		return &SignalsApprover{questionGate: newQuestionGate(window), asking: asking, wired: false, bound: func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 			return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 		}}
 	}
@@ -70,8 +70,17 @@ func (autoApprover) ApproveConfig(context.Context, hubsignals.ConfigQuestion) er
 type SignalsApprover struct {
 	questionGate
 	asking func(open bool)
-	// Bound is what the datasource's slot holds, and an error where the host cannot say.
-	Bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)
+	// bound is what the datasource's slot holds, and an error where the host cannot say.
+	bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)
+	wired bool
+}
+
+// SetBound gives the approver what tells which credential a datasource's slot holds. The host calls it once, before a datasource can ask.
+func (a *SignalsApprover) SetBound(bound func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error)) {
+	if a.wired {
+		panic("the signals approver is wired twice")
+	}
+	a.bound, a.wired = bound, true
 }
 
 // ApproveConfig answers nil only when a person pressed the button that allows the question as it was shown, in time.
@@ -103,7 +112,7 @@ func (a *SignalsApprover) held(ctx context.Context, q *hubsignals.ConfigQuestion
 	if q.SignIn != nil || q.CredentialSlot == "" {
 		return &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}, nil
 	}
-	held, err := a.Bound(ctx, q)
+	held, err := a.bound(ctx, q)
 	if err == nil {
 		return held, nil
 	}
