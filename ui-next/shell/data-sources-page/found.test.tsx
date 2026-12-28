@@ -135,6 +135,17 @@ describe('what was found in the connections', () => {
     expect(found()).toHaveLength(2);
   });
 
+  it('does not offer what has an address of its own again when the source that was made with that address has another', async () => {
+    const made = await open();
+    await useAt(0, 'https://metrics.east.example/');
+    expect(found()).toHaveLength(2);
+
+    await made.client.save({ plugin: 'alpha', connection: 'default' }, source('ds-new', 'Metrics server', 'metrics', 'https://metrics.east.example/prometheus', ''));
+    fireEvent(window, new Event('focus'));
+    await flush();
+    expect(found()).toHaveLength(2);
+  });
+
   it('forgets what a deleted source was made of', async () => {
     await open({ saved: [] }, [WEST]);
     await useAt(0, 'http://localhost:9090');

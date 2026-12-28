@@ -124,6 +124,17 @@ describe('LogView: the sources slot', () => {
     ]);
   });
 
+  it('keeps the start of the first value where the second is long: a row says which of two instances wrote it', () => {
+    const sources = ['primary-0', 'replica-0'].map((instance) => source(instance, 'postgres-exporter'));
+    const others = [source('primary-0', 'app')];
+    const feed = new SyntheticFeed({ rate: 0, sources: [...sources, ...others], dimensions: DIMENSIONS });
+    feed.push([...sources, ...others].map(({ id }) => feed.line('up', 'info', id)));
+    const view = render(<LogView label="database" feed={feed} />);
+    frame();
+    const heads = cells(view).slice(0, 2).map((cell) => cell.querySelector('[data-ov-text]')?.getAttribute('data-ov-text'));
+    expect(heads).toEqual([expect.stringMatching(/^primary-0/), expect.stringMatching(/^replica-0/)]);
+  });
+
   it('draws a chip again when its source speaks: the hue and the words it has in the log come to it', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
     feed.push([feed.line('first line', 'info', 'worker-2/app')]);

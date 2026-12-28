@@ -41,9 +41,12 @@ const SEPARATORS = '-_./:';
 /** The fewest characters a value keeps when the column leaves a start out of it: a rest that is shorter (`1`, `02`) tells nothing without the words before it. */
 const LEAST_KEPT = 4;
 
+/** The longest end that a row keeps of a source's words: a longer one fills the cell, and leaves nothing of the start (`primary-0` and `replica-0` would both say `0`). */
+const MOST_KEPT = 16;
+
 /**
  * How many characters at the end of a source's words stay whole when a row cuts them: from the last word of its first value on. Two instances of one set differ there and nowhere before it. Undefined for the words of one value, or of a
- * first value that is one word: the end that any name keeps does.
+ * first value that is one word, and for an end that is too long to keep: the end that any name keeps does.
  */
 export function wholeEnd(text: string): number | undefined {
   const first = text.indexOf(JOINER);
@@ -52,7 +55,8 @@ export function wholeEnd(text: string): number | undefined {
     from -= 1;
   }
 
-  return from > 0 ? Array.from(text.slice(from)).length : undefined;
+  const kept = Array.from(text.slice(from)).length;
+  return from > 0 && kept <= MOST_KEPT ? kept : undefined;
 }
 
 /** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
