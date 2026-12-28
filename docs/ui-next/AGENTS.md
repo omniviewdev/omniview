@@ -29,8 +29,7 @@ Run from the worktree root. All were run on 2026-11-16 at `origin/main` 4006e74b
 ```sh
 # once per worktree
 pnpm install --frozen-lockfile              # 3 s with a warm store
-task packages                               # providers, kit, runtime, vite-plugin (15 s); CI runs it first. ui-next imports the BUILT kit, and so does the runtime's build (its declarations and checks read the kit's types)
-git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs   # task packages dirties this tracked shim (drift on main)
+task packages                               # kit, runtime, vite-plugin (15 s); CI runs it first. ui-next imports the BUILT kit, and so does the runtime's build (its declarations and checks read the kit's types)
 
 # build the new tree (the default): dist/ holds index.html, consent.html and assets/ only (1 s)
 pnpm build
@@ -161,7 +160,7 @@ The mock is the acceptance reference: a screen is done when it matches it. The t
 
 ## Traps found while verifying this file
 
-- `task packages` rewrites a tracked shim (command above); every frontend build deletes tracked `dist/.gitkeep` (`git checkout -- dist/.gitkeep`). Do not commit either.
+- Every frontend build deletes tracked `dist/.gitkeep` (`git checkout -- dist/.gitkeep`). Do not commit that.
 - The React Compiler skips code it cannot handle without failing the build. `pnpm lint` reports it as `Compilation Skipped` warnings; a new one in new-tree code is a defect to fix or report.
 - A channel host built from `ui-next/` has no Updates or plugin pages (the old shell is not in the bundle), so plugins reach it only through the automatic sync described in `channels.md`.
 - `CI=true` is set in some agent shells and makes pnpm freeze the lockfile; use `CI= pnpm install` when you change a dependency. The kit pins vitest 5.0.5 because 5.1.0 fails `strictPeerDependencies` against the root's `@vitest/ui`.

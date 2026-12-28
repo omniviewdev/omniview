@@ -84,12 +84,10 @@ async function exercise(browser, variant, rows) {
 
     result.hover = delta(before, await snapshot(page));
 
-    if (variant !== 'r') {
-      before = await snapshot(page);
-      await page.locator('[data-ov-select]').nth(3).click();
-      await sleep(300);
-      result.selectionClick = delta(before, await snapshot(page));
-    }
+    before = await snapshot(page);
+    await page.locator('[data-ov-select]').nth(3).click();
+    await sleep(300);
+    result.selectionClick = delta(before, await snapshot(page));
 
     // --- scroll and sort (the listeners and the root are read after these) ---
     await pointerOverTable(page);
@@ -97,11 +95,9 @@ async function exercise(browser, variant, rows) {
     result.scroll = await wheel(page, { durationMs: 1000, pxPerSec: 1200 });
     await sleep(200);
     result.scrollCounts = delta(before, await snapshot(page));
-    if (variant !== 'r') {
-      before = await snapshot(page);
-      await page.evaluate(() => window.__bench.sort(2));
-      result.sortCounts = delta(before, await snapshot(page));
-    }
+    before = await snapshot(page);
+    await page.evaluate(() => window.__bench.sort(2));
+    result.sortCounts = delta(before, await snapshot(page));
 
     result.afterInteractions = await page.evaluate(() => ({ ...window.__benchCounts }));
     result.shapeAfter = await page.evaluate(() => window.__bench.shape());

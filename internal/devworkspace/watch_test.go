@@ -22,7 +22,7 @@ func (*graphManagedFixture) RebuildPluginGeneration(context.Context, string, str
 func TestWatchTreeIncludesNewSourceDirectoriesButNotOutputs(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, rel := range []string{"settings/new", "log", "proto", "pkg/new/module", "packages/omniviewdev-runtime/src/feature", "packages/omniviewdev-runtime/src/bindings/nested", "dist/generated", "shims/generated", "node_modules/dependency", ".git/objects"} {
+	for _, rel := range []string{"settings/new", "log", "proto", "pkg/new/module", "packages/omniviewdev-runtime/src/feature", "packages/omniviewdev-runtime/src/bindings/nested", "dist/generated", "node_modules/dependency", ".git/objects"} {
 		if err := os.MkdirAll(filepath.Join(root, rel), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +45,7 @@ func TestWatchTreeIncludesNewSourceDirectoriesButNotOutputs(t *testing.T) {
 			t.Fatalf("source not watched: %s", rel)
 		}
 	}
-	for _, rel := range []string{"packages/omniviewdev-runtime/src/bindings", "packages/omniviewdev-runtime/src/bindings/nested", "dist", "dist/generated", "shims", "shims/generated", "node_modules", "node_modules/dependency", ".git", ".git/objects"} {
+	for _, rel := range []string{"packages/omniviewdev-runtime/src/bindings", "packages/omniviewdev-runtime/src/bindings/nested", "dist", "dist/generated", "node_modules", "node_modules/dependency", ".git", ".git/objects"} {
 		if watched[filepath.Join(root, rel)] {
 			t.Fatalf("generated/dependency output watched: %s", rel)
 		}
@@ -109,7 +109,7 @@ func TestWatchSkipsKitToolScratchButKeepsReviewedReports(t *testing.T) {
 	}
 }
 
-func TestWatchIgnoresItsGeneratedBindingsAndShims(t *testing.T) {
+func TestWatchIgnoresItsGeneratedOutputs(t *testing.T) {
 	t.Parallel()
 	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
 	if !g.generatedSourceOutput(filepath.Join(g.workspace.Root, "host/packages/omniviewdev-runtime/src/bindings/models.ts")) {
@@ -120,8 +120,5 @@ func TestWatchIgnoresItsGeneratedBindingsAndShims(t *testing.T) {
 	}
 	if g.generatedSourceOutput(filepath.Join(g.workspace.Root, "host/vite.config.ts.timestamp-human.mjs")) {
 		t.Fatal("non-loader user source was ignored")
-	}
-	if !ignoredBuildDirectory("shims") {
-		t.Fatal("shim generation would rebuild itself forever")
 	}
 }

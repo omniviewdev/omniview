@@ -106,8 +106,49 @@ func (g *BuildGraph) checkLiveFrontend(ctx context.Context, host BuildNode) (res
 	return devcompose.CheckInputs(*g.plan.Composition)
 }
 
+const (
+	shimsOutputEnvironment  = "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY"
+	shimsSourceEnvironment  = "OMNIVIEW_SHIMS_SOURCE_DIRECTORY"
+	workerOutputEnvironment = "OMNIVIEW_YAML_WORKER_OUTPUT_FILE"
+)
+
+// earlierOutput is a tracked output that a build writes beside its dist in a
+// checkout that still holds its generator: the Vite plugin's shims (before
+// 0.37.1) and the host's YAML worker (before 0.37). Built without a stage it
+// would be a change of the person's.
+type earlierOutput struct {
+	producer    devoutputs.Producer
+	target      string
+	environment func(stage string) []string
+}
+
+func (n BuildNode) earlierOutput() *earlierOutput {
+	var generator string
+	var output earlierOutput
+	switch n.ID {
+	case vitePluginNode:
+		generator = "scripts/generate-shims.ts"
+		target := filepath.Join(n.Directory, "shims")
+		output = earlierOutput{producer: devoutputs.Shims, target: target, environment: func(stage string) []string {
+			return []string{shimsOutputEnvironment + "=" + stage, shimsSourceEnvironment + "=" + target}
+		}}
+	case hostFrontendNode:
+		generator = "scripts/bundle-yaml-worker.mjs"
+		target := filepath.Join(n.Directory, "ui", "providers", "monaco", "yaml.worker.bundle.js")
+		output = earlierOutput{producer: devoutputs.YAMLWorker, target: target, environment: func(stage string) []string {
+			return []string{workerOutputEnvironment + "=" + filepath.Join(stage, filepath.Base(target))}
+		}}
+	default:
+		return nil
+	}
+	if info, err := os.Lstat(filepath.Join(n.Directory, filepath.FromSlash(generator))); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	return &output
+}
+
 // buildJavaScript typechecks and builds one package into exclusive staged
-// outputs (dist, plus shims for their owner) and
+// outputs (dist, and what an earlier checkout still generates beside it) and
 // publishes them only after they validate.
 func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultErr error) {
 	if g.plan.Composition == nil {
@@ -142,26 +183,21 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 			resultErr = errors.Join(resultErr, abortRepositoryStages(ctx, stages))
 		}
 	}()
-	prepare := func(kind devoutputs.Producer) (*devoutputs.Stage, error) {
-		stage, e := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, kind)
-		if e == nil {
-			stages = append(stages, stage)
-		}
-		return stage, e
-	}
-	dist, err := prepare(devoutputs.Distribution)
+	dist, err := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, devoutputs.Distribution)
 	if err != nil {
 		return err
 	}
+	stages = append(stages, dist)
 	environment := append([]string{}, writer.Environment...)
 	environment = append(environment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="+dist.Directory)
-	var shims *devoutputs.Stage
-	if n.ID == vitePluginNode {
-		shims, err = prepare(devoutputs.Shims)
-		if err != nil {
-			return err
+	earlier := n.earlierOutput()
+	if earlier != nil {
+		stage, prepareErr := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, earlier.producer)
+		if prepareErr != nil {
+			return prepareErr
 		}
-		environment = append(environment, "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY="+shims.Directory, "OMNIVIEW_SHIMS_SOURCE_DIRECTORY="+filepath.Join(n.Directory, "shims"))
+		stages = append(stages, stage)
+		environment = append(environment, earlier.environment(stage.Directory)...)
 	}
 	// New kits coordinate generation, checking and emission inside one
 	// producer. Older checkouts retain the sequential check-before-build path.
@@ -185,8 +221,8 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 	if err = validateDistribution(pkg, dist.Directory, n.ID == hostFrontendNode); err != nil {
 		return err
 	}
-	if shims != nil {
-		if err = requireProducerFiles(shims.Directory); err != nil {
+	if earlier != nil {
+		if err = requireProducerFiles(stages[1].Directory); err != nil {
 			return err
 		}
 	}
@@ -199,8 +235,8 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 	published = true
 	if g.options.OnEvent != nil {
 		digest := string(devoutputs.Distribution) + "=" + dist.PublicationDigest()
-		if shims != nil {
-			digest += ";" + string(devoutputs.Shims) + "=" + shims.PublicationDigest()
+		if earlier != nil {
+			digest += ";" + string(earlier.producer) + "=" + stages[1].PublicationDigest()
 		}
 		g.recordOutput(n.ID, digest)
 	}

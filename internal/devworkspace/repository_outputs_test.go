@@ -59,6 +59,50 @@ func TestGraphPublishesOwnedJavaScriptThenRestoresCurrentSource(t *testing.T) {
 	}
 }
 
+// A host from before 0.37 still generates the Vite plugin's shims and its YAML
+// worker into tracked files. Its builds are staged and owned as every other
+// output, so a restore leaves the checkout as it was committed.
+func TestGraphOwnsWhatAnEarlierHostGenerates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: dev workspace, real git worktrees and child processes")
+	}
+	t.Parallel()
+	g := graphFixture(t, graphFixtureOptions{Earlier: true})
+	ctx := context.Background()
+	host := filepath.Join(g.workspace.Root, "host")
+	if target := g.plan.Composition.Targets["@omniviewdev/providers"]; target == "" {
+		t.Fatal("the install has no target for the package that this host's manifest asks for from the workspace")
+	}
+	outputs := map[string]string{"vite-plugin": "packages/omniviewdev-vite-plugin/shims/runtime.mjs", "host-frontend": "ui/providers/monaco/yaml.worker.bundle.js"}
+	for _, id := range []string{"providers", "runtime", "vite-plugin", "host-frontend"} {
+		if err := g.buildNode(ctx, outputGraphNode(t, g, id)); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	for id, relative := range outputs {
+		path := filepath.Join(host, relative)
+		raw, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(raw), "generated") {
+			t.Fatalf("%s did not publish %s: %q, %v", id, relative, raw, err)
+		}
+		if !g.generatedSourceOutput(path) {
+			t.Fatalf("%s would start another build", relative)
+		}
+		if _, err = g.outputDigest(ctx, outputGraphNode(t, g, id)); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	if err := ValidateRepositoryOutputs(ctx, g.workspace); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreRepositoryOutputs(ctx, g.workspace); err != nil {
+		t.Fatal(err)
+	}
+	if status := fixtureGit(t, host, "status", "--porcelain=v1", "--untracked-files=all"); strings.TrimSpace(status) != "" {
+		t.Fatalf("the checkout is not clean after the restore: %s", status)
+	}
+}
+
 func TestGraphRefusesPreexistingIgnoredDistribution(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: dev workspace, real git worktrees and child processes")

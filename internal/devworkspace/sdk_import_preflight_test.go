@@ -63,7 +63,7 @@ func TestSDKImportPreflight(t *testing.T) {
 		}
 	})
 	t.Run("ordinary Go package directories are scanned", func(t *testing.T) {
-		for _, directory := range []string{"build", "bin", "dist", "shims"} {
+		for _, directory := range []string{"build", "bin", "dist"} {
 			t.Run(directory, func(t *testing.T) {
 				consumer, sdk := t.TempDir(), t.TempDir()
 				write(t, consumer, directory+"/source.go", "package consumer\nimport _ \""+devsdk.Module+"/missing\"\n")

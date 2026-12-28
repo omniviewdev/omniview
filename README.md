@@ -196,9 +196,9 @@ To begin transforming your DevOps experience with Omniview, follow these steps:
 
 The window is built on `@omniviewdev/kit`, and a plugin's UI imports it, with React and `@omniviewdev/runtime/ui/v2`. A bundle that imports anything else from the host, `@omniviewdev/base-ui`, `@omniviewdev/ui`, MUI and Emotion included, does not load: use a plugin release that is built for this window.
 
-### Developing against published UI patches
+### Development workspaces
 
-`task dev` starts an explicitly selected development workspace; it no longer mutates dependency versions implicitly. Use `task ui:update` separately to refresh published Base UI, AI UI, and Editors within their declared ranges, then review and commit intended lockfile changes.
+`task dev` starts an explicitly selected development workspace. It never changes dependency versions.
 
 Named workspaces use selected local source overlays rather than consuming unpublished sibling changes accidentally. Running `pnpm dev` directly starts only Vite, not an isolated host. See [development workspaces](docs/development-workspaces.md) and the [native toolchain](docs/development-native-toolchain.md) for explicit state selection and bootstrap-aware Go commands.
 
@@ -232,7 +232,7 @@ validation rejects records and removals outside the admitted catalog contract.
 
 Vite remains on 7.3.8 to preserve SystemJS plugin output. Vite 8 and newer pnpm versions require separate loader/backend work and are not part of this frontend-only upgrade. Keep strict peer validation and the 24-hour release-age policy enabled.
 
-Build the runtime before the Vite plugin: shim generation verifies the current runtime's exports. Host lint excludes generated bindings and linked plugin repositories; run each plugin's own lint and behavior suite. Owned Playwright runs use an isolated workspace with the SDK commit resolved from the host `go.mod`, UI packages from the host lockfile, and Kubernetes from the host gitlink, not ambient marketplace plugins or cluster credentials.
+Build the kit before the runtime, and the runtime before the Vite plugin, which compiles the runtime's extension contract in. Host lint excludes generated bindings and linked plugin repositories; run each plugin's own lint and behavior suite. Owned Playwright runs use an isolated workspace with the SDK commit resolved from the host `go.mod`, UI packages from the host lockfile, and Kubernetes from the host gitlink, not ambient marketplace plugins or cluster credentials.
 
 Keep tracked `dist/.gitkeep` for Go's `all:dist` embed during clean pre-frontend compile checks. Production and application acceptance still require actual built frontend assets.
 

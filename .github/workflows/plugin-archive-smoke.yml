@@ -97,7 +97,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build shared packages in publication order
         run: |
-          pnpm --filter @omniviewdev/providers build
           pnpm --filter @omniviewdev/kit build
           pnpm --filter @omniviewdev/runtime build
           pnpm --filter @omniviewdev/vite-plugin build

@@ -1,6 +1,6 @@
 // The BEFORE of the column workloads: the kit's DataTable as it is built (the package `ui-next` ships), given visibility and order the only way
 // it takes them today: a new, memoised `columns` array from the caller. It has no resize handle and no width override, so the resize workloads
-// (CR) have no baseline here: the old table (`ReferenceColumns`, `?variant=rc`) is their reference. The same table is measured on the narrow set
+// (CR) have no baseline here. The same table is measured on the narrow set
 // (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
 import '@omniviewdev/kit/styles.css';
 import { DataTable, ThemeProvider, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';

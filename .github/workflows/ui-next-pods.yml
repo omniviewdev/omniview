@@ -143,10 +143,7 @@ jobs:
           exit 1
 
       - name: Build the workspace packages
-        run: |
-          task packages
-          # `task packages` rewrites this tracked shim (docs/ui-next/AGENTS.md, Commands); it is not part of the change under test.
-          git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs
+        run: task packages
 
       # `task build:server` also regenerates the Wails bindings, which needs GTK 4 and WebKitGTK to compile on Linux; the bindings are tracked
       # and checked by "Bindings freshness", so this step runs its other two stages: the frontend build and the server binary. The server

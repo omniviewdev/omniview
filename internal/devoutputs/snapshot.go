@@ -77,6 +77,14 @@ func snapshotPathContext(ctx context.Context, spec specification, exclude []stri
 	if err != nil {
 		return nil, err
 	}
+	if spec.Mode == fileKindName {
+		value, itemErr := reader.item(spec.Target, info, false)
+		if itemErr != nil {
+			return nil, itemErr
+		}
+		result["."] = value
+		return result, nil
+	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, &pathConflict{Path: spec.Target, ActualKind: fileKind(info), ExpectedKind: "directory", Reason: "producer directory was replaced"}
 	}

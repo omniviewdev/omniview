@@ -1,19 +1,19 @@
 # Table bench
 
-Measures the kit's `DataTable` in WebKit and Chromium on the real Pod rows of `corpus/`, against the table the product ships today. It is the harness of row 1a.3b (`docs/ui-next/status/1a.3b.md`); the rule that reads its numbers is written in `docs/ui-next/status/1a.3.md` and the numbers are in `docs/ui-next/baseline/2026-11-16-table.md`. It lives outside `packages/kit` and `ui-next`: the kit does not know what a Pod is, and the bench takes rows through one generic shape.
+Measures the kit's `DataTable` in WebKit and Chromium on the real Pod rows of `corpus/`. It is the harness of row 1a.3b (`docs/ui-next/status/1a.3b.md`); the rule that reads its numbers is written in `docs/ui-next/status/1a.3.md` and the numbers are in `docs/ui-next/baseline/2026-11-16-table.md`. It lives outside `packages/kit` and `ui-next`: the kit does not know what a Pod is, and the bench takes rows through one generic shape.
 
 | Path | What |
 |---|---|
 | `corpus/` | The real-row code: `podRowsFromList` (a `kubectl get pods -A -o json` list to rows), `updates.mjs` (the seeded sparse live-update workload), `longTail.mjs` (a seeded long-tailed set of the same shape), their tests. `corpus/README.md` explains the three real sizes and what a copy of a real shape is not. |
 | `prepare.mjs` | Makes `.cache/corpus/rows-25|1025|5025.json` from the kind corpus (`TABLE_CORPUS_DIR`, else `$TMPDIR/ui1a3-table`, else `/tmp/ui1a3-table`) and `rows-tail-5025.json`; records the sha-256 of every source file in `corpus.json`. |
-| `page/` | The page a trial loads. `main.tsx` mounts one variant chosen by `?variant=`; `harness.ts` is `window.__bench`: the frame recorder, the live-update driver and the probes; `variants/` hold S (the kit's `DataTable`), R (the library table of `@omniviewdev/base-ui`) and C (a windowed scroller of plain divs); `columns.tsx` the narrow column set in plain and real cells; `fit.ts` the planner's own bench. |
+| `page/` | The page a trial loads. `main.tsx` mounts one variant chosen by `?variant=`; `harness.ts` is `window.__bench`: the frame recorder, the live-update driver and the probes; `variants/` hold S (the kit's `DataTable`) and C (a windowed scroller of plain divs); `columns.tsx` the narrow column set in plain and real cells; `fit.ts` the planner's own bench. |
 | `vite.config.ts` | Builds the page (React Compiler as the product's sources get it; `OV_BENCH_REACT=profiling` swaps in `react-dom/profiling` for the count runs). The kit comes from its built `dist`. |
 | `lib.mjs` | Build, serve (cross-origin isolated, so both engines give sub-millisecond timestamps), open a fresh page, paced wheel input, CDP metrics. |
 | `run.mjs` | The timing matrix: interleaved paired trials of the configs of one engine and workload. |
 | `analyze.mjs`, `figures.mjs`, `sweep.mjs`, `report.mjs` | Apply the committed decision rule to the trials and print every figure with its spread; the overscan and step sweep; fill a baseline file's tables from the analysis. |
-| `columns.mjs`, `columns-smoke.sh`, `columns-campaign.sh`, `columns-report.mjs` | The COLUMN workloads (CR resize, CV visibility, CO reorder, CH horizontal scroll) on the wide and the narrow column set, for the built kit, the old table and the resize prototypes; the smoke of every workload against every config in one engine; the timing campaign of one engine; markdown tables from the trial files. See "Column workloads" below. |
+| `columns.mjs`, `columns-smoke.sh`, `columns-campaign.sh`, `columns-report.mjs` | The COLUMN workloads (CR resize, CV visibility, CO reorder, CH horizontal scroll) on the wide and the narrow column set, for the built kit and the resize prototypes; the smoke of every workload against every config in one engine; the timing campaign of one engine; markdown tables from the trial files. See "Column workloads" below. |
 | `columns-after.sh`, `after-report.mjs`, `native/compare.mjs` | The AFTER of the column work (`docs/ui-next/baseline/columns/AFTER.md`): the campaign that runs the table bench's set 2 and the column workloads of campaign 1 against the page frozen after the work; the tables that set those runs beside their BEFORE (the same figures computed the same way from the trial files, the change of the medians and a Mann-Whitney p); the same for the native captures (`native/`). |
-| `page/columnsWide.tsx`, `page/BenchControls.tsx`, `page/columnsApi.ts`, `page/variants/KitColumns.tsx`, `page/variants/ReferenceColumns.tsx`, `page/variants/KitColumnsProto.tsx`, `page/proto/` | The page side of the column workloads: the 16-column set, the two buttons CV and CO press, the variants (`?variant=kc|rc|pf`), and `proto/`, the fork of the kit's table the resize strategies are made in. |
+| `page/columnsWide.tsx`, `page/BenchControls.tsx`, `page/columnsApi.ts`, `page/variants/KitColumns.tsx`, `page/variants/KitColumnsProto.tsx`, `page/proto/` | The page side of the column workloads: the 16-column set, the two buttons CV and CO press, the variants (`?variant=kc|pf`), and `proto/`, the fork of the kit's table the resize strategies are made in. |
 | `nest.mjs`, `nest/` | A `DataTable` of 50,000 rows flat (two builds of the kit) and nested with every row open: scroll frames, rows rendered and commits, a leaf update, opening a row. |
 | `a11y.mjs` | The accessibility veto: aria snapshot, the Chromium tree, Tab stops, axe-core (`AXE=<axe.min.js>`). |
 | `counts.mjs` | The exact counts in a real engine (elements, listeners, commits, root writes). |
@@ -26,7 +26,7 @@ Measures the kit's `DataTable` in WebKit and Chromium on the real Pod rows of `c
 ```sh
 pnpm --filter @omniviewdev/kit run build        # the page imports the BUILT kit
 node bench/table/prepare.mjs                    # rows from the kind corpus (needs /tmp/ui1a3-table or TABLE_CORPUS_DIR)
-node bench/table/run.mjs --engine webkit --workload w1 --configs s,r,c --rounds 15 --tag webkit-w1
+node bench/table/run.mjs --engine webkit --workload w1 --configs s,c --rounds 15 --tag webkit-w1
 node bench/table/analyze.mjs <prefix>           # after sh bench/table/matrix.sh <prefix>
 ```
 
@@ -38,7 +38,7 @@ Playwright's browsers must be installed (`pnpm exec playwright install webkit ch
 |---|---|
 | S | the kit's `DataTable` |
 | A | the layout the old table ships, rebuilt on the same components (absolute rows, flex rows, explicit ARIA roles). It was removed by the cleanup commit after the measurement (the rule deletes the loser); it exists on commit `f4b92809` and the page built there is what `matrix.sh` measured (`1570a872`) |
-| R | the old window's table, mounted as that window mounted it: fixed 30 px rows, one line, the identity's namespace a column of its own |
+| R | the old window's table (`@omniviewdev/base-ui`). It went with that window; its readings are in `docs/ui-next/baseline/` |
 | C | the control: the same windowing over plain divs |
 | W0 | wheel input at 1,200 px/s, 60 events a second from Node, for 5 s after a 3 s warm-up of the same scroll |
 | W1 | W0 with the seeded sparse updates at the row level: 5 events a second, 2 rows each, every tenth touch a delete and recreate |
@@ -51,7 +51,7 @@ A frame is a requestAnimationFrame callback; intervals are the deltas of its tim
 
 ```sh
 pnpm --filter @omniviewdev/kit run build                       # the page imports the BUILT kit
-node bench/table/columns.mjs --engine chromium --workload cr0 --configs r,pa,pb,pc,pd --rounds 5 --max-load 30 --tag chromium-cr0
+node bench/table/columns.mjs --engine chromium --workload cr0 --configs pa,pb,pc,pd --rounds 5 --max-load 30 --tag chromium-cr0
 node bench/table/columns.mjs --engine webkit --workload cv --configs s,p0 --smoke --max-load 30      # smoke: proves the workload runs, measures nothing
 node bench/table/columns.mjs --engine chromium --workload cr0 --configs pa,pb,pc,pd --count --rounds 1  # React commits and renders (profiling build)
 node bench/table/columns.mjs --report chromium-cr0                                                  # the summary of a run made before
@@ -74,7 +74,6 @@ node bench/table/columns-report.mjs cam1-chromium-cr0,cam1-chromium-cv          
 | `s` | The built kit's `DataTable`: visibility and order are a new memoised `columns` array from the caller (what the BEFORE of CV and CO did). Its layout holds the widths and `onLayoutChange`, so its headers end in resize handles (CR) and can be dragged to another place (CO-DRAG). |
 | `sl` | `s` with visibility and order kept in that layout (`hidden`, `order`), as the Columns chooser writes them, and the table handed every column: the path a person's choice takes in the product. |
 | `sn` | `s` with no layout and no `onLayoutChange`: no handle and no draggable header, as a caller that uses none of the column features gives the table (the BEFORE's `s`, on the built kit). |
-| `r` | The old table (`@omniviewdev/base-ui`), with TanStack's own column state and `columnResizing` (the old-UI reference for resize). |
 | `p0` | The fork of the kit's table that the prototypes are made in, with no handle: a control for the fork (read it against `s`). |
 | `pa` | P-A: widths are React state of the table, set once per animation frame; the rows memo-bail. `+sync` commits inside the frame (`flushSync`). |
 | `pb` | P-B: the planner runs outside React during the drag and its result is written to the `<col>`s and the `<table>` (one write a frame); one React commit at the release. |
