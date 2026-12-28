@@ -163,6 +163,8 @@ test('listFromText reads the phase list and the control tables, and says what is
   });
   assert.throws(() => listFromText(text.replace('const PHASE_IDS = [', 'const OTHER = [')), /no `const PHASE_IDS = \[` list/);
   assert.throws(() => listFromText(`${text}\nconst DOCKS_CONTROLS = {\n  'x': /y/,\n};`), /a table of negative controls that the plan does not know: DOCKS_CONTROLS/);
+  // The formatter writes a short table on the line of its name.
+  assert.throws(() => listFromText(`${text}\nconst LANES_CONTROLS = { 'x': /y/ };`), /a table of negative controls that the plan does not know: LANES_CONTROLS/);
   assert.throws(() => listFromText(text.replace('const PT_CONTROLS = {', 'const OTHER = {')), /no `const PT_CONTROLS = \{` block/);
 });
 

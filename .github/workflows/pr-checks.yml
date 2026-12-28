@@ -420,6 +420,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The format check compares with the base of the pull request (scripts/ci/format-check.mjs).
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}

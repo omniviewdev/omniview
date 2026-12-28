@@ -62,7 +62,7 @@ export function listFromText(text) {
   const KNOWN_TABLES = ['CONTROLS', 'SETTINGS_PARTS', 'PROCESS_CONTROLS', 'FAILED_CONTROLS', 'PAGE_CONTROLS', 'CONNECTIONS_CONTROLS', 'PT_CONTROLS', 'PORTS_CONTROLS', 'EXTENSIONS_CONTROLS', 'RENAME_CONTROLS', 'ACTIVITY_CONTROLS', 'CONNECTION_SETTINGS_CONTROLS', 'RECONNECT_CONTROLS', 'ISOLATION_CONTROLS', 'PROFILE_CONTROLS', 'WHERE_CONTROLS', 'INTEGRATION_CONTROLS', 'PROVIDERS_CONTROLS',
     // Not a table of its own: it names controls of INTEGRATION_CONTROLS by the file each plants its fault in.
     'INTEGRATION_FILE_CONTROLS'];
-  const unknown = [...text.matchAll(/^const ([A-Z][A-Z_]*_CONTROLS) = \{$/gm)].map((match) => match[1]).filter((name) => !KNOWN_TABLES.includes(name));
+  const unknown = [...text.matchAll(/^const ([A-Z][A-Z_]*_CONTROLS) = \{/gm)].map((match) => match[1]).filter((name) => !KNOWN_TABLES.includes(name));
   if (unknown.length > 0) throw new Error(`${CHECK} has a table of negative controls that the plan does not know: ${unknown.join(', ')} (add it to listFromText in scripts/ci/seam-shards.mjs and to SEAM_LIST in the check, and its run to a unit of ${UNITS_FILE})`);
   const phases = /^const PHASE_IDS = \[\n([\s\S]*?)^\];$/m.exec(text);
   if (phases === null) throw new Error(`${CHECK} has no \`const PHASE_IDS = [\` list`);
