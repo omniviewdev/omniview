@@ -41,6 +41,13 @@ describe('the cells of the list (the mock\'s table cells: base.css 1222-1235)', 
   });
 });
 
+describe('the strip of sources in the filter row', () => {
+  it('goes to a line of its own where the row leaves it no room for the words of its button', () => {
+    expect(rule('.filters')['flex-wrap']).toBe('wrap');
+    expect(rule('.filters > [data-ov-part=\'source-chips\']')).toEqual({ 'min-width': '160px' });
+  });
+});
+
 describe('the Source column (the mock\'s Logs table of a session with more than one source: shell-panel.css 103, base.css 1368 and 1585, shell-panel.js 332 and 1702)', () => {
   // Measured in the mock at 1440 x 900, both engines (L2): Time x 0 w 112, Level x 112 w 96, Source x 208 w 168, Message x 376; a head 25 px high, its cells 24 px; the chip 18 px high at the cell's 10 px
   // inset (x 218) and 3 px under the row's top, its swatch 8 x 8 at 7 px into the chip (1 px edge and 6 px inset), the name 4 px after it; a name too long for the cell fills it (148 px of chip).

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { LEVEL_SEVERITY } from '../../log/level';
 import { formatStamp, lineInstant, timeText } from '../../log/time';
 import { matchRanges, rowRuns, type RowRun } from '../../log/runs';
-import type { SourceTag } from '../../log/sources';
+import { wholeEnd, type SourceTag } from '../../log/sources';
 import { structuredOf, textOf, type Structured } from '../../log/structured';
 import type { LogEntry, LogLevel, LogTimestamps, PaintedRun } from '../../log/types';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
@@ -159,7 +159,7 @@ export const LogRow = memo(function LogRow({ entry, id, position, selected, curr
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
             <span className={styles.chip} data-ov-hue={source.hue}>
-              <MiddleEllipsis data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
+              <MiddleEllipsis tail={wholeEnd(source.text)} data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
             </span>
           )}
         </span>

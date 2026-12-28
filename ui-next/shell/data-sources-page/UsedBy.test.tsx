@@ -49,6 +49,11 @@ async function openSource(over: World) {
 const providers = [{ pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] }, { pluginId: 'beta', name: 'Beta', connections: [] }];
 
 describe('who reads a source', () => {
+  it('names what the source is where it says what a ticked connection tells it, and not the built-in that serves it', async () => {
+    await openSource({ providers });
+    expect(screen.getByText('Metrics server is told the names, kinds and scopes of what is in a ticked connection, and runs the queries of its charts.')).toBeTruthy();
+  });
+
   it('offers the connections of plugins that serve signals, and not the source\'s own plugin or one that serves none', async () => {
     await openSource({ providers });
     expect(screen.getByRole('group', { name: 'East' })).toBeTruthy();

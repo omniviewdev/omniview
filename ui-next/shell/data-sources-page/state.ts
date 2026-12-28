@@ -25,6 +25,8 @@ export type Draft = {
   readonly signIn: SignInChoice;
   /** What the form was filled from, for a draft of something that was found. */
   readonly from?: string | undefined;
+  /** What was found that it is a draft of: its key, and its address where one is known. */
+  readonly found?: { readonly key: string; readonly address: string } | undefined;
   /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
   readonly filled?: string | undefined;
   /** The draft as it started: what a close would lose is what differs from it, also after a test. Absent: it started empty. */

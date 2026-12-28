@@ -229,7 +229,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
     // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
     const made = {
-      ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
+      ...draft, found: { key: each.key, address: each.address }, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
       share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true,
     };
     store.set(() => ({ view: { kind: 'wizard' }, draft: startOfDraft(made) }));
@@ -305,6 +305,8 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     hideFound: (each) => {
       act(async () => answered.hide(each));
     },
+    usedFound: answered.take,
+    sourceGone: answered.release,
     showFound: () => {
       act(async () => answered.show());
     },

@@ -69,7 +69,7 @@ const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
-const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.25));
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;

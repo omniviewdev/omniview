@@ -2,7 +2,7 @@ import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
 import { arrange, awaitsFirst, canPreselect, composeAsync, composeBelow, composePicker, composeStatic, participates, rankAllRows, TITLES, type Arranged, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
-import { record, recentOf, serialiseRecents } from './recents';
+import { record, recentOf, routeKey, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
 import { createRunner, isLocal, type Answer, type AsyncSource, type Runner } from './runner';
 import { failedCount, hintsOf, plural, runsOf, sentenceOf, sourcesOf, waitingOf, type SyncReport } from './status';
@@ -340,6 +340,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       const answer = guarded<unknown>(() => options.describe?.(route), undefined, `describe() of ${route.plugin}`);
       return isObject(answer) ? (answer as Description) : undefined;
     },
+    placeOf: (route) => guarded(() => options.placeOf?.(route), undefined, `placeOf() of ${route.plugin}`) ?? routeKey(route),
     onError,
   };
 
@@ -1144,7 +1145,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return false;
     }
 
-    const next = record(core.recents, made);
+    const next = record(core.recents, made, seam.placeOf);
     if (next === core.recents) {
       return false;
     }

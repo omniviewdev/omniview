@@ -25,8 +25,8 @@ export type FindingV1 = {
  *
  * - `loading`: not read yet.
  * - `unavailable`: not known, because the host did not answer, has no checks or does not serve this object to this plugin. It never means that nothing is wrong.
- * - `ready` with `checked: false`: an empty list does not mean that nothing is wrong, and `why` says why. `no-check`: no check of the plugin targets the type. `not-yet`: a check has not judged the type yet. `could-not-judge`: no check could judge the object.
- *   `off`: checks are off for the connection. `turned-off`: every check of the type is turned off. Otherwise the word for why the type is not read: `waiting`, `unsupported`, `denied`, `unavailable`, `over-limit`, `incomplete` (only part of it was listed),
+ * - `ready` with `checked: false`: an empty list does not mean that nothing is wrong, and `why` says why. `no-check`: no check of the plugin targets the type, or only ones that ship off. `not-yet`: a check has not judged the type yet. `could-not-judge`: no check could judge the object.
+ *   `off`: checks are off for the connection. `turned-off`: every check of the type is off, one of them by the person's choice. Otherwise the word for why the type is not read: `waiting`, `unsupported`, `denied`, `unavailable`, `over-limit`, `incomplete` (only part of it was listed),
  *   `no-body`, `withheld-labels`, and words that a later host adds. The findings the host holds all the same are listed.
  * - `ready` with `checked: true`: the findings, none of them meaning that no check of the plugin that judged the object found anything. `couldNotJudge` counts the checks that are known not to have judged it.
  */

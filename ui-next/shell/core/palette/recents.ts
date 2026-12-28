@@ -101,15 +101,16 @@ const same = (a: Recent, b: Recent): boolean =>
 
 /**
  * The list with a place first, once, and at most `LIMITS.recents` long. The same list when the place is already first and says the same, so that remembering a place the user is
- * already on changes nothing and saves nothing.
+ * already on changes nothing and saves nothing. `placeOf` says which routes are one place: the last of them that was opened is the one that is kept.
  */
-export function record(list: readonly Recent[], recent: Recent): readonly Recent[] {
+export function record(list: readonly Recent[], recent: Recent, placeOf: (route: Route) => string = routeKey): readonly Recent[] {
   const first = list[0];
   if (first?.key === recent.key && same(first, recent)) {
     return list;
   }
 
-  return Object.freeze([recent, ...list.filter((item) => item.key !== recent.key)].slice(0, LIMITS.recents));
+  const place = placeOf(recent.route);
+  return Object.freeze([recent, ...list.filter((item) => placeOf(item.route) !== place)].slice(0, LIMITS.recents));
 }
 
 /** What the session saves of the recents. */

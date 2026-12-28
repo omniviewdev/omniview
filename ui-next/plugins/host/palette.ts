@@ -65,7 +65,7 @@ import { disconnectLabel } from './connections/picker';
 import type { ConnectionVerbs, HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
-import { connectionOf, objectOf, routeKey, type PluginSource } from './contributions';
+import { connectionOf, objectOf, placeOf, routeKey, type PluginSource } from './contributions';
 import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from './layout/pageLayouts';
@@ -1170,6 +1170,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     activate: tabs.activate,
     availability: contributions.availability,
     describe: described,
+    placeOf: (route) => placeOf(plugins, route),
     announce: announcer.announce,
     platform,
     windows: tabs.windows !== undefined,

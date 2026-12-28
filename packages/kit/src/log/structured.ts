@@ -8,6 +8,9 @@ const MESSAGE_NAMES: readonly string[] = ['msg', 'message'];
 const LEVEL_NAMES: readonly string[] = ['level', 'severity', 'lvl'];
 const TIME_NAMES: readonly string[] = ['time', 'ts', 'timestamp', '@timestamp'];
 
+/** A line's own time that is this near to the time of the log, in ms, is the same time said twice. */
+const SAME_TIME = 1000;
+
 /** A longer line is left as written: reading it would cost the frame it is drawn in. */
 const LONGEST_READ = 16_384;
 /** A name or a value that needs no quotes to be told from the next. */
@@ -120,9 +123,9 @@ function parse(entry: LineEntry): Structured | null {
       continue;
     }
 
-    // The level and the time the row says in its own columns are not said again. The column of the time says milliseconds.
+    // The level and the time the row says in its own columns are not said again: a line says when it was made, and the log when it took it, a moment later.
     if (word !== undefined && ((LEVEL_NAMES.includes(name) && entry.level !== undefined && detectLevel(`level=${word}`) === entry.level)
-      || (TIME_NAMES.includes(name) && at !== undefined && Math.floor(instantOf(word) ?? Number.NaN) === Math.floor(at)))) {
+      || (TIME_NAMES.includes(name) && at !== undefined && Math.abs((instantOf(word) ?? Number.NaN) - at) <= SAME_TIME))) {
       continue;
     }
 

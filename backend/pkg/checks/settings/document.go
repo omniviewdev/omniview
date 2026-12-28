@@ -91,6 +91,12 @@ func (d Document) Check(info checks.CheckInfo, development bool) checks.CheckSet
 	return checks.CheckSettings{Enabled: enabled && !d.Off, Params: cloneParams(chosen.Params), Severity: chosen.Severity}
 }
 
+// TurnedOff says that a person turned the check off, where one that is off may ship so.
+func (d Document) TurnedOff(id string) bool {
+	enabled := d.Checks[id].Enabled
+	return enabled != nil && !*enabled
+}
+
 func (d Document) clone() Document {
 	out := Document{Off: d.Off, Checks: make(map[string]Check, len(d.Checks)), Suppressions: slices.Clone(d.Suppressions)}
 	for id, chosen := range d.Checks {
