@@ -11,6 +11,8 @@ export type Run = {
 export type Scan = { readonly read: (code: string) => readonly Run[] };
 
 const RUN = 64;
+/** The coloured pieces of one code. Each is an element of the page; what follows them is plain. */
+const MOST_TOKENS = 10_000;
 const compiled = new Map<readonly Rule[], RegExp>();
 
 /** One pattern for all rules, tried in order, and then a character that is nothing. */
@@ -87,6 +89,10 @@ export function scanOf(language: string): Scan | undefined {
           tokens.push({ role, text: match[0] });
           if (tokens.length >= RUN) {
             close(at);
+            if (next.length * RUN >= MOST_TOKENS) {
+              plain = text.slice(at);
+              break;
+            }
           }
         }
       }

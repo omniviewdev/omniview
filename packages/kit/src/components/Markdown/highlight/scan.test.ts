@@ -41,6 +41,14 @@ it.each(['json', 'ts', 'go', 'python', 'sql', 'hcl'])(
   },
 );
 
+it('stops to colour after so many pieces, and loses nothing', () => {
+  const code = '1 '.repeat(12_000);
+  const runs = scanOf('json')?.read(code) ?? [];
+  const tokens = runs.flatMap((run) => run.tokens);
+  expect(tokens.map(({ text }) => text).join('')).toBe(code);
+  expect(tokens.filter(({ role }) => role !== undefined).length).toBeLessThan(10_100);
+});
+
 it('knows no colours for another language', () => {
   expect(scanOf('constructor')).toBeUndefined();
 });

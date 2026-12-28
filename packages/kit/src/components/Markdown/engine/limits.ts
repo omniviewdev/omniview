@@ -23,11 +23,11 @@ export const MOST_TAGS = 6000;
 /** The characters of an address. Browsers and servers refuse longer ones. */
 export const LONGEST_ADDRESS = 8 * 1024;
 /** The budgets for what is parsed before it is drawn, in the unit of `weightOf`: about a tenth of a second each. */
-export const READ_TITLES = 256 * 1024;
+export const READ_TITLES = 160 * 1024;
 export const READ_DEFINITIONS = 128 * 1024;
 
 const MARKS = new Uint8Array(128);
-for (const mark of '[]*_~`<&|') {
+for (const mark of '[]*_~`<&|@') {
   MARKS[mark.charCodeAt(0)] = 1;
 }
 
