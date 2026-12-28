@@ -212,14 +212,14 @@ describe('the connections fixture with a landing', () => {
     expect(contributionV1.sidebar.pluginScope).toEqual({ title: 'Plugin', label: 'Seam Connections plugin navigation' });
   });
 
-  it('changes its own parameters with the host\'s call, keeping the other: the strip of filters pushes an entry in the tab\'s history, the order takes the tab\'s own, and no parameter is written for what is the default', async () => {
+  it('changes its own parameters with the host\'s call, keeping the other: a chosen filter pushes an entry in the tab\'s history, the order takes the tab\'s own, and no parameter is written for what is the default', async () => {
     const { user, setParams } = mount('landing', {}, { filter: 'connected' });
 
     await user.click(within(screen.getByRole('radiogroup', { name: 'Sort connections' })).getByRole('radio', { name: 'State' }));
     expect(setParams).toHaveBeenLastCalledWith({ filter: 'connected', sort: 'state' });
-    await user.click(within(screen.getByRole('group', { name: 'Connection state' })).getByRole('button', { name: /^Needs attention/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection state' }), 'attention');
     expect(setParams).toHaveBeenLastCalledWith({ filter: 'attention' }, { history: 'push' });
-    await user.click(within(screen.getByRole('group', { name: 'Connection state' })).getByRole('button', { name: /^All/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Connection state' }), '');
     expect(setParams).toHaveBeenLastCalledWith({}, { history: 'push' });
   });
 

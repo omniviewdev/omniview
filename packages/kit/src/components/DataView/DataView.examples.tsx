@@ -7,6 +7,7 @@ import {
   PageHeader,
   ResourceCard,
   SearchField,
+  Select,
   Status,
   ValuePicker,
   WorkspaceToolbar,
@@ -16,7 +17,6 @@ import {
   type DataTableSelection,
   type DataTableSort,
   type DataViewState,
-  type QuickFilter,
   type StatusRole,
   type ValuePickerOption,
 } from '@omniviewdev/kit';
@@ -117,13 +117,13 @@ function groupsOf(rows: readonly Item[]): Array<CardGridGroup<Item>> {
   });
 }
 
-type StateFilter = { readonly id: string; readonly label: string; readonly tone: QuickFilter['tone']; readonly test: (row: Item) => boolean };
+type StateFilter = { readonly id: string; readonly label: string; readonly test: (row: Item) => boolean };
 
 const STATES: readonly StateFilter[] = [
-  { id: 'running', label: 'Running', tone: 'success', test: (row) => row.word === 'Running' },
-  { id: 'pending', label: 'Pending', tone: 'warning', test: (row) => row.word === 'Pending' },
-  { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.word === 'Failed' },
-  { id: 'completed', label: 'Completed', tone: 'muted', test: (row) => row.word === 'Completed' },
+  { id: 'running', label: 'Running', test: (row) => row.word === 'Running' },
+  { id: 'pending', label: 'Pending', test: (row) => row.word === 'Pending' },
+  { id: 'failed', label: 'Failed', test: (row) => row.word === 'Failed' },
+  { id: 'completed', label: 'Completed', test: (row) => row.word === 'Completed' },
 ];
 
 type PaneProps = {
@@ -134,17 +134,17 @@ type PaneProps = {
   readonly loading?: boolean | undefined;
   /** Which body the pane starts with: the table, or the cards in groups. */
   readonly initialView?: 'table' | 'cards' | undefined;
-  /** Offers the choice between the two at the end of the toolbar. The header, the strip, the toolbar and the footer stay where they are. */
+  /** Offers the choice between the two at the end of the toolbar. The header, the toolbar and the footer stay where they are. */
   readonly switchable?: boolean | undefined;
   /** The data is being read again: the footer says so at its end. */
   readonly refreshing?: boolean | undefined;
-  /** Draws a choice of groups after the search, with these chosen to begin with. What is chosen narrows the list, and the strip does not hold it: with no state chosen, no chip of the strip is pressed. */
+  /** Draws a choice of groups after the search, with these chosen to begin with. What is chosen narrows the list. */
   readonly initialGroups?: readonly string[] | undefined;
   /** Draws the search and the groups in force as chips under the toolbar, with the command that clears them, in place of the toolbar's own Clear filters. */
   readonly applied?: boolean | undefined;
   /** Draws no toolbar: with the chips as the only controls of the header, the focus of the last chip taken off goes to the region of the rows. */
   readonly toolbarless?: boolean | undefined;
-  /** Draws no header, no strip and no toolbar: the rows of a page that draws its own heading (a tab of a detail page). */
+  /** Draws no header and no toolbar: the rows of a page that draws its own heading (a tab of a detail page). */
   readonly headerless?: boolean | undefined;
   /** A checkbox column, with these rows chosen to begin with. What is chosen is counted in the footer, with Clear selection and the commands, and there is no row of its own for it. */
   readonly initialChecked?: readonly string[] | undefined;
@@ -152,7 +152,7 @@ type PaneProps = {
 
 function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false, headerless = false, initialChecked }: PaneProps) {
   const [draft, setDraft] = useState(initialSearch);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState('all');
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
   const [view, setView] = useState(initialView);
   const [groups, setGroups] = useState<readonly string[]>(initialGroups ?? []);
@@ -160,7 +160,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
 
   const listing = state.kind === 'ready';
   const query = draft.trim().toLowerCase();
-  // The strip counts what the search left, before the chosen state (design 13 QF1): its counts add up to the count of All.
+  // The State choice counts what the search left, before the chosen state: its counts add up to the count of All.
   const searched = useMemo(
     () => (listing ? ITEMS.filter((item) => (item.name.includes(query) || item.group.includes(query)) && (groups.length === 0 || groups.includes(item.group))) : []),
     [listing, query, groups],
@@ -206,17 +206,14 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
     },
   };
   const header = <PageHeader title="Items" commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: () => undefined } }} />;
-  const quickFilters = {
-    label: 'Item state',
-    total: known ? searched.length : undefined,
-    filters: STATES.map((candidate) => ({ id: candidate.id, label: candidate.label, tone: candidate.tone, count: known ? searched.filter(candidate.test).length : undefined })),
-    selected,
-    onSelect: setSelected,
-    narrowed: groups.length > 0,
-  };
+  const stateLabel = (label: string, count: number) => (known ? `${label} (${String(count)})` : label);
+  const stateOptions = [
+    { value: 'all', label: stateLabel('All states', searched.length) },
+    ...STATES.map((candidate) => ({ value: candidate.id, label: stateLabel(candidate.label, searched.filter(candidate.test).length) })),
+  ];
   const clear = () => {
     setDraft('');
-    setSelected(null);
+    setSelected('all');
     setGroups([]);
   };
 
@@ -247,6 +244,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
       }
     >
       <SearchField label="Search items" value={draft} onValueChange={setDraft} />
+      <Select label="State" width="normal" value={selected} options={stateOptions} onValueChange={setSelected} />
       {initialGroups === undefined ? null : <ValuePicker label="Group" options={GROUP_OPTIONS} value={groups} onValueChange={setGroups} allOption="All groups" />}
       {filtered && !applied ? (
         <Button
@@ -293,7 +291,6 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
         <DataView<Item>
           label="Items"
           header={header}
-          quickFilters={quickFilters}
           toolbar={toolbarless ? undefined : toolbar}
           applied={inForce}
           cards={{ groups: groupsOf(rows), getKey: getRowKey, renderCard }}
@@ -304,7 +301,6 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
         <DataView<Item>
           label="Items"
           header={headerless ? undefined : header}
-          quickFilters={headerless ? undefined : quickFilters}
           toolbar={toolbarless || headerless ? undefined : toolbar}
           applied={inForce}
           table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true, selection }}
@@ -316,13 +312,13 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
   );
 }
 
-/** The whole collection: the header, the quick filters with counts that add up, the search, a sortable table of two-line rows and the footer's count. Search, choose a state, sort. */
+/** The whole collection: the header, the search, a choice of state with counts that add up, a sortable table of two-line rows and the footer's count. Search, choose a state, sort. */
 export const Ready = () => <Pane />;
 
 /** The set is still arriving (decision A10): the rows that are here are listed, and the footer says how many are loaded and not how many there are. */
 export const Loaded = () => <Pane loading />;
 
-/** The first load: the header, the strip, the toolbar and the footer stay; the skeleton takes the rows' place after 250 ms. */
+/** The first load: the header, the toolbar and the footer stay; the skeleton takes the rows' place after 250 ms. */
 export const Loading = () => <Pane state={{ kind: 'loading' }} />;
 
 /** Nothing to list: the table's header kept, one line under it, and the count says so. */
@@ -337,7 +333,7 @@ export const Failure = () => <Pane state={{ kind: 'error', message: 'The server 
 /** The same failure when there is nothing to retry with: no Retry, because a button that does nothing is a stub. */
 export const FailureWithoutRetry = () => <Pane state={{ kind: 'error', message: 'You do not have access to these items.' }} />;
 
-/** The same collection as cards under the same header, strip, toolbar and footer: the items in groups, a card for each. Search, choose a state: the groups follow. */
+/** The same collection as cards under the same header, toolbar and footer: the items in groups, a card for each. Search, choose a state: the groups follow. */
 export const Cards = () => <Pane initialView="cards" />;
 
 /** The first load shown as cards: blocks in the grid's columns, after 250 ms, in a busy status named for what loads. */
@@ -355,13 +351,13 @@ export const CardsFailure = () => <Pane initialView="cards" state={{ kind: 'erro
 /** The data is being read again: the footer says so at its end, muted, and does not announce it. */
 export const CardsRefreshing = () => <Pane initialView="cards" refreshing />;
 
-/** Switching from the table to the cards (and back) changes the body and nothing else: the header, the strip, the toolbar and the footer stay as they are. Press Cards. */
+/** Switching from the table to the cards (and back) changes the body and nothing else: the header, the toolbar and the footer stay as they are. Press Cards. */
 export const SwitchingViews = () => <Pane switchable />;
 
-/** A page with several controls in its lane: the search, a choice of groups and, at the end, the view switch. They flow on one line beside the strip while there is room, and wrap only when the pane is too narrow for them. */
+/** A page with several controls in its lane: the search, a choice of groups and, at the end, the view switch. They flow on one line while there is room, and wrap only when the pane is too narrow for them. */
 export const ToolbarLane = () => <Pane initialGroups={[]} switchable />;
 
-/** The filters in force are chips under the toolbar: each takes itself off, with the focus moving on to the next chip, and Clear filters takes them all off. A group is chosen, which the strip does not hold, so no chip of the strip is pressed. */
+/** The filters in force are chips under the toolbar: each takes itself off, with the focus moving on to the next chip, and Clear filters takes them all off. */
 export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSearch="api" applied switchable />;
 
 /** The same filters in force with no toolbar: the chips are the only controls of the header, so when the last is taken off, or Clear filters is used, the focus goes to the rows' region and not to the page. */
@@ -370,7 +366,7 @@ export const SelectedRows = () => <Pane initialChecked={['item-1', 'item-5', 'it
 
 export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
 
-/** The rows of a page that draws its own heading (a tab of a detail page): no header, no strip and no toolbar. The table takes the pane, and the footer is still its last lane. */
+/** The rows of a page that draws its own heading (a tab of a detail page): no header and no toolbar. The table takes the pane, and the footer is still its last lane. */
 export const Headerless = () => <Pane headerless />;
 
 /** Nothing to list, with the one action that leads out of it under the line. */

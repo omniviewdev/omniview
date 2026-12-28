@@ -93,7 +93,7 @@ function Row({ group, item, onChange }: RowProps) {
 /**
  * Choices to narrow a view by, in groups under headings: a checkbox row for each, with the glyph of the thing it stands for, its name, a muted note and its count in the count box of the kit. Each row is one Tab stop and a native checkbox named by its whole row
  * (the name, the note and the count), so the text takes the click. A choice that cannot be changed stays focusable and says why (`disabledReason`). The list is the caller's data and keeps no state: a group is a `fieldset` named by its
- * heading, and the whole list is a group named by `label`. A group with no choice is left out, and a list with none draws nothing. Use `QuickFilters` for one choice among a few states of a list, and `ListFilterBar` for the filters of a table.
+ * heading, and the whole list is a group named by `label`. A group with no choice is left out, and a list with none draws nothing. Use `Select` for one choice among a few, and `ListFilterInspector` or `ListFilterBar` for the filters of a table.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  * @category Filters
  * @icon list-checks

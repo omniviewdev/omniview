@@ -41,7 +41,7 @@ export const CountWithTone = () => (
   </Chip>
 );
 
-/** Nothing in it: zero is a value, and the muted tone is how a quick filter shows that. */
+/** Nothing in it: zero is a value, and the muted tone is how a chip shows that. */
 export const CountWithMutedTone = () => (
   <Chip tone="muted" count={0}>
     Completed

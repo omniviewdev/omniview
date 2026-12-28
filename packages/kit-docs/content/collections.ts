@@ -101,14 +101,8 @@ export const entries = {
     ],
   },
   QuickFilters: {
-    summary: 'Offer a short, mutually exclusive set of counted filters, with an automatic All option.',
-    guidance: [
-      'Name the group for what it filters, such as “Job state.” Use user-facing labels for filters and set selected to null for All.',
-      'Compute counts in the caller. Omit unknown counts; zero is a real count and leaves the chip muted.',
-      'The group takes one tab stop. Left and Right move focus, Home and End jump to the ends, and activation calls onSelect.',
-      'Use SearchField for free text or Select for a long list of options. QuickFilters does not apply the filter or change selection itself.',
-      'Set compact where there is no room for a chip for each filter, such as the heading of a section beside its search: the strip is one row-size button that says the filter in force and its count, and opens the window’s menu of All and the filters, each with its count. It needs the window’s MenuHost.',
-    ],
+    summary: 'Deprecated, gone with 0.38: a strip of counted filters.',
+    guidance: ['Use ListFilterInspector or ListFilterBar to filter a list, Select for one choice beside other controls, and SegmentedControl to switch a view.'],
   },
   FilterList: {
     summary: 'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',

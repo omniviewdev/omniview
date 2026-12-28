@@ -35,7 +35,10 @@ export type DataViewProps<TRow> = {
   readonly label: string;
   /** The page's header, fixed above the collection: a `PageHeader`. */
   readonly header?: ReactNode;
-  /** The quick filters of the collection. They precede the toolbar on the same line when there is room. Their `data-*` reach the strip. */
+  /**
+   * A strip of counted filters before the toolbar, on its line when there is room. Their `data-*` reach the strip.
+   * @deprecated Goes with 0.38. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
+   */
   readonly quickFilters?: QuickFiltersProps | undefined;
   /**
    * A `WorkspaceToolbar` for search and commands. It shares the quick filters' line while there is room and goes under them when there is not. A lane that holds a search alone,

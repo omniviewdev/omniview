@@ -1,4 +1,4 @@
-import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, QuickFilters, ResourceCard, SearchField, SegmentedControl, Stack, Status, Text, TextInput, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
+import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, ResourceCard, SearchField, SegmentedControl, Select, Stack, Status, Text, TextInput, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
 import { useState, useSyncExternalStore } from 'react';
 import type { ConnectionBusyV1, ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type Sort } from './landing-navigator';
@@ -89,6 +89,12 @@ const itemsOf =
           ),
         ];
 
+/** The value of the choice that filters nothing: no filter has an empty id. */
+const ALL = '';
+
+/** A choice with its count, once the host has read the connections. */
+const labelled = (label: string, count: number | undefined): string => (count === undefined ? label : `${label} (${String(count)})`);
+
 function Landing({ context }: { readonly context: CustomPageContextV1 }) {
   const { connections } = context;
   const view = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
@@ -133,15 +139,6 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
         tile={{ icon: 'server', tone: 'blue' }}
         commands={{ utility: { id: 'refresh', label: 'Refresh connections', icon: 'refresh', onSelect: refresh } }}
       />
-      <QuickFilters
-        label="Connection state"
-        total={view.loaded ? view.connections.length : undefined}
-        filters={(Object.keys(FILTERS) as Filter[]).map((id) => ({ id, label: FILTERS[id], count: counted(id) }))}
-        selected={filter ?? null}
-        onSelect={(id) => {
-          context.setParams(paramsOf(id !== null && isFilter(id) ? id : undefined, sort), { history: 'push' });
-        }}
-      />
       <WorkspaceToolbar
         label="Landing tools"
         end={
@@ -156,6 +153,18 @@ function Landing({ context }: { readonly context: CustomPageContextV1 }) {
         }
       >
         <SearchField label="Search connections" value={query} onValueChange={setQuery} />
+        <Select
+          label="Connection state"
+          width="normal"
+          value={filter ?? ALL}
+          options={[
+            { value: ALL, label: labelled('All', view.loaded ? view.connections.length : undefined) },
+            ...(Object.keys(FILTERS) as Filter[]).map((id) => ({ value: id, label: labelled(FILTERS[id], counted(id)) })),
+          ]}
+          onValueChange={(id) => {
+            context.setParams(paramsOf(isFilter(id) ? id : undefined, sort), { history: 'push' });
+          }}
+        />
       </WorkspaceToolbar>
       {renaming === undefined ? null : (
         <Stack direction="row" gap={8} align="center">

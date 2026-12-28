@@ -382,6 +382,8 @@ function generate(mode: 'site' | 'check' | 'package') {
   }, null, 2) + '\n';
 
   for (const part of parts) {
+    // A part hidden everywhere has no page, and needs no example to show on one.
+    if (placement.get(part)!.hidden === 'all') continue;
     const barrel = `src/components/${part}/index.ts`;
     const exports = barrelExports(barrel);
     const declarations = exports.flatMap((name) => {
