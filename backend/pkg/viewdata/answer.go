@@ -114,11 +114,6 @@ func WithAnswerAfter(afterFunc func(time.Duration, func()) func() bool) AnswerOp
 	return func(s *answerSettings) { s.after = afterFunc }
 }
 
-// WithAnswerLimit sets the most JSON bytes that one answer holds.
-func WithAnswerLimit(most int) AnswerOption {
-	return func(s *answerSettings) { s.limit = min(most, MaxAnswerBytes) }
-}
-
 // newAnswerArm makes the arm over an owner. Every view tells its window on the delivery that it is given, which is the one delivery of every arm.
 func newAnswerArm[B Binding, P any](kind answerKind[B, P], owner AnswerOwner[B, P], delivery *Delivery, options []AnswerOption) *AnswerArm[B, P] {
 	settings := answerSettings{now: time.Now, after: AfterFunc, limit: MaxAnswerBytes}

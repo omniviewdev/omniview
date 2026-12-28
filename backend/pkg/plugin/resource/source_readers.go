@@ -661,15 +661,6 @@ func (s *sourceSession) retireRefusedLocked(owners []string) ([]*sourceView, boo
 	return views, empty
 }
 
-// refreshView refreshes the session for the reader of a view, who was admitted for the target that the session read then. The view is still the session's, and the
-// target is still the one admitted, or the refresh is not made: the reader may have left while the host answered, and the session may have been bound to a replacement
-// target, which the reader was never admitted for. The caller asks the host again in the second case. Every owner of the session is asked before the refresh sends the
-// snapshot the session holds again.
-func (s *sourceSession) refreshView(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget) error {
-	_, err := s.refreshViewFor(ctx, v, admitted, false)
-	return err
-}
-
 // refreshViewFor reads the session again for a reader that asks, or, when the read is shared, lets a read that began a moment ago serve it (readsForReaderLocked). It answers the
 // reader's mark: what the view tells of a verdict from then on carries it (statusNowLocked), and nothing that it told of the read before does.
 func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admitted resourcev2.ReadTarget, shared bool) (uint64, error) {

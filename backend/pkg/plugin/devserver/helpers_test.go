@@ -31,12 +31,6 @@ func (m *mockPluginReloader) ReloadPlugin(id string) error {
 	return m.err
 }
 
-func (m *mockPluginReloader) getCallCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.callCount
-}
-
 // ============================================================================
 // Mock: PluginRef
 // ============================================================================

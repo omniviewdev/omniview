@@ -927,9 +927,6 @@ func (q *questionLines) addf(format string, args ...any) {
 	q.lines = append(q.lines, fmt.Sprintf(format, args...))
 }
 
-// explain adds a sentence that is no fact of the question.
-func (q *questionLines) explain(sentence string) { q.why = append(q.why, sentence) }
-
 // addOrigins gives each address a line of its own.
 func (q *questionLines) addOrigins(origins []string) {
 	for _, origin := range origins {

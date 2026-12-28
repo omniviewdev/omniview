@@ -764,11 +764,6 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	return nil, errNotFound()
 }
 
-// find is the record of an id, or nil.
-func find(registry *problems.Registry, id string) *problems.Record {
-	return findIn(registry.Snapshot(), id)
-}
-
 func findIn(snapshot problems.Snapshot, id string) *problems.Record {
 	for _, r := range snapshot.Records {
 		if idOf(r) == id {
