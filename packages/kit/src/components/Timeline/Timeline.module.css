@@ -421,6 +421,71 @@
     inline-size: calc(var(--_size, 0) * 1% - 5px);
   }
 
+  /* A stretch nothing was recorded in: a thin dashed line on the middle of the row. */
+  .span[data-ov-shape='gap'] {
+    inset-block-start: calc(50% - 0.5px);
+    block-size: 1px;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--ov-border-raised) 0 3px,
+      transparent 3px 8px
+    );
+  }
+
+  /* A row whose lane is on its way: the bar of every placeholder, still. */
+  .pending {
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline: 0;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  /* What leads a row that is no object, in the box of a glyph. */
+  .lead {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--ov-fg);
+  }
+
+  .lead[data-ov-tone='success'] {
+    --_lead: var(--ov-success-fg);
+  }
+
+  .lead[data-ov-tone='warning'] {
+    --_lead: var(--ov-warning-fg);
+  }
+
+  .lead[data-ov-tone='error'] {
+    --_lead: var(--ov-error-fg);
+  }
+
+  .lead[data-ov-tone='info'] {
+    --_lead: var(--ov-link);
+  }
+
+  .lead[data-ov-tone='muted'] {
+    --_lead: var(--ov-fg-secondary);
+  }
+
+  .lead[data-ov-tone='neutral'] {
+    --_lead: var(--ov-fg-muted);
+  }
+
+  .diamond {
+    inline-size: 7px;
+    block-size: 7px;
+    background-color: var(--ov-fg);
+    transform: rotate(45deg);
+  }
+
   /* Words in a span: it is as high as a line and pale. What does not fit is cut, never written over the next span. */
   .span[data-ov-text] {
     inset-block-start: calc(50% - 8px);

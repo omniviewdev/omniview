@@ -1274,3 +1274,29 @@ describe('the Timeline stylesheet', () => {
     );
   });
 });
+
+describe('Timeline, a pending row', () => {
+  it('keeps its label and value, draws none of its spans or marks and says it is loading', () => {
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            value: '1/1',
+            pending: true,
+            spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }],
+            marks: [{ id: 'm', at: 2, label: 'Restart' }],
+          },
+        ]}
+      />,
+    );
+    const row = screen.getByRole('button', { name: 'api: Loading; 1/1' });
+    expect(row.querySelector('[data-ov-part="pending"]')).not.toBeNull();
+    expect(row.querySelector('[data-ov-part="span"], [data-ov-part="mark"]')).toBeNull();
+  });
+});

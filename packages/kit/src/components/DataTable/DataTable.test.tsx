@@ -1,4 +1,5 @@
 // The table as a person meets it: a named region holding a native table, a header whose sort is a native button with aria-sort, rows that are
+import { MiddleEllipsis } from '../MiddleEllipsis';
 // not Tab stops, a selection column of named checkboxes, one click handler for activation. jsdom has no layout, so the region's size is
 // stubbed; what is asserted is structure, state and calls, not pixels (the probes read pixels against the mock in WebKit and Chromium).
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -1432,5 +1433,45 @@ describe('the row menu button', () => {
       header: columns[0]!.header,
       text: cellOf(bodyRow(1), 0).textContent,
     });
+  });
+});
+
+describe('DataTable, stem and pending rows', () => {
+  const columns = [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'flex' as const,
+      stem: 'omni-',
+      cell: (row: string) => <MiddleEllipsis>{row}</MiddleEllipsis>,
+    },
+  ];
+
+  it('draws as many placeholder rows as it is told', () => {
+    const { container } = render(
+      <DataTable
+        label="T"
+        rows={[]}
+        getRowKey={(row) => row}
+        columns={columns}
+        pending
+        pendingRows={3}
+      />,
+    );
+    expect(container.querySelectorAll('[data-ov-placeholder]')).toHaveLength(3);
+  });
+
+  it('parts a stemmed name into stem and rest, and leaves a name without the stem alone', () => {
+    const { container } = render(
+      <DataTable
+        label="T"
+        rows={['omni-grafana', 'other']}
+        getRowKey={(row) => row}
+        columns={columns}
+      />,
+    );
+    const stems = [...container.querySelectorAll('[data-ov-shape="stem"]')];
+    expect(stems.map((node) => node.textContent)).toEqual(['omni-grafana']);
+    expect(stems[0]?.querySelector('[data-ov-text="omni-"]')).not.toBeNull();
   });
 });

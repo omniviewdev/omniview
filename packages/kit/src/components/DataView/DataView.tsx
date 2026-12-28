@@ -123,6 +123,7 @@ function TableOf<TRow>({
       rowMenuLabel={table.rowMenuLabel}
       rowButtons={table.rowButtons}
       pending={pending}
+      pendingRows={table.pendingRows}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
       onDrawnRows={table.onDrawnRows}

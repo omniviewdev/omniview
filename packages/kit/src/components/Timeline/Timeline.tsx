@@ -4,6 +4,7 @@ import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
 import { Chip, type ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
+import { MiddleEllipsis } from '../MiddleEllipsis';
 import { ResourceGlyph } from '../ResourceGlyph';
 import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
@@ -23,8 +24,8 @@ export type TimelineSpan = {
   readonly label: string;
   /** The state or the data hue of the span, blue by default. */
   readonly tone?: ChipTone | DataColor | undefined;
-  /** `bar` (default): a stretch of work. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn as a line through the middle of the row with a wall at each end, on the line of the ticks it counts and of the marks of the row. A mark that stands at its end caps it. */
-  readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
+  /** `bar` (default): a stretch of work. `gap`: a stretch nothing was recorded in, a thin dashed line. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn as a line through the middle of the row with a wall at each end, on the line of the ticks it counts and of the marks of the row. A mark that stands at its end caps it. */
+  readonly shape?: 'bar' | 'hatch' | 'bracket' | 'gap' | undefined;
   /** A word or a number written in the span ("10%", "0"), for a `bar` and a `hatch` that has ended: the span is then as high as a line, and pale. Words that do not fit before the first mark on the span are left out whole. It is for the eye: say it in `label` too. */
   readonly text?: string | undefined;
   /** It is still going on past `to`: from `to` the bar fades out toward the end of the domain. */
@@ -59,6 +60,14 @@ export type TimelineRow = {
   readonly id: string;
   /** The row in a few words, on one line, in the label column. */
   readonly label: string;
+  /** A start the label shares with its siblings: quiet, and first to give way (`…grafana`); if one row's label does not fit, all rows give it way. */
+  readonly stem?: string | undefined;
+  /** What leads the label of a row that is no object: a glyph, or without one the small diamond of a mark. `visual` wins. */
+  readonly lead?:
+    | { readonly icon?: IconName | undefined; readonly tone?: ChipTone | undefined }
+    | undefined;
+  /** What the row draws is on its way: a still placeholder stands on the lane for its spans, cadence and marks. Its label, value and status are drawn as given, in the same box. */
+  readonly pending?: boolean | undefined;
   /** The object's glyph from the window's visual store, before the label. */
   readonly visual?: VisualRef | undefined;
   /** Indent the label and its glyph by this many levels, limited to two. The lane stays on the shared axis. */
@@ -216,12 +225,12 @@ const STATUS_WORDS: Readonly<Record<StatusRole, string>> = {
 /** What a screen reader says for a row: its label and chip, then each thing it draws, then its value, state and duration. */
 function nameOf(row: TimelineRow, status: string | undefined): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
-  const words = row.spans?.map((span) => span.label) ?? [];
-  if (row.cadence !== undefined) {
+  const words = row.pending ? ['Loading'] : (row.spans?.map((span) => span.label) ?? []);
+  if (row.cadence !== undefined && !row.pending) {
     words.push(row.cadence.label);
   }
 
-  if (row.marks !== undefined) {
+  if (row.marks !== undefined && !row.pending) {
     for (const mark of row.marks) {
       words.push(mark.label);
     }
@@ -244,8 +253,9 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
 
 /** Whether something on the row can be chosen by itself. */
 const hasItems = (row: TimelineRow) =>
-  row.spans?.some(({ id }) => id !== undefined) === true ||
-  row.marks?.some(({ id }) => id !== undefined) === true;
+  !row.pending &&
+  (row.spans?.some(({ id }) => id !== undefined) === true ||
+    row.marks?.some(({ id }) => id !== undefined) === true);
 
 type Reach = { readonly before?: number | undefined; readonly after?: number | undefined };
 type Placed = { readonly index: number; readonly from: number; readonly to: number };
@@ -361,7 +371,11 @@ const Lane = memo(function Lane({
         : STATUS_WORDS[row.status];
   const text = (
     <span className={styles.label} data-ov-part="label" data-ov-clip="">
-      {row.label}
+      {row.stem === undefined ? (
+        row.label
+      ) : (
+        <MiddleEllipsis stem={row.stem}>{row.label}</MiddleEllipsis>
+      )}
     </span>
   );
   const items = interactive && hasItems(row);
@@ -369,7 +383,20 @@ const Lane = memo(function Lane({
   const name = nameOf(row, status);
   const identity =
     row.visual === undefined ? (
-      text
+      row.lead === undefined ? (
+        text
+      ) : (
+        <span className={styles.identity}>
+          <span className={styles.lead} data-ov-part="lead" data-ov-tone={row.lead.tone}>
+            {row.lead.icon === undefined ? (
+              <span className={styles.diamond} />
+            ) : (
+              <Icon name={row.lead.icon} size={12} />
+            )}
+          </span>
+          {text}
+        </span>
+      )
     ) : (
       <span className={styles.identity}>
         <ResourceGlyph
@@ -481,7 +508,8 @@ const Lane = memo(function Lane({
       ) : null}
       <span className={styles.plot} data-ov-part="plot">
         <span className={styles.lane}>
-          {cadence === undefined ? null : (
+          {row.pending ? <span className={styles.pending} data-ov-part="pending" /> : null}
+          {cadence === undefined || row.pending ? null : (
             <span
               {...dataAttributes(tip(row.cadence?.label))}
               className={styles.cadence}
@@ -494,7 +522,7 @@ const Lane = memo(function Lane({
               }}
             />
           )}
-          {row.spans?.map((span, index) => {
+          {(row.pending ? undefined : row.spans)?.map((span, index) => {
             const { from: start, to: end } = spans[index]!;
             const travel =
               distance > 0 &&
@@ -571,7 +599,7 @@ const Lane = memo(function Lane({
               </Fragment>
             );
           })}
-          {row.marks?.map((mark, index) => {
+          {(row.pending ? undefined : row.marks)?.map((mark, index) => {
             const chosen = own(mark.id),
               Mark = chosen ? 'button' : 'span',
               at = scale(mark.at);
@@ -704,6 +732,7 @@ export function Timeline({
       aria-label={label}
       ref={travel}
       data-ov-part="timeline"
+      data-ov-stem-group=""
       data-ov-label-width={labelWidth}
       data-ov-meta-width={hasMeta ? metaWidth : undefined}
       data-ov-meta={hasMeta ? 'true' : undefined}

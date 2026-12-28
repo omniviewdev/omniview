@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { createContext, use, useEffect, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './MiddleEllipsis.module.css';
 
@@ -53,6 +53,9 @@ function wordTail(characters: readonly string[], wanted: number): number | undef
 /** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
 const CUT = 'data-ov-cut';
 
+/** The shared start of the names below (a table column's `stem`). Kit-internal. */
+export const NameStem = createContext<string | undefined>(undefined);
+
 // One observer while there is a name to measure, and none when the last is gone.
 let watcher: ResizeObserver | undefined;
 let observed = 0;
@@ -64,13 +67,56 @@ function overflows(target: Element): boolean {
     : target.scrollWidth > target.clientWidth;
 }
 
-/** Every name is measured by one observer, all of them read before any is written.
+/** The width at which a group last gave a stem way, so that a long name that scrolls out of a windowed table does not bring the stem back. */
+const gaveWay = new WeakMap<Element, Map<string, number>>();
+
+/** Every name is measured by one observer, all of them read before any is written. Under one `data-ov-stem-group` (a table, a timeline)
+ *  the names with the same stem give it way together: one that does not fit takes it from all of them, until their room changes.
  *  It is done in the next frame: drawing the halves can change the size of another observed box, which WebKit reports as a resize loop when it happens while sizes are being delivered. */
 function measure(entries: readonly ResizeObserverEntry[]): void {
   requestAnimationFrame(() => {
-    const cut = entries.map(({ target }) => overflows(target));
-    for (const [index, { target }] of entries.entries()) {
-      target.toggleAttribute(CUT, cut[index] === true);
+    const groups = new Map<Element, Set<string>>();
+    const writes: Array<readonly [Element, boolean]> = [];
+    for (const { target } of entries) {
+      const stem = target.getAttribute('data-ov-stem');
+      const group = stem === null ? null : target.closest('[data-ov-stem-group]');
+      if (stem === null || group === null) {
+        writes.push([target, overflows(target)]);
+      } else {
+        groups.set(group, (groups.get(group) ?? new Set()).add(stem));
+      }
+    }
+
+    for (const [group, stems] of groups) {
+      const all = [...group.querySelectorAll('[data-ov-stem]')];
+      const held = gaveWay.get(group) ?? new Map<string, number>();
+      gaveWay.set(group, held);
+      for (const stem of stems) {
+        const members = all.filter((member) => member.getAttribute('data-ov-stem') === stem);
+        const over = members.find(overflows);
+        if (over !== undefined) {
+          held.set(stem, over.clientWidth);
+        } else if (!members.some((member) => member.clientWidth === held.get(stem))) {
+          held.delete(stem);
+        }
+
+        const cut = held.has(stem);
+        for (const member of members) {
+          writes.push([member, cut]);
+        }
+      }
+    }
+
+    for (const [target, cut] of writes) {
+      target.toggleAttribute(CUT, cut);
+      // A stem that gave way for its group leaves a box that is not clipped, so the whole name is its tip in so many words.
+      if (target.hasAttribute('data-ov-stem')) {
+        if (cut) {
+          target.setAttribute('data-ov-tip', target.getAttribute('data-ov-full') ?? '');
+        } else {
+          target.removeAttribute('data-ov-tip');
+        }
+      }
     }
   });
 }
@@ -82,6 +128,8 @@ export type MiddleEllipsisProps = {
   readonly tail?: number | undefined;
   /** The name is a path: what stays whole is its last segments, from a slash, up to 24 characters, so a segment is never cut through its middle. `tail` wins when it is given. */
   readonly path?: boolean | undefined;
+  /** A start the name shares with its siblings (`omniview-metrics-`): drawn quiet, and the first to give way, whole, to `…`, so that what differs stays. Ignored unless the name begins with it and goes on. */
+  readonly stem?: string | undefined;
 } & DataAttributes;
 
 /**
@@ -99,9 +147,9 @@ export type MiddleEllipsisProps = {
  * @category Text
  * @icon scaling
  */
-export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsisProps) {
+export function MiddleEllipsis({ children, tail, path, stem, ...rest }: MiddleEllipsisProps) {
   return (
-    <EllipsisName tail={tail} path={path} {...dataAttributes(rest)}>
+    <EllipsisName tail={tail} path={path} stem={stem} {...dataAttributes(rest)}>
       {children}
     </EllipsisName>
   );
@@ -112,12 +160,22 @@ export function EllipsisName({
   children,
   tail,
   path,
+  stem,
   clipTip = true,
   ...rest
 }: MiddleEllipsisProps & { readonly clipTip?: boolean | undefined }) {
   const clip = clipTip ? '' : undefined;
   // Characters, not code units: a pair is never split.
-  const characters = Array.from(children);
+  const inherited = use(NameStem);
+  const shared = stem ?? inherited;
+  const stemmed =
+    shared !== undefined &&
+    shared !== '' &&
+    children.length > shared.length &&
+    children.startsWith(shared)
+      ? shared
+      : undefined;
+  const characters = Array.from(stemmed === undefined ? children : children.slice(stemmed.length));
   const root = useRef<HTMLSpanElement>(null);
   // Observed again for another name: an observer answers a new observation, and not a new text in a box of the same size.
   useEffect(() => {
@@ -138,8 +196,8 @@ export function EllipsisName({
         watcher = undefined;
       }
     };
-  }, [children]);
-  if (characters.length < SPLIT_FROM) {
+  }, [children, stemmed]);
+  if (stemmed === undefined && characters.length < SPLIT_FROM) {
     return (
       <span
         {...dataAttributes(rest)}
@@ -162,6 +220,28 @@ export function EllipsisName({
     characters.length - 1,
     (given === undefined && path !== true ? wordTail(characters, wanted) : undefined) ?? wanted,
   );
+
+  if (stemmed !== undefined) {
+    return (
+      <span
+        {...dataAttributes(rest)}
+        ref={root}
+        className={styles.root}
+        data-ov-shape="stem"
+        data-ov-stem={stemmed}
+        data-ov-full={children}
+      >
+        <span aria-hidden="true" className={styles.painted}>
+          <span className={styles.stem} data-ov-text={stemmed} />
+          <span className={styles.head} data-ov-text={characters.slice(0, -keep).join('')} />
+          <span className={styles.tail} data-ov-text={characters.slice(-keep).join('')} />
+        </span>
+        <span className={styles.name} data-ov-whole="">
+          {children}
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span
