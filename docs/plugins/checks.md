@@ -87,7 +87,7 @@ The connection's coverage says which source keeps a check from its values:
 | `unsupported` | No source serves the signal, or not the way the check reads it |
 | `denied` | The source refuses the read |
 | `unavailable` | The source could not be read |
-| `over-limit` | There are more objects, or signals, than the host reads |
+| `over-limit` | There are more types, objects, or signals than the host reads |
 | `no-provider` | The plugin of the connection serves no signals |
 | `incomplete` | A list of events may lack some |
 | `not-connected` | A source that a person saved for the connection is not connected |

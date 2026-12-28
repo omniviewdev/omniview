@@ -639,12 +639,6 @@ func materializeSourceRecord(member sourceMember, mask sourceFieldMask) (resourc
 	}, nil
 }
 
-// sourceFramePreflight accounts for the whole frame before tracker admission.
-func sourceFramePreflight(frame resourcev2.SourceFrame) error {
-	_, err := sourceFrameTransientEstimate(frame, maxSourceSessionBytes)
-	return err
-}
-
 func sourceFrameTransientEstimate(frame resourcev2.SourceFrame, limit int) (int, error) {
 	size, err := sourceFrameEnvelopeTransientEstimate(frame, limit)
 	if err != nil {
