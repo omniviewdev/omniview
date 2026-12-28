@@ -1893,13 +1893,6 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
   });
 });
 
-describe('the page\'s events coming back (a gap in the host\'s events lane, deleted with the lane)', () => {
-  it('is not something the registry has any more: every feed connects its own stream again from the offset it has, so there is nothing to tell the feeds', () => {
-    const r = harness();
-    expect(Object.hasOwn(r.sessions, 'rejoin')).toBe(false);
-  });
-});
-
 describe('the feed a session has can be followed (T2d: a body that was drawn before its terminal was found is told when it is, and when it changes)', () => {
   const zsh: SavedTab = { id: 'term-a', title: 'zsh' };
 

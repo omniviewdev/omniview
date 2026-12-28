@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	hostexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	hostnetworker "github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -17,7 +16,6 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	sdknetworker "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
@@ -32,12 +30,6 @@ func TestReferenceUtilitiesFailBeforeConnectionWorkWithoutAdmission(t *testing.T
 		operation string
 		run       func(hostresource.ReferenceAdmitter) error
 	}{
-		{"exec.CreateSession", func(admit hostresource.ReferenceAdmitter) error {
-			ctrl := hostexec.NewController(logging.NewNop(), nil, nil)
-			ctrl.SetReferenceAdmitter(admit)
-			_, err := ctrl.CreateSession(context.Background(), "test", "connection", sdkexec.SessionOptions{Reference: reference, Route: route})
-			return err
-		}},
 		{"logs.CreateSession", func(admit hostresource.ReferenceAdmitter) error {
 			ctrl := hostlogs.NewController(logging.NewNop(), nil, nil)
 			ctrl.SetUIReferenceAdmitter(admit)
@@ -77,10 +69,7 @@ func TestReferenceUtilitiesFailBeforeConnectionWorkWithoutAdmission(t *testing.T
 			require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 		})
 	}
-	local := hostexec.NewController(logging.NewNop(), nil, nil)
-	_, err := local.CreateSession(context.Background(), "local", "local", sdkexec.SessionOptions{ResourceData: &resourcev2.Value{Kind: "null"}})
-	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
-	_, err = (&ServiceWrapper{}).Subscribe(context.Background(), "test", "connection", `{"catalog_revision":"frontend-forgery"}`)
+	_, err := (&ServiceWrapper{}).Subscribe(context.Background(), "test", "connection", `{"catalog_revision":"frontend-forgery"}`)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 }
 

@@ -82,10 +82,6 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 	policy := defaultPolicy(t)
 	for _, name := range []string{
-		"core/exec/stream/stdout/session-1",
-		"core/exec/stream/stderr/session-1",
-		"core/exec/signal/CLOSE/session-1",
-		"core/exec/signal/ERROR/session-1",
 		"mcp/status",
 		"mcp/config_changed",
 		"mcp/tools_changed",
@@ -105,7 +101,6 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"signals/x/connection/sync",
 		"mcp/x/connection/sync",
 		"action/stream/x/connection/sync",
-		"core/exec/stream/stdout/abc/source/STATE",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -263,7 +258,6 @@ func TestClassifyEvent(t *testing.T) {
 func TestDecidedEventDropsStayDropped(t *testing.T) {
 	policy := defaultPolicy(t)
 	for _, name := range []string{
-		"core/exec/stream/stdout/s", "core/exec/signal/CLOSE/s",
 		"mcp/status", "action/stream/a", "menu/view/zoom/in", "extensions/diagnostics/request",
 	} {
 		decision, rule, matched := policy.ClassifyEvent(name)
@@ -287,7 +281,7 @@ func FuzzFilterEventMessage(f *testing.F) {
 		`{"Name":"plugin/state_change"}`,
 		`{"name":"plugin/state_change","data":1,"sender":"main"}`,
 		`{"data":[1,2],"name":"core/logs/lines/s"}`,
-		`{"name":"core/exec/stream/stdout/s","data":"x"}`,
+		`{"name":"action/stream/a","data":"x"}`,
 		`{"name":"a\u0000b"}`,
 		`{}`,
 		`[]`,

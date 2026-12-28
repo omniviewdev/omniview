@@ -6,8 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
@@ -29,7 +28,7 @@ func TestCloseSessionsOfAMovedConnectionEndsItsResourceShells(t *testing.T) {
 	words := "North now points at another cluster."
 	s.ctrl.SetMovedConnections(func(string, string) string { return words })
 
-	s.ctrl.CloseSessionsOf(endedFixturePlugin, endedFixtureConnection)
+	s.ctrl.CloseSessionsOf(fixturePlugin, fixtureConnection)
 
 	// The person answers before the window reads.
 	words = ""
@@ -41,51 +40,35 @@ func TestCloseSessionsOfAMovedConnectionEndsItsResourceShells(t *testing.T) {
 	require.Contains(t, string(frame.Data), "North now points at another cluster.")
 }
 
-type aPluginOvertaken struct {
-	*aKeepingPlugin
-	during func()
+// A shell that is being made when its connection is found to reach another system is ended with its process, and not handed out.
+func TestAShellOvertakenByAMoveIsNotHandedOut(t *testing.T) {
+	s := newShellTest(t)
+	s.p.attachHook = func(*sdkexec.Session) { s.ctrl.CloseSessionsOf(fixturePlugin, fixtureConnection) }
+
+	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+
+	require.Error(t, err)
+	require.Nil(t, attachment)
+	require.Len(t, s.p.closes, 1, "the process that was made is closed with the plugin")
+	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, fixtureConnection))
 }
 
-func (p aPluginOvertaken) CreateSession(pc *sdktypes.PluginContext, opts sdkexec.SessionOptions) (*sdkexec.Session, error) {
-	session, err := p.aKeepingPlugin.CreateSession(pc, opts)
-	p.during()
-	return session, err
-}
+// The same when the move is found before the host has a record of the shell, so that the end of the connection's shells finds none to end.
+func TestAShellAdmittedBeforeAMoveIsNotStartedAfterIt(t *testing.T) {
+	s := newShellTest(t)
+	admit := s.ctrl.referenceAdmitter
+	s.ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
+		s.ctrl.CloseSessionsOf(fixturePlugin, fixtureConnection)
+		return admit(ctx, operation, plugin, route, ref)
+	})
 
-// A session that was being made when its connection was found to reach another system is closed, and not handed out.
-func TestCreateSessionOvertakenByAMoveKeepsNothing(t *testing.T) {
-	f := newEndedSessionFixture(t)
-	p := aPluginOvertaken{aKeepingPlugin: newAKeepingPlugin(), during: func() { f.ctrl.CloseSessionsOf("overtaken", endedFixtureConnection) }}
-	f.install("overtaken", p)
+	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 
-	_, err := f.ctrl.CreateSession(context.Background(), "overtaken", endedFixtureConnection, sdkexec.SessionOptions{ID: "late"})
+	requireSessionNotFound(t, err)
+	require.Nil(t, attachment)
+	require.Empty(t, s.p.session.ID, "no process was asked for")
+	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, fixtureConnection))
 
-	require.ErrorContains(t, err, "points at another cluster")
-	require.Equal(t, 1, p.callCount("close"))
-	_, found := f.recordOf("late")
-	require.False(t, found)
-}
-
-type movingLookup struct {
-	resource.ConnectionReader
-	during func()
-}
-
-func (l movingLookup) GetConnection(ctx context.Context, plugin, connection string) (sdktypes.Connection, error) {
-	l.during()
-	return l.ConnectionReader.GetConnection(ctx, plugin, connection)
-}
-
-// The move may be found while the host still looks the connection up: what is made after that is of the old record.
-func TestCreateSessionWhoseConnectionMovedDuringItsLookupKeepsNothing(t *testing.T) {
-	f := newEndedSessionFixture(t)
-	p := newAKeepingPlugin()
-	f.install("overtaken", p)
-	f.ctrl.resourceClient = movingLookup{ConnectionReader: f.ctrl.resourceClient, during: func() { f.ctrl.CloseSessionsOf("overtaken", endedFixtureConnection) }}
-
-	_, err := f.ctrl.CreateSession(context.Background(), "overtaken", endedFixtureConnection, sdkexec.SessionOptions{ID: "late"})
-
-	require.ErrorContains(t, err, "points at another cluster")
-	_, found := f.recordOf("late")
-	require.False(t, found)
+	s.ctrl.SetReferenceAdmitter(admit)
+	s.launch() // the next one, which is admitted after the move was dealt with, starts
 }

@@ -15,7 +15,7 @@ const WRITER = 'a1'.repeat(16);
 const OTHER = 'b2'.repeat(16);
 
 /** Makes a terminal and answers it with its capability. */
-const make = async (host, id = 't', launch = { channel: true, cols: 80, rows: 24 }) => {
+const make = async (host, id = 't', launch = { cols: 80, rows: 24 }) => {
   const made = await host.call('CreateTerminal', [{ id }, launch]);
   // The shell's banner is written a task after it starts: what a test counts of its own starts after it.
   while (host.state(id) !== undefined && host.state(id).end === 0) await new Promise((resolve) => setImmediate(resolve));
@@ -142,10 +142,9 @@ test('a capability is answered once, opens a terminal and nothing else, and ever
   await assert.rejects(host.call('ListChannelTerminals', [new Array(1025).fill(first.cap)]), (error) => JSON.parse(error.message).code === 'INVALID_REQUEST');
   // A call is logged with what it was and what became of it, and never with a capability.
   assert.equal(JSON.stringify(host.log.calls).includes(first.cap), false);
-  // A terminal is made with launch.channel, and a lease is 0 to thirty minutes.
-  await assert.rejects(host.call('CreateTerminal', [{ id: 'x' }, { cols: 80, rows: 24 }]), (error) => JSON.parse(error.message).code === 'INVALID_REQUEST');
-  await assert.rejects(host.call('CreateTerminal', [{ id: 'x' }, { channel: true, cols: 80, rows: 24, lease_ms: LIMITS.lease_max_ms + 1 }]), (error) => /lease_ms/.test(JSON.parse(error.message).detail));
-  assert.equal((await make(host, 'y', { channel: true, cols: 80, rows: 24, lease_ms: 5000 })).lease_ms, 5000);
+  // A lease is 0 to thirty minutes.
+  await assert.rejects(host.call('CreateTerminal', [{ id: 'x' }, { cols: 80, rows: 24, lease_ms: LIMITS.lease_max_ms + 1 }]), (error) => /lease_ms/.test(JSON.parse(error.message).detail));
+  assert.equal((await make(host, 'y', { cols: 80, rows: 24, lease_ms: 5000 })).lease_ms, 5000);
   host.stop();
 });
 

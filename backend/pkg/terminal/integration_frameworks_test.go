@@ -391,7 +391,7 @@ func TestTheFilesOfAFrameworksUserAreByteIdenticalAfterASession(t *testing.T) {
 		before := digests(t, f.files)
 		info := f.started()
 		f.runThree(info.ID, c)
-		require.NoError(t, f.m.CloseSession(info.ID))
+		require.NoError(t, f.m.closeByID(info.ID))
 		assert.Equal(t, before, digests(t, f.files), "no file of the user's changed (sha256)")
 	})
 }
@@ -470,7 +470,7 @@ func TestADirectoryWhoseNameHoldsAnEscapeByteNeitherEndsTheCwdMarkEarlyNorGivesA
 			assert.True(t, cwd == want || cwd == "", "the tracked directory is %q: right or unknown", cwd)
 			// The system's answer (GetCwd, which prefers the shell's proof only where it is the very directory the process is in)
 			// is the real path, whatever the mark said.
-			answer, err := f.m.Cwd(info.ID)
+			answer, err := f.m.cwdByID(info.ID)
 			require.NoError(t, err)
 			// The temporary directory lies behind a link on macOS, and the system answers with what the link leads to.
 			resolved, err := filepath.EvalSymlinks(want)

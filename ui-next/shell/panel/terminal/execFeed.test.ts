@@ -1491,8 +1491,8 @@ describe('how the terminal ended (`ended`, typed)', () => {
     expect((await endedWith({ reason: 'signaled', signal: 'SIGSEGV', signal_number: 11, core_dumped: true })).feed.getSnapshot().exit).toEqual({ signal: 'SIGSEGV', signalNumber: 11, coreDumped: true });
   });
 
-  it('says who closed what the host ended: a close that was asked for, its window, the host quitting, the lease running out', async () => {
-    for (const closedBy of ['request', 'window', 'shutdown', 'detach-timeout'] as const) {
+  it('says who closed what the host ended: a close that was asked for, the host quitting, the lease running out', async () => {
+    for (const closedBy of ['request', 'shutdown', 'detach-timeout'] as const) {
       expect((await endedWith({ reason: 'closed', closed_by: closedBy })).feed.getSnapshot().exit).toEqual({ closedBy });
     }
   });
@@ -3319,7 +3319,6 @@ describe('what a restart of the terminal is made from (`restart`)', () => {
     ['a shell that exited with a code', { reason: 'exited', exit_code: 3 }],
     ['a shell a signal killed', { reason: 'signaled', signal: 'SIGKILL', signal_number: 9 }],
     ['a close that was asked for', { reason: 'closed', closed_by: 'request' }],
-    ['its window going away', { reason: 'closed', closed_by: 'window' }],
     ['the host quitting', { reason: 'closed', closed_by: 'shutdown' }],
     ['the lease of a terminal no tab took back running out', { reason: 'closed', closed_by: 'detach-timeout' }],
     ['a pty that failed', { reason: 'failed', failure: { stage: 'read', message: 'input/output error' } }],

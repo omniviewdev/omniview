@@ -99,11 +99,11 @@ func newManagerShell(t *testing.T, o managerOptions) *managerShell {
 		TerminalFactory: exectest.FakeTerminalFactory(terminal),
 	})
 	t.Cleanup(m.manager.Close)
-	m.install(endedFixturePlugin, &managerProvider{shell: m})
+	m.install(fixturePlugin, &managerProvider{shell: m})
 	ctx := t.Context()
 	out, err := m.manager.Stream(ctx, make(chan sdkexec.StreamInput))
 	require.NoError(t, err)
-	go m.forward(ctx, out, m.ctrl.streams[endedFixturePlugin].done)
+	go m.forward(ctx, out, m.ctrl.streams[fixturePlugin].done)
 	return m
 }
 
@@ -125,7 +125,7 @@ func (m *managerShell) forward(ctx context.Context, out <-chan sdkexec.StreamOut
 				return
 			}
 		}
-		m.ctrl.dispatchProviderOutput(execProviderOutput{StreamOutput: output, pluginID: endedFixturePlugin, done: done})
+		m.ctrl.dispatchProviderOutput(execProviderOutput{StreamOutput: output, pluginID: fixturePlugin, done: done})
 		if output.Signal == sdkexec.StreamSignalClose {
 			closed.Do(func() { close(m.frames) })
 		}
@@ -215,7 +215,7 @@ func (p *managerProvider) CloseSession(pc *sdktypes.PluginContext, id string) er
 }
 
 func (m *managerShell) create() (*ResourceShellAttachment, error) {
-	return m.w.CreateResourceShell(m.ctx, endedFixturePlugin, m.encoded(map[string]string{"target": "a"}))
+	return m.w.CreateResourceShell(m.ctx, fixturePlugin, m.encoded(map[string]string{"target": "a"}))
 }
 
 // read is the next frame of the private read, as the page receives it: its JSON.
@@ -311,7 +311,7 @@ func TestALaunchGivesUpWaitingForFramesThatDoNotComeAndSaysTheSessionIsGone(t *t
 	m.beforeGet = func(process string) { first.Do(func() { m.endProcess(process) }) }
 	attachment, err := m.create()
 	require.Nil(t, attachment)
-	requireSessionNotFound(t, err, "")
+	requireSessionNotFound(t, err)
 }
 
 // A refusal that comes after the launch was answered is the final frame of the private read: it says why, and carries none of the provider's diagnostic bytes.
@@ -325,7 +325,6 @@ func TestAShellTheProviderRefusesAfterItIsLaunchedSaysWhyInItsFinalFrame(t *test
 	gone, err := m.w.ReadResourceShell(m.ctx, m.id, a.Attachment)
 	require.NoError(t, err)
 	require.Equal(t, shellDetached, gone.State)
-	require.Empty(t, m.window.events, "the reason stays on the private read")
 }
 
 // A shell that ran (it wrote a prompt) and then failed is how a shell that is left with a status looks to the host: its final frame is what it was before a provider's reason was read.
@@ -335,7 +334,7 @@ func TestAShellThatRanAndFailsKeepsItsFinalFrameWithoutAReason(t *testing.T) {
 		s := newShellTest(t) // the provider double answers the attach with a replay
 		a := s.launch()
 		require.Equal(t, "before attach", string(a.Replay))
-		s.frame(endedFixturePlugin, sdkexec.StreamOutput{
+		s.frame(fixturePlugin, sdkexec.StreamOutput{
 			SessionID: s.p.session.ID, Target: sdkexec.StreamTargetStdErr, Signal: sdkexec.StreamSignalError, Data: []byte("exec session failed"),
 			Error: &sdkexec.StreamError{Title: "Exec failed", Suggestion: "The exec session failed unexpectedly."},
 		})

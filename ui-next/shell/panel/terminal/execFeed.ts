@@ -108,7 +108,7 @@ const IDLE: TerminalBusy = Object.freeze({ state: 'idle' });
 const UNKNOWN: TerminalBusy = Object.freeze({ state: 'unknown' });
 /** The most cells a size may have on a side: the host's own limit (`MaxDimension` in backend/pkg/terminal). The first size makes the terminal and the host refuses a larger one, and a feed whose start failed takes no later size. */
 const MAX_CELLS = 1000;
-const CLOSED_BY: readonly unknown[] = ['request', 'window', 'shutdown', 'detach-timeout'] satisfies readonly TerminalClosedBy[];
+const CLOSED_BY: readonly unknown[] = ['request', 'shutdown', 'detach-timeout'] satisfies readonly TerminalClosedBy[];
 /** What the session says when the output of the terminal did not come in order: it never says where, since the person cannot do anything with an offset. */
 const OUTPUT_GAP = 'Some of the terminal\'s output did not arrive.';
 /** What the session says when the host's first frame was something the page cannot join the output to. */
@@ -439,7 +439,7 @@ function withProgram(result: TerminalFeedSnapshot, program: string | undefined):
 }
 
 /**
- * One terminal of what the host lists for a page key (`terminal.Listed`, T2-go 2.2), as far as the page needs it: its id, the shell it runs, whether a window holds it now (`attached`, when the host says), and `ended` when
+ * One terminal of what the host lists (`terminal.ChannelListed`), as far as the page needs it: its id, the shell it runs, whether a window holds it now (`attached`, when the host says), and `ended` when
  * the host lists how it ended: its shell ended while no page held it, and the host keeps it, with its output, for the rest of its lease. `ended` is left out for a terminal that runs.
  */
 export type ListedTerminal = {

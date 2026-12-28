@@ -56,7 +56,6 @@ handleAll({
   }),
   'resource/servicewrapper.GetAllConnectionStates': () => ({}),
   // Startup calls with nothing to report (empty state dir).
-  'exec/servicewrapper.ListSessions': () => [],
   'networker/servicewrapper.ListAllPortForwardSessions': () => [],
   'networker/servicewrapper.RunningPortForwardSessions': () => [],
   // Generated Wails decoders mutate nested fields in place. Each IPC read must get fresh wire

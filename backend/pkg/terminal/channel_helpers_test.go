@@ -748,14 +748,15 @@ func (p *chanPage) waitBytes(n int) pageState {
 
 // ---- the manager ----
 
-// newChannelManager is a manager for channel terminals: its sink is the events lane's, so that any event a channel
-// terminal sends is seen, its limits are the ones given, and it ends every terminal when the test does.
-func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *pageSink) {
+// newChannelManager is a manager whose limits are the ones given, and that ends every terminal when the test does.
+// It records how the terminals end and not what they wrote, which a page of the test reads.
+func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *recorder) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	sink := newPageSink()
+	rec := newRecorder()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+	m := liveEnvironment(NewManager(ctx, logging.NewNop()))
+	m.onEnded = rec.Closed
 	if limits != nil {
 		limits(&m.channel)
 	}
@@ -763,7 +764,7 @@ func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *pa
 		cancel()
 		m.Shutdown()
 	})
-	return m, sink
+	return m, rec
 }
 
 // smallChannel is the limits of the hidden-page tests: a ring that a test fills many times over in a moment.
@@ -800,8 +801,7 @@ func finishChannelClose(t *testing.T, clock *fakeClock, closed <-chan error) err
 func (m *Manager) startChannel(t *testing.T, script string, opts Options) Session {
 	t.Helper()
 	opts.Command = []string{sh(t), "-c", script}
-	opts.Channel = true
-	info, err := m.Start(opts, nil)
+	info, err := m.Start(opts)
 	require.NoError(t, err)
 	require.NotEmpty(t, info.Cap, "a channel terminal is answered its capability")
 	return info
@@ -989,7 +989,7 @@ func (d *gatedDevice) waitEntered(t *testing.T) string {
 func (s *session) useDevice(dev device) {
 	s.mu.Lock()
 	old := s.queue
-	s.queue = newInputQueue(dev, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
+	s.queue = newInputQueue(dev, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes})
 	s.mu.Unlock()
 	old.close(errors.New("replaced by the test"))
 }

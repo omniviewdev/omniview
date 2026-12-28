@@ -345,7 +345,7 @@ describe('the paste question of a terminal (#697 step 5)', () => {
   });
 });
 
-describe('the close question follows what runs in the session (IsBusy: the host is asked when the person closes)', () => {
+describe('the close question follows what runs in the session (the host is asked when the person closes)', () => {
   beforeAll(() => {
     // jsdom has the element and not its modal: the browser's `showModal` makes the dialog open and puts it in the top layer.
     HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -1662,20 +1662,6 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
       expect(after[0]).toMatchObject({ metadata: { icon: 'check' } });
       expect(after[1]).toMatchObject({ metadata: '/usr/bin/zsh' });
       stop();
-    });
-  });
-
-  describe('when the page\'s events connection comes back (a gap in the events lane, deleted with the lane)', () => {
-    it('is not listened to: every feed connects its own stream again, so the window has no connection to subscribe to and no feed to ask', () => {
-      const subscribe = vi.fn((): (() => void) => () => undefined);
-      // The option is deleted: a window that is still given one (an old caller) must not use it.
-      const r = reloaded({ reconnect: subscribe } as unknown as TerminalsOptions);
-      const feed = keyedFeed();
-      const stop = r.terminals.attach();
-      r.terminals.sessions.open(found('term-a', feed));
-      stop();
-      expect(subscribe).not.toHaveBeenCalled();
-      expect(Object.hasOwn(r.terminals.sessions, 'rejoin')).toBe(false);
     });
   });
 
