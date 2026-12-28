@@ -260,7 +260,7 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 	base, _ := url.Parse(baseURL) // Malformed legacy overrides fail when building the request.
 	httpClient := &http.Client{
 		Timeout:   30 * time.Second, // Preserve the registry client's default.
-		Transport: &compatibilityTransport{base: base, next: http.DefaultTransport, owner: owner},
+		Transport: &compatibilityTransport{base: base, next: version.Transport(baseURL, http.DefaultTransport), owner: owner},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			const maxRedirects = 10 // Match net/http's default redirect policy.
 			if len(via) >= maxRedirects {

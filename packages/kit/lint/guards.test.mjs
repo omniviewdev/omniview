@@ -18,7 +18,9 @@ writeFileSync(path.join(sandbox, '.oxlintrc.json'), JSON.stringify({ ...config, 
 for (const shared of ['packages/kit/lint', 'packages/omniviewdev-vite-plugin/oxlint', 'scripts/ui-audit']) {
   cpSync(path.join(root, shared), path.join(sandbox, shared), { recursive: true });
 }
-cpSync(path.join(root, 'packages/omniviewdev-vite-plugin/oxlint.json'), path.join(sandbox, 'packages/omniviewdev-vite-plugin/oxlint.json'));
+for (const file of ['oxlint.json', 'oxlint-strict.json']) {
+  cpSync(path.join(root, 'packages/omniviewdev-vite-plugin', file), path.join(sandbox, 'packages/omniviewdev-vite-plugin', file));
+}
 
 const GUARD = /^(?:kit\/|no-restricted-imports$)/;
 
@@ -187,5 +189,41 @@ describe('the examples entry is for the parts page, the workshop and the kit tes
 
   it('tests may import examples', () => {
     expect(rulesFired("import * as all from './Button.examples'; export { all };", 'packages/kit/src/components/Button/Button.test.tsx')).toEqual([]);
+  });
+});
+
+describe('the published configs are the one place for their rules', () => {
+  const read = (file) => JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-vite-plugin', file), 'utf8'));
+  const base = read('oxlint.json');
+  const strict = read('oxlint-strict.json');
+  /** The rules a published config turns on, at its root or in one of its overrides. */
+  const turnedOn = (published) =>
+    [published, ...published.overrides].flatMap(({ rules }) => Object.entries(rules).filter(([, level]) => level !== 'off').map(([rule]) => rule));
+  /** The host's overrides that hold published rules back from the trees not yet held to them. */
+  const heldBack = config.overrides.filter((override) => override.files[0] === '**/*' && override.excludeFiles !== undefined);
+
+  it('no rule stands in both', () => {
+    const inBase = new Set(turnedOn(base));
+    expect(turnedOn(strict).filter((rule) => inBase.has(rule))).toEqual([]);
+  });
+
+  it('every published rule is held back by name, or is one that holds in every tree', () => {
+    const off = new Set(heldBack.flatMap((override) => Object.keys(override.rules)));
+    // A new rule of a published config lands here: add it to one of those overrides as "off", or fix what it finds in every tree.
+    const everywhere = [...new Set([...turnedOn(base), ...turnedOn(strict)])].filter((rule) => !off.has(rule) && !rule.startsWith('plugin-view/'));
+    expect(everywhere.sort()).toEqual([
+      'no-cond-assign', 'no-constant-binary-expression', 'no-debugger', 'no-dupe-keys', 'no-duplicate-case', 'no-unsafe-finally',
+    ]);
+    expect(heldBack.flatMap((override) => Object.values(override.rules)).filter((level) => level !== 'off')).toEqual([]);
+  });
+
+  it('the host bans the retired libraries that plugins are refused, and more of its own', () => {
+    // An override replaces a rule's options, so the host's layers cannot inherit the ban: they repeat it, and the published one is its source.
+    const retired = base.rules['no-restricted-imports'][1].patterns[0].group;
+    const bans = config.overrides
+      .flatMap((override) => override.rules?.['no-restricted-imports']?.[1]?.patterns ?? [])
+      .filter(({ group }) => group?.includes(retired[0]));
+    expect(bans.length).toBeGreaterThan(0);
+    for (const { group } of bans) expect(group).toEqual([...retired, '@mui/**', '@emotion/**', '@material-ui/**']);
   });
 });

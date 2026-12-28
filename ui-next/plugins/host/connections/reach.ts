@@ -5,7 +5,7 @@ import { savedRoutes } from '../../../shell/session/savedRoutes';
 import { SESSION_SLOT } from '../../../shell/session/window';
 import { connectionOf } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
-import { UNSAVED_SLOT, type WindowService } from '../windows';
+import { UNSAVED_SLOT, type WindowService } from '../window/windows';
 
 /** What a disconnect would reach, as far as the window knows it: the tabs open on the connection, and the sessions of the bottom panel that are live and belong to it. */
 export type Reach = { readonly tabs: number; /** How many of those tabs hold unsaved changes. */ readonly unsaved?: number | undefined; readonly sessions: number; /** What else ends with the connection, in the host's words ("2 terminals, 1 port forward"). */ readonly also?: string | undefined };

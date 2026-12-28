@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRestoreSession } from './restoreSession';
-import { setting } from '../../shell/settings/model/testing';
-import type { HostSnapshot } from '../../shell/settings/model/types';
+import { setting } from '../../../shell/settings/model/testing';
+import type { HostSnapshot } from '../../../shell/settings/model/types';
 
 const snapshotOf = (value: unknown): HostSnapshot => ({
   categories: { general: { id: 'general', label: '', description: '', icon: '', settings: { restoreSession: { ...setting('restoreSession', 'toggle', 'Reopen tabs on launch', '', true), value } } } },

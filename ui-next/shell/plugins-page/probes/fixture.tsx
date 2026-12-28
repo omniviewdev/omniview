@@ -28,12 +28,12 @@ import { Profiler, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'r
 import { createRoot } from 'react-dom/client';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { registerHostPage, type HostPageProps } from '../../../plugins/host/hostPages';
-import { describePlugins } from '../../../plugins/host/inventory';
+import { describePlugins } from '../../../plugins/host/window/inventory';
 import { listenForLifecycle } from '../../../plugins/host/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../../plugins/host/pluginStore';
 import { useHashLink } from '../../../plugins/host/route';
-import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
+import { INVENTORY_KEY } from '../../../plugins/host/window/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
 import type { CatalogPlugin, RegistryClient, Release, Review } from '../core/catalog';

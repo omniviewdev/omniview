@@ -1,5 +1,5 @@
 import { SettingsService } from '@omniviewdev/runtime/api';
-import { HOST_SCOPE, type HostSnapshot } from '../../shell/settings/model/types';
+import { HOST_SCOPE, type HostSnapshot } from '../../../shell/settings/model/types';
 
 // Whether the window reopens the tabs it had (`general.restoreSession`, "Reopen tabs on launch"). It is read once, before the window draws, because the tabs are the first frame: a person who turned it off must not see the old tabs for a
 // moment. The wait is bounded and the answer, whatever goes wrong, is yes: a window never loses its tabs for want of an answer, and a host that declares no such setting restores as it always did.

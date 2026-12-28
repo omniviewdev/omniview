@@ -1,6 +1,6 @@
 //go:build !production
 
-package main
+package crashcapture
 
 import (
 	"testing"
@@ -21,6 +21,6 @@ func TestParseTestCrash(t *testing.T) {
 }
 
 func TestFireTestCrashIgnoresUnsetAndUnknown(_ *testing.T) {
-	fireTestCrash(func(string) string { return "" })
-	fireTestCrash(func(string) string { return "nonsense" })
+	FireTestCrash(func(string) string { return "" })
+	FireTestCrash(func(string) string { return "nonsense" })
 }

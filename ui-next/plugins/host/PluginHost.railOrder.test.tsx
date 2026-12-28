@@ -5,7 +5,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import type { RailControls } from './railLayout';
+import type { RailControls } from './window/railLayout';
 import { NO_ROUTE } from './route';
 
 // The order of the rail is the host's (`railLayout.ts`): the plugin store tells each entry its place, and the window draws the rail in it, with the plugins the person took off it in the overflow menu, waits for the host's

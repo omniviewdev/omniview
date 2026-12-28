@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	"github.com/omniviewdev/omniview/internal/version"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"golang.org/x/mod/semver"
 )
@@ -140,6 +141,7 @@ func NewProviderWithConfig(channel, stateRoot string, logger *log.Logger, base s
 		logger = log.Default()
 	}
 	httpClient := *client
+	httpClient.Transport = version.Transport(base, client.Transport)
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Provider{channel: channel, root: stateRoot, base: base, keys: keys, client: &httpClient, logger: logger}, nil
 }

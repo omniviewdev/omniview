@@ -21,6 +21,11 @@
 - 2026-12-23, PR 2: a cut record says which fields its reader named (`coverage.fields`). The conditions of actions read it, and the relationship menu's own way to fill in absent fields is gone.
 - 2026-12-23, PR 2: one module makes JSON pointers in the host's pages (`ui-next/plugins/host/pointer.ts`). There were six copies.
 - 2026-12-27, PR 2: what is covered (`conceal`) and what is lent to another plugin is judged by the whole record, so for these two readers the record is decoded whole and cut after (`sourceFieldMask.cut`). Every other reader's is cut as it is decoded. A field of every item (`*`) is judged in each.
+- 2026-12-23, PR 4: the checks follow at most 48 types of a connection, the number that the history records, and say `over-limit` for the rest. A pack that selects `*` opened a session for every type that can be followed; the catalog of the test cluster has 109. No pack that ships today does.
+- 2026-12-23, PR 4: a scan of names that reads a held list puts a page of it in order, not all that is left of it, under the lock of the list.
+- 2026-12-28, PR 4: taken out, to come back alone if it is worth it: a read that follows a record still opens a stream of its own beside a list that holds the record. Joining the list broke two things that a follow of its own does not: a Refresh of the list told the held rows again and did not ask the plugin, and a list that failed for itself ended the follow. A follow needs what a view does when the wider list can no longer tell of its record.
+- 2026-12-23, PR 4: looked at and left: a follow of the host reads the catalog three times before its list starts (to plan, to admit and to open). Counted in the app while it connects to a cluster of 5,000 Pods: 410 reads in 40 s, 1.2 ms each at the median, 258 of them a page of the scan of names each. The first read of the 29 follows is 7% of them, and each read is a check of what may have changed since the one before.
+- 2026-12-28, PR 4: a read of a check that the host has no room for keeps the session and is made again after a growing wait. After three refusals in a row the type says `over-limit` and its findings are stale, until a read is admitted. A change that arrives meanwhile does not lengthen the wait.
 
 ## Measured, PR 1
 

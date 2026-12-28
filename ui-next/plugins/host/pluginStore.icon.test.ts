@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
-import { describePlugins } from './inventory';
+import { describePlugins } from './window/inventory';
 import { PluginStore } from './pluginStore';
 
 // The icon of a plugin as the window holds it: read from the host's inventory, kept on the plugin's entry in every phase, and changed when the host says another with nothing else changed.

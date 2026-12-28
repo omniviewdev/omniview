@@ -78,7 +78,7 @@ import type { Published } from './published';
 import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from './rail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';
 import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
-import type { TabNavigation } from './useViewNavigation';
+import type { TabNavigation } from './window/useViewNavigation';
 import { DATA_SOURCES_PAGE } from '../../shell/data-sources-page/route';
 
 /** What a person reports from the palette and the Help menu: a problem, or slowness (`shell/report`). */

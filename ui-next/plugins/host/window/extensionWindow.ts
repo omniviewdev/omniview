@@ -1,9 +1,9 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
-import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensions/extensionAuthority';
+import type { ExtensionAuthority, ExtensionSource, NotRunning } from '../extensions/extensionAuthority';
 import { declaredCapabilities, type InstalledPlugin } from './inventory';
-import { categoryGlyphOf } from './rail';
-import type { PluginStore } from './pluginStore';
-import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
+import { categoryGlyphOf } from '../rail';
+import type { PluginStore } from '../pluginStore';
+import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../lifecycle';
 
 export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
 

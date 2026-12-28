@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryStorage } from '../../shell/session/testing';
+import { memoryStorage } from '../../../shell/session/testing';
 import { forgetDropped, loadScopesWithin, scopesStorage } from './windowScopes';
-import { SCOPES_SLOT } from './scopes';
-import { zones } from './scopes/testing';
+import { SCOPES_SLOT } from '../scopes';
+import { zones } from '../scopes/testing';
 
 // Where a window keeps the scope a person chose in each connection, and how it reads it before it draws (SC1). The place is the host's window service, in a slot of its own (the session's and the notifications' have theirs), so what is under test is that the slot
 // and the window are the right ones, that a place that does not answer does not hold the first draw back, and that a choice that was made is read back by the next window.

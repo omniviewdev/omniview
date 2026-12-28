@@ -656,8 +656,8 @@ func main() {
 	if nativeQuit != nil {
 		atQuitEnd.confirm = nativeQuit.PostShutdown
 	}
-	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (crash_trigger_dev.go).
-	fireTestCrash(os.Getenv)
+	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (internal/telemetry/crashcapture/crash_trigger_dev.go).
+	crashcapture.FireTestCrash(os.Getenv)
 
 	// Wails decides the production-channel singleton before writable settings
 	// open, even for two explicit roots in one channel. The canonical root
@@ -844,7 +844,7 @@ func main() {
 	bindingTraceHub.Store(telemetrySvc.Hub())
 	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
 	// ui_interactive through IngestFrontend. A nil join does nothing.
-	expectedPhases := startupPhases()
+	expectedPhases := startup.Reported()
 	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
 	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
 	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
@@ -900,8 +900,8 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
 	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
 	// sent, counted or dismissed.
-	crashReportGateway := crashGateway(levelInputs.Policy, policyErr)
-	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
+	crashReportGateway := crashsend.Gateway(levelInputs.Policy, policyErr)
+	crashFlow := crashsend.NewFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
@@ -1998,7 +1998,7 @@ func main() {
 		application.NewService(relayService),
 		application.NewService(agentcontextdesktop.New(authenticatedWindows, pageStore)),
 		application.NewService(report.NewBinding(reportService, func(ctx context.Context) bool {
-			if serverBuild || !window.OwnsReportPage(ctx, windowService) {
+			if version.ServerBuild || !window.OwnsReportPage(ctx, windowService) {
 				return false
 			}
 			_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)

@@ -84,7 +84,7 @@ export function SentSheet({ onClose }: { readonly onClose: () => void }) {
         <ErrorBody title="Couldn’t load what has been sent" onRetry={() => {
           setAttempt((count) => count + 1);
         }} />
-      ) : days.length === 0 ? <EmptyState icon="file-text" title="Nothing has been sent" hint="Omniview shares nothing until you choose a level that uploads." compact /> : (
+      ) : days.length === 0 ? <EmptyState icon="file-text" title="No diagnostics have been sent" hint="Omniview shares no diagnostics until you choose a level that uploads." compact /> : (
         <Stack gap={8}>
           {days.map(({ day, signals }) => (
             <Disclosure key={day} title={day} count={signals.reduce((n, s) => n + s.payloads.length, 0)} defaultOpen={day === days[0]?.day}>

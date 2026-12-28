@@ -1,12 +1,12 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
-import { acme } from '../testing';
-import { ExtensionAuthority } from './extensions/extensionAuthority';
+import { acme } from '../../testing';
+import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { describePlugins } from './inventory';
-import type { EventSource } from './lifecycle';
-import { PluginStore } from './pluginStore';
+import type { EventSource } from '../lifecycle';
+import { PluginStore } from '../pluginStore';
 
 const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external', hasPage: false, metadata: { name: 'Owner' }, extension: {
   generation: 'one', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [{

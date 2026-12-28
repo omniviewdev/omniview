@@ -1,9 +1,9 @@
 import { ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import type { NoticesStore, TabsStore } from '../../shell';
-import { keptNames } from '../../shell/core/keptDrafts';
-import { line } from '../../shell/core/notices/text';
-import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow, type Tab } from '../../shell/core/tabs';
+import type { NoticesStore, TabsStore } from '../../../shell';
+import { keptNames } from '../../../shell/core/keptDrafts';
+import { line } from '../../../shell/core/notices/text';
+import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow, type Tab } from '../../../shell/core/tabs';
 
 export type OpenView = (route: TabRoute, how: OpenHow, source: 'sidebar' | 'link' | 'menu',
   allowed?: () => boolean, origin?: NavigationOrigin, arrived?: () => void) => void;
