@@ -13,7 +13,7 @@ name: UI next seam check
 # touch locally before a push (`task local:seam`, docs/ui-next/AGENTS.md rule 39).
 on:
   schedule:
-    - cron: "47 3 * * *"
+    - cron: '47 3 * * *'
   workflow_dispatch:
 
 # A run is never cancelled by a newer one (a group keeps one running and one pending run).
@@ -111,8 +111,8 @@ jobs:
       # The host as agents build it for the seam: the frontend (`vite build` into dist/, embedded), the Wails bindings, then bin/Omniview-server.
       - name: Build the host (task build:server)
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
           GOTOOLCHAIN: local
         run: task build:server
 

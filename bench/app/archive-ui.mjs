@@ -13,13 +13,15 @@ export function archiveUI(directory, ref) {
   let ui = 'current';
   if (existsSync(file)) {
     const { format, uses } = JSON.parse(readFileSync(file, 'utf8'));
-    if (format !== 'omniview.plugin-facts/v1') throw new Error(`Cannot read the plugin facts of format ${format} in ${file}`);
+    if (format !== 'omniview.plugin-facts/v1')
+      throw new Error(`Cannot read the plugin facts of format ${format} in ${file}`);
     // Every packed plugin uses something: a file that names no use says nothing about its UI.
     if (!uses?.length) throw new Error(`The plugin facts in ${file} names no use`);
-    if (uses.some(use => use.surface.startsWith('host/'))) ui = 'next';
+    if (uses.some((use) => use.surface.startsWith('host/'))) ui = 'next';
   }
   // The new UI's channel reaches the new UI only: an old-UI package must not pass there.
-  if (ref === 'refs/heads/feature/ui-next' && ui !== 'next') throw new Error('A package from feature/ui-next is not built for the new UI');
+  if (ref === 'refs/heads/feature/ui-next' && ui !== 'next')
+    throw new Error('A package from feature/ui-next is not built for the new UI');
   return ui;
 }
 

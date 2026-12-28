@@ -10,13 +10,22 @@ export const units = [
     seconds: 100,
   },
   // A share in one engine is a unit: in both, a share took up to 578 s on the runner, over what a shard holds.
-  ...['a', 'b', 'c'].flatMap((share) => [['webkit', 'WebKit', 350], ['chromium', 'Chromium', 240]].map(([engine, words, seconds]) => ({
-    id: `ring-clip-parts-${share}-${engine}`,
-    name: `Probe that no focus ring is cut, covered or drawn around a region on the parts page (share ${share}, ${words})`,
-    script: `packages/kit/probes/ring-clip-parts-${share}-probe.mjs`,
-    env: { ENGINES: engine, DIST: '$PROBE_DIST', REPORT: `$RUNNER_TEMP/ring-clip-parts-${share}-${engine}-probe.json` },
-    seconds,
-  }))),
+  ...['a', 'b', 'c'].flatMap((share) =>
+    [
+      ['webkit', 'WebKit', 350],
+      ['chromium', 'Chromium', 240],
+    ].map(([engine, words, seconds]) => ({
+      id: `ring-clip-parts-${share}-${engine}`,
+      name: `Probe that no focus ring is cut, covered or drawn around a region on the parts page (share ${share}, ${words})`,
+      script: `packages/kit/probes/ring-clip-parts-${share}-probe.mjs`,
+      env: {
+        ENGINES: engine,
+        DIST: '$PROBE_DIST',
+        REPORT: `$RUNNER_TEMP/ring-clip-parts-${share}-${engine}-probe.json`,
+      },
+      seconds,
+    })),
+  ),
 
   // The negative controls: each plants one box of its own over the parts page (a focused button in a clip with no padding, a positioned sibling over a ring's edge, a scroll region that draws a ring, a ring around 80% of the viewport),
   // walks only what it planted, and trips the one assertion it is named for and no other; with ASSERTION_OFF=says the same fault passes undetected. WebKit and Chromium at 1440 x 900.

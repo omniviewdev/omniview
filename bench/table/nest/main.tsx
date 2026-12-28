@@ -1,12 +1,22 @@
 // The page of the nest measurement (`../nest.mjs`): one `DataTable` of 50,000 jobs, flat or nested with every row open. `kit` is whichever
 // build of the kit the page was built against, so the flat table of two builds can be set side by side.
-import { DataTable, ThemeProvider, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
+import {
+  DataTable,
+  ThemeProvider,
+  type DataTableColumn,
+  type DataTableSort,
+} from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import { Profiler, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 
-type Line = { readonly key: string; readonly name: string; readonly seconds?: number; readonly steps?: readonly Line[] };
+type Line = {
+  readonly key: string;
+  readonly name: string;
+  readonly seconds?: number;
+  readonly steps?: readonly Line[];
+};
 
 const nested: readonly Line[] = Array.from({ length: 50 }, (_, repo) => {
   const name = `repository-${String(repo).padStart(2, '0')}`;
@@ -16,11 +26,16 @@ const nested: readonly Line[] = Array.from({ length: 50 }, (_, repo) => {
     steps: Array.from({ length: 10 }, (_, flow) => ({
       key: `${name}/workflow-${flow}`,
       name: `workflow-${flow}`,
-      steps: Array.from({ length: 100 }, (_, job) => ({ key: `${name}/workflow-${flow}/job-${job}`, name: `job-${String(job).padStart(2, '0')}`, seconds: 20 + ((job * 37) % 240) })),
+      steps: Array.from({ length: 100 }, (_, job) => ({
+        key: `${name}/workflow-${flow}/job-${job}`,
+        name: `job-${String(job).padStart(2, '0')}`,
+        seconds: 20 + ((job * 37) % 240),
+      })),
     })),
   };
 });
-const lines = (rows: readonly Line[]): Line[] => rows.flatMap((row) => [row, ...lines(row.steps ?? [])]);
+const lines = (rows: readonly Line[]): Line[] =>
+  rows.flatMap((row) => [row, ...lines(row.steps ?? [])]);
 
 const counts = { cells: 0, commits: 0 };
 const columns: ReadonlyArray<DataTableColumn<Line>> = [
@@ -35,8 +50,24 @@ const columns: ReadonlyArray<DataTableColumn<Line>> = [
       return row.name;
     },
   },
-  { id: 'seconds', header: 'Seconds', fit: 'fixed', width: 86, align: 'end', sortKey: (row) => row.seconds, sortKind: 'number', cell: (row) => row.seconds ?? null },
-  { id: 'key', header: 'Path', fit: 'flex', sortKey: (row) => row.key, text: (row) => row.key, cell: (row) => row.key },
+  {
+    id: 'seconds',
+    header: 'Seconds',
+    fit: 'fixed',
+    width: 86,
+    align: 'end',
+    sortKey: (row) => row.seconds,
+    sortKind: 'number',
+    cell: (row) => row.seconds ?? null,
+  },
+  {
+    id: 'key',
+    header: 'Path',
+    fit: 'flex',
+    sortKey: (row) => row.key,
+    text: (row) => row.key,
+    cell: (row) => row.key,
+  },
 ];
 const getRowKey = (row: Line) => row.key;
 const children = (row: Line) => row.steps;
@@ -57,7 +88,21 @@ function tick(rows: readonly Line[], count: number): readonly Line[] {
     return next;
   }
 
-  return rows.map((row, a) => (a !== repo ? row : { ...row, steps: row.steps!.map((entry, b) => (b !== flow ? entry : { ...entry, steps: entry.steps!.map((leaf, c) => (c !== at % 100 ? leaf : older(leaf))) })) }));
+  return rows.map((row, a) =>
+    a !== repo
+      ? row
+      : {
+          ...row,
+          steps: row.steps!.map((entry, b) =>
+            b !== flow
+              ? entry
+              : {
+                  ...entry,
+                  steps: entry.steps!.map((leaf, c) => (c !== at % 100 ? leaf : older(leaf))),
+                },
+          ),
+        },
+  );
 }
 
 /** What the runner asks of the mounted page; set after each commit. */
@@ -65,8 +110,16 @@ const actions = { update: (_count: number) => 0, open: (_key: string, _open: boo
 
 function Page() {
   const [rows, setRows] = useState(initial);
-  const [open, setOpen] = useState(() => new Set(nested.flatMap((row) => [row.key, ...row.steps!.map(getRowKey)])) as ReadonlySet<string>);
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [open, setOpen] = useState(
+    () =>
+      new Set(
+        nested.flatMap((row) => [row.key, ...row.steps!.map(getRowKey)]),
+      ) as ReadonlySet<string>,
+  );
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   // What React and layout take for one change, on the main thread, in ms.
   const timed = (change: () => void) => {
     const start = performance.now();
@@ -98,10 +151,22 @@ function Page() {
 
   return (
     <div style={{ height: 800, width: 1100 }}>
-      <Profiler id="table" onRender={() => {
-        counts.commits += 1;
-      }}>
-        <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={setSort} rowsAreImmutable {...(nest ? { nest: { children, open, onOpenChange: setOpen } } : {})} />
+      <Profiler
+        id="table"
+        onRender={() => {
+          counts.commits += 1;
+        }}
+      >
+        <DataTable
+          label="Jobs"
+          rows={rows}
+          getRowKey={getRowKey}
+          columns={columns}
+          sort={sort}
+          onSortChange={setSort}
+          rowsAreImmutable
+          {...(nest ? { nest: { children, open, onOpenChange: setOpen } } : {})}
+        />
       </Profiler>
     </div>
   );
@@ -147,7 +212,13 @@ Object.assign(window, {
         work.push(performance.now() - start);
       }
 
-      return { intervals, work, blank, cells: counts.cells - before.cells, commits: counts.commits - before.commits };
+      return {
+        intervals,
+        work,
+        blank,
+        cells: counts.cells - before.cells,
+        commits: counts.commits - before.commits,
+      };
     },
     update: (count: number) => actions.update(count),
     open: (key: string, on: boolean) => actions.open(key, on),

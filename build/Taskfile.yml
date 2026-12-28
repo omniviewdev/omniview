@@ -1,13 +1,13 @@
 version: '3'
 
 env:
-  GOWORK: "off"
-  GOFLAGS: ""
+  GOWORK: 'off'
+  GOFLAGS: ''
 
 tasks:
   install:frontend:deps:
     summary: Install frontend dependencies
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     sources:
       - package.json
       - pnpm-lock.yaml
@@ -18,7 +18,7 @@ tasks:
 
   prepare:frontend:
     internal: true
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     cmds:
       - task: install:frontend:deps
       - |
@@ -31,7 +31,7 @@ tasks:
   build:frontend:
     label: build:frontend (DEV={{.DEV}})
     summary: Build the frontend project
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     # Kit has no dependency on host bindings. Only the app needs both outputs.
     deps:
       - task: prepare:frontend
@@ -52,7 +52,7 @@ tasks:
 
   compile:host:
     internal: true
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     vars:
       TARGET_ENV: >-
         {{- if ne .HOST_TARGET "server" -}}
@@ -72,7 +72,7 @@ tasks:
   generate:bindings:
     label: generate:bindings (BUILD_FLAGS={{.BUILD_FLAGS}})
     summary: Generates bindings for the frontend
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     vars:
       BUILD_FLAGS: '{{if eq .RELEASE "true"}}{{.COMPOSED_BUILD_FLAGS}}{{else}}{{.BUILD_FLAGS | default .COMPOSED_BUILD_FLAGS}}{{end}}'
       BINDINGS_OUTPUT_DIRECTORY: '{{.BINDINGS_OUTPUT_DIRECTORY | default "packages/omniviewdev-runtime/src/bindings"}}'
@@ -89,10 +89,10 @@ tasks:
     summary: Generates platform icons from appicon.png
     dir: build
     sources:
-      - "appicon.png"
+      - 'appicon.png'
     generates:
-      - "darwin/icons.icns"
-      - "windows/icon.ico"
+      - 'darwin/icons.icns'
+      - 'windows/icon.ico'
     cmds:
       - '{{.WAILS_CLI}} generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico'
 

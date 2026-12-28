@@ -14,8 +14,6 @@ export default defineConfig({
     fsModuleCachePath: testCaches.fsModuleCachePath,
     reporters: ['default', 'json'],
     outputFile: { json: './benchmarks/results.json' },
-    benchmark: {
-      include: ['**/*.bench.ts'],
-    },
+    benchmark: { include: ['**/*.bench.ts'] },
   },
 });

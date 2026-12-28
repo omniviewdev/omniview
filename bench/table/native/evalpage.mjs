@@ -29,14 +29,27 @@ const fail = (error) => {
 };
 const timer = setTimeout(() => fail(new Error(`no answer in ${String(timeoutMs)} ms`)), timeoutMs);
 
-const send = (method, params) => new Promise((resolve, reject) => {
-  const inner = ++nextId;
-  const outer = ++nextId;
-  waiting.set(inner, { resolve, reject });
-  ws.send(JSON.stringify({ id: outer, method: 'Target.sendMessageToTarget', params: { targetId: target, message: JSON.stringify({ id: inner, method, params }) } }));
-});
+const send = (method, params) =>
+  new Promise((resolve, reject) => {
+    const inner = ++nextId;
+    const outer = ++nextId;
+    waiting.set(inner, { resolve, reject });
+    ws.send(
+      JSON.stringify({
+        id: outer,
+        method: 'Target.sendMessageToTarget',
+        params: { targetId: target, message: JSON.stringify({ id: inner, method, params }) },
+      }),
+    );
+  });
 
-ws.addEventListener('error', () => fail(new Error('cannot connect to the inspector endpoint (is a recorder attached, or the app gone?)')));
+ws.addEventListener('error', () =>
+  fail(
+    new Error(
+      'cannot connect to the inspector endpoint (is a recorder attached, or the app gone?)',
+    ),
+  ),
+);
 ws.addEventListener('close', () => {
   if (waiting.size > 0) fail(new Error('the inspector closed before the answer'));
 });
@@ -47,9 +60,15 @@ ws.addEventListener('message', async (event) => {
     if (info.type === 'page' && !info.isProvisional && target === undefined) {
       target = info.targetId;
       try {
-        const evaluated = await send('Runtime.evaluate', { expression: `(async () => {\n${body}\n})()`, doNotPauseOnExceptionsAndMuteConsole: true });
+        const evaluated = await send('Runtime.evaluate', {
+          expression: `(async () => {\n${body}\n})()`,
+          doNotPauseOnExceptionsAndMuteConsole: true,
+        });
         if (evaluated.wasThrown) throw new Error(evaluated.result?.description ?? 'threw');
-        const settled = await send('Runtime.awaitPromise', { promiseObjectId: evaluated.result.objectId, returnByValue: true });
+        const settled = await send('Runtime.awaitPromise', {
+          promiseObjectId: evaluated.result.objectId,
+          returnByValue: true,
+        });
         if (settled.wasThrown) throw new Error(settled.result?.description ?? 'threw');
         const value = settled.result?.value;
         console.log(typeof value === 'string' ? value : JSON.stringify(value, null, 2));

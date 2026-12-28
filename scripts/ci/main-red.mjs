@@ -31,7 +31,12 @@ export function parseState(body) {
   if (found === null) return emptyState();
   try {
     const parsed = JSON.parse(found[1]);
-    return parsed !== null && typeof parsed === 'object' && parsed.workflows !== null && typeof parsed.workflows === 'object' ? parsed : emptyState();
+    return parsed !== null &&
+      typeof parsed === 'object' &&
+      parsed.workflows !== null &&
+      typeof parsed.workflows === 'object'
+      ? parsed
+      : emptyState();
   } catch {
     return emptyState();
   }
@@ -62,15 +67,38 @@ export const isEmpty = (state) => Object.keys(state.workflows).length === 0;
 
 /** The body of the issue: what is red and since which commits, then the state. */
 export function renderBody(state, { repository = '' } = {}) {
-  const lines = ['Workflows that check main and are red. This issue is kept by `scripts/ci/main-red.mjs` (one issue; it closes when every row is green). A pull request does not run the negative controls or Chromium, so a failure here may be a regression that no pull request could show: the commit range names where to look.', ''];
+  const lines = [
+    'Workflows that check main and are red. This issue is kept by `scripts/ci/main-red.mjs` (one issue; it closes when every row is green). A pull request does not run the negative controls or Chromium, so a failure here may be a regression that no pull request could show: the commit range names where to look.',
+    '',
+  ];
   for (const [name, row] of Object.entries(state.workflows)) {
     lines.push(`## ${name}`, '');
-    lines.push(`- First failure: ${row.first.event === 'schedule' ? 'the nightly run' : `the run on ${short(row.first.sha)}`} at ${row.first.at ?? 'an unknown time'} ([run](${row.first.url})).`);
-    if (row.good === null || row.good === undefined) lines.push('- Last green run on main: none on record, so the first bad commit cannot be named; start from the commits of main up to this one.');
-    else if (row.good.sha === row.first.sha) lines.push(`- Last green run on main: the same commit ${short(row.good.sha)} ([run](${row.good.url})): the failure is not in a commit, it is in the run (a flake, the runner or something outside the repository).`);
-    else lines.push(`- Last green run on main: ${short(row.good.sha)} ([run](${row.good.url})). **The first bad commit is in the range** ${repository === '' ? `\`${short(row.good.sha)}..${short(row.first.sha)}\`` : `[\`${short(row.good.sha)}..${short(row.first.sha)}\`](https://github.com/${repository}/compare/${row.good.sha}...${row.first.sha})`}.`);
-    if (row.commits?.length > 0) lines.push('', ...row.commits.slice(0, 30).map((subject) => `  - ${subject}`), ...(row.commits.length > 30 ? [`  - … ${row.commits.length - 30} more`] : []));
-    if (row.latest.sha !== row.first.sha || row.latest.url !== row.first.url) lines.push('', `- Still failing at ${short(row.latest.sha)} (${row.latest.event === 'schedule' ? 'the nightly run' : 'a push'}, ${row.latest.at ?? 'an unknown time'}): [run](${row.latest.url}).`);
+    lines.push(
+      `- First failure: ${row.first.event === 'schedule' ? 'the nightly run' : `the run on ${short(row.first.sha)}`} at ${row.first.at ?? 'an unknown time'} ([run](${row.first.url})).`,
+    );
+    if (row.good === null || row.good === undefined)
+      lines.push(
+        '- Last green run on main: none on record, so the first bad commit cannot be named; start from the commits of main up to this one.',
+      );
+    else if (row.good.sha === row.first.sha)
+      lines.push(
+        `- Last green run on main: the same commit ${short(row.good.sha)} ([run](${row.good.url})): the failure is not in a commit, it is in the run (a flake, the runner or something outside the repository).`,
+      );
+    else
+      lines.push(
+        `- Last green run on main: ${short(row.good.sha)} ([run](${row.good.url})). **The first bad commit is in the range** ${repository === '' ? `\`${short(row.good.sha)}..${short(row.first.sha)}\`` : `[\`${short(row.good.sha)}..${short(row.first.sha)}\`](https://github.com/${repository}/compare/${row.good.sha}...${row.first.sha})`}.`,
+      );
+    if (row.commits?.length > 0)
+      lines.push(
+        '',
+        ...row.commits.slice(0, 30).map((subject) => `  - ${subject}`),
+        ...(row.commits.length > 30 ? [`  - … ${row.commits.length - 30} more`] : []),
+      );
+    if (row.latest.sha !== row.first.sha || row.latest.url !== row.first.url)
+      lines.push(
+        '',
+        `- Still failing at ${short(row.latest.sha)} (${row.latest.event === 'schedule' ? 'the nightly run' : 'a push'}, ${row.latest.at ?? 'an unknown time'}): [run](${row.latest.url}).`,
+      );
     lines.push('');
   }
 
@@ -87,16 +115,35 @@ export function gh(args, { input } = {}) {
     child.stdout.on('data', (chunk) => out.push(chunk));
     child.stderr.on('data', (chunk) => err.push(chunk));
     child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out).toString('utf8')) : reject(new Error(`gh ${args.slice(0, 3).join(' ')}: ${Buffer.concat(err).toString('utf8').trim().split('\n')[0]}`))));
+    child.on('close', (code) =>
+      code === 0
+        ? resolve(Buffer.concat(out).toString('utf8'))
+        : reject(
+            new Error(
+              `gh ${args.slice(0, 3).join(' ')}: ${Buffer.concat(err).toString('utf8').trim().split('\n')[0]}`,
+            ),
+          ),
+    );
     child.stdin.end(input ?? '');
   });
 }
 
 /** The last green run of the workflow on main that was created before this one, `{ sha, url }` or null. */
 export async function lastGreen({ ask, repository, workflowId, before, runId }) {
-  const text = await ask(['api', `repos/${repository}/actions/workflows/${workflowId}/runs?branch=main&status=success&per_page=30`, '--jq', '[.workflow_runs[] | {id, sha: .head_sha, url: .html_url, at: .created_at, event, repo: .head_repository.full_name}]']);
+  const text = await ask([
+    'api',
+    `repos/${repository}/actions/workflows/${workflowId}/runs?branch=main&status=success&per_page=30`,
+    '--jq',
+    '[.workflow_runs[] | {id, sha: .head_sha, url: .html_url, at: .created_at, event, repo: .head_repository.full_name}]',
+  ]);
   // Only a push to main or the nightly run of this repository is a green baseline: a manual run (it may have asked for the pull request scope) did not run what main runs.
-  const runs = JSON.parse(text).filter((run) => String(run.id) !== String(runId) && MAIN_EVENTS.includes(run.event) && (run.repo === undefined || run.repo === repository) && (before === undefined || before === '' || run.at < before));
+  const runs = JSON.parse(text).filter(
+    (run) =>
+      String(run.id) !== String(runId) &&
+      MAIN_EVENTS.includes(run.event) &&
+      (run.repo === undefined || run.repo === repository) &&
+      (before === undefined || before === '' || run.at < before),
+  );
   return runs.length === 0 ? null : { sha: runs[0].sha, url: runs[0].url };
 }
 
@@ -104,7 +151,12 @@ export async function lastGreen({ ask, repository, workflowId, before, runId }) 
 export async function rangeSubjects({ ask, repository, good, bad }) {
   if (good === null || good.sha === bad) return [];
   try {
-    const text = await ask(['api', `repos/${repository}/compare/${good.sha}...${bad}`, '--jq', '[.commits[] | "\\(.sha[0:8]) \\(.commit.message | split("\\n")[0])"] | reverse']);
+    const text = await ask([
+      'api',
+      `repos/${repository}/compare/${good.sha}...${bad}`,
+      '--jq',
+      '[.commits[] | "\\(.sha[0:8]) \\(.commit.message | split("\\n")[0])"] | reverse',
+    ]);
     return JSON.parse(text);
   } catch {
     return [];
@@ -119,11 +171,21 @@ export const TIMEOUT_ANNOTATION = /exceeded the maximum execution time/i;
  * with the annotation of a timeout ("The job has exceeded the maximum execution time of 30m0s"), which is how a hang of a workflow with no verdict job (a single job, like the Windows build) shows. No when it was only superseded.
  */
 export async function cancelledIsRed({ ask, repository, runId }) {
-  const text = await ask(['api', `repos/${repository}/actions/runs/${runId}/jobs?per_page=100&filter=latest`, '--jq', '[.jobs[] | {id, conclusion}]']);
+  const text = await ask([
+    'api',
+    `repos/${repository}/actions/runs/${runId}/jobs?per_page=100&filter=latest`,
+    '--jq',
+    '[.jobs[] | {id, conclusion}]',
+  ]);
   const jobs = JSON.parse(text);
   if (jobs.some((job) => RED.includes(job.conclusion))) return true;
   for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
-    const found = await ask(['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=50`, '--jq', '[.[].message]']);
+    const found = await ask([
+      'api',
+      `repos/${repository}/check-runs/${job.id}/annotations?per_page=50`,
+      '--jq',
+      '[.[].message]',
+    ]);
     if (JSON.parse(found).some((message) => TIMEOUT_ANNOTATION.test(String(message)))) return true;
   }
 
@@ -132,14 +194,37 @@ export async function cancelledIsRed({ ask, repository, runId }) {
 
 /** The open issue that carries the label (the lowest number when there are several), `{ number, body }` or null. */
 export async function findIssue({ ask, repository }) {
-  const text = await ask(['issue', 'list', '--repo', repository, '--label', LABEL, '--state', 'open', '--json', 'number,body', '--limit', '20']);
+  const text = await ask([
+    'issue',
+    'list',
+    '--repo',
+    repository,
+    '--label',
+    LABEL,
+    '--state',
+    'open',
+    '--json',
+    'number,body',
+    '--limit',
+    '20',
+  ]);
   const issues = JSON.parse(text).sort((a, b) => a.number - b.number);
   return issues[0] ?? null;
 }
 
 export async function ensureLabel({ ask, repository }) {
   try {
-    await ask(['label', 'create', LABEL, '--repo', repository, '--color', 'B60205', '--description', 'A workflow that checks main is red (scripts/ci/main-red.mjs)']);
+    await ask([
+      'label',
+      'create',
+      LABEL,
+      '--repo',
+      repository,
+      '--color',
+      'B60205',
+      '--description',
+      'A workflow that checks main is red (scripts/ci/main-red.mjs)',
+    ]);
   } catch {
     // It exists already, or the token cannot make it: the issue is made with it either way, and says so if it cannot.
   }
@@ -149,32 +234,80 @@ export async function ensureLabel({ ask, repository }) {
  * What to do for a finished run: `{ action, message }`. A run that is not on main, or that ended neither red nor green, changes nothing. Everything goes through `ask` (`gh`), so a test gives it a stand-in.
  */
 export async function handle({ env, ask = gh }) {
-  const { WORKFLOW_NAME: name, CONCLUSION: conclusion, HEAD_SHA: sha, HEAD_BRANCH: branch, HEAD_REPOSITORY: headRepository = '', EVENT: event = '', RUN_URL: url = '', RUN_ID: runId = '', RUN_CREATED_AT: at = '', WORKFLOW_ID: workflowId = '', GITHUB_REPOSITORY: repository } = env;
-  if (!name || !sha || !repository) throw new Error('main-red: WORKFLOW_NAME, HEAD_SHA and GITHUB_REPOSITORY are needed');
-  if (branch !== 'main') return { action: 'none', message: `${name} ended on ${branch}, not on main` };
-  if (headRepository !== repository) return { action: 'none', message: `${name} ran for ${headRepository === '' ? 'an unknown repository' : headRepository}, not for ${repository}: a fork's branch called main is not main` };
-  if (!MAIN_EVENTS.includes(event)) return { action: 'none', message: `${name} was started by ${JSON.stringify(event)}, not by a push to main or the nightly run: it says nothing about main` };
+  const {
+    WORKFLOW_NAME: name,
+    CONCLUSION: conclusion,
+    HEAD_SHA: sha,
+    HEAD_BRANCH: branch,
+    HEAD_REPOSITORY: headRepository = '',
+    EVENT: event = '',
+    RUN_URL: url = '',
+    RUN_ID: runId = '',
+    RUN_CREATED_AT: at = '',
+    WORKFLOW_ID: workflowId = '',
+    GITHUB_REPOSITORY: repository,
+  } = env;
+  if (!name || !sha || !repository)
+    throw new Error('main-red: WORKFLOW_NAME, HEAD_SHA and GITHUB_REPOSITORY are needed');
+  if (branch !== 'main')
+    return { action: 'none', message: `${name} ended on ${branch}, not on main` };
+  if (headRepository !== repository)
+    return {
+      action: 'none',
+      message: `${name} ran for ${headRepository === '' ? 'an unknown repository' : headRepository}, not for ${repository}: a fork's branch called main is not main`,
+    };
+  if (!MAIN_EVENTS.includes(event))
+    return {
+      action: 'none',
+      message: `${name} was started by ${JSON.stringify(event)}, not by a push to main or the nightly run: it says nothing about main`,
+    };
   let red = RED.includes(conclusion);
   if (conclusion === 'cancelled') red = await cancelledIsRed({ ask, repository, runId });
-  if (!red && conclusion !== 'success' && conclusion !== 'cancelled') return { action: 'none', message: `${name} ended as ${conclusion}: it says nothing about main` };
-  if (!red && conclusion === 'cancelled') return { action: 'none', message: `${name} was cancelled and no job of it failed: it was superseded, it says nothing about main` };
+  if (!red && conclusion !== 'success' && conclusion !== 'cancelled')
+    return {
+      action: 'none',
+      message: `${name} ended as ${conclusion}: it says nothing about main`,
+    };
+  if (!red && conclusion === 'cancelled')
+    return {
+      action: 'none',
+      message: `${name} was cancelled and no job of it failed: it was superseded, it says nothing about main`,
+    };
 
   const issue = await findIssue({ ask, repository });
   const state = parseState(issue?.body);
   // A run older than the newest this issue has seen for the workflow (a re-run of an old commit) changes nothing: it would clear a row that a newer failure wrote, or move `latest` back.
   const seen = state.workflows[name]?.latest?.at;
-  if (seen !== undefined && at !== '' && at < seen) return { action: 'none', message: `${name}: the run is older (${at}) than the newest the issue has seen (${seen})` };
+  if (seen !== undefined && at !== '' && at < seen)
+    return {
+      action: 'none',
+      message: `${name}: the run is older (${at}) than the newest the issue has seen (${seen})`,
+    };
   if (!red) {
-    if (state.workflows[name] === undefined) return { action: 'none', message: `${name} is green and was not in the issue` };
+    if (state.workflows[name] === undefined)
+      return { action: 'none', message: `${name} is green and was not in the issue` };
     const next = applyRecovery(state, name);
     if (isEmpty(next)) {
-      await ask(['issue', 'comment', String(issue.number), '--repo', repository, '--body', `${name} is green again at ${sha} ([run](${url})): nothing on main is red. Closing.`]);
+      await ask([
+        'issue',
+        'comment',
+        String(issue.number),
+        '--repo',
+        repository,
+        '--body',
+        `${name} is green again at ${sha} ([run](${url})): nothing on main is red. Closing.`,
+      ]);
       await ask(['issue', 'close', String(issue.number), '--repo', repository]);
       return { action: 'closed', message: `#${issue.number} closed` };
     }
 
-    await ask(['issue', 'edit', String(issue.number), '--repo', repository, '--body-file', '-'], { input: renderBody(next, { repository }) });
-    return { action: 'updated', message: `#${issue.number}: ${name} is green again, the others are still red` };
+    await ask(['issue', 'edit', String(issue.number), '--repo', repository, '--body-file', '-'], {
+      input: renderBody(next, { repository }),
+    });
+    return {
+      action: 'updated',
+      message: `#${issue.number}: ${name} is green again, the others are still red`,
+    };
   }
 
   const run = { sha, url, at, event };
@@ -190,15 +323,39 @@ export async function handle({ env, ask = gh }) {
   const body = renderBody(next, { repository });
   if (issue === null) {
     await ensureLabel({ ask, repository });
-    const made = await ask(['issue', 'create', '--repo', repository, '--title', TITLE, '--label', LABEL, '--body-file', '-'], { input: body });
+    const made = await ask(
+      [
+        'issue',
+        'create',
+        '--repo',
+        repository,
+        '--title',
+        TITLE,
+        '--label',
+        LABEL,
+        '--body-file',
+        '-',
+      ],
+      { input: body },
+    );
     return { action: 'created', message: `${made.trim()}: ${name} is red` };
   }
 
-  await ask(['issue', 'edit', String(issue.number), '--repo', repository, '--body-file', '-'], { input: body });
-  return { action: 'updated', message: `#${issue.number}: ${name} is red${known ? ' (still)' : ''}` };
+  await ask(['issue', 'edit', String(issue.number), '--repo', repository, '--body-file', '-'], {
+    input: body,
+  });
+  return {
+    action: 'updated',
+    message: `#${issue.number}: ${name} is red${known ? ' (still)' : ''}`,
+  };
 }
 
-export async function main({ env = process.env, out = (text) => process.stdout.write(text), err = (text) => process.stderr.write(text), ask = gh } = {}) {
+export async function main({
+  env = process.env,
+  out = (text) => process.stdout.write(text),
+  err = (text) => process.stderr.write(text),
+  ask = gh,
+} = {}) {
   try {
     const result = await handle({ env, ask });
     out(`main-red: ${result.action}: ${result.message}\n`);
@@ -209,4 +366,5 @@ export async function main({ env = process.env, out = (text) => process.stdout.w
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exitCode = await main();

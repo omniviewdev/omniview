@@ -4,11 +4,11 @@ The repository root `LICENSE` is the GNU Affero General Public License, version 
 
 Decision A9 (`docs/ui-next/decisions.md`): everything a plugin links against is Apache-2.0, and the IDE stays AGPL-3.0-only. This table records what each package says.
 
-| Package | `license` field | Own `LICENSE` | Matches A9 |
-|---|---|---|---|
-| `@omniviewdev/kit` (`packages/kit`) | Apache-2.0 | yes, with a `NOTICE` for the third-party icons and fonts it carries | yes |
-| `@omniviewdev/runtime` (`packages/omniviewdev-runtime`) | Apache-2.0 | yes | yes |
-| `@omniviewdev/vite-plugin` (`packages/omniviewdev-vite-plugin`) | Apache-2.0 | yes | yes |
+| Package                                                         | `license` field | Own `LICENSE`                                                       | Matches A9 |
+| --------------------------------------------------------------- | --------------- | ------------------------------------------------------------------- | ---------- |
+| `@omniviewdev/kit` (`packages/kit`)                             | Apache-2.0      | yes, with a `NOTICE` for the third-party icons and fonts it carries | yes        |
+| `@omniviewdev/runtime` (`packages/omniviewdev-runtime`)         | Apache-2.0      | yes                                                                 | yes        |
+| `@omniviewdev/vite-plugin` (`packages/omniviewdev-vite-plugin`) | Apache-2.0      | yes                                                                 | yes        |
 
 The runtime and the Vite plugin moved from AGPL-3.0-only to Apache-2.0 on 2026-12-14 (decision of the owner; tracker row N16). Each package's `LICENSE` is in its tarball.
 

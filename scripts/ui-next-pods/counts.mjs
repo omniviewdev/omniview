@@ -14,7 +14,11 @@ export function parseRowName(name) {
   const text = String(name).trim();
   const estimate = /^(.*\S) about (\S+)$/.exec(text);
   if (estimate !== null && NUMBER.test(estimate[2])) {
-    return { label: estimate[1], precision: 'estimate', value: Number(estimate[2].replaceAll(',', '')) };
+    return {
+      label: estimate[1],
+      precision: 'estimate',
+      value: Number(estimate[2].replaceAll(',', '')),
+    };
   }
 
   const exact = /^(.*\S) (\S+)$/.exec(text);
@@ -27,7 +31,9 @@ export function parseRowName(name) {
 
 /** How many objects `kubectl get <kind> [-A] --no-headers` printed: its non-blank lines. */
 export function countLines(output) {
-  return String(output).split('\n').filter((line) => line.trim() !== '').length;
+  return String(output)
+    .split('\n')
+    .filter((line) => line.trim() !== '').length;
 }
 
 /**
@@ -53,7 +59,9 @@ export function compareCounts({ rows, expected, open }) {
     } else if (row.value !== number) {
       problems.push(`${label}: the row says ${String(row.value)}, kubectl lists ${String(number)}`);
     } else if (row.precision !== 'exact' && mustBeExact(number, label === open)) {
-      problems.push(`${label}: the count is ${row.precision} where ${String(number)} objects are known exactly${label === open ? ' (the list is open)' : ''}`);
+      problems.push(
+        `${label}: the count is ${row.precision} where ${String(number)} objects are known exactly${label === open ? ' (the list is open)' : ''}`,
+      );
     }
   }
 

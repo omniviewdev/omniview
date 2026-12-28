@@ -13,18 +13,27 @@ const results = path.join(here, 'results');
 const target = path.join(repo, 'docs/ui-next/baseline/raw/1a3b');
 mkdirSync(target, { recursive: true });
 const wanted = process.argv.slice(2);
-const directories = (wanted.length > 0 ? wanted : readdirSync(results)).filter((name) => !name.startsWith('shake') && statSync(path.join(results, name)).isDirectory());
+const directories = (wanted.length > 0 ? wanted : readdirSync(results)).filter(
+  (name) => !name.startsWith('shake') && statSync(path.join(results, name)).isDirectory(),
+);
 
 for (const directory of directories) {
   const full = path.join(results, directory);
   const files = readdirSync(full);
   const trials = files.filter((name) => name.startsWith('trial-')).sort();
   if (trials.length > 0) {
-    const lines = trials.map((name) => JSON.stringify(JSON.parse(readFileSync(path.join(full, name), 'utf8'))));
-    writeFileSync(path.join(target, `${directory}.trials.jsonl.gz`), gzipSync(`${lines.join('\n')}\n`, { level: 9 }));
+    const lines = trials.map((name) =>
+      JSON.stringify(JSON.parse(readFileSync(path.join(full, name), 'utf8'))),
+    );
+    writeFileSync(
+      path.join(target, `${directory}.trials.jsonl.gz`),
+      gzipSync(`${lines.join('\n')}\n`, { level: 9 }),
+    );
   }
 
-  for (const name of files.filter((entry) => entry.endsWith('.json') && !entry.startsWith('trial-'))) {
+  for (const name of files.filter(
+    (entry) => entry.endsWith('.json') && !entry.startsWith('trial-'),
+  )) {
     const text = readFileSync(path.join(full, name));
     const stem = name === 'meta.json' ? `${directory}.meta.json` : `${directory}.${name}`;
     if (text.length > 100 * 1024) {

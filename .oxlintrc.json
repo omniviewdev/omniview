@@ -6,17 +6,13 @@
     "./scripts/ui-audit/layout.mjs",
     "./packages/kit/lint/plugin.mjs"
   ],
-  "categories": {
-    "correctness": "off"
-  },
+  "categories": { "correctness": "off" },
   "options": {
     "typeAware": true,
     "respectEslintDisableDirectives": false,
     "reportUnusedDisableDirectives": "error"
   },
-  "env": {
-    "builtin": true
-  },
+  "env": { "builtin": true },
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
@@ -27,9 +23,7 @@
   ],
   "overrides": [
     {
-      "files": [
-        "**/*"
-      ],
+      "files": ["**/*"],
       "excludeFiles": [
         "ui-next/**/*.{ts,tsx}",
         "consent-ui/**/*.{ts,tsx}",
@@ -125,9 +119,7 @@
       }
     },
     {
-      "files": [
-        "**/*"
-      ],
+      "files": ["**/*"],
       "excludeFiles": [
         "ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
@@ -153,10 +145,7 @@
       }
     },
     {
-      "files": [
-        "ui-next/**/*.{ts,tsx}",
-        "packages/kit/src/**/*.{ts,tsx}"
-      ],
+      "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
       "rules": {
         "webkit/stable-table-key": "error",
         "webkit/explicit-wheel-passivity": "error",
@@ -207,14 +196,8 @@
       }
     },
     {
-      "files": [
-        "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
-        "ui-next/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
+      "files": ["packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}", "ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
         "kit/no-static-style": "error",
         "kit/no-runtime-style-write": "error",
@@ -254,14 +237,8 @@
       }
     },
     {
-      "files": [
-        "packages/kit/src/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*",
-        "packages/kit/src/generated/**"
-      ],
+      "files": ["packages/kit/src/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*", "packages/kit/src/generated/**"],
       "rules": {
         "kit/no-raw-token-string": "error",
         "no-restricted-imports": [
@@ -322,14 +299,8 @@
       }
     },
     {
-      "files": [
-        "packages/kit/src/examples.ts",
-        "packages/kit/src/**/*.examples.tsx"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
+      "files": ["packages/kit/src/examples.ts", "packages/kit/src/**/*.examples.tsx"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -377,38 +348,18 @@
       }
     },
     {
-      "files": [
-        "packages/kit/src/**/*.examples.tsx",
-        "ui-next/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
-      "rules": {
-        "kit/no-restyle": "error"
-      }
+      "files": ["packages/kit/src/**/*.examples.tsx", "ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": { "kit/no-restyle": "error" }
     },
     {
-      "files": [
-        "packages/kit/src/components/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
-      "rules": {
-        "kit/closed-props": "error"
-      }
+      "files": ["packages/kit/src/components/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": { "kit/closed-props": "error" }
     },
     {
-      "files": [
-        "ui-next/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
+      "files": ["ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
         "kit/no-raw-token-string": "error",
         "no-restricted-imports": [
@@ -459,13 +410,8 @@
       }
     },
     {
-      "files": [
-        "ui-next/parts/**/*.{ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
+      "files": ["ui-next/parts/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -516,33 +462,22 @@
       }
     },
     {
-      "files": [
-        "**/*"
-      ],
+      "files": ["**/*"],
       "rules": {
         "plugin-view/no-background-fetch-content-reset": "off",
         "plugin-view/no-native-select-in-plugin-views": "off"
       }
     },
     {
-      "files": [
-        "ui-next/**/*.{js,jsx,ts,tsx}"
-      ],
-      "excludeFiles": [
-        "**/*.test.*",
-        "**/*.spec.*",
-        "**/*.stories.*",
-        "**/__tests__/**"
-      ],
+      "files": ["ui-next/**/*.{js,jsx,ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*", "**/*.stories.*", "**/__tests__/**"],
       "rules": {
         "plugin-view/no-background-fetch-content-reset": "error",
         "plugin-view/no-native-select-in-plugin-views": "error"
       }
     },
     {
-      "files": [
-        "ui-next/{shell,page}/**/*.{ts,tsx}"
-      ],
+      "files": ["ui-next/{shell,page}/**/*.{ts,tsx}"],
       "excludeFiles": [
         "**/*.test.*",
         "**/*.spec.*",
@@ -629,10 +564,7 @@
                 "message": "Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop."
               },
               {
-                "group": [
-                  "**/plugins/host",
-                  "**/plugins/host/**"
-                ],
+                "group": ["**/plugins/host", "**/plugins/host/**"],
                 "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
               },
               {

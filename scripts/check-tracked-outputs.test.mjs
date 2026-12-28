@@ -11,7 +11,15 @@ import { fileURLToPath } from 'node:url';
 import { checkOutputs, KEEP } from './check-tracked-outputs.mjs';
 
 const script = fileURLToPath(new URL('./check-tracked-outputs.mjs', import.meta.url));
-const TREE = [KEEP, 'main.go', 'build/appicon.png', 'build/darwin/icons.icns', 'build/windows/icon.ico', 'build/darwin/Info.plist', 'build/config.yml'];
+const TREE = [
+  KEEP,
+  'main.go',
+  'build/appicon.png',
+  'build/darwin/icons.icns',
+  'build/windows/icon.ico',
+  'build/darwin/Info.plist',
+  'build/config.yml',
+];
 
 test('a right tree has no problem', () => {
   assert.deepEqual(checkOutputs({ tracked: TREE, present: true, changed: [] }), []);
@@ -32,17 +40,44 @@ test('dist/.gitkeep tracked but deleted on disk (what a frontend build leaves) i
 });
 
 test('another tracked file under dist/ is a build output that was force-added', () => {
-  const problems = checkOutputs({ tracked: [...TREE, 'dist/index.html', 'dist/assets/entry.js'], present: true });
+  const problems = checkOutputs({
+    tracked: [...TREE, 'dist/index.html', 'dist/assets/entry.js'],
+    present: true,
+  });
   assert.equal(problems.length, 2);
   assert.match(problems[0], /dist\/index\.html is tracked/);
 });
 
 test('a generator output changed alone fails; with its input, or when it is hand-edited and unprotected, it passes', () => {
-  assert.equal(checkOutputs({ tracked: TREE, present: true, changed: ['build/darwin/icons.icns'] }).length, 1);
-  assert.equal(checkOutputs({ tracked: TREE, present: true, changed: ['build/windows/icon.ico', 'main.go'] }).length, 1);
-  assert.match(checkOutputs({ tracked: TREE, present: true, changed: ['build/windows/icon.ico'] })[0], /common:generate:icons/);
-  assert.deepEqual(checkOutputs({ tracked: TREE, present: true, changed: ['build/darwin/icons.icns', 'build/windows/icon.ico', 'build/appicon.png'] }), []);
-  assert.deepEqual(checkOutputs({ tracked: TREE, present: true, changed: ['build/darwin/Info.plist', 'build/config.yml', 'main.go'] }), []);
+  assert.equal(
+    checkOutputs({ tracked: TREE, present: true, changed: ['build/darwin/icons.icns'] }).length,
+    1,
+  );
+  assert.equal(
+    checkOutputs({ tracked: TREE, present: true, changed: ['build/windows/icon.ico', 'main.go'] })
+      .length,
+    1,
+  );
+  assert.match(
+    checkOutputs({ tracked: TREE, present: true, changed: ['build/windows/icon.ico'] })[0],
+    /common:generate:icons/,
+  );
+  assert.deepEqual(
+    checkOutputs({
+      tracked: TREE,
+      present: true,
+      changed: ['build/darwin/icons.icns', 'build/windows/icon.ico', 'build/appicon.png'],
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkOutputs({
+      tracked: TREE,
+      present: true,
+      changed: ['build/darwin/Info.plist', 'build/config.yml', 'main.go'],
+    }),
+    [],
+  );
 });
 
 const roots = [];
@@ -72,7 +107,8 @@ function repository() {
   return root;
 }
 
-const guard = (root, ...args) => spawnSync('node', [script, '--root', root, ...args], { encoding: 'utf8' });
+const guard = (root, ...args) =>
+  spawnSync('node', [script, '--root', root, ...args], { encoding: 'utf8' });
 
 test('the command passes on a right repository, with and without a change under review', () => {
   const root = repository();

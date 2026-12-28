@@ -30,12 +30,31 @@ type RowProps<TRow> = {
 
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins }: RowProps<TRow>) {
+function RowImpl<TRow>({
+  row,
+  index,
+  selected,
+  selectLabel,
+  selectReason,
+  selectReasonId,
+  columns,
+  pins,
+}: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   return (
-    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined}>
+    <tr
+      className={styles.row}
+      aria-rowindex={index + 2}
+      data-ov-index={index}
+      data-ov-selected={selected === true ? 'true' : undefined}
+    >
       {selected === undefined ? null : (
-        <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
+        <td
+          className={styles.cell}
+          data-ov-kind="select"
+          data-ov-pin={pins.pinned[0] ? 0 : undefined}
+          data-ov-edge={pins.edge === 0 ? '' : undefined}
+        >
           <input
             type="checkbox"
             className={styles.check}

@@ -51,8 +51,14 @@ handleAll({
   ],
   'resource/servicewrapper.GetSourceStates': (_plugin: string, route: unknown) => ({
     route,
-    types: { [POD_KEY]: { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort',
-      count: { kind: 'exact', value: String(config.pods ?? 0) } } },
+    types: {
+      [POD_KEY]: {
+        state: 'following',
+        mode: 'snapshotAndUpdates',
+        continuity: 'bestEffort',
+        count: { kind: 'exact', value: String(config.pods ?? 0) },
+      },
+    },
   }),
   'resource/servicewrapper.GetAllConnectionStates': () => ({}),
   // Startup calls with nothing to report (empty state dir).
@@ -61,21 +67,38 @@ handleAll({
   // Generated Wails decoders mutate nested fields in place. Each IPC read must get fresh wire
   // data: decoding the previous ListPlugins result again in GetPlugin breaks optional arrays.
   'plugin/servicewrapper.ListPlugins': () => structuredClone(plugins),
-  'plugin/servicewrapper.GetPlugin': (id: string) => structuredClone(plugins.find((p) => p.id === id) ?? null),
-  'plugin/servicewrapper.GetPluginMeta': (id: string) => structuredClone(pluginMeta[id]) ?? { id, name: id, version: '0.0.0-bench' },
-  'plugin/servicewrapper.GetRailLayout': () => ({ entries: plugins.map(({ id }) => ({ id, hidden: false })) }),
+  'plugin/servicewrapper.GetPlugin': (id: string) =>
+    structuredClone(plugins.find((p) => p.id === id) ?? null),
+  'plugin/servicewrapper.GetPluginMeta': (id: string) =>
+    structuredClone(pluginMeta[id]) ?? { id, name: id, version: '0.0.0-bench' },
+  'plugin/servicewrapper.GetRailLayout': () => ({
+    entries: plugins.map(({ id }) => ({ id, hidden: false })),
+  }),
   'plugin/devtools/servicewrapper.List': () => ({ plugins: [] }),
   'settings/binding.GetSnapshot': (scope: unknown) => ({
     scope,
     categories: {
-      layout: { settings: { document: { value: '{"version":1,"revision":0,"lists":{},"details":{},"chrome":{}}' } } },
+      layout: {
+        settings: {
+          document: { value: '{"version":1,"revision":0,"lists":{},"details":{},"chrome":{}}' },
+        },
+      },
     },
   }),
   'plugin/servicewrapper.ListAvailablePlugins': () => [],
-  'resource/servicewrapper.ListConnections': () => config.emptyConnections ? [] : [{ id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }],
+  'resource/servicewrapper.ListConnections': () =>
+    config.emptyConnections ? [] : [{ id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }],
   'resource/servicewrapper.ListAllConnections': () =>
-    Object.fromEntries(plugins.map((p) => [p.id, config.emptyConnections ? [] : [{ id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }]])),
-  'resource/servicewrapper.StartConnection': () => ({ connection: { id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }, status: 'CONNECTED' }),
+    Object.fromEntries(
+      plugins.map((p) => [
+        p.id,
+        config.emptyConnections ? [] : [{ id: BENCH_CONNECTION_ID, name: 'bench', labels: {} }],
+      ]),
+    ),
+  'resource/servicewrapper.StartConnection': () => ({
+    connection: { id: BENCH_CONNECTION_ID, name: 'bench', labels: {} },
+    status: 'CONNECTED',
+  }),
 });
 
 window.__ovBench = {};

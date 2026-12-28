@@ -53,10 +53,12 @@ export function installHostFixtures(windowName = 'main'): HostFixture {
   const windows = new Map<string, Record<string, string>>([[windowName, {}]]);
   const viewports = new Map<string, { width: number; height: number }>();
   const callCounts: Record<string, number> = {};
-  const counted = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
-    callCounts[name] = (callCounts[name] ?? 0) + 1;
-    return fn(...args);
-  };
+  const counted =
+    <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    (...args: A): R => {
+      callCounts[name] = (callCounts[name] ?? 0) + 1;
+      return fn(...args);
+    };
   const raw = (pluginID: string, key: string): string | undefined => data.get(pluginID)?.get(key);
   const write = (pluginID: string, key: string, value: unknown) => {
     // A stored value is JSON text, so what is read back is a fresh decode, never the caller's object.
@@ -72,43 +74,73 @@ export function installHostFixtures(windowName = 'main'): HostFixture {
       const text = raw(pluginID, key);
       return text === undefined ? null : JSON.parse(text);
     }),
-    'plugin/data/servicewrapper.GetSnapshot': counted('data.GetSnapshot', (pluginID: string, key: string) => {
-      const text = raw(pluginID, key);
-      return text === undefined ? { value: null, revision: '' } : { value: JSON.parse(text), revision: revisionOf(text) };
-    }),
-    'plugin/data/servicewrapper.Set': counted('data.Set', (pluginID: string, key: string, value: unknown) => {
-      write(pluginID, key, value);
-    }),
-    'plugin/data/servicewrapper.CompareAndSwap': counted('data.CompareAndSwap', (pluginID: string, key: string, expected: string, value: unknown) => {
-      const text = raw(pluginID, key);
-      if (text === undefined ? expected !== '' : expected !== revisionOf(text)) return false;
-      write(pluginID, key, value);
-      return true;
-    }),
+    'plugin/data/servicewrapper.GetSnapshot': counted(
+      'data.GetSnapshot',
+      (pluginID: string, key: string) => {
+        const text = raw(pluginID, key);
+        return text === undefined
+          ? { value: null, revision: '' }
+          : { value: JSON.parse(text), revision: revisionOf(text) };
+      },
+    ),
+    'plugin/data/servicewrapper.Set': counted(
+      'data.Set',
+      (pluginID: string, key: string, value: unknown) => {
+        write(pluginID, key, value);
+      },
+    ),
+    'plugin/data/servicewrapper.CompareAndSwap': counted(
+      'data.CompareAndSwap',
+      (pluginID: string, key: string, expected: string, value: unknown) => {
+        const text = raw(pluginID, key);
+        if (text === undefined ? expected !== '' : expected !== revisionOf(text)) return false;
+        write(pluginID, key, value);
+        return true;
+      },
+    ),
     'plugin/data/servicewrapper.Delete': counted('data.Delete', (pluginID: string, key: string) => {
       data.get(pluginID)?.delete(key);
     }),
-    'plugin/data/servicewrapper.Keys': counted('data.Keys', (pluginID: string) => [...(data.get(pluginID)?.keys() ?? [])].sort()),
+    'plugin/data/servicewrapper.Keys': counted('data.Keys', (pluginID: string) =>
+      [...(data.get(pluginID)?.keys() ?? [])].sort(),
+    ),
 
-    'window/service.List': counted('window.List', () => [...windows.keys()].map((name) => ({ name, kind: 'workspace' }))),
-    'window/service.GetState': counted('window.GetState', (name: string) => ({ ...(windows.get(name) ?? {}) })),
-    'window/service.SaveState': counted('window.SaveState', (name: string, slot: string, stateJSON: string) => {
-      const slots = windows.get(name);
-      if (slots) slots[slot] = stateJSON;
-    }),
+    'window/service.List': counted('window.List', () =>
+      [...windows.keys()].map((name) => ({ name, kind: 'workspace' })),
+    ),
+    'window/service.GetState': counted('window.GetState', (name: string) => ({
+      ...(windows.get(name) ?? {}),
+    })),
+    'window/service.SaveState': counted(
+      'window.SaveState',
+      (name: string, slot: string, stateJSON: string) => {
+        const slots = windows.get(name);
+        if (slots) slots[slot] = stateJSON;
+      },
+    ),
     'window/service.ListStates': counted('window.ListStates', () =>
-      Object.fromEntries([...windows].map(([name, slots]) => [name, { ...slots }]))),
+      Object.fromEntries([...windows].map(([name, slots]) => [name, { ...slots }])),
+    ),
     // The host ignores reports from windows it does not know.
-    'window/service.ReportViewport': counted('window.ReportViewport', (name: string, width: number, height: number) => {
-      if (windows.has(name)) viewports.set(name, { width, height });
-    }),
+    'window/service.ReportViewport': counted(
+      'window.ReportViewport',
+      (name: string, width: number, height: number) => {
+        if (windows.has(name)) viewports.set(name, { width, height });
+      },
+    ),
 
-    'profiling/servicewrapper.GetStatus': counted('profiling.GetStatus', () => ({ running: false, url: '', source: '', error: '' })),
+    'profiling/servicewrapper.GetStatus': counted('profiling.GetStatus', () => ({
+      running: false,
+      url: '',
+      source: '',
+      error: '',
+    })),
   });
 
   return {
     pluginDataKeys: (pluginID) => [...(data.get(pluginID)?.keys() ?? [])].sort(),
-    windowState: () => Object.fromEntries([...windows].map(([name, slots]) => [name, { ...slots }])),
+    windowState: () =>
+      Object.fromEntries([...windows].map(([name, slots]) => [name, { ...slots }])),
     viewports: () => Object.fromEntries(viewports),
     calls: () => ({ ...callCounts }),
   };

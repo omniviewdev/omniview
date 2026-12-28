@@ -14,19 +14,23 @@ class Retryable extends Error {}
 
 // Every component that varies within a channel is numeric, including run and attempt.
 function versionParts(channel, version) {
-  const pattern = new RegExp(`^${number}\\.${number}\\.${number}-${channel}\\.${number}\\.${number}$`);
+  const pattern = new RegExp(
+    `^${number}\\.${number}\\.${number}-${channel}\\.${number}\\.${number}$`,
+  );
   const match = typeof version === 'string' && pattern.exec(version);
   if (!match) throw new Error('Invalid feature channel version');
   return match.slice(1).map(BigInt);
 }
 
 function activeChannels(index) {
-  if (index.schema !== 'omniview-channel-index/v1' || !Array.isArray(index.channels)) throw new Error('Invalid channel index');
+  if (index.schema !== 'omniview-channel-index/v1' || !Array.isArray(index.channels))
+    throw new Error('Invalid channel index');
   const active = new Map();
   const seen = new Set();
   for (const { channel, branch, status, desktopVersion } of index.channels) {
     const slug = typeof channel === 'string' && feature.exec(channel)?.[1];
-    if (!slug || branch !== `feature/${slug}` || seen.has(channel)) throw new Error('Invalid or duplicate feature channel');
+    if (!slug || branch !== `feature/${slug}` || seen.has(channel))
+      throw new Error('Invalid or duplicate feature channel');
     seen.add(channel);
     if (status !== 'active' || !desktopVersion) continue;
     versionParts(channel, desktopVersion);
@@ -57,27 +61,55 @@ function decode(value) {
 }
 
 function signedInstaller(envelope, publicKeys, channel, version) {
-  if (envelope.schema !== 'omniview-update-envelope/v1' || !Array.isArray(envelope.signatures)) throw new Error('Invalid update envelope');
+  if (envelope.schema !== 'omniview-update-envelope/v1' || !Array.isArray(envelope.signatures))
+    throw new Error('Invalid update envelope');
   const payload = decode(envelope.payload);
   // Match the desktop updater: at least one trusted Ed25519 key must verify the exact payload bytes.
-  const trusted = publicKeysCSV(publicKeys).split(',').some((hex) => {
-    const raw = Buffer.from(hex, 'hex');
-    const id = keyIdForPublicKey(raw);
-    const key = createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x: raw.toString('base64url') } });
-    return envelope.signatures.some((sig) => sig.keyId === id && sig.algorithm === 'ed25519' && verify(null, payload, key, decode(sig.signature)));
-  });
+  const trusted = publicKeysCSV(publicKeys)
+    .split(',')
+    .some((hex) => {
+      const raw = Buffer.from(hex, 'hex');
+      const id = keyIdForPublicKey(raw);
+      const key = createPublicKey({
+        format: 'jwk',
+        key: { kty: 'OKP', crv: 'Ed25519', x: raw.toString('base64url') },
+      });
+      return envelope.signatures.some(
+        (sig) =>
+          sig.keyId === id &&
+          sig.algorithm === 'ed25519' &&
+          verify(null, payload, key, decode(sig.signature)),
+      );
+    });
   if (!trusted) throw new Error('No trusted update signature');
   const manifest = JSON.parse(utf8.decode(payload));
-  if (manifest.schema !== 'omniview-update-manifest/v1' || manifest.product !== 'omniview' || manifest.channel !== channel ||
-      !/^[0-9a-f]{40}$/.test(manifest.gitSha) || !Array.isArray(manifest.artifacts)) throw new Error('Invalid update manifest identity');
-  if (manifest.version !== version) throw new Retryable('Signed manifest version and active channel index disagree');
-  const matches = manifest.artifacts.filter((item) => item.platform === 'darwin' && item.kind === 'installer');
+  if (
+    manifest.schema !== 'omniview-update-manifest/v1' ||
+    manifest.product !== 'omniview' ||
+    manifest.channel !== channel ||
+    !/^[0-9a-f]{40}$/.test(manifest.gitSha) ||
+    !Array.isArray(manifest.artifacts)
+  )
+    throw new Error('Invalid update manifest identity');
+  if (manifest.version !== version)
+    throw new Retryable('Signed manifest version and active channel index disagree');
+  const matches = manifest.artifacts.filter(
+    (item) => item.platform === 'darwin' && item.kind === 'installer',
+  );
   const [dmg] = matches;
   const filename = `Omniview_${version}_darwin_universal.dmg`;
-  if (matches.length !== 1 || dmg.arch !== 'universal' || dmg.filename !== filename ||
-      dmg.url !== `${updates}/releases/${channel}/${version}/${filename}` ||
-      !Number.isSafeInteger(dmg.size) || dmg.size < 1 || dmg.size > 2 ** 30 ||
-      typeof dmg.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(dmg.sha256)) throw new Error('Invalid universal macOS installer');
+  if (
+    matches.length !== 1 ||
+    dmg.arch !== 'universal' ||
+    dmg.filename !== filename ||
+    dmg.url !== `${updates}/releases/${channel}/${version}/${filename}` ||
+    !Number.isSafeInteger(dmg.size) ||
+    dmg.size < 1 ||
+    dmg.size > 2 ** 30 ||
+    typeof dmg.sha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(dmg.sha256)
+  )
+    throw new Error('Invalid universal macOS installer');
   return dmg;
 }
 
@@ -106,17 +138,24 @@ end
 // Treat Ruby as data. Don't overwrite local tap policy or another channel's cask.
 function shouldUpdate(current, channel, version, sha256) {
   if (!current) return true;
-  if (current.type !== 'file' || current.encoding !== 'base64' || !/^[0-9a-f]{40}$/.test(current.sha)) throw new Error('Invalid tap file');
+  if (
+    current.type !== 'file' ||
+    current.encoding !== 'base64' ||
+    !/^[0-9a-f]{40}$/.test(current.sha)
+  )
+    throw new Error('Invalid tap file');
   const source = utf8.decode(decode(current.content.replaceAll('\n', '')));
   const prior = /^  version "([^"\r\n]+)"\n  sha256 "([a-f0-9]{64})"$/m.exec(source);
-  if (!prior || source !== render(channel, prior[1], prior[2])) throw new Error('Unexpected feature cask layout');
+  if (!prior || source !== render(channel, prior[1], prior[2]))
+    throw new Error('Unexpected feature cask layout');
   const previous = versionParts(channel, prior[1]);
   const next = versionParts(channel, version);
   for (let i = 0; i < next.length; i++) {
     if (next[i] < previous[i]) throw new Error('Refusing an older feature cask version');
     if (next[i] > previous[i]) return true;
   }
-  if (sha256 !== prior[2]) throw new Error('Refusing a changed installer digest for the same version');
+  if (sha256 !== prior[2])
+    throw new Error('Refusing a changed installer digest for the same version');
   return false;
 }
 
@@ -128,7 +167,10 @@ async function transfer(request, url, { token, body, dmg } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers['Content-Type'] = 'application/json';
   const response = await request(url, {
-    method, headers, redirect: 'error', signal: AbortSignal.timeout(dmg ? 300_000 : 30_000),
+    method,
+    headers,
+    redirect: 'error',
+    signal: AbortSignal.timeout(dmg ? 300_000 : 30_000),
     body: body && JSON.stringify(body),
   });
   if (!response.ok || body) {
@@ -137,8 +179,14 @@ async function transfer(request, url, { token, body, dmg } = {}) {
     const status = response.status;
     if (status === 404 && !body && url.startsWith(`${tap}/`)) return null;
     const message = `${method} ${url} returned HTTP ${status}`;
-    if (status >= 500 || status === 408 || status === 429 || (status === 404 && !body) ||
-        (body && (status === 409 || (status === 422 && !body.sha)))) throw new Retryable(message);
+    if (
+      status >= 500 ||
+      status === 408 ||
+      status === 429 ||
+      (status === 404 && !body) ||
+      (body && (status === 409 || (status === 422 && !body.sha)))
+    )
+      throw new Retryable(message);
     throw new Error(message);
   }
   const hash = dmg && createHash('sha256');
@@ -151,19 +199,33 @@ async function transfer(request, url, { token, body, dmg } = {}) {
     else chunks.push(chunk);
   }
   if (!dmg) return JSON.parse(utf8.decode(Buffer.concat(chunks, size)));
-  if (size !== dmg.size || hash.digest('hex') !== dmg.sha256) throw new Error('Installer size or SHA-256 mismatch');
+  if (size !== dmg.size || hash.digest('hex') !== dmg.sha256)
+    throw new Error('Installer size or SHA-256 mismatch');
 }
 
 // Reconcile from the active feed on every attempt, including after a lost PUT
 // response or a concurrent tap edit. GitHub checks the previous blob SHA atomically.
-export async function featureCask({ action, channel, publicKeys, token, source, request = fetch, delays = [2000, 5000, 15000],
-  expectedChannel, expectedVersion }) {
-  if (!['channels', 'generate', 'publish'].includes(action)) throw new Error('Expected channels, generate or publish');
+export async function featureCask({
+  action,
+  channel,
+  publicKeys,
+  token,
+  source,
+  request = fetch,
+  delays = [2000, 5000, 15000],
+  expectedChannel,
+  expectedVersion,
+}) {
+  if (!['channels', 'generate', 'publish'].includes(action))
+    throw new Error('Expected channels, generate or publish');
   if (action === 'publish' && !token) throw new Error('HOMEBREW_TAP_TOKEN is required');
   for (let attempt = 0; ; attempt++) {
     try {
       const active = activeChannels(await transfer(request, `${updates}/channels/index.json`));
-      if ((expectedChannel || expectedVersion) && (action === 'channels' || channel === expectedChannel)) {
+      if (
+        (expectedChannel || expectedVersion) &&
+        (action === 'channels' || channel === expectedChannel)
+      ) {
         requirePublished(active, expectedChannel, expectedVersion);
       }
       if (action === 'channels') return JSON.stringify([...active.keys()]);
@@ -173,7 +235,8 @@ export async function featureCask({ action, channel, publicKeys, token, source, 
       const feed = await transfer(request, `${updates}/channels/${channel}.json?fresh`);
       const dmg = signedInstaller(feed, publicKeys, channel, version);
       const candidate = render(channel, version, dmg.sha256);
-      if (action === 'publish' && source !== candidate) throw new Error('Staged cask no longer matches the active signed release');
+      if (action === 'publish' && source !== candidate)
+        throw new Error('Staged cask no longer matches the active signed release');
       const path = `${tap}/omniview-${channel}.rb`;
       const current = await transfer(request, `${path}?ref=main`, { token });
       if (!shouldUpdate(current, channel, version, dmg.sha256)) return '';
@@ -181,13 +244,21 @@ export async function featureCask({ action, channel, publicKeys, token, source, 
         await transfer(request, dmg.url, { dmg });
         return candidate;
       }
-      await transfer(request, path, { token, body: {
-        branch: 'main', message: `Update omniview-${channel} to ${version}`,
-        content: Buffer.from(candidate).toString('base64'), sha: current?.sha,
-      } });
+      await transfer(request, path, {
+        token,
+        body: {
+          branch: 'main',
+          message: `Update omniview-${channel} to ${version}`,
+          content: Buffer.from(candidate).toString('base64'),
+          sha: current?.sha,
+        },
+      });
       return `Published omniview-${channel} ${version}\n`;
     } catch (error) {
-      const transient = error instanceof Retryable || error.name === 'TimeoutError' || (error instanceof TypeError && error.cause);
+      const transient =
+        error instanceof Retryable ||
+        error.name === 'TimeoutError' ||
+        (error instanceof TypeError && error.cause);
       if (!transient || attempt === delays.length) throw error;
       await sleep(delays[attempt]);
     }
@@ -197,12 +268,17 @@ export async function featureCask({ action, channel, publicKeys, token, source, 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [action, channel] = process.argv.slice(2);
   try {
-    process.stdout.write(await featureCask({
-      action, channel, publicKeys: process.env.UPDATER_PUBLIC_KEYS,
-      expectedChannel: process.env.EXPECTED_CHANNEL, expectedVersion: process.env.EXPECTED_VERSION,
-      token: action === 'publish' ? process.env.HOMEBREW_TAP_TOKEN : process.env.GITHUB_TOKEN,
-      source: action === 'publish' ? readFileSync(0, 'utf8') : undefined,
-    }));
+    process.stdout.write(
+      await featureCask({
+        action,
+        channel,
+        publicKeys: process.env.UPDATER_PUBLIC_KEYS,
+        expectedChannel: process.env.EXPECTED_CHANNEL,
+        expectedVersion: process.env.EXPECTED_VERSION,
+        token: action === 'publish' ? process.env.HOMEBREW_TAP_TOKEN : process.env.GITHUB_TOKEN,
+        source: action === 'publish' ? readFileSync(0, 'utf8') : undefined,
+      }),
+    );
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

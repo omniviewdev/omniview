@@ -35,7 +35,10 @@ const disorder = jitter > 0 || skew > 0;
 /** What the feed's clock is ahead by, in ms: a fill with disorder is written in the past (see `harness.fill`), the stream in the present. */
 let clockShift = 0;
 const SOURCE_IDS = ['orders-7d8c6f49b-f8q4m/app', 'orders-7d8c6f49b-f8q4m/sidecar'];
-const sources = Array.from({ length: sourceCount }, (_, index) => SOURCE_IDS[index] ?? `orders-7d8c6f49b-f8q4m/worker-${String(index)}`);
+const sources = Array.from(
+  { length: sourceCount },
+  (_, index) => SOURCE_IDS[index] ?? `orders-7d8c6f49b-f8q4m/worker-${String(index)}`,
+);
 
 const harness = new Harness();
 window.__bench = harness;
@@ -69,13 +72,25 @@ async function start() {
   if (variant === 'control') {
     const { mountControl, probe } = await import('./variants/Control');
     // The kit's list gets the stage less its 39 px filter row and its 28 px strip.
-    const stop = mountControl(stage, feed, { overscan: Number(params.get('overscan') ?? 10), step: 4, listHeight: height - 67, sourceColumn: sourceCount > 1 });
+    const stop = mountControl(stage, feed, {
+      overscan: Number(params.get('overscan') ?? 10),
+      step: 4,
+      listHeight: height - 67,
+      sourceColumn: sourceCount > 1,
+    });
     harness.attach(probe, feed, stop);
     return;
   }
 
   const { mountKit } = await import('./variants/mountKit');
-  const mounted = mountKit(stage, feed, params.get('profile') === '1' && import.meta.env.BENCH_REACT_BUILD === 'profiling', params.get('toolbar') === '1', params.get('host') === '1', params.get('wrap') === '1');
+  const mounted = mountKit(
+    stage,
+    feed,
+    params.get('profile') === '1' && import.meta.env.BENCH_REACT_BUILD === 'profiling',
+    params.get('toolbar') === '1',
+    params.get('host') === '1',
+    params.get('wrap') === '1',
+  );
   harness.attach(mounted.probe, feed, mounted.unmount);
 }
 

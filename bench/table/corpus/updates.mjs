@@ -27,8 +27,10 @@ export function rng(seed) {
 
 const RECREATED_AFTER_MS = 3_600_000;
 
-const hex = (rand, length) => Array.from({ length }, () => Math.floor(rand() * 16).toString(16)).join('');
-const uid = (rand) => `${hex(rand, 8)}-${hex(rand, 4)}-${hex(rand, 4)}-${hex(rand, 4)}-${hex(rand, 12)}`;
+const hex = (rand, length) =>
+  Array.from({ length }, () => Math.floor(rand() * 16).toString(16)).join('');
+const uid = (rand) =>
+  `${hex(rand, 8)}-${hex(rand, 4)}-${hex(rand, 4)}-${hex(rand, 4)}-${hex(rand, 12)}`;
 
 const status = (word) => ({ word, role: stateRole(word) });
 
@@ -41,7 +43,11 @@ function restarted(row) {
 function phaseFlipped(row) {
   const running = row.status?.word !== 'Running';
   const total = row.ready?.total ?? 1;
-  return { ...row, status: status(running ? 'Running' : 'Pending'), ready: { ready: running ? total : 0, total } };
+  return {
+    ...row,
+    status: status(running ? 'Running' : 'Pending'),
+    ready: { ready: running ? total : 0, total },
+  };
 }
 
 /** The same name and namespace as a new incarnation: new key, created an hour later, no restarts, Running. */
@@ -63,9 +69,12 @@ function recreated(row, rand) {
  * recreation interval, or a non-integer seed.
  */
 function validate({ eventsPerSecond, recordsPerEvent, recreateEvery, seed }) {
-  if (!Number.isFinite(eventsPerSecond) || eventsPerSecond <= 0) throw new Error('eventsPerSecond must be a positive number');
-  if (!Number.isInteger(recordsPerEvent) || recordsPerEvent < 1) throw new Error('recordsPerEvent must be a positive integer');
-  if (!Number.isInteger(recreateEvery) || recreateEvery < 0) throw new Error('recreateEvery must be a non-negative integer');
+  if (!Number.isFinite(eventsPerSecond) || eventsPerSecond <= 0)
+    throw new Error('eventsPerSecond must be a positive number');
+  if (!Number.isInteger(recordsPerEvent) || recordsPerEvent < 1)
+    throw new Error('recordsPerEvent must be a positive integer');
+  if (!Number.isInteger(recreateEvery) || recreateEvery < 0)
+    throw new Error('recreateEvery must be a non-negative integer');
   if (!Number.isInteger(seed)) throw new Error('seed must be an integer');
 }
 
@@ -77,7 +86,12 @@ function validate({ eventsPerSecond, recordsPerEvent, recreateEvery, seed }) {
  *   `touched` lists the Pods of the event in draw order with the key they have now; `removed` and `added` count the recreated Pods.
  * @throws {Error} From `createUpdates` for an invalid spec; from `apply` when the event touches more Pods than the rows hold.
  */
-export function createUpdates({ eventsPerSecond = 5, recordsPerEvent = 2, recreateEvery = 10, seed = 1 } = {}) {
+export function createUpdates({
+  eventsPerSecond = 5,
+  recordsPerEvent = 2,
+  recreateEvery = 10,
+  seed = 1,
+} = {}) {
   validate({ eventsPerSecond, recordsPerEvent, recreateEvery, seed });
   const rand = rng(seed);
   let touches = 0;
@@ -108,12 +122,21 @@ export function createUpdates({ eventsPerSecond = 5, recordsPerEvent = 2, recrea
         } else {
           const replacement = touches % 2 === 0 ? restarted(row) : phaseFlipped(row);
           next[index] = replacement;
-          touched.push({ kind: touches % 2 === 0 ? 'restart' : 'phase', key: replacement.key, previousKey: row.key });
+          touched.push({
+            kind: touches % 2 === 0 ? 'restart' : 'phase',
+            key: replacement.key,
+            previousKey: row.key,
+          });
         }
       }
 
       const kept = deleted.size === 0 ? next : next.filter((_, index) => !deleted.has(index));
-      return { rows: kept.concat(appended), touched, removed: deleted.size, added: appended.length };
+      return {
+        rows: kept.concat(appended),
+        touched,
+        removed: deleted.size,
+        added: appended.length,
+      };
     },
   };
 }

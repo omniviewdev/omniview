@@ -8,7 +8,7 @@ Welcome to the Omniview maintainers file. This document outlines the individuals
 
 - GitHub: [@joshuapare](https://github.com/joshuapare)
 - Role: Main Maintainer
-- Responsibilities: 
+- Responsibilities:
   - Overseeing project development and code review processes.
   - Managing contributions and community interactions.
   - Setting the project's direction and priorities.

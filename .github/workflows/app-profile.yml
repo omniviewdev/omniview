@@ -5,7 +5,7 @@ name: Whole-App Profile
 # NOT ON PULL REQUESTS AND NOT ON PUSHES TO MAIN (N34, the owner's order of 2026-11-25): it runs every night and on request, and `ci-main-red` opens its issue when a night is red. Authors run it locally before a push when their change touches it (docs/ui-next/AGENTS.md, rule 25).
 on:
   schedule:
-    - cron: "27 4 * * *"
+    - cron: '27 4 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 env:
-  GOWORK: "off"
-  GOFLAGS: ""
+  GOWORK: 'off'
+  GOFLAGS: ''
 
 jobs:
   production-profile:

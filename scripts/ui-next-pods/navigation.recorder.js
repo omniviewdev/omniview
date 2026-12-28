@@ -45,47 +45,86 @@
   };
 
   // A footer that counts every row reads `300 Pods`; one that is not there yet reads `120 Pods loaded` or `120 of 300 Pods`.
-  const countsAll = (text, rows) => /^[\d,]+ /.test(text) && !/\b(?:loaded|of)\b/.test(text) && (rows > 0 || text.startsWith('0 '));
+  const countsAll = (text, rows) =>
+    /^[\d,]+ /.test(text) && !/\b(?:loaded|of)\b/.test(text) && (rows > 0 || text.startsWith('0 '));
 
   const readFrame = () => {
     const slot = [...document.querySelectorAll('[data-page-slot]')].find(visible) ?? null;
     const heading = slot === null ? null : norm(slot.querySelector('h1')?.textContent) || null;
     // A table that loads draws placeholder rows (`tbody[aria-hidden]`, `tr[data-ov-placeholder]`): they are the skeleton, not data.
-    const dataRows = slot === null ? [] : [...slot.querySelectorAll('tbody tr, [data-ov-part=list-row]')].filter((row) => row.closest('[aria-busy=true], [aria-hidden=true]') === null);
+    const dataRows =
+      slot === null
+        ? []
+        : [...slot.querySelectorAll('tbody tr, [data-ov-part=list-row]')].filter(
+            (row) => row.closest('[aria-busy=true], [aria-hidden=true]') === null,
+          );
     const root = slot?.querySelector('[data-ov-state]') ?? null;
     const state = root?.getAttribute('data-ov-state') ?? null;
     const alert = slot === null ? false : [...slot.querySelectorAll('[role=alert]')].some(visible);
     const chip = slot?.querySelector('[data-ov-state-chip] [data-ov-role=progress]') ?? null;
-    const footer = slot?.querySelector('[data-ov-part=footer] [data-ov-part=status][aria-busy=true]') ?? null;
-    const pending = slot === null ? null : ([...slot.querySelectorAll('[data-ov-pending]')].find(visible) ?? null);
+    const footer =
+      slot?.querySelector('[data-ov-part=footer] [data-ov-part=status][aria-busy=true]') ?? null;
+    const pending =
+      slot === null
+        ? null
+        : ([...slot.querySelectorAll('[data-ov-pending]')].find(visible) ?? null);
     const lead = slot?.querySelector('[data-ov-part=footer] [data-ov-cluster=lead]') ?? null;
-    const rows = [...document.querySelectorAll('[role=tree] [role=treeitem]')].filter((row) => row.querySelector('[data-ov-part=count]') !== null);
+    const rows = [...document.querySelectorAll('[role=tree] [role=treeitem]')].filter(
+      (row) => row.querySelector('[data-ov-part=count]') !== null,
+    );
     const counts = {};
     for (const row of rows) {
-      const label = norm(row.querySelector("[data-ov-part=label]")?.textContent);
+      const label = norm(row.querySelector('[data-ov-part=label]')?.textContent);
       if (label !== '' && !(label in counts)) {
         const count = row.querySelector('[data-ov-part=count]');
-        counts[label] = norm(count?.querySelector('[aria-hidden=true]')?.textContent ?? count?.textContent);
+        counts[label] = norm(
+          count?.querySelector('[aria-hidden=true]')?.textContent ?? count?.textContent,
+        );
       }
     }
 
     const text = lead === null ? null : norm(lead.textContent) || null;
     const empty = state === 'empty' || state === 'no-match';
     const error = state === 'error' || alert;
-    const detail = slot === null ? false : [...slot.querySelectorAll('[data-detail-section], [data-ov-part=key-value]')].some(visible);
+    const detail =
+      slot === null
+        ? false
+        : [...slot.querySelectorAll('[data-detail-section], [data-ov-part=key-value]')].some(
+            visible,
+          );
     return {
-      tab: norm(document.querySelector('[role=tablist][aria-label="Open tabs"] [role=tab][aria-selected=true]')?.getAttribute('aria-label')) || null,
+      tab:
+        norm(
+          document
+            .querySelector('[role=tablist][aria-label="Open tabs"] [role=tab][aria-selected=true]')
+            ?.getAttribute('aria-label'),
+        ) || null,
       // The tab whose page is on screen: two pages of two tabs can have the same heading (a list of the same kind in two connections).
       slot: slot?.getAttribute('data-tab-id') ?? null,
       heading,
       rows: dataRows.length,
       first: dataRows.length === 0 ? null : norm(dataRows[0].textContent).slice(0, 60),
-      box: dataRows.length === 0 ? null : dataRows[0].querySelector('input[type=checkbox], [role=checkbox]') !== null,
+      box:
+        dataRows.length === 0
+          ? null
+          : dataRows[0].querySelector('input[type=checkbox], [role=checkbox]') !== null,
       // The kit's two skeletons: a busy status with a box (`LoadingRegion`), and the placeholder rows of a loading table (`table[data-ov-loading] > tbody`); each is held hidden for 250 ms and then faded in.
-      skeleton: slot === null ? false : [...slot.querySelectorAll('[role=status][aria-busy=true], table[data-ov-loading] > tbody')].some((element) => seen(element, slot)),
+      skeleton:
+        slot === null
+          ? false
+          : [
+              ...slot.querySelectorAll(
+                '[role=status][aria-busy=true], table[data-ov-loading] > tbody',
+              ),
+            ].some((element) => seen(element, slot)),
       empty,
       error,
-      stale: slot === null ? false : [...slot.querySelectorAll('[role=img][aria-label]')].some((element) => /out of date/i.test(element.getAttribute('aria-label') ?? '')),
+      stale:
+        slot === null
+          ? false
+          : [...slot.querySelectorAll('[role=img][aria-label]')].some((element) =>
+              /out of date/i.test(element.getAttribute('aria-label') ?? ''),
+            ),
       detail,
       chip: chip === null ? null : norm(chip.textContent) || null,
       footer: footer === null ? null : norm(footer.textContent) || null,
@@ -131,7 +170,12 @@
     }
 
     const at = (name) => mark(`flk.${String(active.n)}.${active.label}.${name}`);
-    if (active.title === undefined && frame.heading !== null && (frame.heading !== active.old || frame.slot !== active.oldSlot) && (active.expect === undefined || frame.heading === active.expect)) {
+    if (
+      active.title === undefined &&
+      frame.heading !== null &&
+      (frame.heading !== active.old || frame.slot !== active.oldSlot) &&
+      (active.expect === undefined || frame.heading === active.expect)
+    ) {
       active.title = now - active.t0;
       active.heading = frame.heading;
       at('title');
@@ -168,7 +212,8 @@
   const spy = { on: true, bodies: true };
   const origFetch = window.fetch;
   window.fetch = async function flkFetch(input, init) {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input?.url ?? '');
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.href : (input?.url ?? '');
     if (!spy.on || !url.endsWith('/wails/runtime') || typeof init?.body !== 'string') {
       return origFetch.apply(this, arguments);
     }
@@ -176,7 +221,11 @@
     let name = '?';
     try {
       const body = JSON.parse(init.body);
-      name = body.args?.methodName ?? (body.args?.methodID === undefined ? `${String(body.object)}.${String(body.method)}` : `#${String(body.args.methodID)}`);
+      name =
+        body.args?.methodName ??
+        (body.args?.methodID === undefined
+          ? `${String(body.object)}.${String(body.method)}`
+          : `#${String(body.args.methodID)}`);
     } catch {
       // not JSON
     }
@@ -280,7 +329,11 @@
       if (on === 'now') {
         begin('now');
       } else {
-        document.addEventListener(on === 'key' ? 'keydown' : 'pointerdown', on === 'key' ? onKey : onClick, { capture: true, once: true });
+        document.addEventListener(
+          on === 'key' ? 'keydown' : 'pointerdown',
+          on === 'key' ? onKey : onClick,
+          { capture: true, once: true },
+        );
         if (on !== 'key') {
           document.addEventListener('click', onClick, { capture: true, once: true });
         }
@@ -293,14 +346,34 @@
         return null;
       }
 
-      const step = { n: active.n, label: active.label, on: active.on, expect: active.expect, t0: active.t0, t1: performance.now(), old: active.old, oldSlot: active.oldSlot };
+      const step = {
+        n: active.n,
+        label: active.label,
+        on: active.on,
+        expect: active.expect,
+        t0: active.t0,
+        t1: performance.now(),
+        old: active.old,
+        oldSlot: active.oldSlot,
+      };
       steps.push(step);
       active = null;
       return step;
     },
     /** What was recorded, as plain data. */
     snapshot() {
-      return JSON.parse(JSON.stringify({ version: 1, startedAt: started, frames, calls, events, steps, userAgent: navigator.userAgent, viewport: [innerWidth, innerHeight] }));
+      return JSON.parse(
+        JSON.stringify({
+          version: 1,
+          startedAt: started,
+          frames,
+          calls,
+          events,
+          steps,
+          userAgent: navigator.userAgent,
+          viewport: [innerWidth, innerHeight],
+        }),
+      );
     },
     /** How long the page has shown what it shows now: a driver waits on it to know the page is quiet. */
     idleMs() {
@@ -309,7 +382,13 @@
     /** Whether the page the running step opened has a first row (`rows`) or all it is going to show (`complete`): false until the click has come and another page is on screen. */
     opened(key) {
       const frame = frames[frames.length - 1];
-      return active !== null && active.t0 !== null && frame.heading !== null && (frame.heading !== active.old || frame.slot !== active.oldSlot) && (key === 'rows' ? frame.rows > 0 || frame.complete : frame.complete);
+      return (
+        active !== null &&
+        active.t0 !== null &&
+        frame.heading !== null &&
+        (frame.heading !== active.old || frame.slot !== active.oldSlot) &&
+        (key === 'rows' ? frame.rows > 0 || frame.complete : frame.complete)
+      );
     },
     /** The one reading of the page now, for a driver that waits on it. */
     read: readFrame,

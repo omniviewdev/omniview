@@ -83,4 +83,3 @@ failing profile. Do not recommend deleting a profile as routine recovery: retain
 a private copy first, record the host/plugin versions and stack, and compare
 installed asset hashes with the release archive. Do not upload kubeconfigs,
 credentials, or the full profile.
-
