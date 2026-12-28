@@ -237,13 +237,51 @@ export class VisualStore {
   #unwatch(key: VisualKey): void {
     this.#watched.delete(key);
     this.#scheduleWatch();
+    // The host tells of a key it was asked for until the unwatch is sent. Its visual stays until then: a watch that comes back sooner is not sent again, so nobody would answer it.
+    if (!this.#sent.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** The host no longer follows the key. What it told goes, unless it is watched and so asked for again. */
+  #unsent(key: VisualKey): void {
+    this.#sent.delete(key);
+    if (!this.#watched.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** Clears what only the watch of the key held. */
+  #dropWatched(key: VisualKey): void {
     const covered = this.#covered.get(key);
     this.#covered.delete(key);
     for (const held of [key, ...(covered ?? [])]) {
-      if (!this.#holds(held)) {
-        this.#clear(held);
-      }
+      this.#letGo(held);
     }
+  }
+
+  /** One holder of the key less: its visual goes with the last one. A part that only a watch of its resource still holds goes with that watch. */
+  #letGo(key: VisualKey): void {
+    if (this.#owners.has(key)) {
+      return;
+    }
+
+    const watcher = this.#watcherOf(key);
+    if (watcher === undefined) {
+      this.#clear(key);
+    } else if (watcher !== key) {
+      this.#cover(watcher, key);
+    }
+  }
+
+  #cover(watcher: VisualKey, key: VisualKey): void {
+    let covered = this.#covered.get(watcher);
+    if (covered === undefined) {
+      covered = new Set();
+      this.#covered.set(watcher, covered);
+    }
+
+    covered.add(key);
   }
 
   /** A view lists the record: its visuals stay until each view that holds it releases it. */
@@ -319,9 +357,7 @@ export class VisualStore {
     this.#loose.delete(addressKey);
     for (const key of [entity.key, ...(entity.parts?.values() ?? [])]) {
       this.#owners.delete(key);
-      if (!this.#holds(key)) {
-        this.#clear(key);
-      }
+      this.#letGo(key);
     }
   }
 
@@ -372,24 +408,20 @@ export class VisualStore {
     }
   }
 
-  /** The watched key that covers a key: the key itself, or the resource's key a part's key starts with. */
+  /** The key the host tells of (watched, or its unwatch not sent yet) that covers a key: the key itself, or the resource's key a part's key starts with. */
   #watcherOf(key: VisualKey): VisualKey | undefined {
-    if (this.#watched.has(key)) {
+    if (this.#watched.has(key) || this.#sent.has(key)) {
       return key;
     }
 
     for (let at = key.lastIndexOf('#'); at > 0; at = key.lastIndexOf('#', at - 1)) {
       const resource = key.slice(0, at);
-      if (this.#watched.has(resource)) {
+      if (this.#watched.has(resource) || this.#sent.has(resource)) {
         return resource;
       }
     }
 
     return undefined;
-  }
-
-  #holds(key: VisualKey): boolean {
-    return this.#owners.has(key) || this.#watcherOf(key) !== undefined;
   }
 
   /** What the host said of a key: kept for a type, a connection or a folder, and for a resource's key only while something holds it. */
@@ -406,13 +438,7 @@ export class VisualStore {
       }
 
       if (watcher !== key) {
-        let covered = this.#covered.get(watcher);
-        if (covered === undefined) {
-          covered = new Set();
-          this.#covered.set(watcher, covered);
-        }
-
-        covered.add(key);
+        this.#cover(watcher, key);
       }
     }
 
@@ -620,7 +646,9 @@ export class VisualStore {
     // Watches made before the first snapshot, and every watch after a reconnect (the host may have lost them), are sent again.
     this.#ready = true;
     this.#unwatching = false;
-    this.#sent.clear();
+    for (const key of [...this.#sent]) {
+      this.#unsent(key);
+    }
     this.#syncWatches();
   }
 
@@ -708,7 +736,7 @@ export class VisualStore {
     const remove: VisualKey[] = [];
     for (const key of this.#sent) {
       if (!this.#watched.has(key)) {
-        this.#sent.delete(key);
+        this.#unsent(key);
         remove.push(key);
       }
     }
@@ -755,7 +783,7 @@ export class VisualStore {
           // A key the host did not follow is asked for again with the next change or reconnect.
           for (const key of batch) {
             if (skipped.has(key)) {
-              this.#sent.delete(key);
+              this.#unsent(key);
             }
           }
 
@@ -788,7 +816,7 @@ export class VisualStore {
         () => {
           // Only this batch is lost: it is asked for again with the next change or reconnect.
           for (const key of batch) {
-            this.#sent.delete(key);
+            this.#unsent(key);
           }
         },
       );

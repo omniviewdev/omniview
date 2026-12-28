@@ -353,6 +353,82 @@ describe('the visual store', () => {
     expect(store.get('res:pod#container/app')).toBeUndefined();
   });
 
+  it('keeps the visual of a key that is watched again before its unwatch left, with what the host told meanwhile', async () => {
+    const { host, tell } = fakeHost();
+    const store = new VisualStore(host);
+    host.watch.mockResolvedValueOnce({
+      bindings: [
+        ['res:pod', style(1)],
+        ['res:pod#container/app', style(2)],
+      ],
+    });
+    const release = store.watch('res:pod');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    release();
+    tell({ epoch: 'e1', set: [['res:pod', style(3)]] });
+    const again = store.watch('res:pod');
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).not.toHaveBeenCalled();
+    expect(host.watch).toHaveBeenCalledTimes(1);
+    expect(store.get('res:pod')?.id).toBe(3);
+    expect(store.get('res:pod#container/app')?.id).toBe(2);
+
+    again();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(['res:pod']);
+    expect(store.get('res:pod')).toBeUndefined();
+    expect(store.get('res:pod#container/app')).toBeUndefined();
+  });
+
+  it('drops the visual of a key that left while the window reconnected', async () => {
+    const fake = fakeHost();
+    const store = new VisualStore(fake.host);
+    fake.host.watch.mockResolvedValueOnce({ bindings: [['res:pod', style(1)]] });
+    const release = store.watch('res:pod');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    release();
+    fake.reconnect();
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    expect(store.get('res:pod')).toBeUndefined();
+  });
+
+  it.each(['watch', 'view'])(
+    "clears a record's parts when its watch and its view both go, the %s first",
+    async (first) => {
+      const { host } = fakeHost();
+      const store = new VisualStore(host);
+      const unwatch = store.watch('res:pod');
+      store.hold('pod');
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      vi.advanceTimersByTime(50);
+      store.admit('pod', { self: style(1), parts: { 'container/app': style(2) } });
+      await settle();
+      const leave = [
+        unwatch,
+        () => {
+          store.release('pod');
+        },
+      ];
+      for (const go of first === 'watch' ? leave : leave.reverse()) {
+        go();
+      }
+
+      vi.advanceTimersByTime(50);
+      await settle();
+      expect(store.get('res:pod')).toBeUndefined();
+      expect(store.get('res:pod#container/app')).toBeUndefined();
+    },
+  );
+
   it('asks nothing for a watch released before its batch left', async () => {
     const fake = fakeHost();
     const store = new VisualStore(fake.host);
