@@ -1,5 +1,5 @@
 // The memory workload of the log bench (Chromium only: the JS heap is read through CDP after two forced collections; WebKit gives a page no way to read it
-// from outside). Rule of docs/ui-next/status/P1b-2.md: "the heap after 100,000 lines held is within 2 x the old viewer's measured 24 MB per 100,000 lines of
+// from outside). Rule: "the heap after 100,000 lines held is within 2 x the old viewer's measured 24 MB per 100,000 lines of
 // the stream's buffer (P1b-1), flat after another 1,000,000 lines go by".
 //
 //   node bench/log/memory.mjs --rounds 10 --tag m1-chromium-memory

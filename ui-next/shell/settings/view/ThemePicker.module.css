@@ -111,8 +111,9 @@
     grid-area: 1 / 1;
   }
 
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
+  /* stylelint-disable declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
   .window { background-color: var(--ov-bg-window); }
+  /* stylelint-enable declaration-property-value-disallowed-list */
   .editor { background-color: var(--ov-bg-editor); }
   .ink { background-color: var(--ov-fg); }
   .accent { background-color: var(--ov-accent); }

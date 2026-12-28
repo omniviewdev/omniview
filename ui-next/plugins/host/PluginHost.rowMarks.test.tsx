@@ -8,11 +8,11 @@ import { fakeBackend } from '../../page/columnLayout/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
-import type { GraphSource } from './graphHost';
-import { unusedVerbs } from './homeTesting';
+import type { GraphSource } from './relationships/graphHost';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // The lane of marks through the host: off until ticked, then one narrow column straight after the name that says the worst open finding of each row; empty only where the checks judged the row and found nothing.
 

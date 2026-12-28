@@ -1,5 +1,5 @@
 import type { TabRoute } from '../../../shell/core/tabs';
-import { connectionOf } from '../contributions';
+import { connectionOf } from '../context/contributions';
 
 // The connections a person used last, most recent first (HM2): what Home lists as Recent and what a plugin opened with no connection falls back to (`contributions.ts`, rule R4). Framework-free, like the connection store: React
 // reads it through `useSyncExternalStore` (`getSnapshot` is the same array until something in it changes).
@@ -8,7 +8,7 @@ import { connectionOf } from '../contributions';
 // each window), and a route carries its connection (`params.connection`). So the list is made from that when the window comes back (`usesOf`: the tabs in strip order, each one's history oldest to newest, the tab that was on screen last,
 // so that it wins) and is kept current while the window lives (`touch`, from the route of the tab on screen). What follows from that, said plainly: the list is THIS WINDOW's (another window starts from its own tabs, and one
 // that has no tab starts with none), and a connection whose last tab was closed and whose history went with it, in a window that was then restarted, is forgotten. A list that outlives the tabs, or that two windows share, is a
-// store of its own in the host (Backend catalog in `docs/ui-next/status/HM2.md`).
+// store of its own in the host.
 
 /** A connection of a plugin, by the plugin's key for it (the one a route carries). */
 export type RecentConnection = { readonly plugin: string; readonly key: string };

@@ -24,7 +24,7 @@ func TestMarksSaysWhatWasPutAwayAndWhatIsBecauseOfWhat(t *testing.T) {
 		r := newRig(t, nil)
 		until := time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)
 		service, err := desktop.New(desktop.Config{
-			Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept, Fixes: r.fixes,
+			Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept, Fixes: r.fixes, Press: press,
 			Health: rowsHealth{
 				{Findings: agentcontext.Findings{Suppressed: 2}, SnoozedUntil: time.Time{}, Causes: nil},
 				{Findings: agentcontext.Findings{Snoozed: 1}, SnoozedUntil: until, Causes: []healthsource.Cause{{Name: "node-1", Probable: true}}},

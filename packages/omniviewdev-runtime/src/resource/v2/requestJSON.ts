@@ -6,7 +6,7 @@ import type { ActivityPresentation } from '../../activity/types';
 
 type Position =
   | 'request' | 'actionEnvelope' | 'actionRequests' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count' | 'literal'
-  | 'resourceEnvelope' | 'resourceRequest' | 'resourceReference' | 'resourceAddress' | 'resourceTypeTarget'
+  | 'resourceRequest' | 'resourceReference' | 'resourceAddress' | 'resourceTypeTarget'
   | 'resourceType' | 'resourceRoute' | 'resourceConnection';
 
 export class ResourceActionTargetError extends Error {
@@ -18,10 +18,6 @@ export class ResourceActionTargetError extends Error {
 function childPosition(position: Position, key: string): Position | undefined {
   // The guarded target path accepts only canonical wire spellings, not aliases.
   switch (position) {
-    case 'resourceEnvelope':
-      if (key === 'request') return 'resourceRequest';
-      if (key === 'pluginID' || key === 'presentation') return;
-      throw new ResourceActionTargetError();
     case 'resourceRequest':
       if (key === 'reference') return 'resourceReference';
       if (key === 'typeTarget') return 'resourceTypeTarget';
@@ -74,17 +70,13 @@ export function encodeActionRequestJSON(input: HostActionRequest, routing: reado
 
 /** Prove the curated caller's resource scope from the members actually emitted. */
 export function encodeResourceActionRequestJSON(input: HostActionRequest, routing: readonly string[]) {
-  return encodeGuardedAction(input, routing, 'resourceRequest');
-}
-
-type TargetEvidence = { resourceType: string; hasConnection: boolean };
-
-function encodeGuardedAction(input: unknown, routing: readonly string[], position: 'resourceRequest' | 'resourceEnvelope') {
   const result = { encoded: '', resourceType: '', hasConnection: false };
-  result.encoded = encodeJSON(input, routing, position, result);
+  result.encoded = encodeJSON(input, routing, 'resourceRequest', result);
   if (!result.hasConnection || result.resourceType === '') throw new ResourceActionTargetError();
   return result;
 }
+
+type TargetEvidence = { resourceType: string; hasConnection: boolean };
 
 export function encodeActionEnvelopeJSON(
   input: { request: HostActionRequest } | { requests: readonly HostActionRequest[] },
@@ -94,10 +86,10 @@ export function encodeActionEnvelopeJSON(
 }
 
 export function encodeActivityRequestJSON(
-  input: { presentation?: ActivityPresentation }, routing: readonly string[] = [], resourceOnly = false,
+  input: { presentation?: ActivityPresentation }, routing: readonly string[] = [],
 ): string {
   assertActivityProposals(input.presentation);
-  return resourceOnly ? encodeGuardedAction(input, routing, 'resourceEnvelope').encoded : encodeJSON(input, routing, 'actionEnvelope');
+  return encodeJSON(input, routing, 'actionEnvelope');
 }
 
 /** Check the complete host lane request without retaining a second encoded payload. */

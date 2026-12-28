@@ -10,11 +10,11 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { createSourceDouble, link } from './relationships/testing';
-import type { HostRoute } from './route';
+import type { HostRoute } from './pages/route';
 
 // The Relationships section through the host, against an invented plugin (Acme) whose detail page reports the reference of the object it shows and contributes no extension strip: the host draws the section in the Overview all the same, binds the
 // neighbourhood once for the plugin, the connection and the object, and asks the host to read it again when the page's Refresh is asked. The binding is a double that says what the test says: what the host does for a binding is the host's.

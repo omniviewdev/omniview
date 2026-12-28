@@ -3,8 +3,7 @@ import type { ResourceIdentity } from '../resourceSubject';
 
 // What the Terminal tool of the host reads and is told, in the host's own terms. A terminal session is a feed: a pty (or anything that speaks like one) that the host's registry owns from the moment
 // a target is opened until the session goes. The feed is framework-free and holds no xterm: it holds BYTES (what the process wrote, until the view that draws them asks) and tells the registry what became of
-// the process. The facts a producer may not know are optional members of the snapshot or of the handle, and everything that reads them has one path for the producer that knows and the one that does not
-// (docs/ui-next/status/T1.md, "The producer's side"; docs/ui-next/status/T2a.md for what the host's own shell tells).
+// the process. The facts a producer may not know are optional members of the snapshot or of the handle, and everything that reads them has one path for the producer that knows and the one that does not.
 
 export type TerminalFeedState = 'starting' | 'running' | 'ended' | 'failed';
 
@@ -21,7 +20,7 @@ export type TerminalFeedCause = { readonly stage: TerminalFeedStage; readonly me
 export type TerminalShellAttempt = { readonly source: string; readonly path: string; readonly reason: string; readonly detail?: string | undefined };
 
 /** Who ended a process the host ended: a close that was asked for, the window the shell belonged to, the host quitting, or the lease of a terminal that no page held running out (T2-go); `released` is a resource shell's page-side word for a host that no longer holds it, without saying why (its plugin stopped, among others). */
-export type TerminalClosedBy = 'request' | 'window' | 'shutdown' | 'detach-timeout' | 'released';
+export type TerminalClosedBy = 'request' | 'shutdown' | 'detach-timeout' | 'released';
 
 /** How a process ended, when its producer says: the exit code, the signal that ended it, or who closed it, and what the host did with the output of a program that kept the terminal open. */
 export type TerminalExit = {
@@ -69,7 +68,7 @@ export type TerminalLink = {
 };
 
 /**
- * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`, docs/ui-next/status/T7-reveal.md): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
+ * What the host says of showing a file in the file manager (`ChannelTerminalRevealFile`): `revealed`, or the typed `reason` it refused (`server-mode`, `file-manager-timeout`, `outside`, `mismatch`, `not-found`,
  * `unvouched`, `invalid`, `failed`, `unsupported`). The words are the page's, in `openFile.ts`; nothing the page sent comes back.
  */
 export type TerminalReveal = {

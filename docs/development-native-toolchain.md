@@ -25,7 +25,7 @@ managed output receipts; use the explicit preserve-first reconciliation describe
 in [the CLI guide](development-cli.md#managed-bindings-and-explicit-producer-reconciliation)
 instead of adopting or deleting changed output. Tasks select the Wails CLI from
 the root Go pin rather than trusting an ambient `wails3`. Never run raw binding
-generation or build Vite-plugin shims before the runtime package.
+generation or build the Vite plugin before the runtime package.
 
 ## Linking a history provider
 

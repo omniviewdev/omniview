@@ -11,7 +11,7 @@ import { task, units } from '../../../../shell/panel/operations/testing';
 import { admitOrThrow } from '../../../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../../../testing';
 import type { ConnectionsApi } from '../../connections/api';
-import { pluginSource, unusedVerbs } from '../../homeTesting';
+import { pluginSource, unusedVerbs } from '../../home/homeTesting';
 import { PluginHost } from '../../PluginHost';
 import { fakeProblemsService } from '../../problems/testing';
 // The tools' bodies are lazy chunks: loaded here, so that no test waits on the clock for their transform.
@@ -45,7 +45,7 @@ vi.mock('@wailsio/runtime', async original => {
       ByName: vi.fn((method: string, ...args: unknown[]) => method === `${native.service}ListPinned`
         ? runtime.CancellablePromise.resolve(native.catalogs.get(JSON.stringify(args)) ?? '[]')
         : runtime.Call.ByName(method, ...args)),
-      // eslint-disable-next-line @typescript-eslint/naming-convention -- Match the Wails binding entry point.
+      // oxlint-disable-next-line conventions/naming-convention -- Match the Wails binding entry point.
       ByID: vi.fn(runtime.Call.ByID),
       Call: vi.fn(runtime.Call.Call),
     },

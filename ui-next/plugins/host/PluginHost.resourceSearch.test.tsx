@@ -7,10 +7,10 @@ import type { DetailPageV1, FilterListPageV1, PaletteV1 } from '@omniviewdev/run
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_ROUTE } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import * as palette from './palette';
-import { PluginStore, type PluginEntry } from './pluginStore';
-import type { ObservedResourceTransport } from './resourceSearch';
-import { NO_ROUTE } from './route';
+import * as palette from './palette/palette';
+import { PluginStore, type PluginEntry } from '../loader/pluginStore';
+import type { ObservedResourceTransport } from './palette/resourceSearch';
+import { NO_ROUTE } from './pages/route';
 import { createScopeValues, loadScopes } from './scopes';
 import { deferred, zones } from './scopes/testing';
 

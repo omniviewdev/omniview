@@ -1,7 +1,7 @@
-diff --git a/wkperf_inspector_frontend.js b/wkperf_inspector_frontend.js
+diff --git a/internal/wkperf/wkperf_inspector_frontend.js b/internal/wkperf/wkperf_inspector_frontend.js
 index 0ef3b683d..e362c7017 100644
---- a/wkperf_inspector_frontend.js
-+++ b/wkperf_inspector_frontend.js
+--- a/internal/wkperf/wkperf_inspector_frontend.js
++++ b/internal/wkperf/wkperf_inspector_frontend.js
 @@ -24,6 +24,35 @@
          output.postMessage(JSON.stringify(message));
      }

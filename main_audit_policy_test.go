@@ -236,21 +236,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	sentinels := []string{
 		// A local PTY shell and its input, as the OS user.
 		plugin + "/exec.ServiceWrapper.CreateTerminal",
-		plugin + "/exec.ServiceWrapper.CreateSession",
-		plugin + "/exec.ServiceWrapper.WriteSession",
-		plugin + "/exec.ServiceWrapper.WriteTerminal",
-		plugin + "/exec.ServiceWrapper.ResizeTerminal",
-		plugin + "/exec.ServiceWrapper.IsBusy",
-		plugin + "/exec.ServiceWrapper.GetCwd",
-		plugin + "/exec.ServiceWrapper.AckTerminal",
-		plugin + "/exec.ServiceWrapper.AttachSession",
 		plugin + "/exec.ServiceWrapper.OpenNativeSession",
-		// Taking over, listing and detaching the terminals of a page that went away: any window that holds a
-		// terminal's id and key reads its history and types into it.
-		plugin + "/exec.ServiceWrapper.AttachTerminal",
-		plugin + "/exec.ServiceWrapper.DetachTerminal",
-		plugin + "/exec.ServiceWrapper.ListTerminals",
-		plugin + "/exec.ServiceWrapper.DetachSession",
 		// The channel terminal's calls: whoever holds a capability reads the history of the terminal, types into it and ends it
 		// (its stream is /wails/stream/ws, which the gateway denies as a path; the five calls that name it are denied here).
 		plugin + "/exec.ServiceWrapper.CloseChannelTerminal",
@@ -263,13 +249,11 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/exec.ServiceWrapper.DismissChannelTerminal",
 		// Arbitrary file write and native dialogs on the host.
 		"main.AppService.WriteFileContent",
-		"main.AppService.OpenFileSelectionDialog",
 		"main.AppService.OpenExternalURL",
 		"main.AppService.SaveFileDialog",
 		// Installing, linking and starting plugin executables.
 		plugin + ".ServiceWrapper.InstallPluginFromPath",
 		plugin + ".ServiceWrapper.InstallDevPluginFromPath",
-		plugin + ".ServiceWrapper.InstallInDevMode",
 		plugin + ".ServiceWrapper.InstallFromPathPrompt",
 		plugin + ".ServiceWrapper.InstallPluginVersion",
 		plugin + ".ServiceWrapper.InstallRegistryRelease",
@@ -278,10 +262,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ServiceWrapper.LoadPlugin",
 		plugin + ".ServiceWrapper.ReloadPlugin",
 		plugin + ".ServiceWrapper.UninstallPlugin",
-		plugin + ".ServiceWrapper.UnlinkDevPlugin",
 		plugin + ".ServiceWrapper.SetPluginEnabled",
-		plugin + "/devserver.ServiceWrapper.StartDevServerForPath",
-		plugin + "/devserver.ServiceWrapper.StartDevServer",
 		// The development plugins: each of these builds from a host path or starts the plugin's processes.
 		plugin + "/devtools.ServiceWrapper.Start",
 		plugin + "/devtools.ServiceWrapper.Restart",
@@ -584,7 +565,7 @@ func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, map[string]auditgate.Decision{
 		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
 		"ListChecks": auditgate.Allow, "Suppressions": auditgate.Deny, "ExportSuppressions": auditgate.Deny,
-		"Offers": auditgate.Deny, "PreviewFix": auditgate.Deny, "ApplyFix": auditgate.Deny, "Rollback": auditgate.Deny,
+		"Offers": auditgate.Deny, "PreviewFix": auditgate.Deny, "ApplyFix": auditgate.Deny, "ApplyFixAll": auditgate.Deny, "Rollback": auditgate.Deny,
 		"Fixes": auditgate.Deny, "Marks": auditgate.Deny,
 	}, decisions)
 	decision, rule, matched := policy.ClassifyEvent("checks:findings")
@@ -634,9 +615,6 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 		}, true},
 		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
 		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
-		{"plugin process log", &application.CustomEvent{Name: "plugin/process/log", Data: map[string]any{"line": "x"}}, true},
-		{"ui log tail", &application.CustomEvent{Name: "internal/log/update:ui", Data: "line"}, true},
-		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
 		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
 		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},
@@ -653,9 +631,8 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 }
 
 // The user chose to let the remote audit browser read logs, knowing they can
-// hold secrets. This pins that decision so changing it is deliberate: the UI
-// log, plugin process logs, log viewer sessions and dev server logs, with
-// their event streams, are all allowed.
+// hold secrets. This pins that decision so changing it is deliberate: log
+// viewer sessions and dev server logs, with their event streams, are all allowed.
 func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 	policy := auditPolicy(t)
 	const plugin = "github.com/omniviewdev/omniview/backend/pkg/plugin"
@@ -664,13 +641,6 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		reflected[fqn] = struct{}{}
 	}
 	methods := []string{
-		"github.com/omniviewdev/omniview/backend/diagnostics.DiagnosticsClient.ReadLog",
-		"github.com/omniviewdev/omniview/backend/diagnostics.DiagnosticsClient.StartTail",
-		"github.com/omniviewdev/omniview/backend/diagnostics.DiagnosticsClient.StopTail",
-		plugin + "/pluginlog.ServiceWrapper.GetLogs",
-		plugin + "/pluginlog.ServiceWrapper.SearchLogs",
-		plugin + "/pluginlog.ServiceWrapper.Subscribe",
-		plugin + "/pluginlog.ServiceWrapper.Unsubscribe",
 		plugin + "/logs.ServiceWrapper.CreateSession",
 		plugin + "/logs.ServiceWrapper.SendCommand",
 		plugin + "/logsv2.ServiceWrapper.CreateSession",
@@ -690,7 +660,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.True(t, verdict.Allowed, "%s: %s", fqn, verdict.Reason)
 	}
-	events := []string{"plugin/process/log", "internal/log/update:ui", "core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "plugin/devserver/log"}
+	events := []string{"core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "plugin/devserver/log"}
 	for _, name := range events {
 		decision, _, matched := policy.ClassifyEvent(name)
 		require.Equal(t, auditgate.Allow, decision, name)

@@ -16,7 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -214,7 +213,7 @@ func TestRefusedPluginKeepsItsDurableRecordAcrossStartAndEnablement(t *testing.T
 	require.Equal(t, restored, persisted()[id], "turned off and on again, the durable record is what it was")
 }
 
-// The other doors a plugin id comes in by: the registry (an install, a channel install and an update all end in one function), and the review of a local file or folder before it is added.
+// The other doors a plugin id comes in by: the registry (an install and an update end in one function), and the review of a local file or folder before it is added.
 // Each refuses with the rule's sentence before it downloads, reads or writes anything.
 func TestRegistryUpdateAndLocalSelectionRefuseARefusedIDBeforeAnyWork(t *testing.T) {
 	for _, tc := range refusedPluginIDs() {
@@ -222,8 +221,6 @@ func TestRegistryUpdateAndLocalSelectionRefuseARefusedIDBeforeAnyWork(t *testing
 			pm := newTestManager(t)
 			_, err := pm.InstallPluginVersion(tc.id, "1.0.0")
 			require.ErrorContains(t, err, tc.sentence, "a registry install")
-			_, err = pm.InstallPluginChannelVersion(tc.id, releasechannel.Stable, "1.0.0")
-			require.ErrorContains(t, err, tc.sentence, "a channel install or update")
 			err = pm.checkNewLocalPlugin(tc.id, nil)
 			require.ErrorContains(t, err, tc.sentence, "the review of a local plugin")
 			require.NoDirExists(t, pm.pluginsRoot.ResolvePath(tc.id))

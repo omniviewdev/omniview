@@ -8,8 +8,8 @@ import { fakeBackend, type FakeBackend } from '../../page/columnLayout/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // A plugin's custom page through the host with the person's column choices (TC6b): the page draws its own table, and the choices for it are kept where a list page's are: in its owner's view of the window's layout store
 // (`page/columnLayout`), which the page is given as `context.columns`. The plugin is invented (Acme, and Bolt for another owner); what is under test is what the HOST gives the page of its store, and what the page can and cannot do with it.

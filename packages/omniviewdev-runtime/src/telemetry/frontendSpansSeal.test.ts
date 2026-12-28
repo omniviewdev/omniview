@@ -51,12 +51,4 @@ describe('sealed frontend span recorder', () => {
       m.setFrontendSpanRecorder(null);
     }).not.toThrow();
   });
-
-  it('counts the attempt of the plugin-facing stub through the same hook', async () => {
-    const m = await fresh();
-    const attempts: string[] = [];
-    m.sealFrontendSpanRecorder((a) => attempts.push(a));
-    m.reportFrontendRecorderAttempt('clear');
-    expect(attempts).toEqual(['clear']);
-  });
 });

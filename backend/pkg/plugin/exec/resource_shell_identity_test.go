@@ -66,7 +66,7 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		require.NotNil(t, a.Shell)
 		assert.Equal(t, "ash", a.Shell.Name)
 
-		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport))
+		s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport))
 		frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 		require.NoError(t, err)
 		assert.Equal(t, busyboxReport, string(frame.Data), "a report after the start of the output is output")
@@ -78,7 +78,7 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		s.p.replay = []byte{}
 		a := s.launch()
 		assert.Nil(t, a.Shell)
-		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport))
+		s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport))
 		frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 		require.NoError(t, err)
 		assert.Equal(t, shellRunning, frame.State)
@@ -86,7 +86,7 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		require.NotNil(t, frame.Shell, "a read returns the report although no output came with it")
 		assert.Equal(t, []string{"bash", "zsh"}, frame.Shell.Missing)
 
-		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, "/ # "))
+		s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, "/ # "))
 		frame, err = s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 		require.NoError(t, err)
 		assert.Equal(t, "/ # ", string(frame.Data))
@@ -97,13 +97,13 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		s := newShellTest(t)
 		s.p.replay = []byte{}
 		a := s.launch()
-		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[:20]))
+		s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[:20]))
 		early, cancel := context.WithTimeout(s.ctx, 50*time.Millisecond)
 		defer cancel()
 		_, err := s.w.ReadResourceShell(early, s.id, a.Attachment)
 		require.ErrorIs(t, err, context.DeadlineExceeded, "the start of a report is held until the rest comes")
 
-		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[20:]+"/ # "))
+		s.frame(fixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[20:]+"/ # "))
 		frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 		require.NoError(t, err)
 		assert.Equal(t, "/ # ", string(frame.Data))
@@ -114,7 +114,7 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 	t.Run("in a frame that came while the attach replayed other output", func(t *testing.T) {
 		s := newShellTest(t)
 		s.p.replay = []byte("$ ")
-		s.p.attachHook = func(answer *sdkexec.Session) { s.frame(endedFixturePlugin, aStdoutFrame(answer.ID, busyboxReport)) }
+		s.p.attachHook = func(answer *sdkexec.Session) { s.frame(fixturePlugin, aStdoutFrame(answer.ID, busyboxReport)) }
 		a := s.launch()
 		assert.Equal(t, "$ ", string(a.Replay))
 		assert.Nil(t, a.Shell)
@@ -135,7 +135,7 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		t.Run(name, func(t *testing.T) {
 			s := newShellTest(t)
 			s.ctrl.settingsProvider = setting
-			result, err := s.w.CreateResourceShell(s.ctx, endedFixturePlugin, s.encoded(map[string]string{"target": "a"}))
+			result, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
 			require.Error(t, err)
 			assert.Nil(t, result)
 			assert.Zero(t, s.p.creates, "no shell starts with shells the person did not choose")

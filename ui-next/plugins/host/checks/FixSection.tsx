@@ -63,6 +63,9 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
   const unrunnable = running === undefined && (offer.reason ?? '') !== '';
   const block = shown === undefined ? undefined : previewBlock(shown.step);
   const key = `apply:${offer.id}`;
+  const all = `all:${offer.id}`;
+  // How many findings of the check one question would take, where more than one fires and the action runs on several.
+  const { several = 0, firing = 0 } = offer;
   const effect = effectWords(offer);
   return (
     <li className={styles.fix}>
@@ -95,7 +98,16 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
           </Button>
         </div>
       )}
-      {said?.at === key ? <Answer said={said} /> : null}
+      {several < 2 || (offer.reason ?? '') !== '' || running === all ? null : (
+        <div>
+          <Button size="compact" description="Every finding of this check on the whole connection" {...out(running, all)} onClick={() => {
+            void view.applyAll(offer.id);
+          }}>
+            {firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}
+          </Button>
+        </div>
+      )}
+      {said?.at === key || said?.at === all ? <Answer said={said} /> : null}
     </li>
   );
 }
@@ -104,7 +116,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
  * `live` says that the finding is read and not resolved: only then is anything offered. `undoable` says that the finding is read and its object is there: only then is a run undone, a finding that cleared among them.
  */
 export function FixSection({ snapshot, view, live, undoable }: { readonly snapshot: FindingSnapshot; readonly view: FindingView; readonly live: boolean; readonly undoable: boolean }) {
-  const { fixes, running, said } = snapshot;
+  const { fixes, running, said, writing } = snapshot;
   if (fixes === undefined) {
     return null;
   }
@@ -116,8 +128,10 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       : offers.state === 'clear' ? 'The check does not fire on the object now.' : offers.state === 'gone' ? 'The object is gone.' : 'No fix is offered.';
   const offered = live ? offers?.fixes ?? [] : [];
   // An answer to an apply whose offer is listed no more has no button to stand beside.
-  const unplaced = said !== undefined && said.at.startsWith('apply:') && !offered.some((offer) => said.at === `apply:${offer.id}`) ? said : undefined;
-  if (unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
+  const unplaced = said !== undefined && /^(apply|all):/.test(said.at) && !offered.some((offer) => said.at === `apply:${offer.id}` || said.at === `all:${offer.id}`) ? said : undefined;
+  // A run of several stands apart from the offers: its own writes take them away, and it can still be stopped.
+  const fixingSeveral = running?.startsWith('all:') === true;
+  if (!fixingSeveral && unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
     return null;
   }
 
@@ -127,6 +141,12 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       {unread === undefined ? null : <Notice tone="error" live="status" actions={retry ? <Button size="compact" onClick={view.retry}>Retry</Button> : undefined}>{unread}</Notice>}
       {unplaced === undefined ? null : <Answer said={unplaced} {...(!live && unplaced.notRun ? { words: 'The fix did not run.' } : {})} />}
       {judged === undefined ? null : <p>{judged}</p>}
+      {!fixingSeveral ? null : (
+        <div className={styles.several}>
+          {writing === undefined ? <Button size="compact" busy>Fix all</Button> : <span role="status">{`Fixing ${String(writing.at)} of ${String(writing.of)}`}</span>}
+          <Button size="compact" onClick={view.stopAll}>Stop</Button>
+        </div>
+      )}
       {offered.length === 0 ? null : (
         <ul className={styles.list}>
           {offered.map((offer) => <Offer key={offer.id} offer={offer} snapshot={snapshot} view={view} />)}

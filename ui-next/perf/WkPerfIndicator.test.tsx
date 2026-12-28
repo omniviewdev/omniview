@@ -2,7 +2,7 @@ import { Call } from '@wailsio/runtime';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority } from '../plugins/host/extensionAuthority';
+import { ExtensionAuthority } from '../plugins/host/extensions/extensionAuthority';
 import { ChromeItemsProvider } from '../plugins/host/placements/hostItems';
 import { StartedBars, stubFrames } from '../plugins/host/placements/testing';
 import { installPopover, teardown } from '../shell/notices/testing';

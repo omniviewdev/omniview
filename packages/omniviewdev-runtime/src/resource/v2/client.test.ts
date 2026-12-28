@@ -1,8 +1,8 @@
+import type { CancellablePromise } from '@wailsio/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { actionDescriptorDigestOf, GetActions as getHostActions } from '../../action/pinnedCatalog';
-import type { ActionRequest, SchemaDocumentRequest, SchemaRequest } from './domain';
-import type { HostGetRequest } from './host';
-import type { QuerySpec } from './query';
+import { StreamAction } from '../../action/native';
+import { actionDescriptorDigestOf, GetActions } from '../../action/pinnedCatalog';
+import type { ActionRequest } from './domain';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn(),
@@ -17,17 +17,11 @@ vi.mock('@wailsio/runtime', () => ({
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: transport.reconnect }));
 import * as client from './client';
-import {
-  AttachStreamAction, CancelStreamAction, Catalog, Get, GetAction, GetActions, GetSchemaDocument,
-  GetSchemaFields, ListenStreamAction, QueryOnce, ResolveEditorSchema, ResolveSchema, StreamAction,
-  type ActionSnapshot,
-} from './client';
+import { AttachStreamAction, CancelStreamAction, Catalog, ListenStreamAction, type ActionSnapshot } from './client';
+import { observeResourceCall } from './observeCall';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
-const request: SchemaRequest = {
-  route: { connection: 'route/雪' }, type: 'opaque/type',
-  target: { representation: { id: 'native/format', revision: 'format-7' } },
-};
+const request = { route: { connection: 'route/雪' }, type: 'opaque/type' };
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 const actionService = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
@@ -45,34 +39,7 @@ describe('the client the plugins\' UI shares', () => {
   });
 });
 
-describe('target-qualified schema Wails calls', () => {
-  it('passes exact target requests without extra bulk or document follow-up calls', () => {
-    const pending = Object.assign(Promise.resolve({ status: 'absent' }), { cancel: vi.fn() });
-    transport.call.mockReturnValue(pending);
-    expect(ResolveEditorSchema('provider', request)).toBe(pending);
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.ResolveEditorSchema`, 'provider', request);
-  });
-
-  it('retains cancellable binding and field calls with their target-qualified payloads', () => {
-    const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
-    transport.call.mockReturnValue(pending);
-    expect(ResolveSchema('provider', request)).toBe(pending);
-    const fields = { request, path: [{ Kind: 'field' as const, Name: 'spec' }] };
-    expect(GetSchemaFields('provider', fields)).toBe(pending);
-    expect(transport.call.mock.calls).toEqual([
-      [`${service}.ResolveSchema`, 'provider', request],
-      [`${service}.GetSchemaFields`, 'provider', fields],
-    ]);
-  });
-
-  it('passes the admitted target request and exact reference together to the document call', () => {
-    const document: SchemaDocumentRequest = { request, reference: { id: 'shared-content', revision: 'document-3' } };
-    const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
-    transport.call.mockReturnValue(pending);
-    expect(GetSchemaDocument('provider', document)).toBe(pending);
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.GetSchemaDocument`, 'provider', document);
-  });
-
+describe('the catalog call', () => {
   it('passes ordinary catalog observation and explicit refresh without changing either request', () => {
     const observation = { route: request.route };
     const refresh = { route: request.route, refresh: true };
@@ -96,50 +63,7 @@ describe('target-qualified schema Wails calls', () => {
   });
 });
 
-it('rejects a lossy query binding before making a resource call', () => {
-  const spec: QuerySpec = {
-    version: 'omniview.query.v1',
-    targets: [{
-      targetId: 't', provider: 'native', authority: 'admitted', type: 'opaque/type',
-      accessRoute: { connection: 'route/雪' }, representation: { id: 'native', revision: 'r1' }, scope: [],
-    }],
-    predicate: { language: 'cel', profile: 'omniview.resource-predicate.v1', source: 'resource.number == limit' },
-    declarations: { limit: { kind: 'int64' } },
-    bindings: { limit: { kind: 'int64', value: '9007199254740993' } },
-    projection: [], order: [], delivery: { mode: 'once', pageSize: 1 },
-  };
-  const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
-  transport.call.mockReturnValue(pending);
-  expect(QueryOnce('plugin', spec)).toBe(pending);
-  expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.QueryOnce`, 'plugin', JSON.stringify(spec));
-  transport.call.mockClear();
-  const invalid = { ...spec, bindings: { limit: { kind: 'int64', value: BigInt('9007199254740993') } } };
-  expect(() => QueryOnce('plugin', invalid as unknown as QuerySpec)).toThrow(TypeError);
-  expect(transport.call).not.toHaveBeenCalled();
-});
-
 describe('action service transport', () => {
-  it('keeps exact schema bounds in both the advertised catalog and a selected descriptor', async () => {
-    const { route, type } = request;
-    const encoded = `{
-      "id":"resize","label":"Resize","description":"","icon":"",
-      "scope":"instance","effect":"write","streaming":false,
-      "paramsSchema":{"type":"object","properties":{"size":{"type":"integer","maximum":18446744073709551615}}}
-    }`;
-    transport.call.mockResolvedValueOnce(`[${encoded}]`).mockResolvedValueOnce(encoded);
-    const listed = await GetActions('provider', route, type);
-    const selected = await GetAction('provider', route, type, 'resize');
-
-    expect(selected.paramsSchema?.properties?.size).toEqual({
-      type: 'integer', maximum: '18446744073709551615',
-    });
-    expect(listed).toEqual([selected]);
-    expect(transport.call.mock.calls).toEqual([
-      [`${actionService}.List`, 'provider', route, type],
-      [`${actionService}.Get`, 'provider', route, type, 'resize'],
-    ]);
-  });
-
   it.each([
     ['plugin', ''],
     ['connection', 'route/雪'],
@@ -154,10 +78,7 @@ describe('action service transport', () => {
       }
     }]`);
 
-    expect(() => GetActions('provider', route, '')).toThrow('The action requires a resource target.');
-    expect(transport.call).not.toHaveBeenCalled();
-
-    const [descriptor] = await getHostActions('provider', route, '');
+    const [descriptor] = await GetActions('provider', route, '');
     expect(descriptor!.paramsSchema?.properties?.limit).toEqual({ type: 'integer', maximum: '18446744073709551615' });
     expect(actionDescriptorDigestOf(descriptor!)).toBe(digest);
     expect(actionDescriptorDigestOf({ ...descriptor! })).toBeUndefined();
@@ -382,12 +303,11 @@ describe('owner-bound action stream observation', () => {
 });
 
 describe('resource client spans', () => {
-  const getRequest = { targetId: 't', request: { route: { connection: 'c' }, reference: { address: { type: 'core::v1::Pod' } }, representation: 'x' } } as unknown as HostGetRequest;
+  const observed = (call: Promise<unknown>) => observeResourceCall('get', 'kubernetes', call as CancellablePromise<unknown>, 'core::v1::Pod');
 
   it('records a classified failure without the error text and keeps cancel', async () => {
     const promise = Object.assign(Promise.reject({ code: 'FORBIDDEN', title: 'Denied', message: 'token=abc123' }), { cancel: vi.fn() });
-    transport.call.mockReturnValue(promise);
-    const result = Get('kubernetes', getRequest);
+    const result = observed(promise);
     expect(result).toBe(promise);
     expect(result.cancel).toBeTypeOf('function');
     await expect(result).rejects.toBeDefined();
@@ -398,15 +318,13 @@ describe('resource client spans', () => {
   });
 
   it('records a cancelled call as canceled', async () => {
-    transport.call.mockReturnValue(Object.assign(Promise.reject({ type: 'CANCELLED', code: 'CANCELLED', title: 'Cancelled', message: 'x' }), { cancel: vi.fn() }));
-    await expect(Get('kubernetes', getRequest)).rejects.toBeDefined();
+    await expect(observed(Object.assign(Promise.reject({ type: 'CANCELLED', code: 'CANCELLED', title: 'Cancelled', message: 'x' }), { cancel: vi.fn() }))).rejects.toBeDefined();
     expect(records[0][1]).toMatchObject({ operation: 'get', outcome: 'canceled' });
     expect(records[0][4]).toBe(false);
   });
 
   it('records success', async () => {
-    transport.call.mockReturnValue(Object.assign(Promise.resolve({}), { cancel: vi.fn() }));
-    await Get('kubernetes', getRequest);
+    await observed(Object.assign(Promise.resolve({}), { cancel: vi.fn() }));
     expect(records[0][1]).toMatchObject({ operation: 'get', outcome: 'success' });
   });
 });

@@ -5,10 +5,10 @@ import { createPanelStore } from '../../shell';
 import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { HostRoute } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { HostRoute } from './pages/route';
 
 // The settings of a plugin's connections (LH5) through the real host, with two plugins: the handle a page is given is bound to its own plugin, and only a detail page and a custom page have it, never an overview or the sidebar.
 

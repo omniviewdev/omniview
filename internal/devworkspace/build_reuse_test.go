@@ -69,16 +69,14 @@ func newReuseFixture(t *testing.T, options ...graphFixtureOptions) *reuseFixture
 		serial := f.next()
 		for _, entry := range environment {
 			key, value, _ := strings.Cut(entry, "=")
-			switch key {
-			case "OMNIVIEW_BUILD_OUTPUT_DIRECTORY":
-				name := "index.js"
-				if directory == filepath.Join(g.workspace.Root, "host") {
-					name = "index.html"
-				}
-				writeGraphFixture(t, filepath.Join(value, name), fmt.Sprintf("build %d\n", serial))
-			case "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY":
-				writeGraphFixture(t, filepath.Join(value, "runtime.mjs"), fmt.Sprintf("export const build = %d;\n", serial))
+			if key != "OMNIVIEW_BUILD_OUTPUT_DIRECTORY" {
+				continue
 			}
+			name := "index.js"
+			if directory == filepath.Join(g.workspace.Root, "host") {
+				name = "index.html"
+			}
+			writeGraphFixture(t, filepath.Join(value, name), fmt.Sprintf("build %d\n", serial))
 		}
 		return nil, nil
 	}
@@ -183,7 +181,7 @@ func TestBootstrapReuseAcrossFreshSupervisors(t *testing.T) {
 			t.Fatal(err)
 		}
 		built := f.bootstrap(t)
-		if !slices.Contains(built, "base-ui") || !slices.Contains(built, "ai-ui") || slices.Contains(built, "providers") || slices.Contains(built, "bindings") {
+		if !slices.Contains(built, "base-ui") || !slices.Contains(built, "ai-ui") || slices.Contains(built, "bindings") {
 			t.Fatalf("replaced base-ui output rebuilt %v, want base-ui and its dependents only", built)
 		}
 	})
@@ -399,15 +397,15 @@ func TestExecuteFailureStartsNoDependentAndLetsRunningSiblingFinish(t *testing.T
 		mu.Lock()
 		defer mu.Unlock()
 		events = append(events, event)
-		if event.Node == "providers" && event.Phase == "error" {
+		if event.Node == "kit" && event.Phase == "error" {
 			close(failed)
 		}
 	}
 	produce := g.runProducer
 	g.runProducer = func(ctx context.Context, directory string, environment []string, program string, args ...string) ([]byte, error) {
 		switch filepath.Base(directory) {
-		case "omniviewdev-providers":
-			return nil, errors.New("providers compiler failed")
+		case "kit":
+			return nil, errors.New("kit compiler failed")
 		case "base-ui":
 			if args[len(args)-1] == "build" {
 				<-failed
@@ -415,16 +413,16 @@ func TestExecuteFailureStartsNoDependentAndLetsRunningSiblingFinish(t *testing.T
 		}
 		return produce(ctx, directory, environment, program, args...)
 	}
-	nodes := []BuildNode{outputGraphNode(t, g, "base-ui"), outputGraphNode(t, g, "ai-ui"), outputGraphNode(t, g, "providers")}
+	nodes := []BuildNode{outputGraphNode(t, g, "base-ui"), outputGraphNode(t, g, "ai-ui"), outputGraphNode(t, g, "kit")}
 	err := g.execute(context.Background(), nodes, nil)
-	if err == nil || !strings.HasPrefix(err.Error(), "providers: ") {
-		t.Fatalf("failure not attributed to providers: %v", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "kit: ") {
+		t.Fatalf("failure not attributed to kit: %v", err)
 	}
 	phases := map[string]string{}
 	for _, event := range events {
 		phases[event.Node] = event.Phase
 	}
-	if phases["providers"] != "error" || phases["base-ui"] != "ready" {
+	if phases["kit"] != "error" || phases["base-ui"] != "ready" {
 		t.Fatalf("running sibling did not settle after failure: %v", phases)
 	}
 	if _, started := phases["ai-ui"]; started {

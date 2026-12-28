@@ -62,6 +62,20 @@ describe('the updates of a shell window', () => {
     expect(await screen.findByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
   });
 
+  it('says in the status bar that the app is being switched to another channel', async () => {
+    const host = fakeHost();
+    mount(host);
+    act(() => {
+      host.changed(available({ state: 'downloading', switchTarget: 'stable' }));
+      host.emit('wails:updater:download-progress', { written: 1, total: 4 });
+    });
+    expect(within(bar()).getByRole('button')).toHaveTextContent('Downloading Stable 25%');
+    act(() => {
+      host.changed(available({ state: 'ready', switchTarget: 'stable' }));
+    });
+    expect(within(bar()).getByRole('button', { name: 'Restart to switch' })).toBeInTheDocument();
+  });
+
   it('says in the status bar that the plugins are being updated once the dialog is closed, and opens it again', async () => {
     const host = fakeHost();
     host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };

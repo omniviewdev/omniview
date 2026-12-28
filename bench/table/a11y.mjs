@@ -1,6 +1,6 @@
 // Step 1 of the decision rule (docs/ui-next/status/1a.3.md): the accessibility veto, per candidate and engine.
 //
-//   AXE=/path/to/axe.min.js node bench/table/a11y.mjs [--variants s,a,r] [--dist bench/table/.dist-matrix --no-build]
+//   AXE=/path/to/axe.min.js node bench/table/a11y.mjs [--variants s] [--dist bench/table/.dist-matrix --no-build]
 //
 // "A candidate is out in an engine if, in that engine, its accessibility tree (Playwright aria snapshot in both engines, plus the engine's own
 //  tree through CDP in Chromium) does not expose a table with its row count, rows, column headers with their sort state, and cells; or if rows
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ENGINES, buildPage, ensureCorpus, environment, here, openPage, pageIdentity, serve } from './lib.mjs';
 
-const { values: args } = parseArgs({ options: { variants: { type: 'string', default: 's,r' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false }, tag: { type: 'string', default: 'a11y' } } });
+const { values: args } = parseArgs({ options: { variants: { type: 'string', default: 's' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false }, tag: { type: 'string', default: 'a11y' } } });
 const AXE = process.env.AXE ?? '/tmp/axe-core/node_modules/axe-core/axe.min.js';
 const dist = path.resolve(args.dist ?? path.join(here, '.dist-normal'));
 if (!args['no-build']) {

@@ -541,7 +541,7 @@ func TestSourceChangesInvalidSecondLeavesMembershipAndAccountingUntouched(t *tes
 	firstKey, err := sourceReferenceKey(first.Record.Reference)
 	require.NoError(t, err)
 	require.NotContains(t, s.members, firstKey)
-	retained, err := materializeSourceRecord(s.members[key])
+	retained, err := materializeSourceRecord(s.members[key], nil)
 	require.NoError(t, err)
 	require.Equal(t, original.Record, retained)
 	require.False(t, s.memberLedger.reserve(maxSourceSessionBytes-member.size+1))
@@ -604,4 +604,10 @@ func TestSourceDenseSnapshotUsesPackedRetentionBudget(t *testing.T) {
 	for id, found := range samples {
 		require.True(t, found, "missing admitted identity %s", id)
 	}
+}
+
+// sourceFramePreflight accounts for the whole frame before tracker admission.
+func sourceFramePreflight(frame resourcev2.SourceFrame) error {
+	_, err := sourceFrameTransientEstimate(frame, maxSourceSessionBytes)
+	return err
 }

@@ -53,6 +53,18 @@ describe('the Software update dialog', () => {
     expect(button('Later')).toBeInTheDocument();
   });
 
+  it('names the other channel of a switch, and restarts to switch', async () => {
+    const host = fakeHost(wireStatus({ state: 'downloading', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+    const { user } = await mount(host);
+    expect(screen.getByText('Stable channel')).toBeInTheDocument();
+    act(() => {
+      host.changed(wireStatus({ state: 'ready', channel: 'feature-ui-next', switchTarget: 'stable', availableVersion: '1.1.0' }));
+    });
+    expect(screen.getByText('Stable 1.1.0 is ready. Restart to switch.')).toBeInTheDocument();
+    await user.click(button('Restart to switch'));
+    expect(host.client.restart).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('lists first what a person can notice, and everything on Show all', async () => {
     const changes = ['feat: a', 'chore(deps)!: b', 'fix(ui): c', 'docs: d', 'plain e'].map((subject) => ({ sha: subject, subject }));
     const { user } = await mount(fakeHost(available({ changes })));

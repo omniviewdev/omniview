@@ -66,13 +66,12 @@ func TestSettingsConcurrentOpenCreatesOneNativeWindow(t *testing.T) {
 	assert.Equal(t, requests, h.native(SettingsWindowName).activations)
 }
 
-func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
+func TestSettingsRequestsPreserveTheirTargetAndDraftWindow(t *testing.T) {
 	h := newTestHarness(t, "", time.Second)
 	name, err := h.service.OpenSettings("")
 	require.NoError(t, err)
 	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
 	native := h.native(name)
-	require.NoError(t, h.service.SetSettingsLocation("/settings?category=appearance", 1))
 	require.NoError(t, h.service.Close(name))
 	assert.False(t, h.service.GetSettingsState().Visible)
 	assert.Same(t, native, h.native(name))
@@ -80,16 +79,13 @@ func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
 	assert.Empty(t, h.emitter.eventsNamed(EventWindowClosed))
 	_, err = h.service.OpenSettings("")
 	require.NoError(t, err)
-	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=appearance", Visible: true}, h.service.GetSettingsState())
+	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
 	for _, id := range []uint64{2, 3} {
 		_, err = h.service.OpenSettings("/settings?plugin=example")
 		require.NoError(t, err)
 		assert.Equal(t, id, h.service.GetSettingsState().RequestID)
 	}
-	require.NoError(t, h.service.SetSettingsLocation("/settings?category=stale", 2))
 	assert.Equal(t, "/settings?plugin=example", h.service.GetSettingsState().Target)
-	require.NoError(t, h.service.SetSettingsLocation("/settings?plugin=accepted", 3))
-	assert.Equal(t, "/settings?plugin=accepted", h.service.GetSettingsState().Target)
 	assert.Len(t, h.host.specs, 1)
 	events := h.emitter.eventsNamed(EventSettingsState)
 	require.NotEmpty(t, events)
@@ -100,25 +96,6 @@ func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
 		}
 	}
 	assert.True(t, foundHidden)
-}
-
-func TestSettingsLocationRaceRejectsOldRequest(t *testing.T) {
-	h := newTestHarness(t, "", time.Second)
-	_, err := h.service.OpenSettings("/settings?category=general")
-	require.NoError(t, err)
-	var workers sync.WaitGroup
-	workers.Add(2)
-	go func() {
-		defer workers.Done()
-		_, openErr := h.service.OpenSettings("/settings?category=appearance")
-		assert.NoError(t, openErr)
-	}()
-	go func() {
-		defer workers.Done()
-		assert.NoError(t, h.service.SetSettingsLocation("/settings?category=old", 1))
-	}()
-	workers.Wait()
-	assert.Equal(t, SettingsState{RequestID: 2, Target: "/settings?category=appearance", Visible: true}, h.service.GetSettingsState())
 }
 
 func TestSettingsRejectsNonLocalTargetsWithoutChangingWindow(t *testing.T) {
@@ -139,7 +116,6 @@ func TestSettingsRejectsNonLocalTargetsWithoutChangingWindow(t *testing.T) {
 			activations := h.native(name).activations
 			_, err = h.service.OpenSettings(target)
 			require.Error(t, err)
-			require.Error(t, h.service.SetSettingsLocation(target, before.RequestID))
 			assert.Equal(t, before, h.service.GetSettingsState())
 			assert.Equal(t, activations, h.native(name).activations)
 			assert.Len(t, h.host.specs, 1)

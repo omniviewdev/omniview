@@ -35,7 +35,7 @@ func testSourceUpdateFailedReadiness(t *testing.T, stage string) {
 	packageJSON := `{"name":"fixture","private":true,"packageManager":"pnpm@12.14.0",` +
 		`"scripts":{"build":"fixture-compiler"}}`
 	writeGraphFixture(t, filepath.Join(source, "package.json"), packageJSON)
-	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
+	for _, name := range []string{"runtime", "vite-plugin"} {
 		path := filepath.Join(source, "packages", "omniviewdev-"+name, "package.json")
 		writeGraphFixture(t, path, `{"name":"@omniviewdev/`+name+`","version":"1.0.0"}`)
 	}

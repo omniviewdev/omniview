@@ -1,0 +1,366 @@
+package signalshost
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+)
+
+// backstop is how long a test waits for what happens at once, so that a failure does not hang the run.
+const backstop = 10 * time.Second
+
+func grantRequestFixture() plugin.GrantRequest {
+	return plugin.GrantRequest{
+		Purpose: plugin.GrantToBind, Plugin: "atlas", PluginName: "Atlas", Credential: "cred-1", Label: "ci token", Type: "core.bearer/v1",
+	}
+}
+
+// grantRequestAnother is the same plugin's question about another credential.
+func grantRequestAnother() plugin.GrantRequest {
+	request := grantRequestFixture()
+	request.Credential = "cred-2"
+	return request
+}
+
+// shownQuestion is a question that the dialog was asked to show, with the two buttons that a person can press.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newTestClock() *testClock { return &testClock{mu: sync.Mutex{}, now: time.Unix(1_700_000_000, 0)} }
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) advance(by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(by)
+}
+
+// approverOver is the approver over the stub, with a window to ask in, all the time that a person needs, and a clock that stands still.
+func ask(ctx context.Context, approver plugin.GrantApprover, request plugin.GrantRequest) <-chan error {
+	answered := make(chan error, 1)
+	go func() { answered <- approver.ApproveGrant(ctx, request) }()
+	return answered
+}
+
+// within is what a call that was asked answered.
+func within(t *testing.T, answered <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-answered:
+		return err
+	case <-time.After(backstop):
+		t.Fatal("the call did not return")
+		return nil
+	}
+}
+
+// refused is what a question that is refused at once is told: the call has a deadline, so that one that was not refused, and waits for a
+// person, ends as a failure and not as a wait.
+// grantWindow is a native window that keeps what is to run when it closes.
+type grantWindow struct {
+	application.Window
+	mu    sync.Mutex
+	close func(*application.WindowEvent)
+}
+
+func (*grantWindow) ID() uint { return 1 }
+
+func (w *grantWindow) OnWindowEvent(_ events.WindowEventType, callback func(*application.WindowEvent)) func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.close = callback
+	return func() {}
+}
+
+func (w *grantWindow) shut() {
+	w.mu.Lock()
+	closed := w.close
+	w.mu.Unlock()
+	closed(nil)
+}
+
+// grantHarness is the approver of grants over a consent window, the window that asks and what it watches.
+type grantHarness struct {
+	approver *GrantApprover
+	consent  *windowStub
+	asking   *grantWindow
+	clock    *testClock
+	closed   *Closings
+}
+
+func newGrantHarness(t *testing.T) grantHarness {
+	t.Helper()
+	consent := &windowStub{asked: make(chan access.Confirmation, 8), answer: make(chan bool), down: make(chan struct{}, 8)}
+	window := &grantWindow{}
+	scope, err := invocation.NewWindowRealm(nil).AdmitWindow(window)
+	require.NoError(t, err)
+	clock := newTestClock()
+	closed := NewClosings()
+	approver := newGrantApprover(actions.NewBroker(consent), func(context.Context) (invocation.Principal, error) { return scope.Principal(), nil })
+	approver.now = clock.Now
+	approver.watch = closed.Watch
+	approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		request.ConnectionName = "prod"
+		return nil
+	}
+	return grantHarness{approver: approver, consent: consent, asking: window, clock: clock, closed: closed}
+}
+
+func (h grantHarness) takenDown(t *testing.T) {
+	t.Helper()
+	select {
+	case <-h.consent.down:
+	case <-time.After(backstop):
+		t.Fatal("the question stayed up")
+	}
+}
+
+func boundRequest() plugin.GrantRequest {
+	request := grantRequestFixture()
+	request.ConnectionID = "c-1"
+	return request
+}
+
+// A development instance asks nobody and needs no window. Every other instance asks a person, and where there is no window to ask in it
+// refuses, and never says yes. Which instances are development is the host's decision (TestTheApproverOfAnInstanceFollowsItsKind).
+func TestOnlyTheDevelopmentApproverAnswersWithoutAWindow(t *testing.T) {
+	windows := func(context.Context) (invocation.Principal, error) {
+		return invocation.NewScope(invocation.KindWindow).Principal(), nil
+	}
+	broker := actions.NewBroker(nil)
+	require.NoError(t, CredentialApprover(true, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()))
+	require.ErrorIs(t, CredentialApprover(false, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
+}
+
+func TestAGrantIsAskedInTheConsentWindowAndAnsweredByThePerson(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		h := newGrantHarness(t)
+		answered := ask(t.Context(), h.approver, boundRequest())
+		question := h.consent.next(t)
+		named := boundRequest()
+		named.ConnectionName = "prod"
+		parts, facts, reach := named.Rows()
+		_, message := named.Prompt()
+		assert.Equal(t, titleText(parts), question.Title)
+		assert.Equal(t, parts, question.TitleParts)
+		assert.Equal(t, facts, question.Facts)
+		assert.Equal(t, reach, question.Message)
+		assert.Equal(t, message, question.Detail)
+		assert.Equal(t, "settings", question.Stage)
+		assert.Equal(t, "window", question.Kind)
+		assert.NotEmpty(t, question.SessionID)
+		assert.Equal(t, "write", question.Effect)
+		assert.Equal(t, "Allow", question.Label)
+		h.consent.answer <- yes
+		if yes {
+			require.NoError(t, within(t, answered))
+		} else {
+			require.ErrorIs(t, within(t, answered), plugin.ErrCredentialGrantDenied)
+		}
+	}
+}
+
+func TestAGrantWithNobodyToAskIsNotAsked(t *testing.T) {
+	// A server build has no consent window.
+	none := newGrantApprover(actions.NewBroker(nil), func(context.Context) (invocation.Principal, error) {
+		return invocation.NewScope(invocation.KindWindow).Principal(), nil
+	})
+	require.ErrorIs(t, none.ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
+
+	h := newGrantHarness(t)
+	h.approver.asker = func(context.Context) (invocation.Principal, error) {
+		return invocation.Principal{}, errors.New("no window")
+	}
+	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
+	assert.Empty(t, h.consent.asked)
+}
+
+// What the question is about can go while it stands: the question goes with it, which is no refusal, and can be asked again at once.
+func TestAGrantQuestionIsWithdrawnWithWhatAsksIt(t *testing.T) {
+	for name, gone := range map[string]func(h grantHarness, cancel context.CancelFunc){
+		"the caller gives up":           func(_ grantHarness, cancel context.CancelFunc) { cancel() },
+		"the window closes":             func(h grantHarness, _ context.CancelFunc) { h.asking.shut() },
+		"the plugin ends":               func(h grantHarness, _ context.CancelFunc) { h.closed.Closed(boundRequest().Plugin, "") },
+		"the connection is closed":      func(h grantHarness, _ context.CancelFunc) { h.closed.Closed(boundRequest().Plugin, "c-1") },
+		"everything is retired at once": func(h grantHarness, _ context.CancelFunc) { h.closed.Closed("", "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newGrantHarness(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			answered := ask(ctx, h.approver, boundRequest())
+			h.consent.next(t)
+			h.closed.Closed(boundRequest().Plugin, "another")
+			h.closed.Closed("another", "")
+			require.Empty(t, h.consent.down, "what is not of the question takes nothing down")
+
+			gone(h, cancel)
+
+			err := within(t, answered)
+			require.ErrorIs(t, err, context.Canceled)
+			require.NotErrorIs(t, err, plugin.ErrCredentialGrantDenied)
+			h.takenDown(t)
+		})
+	}
+}
+
+func TestOneGrantQuestionStandsAndAPairRefusedTwiceIsHeld(t *testing.T) {
+	h := newGrantHarness(t)
+	answered := ask(t.Context(), h.approver, boundRequest())
+	h.consent.next(t)
+	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), grantRequestAnother()), plugin.ErrCredentialGrantBusy)
+	h.consent.answer <- false
+	require.ErrorIs(t, within(t, answered), plugin.ErrCredentialGrantDenied)
+
+	// One no holds nothing: the person may try again.
+	answered = ask(t.Context(), h.approver, boundRequest())
+	h.consent.next(t)
+	h.consent.answer <- false
+	require.ErrorIs(t, within(t, answered), plugin.ErrCredentialGrantDenied)
+
+	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantRefusedRecently)
+	assert.Empty(t, h.consent.asked)
+	h.clock.advance(cooldown)
+	answered = ask(t.Context(), h.approver, boundRequest())
+	h.consent.next(t)
+	h.consent.answer <- true
+	require.NoError(t, within(t, answered))
+}
+
+func TestAGrantNobodyAnswersIsSaidSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newGrantHarness(t)
+		require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantUnanswered)
+		<-h.consent.asked
+		<-h.consent.down
+	})
+}
+
+// What a yes already named is bound without another.
+func TestAGrantThatIsCoveredPutsNoQuestion(t *testing.T) {
+	h := newGrantHarness(t)
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		request.Covered = true
+		return nil
+	}
+	require.NoError(t, h.approver.ApproveGrant(t.Context(), boundRequest()))
+	assert.Empty(t, h.consent.asked)
+}
+
+// A yes is to what was shown: an address that is another once the person has answered is not allowed by it.
+func TestAYesToAnAddressThatChangedIsNoYes(t *testing.T) {
+	h := newGrantHarness(t)
+	reads := 0
+	h.approver.about = func(_ context.Context, request *plugin.GrantRequest) error {
+		reads++
+		request.SendsTo = append(request.SendsTo, "https://"+strconv.Itoa(reads)+".example:443")
+		return nil
+	}
+	answered := ask(t.Context(), h.approver, boundRequest())
+	h.consent.next(t)
+	h.consent.answer <- true
+	require.ErrorIs(t, within(t, answered), plugin.ErrCredentialGrantTargetChanged)
+}
+
+// A question of what cannot be told is not put.
+func TestAGrantOfWhatIsNotKnownPutsNoQuestion(t *testing.T) {
+	h := newGrantHarness(t)
+	h.approver.about = func(context.Context, *plugin.GrantRequest) error { return plugin.ErrCredentialGrantTargetUnknown }
+	require.ErrorIs(t, h.approver.ApproveGrant(t.Context(), boundRequest()), plugin.ErrCredentialGrantTargetUnknown)
+	assert.Empty(t, h.consent.asked)
+}
+
+// A question that the host took down, as when a connection list changes, is nothing that the asker did: it holds nothing.
+func TestQuestionsThatTheHostTookDownHoldNothing(t *testing.T) {
+	h := newGrantHarness(t)
+	for range maxWithdrawals + 1 {
+		answered := ask(t.Context(), h.approver, boundRequest())
+		h.consent.next(t)
+		h.closed.Closed(boundRequest().Plugin, "c-1")
+		require.ErrorIs(t, within(t, answered), context.Canceled)
+		h.takenDown(t)
+	}
+}
+
+// phases is a plugin manager as a question watches it.
+type phases struct {
+	mu      sync.Mutex
+	phase   map[string]string
+	changed func()
+}
+
+func (p *phases) OnPluginPhaseChange(changed func()) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.changed = changed
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.changed = func() {}
+	}
+}
+
+func (p *phases) GetPlugin(id string) (plugintypes.PluginInfo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	info := plugintypes.PluginInfo{}
+	phase, ok := p.phase[id]
+	if !ok {
+		return info, errors.New("no record")
+	}
+	info.Phase = phase
+	return info, nil
+}
+
+func (p *phases) set(id, phase string) {
+	p.mu.Lock()
+	p.phase[id] = phase
+	changed := p.changed
+	p.mu.Unlock()
+	changed()
+}
+
+func TestAPluginThatStopsRunningEndsItsQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		plugins := &phases{phase: map[string]string{"one": "Running", "two": "Running"}}
+		gone := 0
+		stop := PluginEnds(plugins)("one", "c", func() { gone++ })
+		plugins.set("two", "Failed")
+		synctest.Wait()
+		assert.Zero(t, gone)
+		plugins.set("one", "Failed")
+		synctest.Wait()
+		assert.Equal(t, 1, gone)
+
+		stop()
+
+		// A built-in has no record, and no phase to leave.
+		stopOther := PluginEnds(plugins)("built-in", "", func() { gone++ })
+		defer stopOther()
+		plugins.set("two", "Stopped")
+		synctest.Wait()
+		assert.Equal(t, 1, gone)
+	})
+}

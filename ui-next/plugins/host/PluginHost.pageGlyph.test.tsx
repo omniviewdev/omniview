@@ -8,8 +8,8 @@ import { installDialog } from '../../shell/palette/testing';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { allHostPages, registerHostPage } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // Every page header has its glyph beside the name: a list that names no tile takes its tab's, and so does any other header of a page that names none. The plugin is invented (Acme).
 

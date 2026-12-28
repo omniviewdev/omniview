@@ -27,11 +27,6 @@ type NumberSchema = Extract<SchemaProperty, { type: 'integer' | 'number' }>;
 /** Where a value is in the input: a member name for each object it goes through, an index for each list. */
 export type ParameterPath = ReadonlyArray<string | number>;
 
-/** The JSON Pointer of a path: the place the form draws an error for it. */
-export function pointerOf(path: ParameterPath): string {
-  return path.map((segment) => `/${String(segment).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
-}
-
 type Issue =
   | { readonly code: 'required' | 'closed' | 'type' | 'enum' | 'integer' | 'number' | 'finite' | 'inexact' | 'integer-range' | 'unicode' | 'depth' }
   | { readonly code: 'min-length' | 'minimum' | 'maximum'; readonly limit: string };

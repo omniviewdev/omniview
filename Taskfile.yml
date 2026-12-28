@@ -141,12 +141,6 @@ tasks:
         vars:
           CLI_COMMAND: 'workspace up --mode {{if eq .SERVER "true"}}browser{{else}}native{{end}}{{if eq .WAILS_MCP "1"}} --mcp{{end}}'
 
-  ui:update:
-    summary: Refresh published UI packages to the newest patch allowed by their manifests
-    cmds:
-      - pnpm --filter omniview --filter @omniviewdev/runtime update --depth 0 @omniviewdev/base-ui @omniviewdev/ai-ui @omniviewdev/editors
-
-
   dev:cli:build:
     summary: Build/cache the workspace CLI and print its actual immutable executable path
     cmds:
@@ -598,7 +592,7 @@ tasks:
     cmds:
       - pnpm lint
       # The plugin-vocabulary guard of decision A13: it runs in CI inside the kit's whole test run, and here alone so that a lint run says so before a push.
-      - pnpm --filter @omniviewdev/kit exec vitest run eslint/vocabulary.test.mjs
+      - pnpm --filter @omniviewdev/kit exec vitest run lint/vocabulary.test.mjs
 
   check:ui-typecheck:
     cmds:
@@ -624,11 +618,8 @@ tasks:
   packages:
     summary: Build all workspace packages in dependency order
     cmds:
-      - pnpm --filter @omniviewdev/providers run build
       - pnpm --filter @omniviewdev/kit run build
       - pnpm --filter @omniviewdev/runtime run build
-      # The committed dev-mode shims against the runtime bundle just built, before the vite-plugin build regenerates them (after it the check would read what it had just written): a stale shim fails here. Fix: `pnpm --filter @omniviewdev/vite-plugin run generate-shims` and commit the shims.
-      - pnpm --filter @omniviewdev/vite-plugin run check-shims
       - pnpm --filter @omniviewdev/vite-plugin run build
 
   # ──────────────────────────────────────────────

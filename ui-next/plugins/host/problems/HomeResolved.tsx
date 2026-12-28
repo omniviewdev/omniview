@@ -1,6 +1,6 @@
 import { Button, ListRows, SectionCard, Status, tip } from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
-import type { HomeProblems } from '../homePage';
+import type { HomeProblems } from '../home/homePage';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
 import styles from './HomeResolved.module.css';
 import { resolvedOf } from './resolved';

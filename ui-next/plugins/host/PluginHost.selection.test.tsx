@@ -5,14 +5,14 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Context from '../../shell/core/context';
 import type { PageContextV1, TabContextStore } from '../../shell/core/context';
-import type * as Page from './context';
-import type { PageContextSource } from './context';
+import type * as Page from './context/context';
+import type { PageContextSource } from './context/context';
 import type { SubjectV1 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { TabsStore } from '../../shell';
 import { admitOrThrow } from '../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 
 // The selection of a list reaches the per-tab store through the real host: the rows a person checks, the references an action from the same page would target, and nothing else. The plugin and its rows are invented (Acme, widgets).
@@ -37,7 +37,7 @@ vi.mock('../../shell/core/context', async (original) => {
   };
 });
 
-vi.mock('./context', async (original) => {
+vi.mock('./context/context', async (original) => {
   const real = await original<typeof Page>();
   return {
     ...real,

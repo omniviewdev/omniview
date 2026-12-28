@@ -156,7 +156,7 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
     if (open.length > 0) {
       store.setPanes(owner, defaults, Object.fromEntries(drawn.map(({ id, weight, collapsed }) => [id, { weight, collapsed: collapsed && !open.includes(id) }])));
     }
-  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reveal]); // oxlint-disable-line react/exhaustive-deps
 
   // What the panes' heights are made of: the tree that follows its page looks again when it changes.
   const place = drawn.map(({ id, weight, collapsed }) => `${id} ${String(weight)} ${String(collapsed)}`).join();

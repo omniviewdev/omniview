@@ -132,6 +132,9 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Resource shell admission unavailable.")
 	}
+	c.mu.RLock()
+	closes := c.closes[[2]string{plugin, r.Root.Connection}]
+	c.mu.RUnlock()
 	ref, route, rootCurrent, err := sources.AdmitExtensionRoot(ctx, plugin, r.Root)
 	if err != nil {
 		return nil, err
@@ -146,7 +149,7 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if routeCurrent == nil {
 		return nil, shellUnavailable()
 	}
-	// Root membership never grants exec. Use exactly the reference admission used by CreateSession.
+	// Root membership never grants exec. Use the reference admission of every exec session.
 	admitted, err := c.admitSessionReference(ctx, plugin, route.Connection, &ref, &route)
 	if err != nil {
 		return nil, err
@@ -172,7 +175,7 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, plugin, r.ID, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, plugin, r.ID, closes, routeCurrent, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -343,15 +346,19 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, plugin, id string, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, plugin, id string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
 	attachment := uuid.NewString()
-	// Reserve before starting the process. All index and channel-terminal lanes check this same namespace.
+	// Reserve before starting the process. The terminals of this machine check this same namespace.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.idHeldLocked(id) {
 		return nil, terminal.IDInUse(id)
+	}
+	if c.closes[[2]string{plugin, opts.Route.Connection}] != closes {
+		// The shells of the connection were ended since this one was admitted. From here on, that end finds it.
+		return nil, shellUnavailable()
 	}
 	if len(c.resourceShells) >= resourceShellLimit {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many resource shell attachments.")
@@ -615,4 +622,14 @@ func (c *controller) retireResourceShells(retired func(*resourceShell) bool) {
 			c.cleanupResourceProcess(s, s.created)
 		}
 	}
+}
+
+// sessionGone says whether a plugin's answer about a session is that it has no such session. Over gRPC that is
+// the status NotFound (the SDK's server sends its SESSION_NOT_FOUND so); a provider in the host's process
+// returns the SDK's own error, and a provider that classifies its errors says NOT_FOUND.
+func sessionGone(err error) bool {
+	if err == nil {
+		return false
+	}
+	return status.Code(err) == codes.NotFound || errors.Is(err, sdkexec.ErrSessionNotFound) || resourcev2.ErrorCode(err) == "NOT_FOUND"
 }

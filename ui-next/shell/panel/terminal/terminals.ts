@@ -322,7 +322,7 @@ export function createTerminals(store: PanelStore, options: TerminalsOptions = {
   };
 
   const guard = createCloseGuard({
-    // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `IsBusy`: one call, no polling), and asks
+    // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `ChannelTerminalBusy`: one call, no polling), and asks
     // only when something runs, the host cannot tell, or typing may have started a program that its answer does not know (an `idle` is true of the moment the host looked); one that cannot say is asked the general question at once.
     questionOf: (id): CloseQuestion | undefined | Promise<CloseQuestion | undefined> => {
       if (store.getSnapshot().sessions[id]?.tool !== TERMINAL_TOOL_ID) {

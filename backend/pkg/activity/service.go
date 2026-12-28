@@ -82,6 +82,16 @@ type storedRecord struct {
 	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
+// MarshalJSON writes a record to the file. A batch member's origin is not saved in 0.37, with the pre-image that needs
+// one: a 0.37.0 host sets a whole file that has one aside. The reader takes it, for a later line to write.
+func (r storedRecord) MarshalJSON() ([]byte, error) {
+	type saved storedRecord
+	if r.NativeAction != nil && r.NativeAction.BatchChild {
+		r.Origin, r.PreImage = nil, nil
+	}
+	return json.Marshal(saved(r))
+}
+
 const (
 	actorAgent      = "agent"
 	actorAutomation = "automation"

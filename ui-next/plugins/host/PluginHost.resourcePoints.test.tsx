@@ -23,14 +23,14 @@ import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-
 import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { pluginSource, unusedVerbs } from './homeTesting';
-import { ServesGate } from './ServesGate';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
+import { ServesGate } from './extensions/ServesGate';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import sent from '../../../backend/pkg/actions/testdata/command/window.json?raw';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 import { addressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 
@@ -116,7 +116,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectio
     useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }),
   };
 });
-vi.mock('./serverAway', () => ({
+vi.mock('./detail/serverAway', () => ({
   awayOf: () => ({
     now: () => (host.silent ? 'The source is unavailable.' : undefined),
     subscribe: (changed: () => void) => {
@@ -409,7 +409,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 beforeAll(async () => {
   installDialog();
   installPopover();
-  await Promise.all([import('./ServesFollowers'), import('./openLinked'), import('./LinkedFollower')]);
+  await Promise.all([import('./extensions/ServesFollowers'), import('./extensions/openLinked'), import('./extensions/LinkedFollower')]);
 });
 afterAll(() => {
   teardown();

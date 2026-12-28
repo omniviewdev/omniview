@@ -880,7 +880,7 @@ describe('creating a terminal', () => {
     const [name, options, launch] = r.calls[0] ?? [];
     expect(name).toBe('CreateTerminal');
     expect(options).toMatchObject({ id: 't1', tty: true, command: [] });
-    expect(launch).toEqual({ channel: true, cols: 100, rows: 30, lease_ms: 60_000 });
+    expect(launch).toEqual({ cols: 100, rows: 30, lease_ms: 60_000 });
   });
 
   it('asks for the shell, directory and environment it was given, and for none of them when it was given none', async () => {
@@ -888,7 +888,7 @@ describe('creating a terminal', () => {
     await r.channels.create('t1', { cols: 80, rows: 24, command: ['/usr/bin/zsh', '-f'], cwd: '/work', env: { A: '1' } });
     const [, options, launch] = r.calls[0] ?? [];
     expect(options).toMatchObject({ id: 't1', command: ['/usr/bin/zsh', '-f'] });
-    expect(launch).toEqual({ channel: true, cols: 80, rows: 24, cwd: '/work', env: { A: '1' } });
+    expect(launch).toEqual({ cols: 80, rows: 24, cwd: '/work', env: { A: '1' } });
   });
 
   it('attaches to the terminal what it was given as params, which the host lists back with it, and nothing when it was given none', async () => {
@@ -902,7 +902,7 @@ describe('creating a terminal', () => {
   it('says nothing of the lease when it was not given', async () => {
     const r = rig();
     await r.channels.create('t1', { cols: 80, rows: 24 });
-    expect(r.calls[0]?.[2]).toEqual({ channel: true, cols: 80, rows: 24 });
+    expect(r.calls[0]?.[2]).toEqual({ cols: 80, rows: 24 });
   });
 
   it('answers the host\'s session without the capability, and attaches with the capability afterwards', async () => {

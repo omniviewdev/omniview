@@ -61,7 +61,7 @@ func TestAFileTheHostResolvedIsRevealedAndNothingElseIs(t *testing.T) {
 	require.NoError(t, os.Symlink("src/a.go", filepath.Join(here, "in-link")))
 	fx := newTerminalFixture(t)
 	shown := fx.withShown()
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 	reveal := func(rowDirectory, path string) terminal.RevealResult {
 		got, err := fx.wrapper.ChannelTerminalRevealFile(info.Cap, rowDirectory, path)
 		require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestACapabilityThatOpensNothingRevealsNothing(t *testing.T) {
 	here := realTemp(t, "a.go")
 	fx := newTerminalFixture(t)
 	shown := fx.withShown()
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 	for _, wrong := range []string{"", "x", info.ID, info.Cap + "A", info.Cap[1:]} {
 		_, err := fx.wrapper.ChannelTerminalRevealFile(wrong, "", filepath.Join(here, "a.go"))
 		require.Error(t, err, "%q", wrong)
@@ -127,7 +127,7 @@ func TestAServerRevealsNothingAndTheReasonIsTyped(t *testing.T) {
 	fx := newTerminalFixture(t)
 	log := &shownLog{}
 	fx.ctrl.revealer = reveal.NewServerWith(log.run, log.show)
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 	got, err := fx.wrapper.ChannelTerminalRevealFile(info.Cap, "", filepath.Join(here, "a.go"))
 	require.NoError(t, err)
 	assert.Equal(t, terminal.RevealResult{Revealed: false, Reason: terminal.RevealServerMode}, got)
@@ -143,7 +143,7 @@ func TestASecretInAFileNameAppearsInNoLogLineSpanOrErrorOfAReveal(t *testing.T) 
 	logger := logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
 	fx := newTerminalFixtureLogged(t, logger)
 	shown := fx.withShown()
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 
 	var seen []string
 	for _, path := range []string{filepath.Join(here, "dir-"+secret, "file-"+secret+".go"), "/etc/" + secret, filepath.Join(here, "dir-"+secret, "nope-"+secret)} {
@@ -179,8 +179,8 @@ func TestACapabilityRevealsOnlyWhatItsOwnTerminalResolves(t *testing.T) {
 	inB := realTemp(t, "only-b.go")
 	fx := newTerminalFixture(t)
 	shown := fx.withShown()
-	a := fx.openChannelIn(inA)
-	b := fx.openChannelIn(inB)
+	a := fx.openIn(inA)
+	b := fx.openIn(inB)
 	asB, err := fx.wrapper.ChannelTerminalRevealFile(a.Cap, "", filepath.Join(inB, "only-b.go"))
 	require.NoError(t, err)
 	assert.Equal(t, terminal.RevealResult{Revealed: false, Reason: terminal.RevealReason(terminal.LinkOutside)}, asB, "terminal A's capability does not reveal what only terminal B resolves")

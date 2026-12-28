@@ -1,4 +1,4 @@
-// What the Home page costs with TWO HUNDRED connections (HM2), measured in the page the way a person meets it: the real Home content (`HomeContent`, ui-next/plugins/host/homePage.tsx) over a fake host (home-fixture.tsx: a connection store whose
+// What the Home page costs with TWO HUNDRED connections (HM2), measured in the page the way a person meets it: the real Home content (`HomeContent`, ui-next/plugins/host/home/homePage.tsx) over a fake host (home-fixture.tsx: a connection store whose
 // connections the page can change, recents, actions that record the calls, one plugin) inside the real kit's theme, menu host and tooltip host, in WebKit and Chromium at 1440 x 900 (decision A15; no count here depends on the size of the window).
 //
 //   env -i HOME="$HOME" PATH="$PATH" FONT_DELAY_MS=40 node ui-next/shell/probes/home-perf-probe.mjs      (the wrapper CI runs: scripts/ci/probe-units/home.mjs says why there is one)      CONTROLS=1 lists the negative controls
@@ -7,7 +7,7 @@
 //                             assertion (printed with the control's result), and the control must then print NOT DETECTED with no other failure: the same fault passes undetected when its assertion is removed (AGENTS 28)
 //
 // EVERY ASSERTION HERE IS A COUNT (commits, batches of DOM changes, nodes changed, timers, animation frames, boxes), and none depends on how fast the machine is: the runner is two to four times slower than a laptop and has a heavy tail, and a time
-// asserted on it failed three pull requests (docs/ui-next/status/N25.md, section 4). Milliseconds are never asserted; the duration React reports for each commit is printed. The build is React's development build, in which a Profiler calls `onRender`
+// asserted on it failed three pull requests. Milliseconds are never asserted; the duration React reports for each commit is printed. The build is React's development build, in which a Profiler calls `onRender`
 // (it does not in a production build); the page's own commits are `window.__pageCommits` (a commit that rendered something inside Home), the whole window's `window.__commits`. Each part runs in a page of its own. The waits end when a condition holds and
 // are bounded (WAIT) only against a page that never gets there: nothing is judged by how long it took.
 //

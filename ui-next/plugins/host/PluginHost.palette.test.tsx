@@ -7,11 +7,11 @@ import { createPanelStore, type PanelStore } from '../../shell';
 import type { ThemeCatalogSource } from '../../themeCatalog';
 import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { PortForwardNetwork } from './portForward';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { PortForwardNetwork } from './panel/portForward';
+import { NO_ROUTE } from './pages/route';
 
 // The window's command palette through the host (palette.ts is tested on its own): that PluginHost makes it of the window's own models, attaches it for as long as the window is on screen, and
 // lets go of it when the window goes. What the shell draws of it is the shell's, and is tested there.

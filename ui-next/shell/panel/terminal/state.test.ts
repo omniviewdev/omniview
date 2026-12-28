@@ -77,7 +77,6 @@ describe('the words of a session', () => {
     expect(stateWords(snap('ended', { exit: { signal: 'SIGSEGV', signalNumber: 11, coreDumped: true } }))).toBe('Ended by SIGSEGV (core dumped)');
     expect(stateWords(snap('ended', { exit: { signal: 'SIGTERM', signalNumber: 15 } }))).toBe('Ended by SIGTERM');
     expect(stateWords(snap('ended', { exit: { closedBy: 'request' } }))).toBe('Closed');
-    expect(stateWords(snap('ended', { exit: { closedBy: 'window' } }))).toBe('Closed with its window');
     expect(stateWords(snap('ended', { exit: { closedBy: 'shutdown' } }))).toBe('Closed when Omniview quit');
   });
 

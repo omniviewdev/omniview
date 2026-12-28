@@ -10,7 +10,7 @@ import { DEFAULT_ROWS } from './defaults';
 // schemes they made over a built-in one (each with the chords it chose for host commands, or none) and the chords of the actions they accepted. A choice for a command replaces every default row of that command (its
 // alternates and its other platform's rows too) and keeps their contexts unless it names its own; a command with no default row is `global`.
 //
-// What a person can bind. A host command is any command the palette registers (`plugins/host/palette.ts`); to make a new command bindable, give it a palette id. Add a row to a built-in scheme (`internal/keymap/schemes/`) only if it
+// What a person can bind. A host command is any command the palette registers (`plugins/host/palette/palette.ts`); to make a new command bindable, give it a palette id. Add a row to a built-in scheme (`internal/keymap/schemes/`) only if it
 // has a default chord. Commands a plugin contributes and extension command offers are not bindable. A host command takes any chord of the SDK's grammar that no overlapping binding holds and that is
 // not one the host keeps for editing, browsers, the platform and navigation (`isOwnersChord`): the host's own defaults are not reserved against the person. An action keeps the rule of the SDK and of
 // the action plan: it takes no chord that `isReservedChord` holds, and a plugin's suggestion does nothing until the person accepts it.

@@ -14,18 +14,21 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
@@ -466,6 +469,17 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	_, provider, requests := newSignedFeedFixture(t, version, "stable", root)
 	u := newTestUpdater(t, provider, "1.0.0")
 	s := &UpdateService{updater: u, provider: provider, configured: true, channel: "stable", root: root}
+	var checking, downloading []string
+	s.emit = func(name string, data any) {
+		if status, ok := data.(UpdateStatus); ok && name == updateStatusChangedEvent {
+			switch status.State {
+			case string(wailsupdater.StateChecking):
+				checking = append(checking, status.SwitchTarget)
+			case string(wailsupdater.StateDownloading):
+				downloading = append(downloading, status.SwitchTarget)
+			}
+		}
+	}
 	list := s.ListChannels()
 	if len(list.Options) != 3 || list.Options[2].Channel != "feature-abc" || list.Options[2].DesktopVersion == "" {
 		t.Fatalf("ListChannels: %+v", list)
@@ -493,6 +507,13 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	if err := s.SwitchChannel("nightly", true); err == nil {
 		t.Fatal("failed download succeeded")
 	}
+	if got := s.Status(); got.SwitchTarget != "" || got.AvailableVersion != "" {
+		t.Fatalf("failed download left the switch: %+v", got)
+	}
+	// The first try found the other channel's data and downloaded nothing.
+	if !slices.Equal(checking, []string{"nightly", "nightly"}) || !slices.Equal(downloading, []string{"nightly"}) {
+		t.Fatalf("switch targets said while checking %q, while downloading %q", checking, downloading)
+	}
 	if _, err := os.Lstat(filepath.Join(home, ".omniview-nightly")); !os.IsNotExist(err) {
 		t.Fatalf("failed download left seed target: %v", err)
 	}
@@ -517,6 +538,131 @@ func TestSwitchChannelDownloadsAndSeeds(t *testing.T) {
 	}
 	if err := s.SwitchChannel("feature-abc", false); err == nil || !strings.Contains(err.Error(), "restart to apply") {
 		t.Fatalf("switch while ready: %v", err)
+	}
+}
+
+// abandonedSwitch is a stable app in a home of its own. The function it returns opens it again, as after a quit: nothing of a switch is
+// remembered but what is on disk. After it come the state roots of the stable and the nightly channel.
+func abandonedSwitch(t *testing.T) (func() *UpdateService, string, string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root := filepath.Join(home, ".omniview")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return func() *UpdateService {
+		_, provider, _ := newSignedFeedFixture(t, "0.0.0-nightly.20261112.1.1", "stable", root)
+		return &UpdateService{updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: root}
+	}, root, filepath.Join(home, ".omniview-nightly")
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// A switch that was downloaded and never restarted into leaves its request to copy behind.
+func TestSwitchChannelForgetsAnAbandonedCopy(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
+	for _, copyAgain := range []bool{true, false} {
+		if err := started().SwitchChannel("nightly", true); err != nil {
+			t.Fatal(err)
+		}
+		s := started()
+		if option := s.ListChannels().Options[1]; option.Channel != "nightly" || option.StateExists {
+			t.Fatalf("an abandoned switch counts as data: %+v", option)
+		}
+		if err := s.SwitchChannel("nightly", copyAgain); err != nil {
+			t.Fatal(err)
+		}
+		if got := fileExists(filepath.Join(target, instance.SwitchSeedFile)); got != copyAgain {
+			t.Fatalf("copy %v, request %v", copyAgain, got)
+		}
+	}
+	if fileExists(target) {
+		t.Fatal("the abandoned target is still there")
+	}
+}
+
+// The person's own request is theirs however the way to the profile is spelled.
+func TestSwitchChannelKnowsItsOwnRequestThroughALink(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	if err := instance.WriteSwitchSeed(target, link); err != nil {
+		t.Fatal(err)
+	}
+	own := flock.New(filepath.Join(root, ".lock"))
+	if locked, err := own.TryLock(); err != nil || !locked {
+		t.Fatalf("lock: %v, %v", locked, err)
+	}
+	defer own.Unlock() //nolint:errcheck // The test is over.
+	if err := started().SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSwitchChannelLeavesDataBesideARequest(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
+	if err := instance.WriteSwitchSeed(target, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "settings.db"), []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := started()
+	if option := s.ListChannels().Options[1]; !option.StateExists {
+		t.Fatalf("data not listed: %+v", option)
+	}
+	if err := s.SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(target, "settings.db"))
+	if err != nil || string(data) != "theirs" {
+		t.Fatalf("settings.db: %q, %v", data, err)
+	}
+}
+
+// The request of another app stands while that app is open: it may still restart into the channel.
+func TestSwitchChannelKeepsTheRequestOfAnOpenApp(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
+	other := root + "-feature-abc"
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := instance.WriteSwitchSeed(target, other); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(target, instance.SwitchSeedFile)
+	theirs, err := os.ReadFile(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := flock.New(filepath.Join(other, ".lock"))
+	if locked, lockErr := open.TryLock(); lockErr != nil || !locked {
+		t.Fatalf("lock: %v, %v", locked, lockErr)
+	}
+	for _, copyData := range []bool{true, false} {
+		if err = started().SwitchChannel("nightly", copyData); !errors.Is(err, instance.ErrSwitchCopyWanted) {
+			t.Fatalf("copy %v: %v", copyData, err)
+		}
+	}
+	kept, err := os.ReadFile(seed)
+	if err != nil || !bytes.Equal(kept, theirs) {
+		t.Fatalf("the request of the open app: %q, %v", kept, err)
+	}
+	if err = open.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err = started().SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+	if fileExists(target) {
+		t.Fatal("the request of a closed app is still there")
 	}
 }
 
@@ -774,5 +920,222 @@ func TestAQuitThatIsDeclinedGivesUpTheRestart(t *testing.T) {
 				t.Fatalf("the restart that was given up would count as a failed start: %v", err)
 			}
 		})
+	}
+}
+
+// helperOfARestart gives this test the environment of the swap helper that a running app of profile starts: the app's own, with what the
+// host published for its children, and Wails' word that it is the helper. It runs what the helper runs before the swap.
+func helperOfARestart(t *testing.T, profile instance.Profile) func(context.Context) error {
+	t.Helper()
+	published, err := profile.ChildEnvironment([]string{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range published {
+		key, value, _ := strings.Cut(entry, "=")
+		t.Setenv(key, value)
+	}
+	return func(context.Context) error {
+		t.Setenv("WAILS_UPDATER_HELPER", "1")
+		instance.LeaveProfileInSwapHelper()
+		return nil
+	}
+}
+
+// stableProfile is the profile of a stable app with its state in a new home.
+func stableProfile(t *testing.T) instance.Profile {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	profile, err := instance.Resolve(instance.Options{Channel: "stable", Home: home, StateRoot: filepath.Join(home, ".omniview"), Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(profile.Descriptor.StateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return profile
+}
+
+func TestTheHelperOfAChannelSwitchNamesNothingOfTheOldProfile(t *testing.T) {
+	profile := stableProfile(t)
+	s := &UpdateService{root: profile.Descriptor.StateRoot, restartApp: helperOfARestart(t, profile)}
+	if err := s.startHelper(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	// What the other channel's app inherits from the helper.
+	for _, entry := range os.Environ() {
+		key, value, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(key, "OMNIVIEW_") {
+			continue
+		}
+		for _, of := range []string{profile.Descriptor.StateRoot, profile.Descriptor.InstanceID, profile.Descriptor.WorkspaceID, profile.Descriptor.Generation} {
+			if of != "" && value == of {
+				t.Errorf("the helper passes on %s of the channel that is left", key)
+			}
+		}
+	}
+}
+
+func TestTheHelperOfAnUpdateKeepsTheProfile(t *testing.T) {
+	profile := stableProfile(t)
+	root := profile.Descriptor.StateRoot
+	s := &UpdateService{root: root, restartApp: helperOfARestart(t, profile)}
+	// An earlier switch whose helper never ran left its record.
+	if err := os.WriteFile(filepath.Join(root, instance.SwitchRestartFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.startHelper(context.Background(), "1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("OMNIVIEW_STATE_DIR"); got != root {
+		t.Fatalf("the updated app starts on %q, not on %q", got, root)
+	}
+}
+
+func TestTheRunningAppKeepsItsEnvironmentThroughASwitch(t *testing.T) {
+	profile := stableProfile(t)
+	root := profile.Descriptor.StateRoot
+	helperOfARestart(t, profile)
+	t.Setenv("WAILS_UPDATER_HELPER", "")
+	if err := os.WriteFile(filepath.Join(root, instance.SwitchRestartFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	instance.LeaveProfileInSwapHelper()
+	if got := os.Getenv("OMNIVIEW_STATE_DIR"); got != root {
+		t.Fatalf("a process that is no helper lost its state root: %q", got)
+	}
+}
+
+// switchedWithACopy is a stable app that has downloaded nightly with a copy asked for, and nightly's state root.
+func switchedWithACopy(t *testing.T) (*UpdateService, string) {
+	t.Helper()
+	started, _, target := abandonedSwitch(t)
+	s := started()
+	if err := s.SwitchChannel("nightly", true); err != nil {
+		t.Fatal(err)
+	}
+	return s, target
+}
+
+func TestQuitTakesBackTheCopyOfASwitchThatWasNotRestarted(t *testing.T) {
+	s, target := switchedWithACopy(t)
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("the other channel still has the request after the quit: %v", err)
+	}
+}
+
+func TestQuitKeepsTheCopyOfARestartUnderWay(t *testing.T) {
+	for name, afterRestart := range map[string]func(*UpdateService){
+		"the quit of the restart":                   func(*UpdateService) {},
+		"a quit that was declined, with its helper": (*UpdateService).abandonRestart,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, target := switchedWithACopy(t)
+			s.restartApp = func(context.Context) error { return nil }
+			if err := s.Restart(false); err != nil {
+				t.Fatal(err)
+			}
+			afterRestart(s)
+			if err := s.ServiceShutdown(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(target, instance.SwitchSeedFile)); err != nil {
+				t.Fatalf("the restart lost its copy: %v", err)
+			}
+		})
+	}
+}
+
+func TestQuitTakesBackTheCopyAfterARestartThatStartedNoHelper(t *testing.T) {
+	s, target := switchedWithACopy(t)
+	s.restartApp = func(context.Context) error { return errors.New("no helper") }
+	if err := s.Restart(false); err == nil {
+		t.Fatal("the restart did not fail")
+	}
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("the other channel still has the request after the quit: %v", err)
+	}
+}
+
+// A quit does not wait for a switch under way, which may not unwind before the process ends: here it is held where the window is told of the
+// download, with the other channel's guard.
+func TestQuitDuringTheDownloadTakesBackTheCopy(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
+	s := started()
+	downloading, quit := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	s.emit = func(_ string, data any) {
+		if status, ok := data.(UpdateStatus); ok && status.State == string(wailsupdater.StateDownloading) {
+			once.Do(func() {
+				close(downloading)
+				<-quit
+			})
+		}
+	}
+	switched := make(chan error, 1)
+	go func() { switched <- s.SwitchChannel("nightly", true) }()
+	<-downloading
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	left := fileExists(target)
+	close(quit)
+	if err := <-switched; err == nil {
+		t.Error("the switch went on after the quit")
+	}
+	if left {
+		t.Fatal("the other channel still has the request when the quit is over")
+	}
+}
+
+// A switch that had not asked for its copy when the app quit asks for none.
+func TestASwitchAsksForNoCopyOnceTheAppQuits(t *testing.T) {
+	started, _, target := abandonedSwitch(t)
+	s := started()
+	if err := s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SwitchChannel("nightly", true)
+	if fileExists(target) {
+		t.Fatal("a request to copy outlives the app")
+	}
+}
+
+// After a declined restart a downloaded update is installed by opening the app again; a switch is not, and the words must not say so.
+func TestADeclinedSwitchSaysToSwitchAgain(t *testing.T) {
+	s, _ := switchedWithACopy(t)
+	s.restartApp = func(context.Context) error { return nil }
+	if err := s.Restart(false); err != nil {
+		t.Fatal(err)
+	}
+	s.abandonRestart()
+	again := s.Restart(false)
+	for _, said := range []string{s.Status().Error, fmt.Sprint(again)} {
+		if said != "Quit and open Omniview, then switch channels again" {
+			t.Errorf("a declined switch says %q", said)
+		}
+	}
+}
+
+// Once a switch has let the other channel's guard go, a quit takes the request back only under a guard of its own: here another holds it.
+func TestQuitAfterASwitchLeavesARequestThatAnotherGuards(t *testing.T) {
+	s, target := switchedWithACopy(t)
+	release, err := instance.LockSwitchProfile(context.Background(), target)
+	if err != nil {
+		t.Fatalf("the switch kept the guard: %v", err)
+	}
+	defer func() { _ = release() }()
+	if err = s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if !fileExists(filepath.Join(target, instance.SwitchSeedFile)) {
+		t.Fatal("the request was removed while another held the guard")
 	}
 }

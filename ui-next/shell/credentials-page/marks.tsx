@@ -1,12 +1,12 @@
 import { PluginIcon, brandMarkOfIconName, type DataAttributes, type FacetVisual, type IconName, type KindTileTone, type PluginIconSize } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { HostPageProps } from '../../plugins/host/hostPages';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
-import { DEFAULT_RAIL_ICON, failedOf, railOf } from '../../plugins/host/rail';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
+import { DEFAULT_RAIL_ICON, failedOf, railOf } from '../pluginRail';
 import { kitGlyphOf } from '../settings/view/glyph';
 import type { CredentialsSnapshot } from './store';
 
-// The mark of a plugin on this page: what the window's rail draws for it (`plugins/host/rail.ts`: the plugin's own image where the host serves one, else the glyph and the hue its contribution names), so a plugin
+// The mark of a plugin on this page: what the window's rail draws for it (`shell/pluginRail.ts`: the plugin's own image where the host serves one, else the glyph and the hue its contribution names), so a plugin
 // is found by the same mark in the rail, in the list, in the filter, in the detail and in the pickers. A plugin that ships no image and names no glyph is drawn by a key and not by the host's glyph for a plugin (a package, a cube: it says nothing of what the plugin
 // does, and every plugin on this page keeps credentials). The page is given the plugin store (`HostPageProps.plugins`), reads the marks from it and hands them down by context; a part drawn without the page (a test of a cell) has none, and draws the key.
 

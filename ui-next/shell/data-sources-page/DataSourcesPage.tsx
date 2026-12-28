@@ -1,8 +1,8 @@
 import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, TabPanel, Tabs, Text, ViewFrame, ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
-import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
-import { usePageLayout } from '../../plugins/host/layout/usePageLayout';
+import { DATA_SOURCES_LAYOUTS } from '../../page/columnLayout/pageLayouts';
+import { usePageLayout } from '../../page/columnLayout/usePageLayout';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';
 import { boundTo, credentialsFor } from '../credentials-page/core/bindings';
 import { BOUNDS, plain } from '../credentials-page/core/text';

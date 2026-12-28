@@ -10,10 +10,10 @@ import { fakeBackend } from '../../page/columnLayout/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { acme } from '../testing';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // The linked columns of a plugin's list through the host: the page vouches for its rows with a record, the window reads the graph, and the column the person chose shows what each row is linked to, under the name its plugin gives the kind. The
 // resources here have no incarnation, as a source that gives none has.

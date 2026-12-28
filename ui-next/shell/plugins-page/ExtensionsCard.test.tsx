@@ -1,8 +1,8 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ExtensionAuthority, type ExtensionSource } from '../../plugins/host/extensionAuthority';
-import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from '../../plugins/host/extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from '../../plugins/host/extensions/extensionAuthorityContext';
 import { inventoryEntry } from './core/testing';
 import { installedOf } from './core/inventory';
 import { DetailsCard } from './DetailsCard';

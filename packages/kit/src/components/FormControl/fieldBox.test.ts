@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 
 // One column, one scale: the width a field names is the width of its BOX, so that two fields of one width are one width wherever they stand and a
-// view lines them up by naming one width instead of counting the buttons a field carries (docs/ui-next/status/field-column-align.md).
+// view lines them up by naming one width instead of counting the buttons a field carries.
 // stylelint refuses a literal of the scale (`stylelint.config.mjs`); this holds where the width is written, which a value rule cannot see.
 
 const read = async (relative: string): Promise<string> => readFile(path.join(import.meta.dirname, '..', relative), 'utf8');

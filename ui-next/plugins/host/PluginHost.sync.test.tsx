@@ -2,10 +2,10 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // The host tells every window a plugin's connection list once, when a person renames a connection (LH3b): a window that does not follow the plugin at that moment never learns the name. So the window follows every plugin it has, whatever
 // its page is doing, and reads the list once more for one that comes after its first read.

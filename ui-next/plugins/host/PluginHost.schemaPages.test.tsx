@@ -21,21 +21,21 @@ import type { ExtensionEdge, ExtensionOffer } from '@omniviewdev/runtime/interna
 import { runDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
 import { CancellablePromise } from '@wailsio/runtime';
 import { hostCatalogWithDelete } from './actions/hostCatalogTesting';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { ServesGate } from './ServesGate';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { ServesGate } from './extensions/ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
-import type { GraphSource } from './graphHost';
+import type { GraphSource } from './relationships/graphHost';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
-import { windowViewFiles } from './viewFiles';
+import { windowViewFiles } from '../../shell/plugins-page/viewFiles';
 import { createSourceDouble, link } from './relationships/testing';
-import { NO_ROUTE, type HostRoute, type PageLink } from './route';
+import { NO_ROUTE, type HostRoute, type PageLink } from './pages/route';
 
 // The host's schema pages, through the window: a type of the plugin's catalog that no page of the plugin claims is listed, and one of its objects shown and edited, by the host from the catalog alone. Only the lowest transport is replaced (`@wailsio/runtime`'s
 // `Call` and `Events.On`), so the catalog, the binding views and what they are asked for are the runtime's own, and what the host opens and runs is read from the wire. The graph the Relationships section reads is a double, and the code editor is a stand-in
@@ -154,7 +154,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
   }
 };
 
-/* eslint-disable @typescript-eslint/naming-convention */
+/* oxlint-disable conventions/naming-convention */
 /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away; and `ByID` and `ByName` are Wails' names */
 vi.mock('@wailsio/runtime', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -182,7 +182,7 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
     System: { IsDesktop: () => false },
   };
 });
-/* eslint-enable @typescript-eslint/naming-convention */
+/* oxlint-enable conventions/naming-convention */
 /* oxlint-enable typescript/promise-function-async */
 
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -2910,7 +2910,7 @@ const items = (menu: Awaited<ReturnType<typeof headerMenu>>) => menu.getAllByRol
 
 describe('the host\'s points and actions on its page of an object', { timeout: 30_000 }, () => {
   beforeAll(async () => {
-    await Promise.all([import('./resourcePlaces'), import('./LinkedFollower'), import('./openLinked'), import('./ServesFollowers')]);
+    await Promise.all([import('./detail/resourcePlaces'), import('./extensions/LinkedFollower'), import('./extensions/openLinked'), import('./extensions/ServesFollowers')]);
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));

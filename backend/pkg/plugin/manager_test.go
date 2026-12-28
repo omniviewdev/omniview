@@ -112,19 +112,6 @@ func TestGetPluginMeta_NotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found")
 }
 
-func TestListPluginMetas(t *testing.T) {
-	pm := &pluginManager{
-		logger: testLogger(t),
-		records: map[string]*plugintypes.PluginRecord{
-			"a": {ID: "a", Metadata: config.PluginMeta{ID: "a", Name: "A"}},
-			"b": {ID: "b", Metadata: config.PluginMeta{ID: "b", Name: "B"}},
-		},
-	}
-
-	metas := pm.ListPluginMetas()
-	assert.Len(t, metas, 2)
-}
-
 func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
 	pm := &pluginManager{
 		logger:  testLogger(t),

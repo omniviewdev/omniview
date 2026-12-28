@@ -95,8 +95,38 @@ describe('a view in the double', () => {
       return <><Said>{body(whole.data)}</Said><Said>{body(cut.data)}</Said><Said>{body(nothing.data)}</Said></>;
     }
 
-    // What keeps nothing is not there at all.
-    expect(said(renderToStaticMarkup(view.draw(Listed, {})))).toEqual([claim, { metadata: { labels: node.metadata.labels }, spec: { taints: [{ key: 'a' }] } }, {}]);
+    // The maps on the way to a field stay, so that a missing field is told from a missing map.
+    expect(said(renderToStaticMarkup(view.draw(Listed, {})))).toEqual([claim, { metadata: { labels: node.metadata.labels }, spec: { taints: [{ key: 'a' }] } }, { spec: {} }]);
+  });
+
+  it.each([
+    [['/spec/list/*/name'], { spec: { list: [{ name: 'a' }, {}, { name: 'c' }] } }],
+    [['/spec/list/1/image'], { spec: { list: [null, { image: 'y' }] } }],
+    [['/spec/list/*/name', '/spec/list/0/image'], { spec: { list: [{ name: 'a', image: 'x' }, {}, { name: 'c' }] } }],
+    [['/spec/list/9', '/spec/none/*/name', '/status/ready'], { spec: { list: [], none: [] }, status: {} }],
+    [['/spec/args/*/below'], { spec: { args: [] } }],
+    [['/spec/*/password', '/spec/0/safe'], { spec: { 0: { safe: 's' } } }],
+  ])('takes %j of a body as the host does, and says so on the record', (fields, kept) => {
+    const object = { spec: { list: [{ name: 'a', image: 'x' }, { image: 'y' }, { name: 'c' }], none: [], args: ['v'], 0: { safe: 's', password: 'p' } }, status: {} };
+    const { record } = read({ object }, () => usePageObject({ fields })).data as HostRecord;
+
+    expect(record.body).toEqual(kept);
+    expect(record.coverage).toMatchObject({ kind: 'partial', projectedFrom: 'complete', fields });
+  });
+
+  it('names what is covered inside each item that a field with `*` takes', () => {
+    const object = { spec: { env: [{ name: 'A', value: '1' }, { name: 'B', value: 'secret' }] } };
+    const result = read({ object: { state: 'ready', data: object, covered: ['/spec/env/1/value'] } }, () => usePageObject({ fields: ['/spec/env/*/value'] })).data as HostRecord;
+
+    expect([result.record.body, result.covered]).toEqual([{ spec: { env: [{ value: '1' }, { value: null }] } }, ['/spec/env/1/value']]);
+    expect((read({ object: { state: 'ready', data: object, covered: ['/spec/env/1/value'] } }, () => usePageObject({ fields: ['/spec/env/*/name'] })).data as HostRecord).covered).toBeUndefined();
+  });
+
+  it('names nothing covered in a map for a field with `*`, which stands for the elements of a list only', () => {
+    const object = { spec: { 0: { safe: 's', password: 'p' } } };
+    const { record, covered } = read({ object: { state: 'ready', data: object, covered: ['/spec/0/password'] } }, () => usePageObject({ fields: ['/spec/*/password', '/spec/0/safe'] })).data as HostRecord;
+
+    expect([record.body, covered]).toEqual([{ spec: { 0: { safe: 's' } } }, undefined]);
   });
 
   it('tells a record what a lent record carries: no display name or facts, and null where a value is covered', () => {

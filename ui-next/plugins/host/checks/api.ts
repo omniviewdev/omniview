@@ -1,10 +1,11 @@
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import { onPlanProgress, StopPlan } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { runAction } from '../../../../packages/omniviewdev-runtime/src/action/service';
-import type { ApplyAnswer, ChecksAnswer, CoverageAnswer, Explanation, FixesAnswer, OffersAnswer, PreviewAnswer, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { ApplyAllAnswer, ApplyAnswer, ChecksAnswer, CoverageAnswer, Explanation, FixesAnswer, OffersAnswer, PreviewAnswer, SuppressionsAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { Row, SearchAnswer, SubjectAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import * as problems from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
-import { openExternal } from '../openExternal';
+import { openExternal } from '../../../shell/openExternal';
 
 /** The host's plugin id, under which its own actions are run. */
 const HOST = 'omniview';
@@ -29,6 +30,11 @@ export type FindingApi = {
   readonly previewFix: (encoded: string) => PromiseLike<PreviewAnswer | null>;
   /** Runs the offer that was previewed, which the host asks the person first. */
   readonly applyFix: (encoded: string) => PromiseLike<ApplyAnswer | null>;
+  readonly applyFixAll: (encoded: string) => PromiseLike<ApplyAllAnswer | null>;
+  /** Tells how far the press of `token` is, until the function it answers is called. */
+  readonly onFixProgress: (token: string, told: (writing: number, of: number) => void) => () => void;
+  /** Stops the press of `token`: what it wrote stays. */
+  readonly stopFixAll: (plugin: string, token: string) => PromiseLike<unknown>;
   readonly rollback: (encoded: string) => PromiseLike<ApplyAnswer | null>;
   readonly fixRuns: (encoded: string) => PromiseLike<FixesAnswer | null>;
   /** Runs an action of the host: the host asks the person before it changes anything. */
@@ -50,6 +56,9 @@ export const productionFindingApi: FindingApi = {
   offers: async (encoded) => checks.Offers(encoded),
   previewFix: async (encoded) => checks.PreviewFix(encoded),
   applyFix: async (encoded) => checks.ApplyFix(encoded),
+  applyFixAll: async (encoded) => checks.ApplyFixAll(encoded),
+  onFixProgress: onPlanProgress,
+  stopFixAll: StopPlan,
   rollback: async (encoded) => checks.Rollback(encoded),
   fixRuns: async (encoded) => checks.Fixes(encoded),
   run: async (encoded) => runAction(HOST, 'host', encoded),

@@ -249,6 +249,23 @@ func TestNewRejectsEscapingPath(t *testing.T) {
 	require.Error(t, err)
 }
 
+// Nothing writes ui.log any more, so an old one goes by age as every rotated log
+// does. The logs that are open stay whatever their age.
+func TestDefaultConfigDeletesAnOldUILog(t *testing.T) {
+	t.Parallel()
+	root, logs := t.TempDir(), t.TempDir()
+	for _, name := range []string{"ui.log", "omniview.log", "plugin.k8s.log"} {
+		put(t, logs, name, 1, 15*24*time.Hour)
+	}
+	config := janitor.DefaultConfig(root, logs)
+	config.FreeSpace, config.Now = freeSpace(plenty), testNow
+	j, err := janitor.New(config)
+	require.NoError(t, err)
+	_, err = j.Sweep(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"omniview.log", "plugin.k8s.log"}, names(t, logs))
+}
+
 func TestDefaultConfigIsValid(t *testing.T) {
 	t.Parallel()
 	_, err := janitor.New(janitor.DefaultConfig(t.TempDir(), t.TempDir()))

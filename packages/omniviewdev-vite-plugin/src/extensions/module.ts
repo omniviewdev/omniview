@@ -57,7 +57,7 @@ function withoutComments(code: string): string {
   return out + code.slice(at);
 }
 
-/** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
+/** A separate Rollup graph per role prevents shared chunks, page transforms and CSS injection. */
 export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch, evidence?: ExtensionEvidence): Promise<string> {
   const entry = realpathSync(path.join(root, 'src', role.source));
   const kind = role.source === 'views.tsx' ? 'views' : 'features';

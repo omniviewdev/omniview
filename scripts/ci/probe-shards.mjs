@@ -7,7 +7,7 @@
 //   node scripts/ci/probe-shards.mjs verify --reports <dir> --shards <n>   what the shards reported against the table: every unit, every control, once, passed, in as many shards as the plan made
 //   --root <dir>                                                           another tree than this repository (the tests)
 //
-// EVERY PROBE AND EVERY CONTROL RUNS ON EVERY RUN (nightly, and by hand). N25 tried to run the controls by the paths a change touches and dropped it after an independent review (docs/ui-next/status/N25.md):
+// EVERY PROBE AND EVERY CONTROL RUNS ON EVERY RUN (nightly, and by hand). N25 tried to run the controls by the paths a change touches and dropped it after an independent review:
 // a control can go inert through a path no unit lists while the probe stays green.
 //
 // THE TABLE IS A DIRECTORY. scripts/ci/probe-units/<probe>.mjs exports `units`: the unit that runs the probe and the units that run its negative controls. A unit is `{ id, name, script, env?, controls?, seconds }`:
@@ -65,7 +65,7 @@ export const BY_HAND = [
 
 /** The wall time a shard job is held to when it is PLANNED: 9 minutes, the job (its setup and its units) from start to end. */
 export const WALL_BUDGET_SECONDS = 540;
-/** The 90th percentile of a shard job's setup (the job minus its units' step) on the 70 shard jobs of 7 runs (median 87.5 s; docs/ui-next/status/N24-K3.md and N25.md). */
+/** The 90th percentile of a shard job's setup (the job minus its units' step) on the 70 shard jobs of 7 runs (median 87.5 s; docs/ui-next/status/N24-K3.md). */
 export const SETUP_P90_SECONDS = 108;
 /** The most unit seconds a shard may be PLANNED to hold: the budget less the setup, so that a shard at its seconds and a slow (90th percentile) setup is a job of 9 minutes. It moves only with that data, never to make a table fit. */
 export const LIMIT_SECONDS = WALL_BUDGET_SECONDS - SETUP_P90_SECONDS;
@@ -73,7 +73,7 @@ export const LIMIT_SECONDS = WALL_BUDGET_SECONDS - SETUP_P90_SECONDS;
 /**
  * A unit warns when it took more than DRIFT_RATIO of its `seconds` over or under them (a quarter) AND more than DRIFT_FLOOR_SECONDS: that is, past its seconds plus or less the larger of the two, `max(ratio x seconds, floor)`, not
  * their sum. Seven runs of 2026-11-21 and 22 (4,364 to 4,471 s of units, 235 unit runs) against the seconds of run 44929041191: the most any unit took over them was 45 s (the controls of the log
- * view on a slow machine, 166 s for 121 s; a unit is many short runs that each build the fixtures), and the floor is that and a third: 60 s (docs/ui-next/status/N25.md has the data).
+ * view on a slow machine, 166 s for 121 s; a unit is many short runs that each build the fixtures), and the floor is that and a third: 60 s.
  */
 export const DRIFT_RATIO = 0.25;
 export const DRIFT_FLOOR_SECONDS = 60;

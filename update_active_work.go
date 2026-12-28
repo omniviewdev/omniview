@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -43,18 +42,11 @@ func unconfirmedWork(what string, err error) []ActiveWork {
 	return []ActiveWork{{Kind: activeWorkUnknown, Description: fmt.Sprintf("Omniview could not confirm that no %s are running: %v", what, err)}}
 }
 
-func activeTerminals(controller exec.Controller) []ActiveWork {
-	sessions, err := controller.ListSessions()
-	if err != nil {
-		return unconfirmedWork("terminals", err)
-	}
-	work := make([]ActiveWork, 0, len(sessions))
-	for _, session := range sessions {
-		description := "Terminal session " + session.ID
-		if len(session.Command) > 0 {
-			description = "Terminal: " + strings.Join(session.Command, " ")
-		}
-		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: description})
+func activeTerminals(controller interface{ RunningTerminals() []string }) []ActiveWork {
+	names := controller.RunningTerminals()
+	work := make([]ActiveWork, 0, len(names))
+	for _, name := range names {
+		work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "Terminal: " + name})
 	}
 	return work
 }

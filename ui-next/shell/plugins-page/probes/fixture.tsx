@@ -1,7 +1,7 @@
 // The real window with the real Plugins page over a fake host, for the probe (plugins-probe.mjs): the product's own `PluginHost` (the shell, the rail, the tab model, the palette and its command "Plugins", the page host) around the plugin
 // store the window really has (`PluginStore`, `listenForLifecycle`, the inventory read into the one query client), and `createPluginsPage` registered in place of the production page (`registerHostPage`). What is invented is the host: its
 // inventory (the six plugins of world.mjs, and as many generated ones as `?count=` asks for), the calls the page makes of it and the events it tells the window, which happen in the order the host's code does them
-// (docs/ui-next/status/PL1.md, "What the backend can tell the page TODAY"). A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
+// (as read from the backend's code). A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
 //
 //   ?count=6          how many plugins are installed: the six of world.mjs first, then generated ones (`plugin-0007`...), all running; 0 is a host that has none
 //   ?loaded=6         how many of them the window loads an interface for (the first ones). Loading hundreds of interfaces is the window's own cost and the rail's, not the page's, and every number the probe takes is the page's
@@ -28,12 +28,12 @@ import { Profiler, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'r
 import { createRoot } from 'react-dom/client';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { registerHostPage, type HostPageProps } from '../../../plugins/host/hostPages';
-import { describePlugins } from '../../../plugins/host/inventory';
-import { listenForLifecycle } from '../../../plugins/host/lifecycle';
+import { describePlugins } from '../../../plugins/host/window/inventory';
+import { listenForLifecycle } from '../../../plugins/loader/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps } from '../../../plugins/host/pluginStore';
-import { useHashLink } from '../../../plugins/host/route';
-import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
+import { PluginStore, type LoaderDeps } from '../../../plugins/loader/pluginStore';
+import { useHashLink } from '../../../plugins/host/pages/route';
+import { INVENTORY_KEY } from '../../../plugins/host/window/useInstalledPlugins';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
 import type { CatalogPlugin, RegistryClient, Release, Review } from '../core/catalog';

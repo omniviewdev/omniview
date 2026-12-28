@@ -23,7 +23,7 @@ type User = { readonly kind: string; readonly name: string; readonly where: stri
 function useNeighbourhoods(items: readonly ActionItemV1[]): readonly Answer[] {
   return Array.from({ length: READ_TARGETS }, (_, at) => {
     const target = items[at]?.ref.target;
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const { data, state } = useGraphBinding(target?.reference === undefined ? undefined : {
       source: 'graph',
       read: 'neighbourhood',

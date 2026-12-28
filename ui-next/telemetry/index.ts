@@ -85,7 +85,7 @@ export type UiTelemetry<B extends Record<string, unknown>> = {
   stats(): Record<string, unknown>;
 };
 
-export const DEFAULT_EXCLUDE = ['TelemetryClient', 'DiagnosticsClient'] as const;
+export const DEFAULT_EXCLUDE = ['TelemetryClient'] as const;
 
 export function installUiTelemetry<B extends Record<string, unknown>>(opts: InstallOptions<B>): UiTelemetry<B> {
   const env = opts.env ?? browserEnv();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, incompatibleFailure, unloadedFailure, type PlainGoneCause } from '../../../plugins/loader/failure';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { acme } from '../../../plugins/testing';
 import { stateOf } from './state';
 import type { Installed } from './types';

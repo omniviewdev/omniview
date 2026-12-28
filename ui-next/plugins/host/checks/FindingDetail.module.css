@@ -40,6 +40,13 @@
     gap: var(--ov-spacing-12);
   }
 
+  .several {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-block-end: var(--ov-spacing-8);
+  }
+
   .fix {
     display: flex;
     flex-direction: column;

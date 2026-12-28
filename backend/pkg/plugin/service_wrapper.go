@@ -78,12 +78,6 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, id string, enable
 	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.SetPluginEnabled(id, enabled))
 }
-func (s *ServiceWrapper) InstallInDevMode(ctx context.Context) (*config.PluginMeta, error) {
-	if !s.allowLocalInstall(ctx) {
-		return nil, errLocalInstallOnly
-	}
-	return s.Mgr.InstallInDevMode()
-}
 func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path string) (plugintypes.PluginInfo, error) {
 	if !s.allowLocalInstall(ctx) {
 		return plugintypes.PluginInfo{}, errLocalInstallOnly
@@ -92,14 +86,6 @@ func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path stri
 		return plugintypes.PluginInfo{}, errPathInstall
 	}
 	return s.Mgr.InstallDevPluginFromPath(path)
-}
-func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
-	release, err := s.prepareEnd(ctx, id, "Unlink plugin", "unlink")
-	if err != nil {
-		return plugintypes.PluginInfo{}, err
-	}
-	defer release()
-	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UnlinkDevPlugin(id))
 }
 func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.PluginMeta, error) {
 	if !s.allowLocalInstall(ctx) {
@@ -230,35 +216,17 @@ func (s *ServiceWrapper) ReadExtensionAsset(id, generation, role string) (string
 func (s *ServiceWrapper) GetPluginMeta(id string) (config.PluginMeta, error) {
 	return s.Mgr.GetPluginMeta(id)
 }
-func (s *ServiceWrapper) ListPluginMetas() []config.PluginMeta {
-	return s.Mgr.ListPluginMetas()
-}
 func (s *ServiceWrapper) GetPluginProfilingStatuses() []PluginProfilingStatus {
 	return s.Mgr.GetPluginProfilingStatuses()
 }
 func (s *ServiceWrapper) ListAvailablePlugins() ([]registry.AvailablePlugin, error) {
 	return s.Mgr.ListAvailablePlugins()
 }
-func (s *ServiceWrapper) SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error) {
-	return s.Mgr.SearchPlugins(query, category, sort)
-}
 func (s *ServiceWrapper) GetPluginReadme(pluginID string) (string, error) {
 	return s.Mgr.GetPluginReadme(pluginID)
 }
-func (s *ServiceWrapper) GetPluginVersions(pluginID string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginVersions(pluginID)
-}
 func (s *ServiceWrapper) GetPluginReleaseState(pluginID string) (PluginReleaseState, error) {
 	return s.Mgr.GetPluginReleaseState(pluginID)
-}
-func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginChannelVersions(pluginID, channel)
-}
-func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
-	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
-	}
-	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }
 func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
@@ -276,12 +244,6 @@ func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)
-}
-func (s *ServiceWrapper) GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error) {
-	return s.Mgr.GetPluginDownloadStats(pluginID)
-}
-func (s *ServiceWrapper) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginReleaseHistory(pluginID)
 }
 func (s *ServiceWrapper) GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
 	return s.Mgr.GetBuiltinRegistryReleaseHistory(ctx, pluginID, channel, page)

@@ -5,18 +5,18 @@ import { createElement, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
 import { makeNotices } from '../../../shell/core/notices/testing';
-import { ExtensionAuthority, type ExtensionSource } from '../extensionAuthority';
-import { recordKey } from '../extensionDiagnostics';
-import { commandActs } from '../extensionMenu';
-import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
-import { EXTENSION_DEADLINE_MS } from '../extensionRoleLoader';
+import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
+import { recordKey } from '../extensions/extensionDiagnostics';
+import { commandActs } from '../extensions/extensionMenu';
+import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
+import { EXTENSION_DEADLINE_MS } from '../extensions/extensionRoleLoader';
 import { NO_FACTS, type ChromeFacts, type ChromeFactsStore } from './chromeFacts';
 import { createHostItems, type HostBarSpec, type HostPress } from './hostItems';
 import { createItemController, ITEM_LANE, ITEM_REPAINT_MS, type BarEntry, type BarStore, type ChromeNavigation, type ItemController } from './items';
 import type { ItemPlacement } from './itemResult';
 // The host reads these with `import()`: the run of a command at the first press, the `api` entry at the first role it loads. Read with the file, neither is waited for in a test: a first read lasts as long as the machine makes it, and after `settle` a test says that nothing ran.
 import '@omniviewdev/runtime/api';
-import '../extensionCommandRun';
+import '../extensions/extensionCommandRun';
 
 // The item controller over a real extension authority and the real role loader, with fake sources, a fake clock, a fake `requestAnimationFrame` and fake layout and fact stores: it is the timing and the counts that are held here, never milliseconds of a real clock.
 // Everything that depends on the catalogue is held to every item placement of it.

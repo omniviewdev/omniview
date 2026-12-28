@@ -6,7 +6,7 @@ import { dropDrafts } from '../../shell/core/keptDrafts';
 import { installDialog } from '../../shell/palette/testing';
 import { clearBundle } from '../loader/importBundle';
 import { PluginHost } from './PluginHost';
-import { PluginStore, productionDeps } from './pluginStore';
+import { PluginStore, productionDeps } from '../loader/pluginStore';
 
 // What a plugin keeps of a person's typing (`useDraft`), on a page of a bundle that the REAL loader links and the REAL plugin store holds: only the fetch of the bundle is replaced.
 

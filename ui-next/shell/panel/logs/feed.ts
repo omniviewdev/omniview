@@ -5,7 +5,7 @@ import type { ResourceIdentity } from '../resourceSubject';
 import type { LogSourceCatalog, LogSourceSelection } from './catalog';
 
 // What the Logs tool of the host reads and is told, in the host's own terms. A plugin's `LogFeedV1` and `LogTargetV1` (plugins/contract/v1.ts) are the same shapes written for plugins; the shell never
-// imports the contract (the contract imports the shell), so the host maps one to the other where it hands a target over (plugins/host/panelHost.ts), and a type test keeps the two apart from drifting.
+// imports the contract (the contract imports the shell), so the host maps one to the other where it hands a target over (plugins/host/panel/panelHost.ts), and a type test keeps the two apart from drifting.
 
 /** A source a feed lists, as the host draws it: what the kit's `LogFeedSource` says, and whether the selection takes it, whether it names it, why it waits and how it failed. */
 export type LogSourceListing = LogFeedSource & {

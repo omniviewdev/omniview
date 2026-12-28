@@ -31,94 +31,49 @@ import * as exec$0 from "../../../../../plugin-sdk/pkg/v1/exec/models.js";
 import * as $models from "./models.js";
 
 /**
- * AckTerminal tells a terminal that n more bytes of its output were taken in by the client: written into its
- * emulator, or deliberately dropped. A terminal UI MUST call it: its first call turns flow on, from then on
- * only its acknowledgements credit, and it must acknowledge every byte it parses, dropped bytes included.
- * Without acknowledgements a flood grows the host's memory without bound (a server build with a reader that
- * keeps up, a native webview that stalls): the transport's credit alone does not bound what Wails retains
- * after the point where the host credits. A client that never calls it (the legacy terminal) still gets every
- * byte, paced by what its transport took (docs/ui-next/status/T1-go.md, 2.8.6). A session that is ending, or
- * is one of the last 256 that ended, takes the acknowledgement and answers success, because there is nothing
- * left to credit and the last acknowledgement of an exiting shell races its CLOSE; an older session is not
- * remembered and is not found, as one that never existed. After an attach the replay is not acknowledged, nor
- * is an event whose offset is below the replay's end: the attach forgot what was owed for it.
- */
-export function AckTerminal(sessionID: string, n: number): $CancellablePromise<void> {
-    return $Call.ByID(3740379753, sessionID, n);
-}
-
-export function AttachSession(sessionID: string): $CancellablePromise<[exec$0.Session | null, string]> {
-    return $Call.ByID(93318075, sessionID).then(($result: any) => {
-        $result[0] = $$createType1($result[0]);
-        $result[1] = $Create.ByteSlice($result[1]);
-        return $result;
-    });
-}
-
-/**
- * AttachTerminal takes a terminal over for the calling window and hands it what the page lacks, in one step:
- * request.page_key is the key the terminal was opened with (a window that owns the terminal needs none) and
- * request.from_offset is the offset of the first byte the page does not have (absent: the page has nothing).
- * The answer's replay is exactly the output from there to replay.end, with the size and the modes that
- * output was written under and the ones now; the terminal's events continue at replay.end, with no byte lost
- * at or above it. An event below it is already in the replay, was handed to the transport before the answer,
- * and may still reach the page after it: the page drops every event at or below what it has, held or live. The
- * page listens first, then attaches. It acknowledges what it takes in from events and never the replay. The
- * answer's attachment is the number of this attachment: the page that held the terminal before is told, on
- * core/exec/signal/DETACHED/<id>, that its attachment ended. A terminal that ended while no page was attached
- * answers its replay and how it ended. A caller that may not attach is told what is told of a terminal that
- * is not there.
- */
-export function AttachTerminal(sessionID: string, request: terminal$0.AttachRequest): $CancellablePromise<terminal$0.Attached | null> {
-    return $Call.ByID(3070378093, sessionID, request).then(($result: any) => {
-        return $$createType3($result);
-    });
-}
-
-/**
- * ChannelTerminalBusy says whether something other than the shell holds the foreground of the channel terminal that the
+ * ChannelTerminalBusy says whether something other than the shell holds the foreground of the terminal that the
  * capability names: idle, busy (with the program's name where the platform gives it) or unknown.
  */
 export function ChannelTerminalBusy(capability: string): $CancellablePromise<terminal$0.Foreground> {
     return $Call.ByID(2096929222, capability).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType0($result);
     });
 }
 
 /**
- * ChannelTerminalCommands reads the record of the channel terminal that the capability names: the commands its shell's integration told of
+ * ChannelTerminalCommands reads the record of the terminal that the capability names: the commands its shell's integration told of
  * (at most 512, oldest first), each with the offsets of the output it printed in the terminal's output stream, its exit status, its directory and
  * the times the host read its marks. A command line is there only when the shell sent it with the session's nonce.
  */
 export function ChannelTerminalCommands(capability: string): $CancellablePromise<terminal$0.Commands> {
     return $Call.ByID(4233718513, capability).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType1($result);
     });
 }
 
 /**
- * ChannelTerminalCwd says which directory the shell of the channel terminal that the capability names is in now.
+ * ChannelTerminalCwd says which directory the shell of the terminal that the capability names is in now.
  */
 export function ChannelTerminalCwd(capability: string): $CancellablePromise<terminal$0.Directory> {
     return $Call.ByID(4276309675, capability).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType2($result);
     });
 }
 
 /**
- * ChannelTerminalResolveLink says what a candidate link in the output of the channel terminal that the capability names is on this machine: the real
+ * ChannelTerminalResolveLink says what a candidate link in the output of the terminal that the capability names is on this machine: the real
  * path of the file or directory that `text` (as a program printed it: `src/a.go:12:3`) names, with its line and column, or kind `unknown` with a
  * reason. `rowDirectory` is the directory of the command that printed the row (from ChannelTerminalCommands) or empty for where the shell is now; the
  * host resolves against it only when the shell proved it. It never opens a file, never looks at /dev, /proc or /sys, and answers within a bound.
  */
 export function ChannelTerminalResolveLink(capability: string, rowDirectory: string, text: string): $CancellablePromise<terminal$0.LinkResolution> {
     return $Call.ByID(19295801, capability, rowDirectory, text).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType3($result);
     });
 }
 
 /**
- * ChannelTerminalRevealFile shows a file in the system's file manager: the one that `path` names, which must be a real path that the host resolves for the channel terminal the
+ * ChannelTerminalRevealFile shows a file in the system's file manager: the one that `path` names, which must be a real path that the host resolves for the terminal the
  * capability names (`ChannelTerminalResolveLink` answered it; `rowDirectory` is as there). The host checks it again and shows nothing else: a path outside the directory of the
  * row and the terminal's roots, under /dev, /proc or /sys, relative, through a link, or that does not exist is refused with a typed reason. It never starts a program that opens
  * or runs the file: macOS `open -R`, Windows `explorer.exe /select,`, Linux the file manager's D-Bus `ShowItems` (the parent directory with `xdg-open` when none answers). A
@@ -126,7 +81,7 @@ export function ChannelTerminalResolveLink(capability: string, rowDirectory: str
  */
 export function ChannelTerminalRevealFile(capability: string, rowDirectory: string, path: string): $CancellablePromise<terminal$0.RevealResult> {
     return $Call.ByID(2248873144, capability, rowDirectory, path).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType4($result);
     });
 }
 
@@ -139,7 +94,7 @@ export function CheckResourceShell(id: string, attachment: string, encodedRoot: 
 }
 
 /**
- * CloseChannelTerminal ends the channel terminal that the capability names, as the user pressing Close does, and returns
+ * CloseChannelTerminal ends the terminal that the capability names, as the user pressing Close does, and returns
  * when the terminal is gone. Whatever the reason a capability opens nothing (it is wrong, the terminal ended and was
  * dismissed, it is closing) the answer is the one `omniview:session/not-found`, and its words hold nothing the caller sent.
  */
@@ -151,10 +106,6 @@ export function CloseResourceShell(id: string, attachment: string): $Cancellable
     return $Call.ByID(397372286, id, attachment);
 }
 
-export function CloseSession(sessionID: string): $CancellablePromise<void> {
-    return $Call.ByID(1353297556, sessionID);
-}
-
 /**
  * CreateResourceShell starts and attaches a resource provider's registered default shell. Consume
  * its replay before reading subsequent bytes through the authenticated ReadResourceShell binding.
@@ -162,92 +113,41 @@ export function CloseSession(sessionID: string): $CancellablePromise<void> {
  */
 export function CreateResourceShell(owner: string, encoded: string): $CancellablePromise<$models.ResourceShellAttachment | null> {
     return $Call.ByID(2605916134, owner, encoded).then(($result: any) => {
-        return $$createType10($result);
-    });
-}
-
-export function CreateSession(plugin: string, connectionID: string, encoded: string): $CancellablePromise<exec$0.Session | null> {
-    return $Call.ByID(608251756, plugin, connectionID, encoded).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType6($result);
     });
 }
 
 /**
- * CreateTerminal starts a shell on this machine for the window that asks. opts names it as for any
- * session (its id, if the caller chose one so that it can listen first, and its command; empty is the
- * account's login shell) and launch says where and how it starts: the directory (empty is the user's
- * home) and the size the pty is opened at before the shell starts. The answer states the shell, the
- * directory it started in and the size that was applied. Every terminal is paced by credit: the host stops
- * reading a shell whose client does not take its output (T1-go.md, 2.8.6).
- * 
- * The shell belongs to the window. Without launch.page_key it ends with the window: when the window closes,
- * or the page it served is gone (the realm says so for both), and a tab restored in a new page says it ended.
- * With a page key it is detached instead, and kept for a lease (launch.lease_ms; five minutes, at most
- * thirty): the page that comes back lists its terminals with ListTerminals and takes one over with
- * AttachTerminal, and what the shell wrote meanwhile is replayed (docs/ui-next/status/T2-go.md). Its output
- * then arrives on core/exec/stream/output/<id> with an offset. A call that comes from no window starts
- * nothing: a terminal that nothing could ever retire would outlive everything.
- * 
- * With launch.channel the terminal is a channel terminal instead (docs/ui-next/terminal-channel-protocol.md): the answer
- * carries a capability, once, and the terminal is reached by it and by one stream, and by nothing that names it by its id.
- * It uses no window: it is not admitted, not owned, and nothing a window does ends it; a call from no window may start one.
- * It excludes launch.page_key, which is the events lane's.
+ * CreateTerminal starts a shell on this machine. opts names it as for any session (its id, if the caller chose one, and its command;
+ * empty is the account's login shell) and launch says where it starts (empty is the user's home), the size the pty is opened at before
+ * the shell starts, and how long it is kept once no page holds it. The answer states the shell, the directory it started in and the
+ * size that was applied, and carries a capability, once: the terminal is reached by it and by one stream
+ * (docs/ui-next/terminal-channel-protocol.md), and by nothing that names it by its id. It belongs to no window, and nothing a window
+ * does ends it.
  */
 export function CreateTerminal(opts: exec$0.SessionOptions, launch: terminal$0.Launch): $CancellablePromise<terminal$0.Session | null> {
     return $Call.ByID(4182196712, opts, launch).then(($result: any) => {
-        return $$createType12($result);
-    });
-}
-
-export function DetachSession(sessionID: string): $CancellablePromise<exec$0.Session | null> {
-    return $Call.ByID(3993344525, sessionID).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType8($result);
     });
 }
 
 /**
- * DetachTerminal leaves a terminal waiting for a page, as the window going away does, without waiting for the
- * realm to notice: a page that is leaving says so, and the shell is held at once. request.lease_ms is how
- * long to keep it (zero: the terminal's own lease; more than thirty minutes is cut to it) and the answer says
- * the lease that applies and when it ends. A terminal that is already detached stays as it is. The window that
- * owns the terminal detaches it; the key detaches only a terminal that no window owns, so that a tab that was
- * displaced by a copy of it (which shares the key) cannot detach what the other tab shows: it is told what is
- * told of a terminal that is not there.
- */
-export function DetachTerminal(sessionID: string, request: terminal$0.DetachRequest): $CancellablePromise<terminal$0.Detached | null> {
-    return $Call.ByID(3844471071, sessionID, request).then(($result: any) => {
-        return $$createType14($result);
-    });
-}
-
-/**
- * DismissChannelTerminal forgets the end that a channel terminal that ended by itself left, which the host keeps until it is
+ * DismissChannelTerminal forgets the end that a terminal that ended by itself left, which the host keeps until it is
  * dismissed or its lease would have run out. A terminal that is alive is not dismissed: it is closed.
  */
 export function DismissChannelTerminal(capability: string): $CancellablePromise<void> {
     return $Call.ByID(649742055, capability);
 }
 
-/**
- * GetCwd says which directory a terminal's shell is in now: the shell's own current working directory,
- * read from the system when asked, or why it cannot be read (see terminal.Directory). A session of a plugin
- * runs on another machine and answers unknown.
- */
-export function GetCwd(sessionID: string): $CancellablePromise<terminal$0.Directory> {
-    return $Call.ByID(3534704186, sessionID).then(($result: any) => {
-        return $$createType6($result);
-    });
-}
-
 export function GetHandler(plugin: string, resource: string): $CancellablePromise<exec$0.Handler | null> {
     return $Call.ByID(1779192716, plugin, resource).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType10($result);
     });
 }
 
 export function GetHandlers(): $CancellablePromise<{ [_ in string]?: { [_ in string]?: exec$0.Handler } }> {
     return $Call.ByID(4033362541).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType12($result);
     });
 }
 
@@ -256,7 +156,7 @@ export function GetHandlers(): $CancellablePromise<{ [_ in string]?: { [_ in str
  */
 export function GetNativeTerminalApplications(): $CancellablePromise<nativeapps$0.Application[]> {
     return $Call.ByID(2940999236).then(($result: any) => {
-        return $$createType20($result);
+        return $$createType14($result);
     });
 }
 
@@ -266,13 +166,7 @@ export function GetNativeTerminalSupport(): $CancellablePromise<boolean> {
 
 export function GetPluginHandlers(plugin: string): $CancellablePromise<{ [_ in string]?: exec$0.Handler }> {
     return $Call.ByID(2619212338, plugin).then(($result: any) => {
-        return $$createType17($result);
-    });
-}
-
-export function GetSession(sessionID: string): $CancellablePromise<exec$0.Session | null> {
-    return $Call.ByID(1371268636, sessionID).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType11($result);
     });
 }
 
@@ -281,36 +175,20 @@ export function HasPlugin(pluginID: string): $CancellablePromise<boolean> {
 }
 
 /**
- * IsBusy says whether something other than the shell holds the terminal's foreground: idle, busy (with
- * the program's name where the platform gives it) or unknown. The UI asks when the user closes a terminal.
- */
-export function IsBusy(sessionID: string): $CancellablePromise<terminal$0.Foreground> {
-    return $Call.ByID(2676831401, sessionID).then(($result: any) => {
-        return $$createType4($result);
-    });
-}
-
-/**
- * ListChannelTerminals says what the capabilities a page holds open: one entry for each of those that names a channel terminal
+ * ListChannelTerminals says what the capabilities a page holds open: one entry for each of those that names a terminal
  * (or the end of one that is kept), in the order given, naming the terminal by its id. A capability that opens nothing has no
  * entry, and nothing lists a terminal for a capability that was not given, so a page cannot enumerate terminals it was not given.
  * More than 1,024 capabilities are refused.
  */
 export function ListChannelTerminals(capabilities: string[]): $CancellablePromise<terminal$0.ChannelListed[]> {
     return $Call.ByID(3911742752, capabilities).then(($result: any) => {
-        return $$createType22($result);
+        return $$createType16($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<string[]> {
     return $Call.ByID(3006426324).then(($result: any) => {
-        return $$createType23($result);
-    });
-}
-
-export function ListSessions(): $CancellablePromise<(exec$0.Session | null)[]> {
-    return $Call.ByID(265791345).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType17($result);
     });
 }
 
@@ -321,25 +199,12 @@ export function ListSessions(): $CancellablePromise<(exec$0.Session | null)[]> {
  */
 export function ListTerminalShells(): $CancellablePromise<shellenv$0.Shell[]> {
     return $Call.ByID(2954183303).then(($result: any) => {
-        return $$createType26($result);
+        return $$createType19($result);
     });
 }
 
 /**
- * ListTerminals says which terminals the calling page may attach: those of its window that have a page key,
- * and those that carry the page key it gives (a server-mode reload is a new window: the key is how the page
- * finds its terminals again). A terminal without a key is not listed, and nothing lists another page's
- * terminals or any key. A terminal that ended by itself while no page was attached is listed with how it
- * ended, for what is left of its lease. A call that comes from no window lists nothing, and is refused.
- */
-export function ListTerminals(pageKey: string): $CancellablePromise<terminal$0.Listed[]> {
-    return $Call.ByID(867361533, pageKey).then(($result: any) => {
-        return $$createType28($result);
-    });
-}
-
-/**
- * OpenNativeSession accepts only the same bounded resource payload as CreateSession.
+ * OpenNativeSession accepts only a bounded resource payload.
  * Executables and launch commands are never accepted from the frontend.
  */
 export function OpenNativeSession(plugin: string, connectionID: string, encoded: string): $CancellablePromise<void> {
@@ -352,7 +217,7 @@ export function OpenNativeSession(plugin: string, connectionID: string, encoded:
  */
 export function ReadResourceShell(id: string, attachment: string): $CancellablePromise<$models.ResourceShellRead | null> {
     return $Call.ByID(1383870462, id, attachment).then(($result: any) => {
-        return $$createType30($result);
+        return $$createType21($result);
     });
 }
 
@@ -360,63 +225,30 @@ export function ResizeResourceShell(id: string, attachment: string, rows: number
     return $Call.ByID(857047970, id, attachment, rows, cols);
 }
 
-export function ResizeSession(sessionID: string, rows: number, cols: number): $CancellablePromise<void> {
-    return $Call.ByID(1492965384, sessionID, rows, cols);
-}
-
-/**
- * ResizeTerminal sets the size of a local terminal; seq is as for WriteTerminal.
- */
-export function ResizeTerminal(sessionID: string, seq: number, rows: number, cols: number): $CancellablePromise<void> {
-    return $Call.ByID(2152154508, sessionID, seq, rows, cols);
-}
-
 export function WriteResourceShell(id: string, attachment: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(2854428323, id, attachment, data);
 }
 
-export function WriteSession(sessionID: string, data: string): $CancellablePromise<void> {
-    return $Call.ByID(486465741, sessionID, data);
-}
-
-/**
- * WriteTerminal applies input to a local terminal. seq is the caller's sequence number for the session,
- * counted up from 1, one for each write or resize: calls the transport delivers out of order are applied
- * in sequence order. Zero is "no number": the call is applied in the order it arrived.
- */
-export function WriteTerminal(sessionID: string, seq: number, data: string): $CancellablePromise<void> {
-    return $Call.ByID(3626239967, sessionID, seq, data);
-}
-
 // Private type creation functions
-const $$createType0 = exec$0.Session.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = terminal$0.Attached.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = terminal$0.Foreground.createFrom;
-const $$createType5 = terminal$0.Commands.createFrom;
-const $$createType6 = terminal$0.Directory.createFrom;
-const $$createType7 = terminal$0.LinkResolution.createFrom;
-const $$createType8 = terminal$0.RevealResult.createFrom;
-const $$createType9 = $models.ResourceShellAttachment.createFrom;
+const $$createType0 = terminal$0.Foreground.createFrom;
+const $$createType1 = terminal$0.Commands.createFrom;
+const $$createType2 = terminal$0.Directory.createFrom;
+const $$createType3 = terminal$0.LinkResolution.createFrom;
+const $$createType4 = terminal$0.RevealResult.createFrom;
+const $$createType5 = $models.ResourceShellAttachment.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = terminal$0.Session.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = exec$0.Handler.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = terminal$0.Session.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = terminal$0.Detached.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = exec$0.Handler.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = $Create.Map($Create.Any, $$createType15);
-const $$createType18 = $Create.Map($Create.Any, $$createType17);
-const $$createType19 = nativeapps$0.Application.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = terminal$0.ChannelListed.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = $Create.Array($Create.Any);
-const $$createType24 = $Create.Array($$createType1);
-const $$createType25 = shellenv$0.Shell.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = terminal$0.Listed.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = $models.ResourceShellRead.createFrom;
-const $$createType30 = $Create.Nullable($$createType29);
+const $$createType11 = $Create.Map($Create.Any, $$createType9);
+const $$createType12 = $Create.Map($Create.Any, $$createType11);
+const $$createType13 = nativeapps$0.Application.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = terminal$0.ChannelListed.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = $Create.Array($Create.Any);
+const $$createType18 = shellenv$0.Shell.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = $models.ResourceShellRead.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);

@@ -1,4 +1,4 @@
-// The sections of the Ports probe (PF1, docs/ui-next/status/PF1.md): the host's tool of port forwards, in a real engine, in both engines at both viewports. The tool is the product's own, behind the real window (ports-fixture.tsx); only the host
+// The sections of the Ports probe (PF1): the host's tool of port forwards, in a real engine, in both engines at both viewports. The tool is the product's own, behind the real window (ports-fixture.tsx); only the host
 // behind it is invented: the networker's two calls, its events, the way to open an address and the names of connections, driven from here (`window.__ports`). The mock's own Ports tool is the reference, read from mock-ports.json, which
 // mock-ports-measure.mjs writes (the mock measured in each engine at each viewport, from the tree it names). Every section waits for a state and never for a time: a page that is asked for something is read until it says it
 // (`waitForFunction`, which wakes on a frame), a count is a count, and what must not happen is proven after a number of frames and not of milliseconds.

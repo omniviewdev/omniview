@@ -7,11 +7,11 @@ import { PREFETCH_VIEW_LINGER_MS } from '../../../packages/omniviewdev-runtime/s
 import { createPanelStore } from '../../shell';
 import type { ContextV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { pluginSource } from './homeTesting';
+import { pluginSource } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import { INTENT_DWELL_MS, PREFETCH_RELEASE_MS } from './prefetch';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { INTENT_DWELL_MS, PREFETCH_RELEASE_MS } from './pages/prefetch';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // What a warm-up is for: the page that opens after it finds what it read. The window mounts the page's own `usePrefetch` under the runtime's `ResourcePrefetchScope`, so the source view the warm-up opened is the one the page acquires
 // (one native open in all), the page draws its rows in its first commit and the tab shows it at once, and a view that only a warm-up ever held is let go soon, not after the minutes a page's view stays. The plugin reads through the curated

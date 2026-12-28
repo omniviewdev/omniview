@@ -32,7 +32,7 @@ declare module 'monaco-editor/esm/vs/editor/standalone/browser/standaloneService
 }
 declare module 'monaco-editor/esm/vs/platform/undoRedo/common/undoRedo.js' {
   import type { Uri } from 'monaco-editor';
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the engine's name of its service
+  // oxlint-disable-next-line conventions/naming-convention -- the engine's name of its service
   export const IUndoRedoService: ServiceId<{ removeElements(resource: Uri): void }>;
 }
 declare module 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js' {

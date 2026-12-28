@@ -6,15 +6,15 @@ import { createActivityFeed, type ActivityRecordLike } from '../../shell/panel/a
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
 import './problems/ProblemsTool';
 import '../../shell/panel/operations/OperationsBody';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // Choosing a row of the Problems tool through the real window (PT1; CodeRabbit on #706, `panelTools.ts` `subjectOpener`): the host, the shell, the panel, the connection store and its actions, the toast layer and the notices
 // model, over an invented plugin (Acme). A row that names a connection keeps its Open button while the window still lists the connection, and the window lists what the host last said: a plugin that stopped since is not ready,

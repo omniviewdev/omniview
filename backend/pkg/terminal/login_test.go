@@ -83,13 +83,13 @@ func (c *chunkSink) waitEnd(t *testing.T, sessionID string, within time.Duration
 	return ends[0]
 }
 
-func newChunkManager(t *testing.T, sink Sink) *Manager {
+func newChunkManager(t *testing.T, sink watcher) *Manager {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+	m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
 	t.Cleanup(func() {
 		for _, id := range m.running() {
-			_ = m.CloseSession(id)
+			_ = m.closeByID(id)
 		}
 		cancel()
 	})
@@ -112,7 +112,7 @@ func ended(pid int) bool {
 
 func send(t *testing.T, m *Manager, id, line string) {
 	t.Helper()
-	require.NoError(t, m.Write(id, 0, []byte(line+"\n")))
+	require.NoError(t, m.writeTo(id, []byte(line+"\n")))
 }
 
 // (a) The shell is the user's login shell: its startup files run, so the terminal's PATH is what a normal
@@ -134,7 +134,7 @@ func TestTheShellIsALoginShellSoTheUsersStartupFilesRunWhateverEnvironmentTheHos
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
 
-	info, err := m.Start(Options{Command: []string{shell, "-c", "echo path=$PATH; echo mark=$OMNIVIEW_LOGIN_MARK; echo home=$HOME"}}, nil)
+	info, err := m.Start(Options{Command: []string{shell, "-c", "echo path=$PATH; echo mark=$OMNIVIEW_LOGIN_MARK; echo home=$HOME"}})
 	require.NoError(t, err)
 	end := sink.waitEnd(t, info.ID, 20*time.Second)
 	require.Equal(t, EndExited, end.Reason)
@@ -172,7 +172,7 @@ func TestTheShellIsToldItRunsInOmniviewAndWhatItsTerminalCan(t *testing.T) {
 			sink := newChunkSink()
 			m := newChunkManager(t, sink)
 			script := "echo term=$TERM; echo colorterm=$COLORTERM; echo program=$TERM_PROGRAM; echo version=$TERM_PROGRAM_VERSION; echo shell=$SHELL; echo lang=$LANG; echo lc_all=$LC_ALL"
-			info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)
+			info, err := m.Start(Options{Command: []string{shell, "-c", script}})
 			require.NoError(t, err)
 			require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 			out := string(sink.output(info.ID))
@@ -232,17 +232,17 @@ func TestTheShellStartsWhereTheCallerSaidAndTheHostNamesItsCurrentDirectory(t *t
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
 
-	byDefault, err := m.Start(Options{Command: []string{shell}}, nil)
+	byDefault, err := m.Start(Options{Command: []string{shell}})
 	require.NoError(t, err)
 	assert.Equal(t, home, byDefault.Cwd, "the default is the user's home")
-	dir, err := m.Cwd(byDefault.ID)
+	dir, err := m.cwdByID(byDefault.ID)
 	require.NoError(t, err)
 	assert.Equal(t, physical(t, home), physical(t, dir.Path))
 
-	info, err := m.Start(Options{Command: []string{shell}, Cwd: work}, nil)
+	info, err := m.Start(Options{Command: []string{shell}, Cwd: work})
 	require.NoError(t, err)
 	assert.Equal(t, work, info.Cwd, "the answer states where the shell started")
-	dir, err = m.Cwd(info.ID)
+	dir, err = m.cwdByID(info.ID)
 	require.NoError(t, err)
 	assert.Empty(t, dir.Reason)
 	assert.Equal(t, physical(t, work), physical(t, dir.Path), "the shell started where it was told to")
@@ -251,7 +251,7 @@ func TestTheShellStartsWhereTheCallerSaidAndTheHostNamesItsCurrentDirectory(t *t
 	send(t, m, info.ID, "cd 'sub dir'")
 	wantSub := physical(t, sub)
 	require.Eventually(t, func() bool {
-		now, askErr := m.Cwd(info.ID)
+		now, askErr := m.cwdByID(info.ID)
 		if askErr != nil || now.Path == "" {
 			return false
 		}
@@ -260,11 +260,11 @@ func TestTheShellStartsWhereTheCallerSaidAndTheHostNamesItsCurrentDirectory(t *t
 	}, 20*time.Second, 10*time.Millisecond, "the host names the directory the shell moved to")
 
 	for name, cwd := range map[string]string{"relative": "some/where", "missing": filepath.Join(work, "missing"), "a file": file} {
-		_, startErr := m.Start(Options{Command: []string{shell}, Cwd: cwd}, nil)
+		_, startErr := m.Start(Options{Command: []string{shell}, Cwd: cwd})
 		require.ErrorIs(t, startErr, ErrInvalid, name)
 		assert.Contains(t, appErr(t, startErr).Detail, "cwd", name)
 	}
-	_, err = m.Cwd("no-such-session")
+	_, err = m.cwdByID("no-such-session")
 	require.Error(t, err)
 }
 
@@ -280,7 +280,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 	// grace that no test lives to see (an hour), so that what ends the shell is the hangup or nothing, and wait for
 	// the event.
 	t.Run("a shell at its prompt ends by the hangup alone", func(t *testing.T) {
-		info, err := m.Start(Options{Command: []string{shell}}, nil)
+		info, err := m.Start(Options{Command: []string{shell}})
 		require.NoError(t, err)
 		send(t, m, info.ID, "echo ready-$((40+2))")
 		sink.waitFor(t, info.ID, "ready-42")
@@ -296,11 +296,11 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 	})
 
 	t.Run("a close ends a shell at its prompt, delivers one CLOSE and leaves nothing", func(t *testing.T) {
-		info, err := m.Start(Options{Command: []string{shell}}, nil)
+		info, err := m.Start(Options{Command: []string{shell}})
 		require.NoError(t, err)
 		send(t, m, info.ID, "echo ready-$((40+2))")
 		sink.waitFor(t, info.ID, "ready-42")
-		require.NoError(t, m.CloseSession(info.ID))
+		require.NoError(t, m.closeByID(info.ID))
 		assert.Empty(t, m.running(), "CloseSession returned with the session gone, not because closeWait passed")
 		end := sink.waitEnd(t, info.ID, 20*time.Second)
 		assert.Equal(t, EndClosed, end.Reason)
@@ -313,7 +313,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 		if lookErr != nil {
 			t.Skip("no perl on this machine: not run")
 		}
-		info, err := m.Start(Options{Command: []string{shell}}, nil)
+		info, err := m.Start(Options{Command: []string{shell}})
 		require.NoError(t, err)
 		send(t, m, info.ID, "trap '' HUP")
 		send(t, m, info.ID, "echo trapped-$((40+2))")
@@ -323,7 +323,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 		sink.waitFor(t, info.ID, "armed-42")
 		var foreground Foreground
 		require.Eventually(t, func() bool {
-			busy, busyErr := m.Busy(info.ID)
+			busy, busyErr := m.busyByID(info.ID)
 			if busyErr != nil || busy.State != StateBusy {
 				return false
 			}
@@ -344,7 +344,7 @@ func TestClosingHangsUpAtOnceAndKillsWhatIgnoresTheHangupOnlyAfterTheGrace(t *te
 		assert.False(t, ended(foreground.PGID), "the program that ignored the hangup lives")
 
 		// The close of the host: its grace passes (it is the only thing that can end this shell), and it kills.
-		require.NoError(t, m.CloseSession(info.ID))
+		require.NoError(t, m.closeByID(info.ID))
 		assert.Empty(t, m.running(), "CloseSession returned with the session gone, not because closeWait passed")
 		assert.Equal(t, EndClosed, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 		assert.True(t, gone(info.PID))
@@ -361,7 +361,7 @@ func TestClosingHangsUpTheBackgroundJobsOfABashShell(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	info, err := m.Start(Options{Command: []string{bash}}, nil)
+	info, err := m.Start(Options{Command: []string{bash}})
 	require.NoError(t, err)
 	send(t, m, info.ID, "sleep 587 & echo job-$!")
 	var job int
@@ -377,7 +377,7 @@ func TestClosingHangsUpTheBackgroundJobsOfABashShell(t *testing.T) {
 	require.False(t, gone(job))
 	waitForTheJobToExec(t, job)
 	waitForThePromptAfterTheJob(t, sink, info)
-	require.NoError(t, m.CloseSession(info.ID))
+	require.NoError(t, m.closeByID(info.ID))
 	require.Eventually(t, func() bool { return ended(job) }, 10*time.Second, 20*time.Millisecond, "the background job was hung up with its shell")
 }
 
@@ -395,7 +395,7 @@ func waitForTheJobToExec(t *testing.T, job int) {
 // waitForThePromptAfterTheJob waits until the shell is at its prompt after the job's command: the prompt after it has been drawn,
 // which the integration says with its second input-start mark (the first is the first prompt). With the integration bash runs its
 // prompt commands as a non-interactive shell, which does not hang its jobs up, between the end of a command and the first hook that
-// sets a handler (T5-inject-bash.md, the known gap: tens of microseconds, longer in wall time when the machine is busy); a test that
+// sets a handler (the known gap: tens of microseconds, longer in wall time when the machine is busy); a test that
 // closed the instant the job is named would fall into it by its own timing. A bash with no integration has no such window; one whose
 // integration is `unconfirmed` (it was slow to start) has it.
 func waitForThePromptAfterTheJob(t *testing.T, sink *chunkSink, info Session) {
@@ -612,7 +612,7 @@ func TestTheWaitForThePromptAfterTheJobWaitsForASlowBashToo(t *testing.T) {
 	t.Setenv("HOME", home)
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	info, err := m.Start(Options{Command: []string{bash}}, nil)
+	info, err := m.Start(Options{Command: []string{bash}})
 	require.NoError(t, err)
 	require.Equal(t, IntegrationUnconfirmed, info.Integration.State, "a bash that takes a second to start has not said ready in 500 ms")
 	send(t, m, info.ID, "echo job-$$")
@@ -649,7 +649,7 @@ func TestAMultibyteCharacterSplitAtAnyByteBoundaryPassesThroughUntouched(t *test
 				// terminal acknowledges a write that releases it.
 				hold := newGate(t)
 				script := fmt.Sprintf("printf 'x%s'; %sprintf '%sy'", octal(seq[:cut]), hold.wait(), octal(seq[cut:]))
-				info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)
+				info, err := m.Start(Options{Command: []string{shell, "-c", script}})
 				require.NoError(t, err)
 				head := append([]byte("x"), seq[:cut]...)
 				sink.waitFor(t, info.ID, string(head))

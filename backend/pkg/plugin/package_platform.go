@@ -11,6 +11,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
+// GOOS values the host distinguishes.
+const (
+	goosLinux   = "linux"
+	goosDarwin  = "darwin"
+	goosWindows = "windows"
+)
+
 // binaryHeaderSize is how much of a package's program is read to tell what it is built for.
 const binaryHeaderSize = 4096
 

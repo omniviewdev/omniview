@@ -4,7 +4,7 @@
 // is `host.call` (`CreateTerminal`, `CloseChannelTerminal`, `ChannelTerminalBusy`, `ChannelTerminalCwd`, `ListChannelTerminals`, `DismissChannelTerminal`, and the window's `GetState` and `SaveState`), and `openStream` opens a stream of `host.openStream`.
 //
 // What it models of the host, each as the document states it:
-//   - a terminal is made with `launch.channel` and answers the capability once (43 characters of base64url) in the answer of `CreateTerminal`; every call that takes a capability answers ONE error, `omniview:session/not-found`, whatever the reason it opens
+//   - a terminal answers the capability once (43 characters of base64url) in the answer of `CreateTerminal`; every call that takes a capability answers ONE error, `omniview:session/not-found`, whatever the reason it opens
 //     nothing; a terminal is on its lease from the moment it is made and the first stream that shows the capability ends it (section 2);
 //   - the frames of section 4, one binary message each: `attach` first and only once (at most 1,024 bytes), `ready` first from the host, `output` by offset (at most 64 KiB, and at most the credit that is left), `gap`, `ended`, `taken-over`, `not-found`, and of version 2 `applied`, `released`, `unsupported`, `close-refused`; `input`, `resize`,
 //     `ack`, `close` and `detach` from the page. A frame that is too short or too long for its type, an unknown type, one of the host's types or a second `attach` closes the stream with no answer (section 8);
@@ -1876,7 +1876,6 @@ export function createHost(options = {}) {
       throw refusal('omniview:terminal/start-failed', 'Terminal failed to start', 500, faults.startTyped ? 'SHELL_UNAVAILABLE' : 'START_FAILED', 'failed to start the terminal: the pty could not be opened');
     }
 
-    if (launch.channel !== true) throw invalid('channel', 'a terminal of this host is made with launch.channel');
     if (ptys.has(options_.id)) throw refusal('omniview:resource/conflict', 'Already exists', 409, 'ALREADY_EXISTS', `A terminal session with id "${options_.id}" exists.`);
     const lease = launch.lease_ms ?? 0;
     if (typeof lease !== 'number' || lease < 0 || lease > LIMITS.lease_max_ms) throw invalid('lease_ms', 'a lease is 0 to 1,800,000 ms');

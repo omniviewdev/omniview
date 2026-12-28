@@ -5,19 +5,19 @@ import { createPanelStore, restorePanel, type PanelStore, type PortsDeps } from 
 import { fakePorts, session, settle, type FakePorts } from '../../shell/panel/ports/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
-// The Ports tool through the real window (docs/ui-next/status/PF1.md): it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask
+// The Ports tool through the real window: it is a tool of the host, in the strip whatever the plugins are; its body is drawn only while it is on screen with the panel open, and only then does the window ask
 // the host for forwards or listen to it; the connection of a forward is named by what the window knows of its connections; Open in browser is the window's own way of opening an address. The host's calls and events are the fake of
 // `shell/panel/ports/testing.ts`, and the connections' are a table of promises; the shell, the panel and the tool are the real ones.
 
 const world = vi.hoisted(() => ({ open: vi.fn<(url: string) => Promise<void>>() }));
 
 // The window's way of opening an address is the runtime's `Browser`, which a test has no host for: the shared helper is a recorder.
-vi.mock('./openExternal', () => ({ openExternal: world.open }));
+vi.mock('../../shell/openExternal', () => ({ openExternal: world.open }));
 
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };

@@ -250,7 +250,7 @@ describe('the tools a plugin brings (PO1: a plugin that is off contributes nothi
 
 // R2. Where a plugin's tools sit when two of them say the same `order` is not settled by when their plugins arrived: two plugins that finish loading at nearly the same time gave a strip whose order
 // changed from one run to the next (the seam's `checkPanel` failed in CI on it, and passed on the rerun). The caller says where each plugin sits by the order of the list it hands `syncPlugins` (the host
-// hands them over in the order of the rail, `plugins/host/rail.ts`), the model keeps that order for as long as the plugin is live, and a plugin that arrives later takes its place in it.
+// hands them over in the order of the rail, `shell/pluginRail.ts`), the model keeps that order for as long as the plugin is live, and a plugin that arrives later takes its place in it.
 describe('the order of the tools of the plugins (R2)', () => {
   const streams = (label: string) => tool('streams', label, 40);
   /** The tool ids after each step, each step a call of `syncPlugins` with the plugins listed in the order given, every plugin bringing one tool of the same `order`. */

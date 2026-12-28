@@ -6,7 +6,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -37,7 +36,6 @@ func init() {
 	application.RegisterEvent[PluginErrorPayload](EventRecovered)
 	application.RegisterEvent[StateWriteErrorPayload](EventStateWriteError)
 	application.RegisterEvent[DeprecatedProtocolPayload](EventDeprecatedProtocol)
-	application.RegisterEvent[pluginlog.LogEntry](EventProcessLog)
 	application.RegisterEvent[CredentialChangedPayload](EventCredentialChanged)
 	application.RegisterEvent[CredentialBindingChangedPayload](EventCredentialBindingChanged)
 	application.RegisterEvent[CredentialStoreStatus](EventCredentialStoreStatusChanged)
@@ -100,9 +98,6 @@ const (
 
 	// Protocol version.
 	EventDeprecatedProtocol = "plugin/deprecated_protocol"
-
-	// Process logging.
-	EventProcessLog = "plugin/process/log"
 )
 
 // InventoryChangedPayload invalidates only the affected source; the next

@@ -1,8 +1,7 @@
-import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage, Value } from './domain';
+import type { AccessRoute, Count, EnumerateRequest, QueryScope, ReadTarget, Record as ResourceRecord, SourcePage, Value } from './domain';
 import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../../types/source';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
-import type { ProjectedValue } from './query-lease';
 import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
 import type { CountsAnswer, ProblemsAnswer } from '../../viewdata/binding';
@@ -46,30 +45,6 @@ export interface HostRecord {
  */
 export type ViewDataRecord = Omit<HostRecord, 'route' | 'targetId'> & { projectedFrom?: string };
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
-export interface FiniteQueryResult {
-  rows: readonly {
-    key: string;
-    targetId: string;
-    reference: ResourceReference;
-    representation: Representation;
-    schemaRevision: string;
-    sourceRevision?: string;
-    values: Readonly<{ [projectionId: string]: ProjectedValue }>;
-  }[];
-  count: { kind: 'exact'; value: string };
-  /** More matches exist; this finite window has no continuation. */
-  truncated: boolean;
-  source: {
-    epoch: string;
-    attempt: string;
-    revision: string;
-    coverage: 'complete';
-    consistency: 'pointInTime';
-    continuity: 'notApplicable';
-    limitations: readonly string[];
-    observedAt: string;
-  };
-}
 /** Client cache overlay; sourcePage remains immutable native acquisition metadata. */
 export interface ResourceView extends HostSourcePage {
   view?: {
@@ -81,8 +56,6 @@ export interface ResourceView extends HostSourcePage {
     readonly readableGeneration?: string;
   };
 }
-/** What `openSourceView` is asked to open: a resolved target and how it is read. The host is sent the binding that this says (`resourcesBindingText`), and the label of the target for the records. */
-export interface HostSourceViewRequest { targetId: string; target: ReadTarget; updates: 'none' | 'ifSupported' }
 /**
  * What opening a view returns. `pullCursor` is private to the one that opened the view: it is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of
  * an event. The binding store keeps it; nothing else should hold it. `target` is the target the host resolved for the binding: a reader that holds a target compares it with its own before it reads a row of the view.
@@ -158,8 +131,6 @@ export interface ViewDataGraphPayload { read: string; answer?: unknown; delta?: 
  * which the page presents with its next pull once it has told the events. An answer with no events says that none is held.
  */
 export interface ViewDataBatch { events?: ViewDataEvent[]; cursors?: Record<string, string> }
-export interface HostSourceStates { route: AccessRoute; types: Record<string, HostSourceStatus> }
-export interface HostSourceStateEvent { pluginID: string; route: AccessRoute; type: string; status: HostSourceStatus }
 /** Native client readiness, not network health. UNKNOWN is not disconnected. */
 export type NativeConnectionReadiness = 'UNKNOWN' | 'DISCONNECTED' | 'PENDING' | 'CONNECTED' | 'FAILED';
 export interface HostConnectionState {
@@ -174,23 +145,7 @@ export interface HostConnectionState {
   lastSyncTime?: string;
 }
 
-export interface ConnectionProfile {
-  id: string;
-  /** absent is returned only after removing a manual profile without native fallback. */
-  source: 'native' | 'manual' | 'override' | 'disabled' | 'review' | 'absent';
-  connection?: Connection;
-  /** Membership in effective discovery, not whether a native client is connected. */
-  active: boolean;
-}
-export interface ConnectionProfileResult { applied: boolean; profile: ConnectionProfile }
-/** Write-only credentials. Omission preserves only unchanged profile identity/configuration; empty string clears. */
-export interface ConnectionProfileCredentials {
-  username?: string;
-  token?: string;
-}
-export interface HostGetRequest { targetId: string; request: GetRequest }
 export interface HostEnumerateRequest { targetId: string; request: EnumerateRequest }
-export interface HostNativeQueryRequest { targetId: string; request: NativeQueryRequest }
 export interface AuthorityDisclosure { continuity: string; limitations: readonly string[] }
 export interface ResolveTargetRequest {
   route: AccessRoute;
@@ -205,21 +160,4 @@ export interface ResolvedResourceTarget {
   target: ReadTarget;
   authority: AuthorityDisclosure;
   catalogRevision: string;
-}
-export interface ResolveReferenceRequest {
-  route: AccessRoute;
-  type: string;
-  scope: readonly ScopeEntry[];
-  id: string;
-  incarnation?: string;
-  representation?: string;
-}
-export interface ResolvedResourceReference {
-  reference: ResourceReference;
-  route: AccessRoute;
-  key: string;
-  addressKey: string;
-  targetId: string;
-  representation: string;
-  authority: AuthorityDisclosure;
 }

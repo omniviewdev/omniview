@@ -55,7 +55,8 @@ describe('the font stylesheet', () => {
     postcss.parse(await read('src/styles/fonts.css')).walkAtRules('font-face', (rule) => {
       const declarations: Record<string, string> = {};
       rule.walkDecls((declaration) => {
-        declarations[declaration.prop] = declaration.value;
+        // A long list may be wrapped onto more lines.
+        declarations[declaration.prop] = declaration.value.replace(/\s+/g, ' ').trim();
       });
       rules.push(declarations);
     });

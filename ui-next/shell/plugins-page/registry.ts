@@ -1,6 +1,6 @@
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import { onHostCategories } from '../settings/changes';
 import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY, REGISTRY_SETTINGS_CATEGORY } from '../registryDirectory';
 import { channelOf, releaseId, type CatalogPlugin, type RegistryClient, type RegistryRef } from './core/catalog';

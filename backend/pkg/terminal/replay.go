@@ -192,15 +192,6 @@ func (r *replayRing) slices(from uint64, limit int) ([][]byte, uint64) {
 	return parts, at
 }
 
-// bytes is everything that is kept, as one slice.
-func (r *replayRing) bytes() []byte {
-	out := make([]byte, 0, r.kept)
-	for _, chunk := range r.chunks {
-		out = append(out, chunk.data...)
-	}
-	return out
-}
-
 // freeze is a copy of the ring that nothing writes: what a terminal that ended leaves for the page that comes
 // back. It shares the bytes, which never change, and nothing else, so that a size the device applies late to the
 // terminal cannot reach it.
@@ -269,23 +260,4 @@ func (v *replayView) startModes() TerminalModes {
 		skip -= cut
 	}
 	return modes.modes()
-}
-
-// replay copies the bytes out, and reads the modes the first of them was written under.
-func (v *replayView) replay() Replay {
-	data := make([]byte, 0, v.end-v.start)
-	modes := v.front
-	skip := v.skip
-	for _, part := range v.parts {
-		if skip > 0 {
-			cut := min(skip, offset(len(part)))
-			modes.feed(part[:cut])
-			part = part[cut:]
-			skip -= cut
-		}
-		data = append(data, part...)
-	}
-	return Replay{
-		Start: v.start, End: v.end, Data: data, StartSize: v.startSize, StartModes: modes.modes(), Size: v.size, Modes: v.now,
-	}
 }

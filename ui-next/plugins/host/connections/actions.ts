@@ -1,11 +1,12 @@
 import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
-import type { ExtensionBinding } from '../extensionAuthority';
-import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
-import { sameLoad, type PluginEntry } from '../pluginStore';
-import { NO_WINDOWS } from '../windows';
-import type { AskDiscard } from '../useViewNavigation';
+import type { ExtensionBinding } from '../extensions/extensionAuthority';
+import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../context/contributions';
+import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
+import { NO_WINDOWS } from '../window/windows';
+import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from './store';
+import type { ConnectOutcome } from './types';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
 // the store saying "connecting" while it runs and why it failed when it did (`store.ts`); only a connection that is connected is routed to. A page is never left to start the connection it finds stopped: the person has said which one
@@ -78,6 +79,9 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     return { plugin: entry.id, contribution: from.contribution, params: { connection: key } };
   };
 
+  /** A start that failed, said to who pressed: one that a person cancelled says so, and is no error to show. */
+  const notStarted = (outcome: Extract<ConnectOutcome, { readonly status: 'failed' }>): ActionResult => ({ ok: false, reason: outcome.reason, ...(outcome.cancelled === true ? { cancelled: true as const } : {}) });
+
   const answerOf = (result: { readonly status: string; readonly message?: string }): ActionResult => {
     if (result.status === 'refused') {
       return { ok: false, reason: result.message ?? NOT_AVAILABLE };
@@ -143,7 +147,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
 
       // A connection that waits for a person is gone to all the same: its page tells them.
       if (outcome.status === 'failed' && outcome.moved !== true) {
-        return { ok: false, reason: outcome.reason };
+        return notStarted(outcome);
       }
 
       // Apply the change to the latest place in this plugin after the connection starts.
@@ -213,7 +217,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
 
     const outcome = await connections.connect(plugin, key);
     if (outcome.status === 'failed' && outcome.moved !== true) {
-      return { ok: false, reason: outcome.reason, ...(outcome.cancelled === true ? { cancelled: true as const } : {}) };
+      return notStarted(outcome);
     }
 
     const entry = readyEntry(plugin);

@@ -2,12 +2,11 @@
 //
 // A plugin built for the new shell imports its data hooks from here and from nowhere else in this package. The host serves this module to the
 // plugin at run time as one shared instance (`ui-next/plugins/loader`), so a hook here reads the host's QueryClient, its connection readiness
-// store and its Wails runtime. It is its own entry, not a subset served under the main entry's name, so TypeScript rejects any other name at
-// compile time.
+// store and its Wails runtime. It is its own entry, so TypeScript rejects any other name at compile time.
 //
 // Rules (docs/ui-next/slices/n19-plugin-seam.md, section 2.3):
 //   1. A name is added only by a reviewed change to this file AND to the API report (`api/ui-v2.api.md`, `pnpm run api:update`; CI fails on drift).
-//   2. Nothing reachable from here may import the previous UI libraries (`@omniviewdev/base-ui`, `ai-ui`, `editors`), the router or Monaco, in
+//   2. Nothing reachable from here may import a UI library beside the kit (`@omniviewdev/base-ui`, `ai-ui`, `editors`), a router or Monaco, in
 //      source or in declarations: `scripts/check-ui-v2.ts` proves it on the module graph and on `dist/`, and the host's `next` build is checked
 //      the same way (`scripts/ui-flavour.test.mjs`).
 //   3. A breaking change uses a new subpath. Cut over the host and plugin builds together without keeping the old subpath as an alias.
@@ -167,14 +166,13 @@ export type {
 
 // What the plugin's backend publishes about a connection (the server's version and address, the API groups that did not answer; HM3): a read that subscribes and fetches, and never connects.
 // A fact is current, stale (its last value and why it is not fresh) or unavailable (and why): a page says which, never a value it does not have.
-// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResolvedResourceTarget`). The main entry's `useConnectionMetadata(pluginID, connectionID)` is a shipped API that
-// plugins of the previous UI call positionally, so it is not changed: this entry's function is a thin wrapper over it (`./useConnectionMetadata`), one cache and one subscription for both.
+// The call is an options object, like its neighbours' (`useConnectionReadiness`, `useResolvedResourceTarget`). It is one cache and one subscription for every caller.
 export { useConnectionMetadata } from './useConnectionMetadata';
 export type { UseConnectionMetadataOptions } from './useConnectionMetadata';
 export type { ConnectionMetadataState } from '../hooks/connection/useConnectionMetadata';
 export type { ConnectionMetadataEntry, ConnectionMetadataError, ConnectionMetadataSnapshot, ConnectionMetadataValue } from '../connection/metadata';
 
-// The catalog and the resolved target. The records of a collection are read through `useBinding`, below; `useResources` is the main entry's, for the old app.
+// The catalog and the resolved target. The records of a collection are read through `useBinding`, below.
 export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 
@@ -272,7 +270,7 @@ export type {
   BranchCondition, EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus, FieldInfo, HostEvaluation, PathSegment, PathSegmentKind, SchemaAnswer, SchemaConstraint, SchemaFieldType, TypeOverlay,
 } from '../resource/v2/schema';
 
-// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
+// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. Nothing is kept in the query client, nothing is
 // invalidated and no notification is raised. The host obtains any required confirmation and leaves quiet reads out of activity. A rejection holds the host's public problem and nothing else.
 // A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
 export { callAction } from './callAction';

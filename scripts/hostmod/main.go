@@ -1060,7 +1060,7 @@ func listsModule(versionOutput, module string) bool {
 const (
 	// providerFile is the untracked file, under the root of the host, that may hold the variables that name the history provider.
 	providerFile = ".local/history-provider.env"
-	// selfCheckEnv, set to 1, makes the host say whether its build has a history, and end before it starts anything (history_selfcheck.go of the host).
+	// selfCheckEnv, set to 1, makes the host say whether its build has a history, and end before it starts anything (backend/pkg/graphhistory/history_selfcheck.go of the host).
 	selfCheckEnv = "OMNIVIEW_HISTORY_SELF_CHECK"
 	// selfCheckTimeout bounds the run of the self-check, which ends before the host starts anything.
 	selfCheckTimeout = 30 * time.Second

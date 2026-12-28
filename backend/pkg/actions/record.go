@@ -250,7 +250,9 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 			children[i].Presentation.Title = titleVia(children[i].Presentation.Title+" "+visibleText(input.Reference.Address.ID), lent.record)
 		}
 	}
-	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel)
+	// The members of a run of several fixes each name their own finding.
+	origins, _ := ctx.Value(batchOriginsKey{}).([]*access.Origin)
+	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel, origins...)
 	if err != nil {
 		return nil, nil, notBegun(err)
 	}

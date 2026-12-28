@@ -37,6 +37,37 @@ export function configureWorkspaceOutput(config: UserConfig): void {
   config.build = { ...config.build, outDir: output };
 }
 
+/**
+ * The dev server of a project the host's workspace runs: it listens where the workspace leased a port, its HMR socket is on that port, and it reads the workspace's repositories and no other directory. A server that nobody manages
+ * (no `OMNIVIEW_VITE_ALLOWED_ROOTS`) is the project's own to configure.
+ */
+export function configureWorkspaceServer(config: UserConfig): void {
+  const roots = workspaceViteRoots(process.env.OMNIVIEW_VITE_ALLOWED_ROOTS);
+  if (roots === undefined) {
+    return;
+  }
+
+  const port = workspaceVitePort(process.env.OMNIVIEW_VITE_PORT);
+  if (port === undefined) {
+    throw new Error('Managed plugin Vite requires its owned OMNIVIEW_VITE_PORT');
+  }
+
+  const server = config.server ??= {};
+  if (server.port !== undefined && server.port !== port) {
+    throw new Error('Plugin Vite port conflicts with its owned workspace lease');
+  }
+
+  const hmr = typeof server.hmr === 'object' ? server.hmr : {};
+  if (server.hmr === false || (hmr.clientPort ?? port) !== port || (hmr.port ?? port) !== port || (hmr.host ?? '127.0.0.1') !== '127.0.0.1' || (hmr.protocol ?? 'ws') !== 'ws') {
+    throw new Error('Plugin Vite HMR conflicts with its owned loopback endpoint');
+  }
+
+  server.port = port;
+  server.strictPort = true;
+  server.fs = { ...server.fs, strict: true, allow: [...new Set([...(server.fs?.allow ?? [config.root ?? process.cwd()]), ...roots])] };
+  server.hmr = { ...hmr, host: '127.0.0.1', protocol: 'ws', clientPort: port };
+}
+
 /** Explicit feature directories, never a filesystem wildcard or guessed sibling. */
 export function workspaceViteRoots(raw: string | undefined): string[] | undefined {
   if (raw === undefined) {

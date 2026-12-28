@@ -295,6 +295,9 @@ func codeFromType(e *AppError) string {
 	}
 }
 
+// MaxDetail is the longest detail that [ForResource] shows of what a provider says: a longer one is cut to it.
+const MaxDetail = 512
+
 // ForResource normalizes a resource-boundary failure. It never trusts an error's
 // Go concrete type as proof of safe provider fields. Correlation is host-owned.
 //
@@ -368,7 +371,7 @@ func ForResource(err error, requestID string) *AppError {
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}
-		if text, ok := PublicText(detail, 512); ok {
+		if text, ok := PublicText(detail, MaxDetail); ok {
 			out.Detail = text
 		}
 		for _, s := range suggestions {

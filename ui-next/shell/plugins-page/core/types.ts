@@ -1,9 +1,9 @@
 import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // What the Plugins page knows of an installed plugin, and where each fact comes from. The page draws state the host says and nothing it guesses (decision: a fact the host or the page would have to guess is a gap in
-// what the producer says, and is catalogued in docs/ui-next/status/PL1.md, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
+// what the producer says, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
 
-import type { RequiredConnection } from '../../../plugins/host/requirement';
+import type { RequiredConnection } from '../../../plugins/loader/requirement';
 
 /** The members of a person or a group a manifest names. */
 export type InventoryAuthor = { readonly name: string };
@@ -155,8 +155,8 @@ export type StateKind = 'running' | 'starting' | 'stopping' | 'degraded' | 'disa
 export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'error';
 
 /**
- * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4, which docs/ui-next/status/PL1.md anticipated as one more member of this union and one more kind of
- * `StateKind`), the interface that did not load, and a development build that failed.
+ * Why a plugin is not serving: the host's causes (`UnloadCause`, `incompatible` included: a plugin the host refused for its protocol, S4),
+ * the interface that did not load, and a development build that failed.
  */
 export type Cause = 'crashed' | 'reloaded' | 'failed' | 'timeout' | 'incompatible' | 'interface' | 'build' | 'id-refused' | 'interrupted';
 

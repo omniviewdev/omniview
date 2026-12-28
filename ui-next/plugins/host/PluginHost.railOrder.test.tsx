@@ -4,9 +4,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { RailControls } from './railLayout';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { RailControls } from './window/railLayout';
+import { NO_ROUTE } from './pages/route';
 
 // The order of the rail is the host's (`railLayout.ts`): the plugin store tells each entry its place, and the window draws the rail in it, with the plugins the person took off it in the overflow menu, waits for the host's
 // answer before it draws a rail, and says what the person does to the host. What the host keeps is the Go side's (`backend/pkg/plugin/rail`); what the shell does with a rail is `shell/Rail.test.tsx`.

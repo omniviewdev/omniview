@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decodeActionCatalog, decodeActionDescriptor, decodePinnedActionCatalog } from '../../action/catalogJSON';
+import { decodePinnedActionCatalog } from '../../action/catalogJSON';
 import type { HostActionRequest } from '../../action/hostTypes';
 import { assertHostActionRequestBudget, encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import type { ActionRequest } from './domain';
+
+/** The descriptor of a declaration, as the catalog of the host gives it. */
+const descriptorOf = (declared: string) => decodePinnedActionCatalog(`[{"digest":"d","descriptor":${declared}}]`)[0].descriptor;
 
 describe('exact Wails request text', () => {
   it('preserves negative zero through ordinary outer JSON.stringify', () => {
@@ -56,19 +59,19 @@ describe('exact Wails request text', () => {
   });
 
   it('round trips nested catalog bounds without changing the reviewed descriptor or user data', () => {
-    const catalog = String.raw`[{
+    const catalog = String.raw`{
       "id":"resize","label":"Resize","description":"Example: \"minimum\": 1","icon":"",
       "scope":"instance","effect":"write","streaming":false,
       "paramsSchema":{"type":"object","properties":{
         "maximum":{"type":"array","items":{"type":"integer","minimum":9007199254740993,"maximum":18446744073709551615}},
         "reason":{"type":"string","minLength":0}
       }}
-    }]`;
+    }`;
     const request: ActionRequest = {
       route: { connection: 'route' },
       reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
       action: 'resize',
-      expectedDescriptor: decodeActionCatalog(catalog)?.[0],
+      expectedDescriptor: descriptorOf(catalog),
       input: { kind: 'map', value: { minimum: { kind: 'string', value: '9007199254740993' } } },
     };
     expect(request.expectedDescriptor?.description).toBe('Example: "minimum": 1');
@@ -80,18 +83,17 @@ describe('exact Wails request text', () => {
     expect(encoded).toContain('"minimum":9007199254740993,"maximum":18446744073709551615');
     expect(encoded).toContain('"minLength":0');
     expect(JSON.parse(encoded).input).toEqual(request.input);
-    expect(decodeActionCatalog('null')).toBeNull();
   });
 
   it.each([
     ['plugin', ''],
     ['connection', 'route/雪'],
   ] as const)('preserves an exact %s descriptor without inventing identity', (scope, connection) => {
-    const expectedDescriptor = decodeActionCatalog(`[{
+    const expectedDescriptor = descriptorOf(`{
       "id":"rotate","label":"Rotate","description":"","icon":"",
       "scope":"${scope}","effect":"write","streaming":false,
       "paramsSchema":{"type":"object","properties":{"count":{"type":"integer","maximum":18446744073709551615}}}
-    }]`)?.[0];
+    }`);
     const request: HostActionRequest = {
       route: { connection }, action: 'rotate', input: { kind: 'null' }, expectedDescriptor,
     };
@@ -150,7 +152,7 @@ it('keeps a default as the bytes the host sent, so a run is pinned to the declar
   const sent = '{"id":"tune","label":"Tune","description":"","icon":"","scope":"instance","streaming":false,"effect":"write","formState":"read",'
     + '"paramsSchema":{"type":"object","properties":{"ratio":{"type":"number","title":"Ratio","default":1.0},"limit":{"type":"integer","default":1e3},'
     + '"mode":{"type":"string","default":"1.0"},"dry":{"type":"boolean","default":false},"default":{"type":"string"}}}}';
-  const descriptor = decodeActionDescriptor(sent);
+  const descriptor = descriptorOf(sent);
   expect(descriptor.paramsSchema?.properties?.ratio?.default).toBe('1.0');
   expect(descriptor.paramsSchema?.properties?.mode?.default).toBe('"1.0"');
   const encoded = encodeActionRequestJSON({ route: { connection: 'c' }, action: 'tune', input: { kind: 'null' }, expectedDescriptor: descriptor });

@@ -5,10 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { useReportSettled, type Route } from '../../../shell';
-import { routeKey } from '../contributions';
-import type { PageFrames } from '../frameLifetime';
-import { SelectionCleared } from '../pageSelection';
-import { PlaceholderPage } from '../PlaceholderPage';
+import { routeKey } from '../context/contributions';
+import type { PageFrames } from '../pages/frameLifetime';
+import { SelectionCleared } from '../pages/pageSelection';
+import { PlaceholderPage } from '../pages/PlaceholderPage';
 
 // The type a schema page is of, from the plugin's catalog and the target the host resolves for it, and what the page says while it has neither.
 

@@ -11,8 +11,8 @@ import { fakeBackend } from '../../page/columnLayout/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import type { HostRoute } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import type { HostRoute } from './pages/route';
 
 // A plugin with more trees in its sidebar (`SidebarV1.panes`), through the window: an invented plugin whose second tree is its orders, on a page of a connection and on its landing, which is read in none.
 

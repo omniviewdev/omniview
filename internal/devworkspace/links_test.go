@@ -73,18 +73,17 @@ func TestLinkPlanIncludesRuntimeAndEverySelectedPlugin(t *testing.T) {
 		"host/package.json":                                  `{"name":"host","private":true,"packageManager":"pnpm@12.14.0","dependencies":{"react":"19.0.0","react-dom":"19.0.0"}}`,
 		"host/pnpm-workspace.yaml":                           "packages:\n  - packages/*\n",
 		"host/packages/omniviewdev-runtime/package.json":     `{"name":"@omniviewdev/runtime","version":"1.0.0"}`,
-		"host/packages/omniviewdev-providers/package.json":   `{"name":"@omniviewdev/providers","version":"1.0.0"}`,
 		"host/packages/omniviewdev-vite-plugin/package.json": `{"name":"@omniviewdev/vite-plugin","version":"1.0.0"}`,
-		"host/go.mod":                      "module host\n\ngo 1.26.0\n",
-		"one/go.mod":                       "module one\n\ngo 1.26.0\n",
-		"two/go.mod":                       "module two\n\ngo 1.26.0\n",
-		"ui/package.json":                  `{"name":"ui","private":true,"packageManager":"pnpm@12.14.0"}`,
-		"ui/pnpm-workspace.yaml":           "packages:\n  - packages/*\n",
-		"ui/packages/base-ui/package.json": `{"name":"@omniviewdev/base-ui","version":"1.0.0"}`,
-		"ui/packages/ai-ui/package.json":   `{"name":"@omniviewdev/ai-ui","version":"1.0.0"}`,
-		"ui/packages/editors/package.json": `{"name":"@omniviewdev/editors","version":"1.0.0"}`,
-		"one/ui/package.json":              `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
-		"two/ui/package.json":              `{"name":"plugin-two","private":true,"packageManager":"pnpm@12.14.0"}`,
+		"host/go.mod":                                        "module host\n\ngo 1.26.0\n",
+		"one/go.mod":                                         "module one\n\ngo 1.26.0\n",
+		"two/go.mod":                                         "module two\n\ngo 1.26.0\n",
+		"ui/package.json":                                    `{"name":"ui","private":true,"packageManager":"pnpm@12.14.0"}`,
+		"ui/pnpm-workspace.yaml":                             "packages:\n  - packages/*\n",
+		"ui/packages/base-ui/package.json":                   `{"name":"@omniviewdev/base-ui","version":"1.0.0"}`,
+		"ui/packages/ai-ui/package.json":                     `{"name":"@omniviewdev/ai-ui","version":"1.0.0"}`,
+		"ui/packages/editors/package.json":                   `{"name":"@omniviewdev/editors","version":"1.0.0"}`,
+		"one/ui/package.json":                                `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
+		"two/ui/package.json":                                `{"name":"plugin-two","private":true,"packageManager":"pnpm@12.14.0"}`,
 	}
 	for path, content := range files {
 		path = filepath.Join(root, path)
@@ -123,7 +122,6 @@ func TestLinkPlanTargetsTheHostsKit(t *testing.T) {
 		"host/package.json":                                  `{"name":"host","private":true,"packageManager":"pnpm@12.14.0"}`,
 		"host/pnpm-workspace.yaml":                           "packages:\n  - packages/*\n",
 		"host/packages/omniviewdev-runtime/package.json":     `{"name":"@omniviewdev/runtime","version":"1.0.0"}`,
-		"host/packages/omniviewdev-providers/package.json":   `{"name":"@omniviewdev/providers","version":"1.0.0"}`,
 		"host/packages/omniviewdev-vite-plugin/package.json": `{"name":"@omniviewdev/vite-plugin","version":"1.0.0"}`,
 		"host/packages/kit/package.json":                     `{"name":"@omniviewdev/kit","version":"1.0.0","private":true}`,
 		"one/ui/package.json":                                `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
@@ -385,7 +383,7 @@ func TestLinkEvidenceReturnsJournalValuesAndRejectsChangedState(t *testing.T) {
 	path := filepath.Join(host, "package.json")
 	original := []byte(`{"name":"fixture","private":true,"packageManager":"pnpm@12.14.0","dependencies":{"react":"19.0.0","react-dom":"19.0.0"}}`)
 	require.NoError(t, os.WriteFile(path, original, 0600))
-	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
+	for _, name := range []string{"runtime", "vite-plugin"} {
 		target := filepath.Join(host, "packages", "omniviewdev-"+name, "package.json")
 		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0700))
 		require.NoError(t, os.WriteFile(target, []byte(`{"name":"@omniviewdev/`+name+`","version":"1.0.0"}`), 0600))

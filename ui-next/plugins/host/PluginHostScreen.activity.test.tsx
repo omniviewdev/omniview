@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../shell/panel/activity';
-import { activityConditions } from './conditions';
+import { activityConditions } from './panel/conditions';
 import { PluginHostScreen } from './PluginHostScreen';
 
 // What the screen's tap hands the feed of the Problems and Operations tools (`ActivityTap`): the records the runtime's activity provider holds AND its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -60,7 +60,7 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
   Events: { On: () => () => undefined },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+  // oxlint-disable-next-line conventions/naming-convention -- the runtime names its browser call `OpenURL`
   Browser: { OpenURL: vi.fn() },
 }));
 
@@ -68,7 +68,7 @@ const stopRun = vi.hoisted(() => vi.fn(async (_id: string, _question?: string): 
 const askStop = vi.hoisted(() => vi.fn(async (_id: string) => ({ id: 'q-1' })));
 vi.mock('../../../packages/omniviewdev-runtime/src/activity/client', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), askStop, stopRun }));
 
-vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
+vi.mock('./window/useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: { readonly activity?: ActivityFeed | undefined }) => {

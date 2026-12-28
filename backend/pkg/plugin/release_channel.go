@@ -19,7 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
 
@@ -59,37 +58,12 @@ func (pm *pluginManager) GetPluginReleaseState(pluginID string) (PluginReleaseSt
 	return PluginReleaseState{EffectiveChannel: pm.effectiveReleaseChannel(pluginID), Explicit: explicit, Channels: channels}, nil
 }
 
-func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error) {
-	if channel != releasechannel.Stable && !releasechannel.IsFeature(channel) {
-		return nil, errors.New("invalid channel")
-	}
-	pm.syncRegistryURL()
-	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
-	return pm.markUnfit(pluginID, versions), err
-}
-
 func validChannelVersion(channel, version string) bool {
 	if channel == releasechannel.Stable {
 		prerelease := semver.Prerelease("v" + strings.TrimPrefix(version, "v"))
 		return !strings.HasPrefix(prerelease, "-feature-")
 	}
 	return releasechannel.IsFeature(channel) && releasechannel.ValidVersion(channel, version)
-}
-
-func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
-	return pm.installPluginChannelVersion(pluginID, channel, version, true, keycustody.Person{})
-}
-
-func (pm *pluginManager) installPluginChannelVersion(
-	pluginID, channel, version string, allowPrivate bool, person keycustody.Person,
-) (*config.PluginMeta, error) {
-	if !validChannelVersion(channel, version) {
-		return nil, errors.New("invalid channel or version")
-	}
-	installMu := pm.installOpsLock(pluginID)
-	installMu.Lock()
-	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate, person)
 }
 
 type hostChannelCandidate struct {

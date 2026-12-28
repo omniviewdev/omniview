@@ -1,4 +1,4 @@
-import { Browser, type Call } from '@omniviewdev/runtime/runtime';
+import type { Call } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,13 +8,13 @@ import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from '
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { category, setting } from '../../shell/settings/model/testing';
-import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { ExtensionAuthority, ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
-import type { PluginStore } from './pluginStore';
-import type { PortForwardNetwork } from './portForward';
-import type { RailControls } from './railLayout';
-import type { WindowScopes } from './windowScopes';
+import type { PluginStore } from '../loader/pluginStore';
+import type { PortForwardNetwork } from './panel/portForward';
+import type { RailControls } from './window/railLayout';
+import type { WindowScopes } from './window/windowScopes';
 
 // What the screen of contributed pages gives the Terminal tool for a reload (#693 step 4): the terminal channels of the page, with the capabilities its window kept, read beside its session and its notifications; and a way to
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
@@ -62,7 +62,7 @@ const world = vi.hoisted(() => {
 });
 
 // Whether the tabs come back is not what these tests are about, and it is a question of the same host call: it is answered here, and has its own tests (`restoreSession.test.ts`).
-vi.mock('./restoreSession', () => ({ readRestoreSession: async () => Promise.resolve(true) }));
+vi.mock('./window/restoreSession', () => ({ readRestoreSession: async () => Promise.resolve(true) }));
 
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -107,20 +107,18 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
     },
     Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
     Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
-    Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
   };
 });
 
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
 
-vi.mock('./useInstalledPlugins', () => {
+vi.mock('./window/useInstalledPlugins', () => {
   const roleOwners = [] as const;
   return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
 });
 
-vi.mock('./ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
+vi.mock('./extensions/ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
@@ -139,7 +137,6 @@ beforeEach(() => {
   vi.mocked(localRestartTarget).mockReset();
   vi.mocked(loadAppTerminalChannels).mockReset();
   vi.mocked(loadAppTerminalChannels).mockReturnValue(channels);
-  vi.mocked(Browser.OpenURL).mockReset();
   world.openExternal.mockReset();
   world.start.mockReset();
   world.close.mockReset();
@@ -151,7 +148,6 @@ beforeEach(() => {
   world.settings.mockReset();
   world.openSettings.mockReset();
   world.settings.mockResolvedValue({ categories: {} });
-  vi.mocked(Browser.OpenURL).mockResolvedValue(undefined);
   world.openExternal.mockResolvedValue(undefined);
   world.railRead.mockReset();
   world.railMove.mockReset();
@@ -424,7 +420,6 @@ describe('the way the screen gives the Terminal tool to open an address outside 
     await open?.('http://localhost:3000');
     expect(world.openExternal).toHaveBeenCalledTimes(2);
     expect(world.openExternal).toHaveBeenLastCalledWith('http://localhost:3000');
-    expect(Browser.OpenURL).not.toHaveBeenCalled();
   });
 
   it('lets the host\'s refusal through, for the Terminal tool to warn of: the screen swallows nothing and says nothing itself', async () => {
@@ -436,7 +431,6 @@ describe('the way the screen gives the Terminal tool to open an address outside 
     });
     await expect(drawn()?.terminals?.openExternal?.('https://example.com/a;b')).rejects.toBe(refused);
     expect(console.warn).not.toHaveBeenCalled();
-    expect(Browser.OpenURL).not.toHaveBeenCalled();
   });
 });
 

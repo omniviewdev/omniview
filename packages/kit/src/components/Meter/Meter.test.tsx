@@ -335,7 +335,7 @@ describe('the Meter stylesheet', () => {
   it('draws a usage above zero at least one pixel long, and outlines the empty track where its colour would read as full', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({ 'min-inline-size': '1px' });
     // `declarationsOf` splits a selector at its commas, so the rule with `:is(a, b)` is read as text.
-    expect(css).toMatch(/\[data-ov-theme='high-contrast-light'\]\)\) \.root:not\(\[data-ov-end='none'\]\) > \.track > \.rail \{\s*background-color: transparent;\s*box-shadow: inset 0 0 0 1px var\(--ov-progress-track\);/);
+    expect(css).toMatch(/\[data-ov-theme='high-contrast-light'\]\)\)\s+\.root:not\(\[data-ov-end='none'\]\)\s+>\s+\.track\s+>\s+\.rail\s+\{\s*background-color:\s+transparent;\s*box-shadow:\s+inset\s+0\s+0\s+0\s+1px\s+var\(--ov-progress-track\);/);
   });
 
   it('writes only into the component layer', () => {

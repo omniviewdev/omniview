@@ -166,7 +166,7 @@ func workspaceOwnershipError(err error, w Workspace) *devcontract.Error {
 // Directory creation is exclusive; a collision cannot reuse a foreign location.
 func producerPreservationCommands(executable string, w Workspace, conflict *devoutputs.Conflict) ([][]string, error) {
 	switch conflict.Producer {
-	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, modulesProducer, ownershipViteCache, ownershipViteLoaderCache, typescriptCacheProducer:
+	case devoutputs.Bindings, devoutputs.Distribution, devoutputs.Shims, devoutputs.YAMLWorker, modulesProducer, ownershipViteCache, ownershipViteLoaderCache, typescriptCacheProducer:
 		destination := conflict.PreservedAt
 		var commands [][]string
 		if destination == "" {

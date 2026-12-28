@@ -6,13 +6,13 @@ import type { LoadedSession } from '../../shell/session';
 import { createPanelStore, type PaletteStore, type TabsStore } from '../../shell';
 import type { ContextV1, ListPageV1, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
-import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './prefetch';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './pages/prefetch';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // Prefetch on intent, through the real window (`prefetch.tsx` is tested on its own): a person who rests the pointer on a sidebar entry or on a link, or highlights a row of the palette, is about to open a page, and the window
 // mounts that page's own `usePrefetch` for as long as the intent lasts and a moment after. What is under test is what the window decides: which route an intent names, when a page may be warmed at all, and when a warm-up goes.

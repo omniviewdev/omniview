@@ -2,7 +2,7 @@
 // dropped control a failure, the plan that packs EVERY unit into the fewest shards at run time (a plan of no shard is an error), the runner of a shard (a unit that drifts from its seconds is a warning, never a failure),
 // what each shard reports it ran, the verification of the whole run, and the contract of the workflow that fans the shards out (.github/workflows/ui-next-kit-probes.yml), including the job named `Kit probes`.
 //
-// Every "negative control" below feeds a check the mistake it exists for and asserts the check names it; each was also seen to go red with its check taken out (docs/ui-next/status/N24-K1.md, N25.md).
+// Every "negative control" below feeds a check the mistake it exists for and asserts the check names it; each was also seen to go red with its check taken out (docs/ui-next/status/N24-K1.md).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -994,7 +994,7 @@ test('negative control: the check fails, on the command, when a control or a pro
   const lacking = treeOfTheUnits();
   const text = readFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), 'utf8');
   assert.ok(text.includes("'secret-attribute'"));
-  writeFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), text.replace(", 'secret-attribute'", ''));
+  writeFileSync(path.join(lacking, UNITS_DIRECTORY, 'form.mjs'), text.replace(/,\s*'secret-attribute'/, ''));
   const missingControl = cli(lacking, ['check']);
   assert.equal(missingControl.status, 1);
   assert.match(missingControl.stderr, /the control "secret-attribute" of packages\/kit\/probes\/form-probe\.mjs is in scripts\/ci\/probe-units\.manifest\.json and no unit runs it/);

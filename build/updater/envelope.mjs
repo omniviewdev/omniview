@@ -29,7 +29,7 @@ export function parseBuildOverrides(raw, channel) {
   if (!overrides || Array.isArray(overrides) || typeof overrides !== 'object') throw new Error('invalid build overrides');
   for (const [component, ref] of Object.entries(overrides)) {
     if (!/^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(channel) ||
-        (component !== 'sdk' && (component !== 'ui' || channel === 'feature-ui-next')) ||
+        component !== 'sdk' ||
         !ref || Object.keys(ref).length !== 2 ||
         typeof ref.branch !== 'string' || !/^feature\/[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(ref.branch) ||
         typeof ref.sha !== 'string' || !/^[a-f0-9]{40}$/.test(ref.sha)) {

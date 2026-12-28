@@ -3,7 +3,7 @@ import type { NoticesStore } from '../../shell';
 import { useHostBarItem, type HostBarSpec } from '../../plugins/host/placements/hostItems';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
-import { percentOf } from './words';
+import { channelName, percentOf, restartLabel } from './words';
 
 // Loaded when it is first opened: it is not part of a window's first frame.
 const UpdatesDialog = lazy(async () => ({ default: (await import('./UpdatesDialog')).UpdatesDialog }));
@@ -15,8 +15,9 @@ function useStatusItem(updates: Updates): void {
   // A download that failed by itself leaves the update there to be taken.
   const offered = state === 'available' || (state === 'error' && status?.availableVersion !== '');
   const percent = percentOf(progress);
-  const downloading = percent === 'indeterminate' ? 'Downloading update' : `Downloading update ${percent}%`;
-  const word = updating ? 'Updating plugins' : offered ? 'Update available' : state === 'ready' ? 'Restart to update' : state === 'downloading' ? downloading : undefined;
+  const what = status === undefined || status.switchTarget === '' ? 'update' : channelName(status.switchTarget);
+  const downloading = percent === 'indeterminate' ? `Downloading ${what}` : `Downloading ${what} ${percent}%`;
+  const word = updating ? 'Updating plugins' : offered ? 'Update available' : status?.state === 'ready' ? restartLabel(status) : state === 'downloading' ? downloading : undefined;
   const spec = useMemo((): HostBarSpec | undefined => (word === undefined ? undefined : {
     id: 'host/updates',
     point: 'status-bar',

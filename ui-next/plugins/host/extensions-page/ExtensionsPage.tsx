@@ -7,11 +7,11 @@ import { HOST_SCOPES, useHostColumns, type HostColumns } from '../../../page/col
 import type { TabsStore } from '../../../shell';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../hostPages';
 import type { ConnectionsStore } from '../connections';
-import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionSettingsContext';
-import type { ExtensionAuthority, ExtensionState } from '../extensionAuthority';
-import type { SlotSwitch } from '../slotSwitch';
-import { STATE_ROLE, STATE_WORD, STATES } from '../extensionWords';
+import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
+import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
+import type { ExtensionAuthority, ExtensionState } from '../extensions/extensionAuthority';
+import type { SlotSwitch } from '../extensions/slotSwitch';
+import { STATE_ROLE, STATE_WORD, STATES } from '../extensions/extensionWords';
 import { holdsOf, loadOf, type ExtensionsRow } from './model';
 import styles from './ExtensionsPage.module.css';
 import { createExtensionsStore, type ExtensionsStore } from './store';

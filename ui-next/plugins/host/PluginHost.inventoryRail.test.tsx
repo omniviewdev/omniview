@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme, listedPlugin, startedOn } from '../testing';
-import { describePlugins, type InstalledPlugin } from './inventory';
+import { describePlugins, type InstalledPlugin } from './window/inventory';
 import { PluginHost } from './PluginHost';
-import { MAX_CONCURRENT_LOADS, PluginStore } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { MAX_CONCURRENT_LOADS, PluginStore } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // The rail over the inventory the real host sends: `PluginManager.ListPlugins` entries (`listedPlugin`), read by `describePlugins` and loaded by the real store. The manifest's list (`metadata.capabilities`) says which plugins have an interface; the entry's
 // top-level `capabilities` is what the process detected, and never holds `ui`. A plugin with an interface that runs must be on the rail, a backend with nothing to draw must not be, and an interface that failed to load keeps its entry and its badge.

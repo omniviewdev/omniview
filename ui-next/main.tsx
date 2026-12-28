@@ -111,7 +111,7 @@ function Screen() {
   }
 
   if (screen === 'tooltip-stress') {
-    // The tooltip's stress page (docs/ui-next/status/1a.4d.md): `n` triggers, with a tip each unless `mode=plain`.
+    // The tooltip's stress page: `n` triggers, with a tip each unless `mode=plain`.
     return (
       <ThemeProvider>
         <TooltipStress count={Number(params.get('n') ?? '1000')} withTips={params.get('mode') !== 'plain'} />

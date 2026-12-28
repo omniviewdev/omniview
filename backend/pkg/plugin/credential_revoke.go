@@ -1659,7 +1659,7 @@ func (t *leaseTally) merge(other leaseTally) {
 	t.until = later(t.until, other.until)
 }
 
-// unconfirmed says what the erase of the store takes with it that the journal that records it is in (CredentialRecords.reset). The first tally
+// unconfirmed says what the erase of the store takes with it that the journal that records it is in (CredentialRecords.resetReading). The first tally
 // is the leases that the host owes a revocation of and could not confirm revoked: the ones that the engine still owes, and those that the cache
 // has not told the engine of yet. The second is the leases that the engine has given up on, or that the issuer states that it cannot revoke,
 // and whose record is owed: no duty is lost with them, since nobody was to revoke them, and the reset says them apart.

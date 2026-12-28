@@ -59,7 +59,7 @@ type Controller interface {
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
 	// ServiceShutdown cleans up resources during application shutdown.
 	ServiceShutdown() error
-	SetReferenceAdmitter(resource.ReferenceAdmitter)
+	SetReferenceAdmitter(admit resource.ReferenceAdmitter, current func(admitted context.Context) error)
 
 	// GetSupportedPortForwardTargets returns the supported targets for port forwarding
 	GetSupportedPortForwardTargets(pluginID string) ([]string, error)
@@ -138,6 +138,8 @@ type controller struct {
 	settingsProvider  pkgsettings.Provider
 	resourceClient    resource.ConnectionReader
 	referenceAdmitter resource.ReferenceAdmitter
+	// referenceCurrent says whether what admitted a reference is still there.
+	referenceCurrent func(admitted context.Context) error
 
 	mu           sync.RWMutex
 	clients      map[string]Provider
@@ -153,8 +155,8 @@ type controller struct {
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
-func (c *controller) SetReferenceAdmitter(admit resource.ReferenceAdmitter) {
-	c.referenceAdmitter = admit
+func (c *controller) SetReferenceAdmitter(admit resource.ReferenceAdmitter, current func(admitted context.Context) error) {
+	c.referenceAdmitter, c.referenceCurrent = admit, current
 }
 
 // ServiceStartup initialises the controller during application startup.
@@ -587,7 +589,7 @@ func (c *controller) startForward(
 	ctx, opts, err := c.admitted(ctx, pluginID, connectionID, opts)
 	if err != nil {
 		if attempt != nil && apperror.ForResource(err, "").Code == "RESET_REQUIRED" {
-			err = resourcev2.NewError("RESET_REQUIRED", "The connection is changing. Try again.")
+			err = connectionChanging()
 		}
 		return nil, err
 	}
@@ -630,6 +632,11 @@ func (c *controller) startForward(
 		return nil, err
 	}
 
+	// Asked once the provider is known: a plugin that starts again after this is another provider, which file sees.
+	if _, named := resource.AdmittedReferenceOf(ctx); named && c.referenceCurrent(ctx) != nil {
+		return nil, connectionChanging()
+	}
+
 	c.logger.Infow(ctx, "StartResourcePortForwardingSession: dispatching to plugin",
 		"pluginID", pluginID,
 	)
@@ -667,6 +674,11 @@ func (c *controller) startForward(
 	c.tell(PortForwardSessionCreated, session)
 
 	return session, nil
+}
+
+// connectionChanging is a start that met a plugin that starts again, or a connection that goes elsewhere.
+func connectionChanging() error {
+	return resourcev2.NewError("RESET_REQUIRED", "The connection is changing. Try again.")
 }
 
 // admitted is ctx with what the resource that is forwarded was admitted for, where the start names one by its reference, and the options with the reference as admitted.

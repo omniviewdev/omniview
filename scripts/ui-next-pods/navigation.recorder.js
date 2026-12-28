@@ -1,4 +1,4 @@
-// Dev tool, never part of the product (docs/ui-next/status/FLK.md; navigation.mjs analyses what this records). Plain browser JavaScript that defines `window.__flk`:
+// Dev tool, never part of the product (navigation.mjs analyses what this records). Plain browser JavaScript that defines `window.__flk`:
 // it is added to a page as a script (`page.addInitScript`, `page.evaluate`) or embedded in an in-page script (`navigation.wkperf.js`), so it names nothing outside the page and imports nothing.
 //
 // What it records, on the page's own clock (`performance.now()`):

@@ -53,7 +53,7 @@ function instrument() {
   // HTML elements only: the inside of an SVG is content (the busy button swaps its glyph after a second), not layout. The examples of the
   // tables (any example that holds a <table>) are left out too: their virtualizer corrects the height of its spacer rows (an estimate against measured rows) after
   // the first frame, whatever the fonts do, and their mono cells swap JetBrains Mono, which the page does not preload (1 to 2 px, CLS 0 in
-  // Chromium): both belong to the table steps (see docs/ui-next/status/1a.4d.md), not to the fonts of the frame.
+  // Chromium): both belong to the table steps, not to the fonts of the frame.
   const rects = () => {
     const out = new Map();
     for (const element of document.querySelectorAll('#root *')) {

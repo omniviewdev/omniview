@@ -285,7 +285,7 @@ test('a page that says what kubectl says agrees', () => {
   assert.deepEqual(problemsOf(SETTLED), []);
 });
 
-// Each control below is one fault seeded into a page that otherwise agrees, and it must be caught by the rule it is named for (AGENTS 28; the mutants of status/HM3c.md remove each rule in turn).
+// Each control below is one fault seeded into a page that otherwise agrees, and it must be caught by the rule it is named for (AGENTS 28).
 
 test('control total: a Total that is not kubectl\'s count is reported by the total rule alone', () => {
   const problems = problemsOf(seeded((dom) => (row(dom, 'workloads', 'Pods')[2] = '24')));

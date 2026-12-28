@@ -58,8 +58,8 @@ A person binds both through the same credential service, and is asked for the sa
 - `backend/pkg/plugin/exec/controller.go`: exec stop closes its provider. An aggregate backend must not automatically close every dispensed capability again.
 - SDK registration binds utility consumers to resource connection context. A direct provider map does not reproduce that binding by itself.
 - `ui-next/plugins/loader/importBundle.ts`: an installed bundle and a development one load through SystemJS, separate from backend execution.
-- `ui-next/plugins/host/pluginStore.ts`: reads the installed plugins, loads their interfaces and keeps their contributions; validation and ordering must remain shared.
-- `main.go`, `plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
+- `ui-next/plugins/loader/pluginStore.ts`: reads the installed plugins, loads their interfaces and keeps their contributions; validation and ordering must remain shared.
+- `main.go`, `backend/pkg/plugin/plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
 
 ## Code organization
 

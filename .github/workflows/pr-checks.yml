@@ -335,7 +335,7 @@ jobs:
         run: node scripts/vitest-failures.mjs "Runtime contract=$RUNNER_TEMP/vitest-runtime.json"
 
   # Produce one exact set of packages for the build and every test shard. The
-  # editor chunks and regenerated plugin shims are required even in jsdom.
+  # editor chunks are required even in jsdom.
   ui-packages:
     name: UI workspace packages
     needs: changes
@@ -380,7 +380,7 @@ jobs:
       - name: Build the workspace packages
         run: |
           task packages
-          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist packages/omniviewdev-vite-plugin/shims
+          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist
       - uses: actions/upload-artifact@v4
         with:
           name: ui-workspace
@@ -420,6 +420,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The format check compares with the base of the pull request (scripts/ci/format-check.mjs).
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -452,7 +455,7 @@ jobs:
 
       # The build, and the guards that read its output.
       - name: Test shared view lint rules
-        run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
+        run: node --test packages/omniviewdev-vite-plugin/oxlint/*.test.mjs scripts/ui-audit/*.test.mjs
 
       # Windows paths are written into the inputs, so this holds the Vite plugin to them on Linux.
       - name: Test the Vite plugin's path comparisons
@@ -486,15 +489,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: task check:ui-typecheck
 
-      # Only file-local checks can reuse results across commits. Typed Oxlint runs in full.
-      - name: Restore UI syntax lint cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache@v4
-        with:
-          path: node_modules/.cache/ui-lint
-          key: ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ui-lint-${{ hashFiles('pnpm-lock.yaml', '*eslint*.cjs', '.oxlintrc.json', 'scripts/lint-compat.mjs', 'packages/*/eslint/**', 'packages/kit/stylelint.config.mjs', 'packages/kit/tokens/**') }}-
       - name: Lint
         if: ${{ !cancelled() }}
         run: task check:ui-lint

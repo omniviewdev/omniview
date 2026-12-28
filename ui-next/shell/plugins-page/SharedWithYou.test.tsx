@@ -4,10 +4,10 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTabsStore } from '../../shell';
-import { createContributions } from '../../plugins/host/contributions';
+import { createContributions } from '../../plugins/host/context/contributions';
 import { registerHostPage } from '../../plugins/host/hostPages';
-import { openExternal } from '../../plugins/host/openExternal';
-import { Published } from '../../plugins/host/published';
+import { openExternal } from '../openExternal';
+import { Published } from '../../plugins/host/context/published';
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
@@ -19,7 +19,7 @@ import type { InventoryEntry } from './core/types';
 import { createPluginsPage, PLUGINS_ROUTE } from './PluginsPage';
 import { watchRegistryCache } from './registry';
 
-vi.mock('../../plugins/host/openExternal', () => ({ openExternal: vi.fn(async () => undefined) }));
+vi.mock('../openExternal', () => ({ openExternal: vi.fn(async () => undefined) }));
 
 const PUBLIC: ConfiguredRegistry = { id: 'registry', name: 'Omniview', url: 'https://mkt.example', publicKey: '', hasToken: false, builtin: true, source: 'public' };
 const SHARED: ConfiguredRegistry = { id: 'shared', name: 'Shared with you', url: 'https://mkt.example/v1/shared', publicKey: '', hasToken: true, builtin: false, source: 'shared-1' };

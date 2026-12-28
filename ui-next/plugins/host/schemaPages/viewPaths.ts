@@ -1,6 +1,6 @@
 import type { FieldPath } from '@omniviewdev/runtime/ui/v2';
 import { useEffect } from 'react';
-import { noteViewPaths } from '../viewPathNotes';
+import { noteViewPaths } from '../../../shell/plugins-page/viewPathNotes';
 import { lacksPath } from './typeSchema';
 import type { View } from './view/view';
 

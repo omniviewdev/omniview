@@ -49,8 +49,6 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.InstallFromPathPrompt(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
-	_, err = wrapper.InstallInDevMode(ctx)
-	require.ErrorIs(t, err, errLocalInstallOnly)
 	_, err = wrapper.PickNewLocalPlugin(ctx)
 	require.ErrorIs(t, err, errLocalInstallOnly)
 	require.ErrorIs(t, wrapper.InstallNewLocalPlugin(ctx, "token"), errLocalInstallOnly)
@@ -60,8 +58,8 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 	}
 }
 
-// The old UI's build tells no caller apart, and a window's page names no path there either: its page uses the host's dialog.
-func TestAWindowCannotNameAPathToInstallInTheOldBuild(t *testing.T) {
+// A host that tells no caller apart lets no page name a path either: a page uses the host's dialog.
+func TestAWindowCannotNameAPathToInstallWhereNoCallerIsTold(t *testing.T) {
 	var wrapper ServiceWrapper
 	_, err := wrapper.InstallPluginFromPath(t.Context(), "path")
 	require.ErrorIs(t, err, errPathInstall)

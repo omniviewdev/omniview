@@ -3,8 +3,8 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import { useEffect, useEffectEvent } from 'react';
 import { developmentDocument, observeDocument } from '../packages/omniviewdev-runtime/src/documentObservation';
 import { sweepSessions } from '../packages/omniviewdev-runtime/src/signals/ids';
-import type { PluginStore } from './plugins/host/pluginStore';
-import type { Inventory } from './plugins/host/useInstalledPlugins';
+import type { PluginStore } from './plugins/loader/pluginStore';
+import type { Inventory } from './plugins/host/window/useInstalledPlugins';
 
 type Props = { role: 'workspace'; store: PluginStore; inventory: Inventory['state'] } | { role: 'report' | 'settings' };
 

@@ -1,6 +1,6 @@
 import { createElement, Profiler, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 
-// A named mark on the profiler's timeline, for the host's own stages (docs/ui-next/status/FLK.md: the page hold, the settle, the prefetch, the wiring). `OMNIVIEW_WKPERF_BUILD` is a build-time constant
+// A named mark on the profiler's timeline, for the host's own stages (the page hold, the settle, the prefetch, the wiring). `OMNIVIEW_WKPERF_BUILD` is a build-time constant
 // (vite.config.ts): true only in the profiling build (`task build:wkperf`). In every other build the condition is a constant `false`, the body is dead code and the bundle holds no probe name; where a call survives it is a call of an empty function.
 // Host only: no plugin calls it, and no shared module exports it.
 declare const OMNIVIEW_WKPERF_BUILD: boolean;

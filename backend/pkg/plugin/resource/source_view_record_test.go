@@ -96,7 +96,7 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 				require.Equal(t, "complete", wholeRow.Record.Coverage.Kind)
 
 				// The rows that the session holds are never cut to what a reader takes: they are what the host reads back from it, and what a reader that opens later is told.
-				held, err := materializeSourceRecord(rig.sessionOf(narrow).members[narrowRow.AddressKey])
+				held, err := materializeSourceRecord(rig.sessionOf(narrow).members[narrowRow.AddressKey], nil)
 				require.NoError(t, err)
 				require.Equal(t, "kept", held.Body.Map["outside"].String)
 				require.Equal(t, "complete", held.Coverage.Kind)

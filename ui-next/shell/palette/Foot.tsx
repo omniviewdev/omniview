@@ -3,7 +3,7 @@ import type { PaletteState } from '../core/palette';
 import styles from './Palette.module.css';
 
 // The footer (ch16 S70, A5): one muted line of the real keys of the active row, drawn as keycaps by the kit's `KeyHint`, which writes each chord for the platform and says its keys in words.
-// The owner ruled keycaps on 2026-12-19 (`docs/ui-next/status/KEYCAP.md`), where the mock still says plain text (ch 15:313). A key that is not valid for the row is not shown; a command shows
+// The owner ruled keycaps on 2026-12-19, where the mock still says plain text (ch 15:313). A key that is not valid for the row is not shown; a command shows
 // `Enter Run`; a row that cannot be used shows its reason in place of keys. What the last refusal said takes the line until the next change, because a live region alone leaves a sighted user with nothing.
 
 type FootProps = { readonly state: PaletteState };

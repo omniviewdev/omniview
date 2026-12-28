@@ -1,10 +1,10 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PluginSource } from '../../../plugins/host/contributions';
-import { readUnloaded, type EventSource } from '../../../plugins/host/lifecycle';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../../plugins/host/rail';
+import type { PluginSource } from '../../../plugins/host/context/contributions';
+import { readUnloaded, type EventSource } from '../../../plugins/loader/lifecycle';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
+import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../pluginRail';
 import { actionsOf, type Actions, type Availability } from './availability';
 import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';

@@ -2,7 +2,7 @@
 //   opaque     a translucent theme colour paints its audited opaque mix when the material is opaque (renderThemeRule's runtime path).
 //   one-surface  a DataTable's sticky header and pinned cell, scrolled over content, render the colour of an ordinary cell: in all nine themes,
 //              at content opacity 100 and 40, on the opaque and the in-page material (where the backdrop is known and the cover is exact);
-//              a coloured marker in the cells that pass under them never shows (docs/ui-next/status/ux-table-surfaces.md). The region is scrolled
+//              a coloured marker in the cells that pass under them never shows. The region is scrolled
 //              by its own scroll position and read at once, with no `data-ov-scrolled`: the first frame, before React can have committed it.
 //   glass      the same, on the glass material, where the backdrop is the desktop: reported, not asserted (black and white stand in for the
 //              desktop, content and chrome opacity 40), since no paint of a sticky cell can match an unknown backdrop. Here alone the header is clear

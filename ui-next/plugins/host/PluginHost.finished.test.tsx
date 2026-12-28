@@ -5,8 +5,8 @@ import { PANEL_HOST, type TerminalsOptions } from '../../shell';
 import { fakeEngineLoader, fakeTerminalFeed, type FakeTerminalFeed } from '../../shell/panel/terminal/testing';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // THE FINISHED-COMMAND NOTICE THROUGH THE REAL WINDOW (issue #694 step 6): a command that ran long in a terminal that is not in front is a toast of the window's own notices, and its Show brings that terminal forward. The emulator
 // is a fake and the feeds are fakes; the host, the shell, the panel and the toasts are the real ones.

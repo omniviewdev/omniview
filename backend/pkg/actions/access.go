@@ -477,9 +477,22 @@ func (h *Hub) CheckProviderAccess(ctx context.Context, pluginID string, request 
 // batch, counted, so that no part of a batch runs on a credential the provider says cannot do it. unknown, a failed
 // call, a plugin that states no trait and a pass that ran out of time run on, as a single run does.
 func (h *Hub) checkBulkProviderAccess(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) error {
+	denied, err := h.deniedChildren(ctx, pluginID, requests, pin)
+	if err != nil || len(denied) == 0 {
+		return err
+	}
+	return providerDeniedError{
+		error:  resourcev2.NewError(actionForbiddenCode, fmt.Sprintf("The provider does not allow this action for %d of %d selected targets.", len(denied), len(requests))),
+		denial: apperror.ProviderAccessDenial{Reason: "", Denied: len(denied), Targets: len(requests)},
+	}
+}
+
+// deniedChildren are the places among requests, which run one action, of those that the provider says may not run it.
+// The pass is that of [Hub.checkBulkProviderAccess].
+func (h *Hub) deniedChildren(ctx context.Context, pluginID string, requests []resourcev2.ActionRequest, pin ActionObservation) ([]int, error) {
 	d := requests[0].ExpectedDescriptor
 	if d == nil || d.Availability == nil || d.Availability.Provider == nil {
-		return nil
+		return nil, nil
 	}
 	// The one bound of the pass starts here, before the catalog is read, and ends with the window and the host's consent lifetime.
 	pass, cancel := context.WithTimeout(ctx, h.bulkAccessDeadline)
@@ -494,29 +507,26 @@ func (h *Hub) checkBulkProviderAccess(ctx context.Context, pluginID string, requ
 	session, err := h.openAccessWithin(pass, pluginID, first, &pin.key.stamp)
 	if err != nil {
 		if ctx.Err() == nil && h.consentLifetime.Err() == nil && pass.Err() != nil {
-			return nil // The pass ran out of time before it began: unknown for every child.
+			return nil, nil // The pass ran out of time before it began: unknown for every child.
 		}
-		return err
+		return nil, err
 	}
 	defer session.cleanup()
 	denied, err := h.askEachChild(ctx, pass, pluginID, session, requests)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if denied == 0 || !session.holds(ctx) {
+	if len(denied) == 0 || !session.holds(ctx) {
 		// No denial, or the source changed during the pass: nothing is refused on an answer about a source that no longer holds.
-		return nil
+		return nil, nil
 	}
-	return providerDeniedError{
-		error:  resourcev2.NewError(actionForbiddenCode, fmt.Sprintf("The provider does not allow this action for %d of %d selected targets.", denied, len(requests))),
-		denial: apperror.ProviderAccessDenial{Reason: "", Denied: denied, Targets: len(requests)},
-	}
+	return denied, nil
 }
 
-// askEachChild asks the provider about each child of a batch, in order, and counts the denials. A call that ran out of the pass's time ends
+// askEachChild asks the provider about each child of a batch, in order, and keeps the places of those denied. A call that ran out of the pass's time ends
 // the pass: the children not asked are unknown. A caller or a consent that ended is an error, as for any other wait.
-func (h *Hub) askEachChild(ctx, pass context.Context, pluginID string, session accessSession, requests []resourcev2.ActionRequest) (int, error) {
-	denied := 0
+func (h *Hub) askEachChild(ctx, pass context.Context, pluginID string, session accessSession, requests []resourcev2.ActionRequest) ([]int, error) {
+	var denied []int
 	for i := range requests {
 		if !session.holds(pass) {
 			break // The source or the descriptors changed under the pass: the children not yet asked are unknown.
@@ -525,12 +535,12 @@ func (h *Hub) askEachChild(ctx, pass context.Context, pluginID string, session a
 		answers, err := h.askProvider(pass, pluginID, session.source, session.entry.features.access, request, session.holds)
 		if err != nil {
 			if err = ctx.Err(); err != nil {
-				return 0, err
+				return nil, err
 			}
 			return denied, h.consentLifetime.Err()
 		}
 		if len(answers) == 1 && answers[0].State == resourcev2.AccessDenied {
-			denied++
+			denied = append(denied, i)
 		}
 	}
 	return denied, nil

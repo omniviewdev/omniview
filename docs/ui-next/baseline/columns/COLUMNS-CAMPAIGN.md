@@ -274,8 +274,6 @@ The kit ships P-B. Two rules were added to what P-B draws; neither adds work to 
 - **A double click, Enter or Home on a handle fits the column to its content.** The column is the one whose end edge holds the handle. The fit reads the mounted cells of that column once, in one pass of reads. It measures what the content needs, not where it is drawn: hidden text of a clipped box is added to what stands after it, a visually hidden box takes no room, and a meter counts at its track's minimum. With no row mounted the fit changes nothing. The header is held by the column's floor, and the result is held to the floor, 800 px and the pin limits. The result is a width of the person's. A second fit finds the same width and tells nobody: it is idempotent, as in Finder, Excel and AG Grid, not a toggle.
 - **The way back to an automatic width.** Delete or Backspace on a handle forgets that column's width; the column chooser's Reset column widths forgets all of them.
 
-Status file: `docs/ui-next/status/ux-table-resize.md (UX findings 2026-12)`.
-
 ## Appendix: the full tables
 
 `node bench/table/columns-report.mjs <tag>,...` prints them (pooled percentiles of every move and frame of every round; per-trial medians with the quartiles in brackets for the engine's own counters).

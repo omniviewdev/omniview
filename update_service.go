@@ -71,6 +71,13 @@ type UpdateService struct {
 	ready, failed bool
 	// discard is a downloaded file to delete when the app quits.
 	discard string
+	// copyTarget is the state root of another channel that a switch of this app asked to copy its data to, and helperSince when the helper of the
+	// last restart was started.
+	copyTarget  string
+	helperSince time.Time
+	// copyGuarded is the state root whose guard a switch under way holds, and quitting says that the app ends: no copy is asked for any more.
+	copyGuarded string
+	quitting    bool
 	// freeSpace replaces diskspace.Available in tests.
 	freeSpace  func(path string) (uint64, error)
 	restarting bool
@@ -192,6 +199,7 @@ func (s *UpdateService) ServiceShutdown() error {
 		s.cancel()
 	}
 	s.mu.Lock()
+	s.quitting = true
 	if s.operationCancel != nil {
 		s.operationCancel()
 	}
@@ -201,6 +209,7 @@ func (s *UpdateService) ServiceShutdown() error {
 	if discard != "" {
 		_ = os.Remove(discard)
 	}
+	s.takeBackCopy()
 	s.identityMu.Lock()
 	for _, identity := range s.identities {
 		_ = identity.handle.Close()
@@ -208,6 +217,36 @@ func (s *UpdateService) ServiceShutdown() error {
 	s.identities = nil
 	s.identityMu.Unlock()
 	return nil
+}
+
+// helperWait is how long the swap helper waits for the app to end before it gives the swap up.
+const helperWait = 30 * time.Second
+
+// takeBackCopy removes the request for a copy of a switch that this app leaves without restarting into the other channel. A request that is left
+// there keeps the other channel's own app from starting while this one is open. It stays while a swap helper may still wait for this app to end.
+func (s *UpdateService) takeBackCopy() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	target := s.copyTarget
+	if target == "" || s.helper || time.Since(s.helperSince) < helperWait {
+		return
+	}
+	s.copyTarget = ""
+	release := func() error { return nil }
+	// A switch that is still under way holds the guard for this app, and may not unwind before the app ends.
+	if s.copyGuarded != target {
+		var err error
+		if release, err = instance.LockSwitchProfile(context.Background(), target); err != nil {
+			log.Printf("take back channel copy: %v", err)
+			return
+		}
+	}
+	if discardErr := instance.DiscardPendingSwitchCopy(target, s.root); discardErr != nil {
+		log.Printf("take back channel copy: %v", discardErr)
+	}
+	if releaseErr := release(); releaseErr != nil {
+		log.Printf("release channel profile guard: %v", releaseErr)
+	}
 }
 
 // settingsChanged wakes the schedule loop; a pending wake already covers this change.
@@ -517,6 +556,14 @@ func (s *UpdateService) ListChannels() ChannelList {
 				list.Options[i].StateError = statErr.Error()
 			}
 			list.Options[i].StateExists = statErr == nil
+			if statErr == nil && list.Options[i].Channel != s.channel {
+				// What a switch that was never finished left there is not data of the channel.
+				pending, pendingErr := instance.SwitchCopyPending(list.Options[i].StatePath)
+				if pendingErr != nil {
+					list.Options[i].StateError = pendingErr.Error()
+				}
+				list.Options[i].StateExists = !pending
+			}
 			if statErr == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 				handle, identityErr := openProfileIdentity(list.Options[i].StatePath)
 				if identityErr == nil {
@@ -579,6 +626,40 @@ func (s *UpdateService) ListChannels() ChannelList {
 	return list
 }
 
+// claimSwitchTarget makes the state root of a channel ready for a switch to it. The request of a switch that was never
+// finished goes, unless another app that is open made it: the choice made now is the one that counts. A copy is refused when the channel has data. The guard that
+// this needs is held until the returned function is called.
+func claimSwitchTarget(targetRoot, ownRoot, target string, copyCurrentData bool) (_ func() error, err error) {
+	abandoned, err := instance.SwitchCopyPending(targetRoot)
+	if err != nil {
+		return nil, fmt.Errorf("check channel data: %w", err)
+	}
+	if !copyCurrentData && !abandoned {
+		return func() error { return nil }, nil
+	}
+	guard, err := instance.LockSwitchProfile(context.Background(), targetRoot)
+	if err != nil {
+		return nil, fmt.Errorf("acquire channel profile guard: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, guard())
+		}
+	}()
+	if err = instance.DiscardPendingSwitchCopy(targetRoot, ownRoot); err != nil {
+		return nil, err
+	}
+	if !copyCurrentData {
+		return guard, nil
+	}
+	if _, err = os.Lstat(targetRoot); err == nil {
+		return nil, fmt.Errorf("%s already has its own data; copy is only available for a new channel", target)
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("check channel data: %w", err)
+	}
+	return guard, nil
+}
+
 func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err error) {
 	s.flow.Lock()
 	defer s.flow.Unlock()
@@ -622,26 +703,25 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		return fmt.Errorf("find home directory: %w", err)
 	}
 	targetRoot := filepath.Join(home, releasechannel.StateLabel(target))
-	if copyCurrentData {
-		releaseGuard, lockErr := instance.LockSwitchProfile(context.Background(), targetRoot)
-		if lockErr != nil {
-			return fmt.Errorf("acquire channel profile guard: %w", lockErr)
-		}
-		defer func() {
-			if releaseErr := releaseGuard(); releaseErr != nil {
-				if err != nil {
-					err = errors.Join(err, fmt.Errorf("release channel profile guard: %w", releaseErr))
-				} else {
-					log.Printf("release channel profile guard: %v", releaseErr)
-				}
-			}
-		}()
-		if _, statErr := os.Lstat(targetRoot); statErr == nil {
-			return fmt.Errorf("%s already has its own data; copy is only available for a new channel", target)
-		} else if !os.IsNotExist(statErr) {
-			return fmt.Errorf("check channel data: %w", statErr)
-		}
+	s.takeBackCopy() // What an earlier switch asked for and never applied.
+	releaseGuard, err := claimSwitchTarget(targetRoot, s.root, target, copyCurrentData)
+	if err != nil {
+		return err
 	}
+	defer func() {
+		// In one step: takeBackCopy must not take the guard for held once it is let go.
+		s.mu.Lock()
+		releaseErr := releaseGuard()
+		s.copyGuarded = ""
+		s.mu.Unlock()
+		switch {
+		case releaseErr == nil:
+		case err != nil:
+			err = errors.Join(err, fmt.Errorf("release channel profile guard: %w", releaseErr))
+		default:
+			log.Printf("release channel profile guard: %v", releaseErr)
+		}
+	}()
 	if err = s.provider.SetTarget(target); err != nil {
 		return err
 	}
@@ -656,9 +736,21 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		err = operationResult(ctx, err)
 		s.recordResult(err)
 	}()
+	// Said from here on, so that the window shows the work as a switch to the other channel.
+	s.mu.Lock()
+	s.switchTarget = target
+	s.mu.Unlock()
+	defer func() {
+		if err != nil {
+			s.mu.Lock()
+			s.switchTarget = ""
+			s.mu.Unlock()
+		}
+	}()
+	s.setPhase(wailsupdater.StateChecking)
 	release, err := s.updater.Check(ctx)
 	if err != nil {
-		return err
+		return errors.New(checkErrorText(err))
 	}
 	if release == nil {
 		return fmt.Errorf("channel %s has no release for this platform", target)
@@ -675,7 +767,7 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		}
 	}()
 	if copyCurrentData {
-		if err = instance.WriteSwitchSeed(targetRoot, s.root); err != nil {
+		if err = s.askForCopy(targetRoot); err != nil {
 			return err
 		}
 		defer func() {
@@ -693,9 +785,21 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 			return err
 		}
 	}
+	return nil
+}
+
+// askForCopy leaves the request to copy this app's data for the channel at targetRoot, whose guard the caller holds. An app that quits asks for
+// none: the request would outlive it.
+func (s *UpdateService) askForCopy(targetRoot string) error {
 	s.mu.Lock()
-	s.switchTarget = target
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if s.quitting {
+		return context.Canceled
+	}
+	if err := instance.WriteSwitchSeed(targetRoot, s.root); err != nil {
+		return err
+	}
+	s.copyTarget, s.copyGuarded = targetRoot, targetRoot
 	return nil
 }
 
@@ -782,7 +886,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	gaveUp := s.gaveUp
 	s.mu.Unlock()
 	if gaveUp {
-		return errors.New(restartGivenUp)
+		return errors.New(givenUpWords(switching))
 	}
 	if restarting {
 		return wailsupdater.ErrRestartPending
@@ -941,8 +1045,19 @@ func removeProfileContents(root *os.Root) error {
 	return nil
 }
 
-// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
-const restartGivenUp = "Quit and open Omniview to install the update"
+// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process. A switch of channels is not
+// kept for the next start, as a downloaded update is.
+const (
+	restartGivenUp = "Quit and open Omniview to install the update"
+	switchGivenUp  = "Quit and open Omniview, then switch channels again"
+)
+
+func givenUpWords(switching bool) string {
+	if switching {
+		return switchGivenUp
+	}
+	return restartGivenUp
+}
 
 // replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
 func (s *UpdateService) replaces() bool {
@@ -960,7 +1075,7 @@ func (s *UpdateService) abandonRestart() {
 		return
 	}
 	s.helper, s.restarting, s.discard = false, false, ""
-	s.gaveUp, s.lastError = true, restartGivenUp
+	s.gaveUp, s.lastError = true, givenUpWords(s.switchTarget != "")
 	resume := s.resumeRestart
 	s.mu.Unlock()
 	// It was declined, and did not fail to start.

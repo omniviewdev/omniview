@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { Events } from '@wailsio/runtime';
 import { onConnectionReturned } from '../../connection/returned';
 import { GetConnectionMetadata, RefreshConnectionMetadata } from '../../resource/v2/client';
@@ -179,55 +179,3 @@ export function useConnectionMetadata(explicitPluginID: string | undefined, conn
   return { ...state, refresh };
 }
 
-function createConnectionsStore(pluginID: string, identity: string) {
-  const ids = JSON.parse(identity) as string[];
-  let snapshot: ReadonlyMap<string, ConnectionMetadataState> = new Map();
-  return {
-    subscribe(listener: () => void) {
-      const cancels = ids.map(id => subscribe(getCache(pluginID, id), listener));
-      return () => cancels.forEach(cancel => cancel());
-    },
-    read() {
-      const states = ids.map(id => getCache(pluginID, id).state);
-      if (snapshot.size !== ids.length || ids.some((id, index) => snapshot.get(id) !== states[index])) {
-        snapshot = new Map(ids.map((id, index) => [id, states[index]]));
-      }
-      return snapshot;
-    },
-  };
-}
-
-/** Subscribe to a dynamic connection inventory without invoking hooks in a loop. */
-export function useConnectionMetadataConnections(explicitPluginID: string | undefined, connectionIDs: readonly string[]): ReadonlyMap<string, ConnectionMetadataState> {
-  const pluginID = useResolvedPluginId(explicitPluginID);
-  const identity = JSON.stringify([...new Set(connectionIDs)]);
-  const store = useMemo(() => createConnectionsStore(pluginID, identity), [pluginID, identity]);
-  return useSyncExternalStore(store.subscribe, store.read, store.read);
-}
-
-function createSelectorStore<T>(pluginID: string, connectionID: string | undefined, selector: (state: ConnectionMetadataState) => T) {
-  let previous: ConnectionMetadataState | undefined;
-  let selected: T;
-  return {
-    read() {
-      const state = connectionID === undefined ? empty : getCache(pluginID, connectionID).state;
-      if (previous !== state) {
-        selected = selector(state);
-        previous = state;
-      }
-      return selected;
-    },
-  };
-}
-
-/** Select shared state with Object.is equality; unrelated entry changes do not rerender consumers. */
-export function useConnectionMetadataSelector<T>(
-  explicitPluginID: string | undefined,
-  connectionID: string | undefined,
-  selector: (state: ConnectionMetadataState) => T,
-): T {
-  const pluginID = useResolvedPluginId(explicitPluginID);
-  const listen = useCallback((listener: () => void) => connectionID === undefined ? () => {} : subscribe(getCache(pluginID, connectionID), listener), [pluginID, connectionID]);
-  const store = useMemo(() => createSelectorStore(pluginID, connectionID, selector), [pluginID, connectionID, selector]);
-  return useSyncExternalStore(listen, store.read, store.read);
-}

@@ -35,13 +35,16 @@ export function runOfBatch(row: Operation, rows: readonly Operation[]): RunDetai
     return undefined;
   }
 
+  // Where they stand in more than one place, each is named with its own: two of one name are told apart.
+  const isMember = ({ batch }: Operation): boolean => batch?.kind === 'child' && batch.parentId === row.id;
+  const isApart = new Set(rows.filter(isMember).map(({ scope }) => scope)).size > 1;
   const items = rows.flatMap((member): readonly RunItem[] => {
-    if (member.batch?.kind !== 'child' || member.batch.parentId !== row.id) {
+    if (member.batch?.kind !== 'child' || !isMember(member)) {
       return [];
     }
 
     const [state, word] = MEMBER[member.state];
-    return [{ id: member.id, title: member.object ?? nameOf(member), subject: member.subject, state, reason: member.batch.skipped ? 'Skipped' : member.unfollowed ? UNFOLLOWED_FACE.word : word, message: member.message, ...(member.raw === undefined ? {} : { raw: member.raw }) }];
+    return [{ id: member.id, title: member.object === undefined ? nameOf(member) : isApart && member.scope !== undefined ? `${member.object} (${member.scope})` : member.object, subject: member.subject, state, reason: member.batch.skipped ? 'Skipped' : member.unfollowed ? UNFOLLOWED_FACE.word : word, message: member.message, ...(member.raw === undefined ? {} : { raw: member.raw }) }];
   }).sort(byTrouble);
   return { items, moreItems: Math.max(0, row.batch.total - items.length) };
 }

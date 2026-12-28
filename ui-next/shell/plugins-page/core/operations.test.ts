@@ -4,7 +4,7 @@ import { createPluginsModel, type PluginsModel } from './model';
 import { harness, inventoryEntry, settle, type Harness } from './testing';
 import type { InventoryEntry } from './types';
 
-// The five things the page does to a plugin, against the host's calls as spies: Reload, Retry, Enable, Disable and Uninstall. What each rests on (docs/ui-next/status/PL1.md): a reload is the host stopping the plugin and starting it
+// The five things the page does to a plugin, against the host's calls as spies: Reload, Retry, Enable, Disable and Uninstall. What each rests on: a reload is the host stopping the plugin and starting it
 // again; turning a plugin ON only persists the choice, so Enable is that call and then a reload; the plugin's state is what the host's events and the read after the call say, never what the page hopes for; and a call that fails
 // is told through the host, with a Retry that runs the same call again.
 

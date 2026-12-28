@@ -731,7 +731,7 @@ export function createReattachSections({ check, note, report, runAxe }) {
       host.end(id, { reason: 'exited', exit_code: 7 });
       await until(() => host.keptEnds().length, (count) => count === 1);
       // A terminal made by the page whose tab was never saved (the tab's storage holds its capability and the session does not): its shell ended too.
-      const orphan = await host.call('CreateTerminal', [{ id: 'orphan-terminal', tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { channel: true, cols: 80, rows: 24 }]);
+      const orphan = await host.call('CreateTerminal', [{ id: 'orphan-terminal', tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { cols: 80, rows: 24 }]);
       // The tab's own storage keeps it: the page that comes back finds it there (the init script adds it before the page's scripts run).
       await page.addInitScript(([key, text]) => window.sessionStorage.setItem(key, text), [CAPABILITY_KEY, JSON.stringify({ ...caps, [orphan.id]: orphan.cap })]);
       host.end(orphan.id, { reason: 'exited', exit_code: 3 });

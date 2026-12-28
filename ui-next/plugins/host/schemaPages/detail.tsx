@@ -9,26 +9,26 @@ import type { PageMemory } from '../../../page/memory';
 import { clipText } from '../../../page/sectionClip';
 import { useReportSettled, type PageTab, type Route, type TabId, type TabsStore } from '../../../shell';
 import type { WindowActionHost } from '../actions/host';
-import type { ConnectionNames } from '../connectionName';
+import type { ConnectionNames } from '../connections/connectionName';
 import type { HostConnections } from '../connections';
-import { routeKey, textParamsOf, type PluginSource } from '../contributions';
-import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../DetailOutlets';
-import { linkedPageOf, useDetailCommands, useHostDeleteEntry, useReturnOnceDeleted } from '../detailResource';
-import type { PageFrames } from '../frameLifetime';
-import { useGraphShow, type Graphs } from '../graphHost';
-import { detailAbout, listAbout } from '../pageAbout';
-import { SelectionCleared } from '../pageSelection';
-import type { PluginEntry } from '../pluginStore';
-import { listDeleteTarget, usePageResourceDelete, type ResourceDeletes } from '../resourceDelete';
-import { useScope } from '../scopeHooks';
+import { routeKey, textParamsOf, type PluginSource } from '../context/contributions';
+import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../detail/DetailOutlets';
+import { linkedPageOf, useDetailCommands, useHostDeleteEntry, useReturnOnceDeleted } from '../detail/detailResource';
+import type { PageFrames } from '../pages/frameLifetime';
+import { useGraphShow, type Graphs } from '../relationships/graphHost';
+import { detailAbout, listAbout } from '../pages/pageAbout';
+import { SelectionCleared } from '../pages/pageSelection';
+import type { PluginEntry } from '../../loader/pluginStore';
+import { listDeleteTarget, usePageResourceDelete, type ResourceDeletes } from '../detail/resourceDelete';
+import { useScope } from '../scopes/scopeHooks';
 import type { ScopeSelectionStore } from '../scopes';
 import { createRefreshes } from '../relationships/refreshes';
 import { FindingsSlot, type FindingsSlotProps } from '../checks/FindingsSlot';
 import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
-import { useRouteGeneration } from '../useRouteGeneration';
+import { useRouteGeneration } from '../pages/useRouteGeneration';
 import { cellAt, leavingSince, readWhole, statusCell, valueAt } from './cells';
 import { forHowLong, useLeavingLong } from './leaving';
-import { claimsDetail, listOf } from './claims';
+import { claimsDetail, listOf } from '../../../shell/plugins-page/claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
 import { preloadEditor, useObjectEditor } from './editor';
@@ -209,7 +209,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const sections = useMemo(
     () => (made === undefined ? [] : lower(made, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation })),
     // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
     [lower, made, target, type, object, displayName, overview, missing, presentation, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.

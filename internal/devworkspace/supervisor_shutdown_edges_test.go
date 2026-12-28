@@ -73,7 +73,7 @@ func testBlockedSupervisorShutdown(t *testing.T, terminate bool) {
 	w := s.workspace
 	options := LaunchOptions{Mode: "browser", Timeout: 10 * time.Second}
 	require.NoError(t, saveLaunchJSON(launchPath(w, "launch.json"), options))
-	provider := filepath.Join(w.Root, "omniview", "packages", "omniviewdev-providers")
+	provider := filepath.Join(w.Root, "omniview", "packages", "omniviewdev-runtime")
 	require.NoError(t, os.MkdirAll(provider, 0700))
 	fifo := filepath.Join(provider, "package.json")
 	require.NoError(t, syscall.Mkfifo(fifo, 0600))
