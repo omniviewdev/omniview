@@ -205,7 +205,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		cmd.Short = "Generate bindings through the stopped managed workspace task producer"
 	case "reconcile-output":
 		cmd.Short = "Preserve one changed producer output externally and restore its committed baseline"
-		flags.StringVar(&c.producer, "producer", "", "bindings, distribution, shims, or whole-boundary preservation: modules, vite-loader-cache, vite-cache, typescript-cache")
+		flags.StringVar(&c.producer, "producer", "", "bindings, distribution, shims or yaml-worker of an earlier host, or whole-boundary preservation: modules, vite-loader-cache, vite-cache, typescript-cache")
 		flags.StringVar(&c.consumer, "consumer", "", "absolute selected producer consumer directory")
 		flags.StringVar(&c.preserveAt, "preserve-at", "", "unused absolute path inside an existing private canonical same-filesystem parent outside the collection and profile")
 	case workspaceResetModules:
@@ -214,7 +214,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 			"The workspace must be stopped and linked. Every journal-owned node_modules tree and dependency cache " +
 			"(TypeScript, Vite loader and Vite optimizer caches) and any node_modules at the selected package roots " +
 			"is deleted and reinstalled through the recorded composition installer. Foreign bytes are never adopted; " +
-			"distributions, bindings, shims and other outputs are left untouched. During an interrupted unlink or remove " +
+			"distributions, bindings and other outputs are left untouched. During an interrupted unlink or remove " +
 			"it only deletes those trees; rerun the interrupted command afterwards."
 	case workspaceCollections:
 		cmd.Short = "List validated collections associated with this Git repository without selecting a profile"

@@ -101,6 +101,10 @@ func prepareRestorationIntents(ctx context.Context, s scope, j *journal, observa
 				return cleanupErr
 			}
 			entry.Cleanup = intent
+		} else if len(current) == 0 && len(files) == 0 {
+			// Neither on disk nor in the commit, as an output that the host has
+			// removed since: its parent directory may be gone too.
+			forgetEntry(j, key)
 		} else {
 			parent := filepath.Dir(entry.Spec.Target)
 			identity, err := directoryIdentity(parent)

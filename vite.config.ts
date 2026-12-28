@@ -247,22 +247,14 @@ export default defineConfig({
     },
   },
   optimizeDeps: selectedRoots ? {
-    exclude: ['@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors',
-      '@omniviewdev/providers', '@omniviewdev/runtime', '@omniviewdev/runtime/api',
+    exclude: ['@omniviewdev/runtime', '@omniviewdev/runtime/api',
       '@omniviewdev/runtime/models', '@omniviewdev/runtime/runtime', '@omniviewdev/runtime/ui/v2', ...nextAssets],
     // Exclusion keeps linked code live but also stops transitive scanning.
     // Scan its real entries so all third-party imports are discovered together.
     entries: [
       'index.html',
-      ...['base-ui', 'ai-ui', 'editors', 'providers'].map(name =>
-        fileURLToPath(import.meta.resolve(`@omniviewdev/${name}`))),
       ...['index', 'api', 'models', 'runtime', 'ui/v2'].map(name =>
         path.resolve(__dirname, `packages/omniviewdev-runtime/src/${name}.ts`)),
-    ],
-    // Linked UI stays live; its nested CommonJS shim still needs ESM interop.
-    include: [
-      '@omniviewdev/base-ui > @base-ui/react > @base-ui/utils > use-sync-external-store/shim',
-      '@omniviewdev/base-ui > @base-ui/react > @base-ui/utils > use-sync-external-store/shim/with-selector',
     ],
     force: true,
   } : uiNextRoot ? { exclude: nextAssets } : undefined,
@@ -297,7 +289,7 @@ export default defineConfig({
     },
   ],
   resolve: {
-    dedupe: ['react', 'react-dom', '@tanstack/react-query', '@omniviewdev/runtime', '@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors'],
+    dedupe: ['react', 'react-dom', '@tanstack/react-query', '@omniviewdev/runtime'],
     alias: {
       // Resolve @omniviewdev/runtime to source so vitest uses a single
       // module instance (avoids symlink-induced dual-instance bug where

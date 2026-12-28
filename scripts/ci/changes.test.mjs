@@ -87,7 +87,6 @@ const OTHER = [
   'build/darwin/Info.plist',
   'consent-ui/ConsentPage.tsx',
   'packages/omniviewdev-runtime/src/index.ts',
-  'packages/omniviewdev-providers/package.json',
   'packages/omniviewdev-vite-plugin/src/index.ts',
   'bench/table/lib.mjs',
   'bench/app/archive-smoke.mjs',

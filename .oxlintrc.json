@@ -16,11 +16,9 @@
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
-    "**/shims/**",
     "plugins/**",
     "bench/**/.dist*/**",
     "bench/**/.cache/**",
-    "packages/omniviewdev-providers/internal/**",
     "packages/omniviewdev-runtime/src/bindings/**"
   ],
   "overrides": [

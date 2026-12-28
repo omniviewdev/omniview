@@ -394,7 +394,7 @@ caches inside it, the external Vite optimizer cache, and any `node_modules` at t
 composition root or a selected package root, including trees left by an
 interrupted writer. It then reinstalls through the recorded composition installer,
 so the new trees are snapshotted by a recorded writer. Foreign bytes are never
-adopted. Distributions, bindings, shims, the YAML worker, root-level config
+adopted. Distributions, bindings, root-level config
 timestamp files, their publications, and build reuse records stay untouched. A
 target that resolves through a symlink is refused. The result lists the removed paths; `--json` returns
 `{"workspaceID", "phase", "removed", "reinstalled"}`. If the reinstall fails, rerun
@@ -532,8 +532,7 @@ filesystems, choose a private external path on the producer filesystem explicitl
 guidance does not emit a restart that skips the blocked preservation.
 Retained refresh operations resume with `workspace recover`, not `restart`, so
 the original intent records and fences the successor generation.
-Supported exact producers are `bindings`, `distribution`, `shims`, and
-`yaml-worker`. For an unowned output, this explicit command authorizes preservation
+Supported exact producers are `bindings` and `distribution`, and for a host from before 0.37.1 `shims` and `yaml-worker`. For an unowned output, this explicit command authorizes preservation
 only; it never admits existing bytes as managed producer output.
 
 For standalone verification, place compiler build-info outside managed module

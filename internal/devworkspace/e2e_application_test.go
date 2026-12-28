@@ -152,7 +152,7 @@ func TestApplicationFixtureProducerOutputsRestoreCanonicalSource(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// base-ui, ai-ui, editors, providers, kit, runtime, the Vite plugin, the plugin's UI and the host's frontend.
+	// base-ui, ai-ui, editors, kit, runtime, the Vite plugin, the plugin's UI and the host's frontend.
 	if len(built) != 9 {
 		t.Fatalf("missing selected producer coverage: %d", len(built))
 	}
@@ -170,7 +170,6 @@ func TestApplicationFixtureProducerOutputsRestoreCanonicalSource(t *testing.T) {
 	host, _ := g.workspace.RepositoryPath("omniview")
 	for relative, original := range map[string]string{
 		"packages/omniviewdev-runtime/src/bindings/index.ts": "export const original = true;\n",
-		"packages/omniviewdev-vite-plugin/shims/runtime.mjs": "export const original = true;\n",
 	} {
 		data, readErr := os.ReadFile(filepath.Join(host, relative))
 		if readErr != nil || string(data) != original {

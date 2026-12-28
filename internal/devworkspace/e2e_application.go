@@ -361,14 +361,6 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 		return err
 	}
 	environment := []string{cacheEnvironment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY=" + dist.Directory}
-	var shims *devoutputs.Stage
-	if node.ID == "vite-plugin" {
-		shims, err = prepare(devoutputs.Shims)
-		if err != nil {
-			return err
-		}
-		environment = append(environment, "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY="+shims.Directory, "OMNIVIEW_SHIMS_SOURCE_DIRECTORY="+filepath.Join(node.Directory, "shims"))
-	}
 	script := "build"
 	if node.ID == "host-frontend" {
 		// Task build:server's DEV frontend recipe.
@@ -380,11 +372,6 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 	}
 	if err = validateDistribution(pkg, dist.Directory, node.ID == "host-frontend"); err != nil {
 		return err
-	}
-	if shims != nil {
-		if err = requireProducerFiles(shims.Directory); err != nil {
-			return err
-		}
 	}
 	if err = devcompose.CheckInputs(*g.plan.Composition); err != nil {
 		return err

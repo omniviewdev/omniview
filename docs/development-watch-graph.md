@@ -12,10 +12,10 @@ Published SDK mode (no selected `plugin-sdk` repository) uses the same graph. `V
 
 1. Host bindings, through the Taskfile entry point.
 2. Selected base-ui, then ai-ui/editors.
-3. With local host packages, build providers and kit before runtime in both UI flavours. Runtime declarations use the kit's built types. Vite-plugin shim generation, export checking and distribution follow. Plugin frontends and the host frontend wait for these packages.
+3. With local host packages, build the kit before the runtime, whose declarations use the kit's built types. The Vite plugin follows. Plugin frontends and the host frontend wait for these packages.
 4. Selected plugin frontends/backends, host frontend and host backend.
 
-Nodes whose dependencies have finished run in parallel, at most four at a time (half the CPUs on smaller machines), started in plan order: for example bindings, providers, base-ui and plugin backends start together, then ai-ui alongside editors, then every plugin frontend. Watch closures use the same scheduler. After the first failure or cancellation no further node starts; running siblings finish normally so their owned processes and outputs settle, then the first failure is returned, prefixed with its node. `OnEvent` calls are serialized and producer output shares one locked writer.
+Nodes whose dependencies have finished run in parallel, at most four at a time (half the CPUs on smaller machines), started in plan order: for example bindings, the kit, base-ui and plugin backends start together, then ai-ui alongside editors, then every plugin frontend. Watch closures use the same scheduler. After the first failure or cancellation no further node starts; running siblings finish normally so their owned processes and outputs settle, then the first failure is returned, prefixed with its node. `OnEvent` calls are serialized and producer output shares one locked writer.
 
 The scheduler publishes its failure-admission gate before invoking an `OnEvent` error callback. A callback that releases a running sibling cannot reopen downstream admission while the scheduler is still collecting completion results.
 
@@ -32,7 +32,7 @@ Managed plugin watcher/rebuild operations enforce the same exact selected SDK di
 `Bootstrap` skips a node whose inputs are unchanged since its last successful bootstrap build and whose owned outputs are still exactly that build's outputs. Records live in the UUID profile at `~/.omniview-dev/profiles/<uuid>/runtime/build-reuse.json`; a node's record is removed before it rebuilds and written only after its outputs validate.
 
 - **Inputs:** a SHA-256 over the builder executable's bytes, the node's identity, every dependency's output digest, the node's toolchain and the selected source files. JavaScript toolchain inputs are the installed composition plan, the resolved Node executable and the pinned pnpm launcher. Go nodes (bindings, plugin and host backends) use the selected SDK identity, `go env GOVERSION` and the host variant (mode, MCP, platform). Source files are the Git-visible files (tracked plus untracked, not ignored) below the node directory, files directly inside each of its ancestors up to the repository root, and paths outside the package that its `package.json` scripts reference through `../`. Sibling packages contribute only through dependency output digests. Tracked files the graph itself writes (bindings, shims, YAML worker, Vite config stamps) are never hashed as source.
-- **Outputs:** `devoutputs.Published` verifies a staged output (`dist`, bindings, shims, YAML worker) still matches its controlled publication and returns a content digest without directory identities. Plugin and host binaries use the generated ledger the same way. A reused plugin re-records its artifact SDK attestation; a reused host is adopted as the launch binary through `BuildOptions.ReuseHost`.
+- **Outputs:** `devoutputs.Published` verifies a staged output (`dist`, bindings) still matches its controlled publication and returns a content digest without directory identities. Plugin and host binaries use the generated ledger the same way. A reused plugin re-records its artifact SDK attestation; a reused host is adopted as the launch binary through `BuildOptions.ReuseHost`.
 - **SDK binding:** build reuse (schema 3) fingerprints the SDK mode and the complete validated identity, so a release or checksum change, or a source selection, never reuses another SDK's outputs. Before a Go node is reused, the graph re-verifies the existing binary's Go build information against the freshly verified identity and rebuilds that node on a mismatch. When the identity moved between fingerprinting and the build, the node still builds but no reuse record is stored for it.
 
 Dependency output digests stop propagation when a producer's output stays unchanged. A runtime that externalizes kit values depends on the kit's declarations and package manifest. A kit-only watch edit can reuse the runtime and Vite plugin when both bootstrap fingerprints and owned publications still match. Changed declarations, mixed source edits or missing evidence keep the full build path.
@@ -76,7 +76,7 @@ Live health comes from authenticated supervisor inspection through the owned CLI
 
 For explicit delivery verification, add a unique quoted string to the module, then run `omniview-dev workspace verify-reload <workspace> --module /ui/path/to/module.tsx --marker <unique-marker>`. Both the exact import URL and a subsequent cache-busted control must serve the standalone marker. Redirects are rejected. To distinguish delivery from mounting, set `data-omniview-source-marker` to the same value on a rendered element under `#root`. Check `documents[].markerMounted` for the intended window. Missing observations do not prove execution. Use a browser assertion for visual verification and restore temporary edits.
 
-Before the first Vite child launch, merge `graph.ViteEnvironment()` into its explicit profile child environment. It contains `OMNIVIEW_VITE_ALLOWED_ROOTS` as JSON of canonical selected repository directories. Host Vite requires its actual `WAILS_VITE_PORT`; managed plugin Vite requires `OMNIVIEW_VITE_PORT` matching its leased listener. Both configure explicit HMR client ports; roots are strict filesystem allowances, not wildcard CORS or all-filesystem access. Plugin configuration conflicts with the owned port/HMR endpoint fail rather than silently using fallback discovery. Plugin React/runtime shared-module shim routing remains unchanged.
+Before the first Vite child launch, merge `graph.ViteEnvironment()` into its explicit profile child environment. It contains `OMNIVIEW_VITE_ALLOWED_ROOTS` as JSON of canonical selected repository directories. Host Vite requires its actual `WAILS_VITE_PORT`; managed plugin Vite requires `OMNIVIEW_VITE_PORT` matching its leased listener. Both configure explicit HMR client ports; roots are strict filesystem allowances, not wildcard CORS or all-filesystem access. Plugin configuration conflicts with the owned port/HMR endpoint fail rather than silently using fallback discovery.
 
 `graph.Watch(ctx, WatchHooks)` is blocking and cancellation-owned. All hooks are required:
 
@@ -84,7 +84,7 @@ Before the first Vite child launch, merge `graph.ViteEnvironment()` into its exp
 - `Generations(ctx)`: current owned managed backend generations, refreshed after a host restart.
 - `WaitPluginReady(ctx,id,generation)`: adapter to A08 `WaitReady`; no successful compile/PID/log-only substitute.
 - `HostRebuildAndWait(ctx, HostBuildRequest)`: owned supervisor compiles/restarts the intended host and waits for actual readiness. Return a map of plugin IDs already rebuilt and ready by this restart so the graph does not rebuild them twice. The graph still checks their exact current generation readiness.
-- `RefreshConsumers(ctx, WatchChange)`: refresh only affected Vite/shim consumers, including restarting plugin Vite when new runtime exports require it, and wait for their actual endpoints. Ordinary component/CSS edits do not restart live Vite.
+- `RefreshConsumers(ctx, WatchChange)`: refresh only affected Vite consumers, including restarting plugin Vite when a new runtime requires it, and wait for their actual endpoints. Ordinary component/CSS edits do not restart live Vite.
 - `BeginFeedback(ctx, WatchChange)`: durably hold browser feedback before the first producer in a backend-affecting transaction.
 - `CommitFeedback(ctx, WatchChange)`: release only after successful host/plugin readiness and consumer refresh. A failed replacement obligation survives an unrelated frontend-only success.
 
@@ -93,7 +93,7 @@ Resource-controller startup waits for the SDK's actual watch-registration acknow
 Relationship bootstrap admits the native catalog binding before publishing declaration snapshots. If that observation retires persisted restart bindings or a previous native binding, bootstrap reacquires the catalog once under the new source epoch. Retired work cannot publish declarations. This only loads relationship metadata; it never enumerates cluster inventory. Resource graph queries expose unavailable results without automatic query retries, and a successful root-only graph remains drawable.
 Replacement acquisition checks the expected plugin and exact retirement epoch under the same lock that captures its operation context. A profile reset between retirement observation and acquisition rejects the old bootstrap rather than promoting it into the new profile epoch.
 
-Set A08's startup dependency-watching default off before managed starts; `Watch` also disables it for active generations. A08 retains plugin source watchers. The graph recursively covers selected host/UI/effective SDK including new directories and settings/log/proto, and observes selection/dependency manifests. Bindings (also without local host-package selection), canonical YAML worker, shims/dist/build, manager/cache/stage directories and exact Vite config loader stamps cannot enqueue self-build loops. The stamp predicate is shared with `devoutputs.IsViteConfigTemporaryFile`. Debounced JS changes rebuild ordered closure; SDK changes invoke actual owned supervisor/readiness hooks once per generation. No fake source stamp exists.
+Set A08's startup dependency-watching default off before managed starts; `Watch` also disables it for active generations. A08 retains plugin source watchers. The graph recursively covers selected host/UI/effective SDK including new directories and settings/log/proto, and observes selection/dependency manifests. Bindings (also without local host-package selection), dist/build, manager/cache/stage directories and exact Vite config loader stamps cannot enqueue self-build loops. The stamp predicate is shared with `devoutputs.IsViteConfigTemporaryFile`. Debounced JS changes rebuild ordered closure; SDK changes invoke actual owned supervisor/readiness hooks once per generation. No fake source stamp exists.
 
 Generated output directories are pruned before watch registration, including when a new source subtree appears. Filtering their events afterward is insufficient: atomic publication can rename/delete a watched bindings directory and invalidate a Linux inotify descriptor. Real source parents and siblings remain watched; watcher errors still fail the generation.
 
@@ -127,24 +127,7 @@ Owned browser error artifacts retain at most 500 ordinary distinct records plus 
 
 Ready-phase checkout inspection uses a 30-second deadline tied to the supervisor session. Untracked regular files stream into the source digest with cancellation checks; symlinks contribute their link targets, and directories or special files contribute metadata without opening them. A failed inspection keeps served-source health unknown. Live-control reconciliation runs only for `ready`, so missing startup hosts do not overwrite launch progress or `build-error`. A frontend-only success never clears a pending host-replacement failure. Source-marker evidence requires the same authenticated host process before and after the request, alongside the existing workspace generation and Vite process checks.
 
-## Parent-only live smoke
-
-Prepared script: `internal/devworkspace/testdata/buildgraph-live-smoke.mjs`. It must run only after parent verification and real disposable host/two-plugin launch; it has not been executed as part of source authoring.
-
-Provide `A15_LIVE_SMOKE_CONFIG` naming JSON with:
-
-- `workspaceFile`: disposable temporary workspace manifest (host/UI/SDK and at least two plugins).
-- `stateRoot`: its disposable profile state directory.
-- `runtimeRoot`: actual resolved UUID-owned runtime directory, independently of custom state placement; artifact lookup never derives it from state dirname.
-- `observe`: argv of a real parent operation/browser observer. The script appends phase and marker arguments; no shell evaluation occurs.
-- `siblingFiles`: explicit sibling output/state canary files whose byte hashes must remain unchanged.
-- Optional `timeoutMS` (default 180000).
-
-Create `<workspace>/.local/a15-disposable` containing exactly the workspace UUID as deliberate mutation consent. All mutated roots must be under the canonical OS temporary directory.
-
-The observer must return JSON with `phase: "ready"` only for actual graph/process/browser readiness. For `live-exports`, require `reactSingleton:true`, `runtimeSingleton:true`, `host:{component:true,css:true,runtime:true}` and every selected plugin in `plugins:[{id,component:true,css:true,runtime:true}]`. Observe actual rendered Button `data-a15-live`, computed `--a15-live-smoke`, and shared `A15LiveRuntimeExport` in host/plugin browser/native contexts. `syntax-error` requires `phase:"error",typecheckFailed:true` from real operation state. `sdk-live` requires actual ready state, `host:{rebuilt:true,sourceDigest}` and each `plugins:[{id,rebuilt:true,sourceDigest}]`; source digests must match new trusted artifact records and differ from the pre-edit source snapshot while retaining the checkout revision. Baseline/recovery/restoration phases require actual ready state.
-
-The script makes real Button/CSS/runtime-export mutations, waits for actual JS/CSS/runtime/shim bytes and real browser observations, checks sibling canaries, introduces a genuine TypeScript syntax error and requires truthful failure/recovery, then adds an ordinary SDK API method and requires successful intended host/two-plugin rebuild/reload with fresh exact-source attestation. No commit is required for that live SDK edit. It restores exact source bytes in `finally` and waits for actual recovery. The script never supplies synthetic readiness or hides compiler failures.
+## Plugin dev servers
 
 Managed plugin HMR listener `server.hmr.port`, if explicitly configured, must match the owned HTTP lease just like `clientPort`; conflicting separate WebSocket listeners are rejected before startup. Parent validation must establish an actual WebSocket connection/reconnect, not infer HMR readiness from fetching `/@vite/client`.
 
@@ -154,7 +137,7 @@ Live runtime HMR retains the extension registry in document-local hot data. The 
 
 Consumer verification first proves the edited source's observable outcome: rendered CSS, a changed published runtime bundle, or a changed host/plugin process identity and document. It then waits for the in-flight graph phase to end and enforces authenticated identity plus every applicable plugin readiness stage. No test requires sampling a transient `building` phase: a fast completed build is valid, while an old ready graph without the edited outcome is not. Terminal build errors remain failures even if an existing page still renders.
 
-Producer freshness uses the existing build deadline for runtime/shim generation, host frontend compilation and any host replacement. Runtime API checks first observe changed bytes in the actually published runtime bundle, then require authenticated graph readiness, then start the original two-minute browser-export probe. Actual host/plugin calls still prove the revised function’s behavior; an artifact fingerprint is a freshness signal, not consumer readiness. Ordinary UI deadlines are unchanged.
+Producer freshness uses the existing build deadline for the runtime, host frontend compilation and any host replacement. Runtime API checks first observe changed bytes in the actually published runtime bundle, then require authenticated graph readiness, then start the original two-minute browser-export probe. Actual host/plugin calls still prove the revised function’s behavior; an artifact fingerprint is a freshness signal, not consumer readiness. Ordinary UI deadlines are unchanged.
 
 Authenticated descriptor admission and stage readiness belong to the same bounded observation attempt. A queued watch batch can enter `building` between a phase sample and the subsequent control request; repeat the complete observation under the existing producer deadline rather than treating that legitimate transition as an authentication failure. Every attempt still enforces exact UUID/generation, selected sources and applicable plugin stages.
 
@@ -189,7 +172,7 @@ producer transaction. It fully byte-validates the immutable aggregate at admissi
 and completion, while reserving aggregate modules, every selected consumer's modules
 and their actual cache-writer lifetimes. Each consumer rechecks owned modules,
 directory identities and recorded composition input bytes before execution; the
-normal package-input, SDK, type/declaration, worker, shim and atomic-publication
+normal package-input, SDK, type/declaration and atomic-publication
 checks still run. Install/restore and other writers cannot cross this lifetime.
 Only joined owned commands permit completion. Scoped-operation cancellation, replacement, tamper or
 uncertain disposal retain reservations and fail the build; no validation cache,
@@ -199,12 +182,11 @@ Managed frontend preparation, spawn/capture and publication share a start gate w
 
 A lost retained-process observation is not proof of process exit. The producer stays unready with its owned handle retained; the actual cause is written to its existing local diagnostic log and bounded dev-log buffer. Read those logs deliberately with `--unsafe-output` on a private test instance, rather than inferring death from a live HTTP endpoint or an empty public `LastError`.
 
-The graph prepares same-depth exclusive sibling stages using `Prepare` with `Distribution`, `Bindings`, `Shims`, or `YAMLWorker`. It runs actual compiler commands with:
+The graph prepares same-depth exclusive sibling stages using `Prepare` with `Distribution` or `Bindings`, and with `Shims` or `YAMLWorker` in a checkout that still holds their generator. It runs actual compiler commands with:
 
 - `OMNIVIEW_BUILD_OUTPUT_DIRECTORY`: Vite/declaration outDir or argv-safe package-local tsup CLI out-dir.
-- `OMNIVIEW_SHIMS_OUTPUT_DIRECTORY` and read-only `OMNIVIEW_SHIMS_SOURCE_DIRECTORY`: generate/check new shims. Runtime entry points match the current bundle exactly; previous-export retention applies only to third-party packages.
-- `OMNIVIEW_YAML_WORKER_OUTPUT_FILE`: real esbuild output; host build resolver imports this staged worker, not stale tracked output.
-- `OMNIVIEW_VITE_CACHE_DIRECTORY`: owned optimizer-cache root. Host prebundles live beneath its `node_modules/.vite` child so Babel/React source transforms do not recompile generated dependencies. Linked UI stays excluded from optimization, while its two nested `use-sync-external-store/shim` entry points are explicitly included for [CommonJS interop](https://vite.dev/config/dep-optimization-options). Explicit conflicting plugin cache/output paths still fail rather than escaping controlled scope.
+- `OMNIVIEW_SHIMS_OUTPUT_DIRECTORY`, `OMNIVIEW_SHIMS_SOURCE_DIRECTORY` and `OMNIVIEW_YAML_WORKER_OUTPUT_FILE`: only for a host from before 0.37.1 (`scripts/generate-shims.ts` of the Vite plugin) or 0.37 (`scripts/bundle-yaml-worker.mjs`), whose builds write tracked files. A restore puts their committed bytes back, also after the checkout has moved to a commit without them.
+- `OMNIVIEW_VITE_CACHE_DIRECTORY`: owned optimizer-cache root. Host prebundles live beneath its `node_modules/.vite` child so Babel/React source transforms do not recompile generated dependencies. Explicit conflicting plugin cache/output paths still fail rather than escaping controlled scope.
 
 Each UI package's `vite.config.ts` keeps custom/staged declaration output independent of the active distribution and stays inside that package's composite TypeScript boundary. Staged producers emit the complete declaration tree rooted at `src`; standalone publishing retains rolled declarations. API Extractor follows the fixed `package.json` dist entry, so it must not read an old active declaration or require one in a cold feature. Declaration compiler errors fail the actual producer rather than merely logging diagnostics and publishing output.
 
@@ -222,7 +204,7 @@ The main lifecycle owner invokes `RestoreRepositoryOutputs(ctx,w)` only under st
 
 Removal retains its durable captured/backed-up intent while retiring the exact before-image; it needs no metadata-only “published” checkpoint for an absent destination. Older captured/backed-up/published removal journals, including partial backup cleanup, remain recoverable. The executor may consume only its immediately preceding full-byte backup inspection for leaf removal, with no intervening checkpoint or mutation and a fresh hash/type/mode/identity check at each leaf. Other cleanup callers still freshly admit the complete tree themselves; no observation is retained as reusable validation authority.
 
-Parent checks use the effective SDK/native module selection: core ownership/source/workspace suites, Vite-plugin tests, the real pinned-manager probe, controlled bootstrap and canonical removal/relocation, and actual websocket HMR/browser source edits. The permanent producer-path test runs real esbuild into a disposable spaced destination and verifies tracked worker bytes remain unchanged. Parent standalone pnpm12.14.0 builds passed for providers, runtime, Vite-plugin shims, host UI and all three UI libraries; these do not substitute for managed A16 graph/output-ownership acceptance.
+Parent checks use the effective SDK/native module selection: core ownership/source/workspace suites, Vite-plugin tests, the real pinned-manager probe, controlled bootstrap and canonical removal/relocation, and actual websocket HMR/browser source edits.
 
 Selected Kubernetes `server.cors:true` predates these changes and is preserved. Parent clarified that the approved no-wildcard requirement applies to the authenticated control service, not this existing developer asset server. No wildcard was introduced here, and no restrictive asset CORS or security sandbox is claimed: allowed developer assets retain cross-origin exposure. Filesystem allowances and authenticated control/RPC boundaries are separate protections; no guessed native-origin or additional origin-list protocol is introduced.
 
